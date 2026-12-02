@@ -67,7 +67,7 @@ async function serveTools(
       };
       if (frame.method === "server/discover") {
         reply({
-          resultType: "server/discover",
+          resultType: "complete",
           protocolVersions: [MODERN],
           capabilities: options.capabilities ?? { tools: {} },
           serverInfo: { name: "x-mcp-header-fixture", version: "1.0.0" },
@@ -215,6 +215,42 @@ describe("tools-x-mcp-header-declarations-valid", () => {
     expect(check.error?.message).toMatch(/primitive-typed properties/);
   });
 
+  it("fails a declaration on a `number`-typed property", async () => {
+    // 2026-07-28 server/tools.mdx: "MUST only be applied to parameters with
+    // primitive types (integer, string, boolean). Parameters with type
+    // `number` are not permitted."
+    const serverUrl = await serveTools([
+      {
+        name: "hello-region",
+        inputSchema: objectSchema({
+          region: { type: "number", "x-mcp-header": "Region" },
+        }),
+      },
+    ]);
+    const { check, passed } = await runCheck(serverUrl);
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toMatch(/primitive-typed properties/);
+    expect(check.details).toMatchObject({
+      violations: [
+        { tool: "hello-region", reason: expect.stringContaining("got number") },
+      ],
+    });
+    expect(passed).toBe(false);
+  });
+
+  it("still passes an `integer`-typed declaration", async () => {
+    const serverUrl = await serveTools([
+      {
+        name: "t",
+        inputSchema: objectSchema({
+          count: { type: "integer", "x-mcp-header": "Count" },
+        }),
+      },
+    ]);
+    const { check } = await runCheck(serverUrl);
+    expect(check.status).toBe("passed");
+  });
+
   it("fails two declarations colliding case-insensitively", async () => {
     const serverUrl = await serveTools([
       {
@@ -249,9 +285,10 @@ describe("tools-x-mcp-header-declarations-valid", () => {
     const { check } = await runCheck(serverUrl);
     expect(check.status).toBe("failed");
     expect(check.details).toMatchObject({
-      toolCount: 3,
+      toolCountIncludingInvalid: 3,
       violations: [{ tool: "offender" }],
     });
+    expect(check.details).not.toHaveProperty("toolCount");
   });
 
   it("detects a cursor CYCLE, not just a repeat, and refuses to pass", async () => {

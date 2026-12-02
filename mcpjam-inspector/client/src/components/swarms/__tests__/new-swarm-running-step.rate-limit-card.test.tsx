@@ -978,7 +978,7 @@ it("does not offer a credit purchase for an organization spend budget", async ()
 // to stay where the person is looking until they dismiss it.
 describe("NewSwarmRunningStep — launch notice", () => {
   const NOTICE =
-    "Launched 2 of 15 runs. Sponsored conversations changed for the next run, so the remaining runs were not started and none were moved to org credits.";
+    "Launched 2 of 15 runs. Sponsored conversations changed, so the remaining runs did not start and none moved to org credits.";
 
   it("keeps a launch-time explanation on screen until it is dismissed", () => {
     renderStep(undefined, undefined, { launchNotice: NOTICE });

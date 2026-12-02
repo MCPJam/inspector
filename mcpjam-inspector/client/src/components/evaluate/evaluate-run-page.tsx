@@ -17,6 +17,15 @@ import {
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
 import type { RunVerdictHeroView } from "./run-verdict-hero-model";
 import { launchRuns } from "./run-results-matrix-model";
+import {
+  NO_QUEUE,
+  concurrencyLimitLine,
+  queueCountsLabel,
+  runConcurrencyLimit,
+  runQueueCounts,
+  sumQueueCounts,
+  type QueueCounts,
+} from "./run-queue-model";
 import { RunServerGroups } from "./run-server-groups";
 import { cancellableRunIds, runClientIdentity } from "../evals/helpers";
 import {
@@ -44,9 +53,10 @@ import type {
   EvalSuiteRunListItem,
 } from "../evals/types";
 import { EvaluateRunCompare } from "./evaluate-run-compare";
-import { resolveHostLogoByName } from "@/lib/host-logo";
+import { trackRunViewed } from "./run-result-pages/run-view-events";
+import { resolveHostLogo } from "@/lib/host-logo";
 import { modelsFromRun } from "./run-launch-context";
-import { RunAccountFacts } from "./run-account-facts";
+import { RunAccountFacts, launchAccounts } from "./run-account-facts";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
 import { usePreferencesStoreWithDefaults } from "@/stores/preferences/preferences-provider";
 import {
@@ -148,11 +158,17 @@ export function EvaluateRunPage({
   useEffect(() => {
     setReviewing(false);
   }, [run._id]);
+  useEffect(() => {
+    trackRunViewed({ suiteId: run.suiteId, runId: run._id }, "grid");
+  }, [run.suiteId, run._id]);
   const targets = launchRuns<EvalSuiteRunListItem>(
     run,
     relatedRuns ?? otherRuns,
   );
   const scope = runScopeSummary(targets, iterations);
+  // Read off the selected run's full snapshot: list rows for the other
+  // clients do not carry it, and every run of a Run all froze the same limit.
+  const concurrencyLimit = runConcurrencyLimit(run);
   const cancellableIds = cancellableRunIds(targets);
   const canCancel = Boolean(onCancelRun) && cancellableIds.length > 0;
   // Spinner only. The DISABLED state is the wider `cancellingRunId !== null`:
@@ -163,7 +179,8 @@ export function EvaluateRunPage({
     useState<EvaluateRunPageHeaderActions | null>(null);
   const [, setHeaderVerdict] = useState<HeaderVerdict | null>(null);
   const canCompare = otherRuns.length >= 1;
-  const accountsEnabled = useEvalAccountSelectionEnabled();
+  const showRanAs =
+    useEvalAccountSelectionEnabled() && launchAccounts(targets) !== null;
 
   return (
     <HeaderActionsContext.Provider value={setHeaderActions}>
@@ -190,6 +207,14 @@ export function EvaluateRunPage({
                   iterations={iterations}
                 />
               </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                {showRanAs ? <RunAccountFacts runs={targets} /> : null}
+                <RunServerGroups
+                  targets={targets}
+                  hostNamesById={hostNamesById}
+                  lead={showRanAs ? "on" : undefined}
+                />
+              </div>
               {scope ? (
                 <p
                   className="text-[12.5px] text-muted-foreground"
@@ -198,11 +223,14 @@ export function EvaluateRunPage({
                   {scope}
                 </p>
               ) : null}
-              <RunServerGroups
-                targets={targets}
-                hostNamesById={hostNamesById}
-              />
-              {accountsEnabled ? <RunAccountFacts runs={targets} /> : null}
+              {concurrencyLimit !== null ? (
+                <p
+                  className="text-[12.5px] text-muted-foreground"
+                  data-testid="evaluate-run-concurrency"
+                >
+                  {concurrencyLimitLine(concurrencyLimit, targets.length)}
+                </p>
+              ) : null}
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               {SHOW_EXPORT_REPORT && onExport && (
@@ -389,6 +417,9 @@ type PairingMark = {
   key: string;
   label: string;
   client: string;
+  hostStyle?: string;
+  /** This run's running and queued cases; none once it has stopped. */
+  queue: QueueCounts;
 };
 
 function pairingModel(
@@ -425,6 +456,10 @@ function groupPairingsByDecision(
       key: target._id,
       label: `${client} · ${model}`,
       client,
+      hostStyle: runClientIdentity(target).hostStyle,
+      queue: IN_FLIGHT_STATUSES.has(target.status)
+        ? runQueueCounts(target, iterations ?? [])
+        : NO_QUEUE,
     };
     const bucket = buckets.get(decision.tone);
     if (!bucket) {
@@ -508,20 +543,28 @@ function RunPairingDecisions({
             pairingPillClass(group.tone),
           )}
         >
-          <span data-testid="run-header-pairing-decision">
-            {pairingPillLabel(group.word, group.tone)}
+          <span data-testid="run-header-pairing-decision" role="status">
+            {/* Counted in cases across the Run all while any case runs or waits. */}
+            {queueCountsLabel(
+              sumQueueCounts(group.marks.map((mark) => mark.queue)),
+            ) ?? pairingPillLabel(group.word, group.tone)}
           </span>
           <span className="flex items-center -space-x-1.5">
             {group.marks.map((mark) => (
               <Tooltip key={mark.key}>
                 <TooltipTrigger asChild>
                   <span
-                    aria-label={mark.label}
+                    aria-label={[mark.label, queueCountsLabel(mark.queue)]
+                      .filter(Boolean)
+                      .join(", ")}
                     tabIndex={0}
                     className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-background"
                   >
                     <img
-                      src={resolveHostLogoByName(mark.client, theme)}
+                      src={resolveHostLogo(
+                        { name: mark.client, hostStyle: mark.hostStyle },
+                        theme,
+                      )}
                       alt=""
                       className="size-3.5 object-contain"
                     />
@@ -529,6 +572,11 @@ function RunPairingDecisions({
                 </TooltipTrigger>
                 <TooltipContent variant="muted" aria-hidden="true">
                   {mark.label}
+                  {queueCountsLabel(mark.queue) ? (
+                    <span className="block">
+                      {queueCountsLabel(mark.queue)}
+                    </span>
+                  ) : null}
                 </TooltipContent>
               </Tooltip>
             ))}

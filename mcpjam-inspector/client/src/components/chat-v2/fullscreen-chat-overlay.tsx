@@ -6,6 +6,7 @@ import type { CSSProperties } from "react";
 import type { UIMessage } from "@ai-sdk/react";
 import type { DynamicToolUIPart, ToolUIPart, UITools } from "ai";
 import { ArrowUp, ChevronDown, ChevronUp, Square } from "lucide-react";
+import { CancelSendingIcon } from "./cancel-sending-icon";
 
 import {
   useScenarioHostStyle,
@@ -25,7 +26,7 @@ import {
   usesClaudeInlineStreamingFooter,
   usesMcpjamInlineStreamingFooter,
 } from "@/components/chat-v2/shared/loading-indicator-content";
-import { ClaudeLoadingIndicator } from "@/lib/client-styles/indicators/claude-mark";
+import { ClaudeMarkIndicator } from "@/lib/client-styles/indicators/claude-mark";
 import { MCPJamMarkIndicator } from "@/lib/client-styles/indicators/mcpjam-mark";
 import {
   type AnyPart,
@@ -270,15 +271,15 @@ function getFullscreenSurfaceStyle(
 function MessageBubble({
   text,
   isUser,
-  claudeFooterMode = "none",
+  claudeFooterActive = false,
   mcpjamFooterActive = false,
 }: {
   text: string;
   isUser: boolean;
-  claudeFooterMode?: "none" | "animated" | "static";
+  claudeFooterActive?: boolean;
   mcpjamFooterActive?: boolean;
 }) {
-  const showClaudeFooter = !isUser && claudeFooterMode !== "none";
+  const showClaudeFooter = !isUser && claudeFooterActive;
   const showMcpjamFooter = !isUser && mcpjamFooterActive;
 
   return (
@@ -307,11 +308,8 @@ function MessageBubble({
           </div>
         ) : null}
         {showClaudeFooter ? (
-          <div
-            data-testid={`fullscreen-claude-footer-${claudeFooterMode}`}
-            className="pl-1"
-          >
-            <ClaudeLoadingIndicator mode={claudeFooterMode} />
+          <div data-testid="fullscreen-claude-footer" className="pl-1">
+            <ClaudeMarkIndicator />
           </div>
         ) : null}
       </div>
@@ -322,15 +320,15 @@ function MessageBubble({
 function ToolMessageEntry({
   part,
   chatSessionId,
-  claudeFooterMode = "none",
+  claudeFooterActive = false,
   mcpjamFooterActive = false,
 }: {
   part: FullscreenToolPart;
   chatSessionId?: string;
-  claudeFooterMode?: "none" | "animated" | "static";
+  claudeFooterActive?: boolean;
   mcpjamFooterActive?: boolean;
 }) {
-  const showClaudeFooter = claudeFooterMode !== "none";
+  const showClaudeFooter = claudeFooterActive;
   const showMcpjamFooter = mcpjamFooterActive;
 
   return (
@@ -348,11 +346,8 @@ function ToolMessageEntry({
           </div>
         ) : null}
         {showClaudeFooter ? (
-          <div
-            data-testid={`fullscreen-claude-footer-${claudeFooterMode}`}
-            className="pl-1"
-          >
-            <ClaudeLoadingIndicator mode={claudeFooterMode} />
+          <div data-testid="fullscreen-claude-footer" className="pl-1">
+            <ClaudeMarkIndicator />
           </div>
         ) : null}
       </div>
@@ -472,12 +467,8 @@ function MessageList({
           const isLatestAssistantEntry =
             message.role === "assistant" &&
             entry.key === lastVisibleEntry?.key;
-          const claudeFooterMode =
-            isClaudeFamily && isLatestAssistantEntry
-              ? isThinking
-                ? "animated"
-                : "static"
-              : "none";
+          const claudeFooterActive =
+            isClaudeFamily && isLatestAssistantEntry && isThinking;
           const mcpjamFooterActive =
             isMcpjamHost && isLatestAssistantEntry && isThinking;
           return entry.kind === "tool" ? (
@@ -485,7 +476,7 @@ function MessageList({
               key={entry.key}
               part={entry.part}
               chatSessionId={chatSessionId}
-              claudeFooterMode={claudeFooterMode}
+              claudeFooterActive={claudeFooterActive}
               mcpjamFooterActive={mcpjamFooterActive}
             />
           ) : (
@@ -493,7 +484,7 @@ function MessageList({
               key={entry.key}
               text={entry.text}
               isUser={message.role === "user"}
-              claudeFooterMode={claudeFooterMode}
+              claudeFooterActive={claudeFooterActive}
               mcpjamFooterActive={mcpjamFooterActive}
             />
           );
@@ -515,6 +506,8 @@ function Composer({
   disabled,
   canSend,
   isThinking,
+  isSubmitting,
+  onCancelSubmit,
   onSubmit,
   onStop,
   composerClassName,
@@ -529,6 +522,8 @@ function Composer({
   disabled: boolean;
   canSend: boolean;
   isThinking: boolean;
+  isSubmitting: boolean;
+  onCancelSubmit?: () => void;
   onSubmit: () => void;
   onStop?: () => void;
   composerClassName: string;
@@ -536,9 +531,10 @@ function Composer({
   activeSubmitButtonClassName: string;
   inactiveSubmitButtonClassName: string;
 }) {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isThinking || !canSend) return;
+    if (isThinking || isSubmitting || !canSend) return;
     onSubmit();
   };
 
@@ -549,7 +545,7 @@ function Composer({
       !event.nativeEvent.isComposing
     ) {
       event.preventDefault();
-      if (isThinking || !canSend) return;
+      if (isThinking || isSubmitting || !canSend) return;
       onSubmit();
     }
   };
@@ -568,6 +564,7 @@ function Composer({
       )}
       <div className="flex items-center gap-2 px-6 py-3">
         <TextareaAutosize
+          ref={textareaRef}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -598,6 +595,26 @@ function Composer({
             onClick={() => onStop?.()}
           >
             <Square className="h-4 w-4" />
+          </Button>
+        ) : isSubmitting ? (
+          <Button
+            type="button"
+            size="icon"
+            aria-label="Cancel sending"
+            className={cn(
+              "size-8 rounded-full shrink-0 transition-all",
+              activeSubmitButtonClassName,
+            )}
+            disabled={!onCancelSubmit}
+            onClick={(event) => {
+              // Send renders in this button's place before the click's default
+              // action runs, which would then submit the cancelled message.
+              event.preventDefault();
+              onCancelSubmit?.();
+              textareaRef.current?.focus();
+            }}
+          >
+            <CancelSendingIcon />
           </Button>
         ) : (
           <Button
@@ -634,6 +651,10 @@ type FullscreenChatOverlayProps = {
   disabled: boolean;
   canSend: boolean;
   isThinking: boolean;
+  /** A send is being prepared: Enter is refused and Send shows a spinner. */
+  isSubmitting?: boolean;
+  /** Cancels the send being prepared; without it the spinner is disabled. */
+  onCancelSubmit?: () => void;
   onStop?: () => void;
   onSend: () => void;
   /**
@@ -669,6 +690,8 @@ export function FullscreenChatOverlay({
   disabled,
   canSend,
   isThinking,
+  isSubmitting = false,
+  onCancelSubmit,
   onStop,
   onSend,
   notice,
@@ -729,6 +752,8 @@ export function FullscreenChatOverlay({
             disabled={disabled}
             canSend={canSend}
             isThinking={isThinking}
+            isSubmitting={isSubmitting}
+            onCancelSubmit={onCancelSubmit}
             composerClassName={appearance.composerClassName}
             composerStyle={surfaceStyle}
             activeSubmitButtonClassName={appearance.activeSubmitButtonClassName}

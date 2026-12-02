@@ -1,31 +1,10 @@
 /**
  * Plugin UI checks.
  *
- * WHAT IS DERIVED. Whether a UI resource declares the right MIME profile, and
- * whether its HTML renders at all, is what the apps-conformance suite already
- * grades. Those findings cite it rather than re-observing, for the usual
- * reason: two implementations of one rule are two opinions about the same
- * server.
- *
- * WHAT IS OPENAI'S, and therefore graded here:
- *
- *   - `_meta.ui.domain` is REQUIRED and UNIQUE. Required because the host keys
- *     its sandbox on it; unique because two resources sharing a domain share a
- *     sandbox, and then one template can read the other's storage. The
- *     uniqueness half is the one a check is likely to miss, and it is the half
- *     with a security consequence.
- *   - the CSP allowlist must be EXACT: every domain the template actually loads
- *     has to appear, and a domain that appears without being loaded is a hole
- *     nobody needed.
- *   - `outputSchema` has to describe what the template is handed, because the
- *     model reads the schema and the template reads the data, and a divergence
- *     is invisible until a user sees an empty widget.
- *   - a tool must remain useful with NO UI at all. Not every surface renders,
- *     and a tool whose text response is meaningless is broken in Codex.
- *
- * Pure data. No transport.
+ * Static resource declarations and observations from consented reviewer rehearsals.
  */
 
+import { gradeEmulatorUi, type EmulatorWidgetReceipt } from "./emulator-ui.js";
 import { openaiPolicySource } from "../manifest.js";
 import { OPENAI_APP_HTML_MIME } from "../profile.js";
 import { openaiPortalIssue } from "../portal-errors.js";
@@ -67,6 +46,9 @@ export interface OpenAIUiResourceEvidence {
 
 export interface OpenAIAppsUiEvidence {
   resources?: OpenAIUiResourceEvidence[];
+  emulatorReceipts?: EmulatorWidgetReceipt[];
+  /** Some servers publish template URIs only in their tool declarations. */
+  referencedByTools?: Record<string, string[]>;
   /** Screenshots the submission supplies, from the profile. */
   screenshotCount?: number;
 }
@@ -100,21 +82,21 @@ const DOMAIN_UNIQUE: OpenAICheckDefinition = {
 
 const CSP_EXACT: OpenAICheckDefinition = {
   id: "openai.ui.csp-exact",
-  title: "The content security policy lists exactly the domains the UI loads",
+  title: "Observed widget requests match the applicable CSP directive",
   lane: "directory-policy",
   class: "required",
-  source: openaiPolicySource("concepts/ui-guidelines", "§Content security"),
-  provenance: "wire",
+  source: openaiPolicySource("build/chatgpt-ui", "§Content security policy"),
+  provenance: "browser",
 };
 
 const OUTPUT_SCHEMA_CONSISTENT: OpenAICheckDefinition = {
   id: "openai.ui.output-schema",
-  title: "outputSchema describes the data the template renders",
+  title: "The tool returns structuredContent that conforms to its declared outputSchema",
   lane: "directory-policy",
   class: "required",
-  source: openaiPolicySource("build/chatgpt-ui", "§Structured output"),
-  provenance: "static",
-  intrusiveness: "passive",
+  source: openaiPolicySource("reference", "§Tool results"),
+  provenance: "browser",
+  intrusiveness: "read-only",
 };
 
 const USEFUL_WITHOUT_UI: OpenAICheckDefinition = {
@@ -122,9 +104,9 @@ const USEFUL_WITHOUT_UI: OpenAICheckDefinition = {
   title: "Tools remain useful where no UI is rendered",
   lane: "directory-policy",
   class: "required",
-  source: openaiPolicySource("concepts/ui-guidelines", "§When to use UI"),
-  provenance: "static",
-  intrusiveness: "passive",
+  source: openaiPolicySource("build/mcp-server", "§Return useful results without UI"),
+  provenance: "browser",
+  intrusiveness: "read-only",
 };
 
 const SCREENSHOTS_WITH_UI: OpenAICheckDefinition = {
@@ -162,7 +144,23 @@ export function runOpenAIAppsUiChecks(
     );
   }
 
-  const resources = evidence.resources;
+  const byUri = new Map(evidence.resources.map((resource) => [resource.uri, resource]));
+  const receipts = evidence.emulatorReceipts ?? [];
+  for (const receipt of receipts) {
+    const known = byUri.get(receipt.uri);
+    if (receipt.template) byUri.set(receipt.uri, {
+      ...known, ...receipt.template, uri: receipt.uri,
+      referencedByTools: evidence.referencedByTools?.[receipt.uri] ?? known?.referencedByTools ?? [receipt.tool],
+    });
+  }
+  const resources = [...byUri.values()];
+  const unread = Object.entries(evidence.referencedByTools ?? {})
+    .filter(([uri]) => !byUri.has(uri))
+    .map(([uri, referencedByTools]) => ({ uri, referencedByTools }));
+  if (!resources.length && unread.length) {
+    return ALL.map((definition) => notEvaluated(definition, stamp, "A tool references a template missing from resources/list. Rehearse that widget tool to read its template.", { resources: unread.map(({ uri }) => uri) }));
+  }
+
 
   if (resources.length === 0) {
     // A plugin with no UI is an ordinary shape, and most of these rules simply
@@ -275,126 +273,11 @@ export function runOpenAIAppsUiChecks(
         ),
   );
 
-  // ------------------------------------------------------------------- CSP
-  const cspProblems = resources
-    .map((resource) => {
-      const declared = new Set(resource.declaredCspDomains ?? []);
-      const observed = resource.observedDomains;
-      if (observed === undefined) return undefined;
-      const missing = observed.filter((domain) => !declared.has(domain));
-      const unused = [...declared].filter(
-        (domain) => !observed.includes(domain),
-      );
-      return missing.length > 0 || unused.length > 0
-        ? { uri: resource.uri, missing, unused }
-        : undefined;
-    })
-    .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
-
-  const anyObserved = resources.some(
-    (resource) => resource.observedDomains !== undefined,
-  );
-
+  const coverage = [...resources, ...unread];
   findings.push(
-    !anyObserved
-      ? notEvaluated(
-          CSP_EXACT,
-          stamp,
-          "no template was rendered, so the domains it actually loads were never observed and the allowlist could not be compared against them",
-          { requiresRender: true },
-        )
-      : cspProblems.length === 0
-        ? satisfied(CSP_EXACT, stamp, { resources: resources.length })
-        : violated(
-            CSP_EXACT,
-            stamp,
-            // BOTH directions. A missing domain breaks the template; an unused
-            // one is a hole nobody needed, and only the first is visible from
-            // watching it work.
-            cspProblems
-              .map(
-                (problem) =>
-                  `${problem.uri}: ${
-                    problem.missing.length > 0
-                      ? `loads ${problem.missing.join(", ")} without allowlisting them`
-                      : ""
-                  }${problem.missing.length > 0 && problem.unused.length > 0 ? "; " : ""}${
-                    problem.unused.length > 0
-                      ? `allowlists ${problem.unused.join(", ")} without loading them`
-                      : ""
-                  }`,
-              )
-              .join(". "),
-            {
-              problems: cspProblems,
-              portalIssues: cspProblems
-                .filter((problem) => problem.missing.length > 0)
-                .map((problem) =>
-                  openaiPortalIssue("mcp-csp-domain-missing", {
-                    subject: problem.uri,
-                    observed: problem.missing.join(", "),
-                  }),
-                ),
-            },
-          ),
-  );
-
-  // -------------------------------------------------------- schema and text
-  const schemaKnown = resources.filter(
-    (resource) => resource.outputSchemaCoversRenderedData !== undefined,
-  );
-  const schemaBad = schemaKnown.filter(
-    (resource) => resource.outputSchemaCoversRenderedData === false,
-  );
-  findings.push(
-    schemaKnown.length === 0
-      ? notEvaluated(
-          OUTPUT_SCHEMA_CONSISTENT,
-          stamp,
-          "no run compared a tool's outputSchema against the data its template renders",
-        )
-      : schemaBad.length === 0
-        ? satisfied(OUTPUT_SCHEMA_CONSISTENT, stamp, {
-            compared: schemaKnown.length,
-          })
-        : violated(
-            OUTPUT_SCHEMA_CONSISTENT,
-            stamp,
-            `These templates render data their tool's outputSchema does not describe: ${schemaBad
-              .map((resource) => resource.uri)
-              .join(
-                ", ",
-              )}. The model reads the schema and the template reads the data; a divergence is invisible until a user sees an empty widget.`,
-            { resources: schemaBad.map((resource) => resource.uri) },
-          ),
-  );
-
-  const usefulKnown = resources.filter(
-    (resource) => resource.usefulWithoutUi !== undefined,
-  );
-  const notUseful = usefulKnown.filter(
-    (resource) => resource.usefulWithoutUi === false,
-  );
-  findings.push(
-    usefulKnown.length === 0
-      ? notEvaluated(
-          USEFUL_WITHOUT_UI,
-          stamp,
-          "whether a tool's text response stands on its own is a judgement about content this run did not make",
-        )
-      : notUseful.length === 0
-        ? satisfied(USEFUL_WITHOUT_UI, stamp, { compared: usefulKnown.length })
-        : violated(
-            USEFUL_WITHOUT_UI,
-            stamp,
-            `These tools are meaningless where no UI renders — Codex among them: ${notUseful
-              .map(
-                (resource) =>
-                  resource.referencedByTools?.join(", ") ?? resource.uri,
-              )
-              .join("; ")}.`,
-            { resources: notUseful.map((resource) => resource.uri) },
-          ),
+    gradeEmulatorUi(coverage, receipts, "network", CSP_EXACT, stamp),
+    gradeEmulatorUi(coverage, receipts, "outputSchema", OUTPUT_SCHEMA_CONSISTENT, stamp),
+    gradeEmulatorUi(coverage, receipts, "withoutWidget", USEFUL_WITHOUT_UI, stamp),
   );
 
   findings.push(
@@ -410,5 +293,9 @@ export function runOpenAIAppsUiChecks(
         ),
   );
 
-  return findings;
+  return findings.map((finding) => {
+    const definition = [MIME_PROFILE, DOMAIN_PRESENT, DOMAIN_UNIQUE].find((item) => item.id === finding.id);
+    return unread.length && definition && finding.status === "satisfied"
+      ? notEvaluated(definition, stamp, "Some referenced templates still need to be read in a rehearsal.", { resources: unread.map(({ uri }) => uri) }) : finding;
+  });
 }

@@ -55,6 +55,7 @@ export interface PlaygroundClientColumn {
   executionConfig: ExecutionConfig;
   hostSnapshot: HostSnapshot;
   hostConfig: HostDetail["config"];
+  preferAppThemeInCompare?: boolean;
 }
 
 export type PlaygroundClientResolution =
@@ -71,6 +72,7 @@ export type PlaygroundClientResolution =
       model?: ModelDefinition;
       /** Set once the client loads, so pane settings can fix the model. */
       hostConfig?: HostDetail["config"];
+      preferAppThemeInCompare?: boolean;
       modelRows?: ModelDefinition[];
     };
 
@@ -88,6 +90,7 @@ export function resolvePlaygroundClientColumn({
   models,
   orgConfig,
   pickedSelection,
+  modelsSettling = false,
 }: {
   /** The pane this column renders. */
   paneId: string;
@@ -98,6 +101,12 @@ export function resolvePlaygroundClientColumn({
   hosts: readonly HostListItem[];
   models: readonly ModelDefinition[];
   orgConfig?: OrgVisibleConfig;
+  /**
+   * Sign-in, the session or the model catalog is still loading, as it is just
+   * after a page load such as the return from a sign-in redirect. A model
+   * missing from `models` then is not yet known to be unavailable.
+   */
+  modelsSettling?: boolean;
 }): PlaygroundClientResolution {
   const host = slot?.host?.hostId === hostId ? slot.host : null;
   const listed = hosts.find((item) => item.hostId === hostId);
@@ -118,6 +127,10 @@ export function resolvePlaygroundClientColumn({
         : "This client is unavailable. Remove it to continue.",
     };
   const config = host.config;
+  const client = {
+    hostConfig: config,
+    preferAppThemeInCompare: host.preferAppThemeInCompare,
+  };
   const selection = config.modelSelection;
   if (
     selection &&
@@ -140,13 +153,21 @@ export function resolvePlaygroundClientColumn({
           orgConfig,
           { exactSelection: !!selection && selection.source !== "legacy" },
         ));
+  if ((!model || model.disabled) && modelsSettling)
+    return {
+      ...identity,
+      status: "loading",
+      reason: "Loading saved configuration…",
+      ...client,
+      modelRows,
+    };
   if (!model || model.disabled)
     return {
       ...identity,
       status: "unavailable",
       reason: picked ? UNAVAILABLE_PICK_REASON : UNAVAILABLE_SAVED_REASON,
       ...(model ? { model } : {}),
-      hostConfig: config,
+      ...client,
       modelRows,
     };
   return {
@@ -165,7 +186,7 @@ export function resolvePlaygroundClientColumn({
         requireToolApproval: config.requireToolApproval,
       },
       hostSnapshot: snapshotFromHostConfig(config),
-      hostConfig: config,
+      ...client,
     },
   };
 }

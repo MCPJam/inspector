@@ -7,27 +7,74 @@
  * hand-written answer: once for the surface's plan (`resolveTurnSkills`), and
  * once for what reaches the engine, read through the code the engine runs:
  * MCPJam's agent's prompt and tools from `prepareChatV2`, a harness's box from
- * its pinned skill path. Checking the plan against the engine alone would pass
- * if both were wrong the same way.
+ * the box writer, on a box earlier turns of other runtimes left skills on, and
+ * the MCP-server skills its turn serves through MCPJam's skill tools.
+ * Checking the plan against the engine alone would pass if both were wrong the
+ * same way.
+ *
+ * A preview plans a turn it does not run, so its engine check reads the turn
+ * it previews: the eval run for the Evaluate page, a live turn for Compare.
  */
-import { describe, expect, it } from "vitest";
-import type { PinnedSkillArtifact } from "@/shared/skill-types";
+import { describe, expect, it, vi } from "vitest";
+import { readScenarioEnvironment } from "../../../utils/scenario-runtime-config";
+import { readScenarioServerSkills } from "../../../utils/scenario-server-skills";
 import { iterationTurnSkills } from "../../evals/pinned-skill-source";
 import { replayRunSkills } from "../../evals/replay-suite-run";
 import { sessionTurnSkills } from "../../sessionSimulation/session-skills";
-import type {
-  ServerSkillsVia,
-  SkillExclusionReason,
-  TurnSkills,
+import {
+  environmentTurnSkills,
+  studyLibraryTurnSkills,
+  type LiveTurnSkills,
+} from "../live-turn-skills";
+import {
+  resolveTurnSkills,
+  type ServerSkillsVia,
+  type SkillExclusionReason,
+  type TurnRuntime,
+  type TurnSkills,
 } from "../turn-skills";
 import {
   agentReceives,
   boxReceives,
   EVAL_PLUGIN_VERSIONS,
+  evalEnvironment,
   evalRunPins,
+  harnessToolsServe,
   preparedRunSkills,
   preparedTargetSkills,
+  visibleScopeEnvironment,
 } from "../../../test/support/skill-delivery";
+
+// An older study's turn reads its shared Library through the study's scope:
+// here, the fixture's authored skill and its supporting file.
+vi.mock("../../../utils/harness/runtime-skills", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../utils/harness/runtime-skills")
+  >()),
+  fetchRuntimeSkills: async () => ({
+    ok: true,
+    skills: [
+      {
+        skillId: "sk_release_notes",
+        name: "release-notes",
+        description: "Write release notes from merged changes.",
+        content: "# Release notes\n\nRun scripts/check.sh first.",
+        aggregateHash: "agg-release-notes",
+      },
+    ],
+  }),
+  fetchRuntimeSkillFiles: async () => ({
+    ok: true,
+    files: [
+      {
+        skillId: "sk_release_notes",
+        path: "scripts/check.sh",
+        size: 23,
+        url: `data:text/x-shellscript;base64,${Buffer.from("#!/bin/sh\necho checked\n").toString("base64")}`,
+      },
+    ],
+  }),
+}));
 
 const ENGINES = [
   "mcpjam-agent",
@@ -40,8 +87,12 @@ const ENGINES = [
 type Engine = (typeof ENGINES)[number];
 
 interface Expected {
-  /** Refs for MCPJam's agent; box folders for a harness. */
+  /** Refs for MCPJam's agent; skill names for a harness. */
   delivered: string[];
+  /** A harness's box folders, when they differ from `delivered`. */
+  box?: string[];
+  /** Refs a harness's turn serves through MCPJam's skill tools. */
+  viaTools?: string[];
   /** `[ref, reason]` for every skill the engine is not handed. */
   excluded: Array<[string, SkillExclusionReason]>;
   serverSkillsVia: ServerSkillsVia;
@@ -53,8 +104,8 @@ interface Expected {
 interface PlannedTurn {
   skills: TurnSkills;
   skillsAtTurn?: Array<Record<string, unknown>>;
-  /** The copies a harness turn on this surface writes to its box. */
-  box: PinnedSkillArtifact[];
+  /** A harness turn's box on this surface; MCPJam's agent has none. */
+  box: Awaited<ReturnType<typeof harnessBox>>;
 }
 
 interface Surface {
@@ -64,13 +115,6 @@ interface Surface {
 }
 
 const RUN_SKILLS = ["release-notes", "summarize", "search"];
-
-const noSkillsOn = (refs: string[]): Expected => ({
-  delivered: [],
-  excluded: refs.map((ref) => [ref, "unsupported-harness"]),
-  serverSkillsVia: "none",
-  recorded: [],
-});
 
 /**
  * What each engine receives of the fixture's three skills wherever they were
@@ -83,27 +127,78 @@ const PINNED: Record<Engine, Expected> = {
     serverSkillsVia: "agent-tools",
     recorded: RUN_SKILLS,
   },
-  // Until server skills reach a harness as tools, a pinned run copies a
-  // captured server skill to the box as a plain skill folder.
+  // A captured server skill reaches the runtime through MCPJam's skill
+  // tools, and nothing from a server is on the box.
   "claude-code": {
     delivered: RUN_SKILLS,
+    box: ["release-notes", "summarize"],
+    viaTools: ["docs/search"],
     excluded: [],
-    serverSkillsVia: "box-files",
+    serverSkillsVia: "harness-tools",
     recorded: RUN_SKILLS,
   },
   codex: {
     delivered: RUN_SKILLS,
+    box: ["release-notes", "summarize"],
+    viaTools: ["docs/search"],
     excluded: [],
-    serverSkillsVia: "box-files",
+    serverSkillsVia: "harness-tools",
     recorded: RUN_SKILLS,
   },
-  cursor: noSkillsOn(["release-notes", "acme/summarize", "docs/search"]),
-  opencode: noSkillsOn(["release-notes", "acme/summarize", "docs/search"]),
-  "copilot-cli": noSkillsOn(["release-notes", "acme/summarize", "docs/search"]),
+  cursor: {
+    delivered: RUN_SKILLS,
+    box: ["release-notes", "summarize"],
+    viaTools: ["docs/search"],
+    excluded: [],
+    serverSkillsVia: "harness-tools",
+    recorded: RUN_SKILLS,
+  },
+  opencode: {
+    delivered: RUN_SKILLS,
+    box: ["release-notes", "summarize"],
+    viaTools: ["docs/search"],
+    excluded: [],
+    serverSkillsVia: "harness-tools",
+    recorded: RUN_SKILLS,
+  },
+  "copilot-cli": {
+    delivered: RUN_SKILLS,
+    box: ["release-notes", "summarize"],
+    viaTools: ["docs/search"],
+    excluded: [],
+    serverSkillsVia: "harness-tools",
+    recorded: RUN_SKILLS,
+  },
 };
 
 const runOn = (engine: Engine) =>
   engine === "mcpjam-agent" ? {} : { harness: engine };
+
+const runtimeOf = (engine: Engine): TurnRuntime =>
+  engine === "mcpjam-agent"
+    ? { kind: "agent" }
+    : { kind: "harness", harnessId: engine };
+
+/** The box of a harness turn and the server skills its tools serve; MCPJam's
+ *  agent has none. */
+const harnessBox = async (
+  engine: Engine,
+  source: Parameters<typeof boxReceives>[1],
+) =>
+  engine === "mcpjam-agent"
+    ? null
+    : {
+        ...(await boxReceives(engine, source)),
+        viaTools: await harnessToolsServe(engine, source),
+      };
+
+/** A preview records nothing: it plans a turn it does not run. */
+function previewing(rows: Record<Engine, Expected>): Record<Engine, Expected> {
+  const preview = { ...rows };
+  for (const engine of ENGINES)
+    preview[engine] = { ...rows[engine], recorded: [] };
+  return preview;
+}
 
 /** An eval run's iteration, from the run's frozen skills. */
 const EVAL: Surface = {
@@ -117,7 +212,7 @@ const EVAL: Surface = {
     return {
       skills,
       ...(skillsAtTurn ? { skillsAtTurn } : {}),
-      box: run.pinnedHarnessSkills,
+      box: await harnessBox(engine, skills),
     };
   },
   expected: PINNED,
@@ -141,7 +236,7 @@ const REPLAY: Surface = {
     return {
       skills,
       ...(skillsAtTurn ? { skillsAtTurn } : {}),
-      box: run.pinnedHarnessSkills,
+      box: await harnessBox(engine, skills),
     };
   },
   expected: PINNED,
@@ -160,30 +255,261 @@ const swarm =
     return {
       skills,
       ...(skillsAtTurn ? { skillsAtTurn } : {}),
-      box: [...target.harnessSkills],
+      box: await harnessBox(engine, skills),
     };
   };
 
 const SWARM: Surface = { name: "swarm", plan: swarm(false), expected: PINNED };
 
-/** With approval on, MCPJam's agent gets none of the target's skills, since a
- *  headless visitor can't approve; a harness's box still gets them. */
+// Swarms receive the same skills with approvals on because loading a skill
+// never requires approval.
 const SWARM_APPROVAL: Surface = {
   name: "swarm with approval on",
   plan: swarm(true),
-  expected: {
-    ...PINNED,
+  expected: PINNED,
+};
+
+/**
+ * The Evaluate page's preview of the eval fixture's environment, which an
+ * eval run freezes into the eval surface's pins: the same rows as that run.
+ */
+const EVALUATE_PREVIEW: Surface = {
+  name: "evaluate preview",
+  async plan(engine) {
+    const { spec, attribution } = evalEnvironment();
+    const run = await preparedRunSkills();
+    return {
+      skills: resolveTurnSkills({
+        source: { kind: "environment", spec, attribution, frozen: true },
+        runtime: runtimeOf(engine),
+      }),
+      // The box is the run's, not the preview's: the preview plans what the
+      // run will deliver.
+      box: await harnessBox(
+        engine,
+        resolveTurnSkills({
+          source: run.pinnedSkillSource,
+          runtime: runtimeOf(engine),
+        }),
+      ),
+    };
+  },
+  expected: previewing(EVAL.expected),
+};
+
+/**
+ * A live turn on the fixture environment, and the same with a client's own
+ * skill beside it, which the backend's visible scope adds to the client's
+ * hidden environment. `recorded` is false for a preview, which runs no turn.
+ */
+const liveRows = (
+  extra: string[],
+  recorded: boolean,
+): Record<Engine, Expected> => {
+  // The scope's skills are the environment's own, ahead of its captures.
+  const refs = ["release-notes", "acme/summarize", ...extra, "docs/search"];
+  const names = ["release-notes", "summarize", ...extra, "search"];
+  // The environment's captured server skill reaches the runtime through
+  // MCPJam's skill tools, and nothing from a server is on the box.
+  const harness: Expected = {
+    delivered: names,
+    box: ["release-notes", "summarize", ...extra],
+    viaTools: ["docs/search"],
+    excluded: [],
+    serverSkillsVia: "harness-tools",
+    recorded: recorded ? names : [],
+  };
+  return {
     "mcpjam-agent": {
-      delivered: [],
+      delivered: refs,
       excluded: [],
-      serverSkillsVia: "none",
+      serverSkillsVia: "agent-tools",
+      recorded: recorded
+        ? ["release-notes", "summarize", ...extra, "search"]
+        : [],
+    },
+    "claude-code": harness,
+    codex: harness,
+    cursor: harness,
+    opencode: harness,
+    "copilot-cli": harness,
+  };
+};
+
+/** The Compare pane's preview of a named environment's next turn. */
+const COMPARE_ENVIRONMENT_PREVIEW: Surface = {
+  name: "compare preview, named environment",
+  async plan(engine) {
+    const { spec, attribution } = evalEnvironment();
+    const skills = resolveTurnSkills({
+      source: { kind: "environment", spec, attribution },
+      runtime: runtimeOf(engine),
+    });
+    return { skills, box: await harnessBox(engine, skills) };
+  },
+  expected: liveRows([], false),
+};
+
+/** The Compare pane's preview of a client turn: its hidden environment,
+ *  resolved in the client's all-visible selection. */
+const COMPARE_CLIENT_PREVIEW: Surface = {
+  name: "compare preview, client with its own skills",
+  async plan(engine) {
+    const { spec, attribution } = visibleScopeEnvironment();
+    const skills = resolveTurnSkills({
+      source: { kind: "environment", spec, attribution, liveExtras: {} },
+      runtime: runtimeOf(engine),
+    });
+    return { skills, box: await harnessBox(engine, skills) };
+  },
+  expected: liveRows(["my-notes"], false),
+};
+
+/** A live surface's turn, planned by the module the surface calls, with the
+ *  box it hands the harness and the record it writes. */
+async function plannedLiveTurn(
+  engine: Engine,
+  turn: LiveTurnSkills,
+): Promise<PlannedTurn> {
+  return {
+    skills: turn.skills,
+    ...(turn.turnProvenance
+      ? { skillsAtTurn: turn.turnProvenance.skillsAtTurn }
+      : {}),
+    box: await harnessBox(engine, turn.skills),
+  };
+}
+
+/** A client's turn on the Playground or over the API: its hidden
+ *  environment, resolved in the client's all-visible selection. */
+const clientTurn = (name: string): Surface => ({
+  name,
+  async plan(engine) {
+    const { spec, attribution } = visibleScopeEnvironment();
+    return plannedLiveTurn(
+      engine,
+      environmentTurnSkills({
+        spec,
+        attribution,
+        liveExtras: {},
+        runtime: runtimeOf(engine),
+      }),
+    );
+  },
+  expected: liveRows(["my-notes"], true),
+});
+
+/** A turn on a named environment, on the Playground or over the API. */
+const namedEnvironmentTurn = (name: string): Surface => ({
+  name,
+  async plan(engine) {
+    const { spec, attribution } = evalEnvironment();
+    return plannedLiveTurn(
+      engine,
+      environmentTurnSkills({ spec, attribution, runtime: runtimeOf(engine) }),
+    );
+  },
+  expected: liveRows([], true),
+});
+
+/** A User Testing session in an environment-backed study, read off the
+ *  study's runtime config as a guest tester's turn reads it. */
+const STUDY_TURN: Surface = {
+  name: "user testing, environment-backed study",
+  async plan(engine) {
+    const { spec, attribution } = evalEnvironment();
+    const config = { environment: spec };
+    const read = readScenarioEnvironment(config as never);
+    if (read.kind !== "present") throw new Error("no study environment");
+    return plannedLiveTurn(
+      engine,
+      environmentTurnSkills({
+        spec: {
+          ...read.environment,
+          serverSkills: readScenarioServerSkills(config),
+        },
+        attribution,
+        runtime: runtimeOf(engine),
+      }),
+    );
+  },
+  expected: liveRows([], true),
+};
+
+/** A User Testing session in a study that predates environments: the study's
+ *  shared Library, read through the study's scope. It names no environment,
+ *  so it records nothing. */
+const OLDER_STUDY_TURN: Surface = {
+  name: "user testing, older study",
+  async plan(engine) {
+    return plannedLiveTurn(
+      engine,
+      await studyLibraryTurnSkills({
+        bearer: "Bearer tester",
+        projectId: "project_1",
+        runtime: runtimeOf(engine),
+      }),
+    );
+  },
+  expected: {
+    "mcpjam-agent": {
+      delivered: ["release-notes"],
+      excluded: [],
+      serverSkillsVia: "agent-tools",
+      recorded: [],
+    },
+    // The session stays live on its servers, and a runtime that takes server
+    // skills through MCPJam's tools offers the connected servers' own there,
+    // though the study names no environment.
+    "claude-code": {
+      delivered: ["release-notes"],
+      excluded: [],
+      serverSkillsVia: "harness-tools",
+      recorded: [],
+    },
+    codex: {
+      delivered: ["release-notes"],
+      excluded: [],
+      serverSkillsVia: "harness-tools",
+      recorded: [],
+    },
+    cursor: {
+      delivered: ["release-notes"],
+      excluded: [],
+      serverSkillsVia: "harness-tools",
+      recorded: [],
+    },
+    opencode: {
+      delivered: ["release-notes"],
+      excluded: [],
+      serverSkillsVia: "harness-tools",
+      recorded: [],
+    },
+    "copilot-cli": {
+      delivered: ["release-notes"],
+      excluded: [],
+      serverSkillsVia: "harness-tools",
       recorded: [],
     },
   },
 };
 
 /** Each surface joins as one entry here, with its own plan and rows. */
-const SURFACES: Surface[] = [EVAL, REPLAY, SWARM, SWARM_APPROVAL];
+const SURFACES: Surface[] = [
+  EVAL,
+  REPLAY,
+  SWARM,
+  SWARM_APPROVAL,
+  EVALUATE_PREVIEW,
+  COMPARE_ENVIRONMENT_PREVIEW,
+  COMPARE_CLIENT_PREVIEW,
+  clientTurn("playground, client turn"),
+  namedEnvironmentTurn("playground, named environment"),
+  clientTurn("chat over the API, client turn"),
+  namedEnvironmentTurn("chat over the API, named environment"),
+  STUDY_TURN,
+  OLDER_STUDY_TURN,
+];
 
 const ROWS = SURFACES.flatMap((surface) =>
   ENGINES.map((engine) => ({ surface, engine })),
@@ -216,15 +542,31 @@ describe.each(ROWS)("$surface.name on $engine", ({ surface, engine }) => {
         expected.delivered.length > 0,
       );
     } else {
-      expect(boxReceives(engine, box).sort()).toEqual(
-        [...expected.delivered].sort(),
+      // Every folder the runtime reads holds exactly these, whatever earlier
+      // turns of other runtimes left on the box: nothing from a server.
+      expect([...box!.folders].sort()).toEqual(
+        [...(expected.box ?? expected.delivered)].sort(),
       );
-      // A harness gets its skills on its box, never as agent tools too.
+      expect(box!.viaTools).toEqual(expected.viaTools ?? []);
+      // A harness gets its skills on its box and its tools, never as MCPJam's
+      // agent's tools too.
       expect((await agentReceives(skills, { harness: engine })).tools).toEqual(
         [],
       );
     }
   });
+
+  it.skipIf(isAgent)(
+    "the box writer reports the delivery it made",
+    async () => {
+      const { written } = (await surface.plan(engine)).box!;
+      expect(written.delivered.map((skill) => skill.name)).toEqual(
+        expected.box ?? expected.delivered,
+      );
+      expect(written.notDelivered).toEqual([]);
+      expect(written.failed).toEqual([]);
+    },
+  );
 
   it("records the skills the engine was handed", async () => {
     const { skillsAtTurn } = await surface.plan(engine);

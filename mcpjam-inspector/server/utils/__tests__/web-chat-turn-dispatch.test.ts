@@ -77,6 +77,16 @@ vi.mock("../harness/harness-proxy-strategy.js", () => ({
   })),
 }));
 
+// The delivery event is a PostHog capture; these tests read what it is handed.
+const reported = vi.hoisted(() => ({
+  delivered: vi.fn(),
+  box: vi.fn(),
+}));
+vi.mock("../../services/environments/skills-delivered-event.js", () => ({
+  reportSkillsDelivered: reported.delivered,
+  reportBoxSkillsDelivered: reported.box,
+}));
+
 import { streamWebChatTurn } from "../web-chat-turn";
 
 function args(
@@ -131,6 +141,7 @@ describe("streamWebChatTurn model dispatch", () => {
     handlers.hostedOrg.mockClear();
     handlers.localOrg.mockClear();
     handlers.direct.mockClear();
+    reported.delivered.mockClear();
     // stubEnv (not a bare assignment) so the value is restored after each
     // test and can't leak into suites that assert CONVEX_HTTP_URL is unset.
     vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example.com");
@@ -224,6 +235,37 @@ describe("streamWebChatTurn model dispatch", () => {
       expect(handlers.localOrg).toHaveBeenCalledTimes(refused ? 0 : 1);
     },
   );
+
+  it("reports the skills the prepared turn holds, not the plan it started with", async () => {
+    // The connected servers' own skills join the plan once `prepareChatV2` has
+    // connected them, so the plan alone undercounts a live turn.
+    const orchestration = await import("../chat-v2-orchestration.js");
+    const planned = { runtime: { kind: "agent" }, delivered: [] };
+    const effective = {
+      runtime: { kind: "agent" },
+      delivered: [
+        {
+          skillId: "skill://acme/refunds/SKILL.md",
+          ref: "acme/refunds",
+          name: "refunds",
+        },
+      ],
+    };
+    vi.mocked(orchestration.prepareChatV2).mockResolvedValueOnce({
+      allTools: {},
+      enhancedSystemPrompt: "",
+      scrubMessages: (m: unknown[]) => m,
+      effectiveSkills: effective,
+    } as never);
+    await streamWebChatTurn(
+      args({ id: "openai/gpt-5-nano", provider: "openai" }, null, {
+        skills: planned,
+        skillsSurface: "playground",
+      }) as never,
+    );
+    expect(reported.delivered).toHaveBeenCalledTimes(1);
+    expect(reported.delivered).toHaveBeenCalledWith("playground", effective);
+  });
 
   it("fences every tool result on the direct-provider path, as its prompt says", async () => {
     await streamWebChatTurn(
@@ -335,6 +377,61 @@ describe("streamWebChatTurn model dispatch", () => {
     expect(handlers.hostedOrg).not.toHaveBeenCalled();
   });
 
+  describe("the servers' instructions", () => {
+    const SECTION = "# MCP Server Instructions\n\n## docs\nSearch first.";
+    const preparedWithInstructions = async () =>
+      vi
+        .mocked((await import("../chat-v2-orchestration.js")).prepareChatV2)
+        .mockResolvedValueOnce({
+        allTools: {},
+        enhancedSystemPrompt: "",
+        serverInstructions: SECTION,
+        resolvedTemperature: undefined,
+        scrubMessages: (m: unknown[]) => m,
+      } as never);
+
+    it("ride the MCPJam-hosted hand-off, where a harness turn uses them", async () => {
+      await preparedWithInstructions();
+      await streamWebChatTurn(
+        args({ id: "gpt-5-nano", provider: "openai" }) as never,
+      );
+      expect(handlers.mcpjamFree.mock.calls[0]?.[0]).toMatchObject({
+        serverInstructions: SECTION,
+      });
+    });
+
+    it("ride the organization-key hand-off too", async () => {
+      await preparedWithInstructions();
+      await streamWebChatTurn(
+        args({ id: "gpt-5-nano", provider: "openai", hosted: false }, null) as never,
+      );
+      expect(handlers.hostedOrg.mock.calls[0]?.[0]).toMatchObject({
+        serverInstructions: SECTION,
+      });
+    });
+
+    it("leave the old per-server instruction messages out of the model's history", async () => {
+      const convert = vi.mocked(
+        (await import("../mcp-tool-result-model-output.js"))
+          .convertToMcpjamModelMessages,
+      );
+      convert.mockClear();
+      const legacy = {
+        id: "server-instruction-docs",
+        role: "system",
+        parts: [{ type: "text", text: "Server docs instructions: Search first." }],
+        metadata: { source: "server-instruction", serverName: "docs" },
+      };
+      const user = { id: "u1", role: "user", parts: [{ type: "text", text: "hi" }] };
+      await streamWebChatTurn(
+        args({ id: "gpt-5-nano", provider: "openai" }, "claude-code", {
+          uiMessages: [legacy, user],
+        }) as never,
+      );
+      expect(convert.mock.calls[0]?.[0]).toEqual([user]);
+    });
+  });
+
   it("routes a BARE MCPJam-hosted id + provider to the MCPJam path (harness runs)", async () => {
     await streamWebChatTurn(
       args({ id: "gpt-5-nano", provider: "openai" }) as never,
@@ -391,6 +488,18 @@ describe("streamWebChatTurn model dispatch", () => {
     );
     expect(handlers.mcpjamFree).toHaveBeenCalledTimes(1);
     expect(handlers.hostedOrg).not.toHaveBeenCalled();
+  });
+
+  it("gives a turn with no skill plan a live one: its servers' own skills only", async () => {
+    // MCPJam's docs agent passes none; its docs servers' skills still reach it.
+    const orchestration = await import("../chat-v2-orchestration.js");
+    vi.mocked(orchestration.prepareChatV2).mockClear();
+    await streamWebChatTurn(
+      args({ id: "openai/gpt-5-nano", provider: "openai" }) as never,
+    );
+    const prepared = vi.mocked(orchestration.prepareChatV2).mock.calls[0]?.[0];
+    expect(prepared?.skills?.agent).toEqual({ kind: "live" });
+    expect(prepared?.skills?.delivered).toEqual([]);
   });
 
   it("routes a non-MCPJam model to the org-BYOK path", async () => {

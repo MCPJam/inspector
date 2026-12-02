@@ -111,7 +111,45 @@ import {
   getReadinessRunOperation,
   listReadinessRunsOperation,
   cancelReadinessRunOperation,
+  resumeReadinessRunOperation,
   getReadinessReportOperation,
+  listDirectoryFlowsOperation,
+  getDirectoryFlowOperation,
+  createDirectorySubmissionOperation,
+  listDirectorySubmissionsOperation,
+  getDirectorySubmissionOperation,
+  updateDirectorySubmissionOperation,
+  startDirectorySubmissionRunOperation,
+  getDirectorySubmissionResultsOperation,
+  createReviewerAttemptOperation,
+  listReviewerAttemptsOperation,
+  getReviewerAttemptOperation,
+  resumeReviewerAttemptOperation,
+  cancelReviewerAttemptOperation,
+  getDirectorySubmissionHandoffOperation,
+  listDirectorySubmissionFindingsOperation,
+  getDirectorySubmissionFindingOperation,
+  exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
+  listDirectorySubmissionEventsOperation,
+  recordDirectorySubmissionStatusOperation,
+  recordDirectorySubmissionSnapshotOperation,
+  importDirectoryFindingOperation,
+  draftDirectorySubmissionTestPlanOperation,
+  getDirectorySubmissionTestPlanOperation,
+  getDirectorySubmissionToolTestsOperation,
+  saveDirectorySubmissionTestPlanOperation,
+  exportDirectorySubmissionTestCasesOperation,
+  getDirectorySubmissionEvalsOperation,
+  importDirectorySubmissionTestCasesOperation,
+  setDirectorySubmissionEvalsOperation,
   startConformanceRunOperation,
   getConformanceRunOperation,
   listConformanceRunsOperation,
@@ -133,6 +171,9 @@ import {
   listGoalRunsOperation,
   getGoalRunOperation,
   listGoalRunSessionsOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -197,7 +238,48 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   getReadinessRunOperation,
   listReadinessRunsOperation,
   cancelReadinessRunOperation,
+  resumeReadinessRunOperation,
   getReadinessReportOperation,
+  // Directory submissions, like the readiness runs above; the delete is excluded.
+  listDirectoryFlowsOperation,
+  getDirectoryFlowOperation,
+  createDirectorySubmissionOperation,
+  listDirectorySubmissionsOperation,
+  getDirectorySubmissionOperation,
+  updateDirectorySubmissionOperation,
+  startDirectorySubmissionRunOperation,
+  getDirectorySubmissionResultsOperation,
+  createReviewerAttemptOperation,
+  listReviewerAttemptsOperation,
+  getReviewerAttemptOperation,
+  resumeReviewerAttemptOperation,
+  cancelReviewerAttemptOperation,
+  // Picking one up from its id, and recording what happened in the
+  // directory. The records change state, so each asks first.
+  getDirectorySubmissionHandoffOperation,
+  listDirectorySubmissionFindingsOperation,
+  getDirectorySubmissionFindingOperation,
+  exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
+  listDirectorySubmissionEventsOperation,
+  recordDirectorySubmissionStatusOperation,
+  recordDirectorySubmissionSnapshotOperation,
+  importDirectoryFindingOperation,
+  getDirectorySubmissionTestPlanOperation,
+  draftDirectorySubmissionTestPlanOperation,
+  saveDirectorySubmissionTestPlanOperation,
+  getDirectorySubmissionToolTestsOperation,
+  getDirectorySubmissionEvalsOperation,
+  setDirectorySubmissionEvalsOperation,
+  importDirectorySubmissionTestCasesOperation,
+  exportDirectorySubmissionTestCasesOperation,
   startConformanceRunOperation,
   getConformanceRunOperation,
   listConformanceRunsOperation,
@@ -291,6 +373,9 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   listGoalRunsOperation,
   getGoalRunOperation,
   listGoalRunSessionsOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -339,6 +424,10 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
  * throw: a drifted list should fail the build, not refuse to boot the server.
  */
 export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
+  get_chat_turn_approvals:
+    "Only the project API credential that started a durable turn can read its approvals.",
+  create_reviewer_handoff:
+    "The requester opens the sign-in link from the Readiness page. A chat tool would put that single-use link in the conversation.",
   // A person in the app reports through the Send feedback form, which shows
   // them where the text goes. A model-authored post to the MCPJam team from
   // inside someone's chat is a different act, and this surface declines it.
@@ -352,12 +441,20 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Launching spends model credits across a whole fan-out. The Swarms tab puts the journey, its targets and its session count in front of you first; a chat tool would start all of it from an id.",
   cancel_goal_run:
     "The Swarms tab has a Stop control with the run in front of you; a chat tool would cancel by id with none of that context.",
+  launch_swarm_run:
+    "Launching spends model credits on every goal of a swarm run. The swarm run page's Run again starts it with the run in front of you; a chat tool would start every goal from an id.",
+  stop_swarm_run:
+    "The swarm run page's Stop control shows the run being stopped; a chat tool would stop every goal run by id with none of that context.",
+  resume_swarm_run:
+    "Resuming spends model credits on the goals a stopped launch did not start; a chat tool would start them from an id with none of the run in view.",
   // Swarms authoring writes that REMOVE or SPEND. The reversible half of
   // authoring (create/update persona, journey, swarm) is advertised above —
   // you can see the result in the tab and undo it. These cannot be undone by
   // looking at them.
   delete_persona:
     "Takes a persona off the roster; the Swarms tab shows what still references it before you do.",
+  delete_directory_submission:
+    "Deletes a submission and every answer in it, and nothing restores them. A chat tool would delete by id with none of those answers in view; the API and CLI delete the one you name.",
   // PROJECT SECRET WRITES. The first two are excluded for a reason unrelated to
   // reversibility: the plaintext credential is an ARGUMENT, so it would transit
   // model context and be written into this chat's transcript before anything
@@ -421,9 +518,15 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
   generate_goals:
     "Same as generate_personas: spends, and the drafts want the picker the tab already has.",
   request_swarm_run_insights:
-    "Spends against the organization's shared daily insights budget. The Swarms tab has the button, next to the swarm run it applies to.",
+    "Counts against the organization's shared daily insight quota. The Swarms tab has the button, next to the swarm run it applies to.",
   cancel_swarm_run_insights:
     "Paired with the request above; offering the cancel without the request is an odd half-surface.",
+  request_eval_run_insights:
+    "Counts against the organization's shared daily insight quota. The run page has the Analyze button, next to the run it applies to.",
+  cancel_eval_run_insights:
+    "Paired with the request above; offering the cancel without the request is an odd half-surface.",
+  build_eval_run_findings:
+    "The first half of the run page's Analyze button, which builds findings and then requests the analysis in one click.",
   // Launches a browser and executes the caller's tool. The Apps tab renders
   // the same widget interactively, with the console and network panes beside
   // it — a chat tool would hand back a verdict with none of that context.
@@ -446,6 +549,30 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Reads back a session this toolset cannot create; the Sessions tab renders the transcript with its context.",
   get_chat_session_trace:
     "Paired with the read above; the Sessions tab renders the same spans in the trace viewer.",
+  // Session exports follow the transcript reads out, for the same privacy
+  // reason, and a ready export's bearer links would sit in this chat.
+  request_session_export:
+    "Exports whole conversations, and this toolset already keeps transcript reads out for privacy. A ready export's bearer download links would also sit in this chat's transcript. Available on REST/SDK/CLI/MCP.",
+  get_session_export:
+    "Paired with the request above: its answer carries bearer links to whole transcripts, which would sit in this chat's transcript.",
+  // Export destinations: bucket credentials and control of where an
+  // organization's transcripts land do not belong in a chat.
+  create_export_destination:
+    "The bucket credentials are arguments, so they would reach model context and this chat's transcript before anything could approve them. Available on REST/SDK/CLI.",
+  update_export_destination:
+    "Same as create_export_destination: replacing credentials carries them as arguments, and switching a destination decides where exports can go.",
+  delete_export_destination:
+    "Removes an organization's bucket configuration and its stored credentials, an admin's decision.",
+  test_export_destination:
+    "Writes into the organization's own bucket on its credentials; bucket control is an admin task.",
+  list_export_destinations:
+    "Organization bucket configuration is an admin surface, not a chat concern. Available on REST/SDK/CLI.",
+  get_export_destination:
+    "Paired with the list above: bucket configuration for an admin.",
+  summarize_recorded_app_actions:
+    "Reads evidence from goal-run sessions outside this chat. Available through the SDK, CLI and platform MCP.",
+  propose_eval_case:
+    "Reads another session's stored transcript and decisions. Use Save as test case in the chat; also available through the SDK, CLI and platform MCP.",
   // Scenarios (user testing).
   publish_study:
     "The User Testing tab owns publishing, with the share link and access mode shown inline — a chat tool would hand back a link with none of that context.",
@@ -597,6 +724,31 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Skill IDs are load-bearing on the agent catalog, not in in-app chat: the /skills surface lists the same rows with each one's pinnability inline, which is the half of the answer an id alone leaves out. Available on REST/CLI/MCP.",
   get_project_skill:
     "Paired with the list above; /skills renders the SKILL.md body next to the aggregateHash that says which version it is, and the body is mutable so that pairing is the point.",
+
+  open_mock_run:
+    "Starts a test run of a mock and returns its URL for a test harness. Runs belong to the harness that opens and closes them, not to a chat turn.",
+  reset_mock_run:
+    "Discards a run's records so a harness can start over. The harness that holds the run calls it; a chat turn does not own one.",
+  close_mock_run:
+    "Ends a test run and releases its records. Run lifecycle belongs to whoever opened the run.",
+
+  patch_mock_server:
+    "Changes one path of a mock and saves a version. It is an agent-surface edit that reports binding errors by path; chat has no place to show them.",
+  refresh_mock_server:
+    "Re-reads the real server and proposes changes to a mock. It dials the real server and returns a change list, which an agent surface reviews before saving.",
+
+  // Mock servers: authoring and the forwarding policy belong to the API, CLI and
+  // MCP agent surfaces, which hold the tier and the flag. Chat gets no mock tool.
+  create_mock_server:
+    "Authors a saved server that answers for a real one. The API, CLI and MCP agent surfaces carry it behind the backend's tier and flag check; chat would add a second door onto the same write.",
+  update_mock_server:
+    "Saves a new version of a mock from a full definition. Authoring goes through the agent surfaces, where a failed save reports the exact paths that were refused.",
+  get_mock_server:
+    "Reads a mock in bounded pages: a summary, then names and entries a page at a time, because a mock can hold hundreds of tools. Agents page through it on the API, CLI and MCP; a chat turn would spend its context on the pages.",
+  get_mock_forwarding_policy:
+    "The forwarding policy is read with the set call below on the agent surfaces; chat does not offer the pair.",
+  set_mock_forwarding_policy:
+    "Decides whether every mock in a workspace may call its real server, so who can reach those servers. It is gated on the agent catalog behind a person's approval, which chat does not have for this call.",
 };
 
 const OPERATIONS_BY_ID = new Map(

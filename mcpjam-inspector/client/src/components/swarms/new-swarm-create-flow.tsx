@@ -11,18 +11,13 @@
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@workos-inc/authkit-react";
-import { useConvex, useConvexAuth, useQuery } from "convex/react";
+import { useConvex, useConvexAuth } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
-import { Label } from "@mcpjam/design-system/label";
-import { Textarea } from "@mcpjam/design-system/textarea";
-import { ChevronLeft, Loader2, Paperclip, X } from "lucide-react";
-import { PersonaPickerPopover } from "@/components/swarms/persona-picker-popover";
+import { ChevronLeft, Loader2 } from "lucide-react";
+import { NewSwarmDescribeStep } from "./new-swarm-describe-step";
 import { ProgressStepper } from "@/components/shared/progress-stepper";
-import { RequiredMark } from "@/components/shared/required-mark";
-import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { SWARM_DESCRIPTION_MAX_CHARS } from "@/shared/swarm-description";
 import {
-  DESCRIBE_ATTACHMENT_ACCEPT,
   appendToDraft,
   readDescribeAttachment,
 } from "@/components/swarms/describe-attachment";
@@ -49,10 +44,7 @@ import {
 import { useComposerResolver } from "@/components/environment-composer/use-composer-resolver";
 import { useCloudServerReadiness } from "@/components/environment-composer/use-cloud-server-readiness";
 import { MAX_PERSONAS_PER_PROJECT } from "@/components/swarms/GenerateSwarmDialog";
-import {
-  PersonaPixelAvatar,
-  mintPersonaAvatarLook,
-} from "@/components/swarms/persona-pixel-avatar";
+import { mintPersonaAvatarLook } from "@/components/swarms/persona-pixel-avatar";
 import {
   NewSwarmConfirmStep,
   type ConfirmLaunchPayload,
@@ -67,7 +59,10 @@ import {
 import {
   buildEnvironmentSelectionKey,
   clearNewSwarmFlowDraft,
+  readLastSwarmDescribeSetup,
   readNewSwarmFlowDraft,
+  restoreLastSwarmTarget,
+  saveLastSwarmDescribeSetup,
   saveNewSwarmFlowDraft,
 } from "@/components/swarms/new-swarm-flow-draft";
 import {
@@ -78,29 +73,25 @@ import {
   SWARM_INTENSITY_PRESETS,
 } from "@/components/swarms/swarm-intensity";
 import {
-  SOLO_HERO_CHARACTERS,
-  SwarmHeroCharacters,
-} from "@/components/swarms/swarm-hero-characters";
-import {
-  SWARM_QUERIES,
   LaunchJourneyRunError,
   SwarmGenerateError,
-  fetchSwarmFundingPreview,
-  fundingChangeOf,
   generateSwarmPersonaBatch,
+  launchSwarmRun,
+  type LaunchRecordView,
+  type SwarmLaunchReply,
 } from "@/lib/swarm-api";
 import {
   alsoFailedNotice,
-  fundingChangedNotice,
-  fundingPreviewRuns,
-  fundingReviewNotice,
-  fundingUnverifiedNotice,
-  fundingSplitOf,
-  launchOutcomeNotice,
-  launchRunOverrides,
   withChosenIterations,
-  type FundingSplit,
 } from "@/components/swarms/swarm-funding-plan";
+import {
+  failedGoalError,
+  fundingRefusalNotice,
+  launchProblemsText,
+  newSwarmLaunchKey,
+  newSwarmLaunchRequest,
+  startsAfresh,
+} from "@/components/swarms/new-swarm-launch";
 import {
   MAX_RUBRIC_CRITERIA,
   mergeRubrics,
@@ -127,6 +118,15 @@ import {
 } from "@/lib/environment-label";
 import { type EnvironmentMoveRow } from "@/components/swarms/reused-environment-move";
 import { ErrorCard } from "@/components/ui/error-card";
+import {
+  launchedRunsOf,
+  restoredLaunchRows,
+  swarmLaunchNotice,
+  swarmLaunchRows,
+  useSwarmRunLaunch,
+  withLaunchProgress,
+  type SwarmLaunchRow,
+} from "./swarm-launch-progress";
 import { GuestSignInMessage } from "@/components/auth/GuestSignInMessage";
 import { WebApiError } from "@/lib/apis/web/base";
 import { signInRemedyMessage } from "@/lib/sign-in-required";
@@ -170,15 +170,6 @@ export function suggestSwarmName(now: Date): string {
 
 /** Backend cap on `swarms.name`. */
 const SWARM_NAME_MAX = 120;
-
-// Prefixed with "e.g." on purpose: the un-prefixed sentence read as filled-in
-// content, so users hit a disabled button with no idea the box was empty.
-const DESCRIBE_PLACEHOLDER =
-  "e.g. Finance ops reconciling payouts, and devs wiring up subscription billing.";
-
-/** Concurrent launches. Bounded so a 60-journey launch doesn't open 60
- * simultaneous requests, while still finishing in seconds. */
-const LAUNCH_CONCURRENCY = 4;
 
 /** Below this, an elapsed counter is noise rather than reassurance. */
 const ELAPSED_VISIBLE_AFTER_SECONDS = 3;
@@ -250,8 +241,6 @@ export type CreateSwarmDraft = {
   };
   judgeConfig?: GoalJudgeConfig;
   rubric?: ReturnType<typeof serializeRubricForWire>;
-  /** The launch wave this swarm names — see `swarmRunGroupId` on the runs. */
-  swarmRunGroupId?: string;
   idempotencyKey: string;
 };
 
@@ -283,83 +272,6 @@ export type CreateJourneyDraft = {
 
 type FlowPersona = ReusedPersona;
 
-/**
- * Tool-count hint for the grounding line, isolated so an older backend without
- * the query (or an unresolvable environment) can't break the form — the parent
- * wraps this in an ErrorBoundary and simply renders no hint.
- */
-function EnvironmentGroundingHint({
-  projectId,
-  environmentId,
-}: {
-  projectId: string;
-  environmentId: string;
-}) {
-  const inventory = useQuery(
-    SWARM_QUERIES.getEnvironmentToolInventory as any,
-    { projectId, environmentId } as any,
-  ) as
-    | {
-        environmentName: string;
-        serverCount: number;
-        toolCount: number;
-        capturedAt: number | null;
-      }
-    | null
-    | undefined;
-
-  // Absent, unresolvable, or nothing captured: say nothing. A "0 tools" line
-  // reads as a failure the user has to act on, when the real answer is that
-  // generation will fall back to describing the surface by name.
-  if (!inventory || inventory.toolCount === 0) return null;
-  return (
-    <p className="text-sm leading-relaxed text-muted-foreground">
-      Grounded on {inventory.toolCount}{" "}
-      {inventory.toolCount === 1 ? "tool" : "tools"} from{" "}
-      {inventory.environmentName}.
-    </p>
-  );
-}
-
-/**
- * Run `worker` over `items`, at most `limit` at a time, and STOP SCHEDULING
- * once `worker` reports the wave is doomed.
- *
- * The stop signal exists for one failure: an organization that hits its credit
- * limit. Every remaining launch in the wave will be rejected for exactly the
- * same reason, so firing them costs a round-trip each and produces N identical
- * banners. A worker returns `"stop"` and no further item is picked up.
- *
- * Requests ALREADY in flight are not cancelled here — a launch is a POST that
- * may have already created a durable run row, and aborting the client half
- * would leave one running with nobody watching. They are allowed to settle;
- * the caller deduplicates their errors so one billing message is shown, not
- * `limit` of them.
- */
-async function runWithConcurrency<T>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<void | "stop">,
-): Promise<void> {
-  let cursor = 0;
-  let stopped = false;
-  const runners = Array.from(
-    { length: Math.min(limit, items.length) },
-    async () => {
-      while (cursor < items.length) {
-        if (stopped) return;
-        const index = cursor;
-        cursor += 1;
-        if ((await worker(items[index])) === "stop") {
-          stopped = true;
-          return;
-        }
-      }
-    },
-  );
-  await Promise.all(runners);
-}
-
 function errorMessageOf(err: unknown, fallback: string): string {
   // The org's AI key policy refused it: name every dependency that can't run
   // on the organization's providers, not only the first. A refusal with no
@@ -382,7 +294,6 @@ export function NewSwarmCreateFlow({
   onCreatePersona,
   onCreateJourney,
   onUpdateJourney,
-  launchJourney,
   onCancel,
   onDone,
   onOpenSession,
@@ -418,37 +329,17 @@ export function NewSwarmCreateFlow({
       goal?: string;
     },
   ) => Promise<void>;
-  launchJourney: (
-    journeyId: string,
-    /**
-     * `environmentIds` was MISSING here while the call site below passed it —
-     * and type-checked anyway, because a conditional spread defeats excess
-     * property checking. The per-run environment fan-out (which now also
-     * carries the model matrix: two cells on one client differ only by their
-     * environment id) was therefore invisible to this interface, one rename
-     * away from being silently dropped.
-     */
-    opts?: {
-      swarmRunGroupId?: string;
-      environmentIds?: string[];
-      sessionsPerTarget?: number;
-      /** Sponsored conversations the person was shown for THIS run. */
-      expectedSponsored?: number;
-    },
-  ) => Promise<
-    { status: "launched"; runId?: string } | { status: "already_launching" }
-  >;
   onCancel: () => void;
   /** Hands back a label per launched run so the swarm page can name the
-   * groups after the persona and journey instead of a run id. The wave id
-   * is this launch's durable home — Findings is the default tab. */
+   * groups after the persona and journey instead of a run id. The swarm run
+   * id is this launch's durable home — Findings is the default tab. */
   onDone: (
     runLabels: Map<string, string>,
     swarmRunGroupId?: string | null,
   ) => void;
   /**
    * Follow a live finding to its evidence. `swarmRunGroupId` is this launch's
-   * wave id, so the caller can send the user to the swarm's OWN page (the run's
+   * swarm run id, so the caller can send the user to the swarm's OWN page (the run's
    * durable home) rather than the flat Sessions list — the wizard's Running
    * step has no URL of its own, so that page is what makes leaving reversible.
    * `null` only when nothing has launched yet.
@@ -497,6 +388,7 @@ export function NewSwarmCreateFlow({
     allowEmptyServerSelection: false,
   });
   const { user: workOsUser } = useAuth();
+  const userId = workOsUser?.id;
   const { isAuthenticated } = useConvexAuth();
   const isUserReady = useDbUserReady();
   const { isEnsuringUser } = useDbUserBootstrapStatus();
@@ -523,12 +415,16 @@ export function NewSwarmCreateFlow({
    * membership query re-resolve — and a remount used to throw away a whole
    * generated slate. See `new-swarm-flow-draft.ts`.
    */
-  const [restoredDraft] = useState(() => readNewSwarmFlowDraft(projectId));
+  const [restoredDraft] = useState(() => readNewSwarmFlowDraft(projectId, userId));
+  const [lastSetup] = useState(() =>
+    readLastSwarmDescribeSetup(projectId, userId),
+  );
   const [step, setStep] = useState<"describe" | "confirm" | "running">(
     restoredDraft?.step ?? "describe",
   );
-  const [draft, setDraft] = useState(restoredDraft?.description ?? "");
-  const attachInputRef = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState(
+    restoredDraft?.description ?? lastSetup?.description ?? "",
+  );
   // A file whose read a remount cut short. Kept, and re-persisted, until a
   // file is attached successfully: its text is still missing from the draft
   // however many remounts later. It does not hold Continue — only a live read
@@ -541,7 +437,6 @@ export function NewSwarmCreateFlow({
       ? `Reading ${interruptedFile} was interrupted when this view reloaded. Attach it again.`
       : null,
   );
-  const [draggingFile, setDraggingFile] = useState(false);
   // The file being read, one at a time. Continue waits on it: a read that
   // settled after generation started would append text the personas were
   // never generated from. Persisted so a remount mid-read can say so.
@@ -589,8 +484,13 @@ export function NewSwarmCreateFlow({
   const [targetState, setTargetState] = useState<EnvironmentComposerState>(
     () => restoredDraft?.targetState ?? emptyComposerState(),
   );
-  /** One-shot auto-seed — never overwrite after the user clears or edits. */
-  const targetSeededRef = useRef(false);
+  const targetSeed = useRef<"pending" | "fallback" | "ready">(
+    restoredDraft?.targetInitialized ? "ready" : "pending",
+  );
+  const handleTargetChange = (next: EnvironmentComposerState) => {
+    targetSeed.current = "ready";
+    setTargetState(next);
+  };
   /** Env ids after materialize (compose path). Cleared when the composer changes. */
   const [resolvedEnvironmentIds, setResolvedEnvironmentIds] = useState<
     string[] | null
@@ -604,7 +504,6 @@ export function NewSwarmCreateFlow({
   >(restoredDraft?.createdEnvOverlay ?? []);
   const [materializing, setMaterializing] = useState(false);
   /** "Add existing personas" popover. */
-  const [personaPickerOpen, setPersonaPickerOpen] = useState(false);
   // Sizes GENERATION only — how many personas and goals the Describe step
   // asks for. Confirm no longer picks it: iterations is the control there.
   const pushIntensity = restoredDraft?.pushIntensity ?? DEFAULT_SWARM_INTENSITY;
@@ -642,12 +541,14 @@ export function NewSwarmCreateFlow({
     [],
   );
   const [reusedIds, setReusedIds] = useState<string[]>(
-    restoredDraft?.reusedIds ?? [],
+    restoredDraft?.reusedIds ?? lastSetup?.reusedIds ?? [],
   );
   const [proposed, setProposed] = useState<ProposedPersona[]>(
     restoredDraft?.proposed ?? [],
   );
-  const [launchedRuns, setLaunchedRuns] = useState<SwarmLaunchedRun[]>(
+  // The runs a restored draft shows until its swarm run's launch loads. A new
+  // launch clears them.
+  const [draftRuns, setDraftRuns] = useState<SwarmLaunchedRun[]>(
     restoredDraft?.launchedRuns ?? [],
   );
   const [generating, setGenerating] = useState(false);
@@ -655,6 +556,16 @@ export function NewSwarmCreateFlow({
   const [generatingSince, setGeneratingSince] = useState<number | null>(null);
   const generationElapsedSeconds = useElapsedSeconds(generatingSince);
   const [launching, setLaunching] = useState(false);
+  // One row per planned goal from Start swarm on. Once the server replies,
+  // each row reads its goal from the launch (`withLaunchProgress` below).
+  const [plannedRows, setPlannedRows] = useState<SwarmLaunchRow[]>(() =>
+    restoredDraft?.launch.swarmRunId && restoredDraft.launch.targets
+      ? restoredLaunchRows(
+          restoredDraft.launch.targets,
+          restoredDraft.launchedRuns,
+        )
+      : [],
+  );
   // A generation that was in flight when this flow was remounted cannot be
   // resumed: the request belonged to the unmounted component. Saying so beats
   // restoring a Describe step that looks like the user never pressed Continue.
@@ -663,7 +574,13 @@ export function NewSwarmCreateFlow({
       ? "Persona generation was interrupted when this view reloaded. Nothing was saved — press Continue to generate again."
       : null,
   );
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Interrupted before the server replied: the launch may have begun, and
+  // Start swarm replays it by its key rather than starting it twice.
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    restoredDraft?.launching && !restoredDraft.launch.swarmRunId
+      ? "Swarm startup was interrupted. Press Start swarm to retry."
+      : null,
+  );
   /**
    * The backend refused generation because the visitor is anonymous. Held
    * separately from `errorMessage` because the remedy is a control, not a
@@ -676,11 +593,6 @@ export function NewSwarmCreateFlow({
   // Sync latch: `generating`/`launching` are state, so two fast clicks in one
   // tick would both see the old value and fire twice.
   const inFlightRef = useRef(false);
-  // Labels for Overview session grouping — set at launch, handed to onDone
-  // when the user leaves Running (Cancel / Stop / Look now).
-  const launchedRunLabelsRef = useRef<Map<string, string>>(
-    new Map(restoredDraft?.runLabels ?? []),
-  );
   // Rows a previous attempt already created. A launch failure leaves the user
   // on Confirm with a Retry, and without this the retry would create every
   // persona and journey a SECOND time — the rows are already real, only the
@@ -708,23 +620,30 @@ export function NewSwarmCreateFlow({
   // stopped on it, and the sentence explaining why it stopped.
   const [fundingRefreshKey, setFundingRefreshKey] = useState(0);
   const [fundingNotice, setFundingNotice] = useState<string | null>(null);
-  // What the Running screen says about a launch that stopped partway. The toast
-  // that announces it disappears, and the screen then shows only the runs that
-  // did launch, so the explanation stays until it is dismissed.
-  const [launchNotice, setLaunchNotice] = useState<string | null>(null);
   /**
-   * The wave id for THIS swarm, minted once and reused across a retry.
-   *
-   * A partial failure leaves some journeys launched and some not; the retry
-   * replays the launched ones' idempotency keys, and the backend returns the
-   * runs it already created — stamped with the wave they were born into.
-   * Minting a fresh id on retry would file the newly-succeeding runs under a
-   * different wave and split one user-visible swarm across two rows in the
-   * Overview.
+   * The server launch this flow started: its swarm run, its record as the
+   * reply had it, and why a persona or goal was left out of it. The swarm
+   * run's own read takes over once it loads, so the rows follow the server
+   * after the reply and after a reload (the draft keeps the swarm run id).
    */
-  const persistedRunGroupIdRef = useRef<string | null>(
-    restoredDraft?.launch.runGroupId ?? null,
+  const [serverLaunch, setServerLaunch] = useState<{
+    swarmRunId: string;
+    reply: LaunchRecordView | null;
+    creationIssue: string | null;
+  } | null>(() =>
+    restoredDraft?.launch.swarmRunId
+      ? {
+          swarmRunId: restoredDraft.launch.swarmRunId,
+          reply: null,
+          creationIssue: null,
+        }
+      : null,
   );
+  /**
+   * Part of the launch's idempotency key, bumped when a refused launch cannot
+   * be replayed (`startsAfresh`) so the next one is planned again.
+   */
+  const launchAttemptRef = useRef(restoredDraft?.launch.launchAttempt ?? 0);
   /**
    * Stable prefix for this authoring session's idempotency keys.
    *
@@ -741,10 +660,45 @@ export function NewSwarmCreateFlow({
     restoredDraft?.launch.swarmId ?? null,
   );
 
+  // Where the server's launch stands: live from the swarm run once it loads,
+  // the reply until then.
+  const liveLaunch = useSwarmRunLaunch(
+    projectId,
+    serverLaunch?.swarmRunId ?? null,
+  );
+  const launchRecord = liveLaunch ?? serverLaunch?.reply ?? null;
+  const launchRows = useMemo(
+    () => withLaunchProgress(plannedRows, createdTargets, launchRecord),
+    [createdTargets, launchRecord, plannedRows],
+  );
+  const launchedRuns = useMemo(
+    () =>
+      launchRecord ? launchedRunsOf(createdTargets, launchRecord) : draftRuns,
+    [createdTargets, draftRuns, launchRecord],
+  );
+  // Stays on the Running screen until dismissed: a launch that ended without
+  // starting every goal says why beside the runs that did start.
+  const launchNotice = useMemo(
+    () =>
+      swarmLaunchNotice({
+        launch: launchRecord,
+        targets: createdTargets,
+        creationIssue: serverLaunch?.creationIssue ?? null,
+      }),
+    [createdTargets, launchRecord, serverLaunch],
+  );
+  // Labels for Overview session grouping, handed to onDone when the user
+  // leaves Running.
+  const runLabels = useMemo(
+    () => new Map(launchedRuns.map((run) => [run.runId, run.label])),
+    [launchedRuns],
+  );
+
   const envList = useMemo(() => environments ?? [], [environments]);
 
   useEffect(() => {
-    if (targetSeededRef.current) return;
+    if (targetSeed.current === "ready") return;
+    if (targetSeed.current === "fallback" && !environmentsEnabled) return;
     // Wait until the queries that feed the seed have settled — but only when
     // those queries are actually enabled. A skipped host/attachment query
     // reports loading forever (`undefined`), which used to block seeding for
@@ -760,35 +714,49 @@ export function NewSwarmCreateFlow({
     // Any non-empty stack or customized flag means the user already touched
     // the composer; do not overwrite a slot-only edit that landed before seed.
     if (
-      targetState.customized ||
-      targetState.environmentIds.length > 0 ||
-      targetState.stack.hostIds.length > 0 ||
-      targetState.stack.serverAttachmentId != null ||
-      targetState.stack.skillSelection != null ||
-      targetState.stack.computerEnvironmentId != null
+      targetSeed.current === "pending" &&
+      (targetState.customized ||
+        targetState.environmentIds.length > 0 ||
+        targetState.stack.hostIds.length > 0 ||
+        targetState.stack.serverAttachmentId != null ||
+        targetState.stack.skillSelection != null ||
+        targetState.stack.computerEnvironmentId != null)
     ) {
-      targetSeededRef.current = true;
+      targetSeed.current = "ready";
       return;
     }
-    // If flag toggles off, don't carry forward stale environments from the prior state.
     const effectiveEnvList = environmentsEnabled ? envList : [];
-    const next = defaultComposerState({
-      environments: effectiveEnvList,
-      hosts,
-      preferredHostId: previewedHostId,
-      preferredEnvironmentId: previewedEnvironmentId,
-      serverAttachments: serverAttachments.filter(
-        (group) => group.serverIds.length > 0,
-      ),
-      environmentsEnabled,
-    });
+    const offerableAttachments = serverAttachments.filter(
+      (group) => group.serverIds.length > 0,
+    );
+    const next =
+      lastSetup
+        ? restoreLastSwarmTarget(
+            lastSetup.targetState,
+            effectiveEnvList,
+            hosts,
+            offerableAttachments,
+          )
+        : defaultComposerState({
+            environments: effectiveEnvList,
+            hosts,
+            preferredHostId: previewedHostId,
+            preferredEnvironmentId: previewedEnvironmentId,
+            serverAttachments: offerableAttachments,
+            environmentsEnabled,
+          });
     // Latch only once something was actually seeded. Latching first meant a
     // mount where hosts and environments were both momentarily empty — `next`
     // is null then — latched forever and never re-seeded when the queries
     // landed, leaving the composer blank for the rest of the flow.
     // `use-swarm-default-target.ts` has always done it in this order.
     if (!next) return;
-    targetSeededRef.current = true;
+    // Keep the editable stack usable while named Environments are unavailable.
+    // If the flag arrives later, replace the automatic fallback exactly once.
+    targetSeed.current =
+      !environmentsEnabled && lastSetup?.targetState.environmentIds.length
+        ? "fallback"
+        : "ready";
     setTargetState(next);
   }, [
     attachmentsLoading,
@@ -801,6 +769,7 @@ export function NewSwarmCreateFlow({
     hostsQueryEnabled,
     isAuthenticated,
     isUserReady,
+    lastSetup,
     previewedEnvironmentId,
     previewedHostId,
     projectId,
@@ -878,9 +847,8 @@ export function NewSwarmCreateFlow({
     setCreatedTargets(null);
     setFundingNotice(null);
     persistedEnvironmentKeyRef.current = null;
-    // Those rows are no longer the ones we'd relaunch, so the wave they were
+    // Those rows are no longer the ones we'd relaunch, so the swarm they were
     // going to join is void too — the next attempt is a genuinely new swarm.
-    persistedRunGroupIdRef.current = null;
     persistedSwarmIdRef.current = null;
     flowIdRef.current = null;
   }, [environmentSelectionKey]);
@@ -967,9 +935,9 @@ export function NewSwarmCreateFlow({
       ? false
       : wantsGenerate
       ? canGenerate
-      : reusedIds.length > 0;
+      : reusedPersonas.length > 0;
 
-  /** Why the primary button is disabled, or a short summary when it isn't. */
+  /** Why Continue is disabled, or the count when using only saved personas. */
   const continueHint = (() => {
     if (generating || materializing) return null;
     if (!canContinue) {
@@ -991,35 +959,21 @@ export function NewSwarmCreateFlow({
             ? "Finishing account setup…"
             : "Account setup did not finish — refresh and try again.";
         }
-        return environmentsEnabled
-          ? "Pick an environment or clients to generate against."
-          : "Pick clients to generate against.";
+        return "Pick clients to generate against.";
       }
       if (personaList.length > 0) {
         return "Describe your users, or pick a persona you already have.";
       }
       return "Describe your users to continue.";
     }
-    const reused = reusedIds.length;
-    const fresh = preset.personaCount;
-    if (wantsGenerate && reused > 0) {
-      return `${reused} existing · ${fresh} new on next step`;
-    }
-    if (wantsGenerate) {
-      return `${fresh} new ${
-        fresh === 1 ? "persona" : "personas"
-      } on next step`;
-    }
+    if (wantsGenerate) return null;
+    const reused = reusedPersonas.length;
     return `${reused} ${reused === 1 ? "persona" : "personas"} selected`;
   })();
 
   const materializeArgs = useCallback(
     () => ({
       projectId,
-      // The same source `SwarmTargetComposer` gets as `draftNameHint`. Built
-      // from the description, one setup landed under two different names
-      // depending on whether the user saved a draft or let launch materialize
-      // it — and a prose paragraph is a poor environment name either way.
       stackName: swarmName.trim() || draft.trim() || "Swarm setup",
       legos: targetState.stack,
       hostName: hostNameById,
@@ -1170,6 +1124,15 @@ export function NewSwarmCreateFlow({
     targetState,
   ]);
 
+  const continueToConfirm = useCallback(() => {
+    saveLastSwarmDescribeSetup(projectId, userId, {
+      description: draft,
+      targetState,
+      reusedIds: reusedPersonas.map((persona) => persona._id),
+    });
+    setStep("confirm");
+  }, [draft, projectId, reusedPersonas, targetState, userId]);
+
   const handleGenerate = useCallback(async () => {
     if (!canGenerate || inFlightRef.current) return;
     inFlightRef.current = true;
@@ -1184,7 +1147,7 @@ export function NewSwarmCreateFlow({
       location: "swarms",
       intensity: pushIntensity,
       personaCount: preset.personaCount,
-      reusedPersonas: reusedIds.length,
+      reusedPersonas: reusedPersonas.length,
     });
     try {
       setMaterializing(true);
@@ -1227,7 +1190,6 @@ export function NewSwarmCreateFlow({
       setCreatedTargets(null);
       setFundingNotice(null);
       persistedEnvironmentKeyRef.current = null;
-      persistedRunGroupIdRef.current = null;
       persistedSwarmIdRef.current = null;
       flowIdRef.current = null;
       // Avatar looks are minted NOW, not at persist time, so the Confirm
@@ -1251,7 +1213,7 @@ export function NewSwarmCreateFlow({
         personasRequested: preset.personaCount,
         personasReturned: result.personas.length,
       });
-      setStep("confirm");
+      continueToConfirm();
     } catch (err) {
       setMaterializing(false);
       // A model limit is owned by its dialog, which carries the same sentence
@@ -1287,12 +1249,12 @@ export function NewSwarmCreateFlow({
   }, [
     canGenerate,
     composeMode,
+    continueToConfirm,
     draft,
     preset,
     projectId,
     pushIntensity,
     resolveTargets,
-    reusedIds.length,
     reusedPersonas,
   ]);
 
@@ -1346,15 +1308,15 @@ export function NewSwarmCreateFlow({
     creationIssueRef.current = null;
     setCreatedTargets(null);
     setFundingNotice(null);
-    persistedRunGroupIdRef.current = null;
     persistedSwarmIdRef.current = null;
     flowIdRef.current = null;
     setProposed([]);
-    setStep("confirm");
-  }, [resolveTargets]);
+    continueToConfirm();
+  }, [continueToConfirm, resolveTargets]);
 
   const handleContinue = useCallback(() => {
     if (!canContinue) return;
+    targetSeed.current = "ready";
     if (wantsGenerate) {
       void handleGenerate();
       return;
@@ -1381,6 +1343,11 @@ export function NewSwarmCreateFlow({
       // window if the flag is held for the whole of it, preflight included.
       inFlightRef.current = true;
       setLaunching(true);
+      setPlannedRows(
+        swarmLaunchRows(proposed, payload.reusedTargets, persistedTargetsRef.current),
+      );
+      setDraftRuns([]);
+      setStep("running");
 
       // The preflight has two bail-outs — a `resolveTargets` throw, and no
       // resolvable host — and BOTH must release the latch or the exits stay
@@ -1391,6 +1358,10 @@ export function NewSwarmCreateFlow({
         null;
       let readyToLaunch = false;
       try {
+        // Minted before anything is written, in the commit that opens the
+        // Running step, so the draft holds it before the first row exists: a
+        // reload then replays those rows instead of writing them twice.
+        flowIdRef.current ??= crypto.randomUUID();
         if (
           proposed.length > 0 ||
           composeMode ||
@@ -1422,13 +1393,13 @@ export function NewSwarmCreateFlow({
         if (!readyToLaunch) {
           inFlightRef.current = false;
           setLaunching(false);
+          setStep("confirm");
         }
       }
       if (!readyToLaunch) return;
 
       setErrorMessage(null);
       setFundingNotice(null);
-      setLaunchNotice(null);
 
       let firstError: string | null = null;
       /**
@@ -1437,43 +1408,18 @@ export function NewSwarmCreateFlow({
        * that otherwise went through still says it.
        */
       let creationIssue: string | null = null;
-      /**
-       * Set when a launch came back 402. Distinct from `firstError` because it
-       * changes what the summary SAYS: "some runs were rejected" is advice to
-       * retry, and retrying a credit limit cannot work.
-       */
-      let billingBlocked = false;
-      /** A model limit that already opened its own dialog. Kept apart from
-       * `billingBlocked` so the wave's copy never mis-names which cap refused. */
-      let limitDialogBlocked = false;
-      /**
-       * The 402's own message, kept SEPARATE from `firstError`. The billing
-       * summary has to state the hard stop, and `firstError` may already hold
-       * an unrelated transient failure that settled first — rendering that one
-       * under "Launched N of M" is precisely the retry-this advice the billing
-       * branch exists to avoid.
-       */
-      let billingError: string | null = null;
-      /** Set when the backend refused a run because its sponsored split had moved. */
-      let fundingChange = undefined as ReturnType<typeof fundingChangeOf>;
       let targets: LaunchTarget[] = [];
-      let launched = 0;
-      const runLabels = new Map<string, string>();
-      const launchedBatch: SwarmLaunchedRun[] = [];
+      let reply: SwarmLaunchReply | null = null;
+      /** Why the launch call was refused, when it was. */
+      let refusal: unknown = null;
 
       // Every exit from here has to clear the latch. Without the finally, an
       // unexpected throw would leave the button spinning on "Creating &
       // launching…" with Cancel disabled — the user's only escape a reload.
       try {
-        // Minted INSIDE the try so the finally covers them. `crypto.randomUUID`
-        // is undefined outside a secure context (e.g. http://<lan-ip>:6274, the
-        // self-hosted address the app now supports), so it throws there — and a
-        // throw out beyond the finally would strand the latch. Still OUTSIDE the
-        // retry branch below: a retry has to reuse the same wave and keys, or one
-        // swarm lands as two rows in the Overview and the backend can't recognise
-        // the replay.
-        persistedRunGroupIdRef.current ??= crypto.randomUUID();
-        const swarmRunGroupId = persistedRunGroupIdRef.current;
+        // Already minted with the preflight above, so this reads it. OUTSIDE
+        // the retry branch below: a retry has to reuse the same keys, or the
+        // backend can't recognise the replay.
         flowIdRef.current ??= crypto.randomUUID();
         const flowId = flowIdRef.current;
 
@@ -1506,10 +1452,6 @@ export function NewSwarmCreateFlow({
               ...(payload.rubric.length > 0
                 ? { rubric: serializeRubricForWire(payload.rubric) }
                 : {}),
-              // Ties the swarm to the wave its runs carry. Without it the
-              // Overview falls back to each journey's authoring swarm, which
-              // for a reused journey names someone else's swarm.
-              swarmRunGroupId,
               idempotencyKey: `${flowId}:swarm`,
             });
           } catch (err) {
@@ -1629,6 +1571,17 @@ export function NewSwarmCreateFlow({
                 err,
                 "A persona could not be created.",
               );
+              const error = errorMessageOf(
+                err,
+                "The persona could not be created. Try again from swarm setup.",
+              );
+              setPlannedRows((rows) =>
+                rows.map((row) =>
+                  row.personaId === persona.key
+                    ? { ...row, status: "failed", error }
+                    : row,
+                ),
+              );
               firstError ??= creationIssue;
               continue;
             }
@@ -1666,6 +1619,7 @@ export function NewSwarmCreateFlow({
                   journey.name?.trim() || journey.goal.slice(0, 40);
                 targets.push({
                   journeyId,
+                  launchProgressKey: `${persona.key}:${journey.key}`,
                   label: `${persona.name} · ${goalLabel}`,
                   goalLabel,
                   personaId: personaRefId,
@@ -1680,6 +1634,17 @@ export function NewSwarmCreateFlow({
                 creationIssue ??= errorMessageOf(
                   err,
                   "A goal could not be created.",
+                );
+                const error = errorMessageOf(
+                  err,
+                  "The goal could not be created. Try again from swarm setup.",
+                );
+                setPlannedRows((rows) =>
+                  rows.map((row) =>
+                    row.key === `${persona.key}:${journey.key}`
+                      ? { ...row, status: "failed", error }
+                      : row,
+                  ),
                 );
                 firstError ??= creationIssue;
               }
@@ -1702,179 +1667,32 @@ export function NewSwarmCreateFlow({
         // so a counter moved since reaches the preview and the launch here.
         targets = withChosenIterations(targets, iterationsByPersona);
 
-        // ── Sponsored split: verify, then launch ──────────────────────────
-        //
-        // Every run has a goal id now, so ask the backend how THIS launch's
-        // conversations would be funded (sponsored versus the organization's
-        // credits). Stop BEFORE creating any run only when that split is worse
-        // than what was on screen: fewer sponsored, so more on org credits.
-        // Compare only goals covered by the display: sponsorship for new goals
-        // must not mask a drop for existing goals. A split at least as good as
-        // the one shown launches in the same click. Each run is
-        // launched with its previewed sponsored count, so the backend refuses
-        // it (409) rather than moving conversations onto org credits.
-        //
-        // A preview that fails, or sponsorship not applying here, is the
-        // launch exactly as it was before this existed.
-        let expectedSponsoredByRun: number[] | null = null;
-        let fundingSplit: FundingSplit | null = null;
-        let shownGoalsSplit: FundingSplit | null = null;
+        // One call launches every goal. The server checks the sponsored split
+        // against the one Confirm showed, starts the first goal and replies,
+        // then starts the rest in this order: one at a time when any
+        // conversation is sponsored, so each run gets the count it was priced
+        // at. A refusal means nothing started.
         if (targets.length > 0) {
+          const request = newSwarmLaunchRequest({
+            projectId,
+            swarmId: swarmRefId,
+            targets,
+            environmentIds: envPayload?.environmentIds ?? null,
+            shownSponsored: payload.funding.shownSponsored,
+          });
           try {
-            const preview = await fetchSwarmFundingPreview(
-              projectId,
-              fundingPreviewRuns(targets, envPayload?.environmentIds ?? null),
-            );
-            fundingSplit = fundingSplitOf(preview, targets.length);
-            if (fundingSplit) {
-              expectedSponsoredByRun = preview.runs.map((run) => run.sponsored);
-              const shownRuns = preview.runs.filter((_, index) =>
-                payload.funding.shownJourneyIds.includes(
-                  targets[index].journeyId,
-                ),
-              );
-              shownGoalsSplit = fundingSplitOf(
-                { ...preview, runs: shownRuns },
-                payload.funding.shownJourneyIds.length,
-              );
-            }
-          } catch {
-            // Handled below with the "no usable split" case.
+            reply = await launchSwarmRun({
+              ...request,
+              idempotencyKey: newSwarmLaunchKey(
+                flowId,
+                launchAttemptRef.current,
+                request,
+              ),
+            });
+          } catch (err) {
+            refusal = err;
           }
         }
-        // No usable split at launch (the check failed, sponsorship stopped
-        // applying, or it answered for a different number of runs). With no
-        // split on screen that is an ordinary launch. With sponsored
-        // conversations shown, launching unchecked could move some onto org
-        // credits, so stop, refresh what is shown, and let them launch again.
-        //
-        // Both stops return before the launch's own summary, so a failure from
-        // earlier in this pass (a goal that could not be created) is said here.
-        const shownSponsored = payload.funding.shownSponsored;
-        if (!shownGoalsSplit && (shownSponsored ?? 0) > 0) {
-          setFundingNotice(fundingUnverifiedNotice());
-          if (firstError) setErrorMessage(alsoFailedNotice(firstError));
-          setFundingRefreshKey((key) => key + 1);
-          return;
-        }
-        if (
-          shownGoalsSplit &&
-          shownSponsored !== null &&
-          shownGoalsSplit.sponsored < shownSponsored
-        ) {
-          setFundingNotice(
-            fundingReviewNotice({
-              shown: shownSponsored,
-              now: shownGoalsSplit,
-              partial: payload.funding.shownJourneyIds.length < targets.length,
-            }),
-          );
-          if (firstError) setErrorMessage(alsoFailedNotice(firstError));
-          setFundingRefreshKey((key) => key + 1);
-          return;
-        }
-        // With sponsored conversations in the wave, runs launch one at a time
-        // in the order the preview counted them, so each run's expected count
-        // is exactly what the backend will allocate to it.
-        const launchConcurrency = fundingSplit?.sponsored
-          ? 1
-          : LAUNCH_CONCURRENCY;
-
-        await runWithConcurrency(
-          targets,
-          launchConcurrency,
-          async (target) => {
-            try {
-              const result = await launchJourney(target.journeyId, {
-                swarmRunGroupId,
-                // The Describe selection and the Confirm iterations, applied
-                // to THIS run only (see `launchRunOverrides`, which the
-                // sponsored-split preview shares so it asks about exactly
-                // these runs). Just-created targets send neither: they are
-                // born with both.
-                ...launchRunOverrides(
-                  target,
-                  envPayload?.environmentIds ?? null,
-                ),
-                ...(expectedSponsoredByRun
-                  ? {
-                      expectedSponsored:
-                        expectedSponsoredByRun[targets.indexOf(target)],
-                    }
-                  : {}),
-              });
-              if (result.status === "launched") {
-                launched += 1;
-                if (result.runId) {
-                  runLabels.set(result.runId, target.label);
-                  launchedBatch.push({
-                    runId: result.runId,
-                    journeyId: target.journeyId,
-                    personaId: target.personaId,
-                    personaName: target.personaName,
-                    personaRole: target.personaRole,
-                    ...(target.avatarShape !== undefined
-                      ? { avatarShape: target.avatarShape }
-                      : {}),
-                    ...(target.avatarPalette !== undefined
-                      ? { avatarPalette: target.avatarPalette }
-                      : {}),
-                    label: target.label,
-                    ...(target.goalLabel
-                      ? { goalLabel: target.goalLabel }
-                      : {}),
-                  });
-                }
-              }
-            } catch (err) {
-              // The sponsored split moved under this run. Nothing was created
-              // for it, and the rest of the wave stops with it: continuing
-              // would launch runs against a split nobody looked at, and the
-              // only way to make them go through is more org credits.
-              const change = fundingChangeOf(err);
-              if (change) {
-                fundingChange = change;
-                return "stop";
-              }
-              // The limit dialog already carries this sentence plus the
-              // actions that clear it, so record NO message — an inline copy
-              // would say the same thing twice with nothing to act on. The
-              // wave still stops, for the same reason a 402 does.
-              //
-              // Tracked on its OWN flag, not `billingBlocked`: that one's copy
-              // names the organization's credit limit, which is a different
-              // refusal from a model limit and would mis-name this one.
-              if (
-                err instanceof LaunchJourneyRunError &&
-                err.limitDialogRaised
-              ) {
-                limitDialogBlocked = true;
-                return "stop";
-              }
-              // BILLING is terminal for the WHOLE wave, not for this target.
-              // Every sibling would be rejected identically, so stop
-              // scheduling and report the limit ONCE — `firstError` already
-              // deduplicates the message for the launches that were in flight
-              // when the first 402 came back.
-              if (err instanceof LaunchJourneyRunError && err.status === 402) {
-                billingBlocked = true;
-                // Recorded on its OWN slot so the billing summary always says
-                // "credit limit" even when an unrelated failure settled first,
-                // and `??=` on both so each keeps the earliest of its kind.
-                // `firstError` still gets it as a fallback: when the 402 is the
-                // only failure and nothing launched, it is the whole story.
-                billingError ??= err.message;
-                firstError ??= err.message;
-                return "stop";
-              }
-              firstError ??= errorMessageOf(
-                err,
-                "A run could not be launched.",
-              );
-            }
-            return undefined;
-          },
-        );
       } catch (err) {
         firstError ??= errorMessageOf(err, "The swarm could not be launched.");
       } finally {
@@ -1885,142 +1703,84 @@ export function NewSwarmCreateFlow({
       track("swarm_create_launched", {
         location: "swarms",
         journeys: targets.length,
-        runs: launched,
+        runs:
+          reply?.launch.goals.filter((goal) => goal.status === "started")
+            .length ?? 0,
         intensity: pushIntensity,
       });
 
-      if (fundingChange) {
-        const launchedJourneyIds = new Set(
-          launchedBatch.map((run) => run.journeyId),
-        );
-        const notice = fundingChangedNotice({
-          launched,
-          total: targets.length,
-          actualSponsored: fundingChange.actualSponsored,
-          totalConversations: fundingChange.totalConversations,
-          remaining: targets
-            .filter((target) => !launchedJourneyIds.has(target.journeyId))
-            .map((target) => target.label),
+      // Started: stay on Running, where the rows follow the server as it
+      // starts the rest, after the tab closes too.
+      if (reply && reply.launch.state !== "failed") {
+        setServerLaunch({
+          swarmRunId: reply.swarmRunId,
+          reply: reply.launch,
+          creationIssue,
         });
+        return;
+      }
+
+      // Nothing started, so Confirm says why.
+      if (startsAfresh(refusal, reply)) launchAttemptRef.current += 1;
+      setStep("confirm");
+      const fundingRefusal = fundingRefusalNotice(refusal);
+      if (fundingRefusal) {
         // Re-read the split so Confirm shows the one a new launch would get.
-        // The remaining runs are NEVER retried here: they would run against a
-        // split nobody looked at.
+        setFundingNotice(fundingRefusal);
         setFundingRefreshKey((key) => key + 1);
-        if (launched === 0 || launchedBatch.length === 0) {
-          setFundingNotice(notice);
-          // A run that failed earlier in this pass is often why the split moved
-          // (it did not take the share the preview counted on it); without it
-          // a deterministic failure loops on "review the split" forever.
-          if (firstError) setErrorMessage(alsoFailedNotice(firstError));
-          return;
-        }
-        // Runs that did launch are real and stay on the Running screen, with
-        // the explanation kept there beyond the toast.
-        toast.warning(notice);
-        setFundingNotice(null);
-        setLaunchNotice(
-          firstError ? `${notice} ${alsoFailedNotice(firstError)}` : notice,
-        );
-        launchedRunLabelsRef.current = runLabels;
-        setLaunchedRuns(launchedBatch);
-        setStep("running");
+        // A goal that failed earlier in this pass is often why the split moved;
+        // without it a deterministic failure loops on "review the split".
+        const alsoFailed = failedGoalError(refusal) ?? firstError;
+        if (alsoFailed) setErrorMessage(alsoFailedNotice(alsoFailed));
         return;
       }
-      if (
-        limitDialogBlocked &&
-        (launched === 0 || launchedBatch.length === 0)
-      ) {
-        // The dialog IS the explanation, and it names the fix. A banner saying
-        // the requests "were rejected" adds nothing and reads as a second,
-        // unrelated failure.
+      // The dialog IS the explanation, and it names the fix. A banner saying
+      // the requests "were rejected" adds nothing and reads as a second,
+      // unrelated failure.
+      if (refusal instanceof LaunchJourneyRunError && refusal.limitDialogRaised) {
         return;
       }
-      if (launched === 0 || launchedBatch.length === 0) {
-        // Nothing is running, so leaving the flow would strand the user on an
-        // empty view with no explanation. Rows that DID land are real, and the
-        // copy has to say so — otherwise Retry looks like it will re-create
-        // them.
-        const created = persistedTargetsRef.current?.length ?? 0;
-        setErrorMessage(
-          `No runs were launched. ${
-            firstError ?? "The launch requests were rejected."
-          }` +
-            (created > 0
-              ? ` The ${
-                  created === 1 ? "goal was" : `${created} goals were`
-                } created — retrying only launches ${
-                  created === 1 ? "it" : "them"
-                }.`
-              : ""),
-        );
-        return;
+      // What refused the launch: the plan's problems, the first goal's error,
+      // or the launch call's own.
+      const reason = reply
+        ? reply.launch.goals.find((goal) => goal.error)?.error?.message
+        : refusal !== null
+          ? (launchProblemsText(refusal) ??
+            errorMessageOf(refusal, "A run could not be launched."))
+          : undefined;
+      if (reason) {
+        firstError = firstError
+          ? `${reason} ${alsoFailedNotice(firstError)}`
+          : reason;
       }
-      if (launched === targets.length) {
-        if (creationIssue) {
-          // Everything that was created launched, but a persona or goal that
-          // should have been was not. That is not a plain success, and the
-          // explanation has to outlive the toast.
-          const notice = launchOutcomeNotice({
-            launched,
-            total: targets.length,
-            failure: creationIssue,
-          });
-          toast.warning(notice);
-          setLaunchNotice(notice);
-        } else {
-          toast.success(
-            `Launched ${launched} ${launched === 1 ? "run" : "runs"}`,
-          );
-        }
-      } else if (limitDialogBlocked) {
-        // No cause named in the toast — the dialog already carries it. The count
-        // is what this toast adds: the runs that DID land are real. The dialog
-        // closes, and the Running screen then shows only those runs, so a short
-        // note stays beside them.
-        toast.warning(`Launched ${launched} of ${targets.length} runs`);
-        setLaunchNotice(
-          `Launched ${launched} of ${targets.length} runs. The rest were not started because a usage limit was reached.`,
-        );
-      } else if (billingBlocked) {
-        // ONE billing message for the whole wave. The count matters here in a
-        // way it doesn't for other partial failures: the remaining runs were
-        // never attempted, so "N of M" would read as M-N transient failures
-        // to retry rather than as a hard stop.
-        const notice = `Launched ${launched} of ${targets.length} runs — ${
-          billingError ?? "the organization's credit limit was reached."
-        }`;
-        toast.warning(notice);
-        setLaunchNotice(notice);
-      } else {
-        toast.warning(`Launched ${launched} of ${targets.length} runs`);
-        // The toast names no cause, and the Running screen then shows only the
-        // runs that did launch. Keep the reason where the runs are.
-        if (firstError) {
-          setLaunchNotice(
-            launchOutcomeNotice({
-              launched,
-              total: targets.length,
-              failure: firstError,
-            }),
-          );
-        }
-      }
-      // Stay in the wizard on Running — Overview gets the runs when the user
-      // leaves. Labels are handed off then so session grouping still names them.
-      launchedRunLabelsRef.current = runLabels;
-      setLaunchedRuns(launchedBatch);
-      setStep("running");
+      // Nothing is running, so leaving the flow would strand the user on an
+      // empty view with no explanation. Rows that DID land are real, and the
+      // copy has to say so — otherwise Retry looks like it will re-create
+      // them.
+      const created = persistedTargetsRef.current?.length ?? 0;
+      setErrorMessage(
+        `No runs were launched. ${
+          firstError ?? "The launch requests were rejected."
+        }` +
+          (created > 0
+            ? ` The ${
+                created === 1 ? "goal was" : `${created} goals were`
+              } created — retrying only launches ${
+                created === 1 ? "it" : "them"
+              }.`
+            : ""),
+      );
     },
     [
       composeMode,
       environmentSelectionKey,
-      launchJourney,
       onCreateJourney,
       onCreatePersona,
       onUpdateJourney,
       iterationsByPersona,
       personaList.length,
       preset,
+      projectId,
       proposed,
       pushIntensity,
       resolveTargets,
@@ -2028,21 +1788,23 @@ export function NewSwarmCreateFlow({
     ],
   );
 
-  /**
-   * Nothing resumable yet: an untouched Describe step must not leave a draft
-   * behind, and must clear a previous one — otherwise the next remount would
-   * resurrect a flow the user has since abandoned in place.
-   */
+  const hasModifiedUserInput =
+    draft.trim() !== (lastSetup?.description.trim() ?? "") ||
+    personaList.some(
+      (persona) =>
+        reusedIds.includes(persona._id) !==
+        (lastSetup?.reusedIds.includes(persona._id) ?? false),
+    );
   const hasResumableWork =
     step !== "describe" ||
     nameEdited ||
-    draft.trim().length > 0 ||
-    reusedIds.length > 0 ||
+    hasModifiedUserInput ||
     proposed.length > 0 ||
     launchedRuns.length > 0 ||
     generatingSince !== null ||
     attachingFile !== null ||
     interruptedFile !== null ||
+    targetSeed.current === "ready" ||
     targetState.environmentIds.length > 0 ||
     targetState.stack.hostIds.length > 0;
 
@@ -2056,8 +1818,7 @@ export function NewSwarmCreateFlow({
   const hasUserDraft =
     step !== "describe" ||
     nameEdited ||
-    draft.trim().length > 0 ||
-    reusedIds.length > 0 ||
+    hasModifiedUserInput ||
     proposed.length > 0 ||
     launchedRuns.length > 0 ||
     generatingSince !== null;
@@ -2068,20 +1829,24 @@ export function NewSwarmCreateFlow({
    *
    * The retry-identity refs are READ here rather than tracked as deps: each is
    * assigned immediately before the state update that lands in the same commit
-   * (a launch sets them, then `setStep("running")`), so this write always sees
-   * the current values.
+   * (the flow id before `setStep("running")`, the created goals before
+   * `setCreatedTargets`, a new attempt before `setStep("confirm")`), so this
+   * write always sees the current values.
    */
   useEffect(() => {
     if (!hasResumableWork) {
       clearNewSwarmFlowDraft();
       return;
     }
-    saveNewSwarmFlowDraft(projectId, {
-      step,
+    const nextDraft = {
+      // Until the server answers there is no swarm run to come back to.
+      step: launching && !serverLaunch ? "confirm" : step,
       name: swarmName,
       nameEdited,
       description: draft,
-      targetState,
+      targetState:
+        targetSeed.current === "fallback" ? emptyComposerState() : targetState,
+      targetInitialized: targetSeed.current === "ready",
       resolvedEnvironmentIds,
       resolvedEnvironments,
       createdEnvOverlay,
@@ -2090,36 +1855,44 @@ export function NewSwarmCreateFlow({
       reusedIds,
       proposed,
       launchedRuns,
-      runLabels: [...launchedRunLabelsRef.current.entries()],
+      launching,
+      runLabels: [...runLabels.entries()],
       generatingSince,
       attachingFile: attachingFile ?? interruptedFile,
       launch: {
         flowId: flowIdRef.current,
         swarmId: persistedSwarmIdRef.current,
-        runGroupId: persistedRunGroupIdRef.current,
+        swarmRunId: serverLaunch?.swarmRunId ?? null,
+        launchAttempt: launchAttemptRef.current,
         targets: persistedTargetsRef.current,
         environmentKey: persistedEnvironmentKeyRef.current,
       },
-    });
+    };
+    saveNewSwarmFlowDraft(projectId, nextDraft, userId);
   }, [
     attachingFile,
     interruptedFile,
     createdEnvOverlay,
+    createdTargets,
     draft,
     generatingSince,
     hasResumableWork,
     iterationsByPersona,
     nameEdited,
     launchedRuns,
+    launching,
     projectId,
     proposed,
     pushIntensity,
     resolvedEnvironmentIds,
     resolvedEnvironments,
     reusedIds,
+    runLabels,
+    serverLaunch,
     step,
     swarmName,
     targetState,
+    userId,
   ]);
 
   /** Leaving the flow ends it — the draft is for remounts, not for history. */
@@ -2161,22 +1934,23 @@ export function NewSwarmCreateFlow({
    */
   const [runsComplete, setRunsComplete] = useState(false);
 
+  // Once the server has replied, leaving is safe: it starts the rest of the
+  // goals without this tab.
+  const swarmRunId = serverLaunch?.swarmRunId ?? null;
   const leaveRunning = useCallback(() => {
+    if (inFlightRef.current) return;
     clearNewSwarmFlowDraft();
-    onDone(launchedRunLabelsRef.current, persistedRunGroupIdRef.current);
-  }, [onDone]);
+    onDone(runLabels, swarmRunId);
+  }, [onDone, runLabels, swarmRunId]);
 
   // Labels ride along exactly as they do on `leaveRunning`: this is a leave
   // too, so the Sessions grouping must still be able to name the runs.
   const openRunningSession = useCallback(
     (sessionId: string) => {
-      onOpenSession({
-        sessionId,
-        swarmRunGroupId: persistedRunGroupIdRef.current,
-        runLabels: launchedRunLabelsRef.current,
-      });
+      if (inFlightRef.current) return;
+      onOpenSession({ sessionId, swarmRunGroupId: swarmRunId, runLabels });
     },
-    [onOpenSession],
+    [onOpenSession, runLabels, swarmRunId],
   );
 
   const activeStepIndex = step === "describe" ? 0 : step === "confirm" ? 1 : 2;
@@ -2301,9 +2075,6 @@ export function NewSwarmCreateFlow({
     return out;
   }, [allEnvironments, envListForPayload, hostNameById]);
 
-  const groundingEnvironmentId =
-    environmentIds[0] ?? targetState.environmentIds[0] ?? null;
-
   return (
     <div
       className="flex h-full min-h-0 flex-col"
@@ -2351,6 +2122,8 @@ export function NewSwarmCreateFlow({
             organizationId={organizationId}
             projectId={projectId}
             runs={launchedRuns}
+            launching={launching}
+            launchRows={launchRows}
             fallbackColumns={runningFallbackColumns}
             environments={envList}
             hosts={hosts}
@@ -2358,6 +2131,7 @@ export function NewSwarmCreateFlow({
             onLeave={leaveRunning}
             onOpenSession={openRunningSession}
             onRunsComplete={() => setRunsComplete(true)}
+            swarmRunId={serverLaunch?.swarmRunId ?? null}
           />
         ) : step === "confirm" ? (
           <NewSwarmConfirmStep
@@ -2403,219 +2177,36 @@ export function NewSwarmCreateFlow({
             fundingNotice={fundingNotice}
           />
         ) : (
-          <div
-            className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8"
-            data-testid="new-swarm-describe-step"
-          >
-            {flowHeader}
-
-            <div className="flex items-start justify-between gap-8">
-              <div className="min-w-0">
-                <h2 className="mb-2 text-2xl font-semibold tracking-[-0.02em] text-foreground">
-                  Create a swarm of your users
-                </h2>
-                <p className="text-sm font-medium leading-relaxed text-foreground">
-                  Simulated users run through your server so you can see what
-                  breaks.
-                </p>
-              </div>
-              <div className="hidden shrink-0 sm:block">
-                <SwarmHeroCharacters characters={SOLO_HERO_CHARACTERS} />
-              </div>
-            </div>
-
-            {/* Above the description: the target grounds the goals it generates. */}
-            <div className="space-y-2">
+          <NewSwarmDescribeStep
+            header={flowHeader}
+            description={draft}
+            onDescriptionChange={setDraft}
+            descriptionTooLong={draftTooLong}
+            personas={personaList}
+            selectedPersonas={reusedPersonas}
+            onTogglePersona={(personaId) =>
+              setReusedIds((ids) =>
+                ids.includes(personaId)
+                  ? ids.filter((id) => id !== personaId)
+                  : [...ids, personaId],
+              )
+            }
+            attachDisabled={attachDisabled}
+            attachError={attachError}
+            onAttach={attachFile}
+            environment={
               <SwarmTargetComposer
                 projectId={projectId}
                 environments={envList}
                 environmentsLoading={environments === undefined}
                 value={targetState}
-                onChange={setTargetState}
-                draftNameHint={swarmName.trim() || undefined}
+                onChange={handleTargetChange}
                 disabled={generating || materializing}
                 serverBlock={serverBlock}
                 required
               />
-              {groundingEnvironmentId ? (
-                <ErrorBoundary fallback={null}>
-                  <EnvironmentGroundingHint
-                    projectId={projectId}
-                    environmentId={groundingEnvironmentId}
-                  />
-                </ErrorBoundary>
-              ) : null}
-            </div>
-
-            <div className="space-y-2">
-              <div className="space-y-1">
-                <Label htmlFor="new-swarm-describe">
-                  Describe your users and their behavior. We build the user
-                  goals based on your input.
-                  <RequiredMark />
-                </Label>
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  Your inputs are not final. You can edit personas and goals on
-                  the next screen.
-                </p>
-              </div>
-              <Textarea
-                id="new-swarm-describe"
-                value={draft}
-                rows={3}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder={DESCRIBE_PLACEHOLDER}
-                data-testid="new-swarm-describe-input"
-                aria-invalid={draftTooLong || undefined}
-                aria-describedby="new-swarm-describe-count"
-                // Only file drags are taken over; dragging selected text in
-                // keeps the textarea's native drop.
-                onDragOver={(event) => {
-                  if (!event.dataTransfer.types.includes("Files")) return;
-                  // Always claim a file drag: an unclaimed drop makes the
-                  // browser open the file in place of the app.
-                  event.preventDefault();
-                  if (attachDisabled) return;
-                  setDraggingFile(true);
-                }}
-                onDragLeave={() => setDraggingFile(false)}
-                onDrop={(event) => {
-                  if (!event.dataTransfer.types.includes("Files")) return;
-                  event.preventDefault();
-                  if (attachDisabled) return;
-                  setDraggingFile(false);
-                  void attachFile(event.dataTransfer.files);
-                }}
-                className={cn(
-                  draggingFile && "border-dashed border-primary bg-primary/5",
-                )}
-              />
-              {/* No `maxLength`: it silently truncates a paste, and pasted
-                  research is exactly the input this box is sized for. Over the
-                  cap, the count turns red and Continue explains why it won't
-                  move. An attached file lands under the same count. */}
-              <div className="flex items-center justify-between gap-2">
-                <input
-                  ref={attachInputRef}
-                  type="file"
-                  accept={DESCRIBE_ATTACHMENT_ACCEPT}
-                  tabIndex={-1}
-                  aria-hidden
-                  className="sr-only"
-                  data-testid="new-swarm-describe-file-input"
-                  onChange={(event) => {
-                    void attachFile(event.target.files);
-                    event.target.value = "";
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground"
-                  title="Or drop a .txt or .md file on the box"
-                  disabled={attachDisabled}
-                  onClick={() => attachInputRef.current?.click()}
-                  data-testid="new-swarm-describe-attach"
-                >
-                  <Paperclip />
-                  Attach .txt or .md
-                </Button>
-                <p
-                  id="new-swarm-describe-count"
-                  data-testid="new-swarm-describe-count"
-                  className={cn(
-                    "text-xs tabular-nums",
-                    draftTooLong ? "text-destructive" : "text-muted-foreground",
-                  )}
-                >
-                  {draftLength.toLocaleString()} /{" "}
-                  {SWARM_DESCRIPTION_MAX_CHARS.toLocaleString()}
-                </p>
-              </div>
-              {attachError ? (
-                <p
-                  role="alert"
-                  className="text-xs text-destructive"
-                  data-testid="new-swarm-describe-attach-error"
-                >
-                  {attachError}
-                </p>
-              ) : null}
-
-              {/* Attached personas, as removable rows. They keep their own
-                  goals and environments, so they read as what they are —
-                  already-authored personas — not as text to edit. */}
-              {reusedPersonas.length > 0 ? (
-                <ul
-                  className="space-y-2"
-                  aria-label="Attached personas"
-                  data-testid="new-swarm-attached-personas"
-                >
-                  {reusedPersonas.map((persona) => (
-                    <li
-                      key={persona._id}
-                      className="flex items-center gap-2.5 rounded-lg border border-border bg-muted/25 p-4"
-                    >
-                      <PersonaPixelAvatar
-                        seed={persona._id}
-                        shapeIndex={persona.avatarShape}
-                        paletteIndex={persona.avatarPalette}
-                        size="sm"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          {persona.name}
-                        </p>
-                        {persona.role ? (
-                          <p className="truncate text-xs text-muted-foreground">
-                            {persona.role}
-                          </p>
-                        ) : null}
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={"Remove " + persona.name}
-                        className="shrink-0 rounded-sm text-muted-foreground transition-colors hover:text-foreground"
-                        onClick={() =>
-                          setReusedIds((ids) =>
-                            ids.filter((id) => id !== persona._id),
-                          )
-                        }
-                      >
-                        <X className="size-4" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-
-              {personaList.length > 0 ? (
-                // The whole library, as a checklist: this picker is where
-                // Describe both attaches and detaches.
-                <PersonaPickerPopover
-                  personas={personaList}
-                  open={personaPickerOpen}
-                  onOpenChange={setPersonaPickerOpen}
-                  groupLabel="Choose personas"
-                  triggerLabel="Add existing persona"
-                  triggerClassName="w-fit"
-                  triggerTestId="new-swarm-add-existing-personas"
-                  listTestId="new-swarm-existing-personas"
-                  mode={{
-                    kind: "toggle",
-                    selectedIds: reusedIds,
-                    onToggle: (personaId) =>
-                      setReusedIds((ids) =>
-                        ids.includes(personaId)
-                          ? ids.filter((id) => id !== personaId)
-                          : [...ids, personaId],
-                      ),
-                  }}
-                />
-              ) : null}
-            </div>
-
+            }
+          >
             {/* `errorMessage` is a bare string from a dozen call sites, most of
                 which are not environment failures — `ErrorCard` takes one and
                 runs it through `describeError`, so this still gains the
@@ -2642,7 +2233,7 @@ export function NewSwarmCreateFlow({
               </Button>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-4">
+            <div className="flex flex-wrap items-center justify-end gap-3">
               {generating || materializing ? (
                 <p
                   id="new-swarm-generate-progress"
@@ -2711,7 +2302,7 @@ export function NewSwarmCreateFlow({
                 )}
               </Button>
             </div>
-          </div>
+          </NewSwarmDescribeStep>
         )}
       </div>
     </div>

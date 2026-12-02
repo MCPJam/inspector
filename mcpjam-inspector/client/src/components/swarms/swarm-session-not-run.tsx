@@ -116,7 +116,6 @@ export function SwarmSessionNotRun({
           data-testid="swarm-session-not-run-reason"
         >
           <ErrorCard
-            variant="inline"
             error={describeSwarmAttemptFailure(
               errorMessage,
               errorCode,
@@ -132,6 +131,31 @@ export function SwarmSessionNotRun({
           {STATUS_REASON[status] ?? "No reason was recorded."}
         </p>
       )}
+    </div>
+  );
+}
+
+export function SwarmSessionAttemptFailure({
+  errorCode,
+  errorMessage,
+  modelId,
+}: {
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  modelId?: string;
+}) {
+  return (
+    <div
+      className="shrink-0 px-4 pt-2"
+      data-testid="swarm-session-attempt-failure"
+    >
+      <ErrorCard
+        error={describeSwarmAttemptFailure(
+          errorMessage,
+          errorCode,
+          providerLabelForModelId(modelId),
+        )}
+      />
     </div>
   );
 }

@@ -48,12 +48,8 @@
  * 403, so the route is not an existence oracle for a project the caller cannot
  * see.
  *
- * BETA. The whole surface is behind the `sandboxes-enabled` flag, enforced
- * server-side on WRITES (see the backend's `lib/sandboxesGate.ts`). Reads are
- * deliberately ungated: an empty list leaks nothing, and a fail-closed read
- * gate would blank a legitimately flagged user's screen on any PostHog hiccup.
- * These routes are therefore absent from the public OpenAPI spec and excluded
- * from the MCP/agent/workspace catalogs until GA.
+ * Reads are deliberately open: an empty list leaks nothing. Writes refuse
+ * anonymous guests server-side.
  */
 import type {
   SwarmSessionVerdict,
@@ -84,6 +80,7 @@ import { HOSTED_MODE } from "../../config.js";
 import { requirePersonaInProject } from "./personas.js";
 import { requireSwarmInProject } from "./swarms.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
+import { routeParam } from "./route-param.js";
 import {
   goalJudgeWriteSchema,
   judgeConfigForWrite,
@@ -123,7 +120,7 @@ function both(
 
 /** The route parameter the surface addresses a goal by. */
 function goalIdParam(c: Context, surface: Surface): string {
-  return c.req.param(surface.legacy ? "journeyId" : "goalId");
+  return routeParam(c, surface.legacy ? "journeyId" : "goalId");
 }
 
 /** Default page size for the paginated reads. Matches the Convex UI's. */
@@ -258,7 +255,7 @@ type JourneyRunRow = {
   createdAt: number;
 };
 
-type JourneySessionRow = {
+export type JourneySessionRow = {
   criteria?: {
     status: "pending" | "completed" | "failed";
     generation: number;
@@ -385,7 +382,7 @@ function toGoalRunDto(row: JourneyRunRow, surface: Surface) {
   };
 }
 
-function toGoalSessionDto(
+export function toGoalSessionDto(
   row: JourneySessionRow,
   surface: Surface,
   outcome?: string | null,
@@ -782,7 +779,7 @@ both(
   "/projects/:projectId/goals/:goalId",
   "/projects/:projectId/journeys/:journeyId",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const client = createConvexClient(await getConvexBearerForRequest(c));
     return v1Resource(
       c,
@@ -817,7 +814,7 @@ both(
   "/projects/:projectId/goals",
   "/projects/:projectId/journeys",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const body = await parseJsonBody(
       c,
       surface.legacy ? CREATE_SCHEMAS.legacy : CREATE_SCHEMAS.canonical,
@@ -893,7 +890,7 @@ both(
   "/projects/:projectId/goals/:goalId",
   "/projects/:projectId/journeys/:journeyId",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const goalId = goalIdParam(c, surface);
     const body = await parseJsonBody(
       c,
@@ -982,7 +979,7 @@ both(
   "/projects/:projectId/goals/:goalId",
   "/projects/:projectId/journeys/:journeyId",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const goalId = goalIdParam(c, surface);
     const client = createConvexClient(await getConvexBearerForRequest(c));
     await requireGoalInProject(client, projectId, goalId, surface);
@@ -1009,7 +1006,7 @@ both(
   "/projects/:projectId/goals/:goalId/runs",
   "/projects/:projectId/journeys/:journeyId/runs",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const goalId = goalIdParam(c, surface);
     const client = createConvexClient(await getConvexBearerForRequest(c));
     // Preflight, not decoration: `listJourneyRuns` takes a journeyRefId alone
@@ -1046,8 +1043,8 @@ both(
   "/projects/:projectId/goal-runs/:runId",
   "/projects/:projectId/journey-runs/:runId",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
-    const runId = c.req.param("runId");
+    const projectId = routeParam(c, "projectId");
+    const runId = routeParam(c, "runId");
     const client = createConvexClient(await getConvexBearerForRequest(c));
     const run = await requireRunInProject(client, projectId, runId, surface);
 
@@ -1079,8 +1076,8 @@ both(
   "/projects/:projectId/goal-runs/:runId/sessions",
   "/projects/:projectId/journey-runs/:runId/sessions",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
-    const runId = c.req.param("runId");
+    const projectId = routeParam(c, "projectId");
+    const runId = routeParam(c, "runId");
     const client = createConvexClient(await getConvexBearerForRequest(c));
     const run = await requireRunInProject(client, projectId, runId, surface);
     // Per-session verdicts live on the RUN row (`attempts[].status`), keyed by
@@ -1130,17 +1127,13 @@ both(
 // backend's `cancelJourneyRun` landed there was no way to stop a run at all —
 // a launch made by mistake could only be waited out while it spent model
 // credits.
-//
-// NOT behind the beta gate. Cancelling REDUCES exposure and spend, so an org
-// that has just lost the `sandboxes-enabled` flag must still be able to stop
-// what is already running (see the backend's lib/sandboxesGate.ts).
 both(
   "post",
   "/projects/:projectId/goal-runs/:runId/cancel",
   "/projects/:projectId/journey-runs/:runId/cancel",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
-    const runId = c.req.param("runId");
+    const projectId = routeParam(c, "projectId");
+    const runId = routeParam(c, "runId");
     const client = createConvexClient(await getConvexBearerForRequest(c));
     // Same preflight as the reads: `cancelJourneyRun` checks membership but
     // not the project in the path, so without this a member of two projects
@@ -1204,15 +1197,14 @@ both(
 // request that declined to identify itself. Replaying a key returns the
 // ORIGINAL run with `deduped: true` and starts no second runner.
 //
-// BEHIND THE BETA GATE. Launching creates exposure and spend, so the backend
-// enforces `sandboxes-enabled` on the create; an unflagged organization gets
-// FEATURE_UNAVAILABLE through as a 403 with a real message.
+// Launching creates exposure and spend, so the backend refuses anonymous
+// guests on the create.
 both(
   "post",
   "/projects/:projectId/goals/:goalId/runs",
   "/projects/:projectId/journeys/:journeyId/runs",
   async (c, surface) => {
-    const projectId = c.req.param("projectId");
+    const projectId = routeParam(c, "projectId");
     const goalId = goalIdParam(c, surface);
     const client = createConvexClient(await getConvexBearerForRequest(c));
     // Same scoping preflight as the reads, and it matters MORE here: the

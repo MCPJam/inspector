@@ -1,12 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
+  planWithLiveServerSkills,
   resolveTurnSkills,
   toSkillsAtTurn,
   turnRuntime,
   turnSkillsFromLegacySource,
   type TurnSkills,
 } from "../turn-skills";
-import { buildLiveEffectiveCapabilities } from "../effective-capabilities";
+import {
+  buildLiveEffectiveCapabilities,
+  type RuntimeStandaloneSkill,
+} from "../effective-capabilities";
+import { sessionTurnSkills } from "../../sessionSimulation/session-skills";
+import { listLiveServerSkills } from "../../../utils/computers/live-server-skills";
+import {
+  makeServerSkillWire,
+  SKILL_URI,
+  type ServerSkillWireOptions,
+} from "../../../test/support/server-skill-wire";
 import {
   agentLoads,
   agentReceives,
@@ -24,20 +35,18 @@ const refs = (skills: TurnSkills) => skills.delivered.map((ref) => ref.ref);
 const reasons = (skills: TurnSkills) =>
   skills.excluded.map(({ ref, reason }) => [ref.ref, reason]);
 
-const LIVE_SET = buildLiveEffectiveCapabilities({
-  standaloneSkills: [
-    {
-      skillId: "sk_deploy",
-      ref: "deploy",
-      name: "deploy",
-      description: "Deploy.",
-      content: "# Deploy",
-      aggregateHash: "h",
-      files: [],
-      channels: [],
-    },
-  ],
-});
+const DEPLOY: RuntimeStandaloneSkill = {
+  skillId: "sk_deploy",
+  ref: "deploy",
+  name: "deploy",
+  description: "Deploy.",
+  content: "# Deploy",
+  aggregateHash: "h",
+  files: [],
+  channels: [],
+};
+
+const LIVE_SET = buildLiveEffectiveCapabilities({ standaloneSkills: [DEPLOY] });
 
 describe("resolveTurnSkills", () => {
   it("plans no skills for a turn without a source, on either engine", () => {
@@ -181,14 +190,14 @@ describe("resolveTurnSkills", () => {
     });
   });
 
-  it("writes a pinned run's copies to a harness box, server skills as plain folders", async () => {
+  it("writes a pinned run's copies to a harness box and serves its server skills through the tools", async () => {
     const run = await preparedRunSkills();
     const skills = resolveTurnSkills({
       source: run.pinnedSkillSource,
       runtime: harness("claude-code"),
     });
     expect(skills.agent).toBeNull();
-    expect(skills.serverSkillsVia).toBe("box-files");
+    expect(skills.serverSkillsVia).toBe("harness-tools");
     expect(skills.delivered.map((ref) => ref.name)).toEqual([
       "release-notes",
       "summarize",
@@ -211,18 +220,23 @@ describe("resolveTurnSkills", () => {
 
   it("serves a live set to MCPJam's agent, with the connected servers' skills", () => {
     const skills = resolveTurnSkills({
-      source: { kind: "live", set: LIVE_SET },
+      source: { kind: "live", projectSkills: [DEPLOY] },
       runtime: AGENT,
     });
     expect(skills.agent).toEqual({ kind: "live" });
-    expect(skills.set).toBe(LIVE_SET);
+    expect(skills.set.standaloneSkills.map((skill) => skill.ref)).toEqual([
+      "deploy",
+    ]);
     expect(refs(skills)).toEqual(["deploy"]);
   });
 
-  it("hands a harness nothing from a live set, which its box fetches itself", () => {
-    const skills = resolveTurnSkills({
-      source: { kind: "live", set: LIVE_SET },
-      runtime: harness("claude-code"),
+  it("hands a swarm session's harness nothing from a live set, which its box fetches itself", () => {
+    // An older target's live skills are for MCPJam's agent alone. A preview's
+    // live pool does reach a harness box (`turn-skill-sources.test.ts`).
+    const { skills, skillsAtTurn } = sessionTurnSkills({
+      liveSkills: [DEPLOY],
+      harness: "claude-code",
+      requireToolApproval: false,
     });
     expect(skills).toMatchObject({
       agent: null,
@@ -230,13 +244,15 @@ describe("resolveTurnSkills", () => {
       excluded: [],
       serverSkillsVia: "none",
     });
+    expect(skillsAtTurn).toBeUndefined();
   });
 
   it("reports every skill on a harness that takes none", async () => {
+    // A harness id this Inspector doesn't know, from a newer one's config.
     const run = await preparedRunSkills();
     const skills = resolveTurnSkills({
       source: run.pinnedSkillSource,
-      runtime: harness("cursor"),
+      runtime: harness("not-a-harness"),
     });
     expect(skills.delivered).toEqual([]);
     expect(skills.serverSkillsVia).toBe("none");
@@ -349,5 +365,69 @@ describe("turnSkillsFromLegacySource", () => {
     });
     expect(live?.agent).toEqual({ kind: "live" });
     expect(live && refs(live)).toEqual(["deploy"]);
+  });
+});
+
+describe("planWithLiveServerSkills", () => {
+  const REFUNDS = "acme-billing/refunds";
+  const livePlan = (modelContextTokens?: number) => {
+    const plan = turnSkillsFromLegacySource(
+      {
+        kind: "resolved",
+        capabilities: LIVE_SET,
+        composeLiveServerSkills: true,
+      },
+      modelContextTokens,
+    );
+    if (!plan) throw new Error("A live source always has a plan.");
+    return plan;
+  };
+  const listed = async (options: ServerSkillWireOptions = {}) => {
+    const live = await listLiveServerSkills(
+      await makeServerSkillWire(options),
+      [{ serverId: "srv1", serverLabel: "Acme Billing" }],
+    );
+    if (!live) throw new Error("The server declares the extension.");
+    return live;
+  };
+
+  it("delivers a connected server's skills after the plan's own", async () => {
+    const plan = livePlan();
+    const joined = planWithLiveServerSkills(plan, await listed());
+    expect(joined.delivered).toEqual([
+      expect.objectContaining({ ref: "deploy" }),
+      { skillId: SKILL_URI, ref: REFUNDS, name: "refunds" },
+    ]);
+    expect(joined.set.liveServerSkills?.skills).toHaveLength(1);
+    // The plan stays as planned: `skillsAtTurn` is recorded from it.
+    expect(refs(plan)).toEqual(["deploy"]);
+    expect(plan.set.liveServerSkills).toBeUndefined();
+  });
+
+  it("marks a skill the prompt's skill list leaves out, as the plan marks its own", async () => {
+    // A model this small has room for one line, and the set's own skill has
+    // first claim on it.
+    const joined = planWithLiveServerSkills(
+      livePlan(1_000),
+      await listed(),
+      1_000,
+    );
+    expect(joined.delivered).toEqual([
+      expect.objectContaining({ ref: "deploy" }),
+      expect.objectContaining({ ref: REFUNDS, omittedFromCatalog: true }),
+    ]);
+    expect(joined.delivered[0]?.omittedFromCatalog).toBeUndefined();
+  });
+
+  it("does not deliver a skill MCPJam lists but declines to load", async () => {
+    const joined = planWithLiveServerSkills(
+      livePlan(),
+      await listed({ noResources: true }),
+    );
+    expect(refs(joined)).toEqual(["deploy"]);
+    // It stays in the set, so the prompt still lists it, marked unverifiable.
+    expect(
+      joined.set.liveServerSkills?.skills.map((skill) => skill.ref),
+    ).toEqual([REFUNDS]);
   });
 });

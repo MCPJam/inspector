@@ -148,7 +148,7 @@ export function getHarnessResumeEligibility(args: {
   return { resume: true, reason: "legacy-cold-resume" };
 }
 
-function getConvexHttpUrl(): string {
+export function getConvexHttpUrl(): string {
   const convexHttpUrl = process.env.CONVEX_HTTP_URL;
   if (!convexHttpUrl) {
     throw new Error("CONVEX_HTTP_URL is required for harness session-state");
@@ -156,7 +156,7 @@ function getConvexHttpUrl(): string {
   return convexHttpUrl;
 }
 
-async function postSessionState(
+export async function postSessionState(
   pathSuffix: string,
   bearer: string,
   body: Record<string, unknown>,
@@ -228,6 +228,7 @@ export async function claimHarnessSessionState(args: {
   requestId?: string;
   /** The call each decision names, so a renumbered approval id cannot take the lease. */
   approvalCalls?: Array<{ approvalId: string; toolCallId: string }>;
+  apiResume?: {turnId: string; executionOwnerToken: string; decisions: Array<{approvalId: string; toolCallId: string; approved: boolean}>};
   owner: HarnessOwnerRef;
   runtimeFingerprint: string;
   /** Project-skills fingerprint; OMIT on a transient skills-fetch failure so the
@@ -245,6 +246,7 @@ export async function claimHarnessSessionState(args: {
     {
       ...args.owner,
       ...(args.approvalIds !== undefined ? { approvalIds: args.approvalIds } : {}),
+      ...(args.apiResume ? {apiResume: args.apiResume} : {}),
       ...(args.approvalCalls !== undefined ? { approvalCalls: args.approvalCalls } : {}),
       runtimeFingerprint: args.runtimeFingerprint,
       ...(args.skillsHash !== undefined ? { skillsHash: args.skillsHash } : {}),
@@ -423,6 +425,7 @@ export async function releaseUncommittedHarnessLane(args: {
 
 export async function commitHarnessSessionState(args: {
   guardedApprovalIds?: string[];
+  apiPause?: {turnId: string; executionOwnerToken: string; hostConfigId: string; resumeRequestJson: string};
   owner: HarnessOwnerRef;
   leaseId: string;
   expectedStateVersion: number;
@@ -447,6 +450,7 @@ export async function commitHarnessSessionState(args: {
     runtimeFingerprint: args.runtimeFingerprint,
     ...(args.skillsHash !== undefined ? { skillsHash: args.skillsHash } : {}),
     ...(args.awaitingApproval ? { awaitingApproval: true } : {}),
+    ...(args.apiPause ? {apiPause: args.apiPause} : {}),
     ...(args.guardedApprovalIds ? { guardedApprovalIds: args.guardedApprovalIds } : {}),
   };
   // Match the backend's full commit-request limit, including the ownership envelope.

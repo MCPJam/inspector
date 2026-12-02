@@ -15,15 +15,26 @@ on:
   # all — not a pattern added by hand while some stack happens to be in flight,
   # which only works for the stack somebody remembered to name.
   pull_request:
-  # The merge queue tests the merged result before it lands on main; without
-  # this trigger the queue's required checks never report and entries time out.
-  #
-  # There is deliberately no `push: main`. The queue moves main to the exact
-  # commit it just tested, so a push run would test that commit a second time.
-  # Release's gates find green runs by commit, not by event, so they count the
-  # queue's run, and warm-node-modules.yml saves on main the node_modules cache
+  # Release (release.yml) calls this on the commit it is about to ship, which
+  # catches a break that only shows when two separately green PRs meet.
+  # Main Tests (main-tests.yml) calls it after every merge to main, so a break
+  # in the jobs pull requests skip shows up minutes after merge. There is no
+  # `push: main` here: main-tests.yml is that trigger, with its own runner and
+  # its report. warm-node-modules.yml saves on main the node_modules cache
   # that PR runs restore.
-  merge_group:
+  workflow_call:
+    inputs:
+      # Main Tests passes `ubuntu-latest`: nobody waits on that run, so it
+      # takes GitHub's free runners instead of Blacksmith.
+      runner:
+        description: Runner for every job, instead of the pull request one
+        type: string
+        default: ""
+    secrets:
+      BACKEND_PREVIEW_DISPATCH_TOKEN:
+        required: false
+      E2E_GUEST_SESSION_SHARED_SECRET:
+        required: false
 
 # Every job here runs untrusted-ish code — `npm ci` lifecycle scripts and the
 # test suites themselves. Pin the token to read-only so that stays true even if
@@ -38,15 +49,20 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: "24.22.1"
+  NODE_VERSION: "24.22.3"
   # No CI job in this workflow launches Electron, so skip the (occasionally
   # flaky) Electron binary download during npm ci.
   ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-# Every job runs on Blacksmith. GitHub's hosted runners are one pool of 60
-# concurrent jobs shared by every MCPJam repo, and at busy times these jobs
-# waited 30-80 minutes for a slot; Blacksmith has no concurrency cap. 4 vCPU /
-# 16 GB matches GitHub's public-repo runner, which the 6 GB test heap needs.
+# Pull request and Release jobs run on Blacksmith. GitHub's hosted runners
+# are one pool of 60 concurrent jobs shared by every MCPJam repo, and at busy
+# times these jobs waited 30-80 minutes for a slot; Blacksmith has no
+# concurrency cap. 4 vCPU / 16 GB matches GitHub's public-repo runner, which
+# the 6 GB test heap needs. Main Tests' run after merge sets `inputs.runner`
+# and uses GitHub's free runners instead.
+#
+# Pull requests skip the browser and packaging jobs, which are most of the
+# cost and none of the required checks; Main Tests and Release run them.
 #
 # TEST_RUNNER is the way back without a PR: if Blacksmith is down, no PR can
 # pass these required checks, a revert included. Set the repository variable to
@@ -54,10 +70,36 @@ env:
 # moves together (their caches live with the runner that saved them).
 
 jobs:
+  # Which tests this run needs (.github/scripts/ci-scope.mjs). A pull request
+  # runs the tests its diff can affect; Release calls this workflow and gets
+  # everything. Every job below treats a failed scope as "run everything", so
+  # a broken scope step can cost minutes but never skip a test.
+  scope:
+    name: Test scope
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
+    timeout-minutes: 5
+    outputs:
+      inspector: ${{ steps.scope.outputs.inspector }}
+      inspector_shards: ${{ steps.scope.outputs.inspector_shards }}
+      rest: ${{ steps.scope.outputs.rest }}
+      python: ${{ steps.scope.outputs.python }}
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The PR's merge commit and its first parent, the base.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        run: node .github/scripts/ci-scope.mjs
+
   authoring-mirror:
     name: Compare authoring contracts with backend
-    if: github.event_name == 'merge_group' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    needs: scope
+    if: >-
+      !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.code == 'true') &&
+      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     # About 3x the slowest green run with a warm node_modules cache, so a cold
     # install still fits and a hung step fails in minutes instead of six hours.
     timeout-minutes: 10
@@ -68,11 +110,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
+      # The paired backend pins the same authoring steps, including recorded
+      # approvals, question checks and host-scoped locators,
+      # agent steps and recorded tool calls (KES-1125 B2).
       - name: Checkout pinned backend contract
         uses: actions/checkout@v7
         with:
           repository: MCPJam/mcpjam-backend
-          ref: c7e79944049dfd2cc2b81c6a08a4a540d20fa9bb
+          ref: 16b3c638e79ff6821e5550bf0b0effbe41eb7f28
           token: ${{ secrets.BACKEND_PREVIEW_DISPATCH_TOKEN }}
           path: .authoring-backend
           persist-credentials: false
@@ -102,7 +147,10 @@ jobs:
         run: node scripts/check-ai-refusal-parity.mjs --backend .ai-refusal-backend
 
   test:
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    needs: scope
+    # A required check, so it always runs; the scope only narrows what it runs.
+    if: ${{ !cancelled() }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     name: Run Tests
     # Pinned to the same Playwright version as the `@playwright/test` dependency.
@@ -137,7 +185,7 @@ jobs:
       # First use of actions/cache in this repo, so the reasoning lives here and
       # the other jobs point back at it.
       #
-      # `npm ci` runs ten times per PR — nine jobs in this workflow (test,
+      # `npm ci` ran ten times per PR — nine jobs in this workflow (test,
       # packaging, six inspector shards, e2e), one in lint.yml — at 49-306 s
       # each against a 1316-package tree. Only esbuild
       # has a postinstall, so that is raw extract-and-link I/O, 25-57 % of every
@@ -161,8 +209,10 @@ jobs:
       #    workerd-*, esbuild, @oven/bun-*) and node-pty is the one that can
       #    fall back to compiling. One extra cache entry removes the question.
       #
-      # Every job attempts the save and the losers log a benign "Cache already
-      # exists". Be honest about the cold case: the first run after any
+      # Every job but the Inspector shards attempts the save, and the losers log
+      # a benign "Cache already exists". The shards only restore, because the
+      # save would sit at the end of the PR's slowest jobs. Be honest about the
+      # cold case: the first run after any
       # package-lock.json change gets no benefit at all — every job misses and
       # installs, and only then is the cache populated for later runs on that
       # lockfile. With cancel-in-progress above, a cancelled job also skips its
@@ -182,13 +232,31 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Install ripgrep (repo-guard checks in `npm test`)
-        # GitHub-hosted runners ship ripgrep, but the Playwright image does not.
-        # `npm test` opens with check:mcp-v1-runtime-imports / check:platform-
-        # runtime-safety, which are `! rg -n '...'`. With rg missing the shell
-        # returns 127 and `! 127` evaluates to 0 — the guards would vacuously
-        # pass instead of running. Installing one package is fast (~seconds),
-        # unlike the `--with-deps` browser libs we dropped.
-        run: apt-get update && apt-get install -y ripgrep
+        # The guards use negated rg commands, so a missing executable could
+        # make them pass without scanning. Verify the binary before the guards run.
+        run: |
+          set -eu
+          case "$(uname -m)" in
+            x86_64)
+              target=x86_64-unknown-linux-musl
+              digest=1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599 ;;
+            aarch64)
+              target=aarch64-unknown-linux-gnu
+              digest=2b661c6ef508e902f388e9098d9c4c5aca72c87b55922d94abdba830b4dc885e ;;
+            *)
+              apt-get -o Acquire::Retries=3 update
+              apt-get -o Acquire::Retries=3 install -y ripgrep
+              rg --version
+              exit 0 ;;
+          esac
+          release="ripgrep-15.1.0-$target"
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --fail --silent --show-error --location --retry 3 \
+            "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/$release.tar.gz" -o "$release.tar.gz"
+          echo "$digest  $release.tar.gz" | sha256sum --check
+          tar -xzf "$release.tar.gz" "$release/rg"
+          "$RUNNER_TEMP/$release/rg" --version
+          echo "$RUNNER_TEMP/$release" >> "$GITHUB_PATH"
 
       - name: Run SDK → CLI verification
         # Everything except the inspector suite, which the sharded `inspector`
@@ -199,12 +267,88 @@ jobs:
         # Node 24 auto-scales heap to ~half system RAM (~4 GB on ubuntu-latest).
         # The vitest workspace (server + client + shared) runs concurrently and
         # exceeds that cap. 6 GB gives headroom without exhausting the runner.
+        #
+        # When only Inspector files changed, the other workspaces cannot be
+        # affected, so only the repo guards run (they scan Inspector code).
+        #
+        # When only docs changed, only the test files that mention docs/ run
+        # (the match the Inspector shard's `docs` scope uses), each with its
+        # workspace's runner. A workspace with no runner here sends the job to
+        # every suite, so a new docs-reading test is never skipped.
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
-        run: npm run test:ci:rest
+          REST: ${{ needs.scope.result == 'success' && needs.scope.outputs.rest || 'full' }}
+        shell: bash
+        run: |
+          case "$REST" in
+            checks)
+              echo "Only Inspector files changed: running the repo guards, not the other workspaces' suites."
+              npm run test:checks && npm run test:packaging:assert -w @mcpjam/sdk && npm run exports:check -w @mcpjam/sdk
+              ;;
+            docs)
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              mapfile -t files < <(git grep -l -F 'docs/' -- '*.test.*' ':!mcpjam-inspector/' ':!.github/' ':!scripts/')
+              if [ "${#files[@]}" -eq 0 ]; then
+                echo "No test outside the Inspector mentions docs/."
+                exit 0
+              fi
+              workspaces=$(printf '%s\n' "${files[@]%%/*}" | sort -u)
+              for ws in $workspaces; do
+                case "$ws" in
+                  sdk|cli|mcp) ;;
+                  *)
+                    echo "$ws has a test that mentions docs/ and no docs-only runner: running every suite."
+                    npm run test:ci:rest
+                    exit
+                    ;;
+                esac
+              done
+              for ws in $workspaces; do
+                mapfile -t ws_files < <(printf '%s\n' "${files[@]}" | sed -n "s#^$ws/##p")
+                echo "Only docs changed: running the $ws tests that mention docs/: ${ws_files[*]}"
+                if [ "$ws" = cli ]; then
+                  # The CLI's runner always runs every file; these read docs/ only.
+                  (cd cli && npx tsx --test "${ws_files[@]}")
+                else
+                  npm run test -w "$ws" -- "${ws_files[@]}"
+                fi
+              done
+              ;;
+            *)
+              npm run test:ci:rest
+              ;;
+          esac
+
+  # Node 26 bundles undici 8, whose fetch negotiates HTTP/2, and the CLI's
+  # `engines` admits Node 26. Every other job here runs Node 24, so this is the
+  # one that exercises the HTTP/2 path (CQT-216, nodejs/undici#6143), and the
+  # SDK suite is quick enough to run whole. Pinned: bumping it is the moment to
+  # check whether the undici fix has shipped.
+  node26:
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    timeout-minutes: 20
+    name: SDK tests on Node 26
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.13.1"
+          cache: npm
+      - name: Install workspace dependencies
+        run: npm ci --ignore-scripts --legacy-peer-deps
+      # Some SDK suites import the built package (`sdk/dist`); the main job
+      # gets it from `test:checks`, this one has to build it.
+      - name: Build the SDK
+        run: npm run build -w @mcpjam/evaluators && npm run build -w @mcpjam/sdk
+      - name: Run the SDK suite on Node 26
+        run: npm run test -w @mcpjam/sdk
 
   packaging:
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 20
     name: Packaging
     # Same pinned Playwright image as the other jobs — see the note above.
@@ -265,28 +409,138 @@ jobs:
         # and sdk has no prepack hook, so it tars whatever dist/ is on disk.
         run: npm run test:ci:packaging
 
-  inspector:
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+  # The Python SDK (python/): its generated code is current, its Node pin
+  # matches the repo's major, and its tests pass against a freshly built
+  # driver on Linux and Windows, on the oldest and newest supported CPython.
+  python:
+    needs: scope
+    if: >-
+      !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.python == 'true')
+    name: Python SDK (${{ matrix.os }}, ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    name: Inspector Tests ${{ matrix.shard }}/6
-    # Same pinned Playwright image as the other jobs — see the note above.
-    container: mcr.microsoft.com/playwright:v1.63.0-noble
     strategy:
-      # Report every shard's result. Cancelling siblings on the first failure
-      # would hide unrelated breakage in the other five sixths of the suite.
       fail-fast: false
-      # Six, not four. Once installs are a cache restore (see the `test` job),
-      # this job's own ~4.7-5.7 min of tests is the gate's long pole, and two
-      # more shards are cheap when the expensive part is no longer the install.
-      # All four of the places that carry the denominator — this list, the job
-      # name, the step name and --shard — must move together, or the job
-      # silently runs the wrong fraction of the suite. dependabot-auto-merge.yml
-      # names these jobs too ("Inspector Tests N/6"); it fails safe (holds)
-      # when they drift, but update it with them.
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.15"]
+        include:
+          # The tracer's cold-start threshold applies on macOS too.
+          - os: macos-latest
+            python: "3.11"
+    defaults:
+      run:
+        shell: bash
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: python/.node-version
+          cache: npm
+
+      - name: Check the driver's Node pin shares the repo's major
+        run: |
+          pinned="$(cut -d. -f1 python/.node-version)"
+          repo="$(cut -d. -f1 mcpjam-inspector/.nvmrc)"
+          if [ "$pinned" != "$repo" ]; then
+            echo "::error::python/.node-version is Node $pinned but mcpjam-inspector/.nvmrc is Node $repo. Keep them on the same major."
+            exit 1
+          fi
+
+      - name: Install workspace dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Check the generated protocol and Python code are current
+        run: |
+          npm run driver:protocol:check -w @mcpjam/sdk
+          npm run generate:check -w @mcpjam/python
+          npm run typecheck -w @mcpjam/python
+
+      - name: Build the driver
+        run: npm run build:driver -w @mcpjam/sdk
+
+      - name: Install uv and Python ${{ matrix.python }}
+        run: |
+          python -m pip install --disable-pip-version-check uv==0.11.32
+          python -m uv python install ${{ matrix.python }}
+
+      - name: Lint, typecheck and test
+        working-directory: python
+        run: |
+          python -m uv sync --frozen --python ${{ matrix.python }}
+          python -m uv run --frozen python scripts/generate_sync.py --check
+          python -m uv run --frozen ruff check src tests scripts
+          python -m uv run --frozen ruff format --check src tests scripts
+          python -m uv run --frozen pyright
+          python -m uv run --frozen pytest
+
+      - name: Repeat the nested sync-callback case 50 times
+        if: runner.os == 'Windows' && matrix.python == '3.11'
+        working-directory: python
+        env:
+          MCPJAM_NESTED_RUNS: "50"
+        run: python -m uv run --frozen pytest tests/test_tracer_sync.py
+
+      - name: Measure the driver's cold start
+        if: matrix.python == '3.11'
+        working-directory: python
+        env:
+          MCPJAM_DRIVER_PATH: ${{ github.workspace }}/sdk/driver-dist/driver.mjs
+        run: |
+          export MCPJAM_NODE_PATH="$(node -p 'process.execPath')"
+          python -m uv run --frozen python scripts/measure_cold_start.py
+
+  python-sdk:
+    # One check for the whole Python matrix, so it can be required on main:
+    # it always reports, and fails when any leg failed or was cancelled. A
+    # skipped matrix (scope found no Python change) passes.
+    needs: python
+    if: ${{ always() }}
+    name: Python SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the Python matrix
+        env:
+          RESULT: ${{ needs.python.result }}
+        run: |
+          if [ "$RESULT" != "success" ] && [ "$RESULT" != "skipped" ]; then
+            echo "::error::The Python SDK matrix finished as '$RESULT'."
+            exit 1
+          fi
+
+  # Inspector Tests 1/6 to 6/6: six jobs, not a matrix, because their names
+  # are required checks. A job skipped by its own `if` reports success under
+  # its name, so a shard the change does not need costs no runner; a skipped
+  # matrix reports one check under the unexpanded name and the required ones
+  # wait forever. The scope's `inspector_shards` says how many shards run (a
+  # failed scope runs all six) and the shards split the tests between them:
+  # six for any code change, since the slowest shard is what a PR waits for,
+  # and one when only docs changed.
+  # dependabot-auto-merge.yml names these jobs too ("Inspector Tests N/6"); it
+  # fails safe (holds) if they drift, but update it with them.
+  #
+  # 8 vCPU / 32 GB, not 4 / 16. Vitest's import phase dominates a shard and
+  # spreads across workers, and mcpjam-inspector/vitest.config.ts sizes the
+  # pool by memory as well as cores: on 16 GB only two 3 GB workers fit next
+  # to the 6 GB main process, on 32 GB six or seven do. Same pinned Playwright
+  # image as the other jobs (see the note above). Jobs never cancel each
+  # other, so every shard's result is reported.
+  inspector-1:
+    name: Inspector Tests 1/6
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 1) }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: 1
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: &inspector-steps
       # Git in the Playwright container can fail to discover its CA bundle.
       # Rebuild the system trust store before checkout and select it explicitly.
       - name: Prepare container certificates
@@ -301,6 +555,8 @@ jobs:
           # No step here uses git auth after checkout, so don't leave the token
           # in .git/config where dependency install scripts and tests could read it.
           persist-credentials: false
+          # `--changed HEAD^1` below diffs the PR's merge commit against the base.
+          fetch-depth: 2
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -309,9 +565,11 @@ jobs:
           cache: npm
 
       # Same node_modules cache as the `test` job — see the rationale there.
+      # Restore only: after a lockfile change the save took 60-90 s at the end
+      # of every shard, and the `test` job saves the same entry.
       - name: Cache workspace node_modules
         id: node-modules
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: |
             node_modules
@@ -325,33 +583,127 @@ jobs:
 
       - name: Build the SDK
         # The inspector's vitest configs alias many @mcpjam/sdk subpaths to
-        # source, but the bare package export still resolves to dist. The root
+        # source, but the bare package export still resolves to dist, and the
+        # pretest's browser-harness bundle imports dist too. The root
         # `npm test` chain builds the SDK before any suite runs; this job is not
-        # in that chain, so it builds the SDK itself.
-        run: npm run build -w @mcpjam/sdk
+        # in that chain, so it builds the SDK itself. JavaScript only: nothing
+        # here reads the declaration files, which are most of the build.
+        run: npm run build:js -w @mcpjam/sdk
 
-      - name: Run inspector tests (shard ${{ matrix.shard }}/6)
+      - name: Run inspector tests (shard ${{ env.SHARD }}/${{ env.SHARDS }})
         # `npm run test -w @mcpjam/inspector` also fires the workspace's
         # `pretest` bundling step, which the suite needs; args after `--` reach
         # vitest. Shards split by test file, so no shard depends on another.
-        run: npm run test -w @mcpjam/inspector -- --shard=${{ matrix.shard }}/6
+        #
+        # SCOPE (see the `scope` job): `changed` runs the test files that
+        # import a file this PR changed; `docs` runs the test files that
+        # mention `docs/`, since some read docs files at runtime.
+        #
+        # retry-worker-crash.mjs reruns the shard ONCE when a Vitest worker
+        # exited unexpectedly and nothing else went wrong: every file and test
+        # passed and the crash is the only unhandled error. A failed test, a
+        # file that failed to load or any other error is never retried. It
+        # also prints the container's oom_kill count and peak memory.
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          run_shard() {
+            node .github/scripts/retry-worker-crash.mjs npm run test -w @mcpjam/inspector -- --shard="$SHARD/$SHARDS" "$@"
+          }
+          case "$SCOPE" in
+            changed)
+              run_shard --changed HEAD^1 --passWithNoTests
+              ;;
+            docs)
+              mapfile -t files < <(git grep -l -F 'docs/' -- 'mcpjam-inspector/**/*.test.*' | sed 's#^mcpjam-inspector/##')
+              if [ "${#files[@]}" -eq 0 ]; then
+                echo "No Inspector test mentions docs/."
+                exit 0
+              fi
+              run_shard --passWithNoTests "${files[@]}"
+              ;;
+            *)
+              run_shard
+              ;;
+          esac
+
+  inspector-2:
+    name: Inspector Tests 2/6
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 2) }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: 2
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: *inspector-steps
+
+  inspector-3:
+    name: Inspector Tests 3/6
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 3) }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: 3
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: *inspector-steps
+
+  inspector-4:
+    name: Inspector Tests 4/6
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 4) }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: 4
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: *inspector-steps
+
+  inspector-5:
+    name: Inspector Tests 5/6
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 5) }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: 5
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: *inspector-steps
+
+  inspector-6:
+    name: Inspector Tests 6/6
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 6) }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: 6
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: *inspector-steps
 
   e2e:
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     name: E2E Smoke (Playwright)
     # Run as the host user so Local Browser keeps Chromium sandboxed.
     # This job boots the PR's build against the community backend, which runs
     # backend main, and bars the browser from production
     # (e2e/community-backend.ts). Minting a guest there takes its guest-session
-    # secret, which GitHub withholds from fork and Dependabot PRs, so those
-    # skip the job rather than fail it. Keep its errors out of prod Sentry,
-    # which pages us: the build flag turns off the browser SDK, DO_NOT_TRACK
-    # turns off the server's.
-    if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]')
+    # secret; Main Tests and Release pass it. Keep its errors out of prod
+    # Sentry, which pages us: the build flag turns off the browser SDK,
+    # DO_NOT_TRACK turns off the server's.
+    if: ${{ github.event_name != 'pull_request' }}
     env:
       VITE_DISABLE_SENTRY: "true"
       DO_NOT_TRACK: "1"
@@ -396,6 +748,20 @@ jobs:
       - name: Install pinned Chromium and system dependencies
         run: npx playwright install --with-deps chromium
 
+      # GitHub's ubuntu-24.04 image (Main Tests runs here) sets this knob to 1,
+      # which denies the user namespace Chromium's sandbox needs, so Local
+      # Browser aborts with "No usable sandbox!". The launch stays sandboxed;
+      # only this throwaway runner is relaxed. Blacksmith's image doesn't
+      # restrict it. Same step as local-browser-security.yml.
+      - name: Allow the unprivileged user namespace Chromium's sandbox needs
+        run: |
+          key=kernel.apparmor_restrict_unprivileged_userns
+          if sysctl -n "$key" >/dev/null 2>&1; then
+            sudo sysctl -w "$key"=0
+          else
+            echo "$key is not present on this image; nothing to relax."
+          fi
+
       - name: Build inspector
         # Playwright's webServer boots `npm run start`, which serves built artifacts.
         run: npm run build -w @mcpjam/inspector
@@ -417,12 +783,6 @@ jobs:
       - name: Run OAuth Debugger e2e
         run: npm run test:e2e:oauth-debugger -w @mcpjam/inspector
 
-      - name: Run mobile layout regressions
-        working-directory: mcpjam-inspector
-        env:
-          MOBILE_LAYOUT_RESULTS_DIR: test-results/mobile-layout
-        run: npx playwright test --config playwright.mobile-layout.config.ts
-
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v7
@@ -434,17 +794,88 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # Split out of `e2e`, where it ran last and made that job the suite's long
+  # pole (~3 of its ~7.5 min). It serves the client from a Vite dev server of
+  # its own and needs no backend or guest secret.
+  mobile-layout:
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    timeout-minutes: 20
+    name: Mobile layout (Playwright)
+    if: ${{ github.event_name != 'pull_request' }}
+    env:
+      VITE_DISABLE_SENTRY: "true"
+      DO_NOT_TRACK: "1"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      # Same node_modules cache as `e2e` — bare runner, not the container.
+      - name: Cache workspace node_modules
+        id: node-modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            node_modules
+            */node_modules
+            mcpjam-inspector/*/node_modules
+          key: nm-bare-node${{ env.NODE_VERSION }}-${{ hashFiles('package-lock.json', 'mcpjam-inspector/scripts/patch-harness-approvals.mjs') }}
+
+      - name: Install workspace dependencies
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        run: npm ci --legacy-peer-deps
+
+      - name: Install pinned Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Build inspector
+        # The same build `e2e` runs before these specs ran there: the SDK and
+        # the bundles the client imports.
+        run: npm run build -w @mcpjam/inspector
+
+      - name: Run mobile layout regressions
+        working-directory: mcpjam-inspector
+        env:
+          MOBILE_LAYOUT_RESULTS_DIR: test-results/mobile-layout
+        run: npx playwright test --config playwright.mobile-layout.config.ts
+
+      - name: Upload mobile layout report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-mobile-layout
+          path: mcpjam-inspector/test-results/mobile-layout/
+          retention-days: 7
+          if-no-files-found: ignore
+
   # Two telemetry-on browser jobs, on two harnesses: `telemetry-privacy`
   # drives a small page built from the telemetry modules and proves a private
   # context sends no seeded personal data; `telemetry-egress` drives the whole
   # hosted app and proves no credential URL leaves through PostHog or Sentry.
   telemetry-egress:
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
-    name: Telemetry egress (Playwright, telemetry on)
+    name: Telemetry egress (Playwright, telemetry on) ${{ matrix.shard }}/3
     # Same pinned Playwright image as `e2e` — Chromium + system deps are
     # preinstalled, and its Chromium is the one this Playwright version expects.
     container: mcr.microsoft.com/playwright:v1.63.0-noble
+    # Its 18 tests run one at a time (playwright.telemetry.config.ts) and
+    # mostly wait out real SDK flush timers: ~7 min in one job, the suite's
+    # long pole. Three machines each run a third, still one session at a time.
+    # The count is here and in --shard below; not a required check.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     # A hosted build with Sentry and PostHog ON, because they are what it
     # tests: every request to the PostHog relay and to Sentry ingest
     # intercepted with `page.route`, recorded, decoded and searched for
@@ -503,14 +934,14 @@ jobs:
         # normal client, never instead of it.
         run: npm run build:client:telemetry-e2e -w @mcpjam/inspector
 
-      - name: Run telemetry egress e2e
-        run: npm run test:e2e:telemetry -w @mcpjam/inspector
+      - name: Run telemetry egress e2e (shard ${{ matrix.shard }}/3)
+        run: npm run test:e2e:telemetry -w @mcpjam/inspector -- --shard=${{ matrix.shard }}/3
 
       - name: Upload telemetry egress report
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report-telemetry
+          name: playwright-report-telemetry-${{ matrix.shard }}
           path: |
             mcpjam-inspector/playwright-report/telemetry/
             mcpjam-inspector/test-results/telemetry/
@@ -518,7 +949,8 @@ jobs:
           if-no-files-found: ignore
 
   telemetry-privacy:
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 20
     name: Telemetry Privacy (browser)
     # Telemetry ON, unlike the smoke job above: the app's real PostHog and

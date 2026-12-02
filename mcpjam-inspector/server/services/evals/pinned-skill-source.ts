@@ -11,11 +11,11 @@
  *     file");
  *   - the harness shape downloads those same files, here in preparation rather
  *     than per iteration.
+ * An eval run stopped here reports its skills-delivered event as `failed`.
  *
- * An EMPTY pin set is a real answer and stays empty: `pinnedHarnessSkills` is
- * `[]` (the harness selects its pinned source by presence, and `undefined`
- * would fall through to a live project-wide fetch), and `pinnedSkillSource`
- * holds no pins, which plans every iteration with no skills.
+ * An EMPTY pin set is a real answer and stays empty: `pinnedSkillSource`
+ * holds no pins, which plans every iteration with no skills, and a harness
+ * box clears for it (an absent source would leave the box's skills as they are).
  */
 import type { PinnedSkillArtifact } from "@/shared/skill-types";
 import type { RunPluginServer } from "../plugins/run-plugin-servers.js";
@@ -26,6 +26,10 @@ import {
   type PinnedSkillSource,
   type TurnSkills,
 } from "../environments/turn-skills.js";
+import {
+  reportSkillsDelivered,
+  reportSkillsUndelivered,
+} from "../environments/skills-delivered-event.js";
 import { runPinnedSkillsToHarnessArtifacts } from "./run-pinned-harness-skills.js";
 import {
   assertPinnedSkillFilesReachable,
@@ -36,7 +40,6 @@ import {
 
 export type BuiltPinnedSkillSource = {
   pinnedSkillSource: PinnedSkillSource;
-  pinnedHarnessSkills: PinnedSkillArtifact[];
 };
 
 export async function buildPinnedSkillSource(args: {
@@ -60,29 +63,85 @@ export async function buildPinnedSkillSource(args: {
   effectiveServerIds: readonly string[];
   /** Display names index-aligned with `effectiveServerIds`; may be empty. */
   serverNames?: readonly string[];
+  /**
+   * False for a swarm target: a failure here reports an eval run's
+   * skills-delivered event, and swarm turns report none yet.
+   */
+  reportsFailure?: boolean;
 }): Promise<BuiltPinnedSkillSource> {
-  assertPinnedSkillFilesReachable(args.pins);
-  const pinnedHarnessSkills = args.harnessSkills
-    ? [...args.harnessSkills]
-    : await runPinnedSkillsToHarnessArtifacts(args.pins);
-  return {
-    pinnedHarnessSkills,
-    pinnedSkillSource: {
-      kind: "pins",
+  try {
+    assertPinnedSkillFilesReachable(args.pins);
+    const downloaded = args.harnessSkills
+      ? [...args.harnessSkills]
+      : await runPinnedSkillsToHarnessArtifacts(args.pins);
+    const set = buildRunCapabilitySet({
       pins: args.pins,
-      set: buildRunCapabilitySet({
+      // Pinned files are read from the bytes downloaded above, not from the
+      // prepared links, which a long run can outlast.
+      downloadedPins: downloaded,
+      pluginVersions: args.pluginVersions,
+      pluginServers: args.pluginServers,
+      effectiveServerIds: args.effectiveServerIds,
+      ...(args.serverNames ? { serverNames: args.serverNames } : {}),
+    });
+    return {
+      pinnedSkillSource: {
+        kind: "pins",
         pins: args.pins,
-        // Pinned files are read from the bytes downloaded above, not from the
-        // prepared links, which a long run can outlast.
-        downloadedPins: pinnedHarnessSkills,
-        pluginVersions: args.pluginVersions,
-        pluginServers: args.pluginServers,
-        effectiveServerIds: args.effectiveServerIds,
-        ...(args.serverNames ? { serverNames: args.serverNames } : {}),
-      }),
-      harnessSkills: pinnedHarnessSkills,
-    },
-  };
+        set,
+        harnessSkills: withServerCaptures(args.pins, downloaded, set),
+      },
+    };
+  } catch (error) {
+    if (args.reportsFailure !== false) {
+      reportSkillsUndelivered("eval", args.pins.length);
+    }
+    throw error;
+  }
+}
+
+/**
+ * The harness copies, each one captured from a server stamped with its
+ * capture as the run's set holds it: under the set's ref, so a harness's
+ * skill tools address it as MCPJam's agent does in the same run.
+ */
+function withServerCaptures(
+  pins: readonly RunPinnedSkill[],
+  copies: PinnedSkillArtifact[],
+  set: PinnedSkillSource["set"],
+): PinnedSkillArtifact[] {
+  return copies.map((copy, index) => {
+    const pin = pins[index];
+    const skill = set.serverSkills.find(
+      (entry) =>
+        entry.skillId === pin?.serverSkillId &&
+        entry.versionId === pin?.serverSkillVersionId,
+    );
+    if (!skill) return copy;
+    return {
+      ...copy,
+      server: {
+        serverSkillId: skill.skillId,
+        versionId: skill.versionId,
+        serverId: skill.serverId,
+        serverLabel: skill.serverLabel,
+        ref: skill.ref,
+        skillUri: skill.skillUri,
+        versionNumber: skill.versionNumber,
+        capturedAt: skill.capturedAt,
+        ...(skill.contentSha256 !== undefined
+          ? { contentSha256: skill.contentSha256 }
+          : {}),
+        ...(skill.files.length > 0
+          ? {
+              fileSizes: Object.fromEntries(
+                skill.files.map((file) => [file.path, file.size]),
+              ),
+            }
+          : {}),
+      },
+    };
+  });
 }
 
 /**
@@ -96,12 +155,18 @@ export async function buildPinnedSkillSource(args: {
  * run): those turns did run with none. An iteration with no frozen set to go
  * by (a quick run without an environment) records nothing, since `[]` would
  * claim it ran with none.
+ *
+ * The plan is also the iteration's skills-delivered event, unless its turns
+ * run on a harness whose box writer reports them.
  */
 export function iterationTurnSkills(args: {
   pinnedSkillSource?: PinnedSkillSource;
   /** The iteration's resolved client config. */
   execution: { agentLoop?: string; harness?: string };
   modelContextTokens?: number;
+  /** The caller reports each harness turn from its box write
+   *  (`reportBoxSkillsDelivered`). */
+  harnessTurnsReport?: boolean;
 }): { skills: TurnSkills; skillsAtTurn?: Array<Record<string, unknown>> } {
   const skills = resolveTurnSkills({
     source: args.pinnedSkillSource ?? { kind: "none" },
@@ -110,6 +175,9 @@ export function iterationTurnSkills(args: {
       ? { modelContextTokens: args.modelContextTokens }
       : {}),
   });
+  if (!args.harnessTurnsReport || skills.runtime.kind !== "harness") {
+    reportSkillsDelivered("eval", skills);
+  }
   return args.pinnedSkillSource
     ? { skills, skillsAtTurn: toSkillsAtTurn(skills) }
     : { skills };

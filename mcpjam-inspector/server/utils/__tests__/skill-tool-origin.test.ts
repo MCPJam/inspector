@@ -86,7 +86,6 @@ it("tags resolved skill implementations without changing their policy", () => {
   const effective = createEffectiveSkillTools({
     skills: [],
     pluginRefs: new Set(),
-    serverRefs: new Set(),
   });
   for (const definition of Object.values(effective))
     expect(definition).toHaveProperty("_toolOrigin", "builtin");

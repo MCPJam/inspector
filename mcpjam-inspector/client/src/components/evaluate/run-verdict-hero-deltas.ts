@@ -59,11 +59,14 @@ export type HeroPairingStatDeltas = {
 export type HeroPairingPass = {
   key: string;
   client: string;
+  hostStyle?: string;
   model: string;
   passed: number;
   failed: number;
   pending: number;
   cancelled: number;
+  /** Ended as "Left the recording": reported apart, outside the pass rate. */
+  leftRecording: number;
   total: number;
   delta: HeroStatDelta | null;
   /**
@@ -302,11 +305,13 @@ export function buildHeroPairings({
     return {
       key: target.key,
       client: target.client,
+      hostStyle: runClientIdentity(target.run).hostStyle,
       model: target.model,
       passed: counts.passed,
       failed: counts.failed,
       pending: counts.pending,
       cancelled: counts.cancelled,
+      leftRecording: counts.leftRecording,
       total: target.iterations.length,
       delta: buildPassedDelta(counts.passed, previousCounts?.passed ?? null),
       passRate,

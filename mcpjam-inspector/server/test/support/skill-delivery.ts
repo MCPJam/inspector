@@ -8,19 +8,38 @@
  * `resolveTurnSkills` itself.
  */
 import type { PinnedSkillArtifact } from "../../../shared/skill-types.js";
+import type { PluginRuntimeAttribution } from "../../services/environments/plugin-attribution.js";
+import type { ResolvedEnvironmentRuntime } from "../../services/environments/runtime.js";
 import { buildPinnedSkillSource } from "../../services/evals/pinned-skill-source.js";
-import type {
-  RunPinnedPluginVersion,
-  RunPinnedSkill,
+import {
+  pinnedSkillMeta,
+  type RunPinnedPluginVersion,
+  type RunPinnedSkill,
 } from "../../services/evals/run-plugin-snapshot.js";
-import type { TurnSkills } from "../../services/environments/turn-skills.js";
+import {
+  resolveTurnSkills,
+  type TurnSkills,
+} from "../../services/environments/turn-skills.js";
+import {
+  buildLiveEffectiveCapabilities,
+  type RuntimeStandaloneSkill,
+} from "../../services/environments/effective-capabilities.js";
 import {
   buildTargetSkillSource,
   type FetchedTargetSkill,
 } from "../../services/sessionSimulation/session-skills.js";
 import { prepareChatV2 } from "../../utils/chat-v2-orchestration.js";
+import {
+  planBoxSkills,
+  writeBoxSkills,
+} from "../../utils/harness/box-skills-writer.js";
+import {
+  harnessServerSkills,
+  withServedSkills,
+} from "../../utils/harness/harness-server-skills.js";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
-import { selectHarnessSkillSource } from "../../utils/harness/skill-delivery.js";
+import { harnessTurnSkillsFromPlan } from "../../utils/harness/skill-delivery.js";
+import { BOX_HOME, fakeSkillBox, type FakeSkillBox } from "./fake-skill-box.js";
 
 /** A supporting file as a run snapshot serves it, readable without a network. */
 function dataUrl(text: string, mimeType: string): string {
@@ -251,19 +270,251 @@ export async function agentLoads(
 }
 
 /**
- * The skill folders a harness writes to its box from a run's frozen copies:
- * the names in its adapter's `skills` param, from the list the harness turn
- * builds in its pinned mode.
+ * A frozen run's skills as the plan a harness runs, from copies written by
+ * hand: for a test of what a box receives that needs no run preparation.
  */
-export function boxReceives(
+export function frozenPlan(
   harnessId: string,
-  pinnedHarnessSkills: PinnedSkillArtifact[],
-): string[] {
+  artifacts: PinnedSkillArtifact[],
+): TurnSkills {
+  return resolveTurnSkills({
+    source: {
+      kind: "pins",
+      pins: artifacts.map(
+        ({ skillId, name, description, content, contentHash }) => ({
+          ...(skillId ? { skillId } : {}),
+          name,
+          description,
+          content,
+          contentHash,
+        }),
+      ),
+      set: buildLiveEffectiveCapabilities({}),
+      harnessSkills: artifacts,
+    },
+    runtime: { kind: "harness", harnessId },
+  });
+}
+
+/**
+ * One harness turn's box write, as `runHarnessTurn` makes it: the turn's
+ * skills read from its plan, planned by the runtime's rules (none on a
+ * runtime that takes none), written to `box` by the box writer, and reported
+ * with the server skills the turn's tools served.
+ */
+export async function writeTurnToBox(
+  harnessId: string,
+  plan: TurnSkills,
+  box: FakeSkillBox,
+) {
   const adapter = getHarnessAdapter(harnessId);
-  if (!adapter.supportsSkills) return [];
-  const source = selectHarnessSkillSource({ pinnedHarnessSkills });
-  if (source.mode !== "pinned") throw new Error(`Got the ${source.mode} mode.`);
-  return adapter
-    .prepareSkills(source.skills)
-    .payload.map((skill) => skill.name);
+  const turn = harnessTurnSkillsFromPlan(plan, harnessId);
+  const boxPlan = planBoxSkills(
+    adapter.skills,
+    adapter.supportsSkills ? (turn.skills ?? []) : [],
+  );
+  const written = await writeBoxSkills({
+    session: box.session,
+    descriptor: adapter.skills,
+    home: BOX_HOME,
+    plan: boxPlan,
+    readFiles: turn.readFiles,
+  });
+  return withServedSkills(
+    written,
+    await turnServerSkills(harnessId, plan, turn.live),
+  );
+}
+
+/** A connection to no server: a turn whose servers serve no skills. */
+const NO_SERVERS = {
+  getSkillsSupport: () => ({
+    declared: false,
+    advertised: false,
+    directoryRead: false,
+    active: false,
+  }),
+} as never;
+
+/**
+ * A hosted harness turn's server skills, built as `runHarnessTurn` builds them
+ * from its plan, with no server connected; none on a runtime that takes them
+ * no other way.
+ */
+function turnServerSkills(harnessId: string, plan: TurnSkills, live: boolean) {
+  return harnessServerSkills(getHarnessAdapter(harnessId), {
+    live,
+    capturedServerSkills: plan.set.serverSkills,
+    manager: NO_SERVERS,
+    serverIds: [],
+    messages: [],
+  });
+}
+
+/** The refs a harness turn's prompt lists for its MCPJam skill tools. */
+export async function harnessToolsServe(
+  harnessId: string,
+  plan: TurnSkills,
+): Promise<string[]> {
+  const served = await turnServerSkills(
+    harnessId,
+    plan,
+    harnessTurnSkillsFromPlan(plan, harnessId).live,
+  );
+  return [...(served?.promptSection ?? "").matchAll(/^- \*\*(.+?)\*\*/gm)].map(
+    (match) => match[1]!,
+  );
+}
+
+/**
+ * A harness turn's box: what the writer reports and every skill folder the
+ * runtime then finds in the folders it reads. The box first ran Claude Code
+ * and Codex turns with a skill of their own, so a folder another runtime left
+ * behind shows up here unless the writer cleared it.
+ */
+export async function boxReceives(harnessId: string, plan: TurnSkills) {
+  const box = fakeSkillBox();
+  const leftBehind: PinnedSkillArtifact = {
+    skillId: "sk_left_behind",
+    name: "left-behind",
+    description: "A skill an earlier turn delivered.",
+    content: "# Left behind",
+    contentHash: "hash-left-behind",
+  };
+  for (const runtime of ["claude-code", "codex"]) {
+    await writeTurnToBox(runtime, frozenPlan(runtime, [leftBehind]), box);
+  }
+  const written = await writeTurnToBox(harnessId, plan, box);
+  const { readFolders } = getHarnessAdapter(harnessId).skills;
+  return {
+    written,
+    folders: readFolders.flatMap((folder) =>
+      box.skillFolders(`${BOX_HOME}/${folder}`),
+    ),
+  };
+}
+
+/**
+ * The eval fixture's environment as `resolveEnvironmentForRuntime` returns it,
+ * before a run freezes it into {@link evalRunPins}, with the plugin origins
+ * `fetchPluginRuntimeAttribution` reads for it.
+ */
+export function evalEnvironment(): {
+  spec: ResolvedEnvironmentRuntime;
+  attribution: PluginRuntimeAttribution;
+} {
+  const server = serverPin();
+  const skills = [authoredPin(), pluginPin()].map((pin) => ({
+    skillId: pin.skillId ?? pin.name,
+    name: pin.name,
+    description: pin.description,
+    content: pin.content,
+    aggregateHash: pin.aggregateHash ?? pin.contentHash,
+    channels: pin.channels ?? [],
+    provenance: pinnedSkillMeta(pin),
+    files: (pin.files ?? []).map(({ path, size, url }) => ({
+      path,
+      size,
+      url,
+    })),
+  }));
+  const acme = EVAL_PLUGIN_VERSIONS[0]!;
+  return {
+    spec: {
+      environmentRef: { environmentId: "env_eval", name: "Eval", revision: 1 },
+      host: { hostId: "host_eval", runtimeConfig: {} },
+      servers: {
+        effectiveServerIds: ["srv_docs"],
+        connectable: [
+          { serverId: "srv_docs", name: "Docs", source: "host_or_group" },
+        ],
+      },
+      skills,
+      serverSkills: [
+        {
+          serverSkillId: "ss_docs_search",
+          versionId: "ssv_docs_search_2",
+          serverId: "srv_docs",
+          serverSlug: "docs",
+          serverLabel: "Docs",
+          ref: "docs/search",
+          skillUri: "skill://docs/search",
+          name: server.name,
+          description: server.description,
+          content: server.content,
+          contentSha256: server.contentHash,
+          versionHash: server.contentHash,
+          versionNumber: 2,
+          capturedAt: 1_700_000_000_000,
+          provenance: pinnedSkillMeta(server),
+          files: [],
+        },
+      ],
+      pluginVersions: EVAL_PLUGIN_VERSIONS,
+    },
+    attribution: {
+      serverOrigins: new Map(),
+      skillOrigins: new Map([
+        [
+          "sk_acme_summarize",
+          {
+            modelRef: "acme/summarize",
+            plugin: { ...acme, bundleHash: acme.bundleHash ?? null },
+          },
+        ],
+      ]),
+      unattributedVersionIds: [],
+    },
+  };
+}
+
+/** A skill only its author sees, in the caller's own pool. */
+export function personalSkill(): RuntimeStandaloneSkill {
+  return {
+    skillId: "sk_my_notes",
+    ref: "my-notes",
+    name: "my-notes",
+    description: "My own notes.",
+    content: "# My notes",
+    aggregateHash: "agg-my-notes",
+    files: [],
+    channels: [],
+  };
+}
+
+/**
+ * The eval fixture's environment as the hidden environment of a Playground
+ * client whose selection is all visible: the backend's scope adds the
+ * caller's visible skills after the row's own (`skillScope: 'visible'`), a
+ * personal one included.
+ */
+export function visibleScopeEnvironment(): ReturnType<typeof evalEnvironment> {
+  const { spec, attribution } = evalEnvironment();
+  const mine = personalSkill();
+  return {
+    spec: {
+      ...spec,
+      environmentOrigin: "adhoc",
+      skills: [
+        ...(spec.skills ?? []),
+        {
+          skillId: mine.skillId,
+          name: mine.name,
+          description: mine.description,
+          content: "# My notes",
+          aggregateHash: mine.aggregateHash,
+          channels: ["host"],
+          provenance: {
+            skillId: mine.skillId,
+            name: mine.name,
+            sharing: "user",
+            channels: ["host"],
+            projectSkillVersionNumber: 4,
+          },
+          files: [],
+        },
+      ],
+    },
+    attribution,
+  };
 }

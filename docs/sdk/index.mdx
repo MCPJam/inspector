@@ -6,6 +6,10 @@ icon: "box"
 
 The [**@mcpjam/sdk**](https://www.npmjs.com/package/@mcpjam/sdk) is a TypeScript SDK for testing, evaluating, and building applications with MCP (Model Context Protocol) servers. It gives you the tools to check your MCP server works reliably across different LLMs and environments.
 
+<Note>
+  The current SDK version is 12. Upgrading from SDK 9? Follow [Migrating to SDK 10](/sdk/migrating-to-v10). Older guides are under **Older versions**.
+</Note>
+
 ## Who is this for?
 
 - **MCP Server Developers** - Test your tools work correctly with real LLMs
@@ -82,7 +86,7 @@ console.log(`Accuracy: ${(test.accuracy() * 100).toFixed(1)}%`);
 
 ## Spec-first: `Host` + `HostRuntime`
 
-For richer setups — pinning a host style/profile, applying sandbox/permission policy, or running the same configuration in CI that the MCPJam Inspector uses — start from a `Host` spec instead of constructing a runner directly:
+For richer setups (pinning a host style/profile, applying sandbox/permission policy, or running the same configuration in CI that the MCPJam Inspector uses), start from a `Host` spec instead of constructing a runner directly:
 
 ```typescript
 import { MCPClientManager, Host, EvalTest } from "@mcpjam/sdk";

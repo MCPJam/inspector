@@ -1,44 +1,44 @@
 {
   "comment": "Recipe identities the MCPJam computer template is expected to bake. Regenerate with `node scripts/harness-bake-context.mjs --write-lock`; a change here means the template must be rebuilt from this commit and rolled out (mcpjam-backend templates/computer/README.md).",
   "pins": {
-    "node": "24.20.0",
+    "node": "24.22.3",
     "pnpm": "12.8.1"
   },
   "recipes": [
     {
       "harnessId": "claude-code",
       "bootstrapDir": ".harness-bootstrap/claude-code",
-      "identity": "0e77cbbac102d49e",
+      "identity": "1a2a7af2a4e68fdb",
       "runtimeVersion": "2.1.290"
     },
     {
       "harnessId": "claude-code",
       "bootstrapDir": ".harness-bootstrap/claude-code",
-      "identity": "203dafd6164862b1",
+      "identity": "7179512250f5a815",
       "runtimeVersion": "2.1.290"
     },
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "4ffece006f2eed00",
+      "identity": "a63b57b5c4525ede",
       "runtimeVersion": "0.163.0"
     },
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "b544e21c6979bcb7",
+      "identity": "b4fbba2d7ae71808",
       "runtimeVersion": "0.163.0"
     },
     {
       "harnessId": "copilot-cli",
       "bootstrapDir": ".harness-bootstrap/copilot-cli",
-      "identity": "84fc8b7b22a1091b",
+      "identity": "792a4bb82fc5e41e",
       "runtimeVersion": "1.0.92"
     },
     {
       "harnessId": "copilot-cli",
       "bootstrapDir": ".harness-bootstrap/copilot-cli",
-      "identity": "36833af7d067761c",
+      "identity": "c54724a397e20b89",
       "runtimeVersion": "1.0.92"
     },
     {
@@ -50,7 +50,7 @@
     {
       "harnessId": "opencode",
       "bootstrapDir": ".harness-bootstrap/opencode",
-      "identity": "1f2a417a8903bda9",
+      "identity": "44d8d2b829afd7e9",
       "runtimeVersion": "1.18.34"
     }
   ]

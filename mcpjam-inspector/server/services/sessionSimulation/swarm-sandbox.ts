@@ -30,6 +30,7 @@ import type { PinnedHostExecutionSpec } from "../swarm-agent.js";
 import type { TrustedSandboxBinding } from "../../utils/built-in-tools/registry.js";
 import { BASH_TOOL_NAME } from "../../utils/built-in-tools/bash.js";
 import { parseBrowserToolPolicy } from "../evals/browser-tool-policy.js";
+import { accountLimitCode } from "../../../shared/swarm-attempt-error.js";
 
 /** The catalog id for the browser tool set (mirrors the backend catalog). */
 const BROWSER_TOOL_ID = "browser";
@@ -261,10 +262,10 @@ const RELEASE_REQUEST_TIMEOUT_MS = 15_000;
 /**
  * Provision the attempt's sandbox, retrying only what retrying can fix.
  *
- * 503 (at capacity) is transient — back off, up to ~2 minutes total. Everything
- * else (409 no_pin / attempt_not_running / image_unavailable, 403, 404) is
- * terminal: the answer will not change by asking again, and burning two minutes
- * to re-learn it delays the attempt's honest failure.
+ * 503 (at capacity) is transient — back off until this call's capacity budget
+ * expires (ten minutes by default). Everything else (409 no_pin /
+ * attempt_not_running / image_unavailable, 403, 404) is terminal: the answer
+ * will not change by asking again.
  */
 export async function provisionAttemptSandbox(
   args: AttemptSandboxArgs,
@@ -308,6 +309,8 @@ interface AttemptSandboxArgs {
   /** Absent ⇒ terminal, byte-identical to every request that predates it. */
   runtimeKind?: "terminal" | "desktop-browser";
   signal?: AbortSignal;
+  /** The caller's run budget, when its signal provides the earlier deadline. */
+  timeoutMs?: number;
 }
 
 async function provisionAttemptBox(
@@ -320,6 +323,7 @@ async function provisionAttemptBox(
   const outcome = await withCapacityRetry<
     ({ ok: true; box: ProvisionedHarnessBox } | AttemptSandboxRefusal) & {
       status: number;
+      retryAfterMs?: number;
     }
   >(
     async (_attempt, signal) => {
@@ -362,6 +366,7 @@ async function provisionAttemptBox(
           await releaseAttemptSandbox(result.value.sandboxRowId);
           return {
             status: 409,
+            upstreamCode: undefined,
             ok: false,
             retryable: false,
             code: "desktop_downgraded",
@@ -374,6 +379,7 @@ async function provisionAttemptBox(
         }
         return {
           status: 200,
+          upstreamCode: undefined,
           ok: true,
           box: {
             sandboxRowId: result.value.sandboxRowId,
@@ -404,17 +410,37 @@ async function provisionAttemptBox(
       // An `ok`-but-unusable body reaches here too and is likewise transient.
       const status = result.ok ? 0 : result.status;
       const retryable = status === 503 || status === 0;
+      const upstreamCode = result.ok ? undefined : result.code;
+      const capacityRefusal = status === 503 && upstreamCode === "at_capacity";
+      // The organization's own limit (the native harness trial) keeps its
+      // code: the runner stops the whole run on it, not just this session.
+      const accountLimit = result.ok
+        ? undefined
+        : accountLimitCode(undefined, upstreamCode);
       last = {
-        code: status === 503 ? "sandbox_at_capacity" : "sandbox_error",
+        code: accountLimit ??
+          (capacityRefusal ? "sandbox_at_capacity" : "sandbox_error"),
         message: result.ok
           ? "The control plane returned an incomplete provisioning response."
           : describeAttemptSandboxRefusal(result),
       };
-      return { status, ok: false as const, retryable, ...last };
+      return {
+        status,
+        upstreamCode,
+        ok: false as const,
+        retryable,
+        ...last,
+        ...(!result.ok && typeof result.retryAfterMs === "number"
+          ? { retryAfterMs: result.retryAfterMs }
+          : {}),
+      };
     },
     {
       ...SWARM_SANDBOX_CAPACITY_POLICY,
+      totalBudgetMs:
+        args.timeoutMs ?? SWARM_SANDBOX_CAPACITY_POLICY.totalBudgetMs,
       signal: args.signal,
+      retryAfterMsOf: (result) => result.retryAfterMs,
       onWait: ({ attempt, result }) =>
         logger.warn("[swarm.sandbox] provision retrying", {
           runId: args.runId,
@@ -426,12 +452,24 @@ async function provisionAttemptBox(
     },
   );
   if (outcome.kind === "settled") {
-    const { status: _status, ...result } = outcome.result;
+    const settledResult = outcome.result;
+    const {
+      status: _status,
+      retryAfterMs: _retryAfterMs,
+      upstreamCode: _upstreamCode,
+      ...result
+    } = {
+      ...settledResult,
+      upstreamCode:
+        "upstreamCode" in settledResult
+          ? settledResult.upstreamCode
+          : undefined,
+    };
     return result.ok
       ? { ok: true, box: result.box }
       : { ok: false, refusal: result };
   }
-  if (outcome.reason === "aborted") {
+  if (outcome.reason === "aborted" || args.signal?.aborted) {
     return {
       ok: false,
       refusal: {

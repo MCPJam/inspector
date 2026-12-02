@@ -18,10 +18,15 @@ import type { OAuthSharing } from "@/hooks/use-sign-in-sharing";
 /** What turning sharing off says, for the project accounts it deletes. */
 function stopSharingCopy(accounts: number) {
   const runs = "Members' runs will use their own accounts again.";
+  // Turning sharing off deletes every project account the server holds when
+  // it commits, including one another admin connected since this list
+  // loaded, so the count shown can be short.
+  const late =
+    "If another admin connected a project account since this list loaded, MCPJam deletes it";
   if (accounts === 0) {
     return {
       title: "Stop sharing this server's sign-in?",
-      body: runs,
+      body: `${runs} ${late}.`,
       action: "Stop sharing",
     };
   }
@@ -30,7 +35,7 @@ function stopSharingCopy(accounts: number) {
     title: one
       ? "Stop sharing and delete the project account?"
       : `Stop sharing and delete ${accounts} project accounts?`,
-    body: `MCPJam will delete ${one ? "it" : "them"} and ask the sign-in provider to revoke ${one ? "its token" : "their tokens"}. ${runs} This cannot be undone.`,
+    body: `MCPJam will delete ${one ? "it" : "them"} and ask the sign-in provider to revoke ${one ? "its token" : "their tokens"}. ${runs} ${late} too. This cannot be undone.`,
     action: "Delete and stop sharing",
   };
 }
@@ -38,11 +43,13 @@ function stopSharingCopy(accounts: number) {
 /**
  * A project admin's switch between each member signing in with their own
  * accounts and one sign-in shared with the project, where admins connect up
- * to 8 project accounts for every member's hosted runs.
+ * to 8 project accounts for every member's runs.
  *
  * Both directions confirm first. Sharing lets every member's runs act as the
- * accounts, and turning it off deletes them, which the backend does as part
- * of the same write.
+ * accounts, including from their local apps, which receive the accounts'
+ * access tokens; turning it off deletes them, which the backend does as part
+ * of the same write. Local runs on a shared server have their own switch
+ * (`LocalRunsControl`).
  */
 export function SignInSharingControl({
   shared,
@@ -91,8 +98,8 @@ export function SignInSharingControl({
         </Label>
         <p className="text-xs text-muted-foreground">
           {shared
-            ? "Every member's hosted runs can act as the project accounts. Nobody can get their tokens out."
-            : "Admins connect up to 8 accounts that every member's hosted runs can act as. Nobody can get their tokens out."}
+            ? "Members' hosted runs act as the project accounts. Local runs follow the switch below."
+            : "Admins connect up to 8 accounts that every member's runs can act as, in MCPJam and in their local apps."}
         </p>
       </div>
       <Switch
@@ -112,7 +119,7 @@ export function SignInSharingControl({
             <AlertDialogDescription>
               {shared
                 ? stop.body
-                : "Every member's hosted runs will be able to act as the accounts admins connect here, and nobody can get their tokens out. Members' own accounts on this server stop being used while it is shared."}
+                : "Members' local apps will receive the access tokens of the accounts admins connect here. A token already sent keeps working until it expires. Members' own accounts on this server aren't used while sharing is on."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

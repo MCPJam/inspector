@@ -1,4 +1,7 @@
-vi.mock("../../../utils/harness/local/run-resources.js", async () => ({ ...(await vi.importActual("../../../utils/harness/local/run-resources.js")), isLocalHarnessVenue: () => false }));
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const acquireLocalSlotMock = vi.hoisted(() => vi.fn(async (_signal?: AbortSignal) => () => {}));
+const prepareLocalHarnessRunMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../utils/harness/local/run-resources.js", async () => ({ ...(await vi.importActual("../../../utils/harness/local/run-resources.js")), isLocalHarnessVenue: () => false, acquireLocalHarnessSlot: (signal?: AbortSignal) => acquireLocalSlotMock(signal), prepareLocalHarnessRun: (...args: unknown[]) => prepareLocalHarnessRunMock(...args) }));
 /**
  * swarm-runner.sandbox.test.ts — the per-attempt ephemeral sandbox (B-isolation).
  *
@@ -18,7 +21,6 @@ vi.mock("../../../utils/harness/local/run-resources.js", async () => ({ ...(awai
  *     otherwise reserve the launcher's shared personal computer while the bash
  *     path looked isolated.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runAssistantTurnMock = vi.fn();
 const resolveSyntheticModelSourceMock = vi.fn();
@@ -35,6 +37,7 @@ const resolveHostToolsMock = vi.fn();
 const resolveBrowserSecretsMock = vi.fn();
 const resolveHarnessSandboxMock = vi.fn();
 const dataPlaneConfiguredMock = vi.fn(() => true);
+const finalizePendingAttemptsMock = vi.fn(async () => undefined);
 
 vi.mock("../../../utils/assistant-turn.js", async () => {
   const actual = await vi.importActual<
@@ -106,6 +109,8 @@ vi.mock("../../swarm-agent.js", async () => {
       swarmPersonaNextTurnMock(...args),
     heartbeatJourneyRun: (...args: unknown[]) =>
       heartbeatJourneyRunMock(...args),
+    finalizePendingAttempts: (...args: unknown[]) =>
+      finalizePendingAttemptsMock(...(args as [])),
   };
 });
 
@@ -301,6 +306,23 @@ function baseOpts(
   };
 }
 
+function runBudgets(
+  runTimeoutMs: number
+): NonNullable<StartJourneyRunOptions["budgets"]> {
+  return {
+    turnTimeoutMs: 5 * 60_000,
+    unitTimeoutMs: 20 * 60_000,
+    runTimeoutMs,
+    turnRetries: 2,
+    sources: {
+      turnTimeoutMs: "default",
+      unitTimeoutMs: "default",
+      runTimeoutMs: "default",
+      turnRetries: "default",
+    },
+  };
+}
+
 /** Two independent targets in one run, so blast radius is observable. */
 function twoTargetOpts(
   first: TargetOverrides,
@@ -343,6 +365,8 @@ function terminalReports(): Array<Record<string, unknown>> {
 
 beforeEach(() => {
   vi.stubEnv("CONVEX_HTTP_URL", "https://convex.site");
+  acquireLocalSlotMock.mockReset().mockImplementation(async () => () => {});
+  prepareLocalHarnessRunMock.mockReset();
   // A deployment that CAN run hosted browsers — see the "declines to book a
   // desktop" case for the other side of it.
   hostedBrowserAdvertisableMock.mockReset().mockReturnValue(true);
@@ -974,24 +998,198 @@ describe("swarm runner — per-attempt ephemeral sandbox", () => {
     expect(releaseSandboxMock).not.toHaveBeenCalled();
   });
 
-  it("retries a 503 and fails with `sandbox_at_capacity` once the retries are spent", async () => {
+  const trialRefusal = {
+    ok: false,
+    status: 409,
+    error:
+      "This organization has used its 20 free native harness turns. Upgrade your plan to keep using them, or switch to MCPJam Harness.",
+    code: "native_harness_trial_exhausted",
+  };
+
+  it("stops the whole run when the organization's native harness trial is used up", async () => {
+    // The backend's pre-check, before a computer boots: no other target
+    // escapes it, so the run stops as it does when the lease refuses.
+    provisionJourneySandboxMock.mockResolvedValue(trialRefusal);
+
+    await startJourneyRun(baseOpts({}, 2));
+
+    const terminals = terminalReports();
+    expect(terminals[0]).toMatchObject({
+      status: "failed",
+      errorCode: "native_harness_trial_exhausted",
+    });
+    // One refusal, then the stop: the second session never asked for a box.
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+    expect(finalizePendingAttemptsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ errorCode: "spend_cap_exceeded" }),
+    );
+  });
+
+  it("still runs another target's sponsored conversation when the refusal stops credit-funded ones mid-provision", async () => {
+    // Target 2's credit-funded box is still on its way when target 1's refusal
+    // stops credit-funded conversations. That stop cancels the box, and target
+    // 2's sponsored conversation still runs.
+    personaDrivesOneTurn();
+    let target2Asked!: () => void;
+    const asked = new Promise<void>((resolve) => (target2Asked = resolve));
+    const provisionBox = provisionJourneySandboxMock.getMockImplementation()!;
+    provisionJourneySandboxMock.mockImplementation(async (...args) => {
+      const request = args[0] as {
+        targetId: string;
+        sessionIdx: number;
+        signal: AbortSignal;
+      };
+      if (request.targetId === "environment:env-1") {
+        await asked;
+        return trialRefusal;
+      }
+      if (request.sessionIdx === 1) return provisionBox(...args);
+      target2Asked();
+      await new Promise((resolve) =>
+        request.signal.addEventListener("abort", resolve, { once: true }),
+      );
+      return { ok: false, status: 0, error: "aborted" };
+    });
+
+    await startJourneyRun({
+      ...twoTargetOpts({}, {}),
+      sessionsPerTarget: 2,
+      sessionFunding: [
+        { targetId: "environment:env-2", sessionIdx: 1, funding: "starter" },
+      ],
+    });
+
+    expect(provisionJourneySandboxMock).toHaveBeenCalledWith(
+      expect.objectContaining({ targetId: "environment:env-2", sessionIdx: 1 }),
+    );
+    expect(terminalReports()).toContainEqual(
+      expect.objectContaining({
+        targetId: "environment:env-2",
+        sessionIdx: 1,
+        status: "succeeded",
+      }),
+    );
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a local target on to its sponsored conversation when the refusal stops credit-funded ones while it waits for a slot", async () => {
+    // The local target's credit-funded conversation is queued for a local
+    // harness slot when the other target's refusal stops credit-funded ones.
+    personaDrivesOneTurn();
+    prepareLocalHarnessRunMock.mockResolvedValue({
+      target: {
+        kind: "local-native",
+        machineId: "machine-1",
+        workspaceGrantId: "grant-1",
+        harnessId: "claude-code",
+        runtimeId: "runtime-1",
+        permissionProfile: "workspace-edits",
+        policyVersion: "1",
+        localSessionId: "local-1",
+      },
+      cleanup: async () => {},
+    });
+    let slotQueued!: () => void;
+    const queued = new Promise<void>((resolve) => (slotQueued = resolve));
+    acquireLocalSlotMock.mockImplementationOnce(
+      (signal?: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          slotQueued();
+          signal?.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
+        }),
+    );
+    provisionJourneySandboxMock.mockImplementation(async () => {
+      await queued;
+      return trialRefusal;
+    });
+
+    await startJourneyRun({
+      ...twoTargetOpts(
+        {},
+        { harness: "claude-code", builtInToolIds: [], computerEnvironment: undefined },
+      ),
+      sessionsPerTarget: 2,
+      localHarnessActor: { credential: "authkit", userId: "user-1", subject: "sub-1" },
+      localHarnessIds: ["claude-code"],
+      sessionFunding: [
+        { targetId: "environment:env-2", sessionIdx: 1, funding: "starter" },
+      ],
+    });
+
+    // The local target went on to its sponsored conversation, which ends the
+    // way a sponsored step on a harness always does, not as a worker failure.
+    expect(acquireLocalSlotMock).toHaveBeenCalledTimes(2);
+    expect(terminalReports()).toContainEqual(
+      expect.objectContaining({
+        targetId: "environment:env-2",
+        sessionIdx: 1,
+        errorCode: "swarm_sponsorship_rejected",
+      }),
+    );
+    expect(terminalReports()).not.toContainEqual(
+      expect.objectContaining({ errorCode: "host_worker_failed" }),
+    );
+  });
+
+  it("waits for a sibling slot and recovers without exceeding the synthetic quota", async () => {
     vi.useFakeTimers();
-    provisionJourneySandboxMock.mockResolvedValue({
-      ok: false,
-      status: 503,
-      error: "Computers is at capacity, try again in a few minutes",
+    personaDrivesOneTurn();
+    let inFlight = 1;
+    let peakInFlight = inFlight;
+    setTimeout(() => {
+      inFlight -= 1;
+    }, 75_000);
+    releaseSandboxMock.mockImplementation(async () => {
+      inFlight -= 1;
+    });
+    provisionJourneySandboxMock.mockImplementation(async () => {
+      if (inFlight >= 1) {
+        return {
+          ok: false,
+          status: 503,
+          code: "at_capacity",
+          resource: "org",
+          retryAfterMs: 30_000,
+          error: "This organization already has its sandbox slots in flight.",
+        };
+      }
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      return {
+        ok: true,
+        value: {
+          sandboxId: "sbx_recovered",
+          sandboxRowId: "row_recovered",
+          runtimeKind: "terminal",
+        },
+      };
     });
     const run = startJourneyRun(baseOpts());
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(3);
+    expect(terminalReports()).toHaveLength(0);
+    expect(inFlight).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(30_000);
     await run;
     vi.useRealTimers();
 
-    // Bounded, not infinite: the attempt fails honestly instead of hanging.
-    expect(provisionJourneySandboxMock.mock.calls.length).toBeGreaterThan(1);
-    expect(terminalReports()[0]).toMatchObject({
-      status: "failed",
-      errorCode: "sandbox_at_capacity",
-    });
+    expect(provisionJourneySandboxMock.mock.calls.length).toBeGreaterThan(3);
+    expect(peakInFlight).toBe(1);
+    expect(inFlight).toBe(0);
+    expect(terminalReports()).toContainEqual(
+      expect.objectContaining({ status: "succeeded" }),
+    );
   });
 
   it("a 409 is NOT retried — the answer cannot change", async () => {
@@ -1236,6 +1434,20 @@ describe("swarm runner — harness targets run on an ephemeral box (phase 6)", (
     expect(provisionJourneySandboxMock).not.toHaveBeenCalled();
     expect(terminalReports()[0]).toMatchObject({ status: "succeeded" });
   });
+
+  it.each([
+    ["a pinned image", {}],
+    ["no pinned image", { builtInToolIds: [], computerEnvironment: undefined, computerUnavailableReason: undefined }],
+  ])("boots no box for a web client target with a computer and %s", async (_label, target) => {
+    // The vendor's app runs on the vendor's site, so nothing would run on it.
+    personaDrivesOneTurn();
+    await startJourneyRun(
+      baseOpts({ harness: "claude-web", modelId: "anthropic/claude-sonnet-4.5", ...target }),
+    );
+    expect(provisionJourneySandboxMock).not.toHaveBeenCalled();
+    expect(turnOptions().harness).toBe("claude-web");
+    expect(terminalReports()[0]).toMatchObject({ status: "succeeded" });
+  });
 });
 
 /**
@@ -1303,41 +1515,25 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
     );
   });
 
-  it("refuses requireToolApproval on a harness that cannot pause", async () => {
-    // Nobody can answer an approval in a swarm, so this is refused before a
-    // box is provisioned, whatever the runtime could pause on.
-    await startJourneyRun(
-      baseOpts({
-        harness: "codex",
-        requireToolApproval: true,
-        serverIds: ["server-1"],
-      })
-    );
-
-    expect(provisionJourneySandboxMock).not.toHaveBeenCalled();
-    expect(String(terminalReports()[0]!.errorMessage)).toMatch(/approval/i);
-  });
-
-  // Claude Code CAN pause, but a swarm has nobody to answer: admitted, the
-  // turn parked at its first gated call and the next persona turn dropped it.
-  // Refused up front instead, with or without (plugin) servers.
+  // A swarm keeps the target's switch, and nobody answers: the harness pauses
+  // on each gated call and MCPJam denies it with the engine's own result, so
+  // the session carries on. Launched on every runtime that can pause, with or
+  // without (plugin) servers.
   it.each([
-    ["with MCP servers", { serverIds: ["server-1"] }],
-    ["plugin-only", { serverIds: [], pluginServerIds: ["plugin-server-1"] }],
-    ["with no MCP servers", { serverIds: [], pluginServerIds: [] }],
-  ])("refuses requireToolApproval on Claude Code (%s)", async (_label, servers) => {
-    await startJourneyRun(
-      baseOpts({
-        harness: "claude-code",
-        requireToolApproval: true,
-        ...servers,
-      })
-    );
+    ["Codex with MCP servers", { harness: "codex", modelId: "gpt-5-nano", serverIds: ["server-1"] }],
+    ["Claude Code with MCP servers", { harness: "claude-code", serverIds: ["server-1"] }],
+    ["Claude Code plugin-only", { harness: "claude-code", serverIds: [], pluginServerIds: ["plugin-server-1"] }],
+    ["Claude Code with no MCP servers", { harness: "claude-code", serverIds: [], pluginServerIds: [] }],
+  ] as const)("runs an approval-on target, denying what it asks (%s)", async (_label, target) => {
+    personaDrivesOneTurn();
+    await startJourneyRun(baseOpts({ requireToolApproval: true, ...target }));
 
-    expect(provisionJourneySandboxMock).not.toHaveBeenCalled();
-    expect(String(terminalReports()[0]!.errorMessage)).toMatch(
-      /cannot wait for tool approval in evals or swarms/i
-    );
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+    expect(turnOptions()).toMatchObject({
+      requireToolApproval: true,
+      approvalMode: "auto-deny",
+    });
+    expect(terminalReports()[0]).toMatchObject({ status: "succeeded" });
   });
 
   it("admits a BARE hosted model id (provider comes from the resolved definition)", async () => {
@@ -1680,6 +1876,141 @@ describe("swarm attempt box — the attempt's signal", () => {
     expect(releaseSandboxMock).toHaveBeenCalledWith(
       expect.objectContaining({ sandboxRowId: "row_1" }),
     );
+  });
+
+  it("cancels a capacity waiter without acquiring a sibling's slot", async () => {
+    vi.useFakeTimers();
+    const attempt = new AbortController();
+    provisionJourneySandboxMock.mockResolvedValue({
+      ok: false,
+      status: 503,
+      code: "at_capacity",
+      resource: "org",
+      retryAfterMs: 30_000,
+      error: "This organization already has its sandbox slots in flight.",
+    });
+    const pending = provisionAttemptSandbox({
+      bearer: "bearer",
+      runId: "run-1",
+      targetId: "environment:env-1",
+      sessionIdx: 0,
+      signal: attempt.signal,
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+    attempt.abort();
+    await vi.advanceTimersByTimeAsync(0);
+
+    await expect(pending).resolves.toMatchObject({
+      ok: false,
+      retryable: false,
+      code: "aborted",
+    });
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps unknown upstream refusal codes to a stable sandbox error", async () => {
+    provisionJourneySandboxMock.mockResolvedValue({
+      ok: false,
+      status: 503,
+      code: "maintenance",
+      error: "The gateway is under maintenance.",
+    });
+
+    const result = await provisionAttemptSandbox({
+      bearer: "bearer",
+      runId: "run-1",
+      targetId: "environment:env-1",
+      sessionIdx: 0,
+      timeoutMs: 1_000,
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      retryable: true,
+      code: "sandbox_error",
+      message: "The gateway is under maintenance.",
+    });
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    {
+      name: "typed at_capacity",
+      result: {
+        ok: false,
+        status: 503,
+        code: "at_capacity",
+        error: "The sandbox pool is full.",
+      },
+      errorCode: "sandbox_at_capacity",
+    },
+    {
+      name: "untyped infrastructure 503",
+      result: {
+        ok: false,
+        status: 503,
+        error: "The gateway is temporarily unavailable.",
+      },
+      errorCode: "sandbox_error",
+    },
+  ])("reports $name truthfully at the session boundary", async ({ result, errorCode }) => {
+    vi.useFakeTimers();
+    provisionJourneySandboxMock.mockResolvedValue(result);
+
+    const run = startJourneyRun({
+      ...baseOpts(),
+      budgets: runBudgets(1_000),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await run;
+
+    const terminal = terminalReports()[0]!;
+    expect(terminal).toMatchObject({ status: "failed", errorCode });
+    if (errorCode === "sandbox_error") {
+      expect(JSON.stringify(terminal)).not.toMatch(/capacity/i);
+    }
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the final network failure after capacity and transport retries", async () => {
+    vi.useFakeTimers();
+    let attempts = 0;
+    provisionJourneySandboxMock.mockImplementation(async () => {
+      attempts += 1;
+      if (attempts <= 6) {
+        return {
+          ok: false,
+          status: 503,
+          code: "at_capacity",
+          retryAfterMs: 1_000,
+          error: "The sandbox pool is full.",
+        };
+      }
+      return {
+        ok: false,
+        status: 0,
+        error: "The computers service could not be reached.",
+      };
+    });
+
+    const run = startJourneyRun({
+      ...baseOpts(),
+      budgets: runBudgets(10 * 60_000),
+    });
+    await vi.advanceTimersByTimeAsync(240_000);
+    await run;
+
+    expect(attempts).toBe(11);
+    expect(terminalReports()).toContainEqual(
+      expect.objectContaining({
+        status: "failed",
+        errorCode: "sandbox_error",
+        errorMessage: expect.stringContaining("could not be reached"),
+      }),
+    );
+    expect(JSON.stringify(terminalReports())).not.toMatch(/capacity/i);
   });
 });
 

@@ -88,7 +88,7 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => true,
 }));
 vi.mock("posthog-js/react", () => ({
-  useFeatureFlagEnabled: () => true,
+  useFeatureFlagEnabled: (flag: string) => flag !== "eval-suite-settings-tabs",
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [],
@@ -500,6 +500,53 @@ describe("eval suite settings manifest — render parity", () => {
     // gated on a PostHog flag that does not exist in the project. See the note
     // on VISIBLE_SUITE_SETTINGS_GROUPS.
     expect(keys).not.toContain("schedule");
+  });
+
+  /**
+   * Setup and cleanup and Grading each follow their own flag (on here) and
+   * the suite's capabilities. A refusal there keeps a stored value on screen,
+   * read-only and removable, and says why rather than hiding the row.
+   */
+  it("renders Setup and cleanup and Grading as rows of their own", () => {
+    const { container } = renderSettingsSheet();
+    const keys = collectAllSettingKeys(container);
+    expect(keys).toContain("scripts");
+    expect(keys).toContain("grading");
+  });
+
+  it("explains a capability refusal on the row it applies to, and keeps it clearable", () => {
+    const features = readyCapabilities().capabilities.features;
+    mocks.capabilities.mockReturnValue(
+      readyCapabilities({
+        features: {
+          ...features,
+          "eval-setup-cleanup-scripts": {
+            enabled: false,
+            reason: "flag_false",
+          },
+          "eval-code-evaluators": { enabled: true },
+        },
+      }),
+    );
+    const { container } = renderSettingsSheet({
+      suite: { ...baseSuite, scripts: { runSetup: "seed" } },
+    });
+    const scripts = container.querySelector('[data-setting-key="scripts"]');
+    expect(scripts?.getAttribute("data-read-only-reason")).toBe(
+      "Not enabled for this organization. These scripts still run, and you can remove them.",
+    );
+    // Not a disabled row: removing a script is never gated.
+    expect(scripts?.getAttribute("data-disabled-reason")).toBeNull();
+    expect(
+      scripts?.querySelector(
+        'button[aria-label="Clear script: Prepare the run"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      container
+        .querySelector('[data-setting-key="grading"]')
+        ?.getAttribute("data-read-only-reason"),
+    ).toBeNull();
   });
 
   it("puts the setup client table on the Clients row", () => {

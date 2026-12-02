@@ -373,13 +373,14 @@ export interface MCPAppsRendererProps {
   /**
    * Tier 2 recorder. When `recordMode` is on, the sandbox proxy injects a
    * recorder shim into the guest; `onRecorderStep` fires for each captured
-   * click/type (the raw `{ kind, target, ... }` step), and `onRecorderReady`
+   * click/type (the raw `{ kind, target, ... }` step, and for a click the
+   * clicked element's text when it has any), and `onRecorderReady`
    * fires once when the shim installs (so the host can detect a strict-CSP
    * guest that silently blocked it). Default off — only the eval authoring
    * preview sets these.
    */
   recordMode?: boolean;
-  onRecorderStep?: (step: unknown) => void;
+  onRecorderStep?: (step: unknown, elementText?: string) => void;
   onRecorderReady?: () => void;
   /**
    * Replay (inverse of recording): published when the guest shim is record-capable
@@ -416,6 +417,12 @@ export interface MCPAppsRendererProps {
   ) => void;
   /** Modes allowed by the host, resource and initialized App for presentation controls. */
   onAppSupportedDisplayModesChange?: (modes: DisplayMode[] | undefined) => void;
+  /**
+   * The host fixed a display mode that the App's `availableDisplayModes`
+   * leaves out. With this set, the renderer closes the App and hands its
+   * declared modes back instead of showing a load error.
+   */
+  onFixedDisplayModeUnsupported?: (declared: DisplayMode[]) => void;
   /**
    * Called when the widget sends `ui/notifications/request-teardown`
    * and the host has agreed to honor it (matrix `requestTeardown !==
@@ -838,6 +845,7 @@ export function MCPAppsRendererSurface({
   onExitFullscreen,
   onModelContextUpdate,
   onAppSupportedDisplayModesChange,
+  onFixedDisplayModeUnsupported,
   onRequestTeardown,
   onConfirmDownload,
   isOffline,
@@ -1165,6 +1173,10 @@ export function MCPAppsRendererSurface({
   const fixedDisplayMode = host.surface.fixedDisplayMode;
   const fixedDisplayModeRef = useRef(fixedDisplayMode);
   fixedDisplayModeRef.current = fixedDisplayMode;
+  const onFixedDisplayModeUnsupportedRef = useRef(
+    onFixedDisplayModeUnsupported
+  );
+  onFixedDisplayModeUnsupportedRef.current = onFixedDisplayModeUnsupported;
   const displayBehavior = host.surface.displayBehavior;
   const displayBehaviorRef = useRef(displayBehavior);
   displayBehaviorRef.current = displayBehavior;
@@ -3409,6 +3421,22 @@ export function MCPAppsRendererSurface({
             const declaredAppModes = appCaps?.availableDisplayModes as
               | DisplayMode[]
               | undefined;
+            // A host that can show the App another way takes it back here,
+            // before it is drawn in a mode it says it can't use.
+            const fixedMode = fixedDisplayModeRef.current;
+            const unsupported = onFixedDisplayModeUnsupportedRef.current;
+            if (
+              fixedMode &&
+              unsupported &&
+              declaredAppModes &&
+              !declaredAppModes.includes(fixedMode)
+            ) {
+              setIsReady(false);
+              isReadyRef.current = false;
+              void b.close();
+              unsupported(declaredAppModes);
+              return;
+            }
             // SEP-1865: clamp the advertised + runtime mode set against the
             // app's declaration. The next render of `hostContext` will pick
             // up the new intersection and the post-init `setHostContext`
@@ -4259,7 +4287,10 @@ export function MCPAppsRendererSurface({
         toolCallId,
         recordMode: !!recordMode,
       });
-      onRecorderStep?.(data.step);
+      onRecorderStep?.(
+        data.step,
+        typeof data.elementText === "string" ? data.elementText : undefined,
+      );
       return;
     }
     if (data.type === "recorder:ready") {

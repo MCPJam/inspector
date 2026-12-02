@@ -24,6 +24,8 @@ const harnessState = vi.hoisted(() => ({
   >,
   createRuntime: vi.fn(() => ({ harnessId: "claude-code" })),
   stream: vi.fn(),
+  /** The options the turn constructed `HarnessAgent` with. */
+  agent: undefined as Record<string, unknown> | undefined,
   session: {
     sessionId: "session-1",
     stop: vi.fn(async () => ({})),
@@ -35,6 +37,9 @@ const adapterDelivery = vi.hoisted(() => ({ value: "harness" }));
 
 vi.mock("@ai-sdk/harness/agent", () => ({
   HarnessAgent: class {
+    constructor(options: Record<string, unknown>) {
+      harnessState.agent = options;
+    }
     createSession = vi.fn(async () => harnessState.session);
     stream = vi.fn(async (args: Record<string, unknown>) => {
       harnessState.stream(args);
@@ -49,7 +54,12 @@ vi.mock("@ai-sdk/harness/agent", () => ({
   collectHarnessAgentToolApprovalContinuations: vi.fn(() => []),
 }));
 
+const forwardingRefresh = vi.hoisted(() =>
+  vi.fn((runtime: object, ..._rest: unknown[]) => runtime),
+);
+
 vi.mock("../registry.js", () => ({
+  harnessConversationState: vi.fn(() => null),
   buildBrokerDummyAuth: vi.fn(() => ({
     anthropic: {
       apiKey: "",
@@ -63,7 +73,7 @@ vi.mock("../registry.js", () => ({
     forwardingRuntime: {
       runtimeVersion: "2.1.245",
       configurationVersion: "config-v1",
-      refresh: (runtime: object) => runtime,
+      refresh: forwardingRefresh,
     },
     displayName: "Claude Code",
     defaultPermissionMode: "allow-all",
@@ -106,7 +116,6 @@ vi.mock("../e2b-sandbox-provider.js", () => ({
   createE2BHarnessSandboxProvider: vi.fn(() => ({ sandboxId: "sandbox-1" })),
 }));
 vi.mock("../runtime-skills.js", () => ({
-  frontmatterSafeSkills: vi.fn((skills) => skills),
   fetchRuntimeSkills: vi.fn(async () => ({ ok: true, skills: [] })),
   skillsFingerprint: vi.fn(() => "empty-skills"),
 }));
@@ -143,8 +152,6 @@ vi.mock("../harness-session-state.js", async (importOriginal) => ({
 
 const broker = vi.hoisted(() => ({ start: vi.fn() }));
 vi.mock("../harness-model-broker.js", () => ({
-  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
-  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
   revokeHarnessModelBroker: vi.fn(async () => {}),
   startHarnessModelBroker: vi.fn(async () => {
     broker.start();
@@ -155,6 +162,10 @@ vi.mock("../harness-model-broker.js", () => ({
       expiresAt: Date.now() + 60_000,
     };
   }),
+}));
+vi.mock("../harness-box-reservation.js", () => ({
+  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
+  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
 }));
 
 const RAW = { content: [{ type: "text", text: "raw from the server" }] };
@@ -207,6 +218,7 @@ import { setManagerConnections } from "../../mcp-connections";
 function manager() {
   return {
     getServerConfig: vi.fn(() => ({ url: "https://server.test/mcp" })),
+    getAllToolAnnotations: vi.fn(() => ({})),
     getInitializationInfo: vi.fn(() => ({
       transport: "streamable-http",
       protocolVersion: "2025-11-25",
@@ -293,6 +305,7 @@ beforeEach(() => {
   loggerSpy.info.mockClear();
   discovery.calls.length = 0;
   claims.length = 0;
+  harnessState.agent = undefined;
   harnessState.streamParts = [{ type: "finish", finishReason: "stop" }];
 });
 afterEach(() => {
@@ -524,7 +537,7 @@ describe("the route receipt on the persisted turn trace", () => {
         unavailableServerIds: ["srv-a"],
       });
       if (route === "host-tools") {
-        projectSpy.mockResolvedValueOnce({ tools: {}, keyToServerId: {} });
+        projectSpy.mockResolvedValueOnce({ tools: {}, keyToServerId: {}, toolRegistry: new Map() });
       }
       const receipt = await persisted(options);
       expect(receipt).not.toHaveProperty("profile");
@@ -569,5 +582,156 @@ describe("the route receipt on the persisted turn trace", () => {
       forwarding: { kind: "pass-through" },
     });
     expect(receipt).not.toHaveProperty("profile");
+  });
+});
+
+describe("a forwarded chat turn on its lane", () => {
+  /** The lane this chat's turns share, as the backend claims it. */
+  const onLane = async (state: unknown = null) => {
+    const { claimHarnessSessionState } = await import("../harness-session-state.js");
+    vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
+      ok: true,
+      leaseId: "lease-1",
+      stateVersion: 1,
+      state,
+      fingerprintChanged: false,
+      laneId: "lane-1",
+    } as never);
+    const { startHarnessModelBroker } = await import("../harness-model-broker.js");
+    return vi.mocked(startHarnessModelBroker);
+  };
+
+  it("asks its model lease for the lane's session grant and forwards on the lane's session envelopes", async () => {
+    const start = await onLane();
+    start.mockResolvedValueOnce({
+      ok: true,
+      proxyBaseUrl: "https://broker.example",
+      forwarding: {},
+      expiresAt: Date.now() + 60_000,
+      sessionGrantOrigin: "https://inspector.test",
+    } as never);
+    await runHarnessTurn(admit("forwarded-native") as never, "none");
+    const { sessionGrant } = start.mock.calls.at(-1)![0] as {
+      sessionGrant?: { laneId: string; leaseId: string };
+    };
+    expect(sessionGrant).toEqual({ laneId: "lane-1", leaseId: expect.any(String) });
+    const args = forwarding.prepare.mock.calls.at(-1)![0] as {
+      session?: { leaseId: string };
+      toolCatalog?: unknown;
+    };
+    // The envelopes are bound on the same lane lease the grant rides.
+    expect(args.session).toMatchObject({ leaseId: sessionGrant!.leaseId });
+    // Claude Code's agent can outlive the turn: its entries are versioned by
+    // each server's tools.
+    expect(args.toolCatalog).toEqual(expect.any(Function));
+  });
+
+  it("keeps per-turn forwarding contexts when the grant is injected on another origin", async () => {
+    const start = await onLane();
+    start.mockResolvedValueOnce({
+      ok: true,
+      proxyBaseUrl: "https://broker.example",
+      forwarding: {},
+      expiresAt: Date.now() + 60_000,
+      sessionGrantOrigin: "https://preview.example",
+    } as never);
+    await runHarnessTurn(admit("forwarded-native") as never, "none");
+    const args = forwarding.prepare.mock.calls.at(-1)![0];
+    expect(args).not.toHaveProperty("session");
+    expect(args).not.toHaveProperty("toolCatalog");
+  });
+
+  // A paused process keeps the configuration it started with, so only one
+  // that started on the lane's session envelopes may be kept.
+  it.each([
+    ["started on per-turn contexts", {}, "https://inspector.test", false],
+    ["started on session envelopes", { mcpjamSessionEnvelopes: true }, "https://inspector.test", true],
+    ["started on session envelopes, granted on another origin", { mcpjamSessionEnvelopes: true }, "https://preview.example", false],
+  ])("decides whether to keep a paused process %s", async (_case, data, grantOrigin, stable) => {
+    const start = await onLane({ resumeState: { type: "continue", data } });
+    start.mockResolvedValueOnce({
+      ok: true,
+      proxyBaseUrl: "https://broker.example",
+      forwarding: {},
+      expiresAt: Date.now() + 60_000,
+      sessionGrantOrigin: grantOrigin,
+    } as never);
+    forwardingRefresh.mockClear();
+    await runHarnessTurn(admit("forwarded-native") as never, "none");
+    expect(loggerSpy.error).not.toHaveBeenCalled();
+    expect(forwardingRefresh).toHaveBeenCalled();
+    expect(forwardingRefresh.mock.calls.at(-1)![3]).toEqual({ sessionStable: stable });
+  });
+});
+
+describe("the servers' instructions", () => {
+  const MARKER = "MARKER-3Z: search before you answer.";
+  const SECTION = `# MCP Server Instructions\n\n## srv-a\n${MARKER}`;
+  const instructions = () => String(harnessState.agent?.instructions ?? "");
+  const count = (text: string) => text.split(MARKER).length - 1;
+
+  it.each(["forwarded-native", "forwarded-bridge", "native-proxy"] as const)(
+    "stay out of a %s turn, whose own MCP client gets the handshake",
+    async (route) => {
+      await runHarnessTurn(
+        { ...admit(route), serverInstructions: SECTION } as never,
+        "none",
+      );
+      expect(harnessState.agent).toBeDefined();
+      expect(count(instructions())).toBe(0);
+    },
+  );
+
+  it("join a host-tools turn once, after its system prompt", async () => {
+    await runHarnessTurn(
+      { ...admit("host-tools"), serverInstructions: SECTION } as never,
+      "none",
+    );
+    expect(count(instructions())).toBe(1);
+    expect(instructions().startsWith(`Use tools.\n\n${SECTION}`)).toBe(true);
+  });
+
+  it("join a turn that routes between accounts on MCPJam's MCP client", async () => {
+    const options = enrolled({ serverInstructions: SECTION });
+    setManagerConnections(
+      options.mcpClientManager as never,
+      {
+        "srv-a": [{ key: "srv-a::work" }, { key: "srv-a::personal" }],
+      } as never,
+    );
+    await runHarnessTurn(options as never, "none");
+    expect(count(instructions())).toBe(1);
+  });
+
+  it("leave a host-tools turn's instructions and fingerprint as they were without them", async () => {
+    await runHarnessTurn(admit("host-tools") as never, "none");
+    const before = { text: instructions(), fingerprint: claims.at(-1)?.runtimeFingerprint };
+    await runHarnessTurn(
+      { ...admit("host-tools"), serverInstructions: "" } as never,
+      "none",
+    );
+    expect(instructions()).toBe(before.text);
+    expect(claims.at(-1)?.runtimeFingerprint).toBe(before.fingerprint);
+  });
+
+  it("fork the harness session when they change", async () => {
+    await runHarnessTurn(
+      { ...admit("host-tools"), serverInstructions: SECTION } as never,
+      "none",
+    );
+    await runHarnessTurn(
+      { ...admit("host-tools"), serverInstructions: SECTION } as never,
+      "none",
+    );
+    await runHarnessTurn(
+      {
+        ...admit("host-tools"),
+        serverInstructions: SECTION.replace(MARKER, "MARKER-9Y: edited."),
+      } as never,
+      "none",
+    );
+    const [first, same, edited] = claims.map((claim) => claim.runtimeFingerprint);
+    expect(same).toBe(first);
+    expect(edited).not.toBe(first);
   });
 });

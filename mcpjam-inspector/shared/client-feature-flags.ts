@@ -3,14 +3,13 @@
  * exactly these keys on the server and hands the values to posthog-js as its
  * bootstrap; a key missing here never reaches the client, so its UI stays off.
  *
- * Adding a flag read in client code means adding its key here —
- * client/src/lib/__tests__/feature-flag-allowlist-ratchet.test.ts fails until
- * the two match. (MJ-015)
+ * Client code reads flags through client/src/lib/feature-flags.ts, whose key
+ * type is this list, so reading an unlisted key fails typecheck. (MJ-015)
  */
 export const CLIENT_FEATURE_FLAG_KEYS = [
-  "billing-entitlements-ui",
   "browser-workspace-enabled",
   "claude-code-host-enabled",
+  "client-agent-loop",
   "codex-host-enabled",
   "conformance-tasks-update-check",
   "copilot-cli-harness",
@@ -19,27 +18,39 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "description-experiments-enabled",
   "discord-agent",
   "eval-account-selection-enabled",
+  "eval-code-evaluators",
+  "eval-recorded-cases",
   "eval-run-stage-analytics",
-  "evaluate-enabled",
+  "eval-setup-cleanup-scripts",
+  "eval-suite-results-page",
+  "eval-suite-settings-tabs",
+  "eval-test-case-steps-editor",
   "evaluate-observe-first",
+  "evaluate-run-result-pages",
+  "evaluator-library",
   "evals-start-recording",
   "guest-credit-wall-copy",
+  "harness-box-preparation-enabled",
+  "home-setup-checklist",
   "hosted-browser-enabled",
   "integrations-tab",
   "learn-more-enabled",
-  "local-browser-enabled",
   "local-codex-enabled",
   "local-computer-enabled",
+  "local-copilot-cli-enabled",
+  "local-cursor-enabled",
   "local-harness-enabled",
+  "local-opencode-enabled",
   "mcp-events-enabled",
   "mcp-tasks",
   "mcpjam-compatibility",
-  "mcpjam-conformance",
   "mcpjam-directory-readiness",
   "mcpjam-learning",
-  "multi-account-connections-enabled",
+  "mock-servers-enabled",
+  "opencode-host-enabled",
   "org-model-gateways",
   "platform-post-launch",
+  "playground-multi-model-sessions",
   "plugin-extensions-enabled",
   "plugins-enabled",
   "pricing-feature-signin-required",
@@ -47,17 +58,19 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "registry-enabled",
   "run-disclosure-enabled",
   "sandbox-images-enabled",
-  "sandboxes-enabled",
   "scheduled-evals-enabled",
+  "server-canvas",
   "shared-slack-channel-enabled",
+  "sidebar-pro-upgrade-card",
   "skills-enabled",
   "slack-agent-org-settings",
   "synthetic-monitors",
   "tool-quality-enabled",
+  "trace-cost",
   "trace-destinations",
   "unified-sessions-enabled",
   "unified-share-evals",
-  "xaa",
+  "web-clients-enabled",
 ] as const;
 
 export type ClientFeatureFlagKey = (typeof CLIENT_FEATURE_FLAG_KEYS)[number];

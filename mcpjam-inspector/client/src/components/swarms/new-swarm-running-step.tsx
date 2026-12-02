@@ -70,6 +70,10 @@ import {
 } from "@/lib/swarm-api";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { cn } from "@/lib/utils";
+import {
+  SwarmPendingLaunchRows,
+  type SwarmLaunchRow,
+} from "./swarm-launch-progress";
 import { clientDisplayName } from "@/lib/client-display-name";
 
 export type SwarmLaunchedRun = {
@@ -718,6 +722,7 @@ function mergeStreams(
 const COMPLETION_TOAST_DWELL_MS = 1800;
 
 export function NewSwarmRunningStep({
+  projectId,
   organizationId,
   runs,
   fallbackColumns,
@@ -725,13 +730,25 @@ export function NewSwarmRunningStep({
   hosts = [],
   chrome = "wizard",
   launchNotice = null,
+  launching = false,
+  launchRows = [],
   onLeave,
   onOpenSession,
   onRunsComplete,
+  swarmRunId,
 }: {
   projectId: string;
   organizationId?: string;
   runs: SwarmLaunchedRun[];
+  /** The swarm run whose server launch a stop also stops, once the reply names it. */
+  swarmRunId?: string | null;
+  /** The launch request is waiting for its answer: nothing can be left yet. */
+  launching?: boolean;
+  /**
+   * One row per planned goal. A row still queued or starting means the launch
+   * has goals left to start, so the swarm cannot be complete.
+   */
+  launchRows?: SwarmLaunchRow[];
   /** Columns from the Describe-step environments — always shown. */
   fallbackColumns: SwarmRunningColumn[];
   /** Used to label columns by client (host) instead of env nickname. */
@@ -879,10 +896,17 @@ export function NewSwarmRunningStep({
     [],
   );
 
-  // Once any run snapshot has landed, columns come ONLY from those snapshots
-  // (what the runner actually fans out). Fallback env columns are a pre-load
-  // placeholder — keeping them after load made Cursor look "queued" when the
-  // journeys were still single-client.
+  // Goals are still being started: by this page's request, or by the server
+  // launch it handed them to, whose rows are still queued or starting.
+  const startingGoals =
+    launching ||
+    launchRows.some(
+      (row) =>
+        !row.runId && (row.status === "queued" || row.status === "starting"),
+    );
+
+  // Keep the selected columns until every planned goal has a run. After startup,
+  // snapshots own the columns unless a goal could not launch at all.
   const columns = useMemo((): SwarmRunningColumn[] => {
     const seen = new Map<string, SwarmRunningColumn>();
     const addColumn = (column: SwarmRunningColumn) => {
@@ -892,28 +916,30 @@ export function NewSwarmRunningStep({
       });
     };
     const snapList = Object.values(snapshots);
-    if (snapList.length === 0) {
+    if (
+      snapList.length === 0 || startingGoals ||
+      launchRows.some((row) => !row.runId)
+    ) {
       for (const column of fallbackColumns) {
         addColumn(column);
       }
-    } else {
-      for (const snap of snapList) {
-        for (const column of snap.columns) {
-          addColumn(column);
-        }
+    }
+    for (const snap of snapList) {
+      for (const column of snap.columns) {
+        addColumn(column);
       }
     }
     return Array.from(seen.values());
-  }, [clientLabel, fallbackColumns, snapshots]);
+  }, [clientLabel, fallbackColumns, snapshots, startingGoals, launchRows]);
 
   const missingPlannedClients = useMemo(() => {
     const snapList = Object.values(snapshots);
-    if (snapList.length === 0 || fallbackColumns.length === 0) return [];
+    if (startingGoals || snapList.length === 0 || fallbackColumns.length === 0) return [];
     const onRuns = new Set(
       snapList.flatMap((snap) => snap.columns.map((column) => column.key)),
     );
     return fallbackColumns.filter((column) => !onRuns.has(column.key));
-  }, [fallbackColumns, snapshots]);
+  }, [fallbackColumns, snapshots, startingGoals]);
 
   const { done, total, allTerminal, succeeded, rateLimited, failed } =
     useMemo(() => {
@@ -922,7 +948,7 @@ export function NewSwarmRunningStep({
       let succeededCount = 0;
       let rateLimitedCount = 0;
       let failedCount = 0;
-      let terminal = runs.length > 0;
+      let terminal = runs.length > 0 && !startingGoals;
       for (const run of runs) {
         const snap = snapshots[run.runId];
         if (!snap) {
@@ -946,7 +972,7 @@ export function NewSwarmRunningStep({
         rateLimited: rateLimitedCount,
         failed: failedCount,
       };
-    }, [runs, snapshots]);
+    }, [runs, snapshots, startingGoals]);
 
   // A launched run with no snapshot yet has not reported a status, so it is
   // treated as still running — the stop must reach it.
@@ -967,7 +993,10 @@ export function NewSwarmRunningStep({
     stop: stopRun,
     busy: stopBusy,
     stoppedRunIds,
-  } = useStopSwarmRun(runningRunIds);
+  } = useStopSwarmRun(
+    runningRunIds,
+    swarmRunId ? { projectId, swarmRunId } : null,
+  );
   /**
    * Set on confirm, before the cancel resolves. Convex can deliver the
    * now-terminal run rows ahead of the mutation's own result, so waiting for
@@ -1295,6 +1324,14 @@ export function NewSwarmRunningStep({
   );
 
   const launchNoticeVisible = launchNotice !== null && !launchNoticeDismissed;
+  const runById = new Map(runs.map((run) => [run.runId, run]));
+  const matrixRows = launchRows.length > 0
+    ? launchRows.map((planned) => ({
+        key: planned.key,
+        run: planned.runId ? runById.get(planned.runId) : undefined,
+        planned,
+      }))
+    : runs.map((run) => ({ key: run.runId, run, planned: undefined }));
   const showIntro =
     chrome === "wizard" ||
     launchNoticeVisible ||
@@ -1334,24 +1371,34 @@ export function NewSwarmRunningStep({
               {chrome === "wizard" ? (
                 <div className="flex items-start gap-2">
                   <h2
-                    className="mb-0 min-w-0 flex-1 text-xl font-semibold tracking-[-0.02em] text-muted-foreground"
+                    className="mb-0 min-w-0 flex-1 text-2xl font-medium tracking-[-0.02em] text-card-foreground"
                     data-testid="new-swarm-running-title"
                   >
-                    {cleanupPending
-                      ? "Stop requested"
-                      : swarmRunningTitle({
-                      allTerminal,
-                      succeeded,
-                      rateLimited,
-                      done,
-                      total,
+                    {startingGoals
+                      ? "Starting swarm"
+                      : cleanupPending
+                        ? "Stop requested"
+                        : swarmRunningTitle({
+                          allTerminal,
+                          succeeded,
+                          rateLimited,
+                          done,
+                          total,
                           stopped: cancellationRequested && !uncanceledIssues,
-                    })}
+                        })}
                   </h2>
                   <div className="flex shrink-0 items-center gap-2">
-                    {allTerminal ? null : (
+                    {/* While goals are still starting a stop also stops the
+                        launch, so it starts no more. Not before the reply:
+                        there is nothing to stop yet. */}
+                    {allTerminal || launching ? null : (
                       <StopSwarmRunButton
-                        runningCount={runningRunIds.length}
+                        // A launch still starting goals can be stopped with
+                        // no run running.
+                        runningCount={
+                          runningRunIds.length ||
+                          (startingGoals && swarmRunId ? 1 : 0)
+                        }
                         busy={stopBusy}
                         onConfirm={() => {
                           stopRequestedRef.current = true;
@@ -1371,6 +1418,7 @@ export function NewSwarmRunningStep({
                       size="sm"
                       className="shrink-0"
                       data-testid="new-swarm-running-open-findings"
+                      disabled={launching}
                       onClick={onLeave}
                     >
                       Open findings
@@ -1591,22 +1639,30 @@ export function NewSwarmRunningStep({
                     className={allTerminal ? "justify-end" : "justify-start"}
                   />
                   <div className="flex items-center gap-3">
-                    <div
-                      className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
-                      role="progressbar"
-                      aria-valuenow={Math.round(progress * 100)}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      data-testid="new-swarm-running-progress"
-                    >
-                      <div
-                        className="h-full rounded-full bg-primary transition-[width] duration-500"
-                        style={{ width: `${Math.round(progress * 100)}%` }}
-                      />
-                    </div>
-                    <span className="shrink-0 text-xs text-foreground">
-                      {`${Math.round(progress * 100)}%`}
-                    </span>
+                    {startingGoals ? (
+                      <p role="status" className="text-sm text-muted-foreground">
+                        {runs.length} of {launchRows.length} goals started
+                      </p>
+                    ) : (
+                      <>
+                        <div
+                          className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+                          role="progressbar"
+                          aria-valuenow={Math.round(progress * 100)}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          data-testid="new-swarm-running-progress"
+                        >
+                          <div
+                            className="h-full rounded-full bg-primary transition-[width] duration-500"
+                            style={{ width: `${Math.round(progress * 100)}%` }}
+                          />
+                        </div>
+                        <span className="shrink-0 text-xs text-foreground">
+                          {`${Math.round(progress * 100)}%`}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </>
               ) : null}
@@ -1656,13 +1712,16 @@ export function NewSwarmRunningStep({
                 </tr>
               </thead>
               <tbody>
-                {runs.map((run) => {
+                {matrixRows.map(({ key, run, planned }) => {
+                  if (!run) return planned ? (
+                    <SwarmPendingLaunchRows key={key} rows={[planned]} columns={columns} />
+                  ) : null;
                   const snap = snapshots[run.runId];
                   const goal = swarmRunGoalLabel(run);
 
                   return (
                     <tr
-                      key={run.runId}
+                      key={key}
                       className="border-b border-border/30 last:border-0"
                       data-testid="new-swarm-running-persona-row"
                     >
@@ -1797,7 +1856,9 @@ export function NewSwarmRunningStep({
           // `onLeave`, which threw away the session it was called with and left
           // the viewer on the flat Sessions list hunting for the transcript
           // they had been watching a moment earlier.
-          onOpenCompleted={(session) => onOpenSession(session.id)}
+          onOpenCompleted={(session) => {
+            if (!launching) onOpenSession(session.id);
+          }}
           fillHeight
         />
       </aside>

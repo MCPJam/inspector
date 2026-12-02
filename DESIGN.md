@@ -17,6 +17,8 @@ colors:
   popover-foreground: "oklch(0.2671 0.0196 98.939)"
   primary: "oklch(0.6832 0.1382 38.744)"
   primary-foreground: "oklch(1 0 0)"
+  primary-strong: "oklch(0.55 0.1382 38.744)"
+  primary-strong-foreground: "oklch(1 0 0)"
   secondary: "oklch(0.9245 0.0138 92.9892)"
   secondary-foreground: "oklch(0.4334 0.0177 98.6048)"
   muted: "oklch(0.9341 0.0153 90.239)"
@@ -30,6 +32,8 @@ colors:
   chrome-control-border: "oklch(0.856 0.0218 85.9495)"
   chrome-hover: "oklch(0.8957 0.0187 86.151)"
   chrome-control-hover: "oklch(0.83 0.0235 80.6762)"
+  chrome-button: "oklch(0.9818 0.0054 95.0986)"
+  chrome-button-hover: "oklch(0.9468 0.0102 92.3)"
   divider: "oklch(0.8829 0.0171 88.0071)"
   input: "oklch(0.7621 0.0156 98.3528)"
   ring: "oklch(0.6171 0.1375 39.0427)"
@@ -51,6 +55,18 @@ colors:
   run-origin-cli-bg: "oklch(0.65 0.11 195 / 0.1)"
   run-origin-agent-border: "oklch(0.62 0.21 330 / 0.5)"
   run-origin-agent-bg: "oklch(0.62 0.21 330 / 0.1)"
+  account-avatar-1-bg: "oklch(0.65 0.15 255 / 0.16)"
+  account-avatar-1-fg: "oklch(0.45 0.15 255)"
+  account-avatar-2-bg: "oklch(0.65 0.15 295 / 0.16)"
+  account-avatar-2-fg: "oklch(0.45 0.15 295)"
+  account-avatar-3-bg: "oklch(0.65 0.15 160 / 0.16)"
+  account-avatar-3-fg: "oklch(0.45 0.15 160)"
+  account-avatar-4-bg: "oklch(0.65 0.15 75 / 0.16)"
+  account-avatar-4-fg: "oklch(0.45 0.15 75)"
+  account-avatar-5-bg: "oklch(0.65 0.15 15 / 0.16)"
+  account-avatar-5-fg: "oklch(0.45 0.15 15)"
+  account-avatar-6-bg: "oklch(0.65 0.15 210 / 0.16)"
+  account-avatar-6-fg: "oklch(0.45 0.15 210)"
   overlay: "oklch(0 0 0 / 0.5)"
   json-key: "oklch(0.55 0.2 255)"
   json-string: "oklch(0.5 0.1 55)"
@@ -83,6 +99,8 @@ colors:
   popover-foreground-dark: "oklch(0.9211 0.004 106.4781)"
   primary-dark: "oklch(0.6724 0.1308 38.7559)"
   primary-foreground-dark: "oklch(1 0 0)"
+  primary-strong-dark: "oklch(0.55 0.1308 38.7559)"
+  primary-strong-foreground-dark: "oklch(1 0 0)"
   secondary-dark: "oklch(0.9818 0.0054 95.0986)"
   secondary-foreground-dark: "oklch(0.3085 0.0035 106.6039)"
   muted-dark: "oklch(0.2213 0.0038 106.707)"
@@ -96,6 +114,8 @@ colors:
   chrome-control-border-dark: "oklch(0.3618 0.0101 106.8928)"
   chrome-hover-dark: "oklch(0.213 0.0078 95.4245)"
   chrome-control-hover-dark: "oklch(0.3951 0.0106 106.8928)"
+  chrome-button-dark: "oklch(0.2679 0.0036 106.6427)"
+  chrome-button-hover-dark: "oklch(0.3085 0.0035 106.6039)"
   divider-dark: "oklch(0.3618 0.0101 106.8928)"
   input-dark: "oklch(0.4336 0.0113 100.2195)"
   ring-dark: "oklch(0.6724 0.1308 38.7559)"
@@ -117,6 +137,18 @@ colors:
   run-origin-cli-bg-dark: "oklch(0.78 0.1 195 / 0.15)"
   run-origin-agent-border-dark: "oklch(0.74 0.18 330 / 0.5)"
   run-origin-agent-bg-dark: "oklch(0.74 0.18 330 / 0.15)"
+  account-avatar-1-bg-dark: "oklch(0.7 0.13 255 / 0.22)"
+  account-avatar-1-fg-dark: "oklch(0.84 0.1 255)"
+  account-avatar-2-bg-dark: "oklch(0.7 0.13 295 / 0.22)"
+  account-avatar-2-fg-dark: "oklch(0.84 0.1 295)"
+  account-avatar-3-bg-dark: "oklch(0.7 0.13 160 / 0.22)"
+  account-avatar-3-fg-dark: "oklch(0.84 0.1 160)"
+  account-avatar-4-bg-dark: "oklch(0.7 0.13 75 / 0.22)"
+  account-avatar-4-fg-dark: "oklch(0.84 0.1 75)"
+  account-avatar-5-bg-dark: "oklch(0.7 0.13 15 / 0.22)"
+  account-avatar-5-fg-dark: "oklch(0.84 0.1 15)"
+  account-avatar-6-bg-dark: "oklch(0.7 0.13 210 / 0.22)"
+  account-avatar-6-fg-dark: "oklch(0.84 0.1 210)"
   overlay-dark: "oklch(0 0 0 / 0.5)"
   json-key-dark: "oklch(0.7 0.18 255)"
   json-string-dark: "oklch(0.7 0.1 55)"
@@ -164,6 +196,11 @@ components:
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.primary-foreground}"
+    rounded: "{rounded.lg}"
+    typography: "{typography.sans}"
+  button-primary-strong:
+    backgroundColor: "{colors.primary-strong}"
+    textColor: "{colors.primary-strong-foreground}"
     rounded: "{rounded.lg}"
     typography: "{typography.sans}"
   button-secondary:
@@ -271,6 +308,7 @@ solid fill.
 | `info` | 3.75 — Large text only | 3.75 — Large text only |
 | `destructive` | 3.93 — Large text only | 3.76 — Large text only |
 | `diagram-view` | 3.94 — Large text only | 9.55 — AA, any text |
+| `primary-strong` | 5.16 — AA, any text | 5.14 — AA, any text |
 | `secondary` | 6.39 — AA, any text | 12.55 — AA, any text |
 | `background` | 10.98 — AA, any text | 8.33 — AA, any text |
 | `popover` | 15.18 — AA, any text | 10.48 — AA, any text |
@@ -314,6 +352,16 @@ unreadable.
 `diagram-view` label the three layers of the client architecture diagram (servers
 hub, sandbox proxy iframe, view iframe). They are role-based names for that one
 drawing. Do not reuse them as a general accent palette.
+
+**Readiness forms** use MCPJam role tokens in both light and dark mode while
+retaining the directory submission layouts.
+
+**caniuse.dev loads on black.** The server paints caniuse.dev pages black in the
+HTML (`mcpjam-inspector/server/utils/caniuse-meta-tags.ts`), and
+`CaniuseLoadingScreen` keeps that black with a white spinner until the page
+renders. Both run before the caniuse.dev styles load, when role tokens still hold
+the app's light theme, so they use literal black and white. Use them only on
+that loading screen.
 
 **Two syntax palettes, and they are not interchangeable.** The `json-*` tokens
 belong to the JSON viewer alone. The `code-*` tokens serve multi-language code —
@@ -359,6 +407,12 @@ divider between them, and the content panel sits inset within that frame, its
 rounded top edge doing the separating. See
 `mcpjam-inspector/client/src/components/app-chrome-panel.tsx` and `mcp-sidebar.tsx`.
 
+Top-bar buttons (Onboard, Ask MCPJam, Sign in, Star) use the `chrome` Button
+variant: a paper `chrome-button` fill with the `chrome-control-border` hairline,
+so the server selector is the only beige `chrome-control` fill in the bar. Their
+icons opt into a short hover tip with `data-chrome-icon`, skipped under
+`prefers-reduced-motion`.
+
 In the docs, tables use bottom-hairline rows with no header tint and generous
 padding; callouts are editorial left-rail marks, never soft-filled boxes.
 
@@ -402,8 +456,110 @@ Conventions: `cn()` merges class names, `class-variance-authority` defines varia
 its `className` prop or by adding a cva variant to the primitive itself — not by
 restyling it at the call site.
 
+Tab sets open on their first visible tab. Do not seed the active tab from the
+current selection or from which tab holds it; a caller may open a specific tab
+only for an explicit deep link (a "Settings" action that opens the Settings tab).
+
+App-wide notices (a failed payment, an expired session) use `AppBanner`: left
+aligned, a warning tint when the reader must act, a quiet dismissible bordered
+box when they can't, and the action at the right edge. A quiet notice still
+names the reader's step: "Ask an owner to update the card."
+
 Docs equivalents follow the product: buttons match the app's Add Server button,
 tables are bottom-hairline only, callouts are left-rail editorial marks.
+
+
+## Errors
+
+An error message owes the reader three things, and they come straight from
+Nielsen's ninth heuristic: **plain language, a precise statement of the problem,
+and a way out.** NN/g's dedicated error guidance (Neusesser & Sunwall, 2023)
+sharpens the same three into rules we can actually check.
+
+`sdk/src/error-describer/catalog.ts` gives
+every known failure a title, a one-line explanation, its likely causes, its next
+steps, and a docs anchor. Reuse that schema for diagnosed failures and render them
+through `ErrorCard`, not as fresh strings at the call site. Some existing catalog
+copy predates this standard and does not meet E4; the schema is not a blanket
+endorsement of its wording. New or changed catalog copy must pass the checks below.
+
+### The four checks
+
+**E1 — Plain language.** Words the reader already knows. No error code as the
+message, no jargon they did not type, and never a raw `error.message`, response
+body or stack fragment. Raw text is unbounded, unreviewed and occasionally carries
+a token. It belongs in `ErrorCard`'s collapsed detail, which is redacted and
+copyable, never in the message itself.
+
+**E2 — Precisely indicates the problem.** Name what failed and which thing it
+failed on, and state the cause when we know it. "Copy failed" names neither.
+"Something went wrong" as an entire message names nothing, and is the example NN/g
+calls out by name. The same words are fine when they open a message that goes on
+to say something: "Something went wrong while saving. Your draft is still here."
+
+State the cause once, and only when it is real. The catalog's own rule: never pad
+a known cause out to a list, because it makes the product read as unsure of its
+own state.
+
+**E3 — Offers a way out.** A next step in words, or an affordance in reach: a
+Retry button, a link to the exact setting. When the reader genuinely can do
+nothing, say what will happen instead ("Retrying automatically"). Silence is not
+an option. Preserve what they typed, too. Never make someone re-enter a form to
+recover from our failure.
+
+**E4 — Consistent.** One failure verb: **"Couldn't"**. Not "Failed to", "Could
+not" or "Unable to". "Failed to" is a log verb, correct in `console.*` and thrown
+errors and wrong in front of a reader. One name per thing, too: pick *server* or
+*connection* and use it in every message about that thing.
+
+### Where the message goes
+
+Half of weak error copy is a placement problem. The message is thin because a
+toast cannot hold what it needed to say: no room for a cause, no room for a step,
+it disappears, and it cannot be copied.
+
+| The situation | The surface |
+| --- | --- |
+| The reader's own input is wrong or missing | **Inline**, beside the control |
+| A failure with a real cause and a real next step | **`ErrorCard`** |
+| A background failure, complete in one line | **Toast** |
+| The view cannot render at all | **Error boundary** |
+
+**Validation never goes in a toast.** NN/g is unambiguous (Flaherty, 2024): a
+dismissible toast for a validation error risks the reader missing the correction
+entirely, and errors belong adjacent to where they occurred. A message asking
+someone to select, enter or fix something belongs beside the control they are
+looking at.
+
+**One message per box.** When a surface has several warnings or errors at once,
+give each its own bordered notice, with the action that fixes it beside it. Never
+stack several messages in one shared box: a long block of unrelated sentences
+hides which one is blocking and which button belongs to which problem. The
+Set up run sheet's `PreflightNotice`
+(`mcpjam-inspector/client/src/components/evaluate/preflight-notice.tsx`) is the
+reference.
+
+### Tone
+
+Don't blame the reader, and don't use "invalid" or "illegal" — NN/g names both.
+Frame the message around what the system needs rather than what the person got
+wrong.
+
+Don't minimize. "Simply reconnect" tells someone whose connection just died that
+their problem is trivial and they are slow. Cut "simply", "just", "easily" and
+"quickly" from error copy.
+
+Don't clear your throat. "Looks like", "It seems", "Unfortunately" and "Oops"
+delay the sentence the reader needs. Start at the problem. Skip humor as well: a
+joke goes stale the third time someone hits the same error.
+
+Keep short copy plain. No em dashes, no emoji, and no "not X, it's Y" contrasts —
+the false half costs a sentence someone reads while blocked.
+
+Color follows **Colors** above: `destructive` for failures, `warning` for state
+that needs attention, and `text-destructive` rather than `destructive-foreground`
+on a tinted surface. Match severity to impact; not every failure is `destructive`.
+
 
 ## Do's and Don'ts
 
@@ -422,10 +578,13 @@ tables are bottom-hairline only, callouts are left-rail editorial marks.
 
 - Don't write a literal hex or `oklch()` value into a component, a stylesheet, or
   this file's prose. Role values belong in `design-system/src/tokens.css`, so
-  there is one place to change. The one exception is a package-local accent
+  there is one place to change. The exceptions are a package-local accent
   palette deliberately outside the role system — chat-ui's
-  `--trace-waterfall-*` — and adding another is a decision to make on purpose:
-  it won't track the theme, and nothing will check it.
+  `--trace-waterfall-*` — and the directory portal copies (`.portal-claude`,
+  `.portal-openai`), which hold a portal's own colours, and caniuse.dev's
+  loading screen, which paints before any stylesheet loads. Adding another is a
+  decision to make on purpose: it won't track the theme, and nothing will
+  check it.
 - Don't hand-edit generated regions: this file's front matter, the fenced blocks in
   `docs/style.css` and `chat-ui/src/styles.css`, or the derived color fields in
   `docs/docs.json`. CI fails on drift; run the sync script.

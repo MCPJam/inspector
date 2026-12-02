@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_OPERATIONS,
+  PLATFORM_FEATURE_KEYS,
   expandComposeModelChoices,
   getPluginVersionOperation,
   listProjectPluginsOperation,
@@ -10,8 +11,8 @@ import {
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
+import { compactModelCatalogForModel } from "@mcpjam/sdk/internal/mcp-surface";
 import {
-  compactModelCatalogForModel,
   EXCLUDED_FROM_CATALOG,
   PLATFORM_CATALOG_OPERATIONS,
   PLATFORM_TOOL_WIDGET_VIEWS,
@@ -28,6 +29,7 @@ import {
   PLATFORM_WIDGET_RESOURCE_URIS,
 } from "../src/shared/platform-widgets.js";
 import type { PlatformToolContext } from "../src/server.js";
+import type { GuestMintFailure } from "../src/guestMint.js";
 import type { SessionToolRegistrar } from "../src/tools/sessionToolRegistrar.js";
 
 type ToolResult = {
@@ -92,19 +94,31 @@ function jsonBodyOf(result: ToolResult): Record<string, unknown> {
   return JSON.parse(separator === -1 ? text : text.slice(separator + 2));
 }
 
+const EVERY_FEATURE_ON: Record<string, boolean> = Object.fromEntries(
+  PLATFORM_FEATURE_KEYS.map((key) => [key, true])
+);
+
 function fakeToolContext(
   overrides: {
     bearerToken?: string;
+    bearerFailure?: GuestMintFailure;
     platformApiUrl?: string;
     appOrigin?: string;
     callerUserAgent?: string;
     isGuestSession?: boolean;
+    features?: Record<string, boolean>;
   } = {}
 ): PlatformToolContext {
   return {
     // runPlatformOperation resolves the bearer via getBearerToken() (async, so
     // anonymous requests can mint lazily). The stub just returns the override.
-    getBearerToken: async () => overrides.bearerToken,
+    getBearerToken: async () =>
+      overrides.bearerToken
+        ? { ok: true, token: overrides.bearerToken }
+        : {
+            ok: false,
+            failure: overrides.bearerFailure ?? { reason: "not_configured" },
+          },
     runtimeEnv: {
       PLATFORM_API_URL:
         overrides.platformApiUrl ?? "https://staging.example.com/api/v1",
@@ -116,6 +130,8 @@ function fakeToolContext(
     ...(overrides.isGuestSession !== undefined
       ? { isGuestSession: overrides.isGuestSession }
       : {}),
+    // Every feature on, so registration tests see the whole catalog.
+    features: overrides.features ?? EVERY_FEATURE_ON,
   };
 }
 
@@ -150,6 +166,13 @@ const PLAIN_TOOLS = [
   "list_server_revisions",
   "get_server_revision",
   "diff_server_revisions",
+  "create_mock_server",
+  "update_mock_server",
+  "get_mock_server",
+  "patch_mock_server",
+  "refresh_mock_server",
+  "get_mock_forwarding_policy",
+  "set_mock_forwarding_policy",
   // Server accounts: metadata reads and the delete, no widget view.
   "list_server_accounts",
   "get_server_account",
@@ -179,7 +202,52 @@ const PLAIN_TOOLS = [
   "get_readiness_run",
   "list_readiness_runs",
   "cancel_readiness_run",
+  "resume_readiness_run",
   "get_readiness_report",
+  // Directory submissions: a form, answers and results by step are
+  // agent-oriented payloads; the Readiness page is their visual form.
+  "list_directory_flows",
+  "get_directory_flow",
+  "create_directory_submission",
+  "list_directory_submissions",
+  "get_directory_submission",
+  "update_directory_submission",
+  "delete_directory_submission",
+  "start_directory_submission_run",
+  "get_directory_submission_results",
+  // Drafts, checksums, revision diffs and export receipts have a dedicated Inspector workspace.
+  "get_publishing_pack",
+  "generate_publishing_pack",
+  "update_publishing_pack",
+  "verify_publishing_pack_video",
+  "save_publishing_pack_revision",
+  "list_publishing_pack_revisions",
+  "compare_publishing_pack",
+  "download_publishing_pack",
+  // A submission's reviewer sign-in attempts: state and stages, read by agents.
+  "create_reviewer_attempt",
+  "list_reviewer_attempts",
+  "get_reviewer_attempt",
+  "resume_reviewer_attempt",
+  "cancel_reviewer_attempt",
+  "get_directory_submission_handoff",
+  "list_directory_submission_findings",
+  "get_directory_submission_finding",
+  "export_directory_submission",
+  "list_directory_submission_events",
+  "record_directory_submission_status",
+  "record_directory_submission_snapshot",
+  "import_directory_finding",
+  // A submission's test plan and what its calls showed, read by agents.
+  "get_directory_submission_test_plan",
+  "draft_directory_submission_test_plan",
+  "save_directory_submission_test_plan",
+  "get_directory_submission_tool_tests",
+  // The eval suite holding a submission's test cases.
+  "get_directory_submission_evals",
+  "set_directory_submission_evals",
+  "import_directory_submission_test_cases",
+  "export_directory_submission_test_cases",
   "start_conformance_run",
   "get_conformance_run",
   "list_conformance_runs",
@@ -235,6 +303,10 @@ const PLAIN_TOOLS = [
   "backtest_eval_run",
   "backtest_eval_run_judge",
   "request_eval_run_judge",
+  // The run page's Analyze button as three tools: receipts, no widget view.
+  "build_eval_run_findings",
+  "request_eval_run_insights",
+  "cancel_eval_run_insights",
   // The description-rewrite experiment: agent-oriented payloads (a diff and
   // two arm counts), no widget view.
   "propose_eval_description_rewrite",
@@ -255,6 +327,10 @@ const PLAIN_TOOLS = [
   "observe_chat_session_browser",
   "get_chat_session",
   "get_chat_session_trace",
+  // Session exports: status, counts and download links, as JSON.
+  "request_session_export",
+  "get_session_export",
+  "summarize_recorded_app_actions",
   // Swarms + user testing. No widget views yet: these are agent-oriented
   // payloads, and a half-designed panel is worse than the structured JSON.
   "get_capabilities",
@@ -278,6 +354,12 @@ const PLAIN_TOOLS = [
   "list_goal_run_sessions",
   "launch_goal_run",
   "cancel_goal_run",
+  "get_swarm_run",
+  "list_swarm_run_sessions",
+  "plan_swarm_run",
+  "launch_swarm_run",
+  "stop_swarm_run",
+  "resume_swarm_run",
   "list_swarms",
   "get_swarm",
   "create_swarm",
@@ -431,6 +513,27 @@ describe("platform tool registration", () => {
     }
   });
 
+  it("lists a beta only to a caller whose organization has it", () => {
+    const listed = (features: Record<string, boolean>) => {
+      const { registrar, registrations } = fakeRegistrar();
+      registerPlatformCatalogTools(
+        registrar,
+        fakeToolContext({ bearerToken: "jwt", features })
+      );
+      return registrations.map((registration) => registration.name);
+    };
+    const released = listed({});
+    expect(released).toContain("list_projects");
+    expect(released).not.toContain("create_mock_server");
+    expect(released).not.toContain("list_directory_submissions");
+    expect(listed({ "mock-servers": true })).toEqual(
+      expect.arrayContaining(["create_mock_server", "close_mock_run"])
+    );
+    expect(listed({ "mock-servers": true })).not.toContain(
+      "list_directory_submissions"
+    );
+  });
+
   it("registers the whole operation catalog in order", () => {
     const { registrar, registrations } = fakeRegistrar();
 
@@ -459,6 +562,16 @@ describe("platform tool registration", () => {
       "list_server_revisions",
       "get_server_revision",
       "diff_server_revisions",
+      "create_mock_server",
+      "update_mock_server",
+      "get_mock_server",
+      "patch_mock_server",
+      "refresh_mock_server",
+      "open_mock_run",
+      "reset_mock_run",
+      "close_mock_run",
+      "get_mock_forwarding_policy",
+      "set_mock_forwarding_policy",
       "list_server_accounts",
       "get_server_account",
       "delete_server_account",
@@ -472,6 +585,52 @@ describe("platform tool registration", () => {
       "get_server_skill",
       "read_server_skill_file",
       "check_host_compatibility",
+      "start_claude_readiness_run",
+      "start_openai_readiness_run",
+      "start_muse_readiness_run",
+      "get_readiness_run",
+      "list_readiness_runs",
+      "cancel_readiness_run",
+      "resume_readiness_run",
+      "get_readiness_report",
+      "list_directory_flows",
+      "get_directory_flow",
+      "create_directory_submission",
+      "list_directory_submissions",
+      "get_directory_submission",
+      "update_directory_submission",
+      "delete_directory_submission",
+      "start_directory_submission_run",
+      "get_directory_submission_results",
+      "create_reviewer_attempt",
+      "list_reviewer_attempts",
+      "get_reviewer_attempt",
+      "resume_reviewer_attempt",
+      "cancel_reviewer_attempt",
+      "get_directory_submission_handoff",
+      "list_directory_submission_findings",
+      "get_directory_submission_finding",
+      "export_directory_submission",
+      "get_publishing_pack",
+      "generate_publishing_pack",
+      "update_publishing_pack",
+      "verify_publishing_pack_video",
+      "save_publishing_pack_revision",
+      "list_publishing_pack_revisions",
+      "compare_publishing_pack",
+      "download_publishing_pack",
+      "list_directory_submission_events",
+      "record_directory_submission_status",
+      "record_directory_submission_snapshot",
+      "import_directory_finding",
+      "get_directory_submission_test_plan",
+      "draft_directory_submission_test_plan",
+      "save_directory_submission_test_plan",
+      "get_directory_submission_tool_tests",
+      "get_directory_submission_evals",
+      "set_directory_submission_evals",
+      "import_directory_submission_test_cases",
+      "export_directory_submission_test_cases",
       "start_conformance_run",
       "get_conformance_run",
       "list_conformance_runs",
@@ -487,6 +646,7 @@ describe("platform tool registration", () => {
       "update_eval_suite",
       "list_eval_suite_revisions",
       "delete_eval_suite",
+      "set_eval_suite_schedule",
       "set_eval_suite_environments",
       "list_eval_cases",
       "get_eval_case",
@@ -511,16 +671,43 @@ describe("platform tool registration", () => {
       "backtest_eval_run",
       "backtest_eval_run_judge",
       "request_eval_run_judge",
+      "build_eval_run_findings",
+      "request_eval_run_insights",
+      "cancel_eval_run_insights",
+      "propose_eval_description_rewrite",
+      "start_eval_description_experiment",
+      "get_eval_description_experiment",
+      "list_eval_github_repos",
+      "connect_eval_github_repo",
+      "list_eval_check_repos",
+      "connect_eval_check_repo",
       "list_project_environments",
       "get_project_environment",
       "resolve_project_environment",
       "ensure_adhoc_environment",
+      "list_sandbox_images",
+      "get_sandbox_image",
+      "list_project_plugins",
+      "get_plugin_version",
+      "list_project_skills",
+      "get_project_skill",
       "list_studies",
       "get_study",
       "list_chat_sessions",
+      "search_sessions",
       "send_chat_message",
+      "drive_chat_session_browser",
+      "observe_chat_session_browser",
       "get_chat_session",
       "get_chat_session_trace",
+      "request_session_export",
+      "get_session_export",
+    "list_export_destinations",
+    "get_export_destination",
+    "delete_export_destination",
+    "test_export_destination",
+      "summarize_recorded_app_actions",
+      "propose_eval_case",
       "get_capabilities",
       "list_personas",
       "get_persona",
@@ -542,6 +729,12 @@ describe("platform tool registration", () => {
       "list_goal_run_sessions",
       "launch_goal_run",
       "cancel_goal_run",
+      "get_swarm_run",
+      "list_swarm_run_sessions",
+      "plan_swarm_run",
+      "launch_swarm_run",
+      "stop_swarm_run",
+      "resume_swarm_run",
       "list_swarms",
       "get_swarm",
       "create_swarm",
@@ -580,8 +773,12 @@ describe("platform tool registration", () => {
       "update_client",
       "set_client_servers",
       "duplicate_client",
+      "search_registry_directory",
+      "get_registry_directory_server",
+      "list_registry_directory_sources",
       "list_registry_servers",
       "list_registry_connections",
+      "install_registry_directory_server",
       "install_registry_server",
       "uninstall_registry_server",
       "send_feedback",
@@ -658,6 +855,12 @@ describe("platform tool registration", () => {
       "publish_study",
       "create_client",
       "duplicate_client",
+      "create_directory_submission",
+      "record_directory_submission_status",
+      "record_directory_submission_snapshot",
+      "import_directory_finding",
+      "import_directory_submission_test_cases",
+      "request_session_export",
       "send_feedback",
     ]);
     // Writes whose identical repeat answers success on the state the first
@@ -679,10 +882,12 @@ describe("platform tool registration", () => {
       "upsert_study_member",
       "update_project",
       "archive_goal",
+      "save_directory_submission_test_plan",
+      "import_directory_submission_test_cases",
     ]);
     const names = new Set(registrations.map((registration) => registration.name));
     for (const name of [...ADDITIVE_WRITES, ...IDEMPOTENT_WRITES]) {
-      expect(names, `${name} is not a registered tool`).toContain(name);
+      expect(names.has(name), `${name} is not registered`).toBe(true);
     }
 
     // The ones the directory review named, and the ones the audit moved.
@@ -694,14 +899,20 @@ describe("platform tool registration", () => {
       "run_eval_suite",
       "run_eval_case",
       "launch_goal_run",
+      "launch_swarm_run",
+      "stop_swarm_run",
+      "resume_swarm_run",
       "send_chat_message",
       "update_project",
       "update_project_server",
       "connect_project_server",
       "install_registry_server",
       "request_eval_run_judge",
+      "request_eval_run_insights",
+      "build_eval_run_findings",
       "request_study_insights",
       "request_swarm_run_insights",
+      "cancel_eval_run_insights",
       "cancel_study_insights",
       "cancel_swarm_run_insights",
       "upsert_study_member",
@@ -927,15 +1138,28 @@ describe("plugin read tools", () => {
 });
 
 describe("runPlatformOperation", () => {
-  it("returns a tool error when the request has no bearer token", async () => {
+  it("names the guest mint failure instead of a missing bearer", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
     const result = (await runPlatformOperation(
-      fakeToolContext(),
+      fakeToolContext({ bearerFailure: { reason: "rejected", status: 401 } }),
       listProjectsOperation,
       {}
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("bearer token");
+    expect(result.content[0]?.text).toContain(
+      "rejected this server's guest credentials"
+    );
+    expect(result.content[0]?.text).not.toContain("bearer token");
+    expect(result.structuredContent).toMatchObject({
+      error: {
+        code: "GUEST_SESSION_UNAVAILABLE",
+        reason: "rejected",
+        status: 401,
+      },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("caps the model-visible text while keeping structuredContent complete", async () => {
@@ -1147,6 +1371,41 @@ describe("runPlatformOperation", () => {
     expect(
       (result.structuredContent?.error as { requestId?: string }).requestId
     ).toBe("req_0123456789abcdef");
+  });
+
+  it("reports a guest mint failure, which never reaches the Platform API", async () => {
+    const onGuestMintFailed = vi.fn();
+    const result = (await runPlatformOperation(
+      { ...fakeToolContext(), onGuestMintFailed },
+      listProjectsOperation,
+      {}
+    )) as ToolResult;
+
+    expect(result.isError).toBe(true);
+    expect(onGuestMintFailed).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the agent by its clientInfo on what it launches, over its user agent", async () => {
+    const seen: Headers[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: unknown, init?: RequestInit) => {
+        seen.push(new Headers(init?.headers));
+        return Response.json({ data: [] });
+      })
+    );
+    await runPlatformOperation(
+      {
+        ...fakeToolContext({ bearerToken: "user-jwt", callerUserAgent: "node" }),
+        callerClientName: "claude-code",
+      },
+      listProjectsOperation,
+      {}
+    );
+    expect(JSON.parse(seen[0]!.get("x-mcpjam-client") ?? "null")).toEqual({
+      kind: "mcp",
+      client: "claude-code",
+    });
   });
 
   it("tells the model when a usage-limit refusal lifts, in both channels", async () => {
@@ -1560,5 +1819,60 @@ describe("list_models on this surface", () => {
   it("leaves a payload without items alone", () => {
     const payload = { error: "x" };
     expect(compactModelCatalogForModel(payload)).toBe(payload);
+  });
+});
+
+describe("swarm run launch tools", () => {
+  function registered(name: string): CapturedRegistration {
+    const { registrar, registrations } = fakeRegistrar();
+    registerPlatformCatalogTools(registrar, fakeToolContext());
+    const registration = registrations.find((entry) => entry.name === name);
+    if (!registration) throw new Error(`${name} is not registered`);
+    return registration;
+  }
+
+  type Schema = { safeParse(value: unknown): { success: boolean } };
+
+  it("lists launch_swarm_run with its idempotency key required", () => {
+    const input = registered("launch_swarm_run").config.inputSchema as Schema;
+    const request = { project: "p1", swarmRun: "sr_1" };
+    // A model retries a call it believes failed: without a key the retry
+    // would start a second swarm run.
+    expect(input.safeParse(request).success).toBe(false);
+    expect(input.safeParse({ ...request, idempotencyKey: "k1" }).success).toBe(
+      true
+    );
+    // The SDK operation itself still takes a launch without one.
+    expect(
+      ALL_OPERATIONS.find(
+        (operation) => operation.name === "launch_swarm_run"
+      )?.inputSchema.safeParse(request).success
+    ).toBe(true);
+  });
+
+  it("takes a run mode on the eval run tools, from their operations' own input", () => {
+    for (const [name, request] of [
+      ["run_eval_suite", { suite: "s1" }],
+      ["run_eval_case", { suite: "s1", case: "c1" }],
+    ] as const) {
+      const input = registered(name).config.inputSchema as Schema;
+      expect(input.safeParse({ ...request, mode: "frozen" }).success).toBe(true);
+      expect(input.safeParse({ ...request, mode: "replay" }).success).toBe(false);
+    }
+  });
+
+  it("lists plan_swarm_run as a closed-world read, and the writes with the spend notice", () => {
+    expect(registered("plan_swarm_run").config.annotations).toMatchObject({
+      readOnlyHint: true,
+      openWorldHint: false,
+    });
+    for (const name of ["launch_swarm_run", "resume_swarm_run"]) {
+      expect(registered(name).config.description, name).toContain(
+        "COSTS MONEY"
+      );
+    }
+    expect(registered("stop_swarm_run").config.description).not.toContain(
+      "COSTS MONEY"
+    );
   });
 });

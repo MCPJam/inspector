@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type Dispatch, type SetStateAction } from "react";
 import { useMrtrElicitationStore } from "@/stores/mrtr-elicitation-store";
 import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -11,11 +11,14 @@ import {
   within,
 } from "@testing-library/react";
 import { PlaygroundMain } from "../PlaygroundMain";
+import { toast } from "sonner";
+import { WebApiError } from "@/lib/apis/web/base";
 import { track } from "@/lib/analytics";
 import { DEFAULT_CHAT_COMPOSER_PLACEHOLDER } from "@/components/chat-v2/shared/chat-helpers";
 import { OUT_OF_CREDITS_MODEL_REASON } from "@/components/chat-v2/shared/available-models";
 import { useHostContextStore } from "@/stores/client-context-store";
 import { usePlaygroundChatHistoryBridgeStore } from "@/components/playground/playground-chat-history-bridge";
+import { useEventAgentBridge } from "@/components/playground/events/event-agent-bridge";
 import { saveSelectedModelId } from "@/lib/selected-model-storage";
 import { invalidateChatHistoryPrefetch } from "@/components/chat-v2/history/chat-history-prefetch";
 import { useAgentToolPromptBridge } from "@/stores/agent-tool-prompt-bridge";
@@ -23,6 +26,11 @@ import {
   resetShownPluginNotices,
   showPluginNotice,
 } from "@/lib/plugins/plugin-notice-display";
+import { ExtensionWorkspaceProvider } from "@/components/host-workspace/ExtensionWorkspaceProvider";
+import { useChatAppDisplayBehavior } from "@/contexts/chat-app-display-behavior-context";
+import { useScenarioHostTheme } from "@/contexts/scenario-client-style-context";
+import { saveComparePanes } from "@/lib/compare-panes";
+import { useComparePaneDisplayStore } from "@/stores/compare-pane-display-store";
 
 vi.mock("framer-motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("framer-motion")>();
@@ -47,6 +55,38 @@ const mockChatHistoryAction = vi.hoisted(() => vi.fn());
 // exercise both sides of that gate. Defaults to signed out, which is what every
 // other test in this file has always run as.
 const mockConvexAuthState = vi.hoisted(() => ({ isAuthenticated: false }));
+// The real App draft hook, with a count of the holds a send has not released.
+const appDraftHolds = vi.hoisted(() => ({ active: 0 }));
+vi.mock(
+  "@/components/host-workspace/use-app-message-draft",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@/components/host-workspace/use-app-message-draft")
+      >();
+    const { useCallback } = await import("react");
+    return {
+      ...actual,
+      useAppMessageDraft: (
+        ...args: Parameters<typeof actual.useAppMessageDraft>
+      ) => {
+        const draft = actual.useAppMessageDraft(...args);
+        const realHold = draft.hold;
+        const hold = useCallback(() => {
+          const release = realHold();
+          let held = true;
+          appDraftHolds.active += 1;
+          return () => {
+            if (held) appDraftHolds.active -= 1;
+            held = false;
+            release();
+          };
+        }, [realHold]);
+        return { ...draft, hold };
+      },
+    };
+  },
+);
 const mockReactiveHistoryState = vi.hoisted(() => ({
   session: undefined as any,
   widgetSnapshots: undefined as any,
@@ -69,7 +109,10 @@ vi.mock("@/hooks/use-playground-environment", async (importOriginal) => {
   };
 });
 
-const mockHostQueryState = vi.hoisted(() => ({ result: null as unknown }));
+const mockHostQueryState = vi.hoisted(() => ({
+  result: null as unknown,
+  byId: new Map<string, unknown>(),
+}));
 const mockDefaultHostConfig = vi.hoisted(() => ({ result: null as unknown }));
 // Non-null `harnessId` means the chat executes inside a harness runtime
 // (Claude Code, Codex). Default null = an ordinary model host.
@@ -126,6 +169,8 @@ vi.mock("lucide-react", async (importOriginal) => ({
 
 // Mock UI components
 vi.mock("@mcpjam/design-system/button", () => ({
+  // The discard-draft AlertDialog styles its actions with these.
+  buttonVariants: () => "",
   Button: ({ children, onClick, className, ...props }: any) => (
     <button onClick={onClick} className={className} {...props}>
       {children}
@@ -189,8 +234,10 @@ vi.mock("posthog-js/react", () => ({
   usePostHog: () => ({
     capture: vi.fn(),
   }),
-  useFeatureFlagEnabled: () => false,
+  useFeatureFlagEnabled: (flag: string) => mockPosthogFlags.has(flag),
 }));
+// Every PostHog flag is off unless a test adds it here.
+const mockPosthogFlags = vi.hoisted(() => new Set<string>());
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
 // COMP-14 composer upload. Off (the real flag, which PostHog above reports
@@ -281,7 +328,10 @@ vi.mock("convex/react", () => ({
   // null is enough — the consumer treats it as "no host resolved yet".
   useQuery: (name: string, args: unknown) => {
     if (args === "skip") return undefined;
-    if (name === "hosts:getHost") return mockHostQueryState.result;
+    if (name === "hosts:getHost") {
+      const hostId = (args as { hostId: string }).hostId;
+      return mockHostQueryState.byId.get(hostId) ?? mockHostQueryState.result;
+    }
     if (name === "hostConfigsV2:getProjectDefault") {
       return mockDefaultHostConfig.result;
     }
@@ -327,7 +377,8 @@ const mockUseChatSession = {
   dismissUrlElicitationRequired: vi.fn(),
   messages: [],
   setMessages: vi.fn(),
-  sendMessage: vi.fn(),
+  // Resolves true like the real hook once the turn is dispatched.
+  sendMessage: vi.fn().mockResolvedValue(true),
   stop: vi.fn(),
   status: "ready",
   error: null,
@@ -401,6 +452,12 @@ vi.mock("@/hooks/use-chat-session", () => ({
   },
 }));
 
+const mockUseHarnessBoxPreparation = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-harness-box-preparation", () => ({
+  useHarnessBoxPreparation: (...args: unknown[]) =>
+    mockUseHarnessBoxPreparation(...args),
+}));
+
 // Mock use-stick-to-bottom
 vi.mock("use-stick-to-bottom", () => {
   const StickToBottomComponent = ({
@@ -432,6 +489,7 @@ vi.mock("@/components/chat-v2/thread", () => ({
     onEditUserMessage,
     editDisabled,
     sendFollowUpMessage,
+    onModelContextUpdate,
     onFullscreenChange,
     interactive,
     onToolApprovalResponse,
@@ -446,6 +504,10 @@ vi.mock("@/components/chat-v2/thread", () => ({
     // Widget-driven follow-ups bypass the composer, so tests need the handler
     // itself — a rendered button could never stand in for that path.
     sendFollowUpMessage?: (text: string) => void;
+    onModelContextUpdate?: (
+      toolCallId: string,
+      context: { structuredContent?: Record<string, unknown> },
+    ) => void;
     // A widget going fullscreen is what swaps the docked composer for the
     // pinned overlay; only the widget can report it, so tests drive it here.
     onFullscreenChange?: (fullscreen: boolean) => void;
@@ -458,17 +520,19 @@ vi.mock("@/components/chat-v2/thread", () => ({
         onEditUserMessage,
         editDisabled,
         sendFollowUpMessage,
+        onModelContextUpdate,
         onFullscreenChange,
         interactive,
         onToolApprovalResponse,
+        // The display rules the chat gives the Apps in this thread.
+        displayBehavior: useChatAppDisplayBehavior(),
       });
       return (
         <div data-testid="thread">
           <span data-testid="message-count">{messages.length}</span>
           {isLoading && <span data-testid="thread-loading">Loading...</span>}
-          {/* Stands in for the per-message edit affordance — mirrors the
-              "Edit first message" button in ChatTabV2's test suite. Only
-              rendered when the affordance isn't suppressed, same as the real
+          {/* Stands in for the per-message edit affordance. Only rendered
+              when the affordance isn't suppressed, same as the real
               Thread/MessageView action row. */}
           {onEditUserMessage && (
             <button
@@ -508,8 +572,8 @@ vi.mock("@/components/chat-v2/chat-input", () => ({
     // so tests can reach into props the rendered markup below never surfaces
     // — e.g. `onModelSelectorOpenChange`, which drives the layout lock that
     // keeps the single-pane Thread mounted across a compare-mode flip.
-    // Mirrors ChatTabV2.trace-views.test.tsx's `mockChatInput` pattern.
     mockChatInputProps(props);
+    const theme = useScenarioHostTheme();
     const {
       value,
       onChange,
@@ -527,6 +591,7 @@ vi.mock("@/components/chat-v2/chat-input", () => ({
     return (
       <form
         data-testid="chat-input"
+        data-theme={theme}
         data-loading={isLoading ? "true" : "false"}
         data-skill-count={skillResults?.length ?? 0}
         data-client-selector={clientSelector ? "true" : "false"}
@@ -899,6 +964,8 @@ describe("PlaygroundMain", () => {
     localStorage.clear();
     mockConvexAuthState.isAuthenticated = false;
     mockHostQueryState.result = null;
+    mockHostQueryState.byId.clear();
+    useComparePaneDisplayStore.setState({ byPane: {} });
     mockDefaultHostConfig.result = null;
     mockReactiveHistoryState.session = undefined;
     mockReactiveHistoryState.widgetSnapshots = undefined;
@@ -948,6 +1015,7 @@ describe("PlaygroundMain", () => {
       // Fresh instance per test: a prior test's `mockResolvedValue` on the
       // shared object would otherwise leak into the next one.
       rewindToMessage: vi.fn(),
+      harnessBoxPreparation: null,
     });
     mockThread.mockClear();
     mockChatInputProps.mockClear();
@@ -955,6 +1023,41 @@ describe("PlaygroundMain", () => {
     mockMultiModelPlaygroundCard.mockClear();
     compareSetup.ready = true;
     compareSetup.error = undefined;
+  });
+
+  it("changes the event agent scope when the same model uses another provider connection", () => {
+    const original = mockUseChatSession.selectedModel;
+    try {
+      const model = { ...original, hosted: false, orgProvider: { id: "provider-a" } };
+      mockUseChatSession.selectedModel = model;
+      const { rerender } = render(<PlaygroundMain {...defaultProps} />);
+      const firstScope = useEventAgentBridge.getState().agent?.scope;
+      expect(firstScope).toContain("provider-a");
+      mockUseChatSession.selectedModel = { ...model, orgProvider: { id: "provider-b" } };
+      rerender(<PlaygroundMain {...defaultProps} />);
+      const nextScope = useEventAgentBridge.getState().agent?.scope;
+      expect(nextScope).toContain("provider-b");
+      expect(nextScope).not.toBe(firstScope);
+    } finally {
+      mockUseChatSession.selectedModel = original;
+    }
+  });
+
+  describe("display rules for the chat's Apps", () => {
+    it("gives a Claude chat's Apps none while plugin extensions are off, though the provider is mounted", () => {
+      // PlaygroundTab mounts the provider whatever the flag says; the flag is
+      // off in this suite.
+      mockUseChatSession.messages = [
+        { id: "1", role: "user", parts: [{ type: "text", text: "Open it" }] },
+      ];
+      render(
+        <ExtensionWorkspaceProvider>
+          <PlaygroundMain {...defaultProps} />
+        </ExtensionWorkspaceProvider>,
+      );
+      expect(mockThread).toHaveBeenCalled();
+      expect(mockThread.mock.calls.at(-1)?.[0].displayBehavior).toBeUndefined();
+    });
   });
 
   describe("installed plugins (hidden environment)", () => {
@@ -2277,7 +2380,1935 @@ describe("PlaygroundMain", () => {
     // `LoadingIndicatorContent.test.tsx` and `Thread.test.tsx`.
   });
 
+  // PLB-456: a send waits on the pre-send history sync while the draft is
+  // still in the box. A second Enter (or a Send click) in that window must not
+  // start a second send.
+  describe("send in progress", () => {
+    const session = {
+      _id: "history-1",
+      chatSessionId: "chat-session-1",
+      firstMessagePreview: "Hello",
+      status: "active" as const,
+      directVisibility: "private" as const,
+      messageCount: 2,
+      version: 4,
+      startedAt: 1,
+      lastActivityAt: 1,
+      isPinned: false,
+      manualUnread: false,
+      isUnread: false,
+      messagesBlobUrl: "https://storage.test/blob",
+      resumeConfig: { selectedServers: ["test-server"] },
+    };
+    const detail = { ok: true, session, widgetSnapshots: [] };
+    let originalSendMessage: unknown;
+    let sendMessage: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      invalidateChatHistoryPrefetch();
+      originalSendMessage = mockUseChatSession.sendMessage;
+      // `undefined` reads as a refused send; these tests need sends that go out.
+      sendMessage = vi.fn().mockResolvedValue(true);
+      mockUseChatSession.sendMessage = sendMessage;
+      mockUseChatSession.messages = [
+        { id: "u1", role: "user", parts: [{ type: "text", text: "Hello" }] },
+        { id: "a1", role: "assistant", parts: [{ type: "text", text: "Hi" }] },
+      ];
+    });
+
+    afterEach(() => {
+      mockUseChatSession.sendMessage = originalSendMessage;
+      invalidateChatHistoryPrefetch();
+      // These tests hold or answer the pre-send read; hand later tests the
+      // shared default again.
+      mockGetChatHistoryState.mockReset();
+      mockGetChatHistoryState.mockImplementation((...args: unknown[]) =>
+        mockReadHistory(...args),
+      );
+    });
+
+    type Items = { id: string }[];
+    const composerProps = () =>
+      mockChatInputProps.mock.calls.at(-1)?.[0] as {
+        value: string;
+        isSubmitting?: boolean;
+        onChange: (text: string) => void;
+        onSubmit: (e: { preventDefault: () => void }) => Promise<void>;
+        fileAttachments: Items;
+        mcpPromptResults: Items;
+        skillResults: Items;
+        onChangeFileAttachments: Dispatch<SetStateAction<unknown[]>>;
+        onChangeMcpPromptResults: Dispatch<SetStateAction<unknown[]>>;
+        onChangeSkillResults: Dispatch<SetStateAction<unknown[]>>;
+      };
+
+    async function openSavedThread() {
+      mockGetChatHistoryDetail.mockResolvedValueOnce(detail);
+      const view = render(<PlaygroundMain {...defaultProps} />);
+      await waitFor(() => {
+        expect(usePlaygroundChatHistoryBridgeStore.getState().bridge).not.toBe(
+          null,
+        );
+      });
+      await act(async () => {
+        const bridge = usePlaygroundChatHistoryBridgeStore.getState().bridge;
+        await Promise.resolve(bridge?.onSelectThread(session));
+      });
+      fireEvent.click(
+        screen.getByTestId("conversation-target-notice-acknowledge"),
+      );
+      return view;
+    }
+
+    /** Every pre-send sync from here on waits on the same pending request. */
+    function holdPreSendSync() {
+      let resolve!: () => void;
+      const pending = new Promise((done) => {
+        resolve = () => done(detail);
+      });
+      mockGetChatHistoryState.mockReturnValue(pending);
+      return resolve;
+    }
+
+    it("sends once when a second submit lands while the pre-send sync is pending", async () => {
+      await openSavedThread();
+      const releaseSync = holdPreSendSync();
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "second message" },
+      });
+
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+      expect(composerProps().isSubmitting).toBe(true);
+      expect(sendMessage).not.toHaveBeenCalled();
+      const rendersBeforeRelease = mockChatInputProps.mock.calls.length;
+
+      await act(async () => releaseSync());
+
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      // A late second send would land after one more flush.
+      await act(async () => {});
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "second message" }),
+      );
+      expect(composerProps()).toMatchObject({ isSubmitting: false, value: "" });
+      // The lock is never released while the sent draft is still in the box,
+      // so Enter can't send it again in between.
+      for (const [props] of mockChatInputProps.mock.calls.slice(
+        rendersBeforeRelease,
+      )) {
+        expect(props.isSubmitting === false && props.value !== "").toBe(false);
+      }
+    });
+
+    it.each([
+      ["text added after the sent text", "first plus more", "plus more"],
+      ["an edited draft", "frist", "frist"],
+      ["a continued last word", "firstly", "firstly"],
+      ["nothing when the box was left alone", "first", ""],
+    ])(
+      "leaves %s in the box once the send goes out",
+      async (_case, typed, left) => {
+        await openSavedThread();
+        const releaseSync = holdPreSendSync();
+        fireEvent.change(screen.getByTestId("chat-input-field"), {
+          target: { value: "first" },
+        });
+        await act(async () => {
+          fireEvent.submit(screen.getByTestId("chat-input"));
+        });
+        fireEvent.change(screen.getByTestId("chat-input-field"), {
+          target: { value: typed },
+        });
+
+        await act(async () => releaseSync());
+
+        await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+        expect(sendMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ text: "first" }),
+        );
+        await waitFor(() => expect(composerProps().isSubmitting).toBe(false));
+        expect(composerProps().value).toBe(left);
+      },
+    );
+
+    const typeAndSubmit = async (text: string) => {
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: text },
+      });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+    };
+
+    it("keeps files, prompts and skills added while the send prepares", async () => {
+      const revoke = vi
+        .spyOn(URL, "revokeObjectURL")
+        .mockImplementation(() => {});
+      const add = (id: string) =>
+        act(() => {
+          composerProps().onChangeFileAttachments((c) => [
+            ...c,
+            {
+              id,
+              file: new File(["x"], `${id}.png`, { type: "image/png" }),
+              previewUrl: `blob:${id}`,
+            },
+          ]);
+          composerProps().onChangeMcpPromptResults((c) => [
+            ...c,
+            {
+              id,
+              name: id,
+              namespacedName: `s/${id}`,
+              serverId: "s",
+              result: {},
+            },
+          ]);
+          composerProps().onChangeSkillResults((c) => [
+            ...c,
+            { id, skillId: id, name: id, content: "body" },
+          ]);
+        });
+      const ids = (
+        key: "fileAttachments" | "mcpPromptResults" | "skillResults",
+      ) => composerProps()[key].map((item) => item.id);
+      try {
+        await openSavedThread();
+        const releaseSync = holdPreSendSync();
+        add("sent");
+        await typeAndSubmit("first");
+        add("added");
+
+        await act(async () => releaseSync());
+
+        await waitFor(() => expect(composerProps().isSubmitting).toBe(false));
+        expect(sendMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            files: [expect.objectContaining({ filename: "sent.png" })],
+          }),
+        );
+        expect(ids("fileAttachments")).toEqual(["added"]);
+        expect(ids("mcpPromptResults")).toEqual(["added"]);
+        expect(ids("skillResults")).toEqual(["added"]);
+        expect(revoke).toHaveBeenCalledWith("blob:sent");
+        expect(revoke).not.toHaveBeenCalledWith("blob:added");
+
+        // The kept image is released once it is sent.
+        await typeAndSubmit("second");
+        await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:added"));
+      } finally {
+        revoke.mockRestore();
+      }
+    });
+
+    it("keeps text typed in the fullscreen composer while its send prepares", async () => {
+      const deviceType = mockUIPlaygroundStore.deviceType;
+      mockUIPlaygroundStore.deviceType = "fill";
+      useHostContextStore.setState({
+        draftHostContext: { displayMode: "fullscreen" },
+      });
+      try {
+        const { rerender } = await openSavedThread();
+        await act(async () => {
+          rerender(<PlaygroundMain {...defaultProps} />);
+        });
+        await act(async () => {
+          mockThread.mock.calls.at(-1)?.[0].onFullscreenChange(true);
+        });
+        const overlay = () =>
+          mockFullscreenChatOverlay.mock.calls.at(-1)?.[0] as {
+            onSend: () => void;
+            input?: string;
+            isSubmitting?: boolean;
+          };
+        const type = (value: string) =>
+          fireEvent.change(screen.getByTestId("fullscreen-overlay-input"), {
+            target: { value },
+          });
+        const releaseSync = holdPreSendSync();
+        type("first");
+        await act(async () => overlay().onSend());
+        type("first plus more");
+
+        await act(async () => releaseSync());
+
+        await waitFor(() => expect(overlay().isSubmitting).toBe(false));
+        expect(sendMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ text: "first" }),
+        );
+        expect(overlay().input).toBe("plus more");
+      } finally {
+        mockUIPlaygroundStore.deviceType = deviceType;
+      }
+    });
+
+    it("keeps text typed while a compare send converts its attachment", async () => {
+      mockUseChatSession.messages = [];
+      mockUseChatSession.availableModels = [
+        { id: "openai/gpt-5-mini", name: "Mini", provider: "openai" },
+        {
+          id: "anthropic/claude-sonnet-4.5",
+          name: "Sonnet",
+          provider: "anthropic",
+        },
+      ];
+      mockUseChatSession.multiModelEnabled = true;
+      const read = FileReader.prototype.readAsDataURL;
+      const held: Array<() => void> = [];
+      const hold = vi
+        .spyOn(FileReader.prototype, "readAsDataURL")
+        .mockImplementation(function (this: FileReader, blob: Blob) {
+          held.push(() => read.call(this, blob));
+        });
+      try {
+        render(<PlaygroundMain {...defaultProps} enableMultiModelChat />);
+        await act(async () => {
+          composerProps().onChangeFileAttachments([
+            { id: "f1", file: new File(["x"], "a.png", { type: "image/png" }) },
+          ]);
+          composerProps().onChange("first");
+        });
+        let submitted!: Promise<void>;
+        await act(async () => {
+          submitted = composerProps().onSubmit({ preventDefault() {} });
+        });
+        await waitFor(() => expect(held).toHaveLength(1));
+        await act(async () => composerProps().onChange("first plus more"));
+
+        await act(async () => {
+          held.forEach((release) => release());
+          await submitted;
+        });
+
+        await waitFor(() =>
+          expect(
+            mockMultiModelPlaygroundCard.mock.calls.at(-1)?.[0].broadcastRequest
+              ?.text,
+          ).toBe("first"),
+        );
+        expect(composerProps().value).toBe("plus more");
+      } finally {
+        hold.mockRestore();
+        mockUseChatSession.availableModels = [];
+        mockUseChatSession.multiModelEnabled = false;
+      }
+    });
+
+    it("keeps text typed while a starter prompt's send prepares", async () => {
+      mockUseChatSession.messages = [];
+      let dispatch!: (sent: boolean) => void;
+      sendMessage.mockImplementation(
+        () => new Promise<boolean>((done) => (dispatch = done)),
+      );
+      render(<PlaygroundMain {...defaultProps} />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Starter chip" }));
+      });
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "typed meanwhile" },
+      });
+
+      await act(async () => dispatch(true));
+
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "Starter chip prompt" }),
+      );
+      expect(composerProps().value).toBe("typed meanwhile");
+    });
+
+    const thread = () =>
+      mockThread.mock.calls.at(-1)?.[0] as {
+        onModelContextUpdate: (
+          toolCallId: string,
+          context: { structuredContent: Record<string, unknown> },
+        ) => void;
+      };
+    const addContext = (toolCallId: string) =>
+      act(() =>
+        thread().onModelContextUpdate(toolCallId, {
+          structuredContent: { toolCallId },
+        }),
+      );
+    const sentContexts = () =>
+      sendMessage.mock.calls.map(([options]) =>
+        options.widgetModelContext.map(
+          (entry: { toolCallId: string }) => entry.toolCallId,
+        ),
+      );
+
+    it("keeps App context added while the send prepares", async () => {
+      await openSavedThread();
+      addContext("call_sent");
+      const releaseSync = holdPreSendSync();
+      await typeAndSubmit("first");
+      addContext("call_added");
+
+      await act(async () => releaseSync());
+      await waitFor(() => expect(composerProps().isSubmitting).toBe(false));
+      await typeAndSubmit("second");
+
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+      expect(sentContexts()).toEqual([["call_sent"], ["call_added"]]);
+    });
+
+    it("keeps App context added while an 'Ask agent to run' send prepares", async () => {
+      await openSavedThread();
+      mockGetChatHistoryState.mockResolvedValue(detail);
+      let dispatch!: (sent: boolean) => void;
+      sendMessage.mockImplementationOnce(
+        () => new Promise<boolean>((done) => (dispatch = done)),
+      );
+      addContext("call_sent");
+      try {
+        await act(async () => {
+          useAgentToolPromptBridge.getState().requestRun("Run read_file");
+        });
+        await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+        addContext("call_added");
+        await act(async () => dispatch(true));
+        await typeAndSubmit("next");
+
+        await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+        expect(sentContexts()).toEqual([["call_sent"], ["call_added"]]);
+      } finally {
+        useAgentToolPromptBridge.setState({ pending: null });
+      }
+    });
+
+    it("keeps the draft and frees Send when the pre-send sync fails", async () => {
+      await openSavedThread();
+      mockGetChatHistoryState.mockRejectedValue(new Error("network down"));
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "another message" },
+      });
+
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+
+      expect(sendMessage).not.toHaveBeenCalled();
+      expect(composerProps()).toMatchObject({
+        value: "another message",
+      });
+      expect(composerProps().isSubmitting).toBeFalsy();
+
+      mockGetChatHistoryState.mockResolvedValue(detail);
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends once when the fullscreen composer submits twice during the pre-send sync", async () => {
+      const deviceType = mockUIPlaygroundStore.deviceType;
+      mockUIPlaygroundStore.deviceType = "fill";
+      useHostContextStore.setState({
+        draftHostContext: { displayMode: "fullscreen" },
+      });
+      try {
+        const { rerender } = await openSavedThread();
+        // A widget going fullscreen swaps the docked composer for the overlay.
+        await act(async () => {
+          rerender(<PlaygroundMain {...defaultProps} />);
+        });
+        await act(async () => {
+          mockThread.mock.calls.at(-1)?.[0].onFullscreenChange(true);
+        });
+        expect(screen.getByTestId("fullscreen-overlay")).toBeInTheDocument();
+        const overlay = () =>
+          mockFullscreenChatOverlay.mock.calls.at(-1)?.[0] as {
+            onSend: () => void;
+            isSubmitting?: boolean;
+          };
+
+        const releaseSync = holdPreSendSync();
+        fireEvent.change(screen.getByTestId("fullscreen-overlay-input"), {
+          target: { value: "from fullscreen" },
+        });
+        await act(async () => {
+          overlay().onSend();
+          overlay().onSend();
+        });
+        expect(overlay().isSubmitting).toBe(true);
+
+        await act(async () => releaseSync());
+        await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+        // A late second send would land after one more flush.
+        await act(async () => {});
+        expect(sendMessage).toHaveBeenCalledTimes(1);
+        expect(overlay().isSubmitting).toBe(false);
+      } finally {
+        mockUIPlaygroundStore.deviceType = deviceType;
+      }
+    });
+
+    it("ignores a starter chip clicked while a composer submit is being prepared", async () => {
+      mockUseChatSession.messages = [];
+      render(<PlaygroundMain {...defaultProps} />);
+      await act(async () => {
+        composerProps().onChangeFileAttachments([
+          {
+            id: "f1",
+            file: new File(["x"], "note.txt", { type: "text/plain" }),
+          },
+        ]);
+      });
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "draft with a file" },
+      });
+
+      // The submit holds the lock from its first await; the chip lands in it.
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+        fireEvent.click(screen.getByRole("button", { name: "Starter chip" }));
+      });
+
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      await act(async () => {});
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "draft with a file" }),
+      );
+    });
+
+    it("sends a starter prompt once when it is clicked twice while the server connects", async () => {
+      mockUseChatSession.messages = [];
+      mockSharedAppState.servers["test-server"] = {
+        connectionStatus: "disconnected",
+      };
+      const readies: Array<() => void> = [];
+      const ready = () => readies.forEach((r) => r());
+      const ensureServersReady = vi.fn(
+        () =>
+          new Promise((done) => {
+            readies.push(() =>
+              done({
+                readyServerNames: ["test-server"],
+                missingServerNames: [],
+                failedServerNames: [],
+                reauthServerNames: [],
+              }),
+            );
+          }),
+      );
+      render(
+        <PlaygroundMain
+          {...defaultProps}
+          ensureServersReady={ensureServersReady}
+        />,
+      );
+
+      const chip = screen.getByRole("button", { name: "Starter chip" });
+      // Separate events, as two real clicks are: the first one's re-render
+      // lands in between.
+      await act(async () => {
+        fireEvent.click(chip);
+      });
+      await act(async () => {
+        fireEvent.click(chip);
+      });
+      await act(async () => ready());
+
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      // A late second send would land after one more flush.
+      await act(async () => {});
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      // The second click never started a send of its own.
+      expect(ensureServersReady).toHaveBeenCalledTimes(1);
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "Starter chip prompt" }),
+      );
+    });
+
+    it("sends a starter prompt once when it is clicked again before the send is dispatched", async () => {
+      mockUseChatSession.messages = [];
+      // The hosted preflight inside sendMessage: the send is not dispatched
+      // yet, so the chips are still on screen.
+      let dispatch!: (sent: boolean) => void;
+      sendMessage.mockImplementation(
+        () => new Promise<boolean>((done) => (dispatch = done)),
+      );
+      render(<PlaygroundMain {...defaultProps} />);
+
+      const chip = screen.getByRole("button", { name: "Starter chip" });
+      await act(async () => {
+        fireEvent.click(chip);
+      });
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        fireEvent.click(chip);
+      });
+      await act(async () => dispatch(true));
+      await act(async () => {});
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it("puts a refused starter prompt back in the composer", async () => {
+      mockUseChatSession.messages = [];
+      sendMessage.mockResolvedValue(false);
+      render(<PlaygroundMain {...defaultProps} />);
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Starter chip" }));
+      });
+
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      expect(screen.getByTestId("chat-input-field")).toHaveValue(
+        "Starter chip prompt",
+      );
+    });
+
+    describe("Cancel sending", () => {
+      const cancelProps = () =>
+        mockChatInputProps.mock.calls.at(-1)?.[0] as {
+          isSubmitting?: boolean;
+          onCancelSubmit?: () => void;
+        };
+      const failWith = (error: Error) => {
+        let reject!: () => void;
+        mockGetChatHistoryState.mockReturnValue(
+          new Promise((_, fail) => {
+            reject = () => fail(error);
+          }),
+        );
+        return reject;
+      };
+
+      it("cancels from the fullscreen App chat and sends nothing", async () => {
+        const deviceType = mockUIPlaygroundStore.deviceType;
+        mockUIPlaygroundStore.deviceType = "fill";
+        useHostContextStore.setState({
+          draftHostContext: { displayMode: "fullscreen" },
+        });
+        try {
+          const { rerender } = await openSavedThread();
+          await act(async () => {
+            rerender(<PlaygroundMain {...defaultProps} />);
+          });
+          await act(async () => {
+            mockThread.mock.calls.at(-1)?.[0].onFullscreenChange(true);
+          });
+          const overlay = () =>
+            mockFullscreenChatOverlay.mock.calls.at(-1)?.[0] as {
+              onSend: () => void;
+              onCancelSubmit?: () => void;
+              isSubmitting?: boolean;
+            };
+          const releaseSync = holdPreSendSync();
+          fireEvent.change(screen.getByTestId("fullscreen-overlay-input"), {
+            target: { value: "from fullscreen" },
+          });
+          await act(async () => overlay().onSend());
+          expect(overlay().isSubmitting).toBe(true);
+
+          await act(async () => overlay().onCancelSubmit?.());
+
+          expect(overlay().isSubmitting).toBe(false);
+          await act(async () => releaseSync());
+          await act(async () => {});
+          expect(sendMessage).not.toHaveBeenCalled();
+        } finally {
+          mockUIPlaygroundStore.deviceType = deviceType;
+        }
+      });
+
+      it("resends nothing when Retry is cancelled during the pre-send sync, and Retry works again", async () => {
+        mockUseChatSession.error = Object.assign(
+          new Error("The organization's AI provider is unavailable."),
+          { formatted: { code: "provider_unavailable" } },
+        );
+        await openSavedThread();
+        const releaseSync = holdPreSendSync();
+        await act(async () => {
+          fireEvent.click(screen.getByTestId("error-box-retry"));
+        });
+        expect(cancelProps().isSubmitting).toBe(true);
+
+        await act(async () => cancelProps().onCancelSubmit?.());
+        expect(cancelProps().isSubmitting).toBe(false);
+        await act(async () => releaseSync());
+        await act(async () => {});
+        expect(sendMessage).not.toHaveBeenCalled();
+
+        await act(async () => {
+          fireEvent.click(screen.getByTestId("error-box-retry"));
+        });
+        await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+        expect(sendMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ text: "Hello" }),
+        );
+      });
+
+      it("does not put Retry's text back when its send is refused after a cancel", async () => {
+        mockUseChatSession.error = Object.assign(
+          new Error("The organization's AI provider is unavailable."),
+          { formatted: { code: "provider_unavailable" } },
+        );
+        let dispatch!: () => void;
+        sendMessage.mockImplementation(
+          ({ isCurrent }: { isCurrent?: () => boolean }) =>
+            new Promise<boolean>((resolve) => {
+              dispatch = () => resolve(isCurrent?.() ?? true);
+            }),
+        );
+        await openSavedThread();
+        const releaseSync = holdPreSendSync();
+        await act(async () => {
+          fireEvent.click(screen.getByTestId("error-box-retry"));
+        });
+        await act(async () => releaseSync());
+        await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+
+        await act(async () => cancelProps().onCancelSubmit?.());
+        await act(async () => dispatch());
+
+        expect(screen.getByTestId("chat-input-field")).toHaveValue("");
+      });
+
+      it("hides the read's error when Retry was cancelled while the thread was read", async () => {
+        const toastError = vi.spyOn(toast, "error");
+        mockUseChatSession.error = Object.assign(
+          new Error("The organization's AI provider is unavailable."),
+          { formatted: { code: "provider_unavailable" } },
+        );
+        await openSavedThread();
+        const failRead = failWith(new WebApiError(503, null, "down"));
+        await act(async () => {
+          fireEvent.click(screen.getByTestId("error-box-retry"));
+        });
+
+        await act(async () => cancelProps().onCancelSubmit?.());
+        await act(async () => failRead());
+        await act(async () => {});
+
+        expect(toastError).not.toHaveBeenCalled();
+        expect(sendMessage).not.toHaveBeenCalled();
+      });
+    });
+
+    it("resends once when the error banner's Retry is clicked twice during the pre-send sync", async () => {
+      mockUseChatSession.error = Object.assign(
+        new Error("The organization's AI provider is unavailable."),
+        { formatted: { code: "provider_unavailable" } },
+      );
+      await openSavedThread();
+      const releaseSync = holdPreSendSync();
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("error-box-retry"));
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("error-box-retry"));
+      });
+      await act(async () => releaseSync());
+
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      // A late second send would land after one more flush.
+      await act(async () => {});
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "Hello" }),
+      );
+    });
+
+    it("resends once when Retry is clicked again before the resend is dispatched", async () => {
+      mockUseChatSession.error = Object.assign(
+        new Error("The organization's AI provider is unavailable."),
+        { formatted: { code: "provider_unavailable" } },
+      );
+      await openSavedThread();
+      mockGetChatHistoryState.mockResolvedValue(detail);
+      // `sendMessage` resolves once the message reaches the AI SDK, after the
+      // hosted server-id and browser preflight; that is still pending here.
+      let dispatch!: (sent: boolean) => void;
+      sendMessage.mockReturnValueOnce(
+        new Promise<boolean>((done) => {
+          dispatch = done;
+        }),
+      );
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("error-box-retry"));
+      });
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("error-box-retry"));
+      });
+      await act(async () => dispatch(true));
+
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it("still sends the same text twice when the user repeats it on purpose", async () => {
+      await openSavedThread();
+      mockGetChatHistoryState.mockResolvedValue(detail);
+
+      for (let round = 0; round < 2; round += 1) {
+        fireEvent.change(screen.getByTestId("chat-input-field"), {
+          target: { value: "same prompt" },
+        });
+        await act(async () => {
+          fireEvent.submit(screen.getByTestId("chat-input"));
+        });
+        await waitFor(() =>
+          expect(sendMessage).toHaveBeenCalledTimes(round + 1),
+        );
+      }
+      expect(sendMessage.mock.calls.map(([options]) => options.text)).toEqual([
+        "same prompt",
+        "same prompt",
+      ]);
+    });
+  });
+
+  describe("thread switch while a send prepares", () => {
+    const sessionA = {
+      _id: "history-1",
+      chatSessionId: "chat-session-1",
+      firstMessagePreview: "Hello",
+      status: "active" as const,
+      directVisibility: "private" as const,
+      messageCount: 2,
+      version: 4,
+      startedAt: 1,
+      lastActivityAt: 1,
+      isPinned: false,
+      manualUnread: false,
+      isUnread: false,
+      messagesBlobUrl: "https://storage.test/blob",
+      resumeConfig: { selectedServers: ["test-server"] },
+    };
+    const sessionB = {
+      ...sessionA,
+      _id: "history-2",
+      chatSessionId: "chat-session-2",
+    };
+    const ready = {
+      readyServerNames: ["test-server"],
+      missingServerNames: [],
+      failedServerNames: [],
+      reauthServerNames: [],
+    };
+    const bridge = () => usePlaygroundChatHistoryBridgeStore.getState().bridge;
+    // The readiness gate yields an animation frame after the server is ready;
+    // waiting past it lets a send that is not dropped reach sendMessage.
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+    const typeAndSend = async (text: string) => {
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: text },
+      });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+    };
+    // Server readiness is the first wait of every send; holding it opens the
+    // window in which the user can move to another thread.
+    const holdServerReadiness = () => {
+      let release!: () => void;
+      const ensureServersReady = vi.fn(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve(ready);
+          }),
+      );
+      mockSharedAppState.servers["test-server"] = {
+        connectionStatus: "disconnected",
+      };
+      return { ensureServersReady, release: () => release() };
+    };
+    // Thread A open with no live state, so a send takes the pre-send read.
+    const openThreadA = async (props: Record<string, unknown> = {}) => {
+      mockUseChatSession.messages = [
+        { id: "u1", role: "user", parts: [{ type: "text", text: "Hello" }] },
+        { id: "a1", role: "assistant", parts: [{ type: "text", text: "Hi" }] },
+      ] as never;
+      mockReadHistory.mockResolvedValueOnce({
+        ok: true,
+        session: sessionA,
+        widgetSnapshots: [],
+      });
+      const view = render(<PlaygroundMain {...defaultProps} {...props} />);
+      await waitFor(() => expect(bridge()).not.toBe(null));
+      await act(async () => {
+        await Promise.resolve(bridge()?.onSelectThread(sessionA));
+      });
+      fireEvent.click(
+        screen.getByTestId("conversation-target-notice-acknowledge"),
+      );
+      return view;
+    };
+    // Thread A open, with a live state current enough that the send skips
+    // the pre-send read: since #7281 the common path.
+    const renderWithThreadA = async (props: Record<string, unknown>) => {
+      mockConvexAuthState.isAuthenticated = true;
+      const view = await openThreadA(props);
+      mockUseChatSession.resumedVersion = 4 as never;
+      mockReactiveHistoryState.session = { ...sessionA } as never;
+      mockReactiveHistoryState.widgetSnapshots = [] as never;
+      view.rerender(<PlaygroundMain {...defaultProps} {...props} />);
+      // B's load never lands: the send must not wait for it to be dropped.
+      mockReadHistory.mockImplementation(() => new Promise(() => {}));
+      return view;
+    };
+
+    afterEach(() => {
+      mockUseChatSession.chatSessionId = "chat-session-1";
+      mockReadHistory.mockReset();
+      invalidateChatHistoryPrefetch();
+    });
+
+    it("cancels the send when another thread is clicked, even if it is ready before Discard", async () => {
+      const readiness = holdServerReadiness();
+      await renderWithThreadA({
+        ensureServersReady: readiness.ensureServersReady,
+      });
+      await typeAndSend("draft for A");
+      expect(readiness.ensureServersReady).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        void bridge()?.onSelectThread(sessionB);
+      });
+      expect(screen.getByText("Discard unsaved draft?")).toBeInTheDocument();
+      // The send is ready while the dialog is still open.
+      await act(async () => readiness.release());
+      await settle();
+      await act(async () => {
+        fireEvent.click(screen.getByText("Discard and continue"));
+      });
+      await settle();
+
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("keeps the draft when the dialog is cancelled, and sends it once to the same thread", async () => {
+      const readiness = holdServerReadiness();
+      const props = { ensureServersReady: readiness.ensureServersReady };
+      const view = await renderWithThreadA(props);
+      await typeAndSend("draft for A");
+
+      await act(async () => {
+        void bridge()?.onSelectThread(sessionB);
+      });
+      await act(async () => readiness.release());
+      await settle();
+      await act(async () => {
+        fireEvent.click(screen.getByText("Cancel"));
+      });
+      await settle();
+
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+      expect(screen.getByTestId("chat-input-field")).toHaveValue("draft for A");
+
+      mockSharedAppState.servers["test-server"] = {
+        connectionStatus: "connected",
+      };
+      view.rerender(<PlaygroundMain {...defaultProps} {...props} />);
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+      await waitFor(() => {
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+      });
+      expect(mockUseChatSession.sendMessage.mock.calls[0]![0]).toMatchObject({
+        text: "draft for A",
+      });
+      expect(mockUseChatSession.chatSessionId).toBe("chat-session-1");
+    });
+
+    it("drops the send when the old thread's read returns after another thread is picked", async () => {
+      await openThreadA();
+      let resolveA!: (value: unknown) => void;
+      mockReadHistory.mockImplementation(
+        (params: { chatSessionId?: string }) =>
+          params?.chatSessionId === "chat-session-2"
+            ? new Promise(() => {})
+            : new Promise((resolve) => {
+                resolveA = resolve;
+              }),
+      );
+      mockGetChatHistoryState.mockClear();
+      await typeAndSend("draft for A");
+      expect(mockGetChatHistoryState).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        void bridge()?.onSelectThread(sessionB);
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByText("Discard and continue"));
+      });
+      // B is picked but not loaded: the open session is still A's.
+      await act(async () => {
+        resolveA({ ok: true, session: sessionA });
+      });
+      await settle();
+
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+      // A's read wrote nothing over the picked thread.
+      expect(bridge()?.activeSessionId).toBe("history-2");
+    });
+
+    it.each([
+      ["finds it gone", 403],
+      ["fails", 500],
+    ])(
+      "leaves the picked thread alone when the old thread's read %s after the pick",
+      async (_label, status) => {
+        const toastError = vi.spyOn(toast, "error");
+        await openThreadA();
+        let rejectA!: (error: unknown) => void;
+        mockReadHistory.mockImplementation(
+          (params: { chatSessionId?: string }) =>
+            params?.chatSessionId === "chat-session-2"
+              ? new Promise(() => {})
+              : new Promise((_resolve, reject) => {
+                  rejectA = reject;
+                }),
+        );
+        await typeAndSend("draft for A");
+
+        await act(async () => {
+          void bridge()?.onSelectThread(sessionB);
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByText("Discard and continue"));
+        });
+        await act(async () => {
+          rejectA(new WebApiError(status, null, "read failed"));
+        });
+        await settle();
+
+        // No "This chat is no longer available" detach, no sync error.
+        expect(mockUseChatSession.detachToLocalFork).not.toHaveBeenCalled();
+        expect(toastError).not.toHaveBeenCalled();
+        expect(bridge()?.activeSessionId).toBe("history-2");
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ["a resumed thread", true],
+      ["a new chat", false],
+    ])(
+      "drops the send when New chat is clicked from %s while the server connects",
+      async (_label, resumed) => {
+        const readiness = holdServerReadiness();
+        const props = { ensureServersReady: readiness.ensureServersReady };
+        if (resumed) {
+          await renderWithThreadA(props);
+        } else {
+          render(<PlaygroundMain {...defaultProps} {...props} />);
+          await waitFor(() => expect(bridge()).not.toBe(null));
+        }
+        await typeAndSend("draft before New chat");
+        expect(readiness.ensureServersReady).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          void bridge()?.onNewChat();
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByText("Discard and continue"));
+        });
+        await act(async () => readiness.release());
+        await settle();
+
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+      },
+    );
+
+    it("drops the send when the session changes under it with no thread pick", async () => {
+      const readiness = holdServerReadiness();
+      const props = { ensureServersReady: readiness.ensureServersReady };
+      const view = await renderWithThreadA(props);
+      await typeAndSend("draft for A");
+
+      // An environment or target change mints a new session in place.
+      mockUseChatSession.chatSessionId = "chat-session-2";
+      view.rerender(<PlaygroundMain {...defaultProps} {...props} />);
+      await act(async () => readiness.release());
+      await settle();
+
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("drops the send when Clear chat is confirmed while the server connects", async () => {
+      const readiness = holdServerReadiness();
+      await renderWithThreadA({
+        ensureServersReady: readiness.ensureServersReady,
+      });
+      await typeAndSend("draft for A");
+
+      // Clear chat goes through no discard dialog. The mocked session keeps
+      // its id, so only the thread selection counter records the change.
+      fireEvent.click(screen.getByRole("button", { name: "Clear chat" }));
+      fireEvent.click(
+        within(screen.getByTestId("confirm-dialog")).getByRole("button", {
+          name: "Confirm",
+        }),
+      );
+      await act(async () => readiness.release());
+      await settle();
+
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    });
+
+    describe("Cancel sending", () => {
+      const composer = () =>
+        mockChatInputProps.mock.calls.at(-1)?.[0] as {
+          value: string;
+          disabled?: boolean;
+          isSubmitting?: boolean;
+          onCancelSubmit?: () => void;
+        };
+
+      it("frees Send at once when a send held at the server wait is cancelled, and sends nothing", async () => {
+        const toastError = vi.spyOn(toast, "error");
+        const readiness = holdServerReadiness();
+        await renderWithThreadA({
+          ensureServersReady: readiness.ensureServersReady,
+        });
+        await typeAndSend("draft for A");
+        expect(composer().isSubmitting).toBe(true);
+
+        await act(async () => composer().onCancelSubmit?.());
+
+        expect(composer().isSubmitting).toBe(false);
+        expect(composer().value).toBe("draft for A");
+        // The connect attempt still owns the box until it ends.
+        expect(composer().disabled).toBe(true);
+        await act(async () => readiness.release());
+        await settle();
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(toastError).not.toHaveBeenCalled();
+        expect(composer().disabled).toBe(false);
+
+        // The next send goes out once.
+        mockSharedAppState.servers["test-server"] = {
+          connectionStatus: "connected",
+        };
+        await act(async () => {
+          fireEvent.submit(screen.getByTestId("chat-input"));
+        });
+        await settle();
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ text: "draft for A" }),
+        );
+      });
+
+      it("drops a starter chip cancelled during the server wait; the chip stays and the box stays empty", async () => {
+        const readiness = holdServerReadiness();
+        mockUseChatSession.messages = [] as never;
+        render(
+          <PlaygroundMain
+            {...defaultProps}
+            ensureServersReady={readiness.ensureServersReady}
+          />,
+        );
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "Starter chip" }));
+        });
+        expect(composer().isSubmitting).toBe(true);
+
+        await act(async () => composer().onCancelSubmit?.());
+
+        expect(composer().isSubmitting).toBe(false);
+        await act(async () => readiness.release());
+        await settle();
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(composer().value).toBe("");
+        expect(
+          screen.getByRole("button", { name: "Starter chip" }),
+        ).toBeInTheDocument();
+      });
+
+      it("releases the App draft hold at once, while the cancelled send still waits", async () => {
+        const readiness = holdServerReadiness();
+        await renderWithThreadA({
+          ensureServersReady: readiness.ensureServersReady,
+        });
+        const before = appDraftHolds.active;
+        await typeAndSend("draft for A");
+        expect(appDraftHolds.active).toBe(before + 1);
+
+        await act(async () => composer().onCancelSubmit?.());
+
+        expect(appDraftHolds.active).toBe(before);
+        await act(async () => readiness.release());
+        await settle();
+        expect(appDraftHolds.active).toBe(before);
+      });
+
+      it("queues nothing to the comparison when a composer send is cancelled", async () => {
+        mockUseChatSession.availableModels = [
+          { id: "openai/gpt-5-mini", name: "Mini", provider: "openai" },
+          {
+            id: "anthropic/claude-sonnet-4.5",
+            name: "Sonnet",
+            provider: "anthropic",
+          },
+        ] as never;
+        mockUseChatSession.multiModelEnabled = true;
+        try {
+          const readiness = holdServerReadiness();
+          render(
+            <PlaygroundMain
+              {...defaultProps}
+              enableMultiModelChat
+              ensureServersReady={readiness.ensureServersReady}
+            />,
+          );
+          await waitFor(() => expect(bridge()).not.toBe(null));
+          const broadcast = () =>
+            mockMultiModelPlaygroundCard.mock.calls.at(-1)?.[0]
+              .broadcastRequest;
+          const before = broadcast();
+          const submit = () =>
+            mockChatInputProps.mock.calls.at(-1)?.[0] as {
+              onChange: (text: string) => void;
+              onSubmit: (e: { preventDefault: () => void }) => Promise<void>;
+            };
+          await act(async () => submit().onChange("draft for the panes"));
+          await act(async () => {
+            void submit().onSubmit({ preventDefault: () => {} });
+          });
+          expect(composer().isSubmitting).toBe(true);
+
+          await act(async () => composer().onCancelSubmit?.());
+          await act(async () => readiness.release());
+          await settle();
+
+          expect(broadcast()).toBe(before);
+          expect(composer().value).toBe("draft for the panes");
+        } finally {
+          mockUseChatSession.availableModels = [];
+          mockUseChatSession.multiModelEnabled = false;
+        }
+      });
+
+      it("hides the read's error when the send was cancelled while the thread was read", async () => {
+        const toastError = vi.spyOn(toast, "error");
+        await openThreadA();
+        let failRead!: () => void;
+        mockReadHistory.mockImplementation(
+          () =>
+            new Promise((_, reject) => {
+              failRead = () => reject(new WebApiError(503, null, "down"));
+            }),
+        );
+        await typeAndSend("draft for A");
+        await settle();
+        expect(composer().isSubmitting).toBe(true);
+
+        await act(async () => composer().onCancelSubmit?.());
+        await act(async () => failRead());
+        await settle();
+
+        expect(toastError).not.toHaveBeenCalled();
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(composer().value).toBe("draft for A");
+      });
+
+      it.each([
+        {
+          change: "another thread",
+          leave: async () => {
+            await act(async () => {
+              void bridge()?.onSelectThread(sessionB);
+            });
+          },
+        },
+        {
+          change: "New chat",
+          leave: async () => {
+            await act(async () => {
+              void bridge()?.onNewChat();
+            });
+          },
+        },
+        {
+          change: "Clear chat",
+          leave: async () => {
+            fireEvent.click(screen.getByRole("button", { name: "Clear chat" }));
+            fireEvent.click(
+              within(screen.getByTestId("confirm-dialog")).getByRole("button", {
+                name: "Confirm",
+              }),
+            );
+          },
+        },
+      ])(
+        "frees Send at once when the user opens $change during the wait",
+        async ({ leave }) => {
+          const readiness = holdServerReadiness();
+          await renderWithThreadA({
+            ensureServersReady: readiness.ensureServersReady,
+          });
+          await typeAndSend("draft for A");
+          expect(composer().isSubmitting).toBe(true);
+
+          await leave();
+
+          expect(composer().isSubmitting).toBe(false);
+          await act(async () => readiness.release());
+          await settle();
+          expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it("stops at the wait it was in: the old thread's state read is not taken after a switch", async () => {
+      // Live state not current, so a send that kept going would read A's state.
+      const readiness = holdServerReadiness();
+      await openThreadA({ ensureServersReady: readiness.ensureServersReady });
+      mockReadHistory.mockImplementation(() => new Promise(() => {}));
+      mockGetChatHistoryState.mockClear();
+      await typeAndSend("draft for A");
+
+      await act(async () => {
+        void bridge()?.onNewChat();
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByText("Discard and continue"));
+      });
+      await act(async () => readiness.release());
+      await settle();
+
+      expect(mockGetChatHistoryState).not.toHaveBeenCalled();
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    });
+
+    const transcript = [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "Hello" }] },
+      { id: "a1", role: "assistant", parts: [{ type: "text", text: "Hi" }] },
+    ];
+    it.each([
+      {
+        sender: "a starter chip",
+        messages: [],
+        retryable: false,
+        trigger: () =>
+          fireEvent.click(screen.getByRole("button", { name: "Starter chip" })),
+      },
+      {
+        sender: "the error banner's Retry",
+        messages: transcript,
+        retryable: true,
+        trigger: () => fireEvent.click(screen.getByTestId("error-box-retry")),
+      },
+      {
+        sender: "an App message",
+        messages: transcript,
+        retryable: false,
+        trigger: () =>
+          void mockThread.mock.calls
+            .at(-1)![0]
+            .sendFollowUpMessage("Message from the App"),
+      },
+      {
+        sender: '"Ask agent to run"',
+        messages: transcript,
+        retryable: false,
+        trigger: () =>
+          useAgentToolPromptBridge.getState().requestRun("Run the tool for me"),
+      },
+    ])(
+      "drops $sender when New chat is clicked while the server connects, and leaves the composer empty",
+      async ({ messages, retryable, trigger }) => {
+        const readiness = holdServerReadiness();
+        mockUseChatSession.messages = messages as never;
+        if (retryable) {
+          mockUseChatSession.error = Object.assign(
+            new Error("The organization's AI provider is unavailable."),
+            { formatted: { code: "provider_unavailable" } },
+          ) as never;
+        }
+        render(
+          <PlaygroundMain
+            {...defaultProps}
+            ensureServersReady={readiness.ensureServersReady}
+          />,
+        );
+        await waitFor(() => expect(bridge()).not.toBe(null));
+        await act(async () => {
+          trigger();
+        });
+        expect(readiness.ensureServersReady).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          void bridge()?.onNewChat();
+        });
+        await act(async () => readiness.release());
+        await settle();
+
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(screen.getByTestId("chat-input-field")).toHaveValue("");
+      },
+    );
+
+    it.each([
+      {
+        sender: "a starter chip",
+        messages: [],
+        text: "Starter chip prompt",
+        trigger: () =>
+          fireEvent.click(screen.getByRole("button", { name: "Starter chip" })),
+      },
+      {
+        sender: '"Ask agent to run"',
+        messages: transcript,
+        text: "Run the tool for me",
+        trigger: () =>
+          useAgentToolPromptBridge.getState().requestRun("Run the tool for me"),
+      },
+    ])(
+      "puts $sender back in the composer when its own read finds the thread gone",
+      async ({ messages, text, trigger }) => {
+        const toastError = vi.spyOn(toast, "error");
+        const view = await openThreadA();
+        mockUseChatSession.messages = messages as never;
+        view.rerender(<PlaygroundMain {...defaultProps} />);
+        mockReadHistory.mockRejectedValue(new WebApiError(404, null, "gone"));
+
+        await act(async () => {
+          trigger();
+        });
+        await settle();
+
+        // The detach moves the selection counter, but the user stayed.
+        expect(toastError).toHaveBeenCalledWith(
+          expect.stringContaining("This chat is no longer available"),
+        );
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(screen.getByTestId("chat-input-field")).toHaveValue(text);
+      },
+    );
+
+    it.each([
+      {
+        sender: '"Ask agent to run"',
+        change: "Clear chat",
+        messages: transcript,
+        trigger: () =>
+          useAgentToolPromptBridge.getState().requestRun("Run the tool for me"),
+        leave: () => {
+          fireEvent.click(screen.getByRole("button", { name: "Clear chat" }));
+          fireEvent.click(
+            within(screen.getByTestId("confirm-dialog")).getByRole("button", {
+              name: "Confirm",
+            }),
+          );
+        },
+      },
+      {
+        sender: "a starter chip",
+        change: "Archive all",
+        messages: [],
+        trigger: () =>
+          fireEvent.click(screen.getByRole("button", { name: "Starter chip" })),
+        leave: () =>
+          act(async () => {
+            bridge()?.onArchiveAllComplete(true);
+          }),
+      },
+    ])(
+      "does not put $sender back in the composer after $change while the server connects",
+      async ({ messages, trigger, leave }) => {
+        const readiness = holdServerReadiness();
+        const props = { ensureServersReady: readiness.ensureServersReady };
+        const view = await renderWithThreadA(props);
+        mockUseChatSession.messages = messages as never;
+        view.rerender(<PlaygroundMain {...defaultProps} {...props} />);
+        await act(async () => {
+          trigger();
+        });
+        expect(readiness.ensureServersReady).toHaveBeenCalledTimes(1);
+
+        await leave();
+        fireEvent.change(screen.getByTestId("chat-input-field"), {
+          target: { value: "typed after the change" },
+        });
+        await act(async () => readiness.release());
+        await settle();
+
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(screen.getByTestId("chat-input-field")).toHaveValue(
+          "typed after the change",
+        );
+      },
+    );
+
+    it("does not put a starter chip back after a URL restore opens another chat", async () => {
+      const readiness = holdServerReadiness();
+      mockUseChatSession.messages = [];
+      window.history.replaceState(null, "", "/playground");
+      try {
+        render(
+          <PlaygroundMain
+            {...defaultProps}
+            syncConversationToUrl
+            ensureServersReady={readiness.ensureServersReady}
+          />,
+        );
+        await waitFor(() => expect(bridge()).not.toBe(null));
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "Starter chip" }));
+        });
+        expect(readiness.ensureServersReady).toHaveBeenCalledTimes(1);
+
+        mockReadHistory.mockImplementation(() => new Promise(() => {}));
+        await act(async () => {
+          window.history.pushState(null, "", "/playground?conversation=other");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        });
+        await waitFor(() => expect(mockReadHistory).toHaveBeenCalled());
+        await act(async () => readiness.release());
+        await settle();
+
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(screen.getByTestId("chat-input-field")).toHaveValue("");
+      } finally {
+        window.history.replaceState(null, "", "/");
+      }
+    });
+
+    const retry = () => fireEvent.click(screen.getByTestId("error-box-retry"));
+    const appMessage = () =>
+      void mockThread.mock.calls
+        .at(-1)![0]
+        .sendFollowUpMessage("Message from the App");
+    it.each([
+      { sender: "Retry", trigger: retry, newChat: true, left: "" },
+      {
+        sender: "an App message",
+        trigger: appMessage,
+        newChat: true,
+        left: "",
+      },
+      { sender: "Retry", trigger: retry, newChat: false, left: "Hello" },
+    ])(
+      "leaves $left in the composer when sendMessage refuses $sender (New chat: $newChat)",
+      async ({ trigger, newChat, left }) => {
+        let refuse!: () => void;
+        vi.mocked(mockUseChatSession.sendMessage).mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              refuse = () => resolve(false as never);
+            }) as never,
+        );
+        mockUseChatSession.messages = transcript as never;
+        mockUseChatSession.error = Object.assign(
+          new Error("The organization's AI provider is unavailable."),
+          { formatted: { code: "provider_unavailable" } },
+        ) as never;
+        render(<PlaygroundMain {...defaultProps} />);
+        await waitFor(() => expect(bridge()).not.toBe(null));
+        await act(async () => {
+          trigger();
+        });
+        await waitFor(() =>
+          expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1),
+        );
+
+        if (newChat) {
+          await act(async () => {
+            void bridge()?.onNewChat();
+          });
+        }
+        await act(async () => refuse());
+        await settle();
+
+        expect(screen.getByTestId("chat-input-field")).toHaveValue(left);
+      },
+    );
+
+    it("keeps the draft when New chat's dialog is cancelled after the server is ready", async () => {
+      const readiness = holdServerReadiness();
+      await renderWithThreadA({
+        ensureServersReady: readiness.ensureServersReady,
+      });
+      await typeAndSend("draft before New chat");
+
+      await act(async () => {
+        void bridge()?.onNewChat();
+      });
+      expect(screen.getByText("Discard unsaved draft?")).toBeInTheDocument();
+      await act(async () => readiness.release());
+      await settle();
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(screen.getByText("Cancel"));
+      });
+      await settle();
+
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+      expect(screen.getByTestId("chat-input-field")).toHaveValue(
+        "draft before New chat",
+      );
+    });
+
+    it("drops the send when the open thread's own row is clicked and its draft discarded", async () => {
+      const readiness = holdServerReadiness();
+      await renderWithThreadA({
+        ensureServersReady: readiness.ensureServersReady,
+      });
+      await typeAndSend("draft for A");
+
+      await act(async () => {
+        void bridge()?.onSelectThread(sessionA);
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByText("Discard and continue"));
+      });
+      await act(async () => readiness.release());
+      await settle();
+
+      // The row reloads the same thread: only the selection counter moved.
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("lets the send go out when the open thread's own row is clicked and the dialog is cancelled", async () => {
+      const readiness = holdServerReadiness();
+      await renderWithThreadA({
+        ensureServersReady: readiness.ensureServersReady,
+      });
+      await typeAndSend("draft for A");
+
+      await act(async () => {
+        void bridge()?.onSelectThread(sessionA);
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByText("Cancel"));
+      });
+      await act(async () => readiness.release());
+      await settle();
+
+      expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+      expect(mockUseChatSession.sendMessage.mock.calls[0]![0]).toMatchObject({
+        text: "draft for A",
+      });
+    });
+
+    it('treats "Ask agent to run" that sendMessage refuses as unsent', async () => {
+      const onFirstMessageSent = vi.fn();
+      mockUseChatSession.messages = transcript as never;
+      vi.mocked(mockUseChatSession.sendMessage).mockResolvedValueOnce(
+        false as never,
+      );
+      render(
+        <PlaygroundMain
+          {...defaultProps}
+          onFirstMessageSent={onFirstMessageSent}
+        />,
+      );
+      await waitFor(() => expect(bridge()).not.toBe(null));
+
+      await act(async () => {
+        useAgentToolPromptBridge.getState().requestRun("Run the tool for me");
+      });
+      await settle();
+
+      expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+      expect(onFirstMessageSent).not.toHaveBeenCalled();
+      expect(screen.getByTestId("chat-input-field")).toHaveValue(
+        "Run the tool for me",
+      );
+    });
+
+    it.each([
+      ["a composer send", true],
+      ["a starter chip", false],
+    ])(
+      "queues nothing to the comparison when New chat is clicked while %s prepares",
+      async (_label, fromComposer) => {
+        mockUseChatSession.availableModels = [
+          { id: "openai/gpt-5-mini", name: "Mini", provider: "openai" },
+          {
+            id: "anthropic/claude-sonnet-4.5",
+            name: "Sonnet",
+            provider: "anthropic",
+          },
+        ] as never;
+        mockUseChatSession.multiModelEnabled = true;
+        try {
+          const readiness = holdServerReadiness();
+          render(
+            <PlaygroundMain
+              {...defaultProps}
+              enableMultiModelChat
+              ensureServersReady={readiness.ensureServersReady}
+            />,
+          );
+          await waitFor(() => expect(bridge()).not.toBe(null));
+          const broadcast = () =>
+            mockMultiModelPlaygroundCard.mock.calls.at(-1)?.[0]
+              .broadcastRequest;
+          const before = broadcast();
+          const composer = () =>
+            mockChatInputProps.mock.calls.at(-1)?.[0] as {
+              onChange: (text: string) => void;
+              onSubmit: (e: { preventDefault: () => void }) => Promise<void>;
+            };
+          if (fromComposer) {
+            await act(async () => composer().onChange("draft for the panes"));
+            await act(async () => {
+              void composer().onSubmit({ preventDefault: () => {} });
+            });
+          } else {
+            await act(async () => {
+              fireEvent.click(
+                screen.getByRole("button", { name: "Starter chip" }),
+              );
+            });
+          }
+          expect(readiness.ensureServersReady).toHaveBeenCalledTimes(1);
+
+          await act(async () => {
+            void bridge()?.onNewChat();
+          });
+          if (fromComposer) {
+            await act(async () => {
+              fireEvent.click(screen.getByText("Discard and continue"));
+            });
+          }
+          await act(async () => readiness.release());
+          await settle();
+
+          expect(broadcast()).toBe(before);
+        } finally {
+          mockUseChatSession.availableModels = [];
+          mockUseChatSession.multiModelEnabled = false;
+        }
+      },
+    );
+
+    it("cancels a fullscreen composer send the same way, and keeps its draft", async () => {
+      const deviceType = mockUIPlaygroundStore.deviceType;
+      mockUIPlaygroundStore.deviceType = "fill";
+      useHostContextStore.setState({
+        draftHostContext: { displayMode: "fullscreen" },
+      });
+      try {
+        const readiness = holdServerReadiness();
+        await renderWithThreadA({
+          ensureServersReady: readiness.ensureServersReady,
+        });
+        await act(async () => {
+          mockThread.mock.calls.at(-1)?.[0].onFullscreenChange(true);
+        });
+        expect(screen.getByTestId("fullscreen-overlay")).toBeInTheDocument();
+        fireEvent.change(screen.getByTestId("fullscreen-overlay-input"), {
+          target: { value: "draft from fullscreen" },
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByTestId("fullscreen-overlay-send"));
+        });
+        expect(readiness.ensureServersReady).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          void bridge()?.onSelectThread(sessionB);
+        });
+        await act(async () => readiness.release());
+        await settle();
+        await act(async () => {
+          fireEvent.click(screen.getByText("Cancel"));
+        });
+        await settle();
+
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(screen.getByTestId("fullscreen-overlay-input")).toHaveValue(
+          "draft from fullscreen",
+        );
+      } finally {
+        mockUIPlaygroundStore.deviceType = deviceType;
+      }
+    });
+
+    it("still sends Quick Run's prompt once, into the chat its reset opened", async () => {
+      vi.mocked(mockUseChatSession.resetChat).mockImplementationOnce(() => {
+        mockUseChatSession.chatSessionId = "chat-session-quick-run";
+      });
+      const view = render(<PlaygroundMain {...defaultProps} />);
+      await waitFor(() => expect(bridge()).not.toBe(null));
+      view.rerender(
+        <PlaygroundMain
+          {...defaultProps}
+          initialInput="Quick run prompt"
+          runPreviewRequest={1}
+        />,
+      );
+      await settle();
+
+      expect(mockUseChatSession.resetChat).toHaveBeenCalled();
+      expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+      const { text, isCurrent } = mockUseChatSession.sendMessage.mock
+        .calls[0]![0] as { text: string; isCurrent?: () => boolean };
+      expect(text).toBe("Quick run prompt");
+      // Bound to the chat the reset opened, not the one it replaced.
+      expect(isCurrent?.()).toBe(true);
+    });
+
+    it("still sends the eval preview's auto-run prompt once", async () => {
+      render(
+        <PlaygroundMain {...defaultProps} autoRunInput="Auto-run prompt" />,
+      );
+      await settle();
+
+      expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+      expect(mockUseChatSession.sendMessage.mock.calls[0]![0]).toMatchObject({
+        text: "Auto-run prompt",
+      });
+    });
+
+    it("sends once with no switch, and the send's isCurrent turns false once New chat is clicked", async () => {
+      vi.mocked(mockUseChatSession.sendMessage).mockResolvedValueOnce(
+        true as never,
+      );
+      await renderWithThreadA({});
+      await typeAndSend("draft for A");
+
+      await waitFor(() => {
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+      });
+      const { isCurrent } = mockUseChatSession.sendMessage.mock
+        .calls[0]![0] as {
+        isCurrent?: () => boolean;
+      };
+      expect(isCurrent?.()).toBe(true);
+
+      // New chat leaves sending unblocked, so only the thread check can
+      // turn this false.
+      await act(async () => {
+        void bridge()?.onNewChat();
+      });
+      expect(isCurrent?.()).toBe(false);
+    });
+  });
+
   describe("thread theme from host context", () => {
+    it.each([
+      { appTheme: "dark", savedTheme: "light" },
+      { appTheme: "light", savedTheme: "dark" },
+    ] as const)(
+      "opens starter panes in $appTheme and keeps a custom theme $savedTheme",
+      ({ appTheme, savedTheme }) => {
+        const projectId = "project-1";
+        const clients = [
+          { hostId: "hclaude00000000000000001", hostStyle: "claude", starter: true },
+          { hostId: "hchatgpt0000000000000001", hostStyle: "chatgpt", starter: true },
+          { hostId: "hedited00000000000000001", hostStyle: "claude", starter: false },
+        ];
+        const model = { id: "gpt-4", name: "GPT-4", provider: "openai" };
+        mockConvexAuthState.isAuthenticated = true;
+        mockUseChatSession.availableModels = [model];
+        mockPreferencesState.themeMode = appTheme;
+        for (const { hostId, hostStyle, starter } of clients) {
+          mockHostQueryState.byId.set(hostId, {
+            hostId,
+            name: hostId,
+            preferAppThemeInCompare: starter,
+            config: {
+              id: hostId,
+              hostStyle,
+              modelId: model.id,
+              hostContext: { theme: savedTheme },
+            },
+          });
+        }
+        saveComparePanes(
+          projectId,
+          clients.map(({ hostId }) => ({
+            paneId: hostId,
+            target: { kind: "host", hostId },
+          })),
+        );
+
+        render(<PlaygroundMain {...defaultProps} activeProjectId={projectId} />);
+
+        const callsFor = (hostId: string) =>
+          mockMultiModelPlaygroundCard.mock.calls
+            .map(([props]) => props)
+            .filter((props) => props.compareKind === "host" && props.compareId === hostId);
+        for (const { hostId, hostStyle, starter } of clients) {
+          expect(callsFor(hostId)[0]).toMatchObject({
+            hostStyle,
+            effectiveThreadTheme: starter ? appTheme : savedTheme,
+          });
+        }
+        const [first, second] = clients;
+        act(() =>
+          useComparePaneDisplayStore
+            .getState()
+            .setPaneDisplay(first.hostId, { theme: savedTheme }),
+        );
+        expect(callsFor(first.hostId).at(-1)?.effectiveThreadTheme).toBe(savedTheme);
+        expect(callsFor(second.hostId).at(-1)?.effectiveThreadTheme).toBe(appTheme);
+      },
+    );
+
+    it.each([
+      { appTheme: "light", clientTheme: "dark" },
+      { appTheme: "dark", clientTheme: "light" },
+    ] as const)(
+      "keeps the compare shell and composer $appTheme while client panes stay $clientTheme",
+      ({ appTheme, clientTheme }) => {
+        mockPreferencesState.themeMode = appTheme;
+        useHostContextStore.getState().patchHostContext({ theme: clientTheme });
+        mockUseChatSession.availableModels = [
+          { id: "gpt-4", name: "GPT-4", provider: "openai" },
+          { id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5", provider: "anthropic" },
+        ];
+        mockUseChatSession.selectedModelIds = ["gpt-4", "claude-sonnet-4-5"];
+        mockUseChatSession.multiModelEnabled = true;
+
+        render(<PlaygroundMain {...defaultProps} enableMultiModelChat={true} />);
+
+        const shell = screen.getByTestId("playground-compare-shell");
+        expect(shell).toHaveAttribute("data-thread-theme", appTheme);
+        expect(shell).toHaveClass("bg-background", "text-foreground");
+        expect(shell.classList.contains("dark")).toBe(appTheme === "dark");
+        expect(shell.style.colorScheme).toBe(appTheme);
+        expect(shell.style.backgroundColor).toBe("");
+        expect(shell.style.getPropertyValue("--background")).toBe("");
+        for (const composer of within(shell).getAllByTestId("chat-input")) {
+          expect(composer).toHaveAttribute("data-theme", appTheme);
+        }
+        expect(mockMultiModelPlaygroundCard).toHaveBeenCalled();
+        for (const [props] of mockMultiModelPlaygroundCard.mock.calls) {
+          expect(props.effectiveThreadTheme).toBe(clientTheme);
+        }
+        expect(mockPreferencesState.setThemeMode).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      { appTheme: "light", clientTheme: "dark" },
+      { appTheme: "dark", clientTheme: "light" },
+    ] as const)(
+      "keeps the single-client shell and composer $clientTheme in the $appTheme app",
+      ({ appTheme, clientTheme }) => {
+        mockPreferencesState.themeMode = appTheme;
+        useHostContextStore.getState().patchHostContext({ theme: clientTheme });
+
+        render(<PlaygroundMain {...defaultProps} />);
+
+        const shell = screen.getByTestId("playground-thread-shell");
+        expect(shell).toHaveAttribute("data-thread-theme", clientTheme);
+        expect(shell.classList.contains("dark")).toBe(clientTheme === "dark");
+        for (const composer of within(shell).getAllByTestId("chat-input")) {
+          expect(composer).toHaveAttribute("data-theme", clientTheme);
+        }
+        expect(screen.queryByTestId("playground-compare-shell")).toBeNull();
+      },
+    );
+
     it("scopes hostContext theme changes to the thread shell and composer surface", () => {
       render(<PlaygroundMain {...defaultProps} />);
 
@@ -2572,10 +4603,7 @@ describe("PlaygroundMain", () => {
       // runs from inside the rewind, since "after it returned" is already late.
       // Deliberately does NOT seed `resumedVersion`: the handler clears it
       // unconditionally, so seeding it would prove nothing here while leaking a
-      // mutation of the shared mock into later tests. The realistic
-      // resumed-thread path — rail attached, version 4, detaching to "none" —
-      // is covered in `ChatTabV2.history-sync.test.tsx`, whose mock reflects
-      // `syncResumedVersion` back onto `resumedVersion`. This pins the ordering.
+      // mutation of the shared mock into later tests. This pins the ordering.
       mockUseChatSession.syncResumedVersion.mockClear();
 
       let clearedBeforeRewind: boolean | undefined = undefined;
@@ -2780,6 +4808,35 @@ describe("PlaygroundMain", () => {
       ).toBeUndefined();
     });
 
+    it("does not prepare the hidden root chat's computer while comparing", () => {
+      const request = {
+        chatSessionId: "chat-session-1",
+        body: { projectId: "project_1", chatSessionId: "chat-session-1" },
+      };
+      mockUseChatSession.harnessBoxPreparation = request;
+      mockUseChatSession.availableModels = [
+        { id: "openai/gpt-5-mini", name: "GPT-5 Mini", provider: "openai" },
+        {
+          id: "anthropic/claude-sonnet-4-5",
+          name: "Claude Sonnet 4.5",
+          provider: "anthropic",
+        },
+      ];
+
+      const { rerender } = render(
+        <PlaygroundMain {...defaultProps} enableMultiModelChat={true} />,
+      );
+      expect(mockUseHarnessBoxPreparation.mock.calls.at(-1)?.[0]).toEqual(
+        request,
+      );
+
+      mockUseChatSession.multiModelEnabled = true;
+      rerender(
+        <PlaygroundMain {...defaultProps} enableMultiModelChat={true} />,
+      );
+      expect(mockUseHarnessBoxPreparation.mock.calls.at(-1)?.[0]).toBeNull();
+    });
+
     it("suppresses the edit affordance when compare mode is live, independent of hideMessageEdit", async () => {
       // `enableMultiModelChat` + 2 `availableModels` makes `canEnableMultiModel`
       // true; flipping `multiModelEnabled` then makes `isCompareMode` true.
@@ -2802,8 +4859,7 @@ describe("PlaygroundMain", () => {
       ).toBeInstanceOf(Function);
 
       // `useModelSelectorLayoutLock` keeps whichever surface was mounted when
-      // the model selector opens mounted through a subsequent mode flip (see
-      // ChatTabV2.trace-views.test.tsx's identical pattern), so opening it
+      // the model selector opens mounted through a subsequent mode flip, so opening it
       // here keeps the single-pane Thread mounted even once compare mode
       // goes live below — isolating the ternary's `isCompareMode` arm from
       // the (separately-tested, and separately real) fact that compare mode
@@ -2828,6 +4884,380 @@ describe("PlaygroundMain", () => {
       expect(
         mockThread.mock.calls.at(-1)?.[0].onEditUserMessage
       ).toBeUndefined();
+    });
+  });
+
+  describe("message edit in a column opened alone", () => {
+    const column = {
+      _id: "history-column",
+      chatSessionId: "column-session",
+      firstMessagePreview: "Original",
+      status: "active" as const,
+      directVisibility: "private" as const,
+      messageCount: 2,
+      version: 1,
+      startedAt: 1,
+      lastActivityAt: 1,
+      isPinned: false,
+      manualUnread: false,
+      isUnread: false,
+      messagesBlobUrl: "https://storage.test/blob",
+      resumeConfig: { selectedServers: ["test-server"] },
+      multiModel: { groupId: "group-1", position: 0 },
+    };
+
+    async function openColumnAlone() {
+      mockPosthogFlags.add("playground-multi-model-sessions");
+      mockConvexAuthState.isAuthenticated = true;
+      mockUseChatSession.messages = [
+        { id: "1", role: "user", parts: [{ type: "text", text: "Original" }] },
+      ];
+      mockUseChatSession.branchFromThread = vi.fn();
+      invalidateChatHistoryPrefetch();
+      mockReadHistory.mockResolvedValue({
+        ok: true,
+        session: column,
+        widgetSnapshots: [],
+      });
+      render(<PlaygroundMain {...defaultProps} />);
+      await waitFor(() => {
+        expect(usePlaygroundChatHistoryBridgeStore.getState().bridge).not.toBe(
+          null
+        );
+      });
+      await act(async () => {
+        const bridge = usePlaygroundChatHistoryBridgeStore.getState().bridge;
+        await Promise.resolve(bridge?.onSelectThread(column));
+      });
+      await waitFor(() => {
+        expect(screen.getByText("Open multi-model session")).toBeInTheDocument();
+      });
+    }
+
+    afterEach(() => {
+      mockPosthogFlags.clear();
+      invalidateChatHistoryPrefetch();
+    });
+
+    it("refuses events, which are tied to their conversation, instead of branching", async () => {
+      await openColumnAlone();
+
+      expect(useEventAgentBridge.getState().agent?.blockedReason).toBe(
+        "Events can't run in a saved column. Open the multi-model session, then trigger the event again.",
+      );
+    });
+
+    it("continues the edited chat on the next send instead of branching again", async () => {
+      mockUseChatSession.rewindToMessage = vi.fn(
+        async (args: { onBeforeBranch?: () => void }) => {
+          args.onBeforeBranch?.();
+          return { previousChatSessionId: "column-session" };
+        }
+      );
+      await openColumnAlone();
+
+      fireEvent.click(screen.getByTestId("edit-first-message"));
+      await waitFor(() => {
+        expect(
+          screen.queryByText("Open multi-model session")
+        ).not.toBeInTheDocument();
+      });
+
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "next message" },
+      });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+      expect(mockUseChatSession.branchFromThread).not.toHaveBeenCalled();
+      expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "next message" })
+      );
+    });
+
+    it("keeps a send that branches the column current past the branch's own detach, until New chat", async () => {
+      await openColumnAlone();
+      let branched:
+        | { isCurrent?: () => boolean; onDispatchRefused?: () => void }
+        | undefined;
+      // What `forkAndSend` does before it sends: the real detach, then a new
+      // chat.
+      vi.mocked(mockUseChatSession.branchFromThread).mockImplementation(
+        async (options: { onBeforeBranch?: () => void }) => {
+          options.onBeforeBranch?.();
+          mockUseChatSession.chatSessionId = "branch-session";
+          branched = options;
+          return { previousChatSessionId: "column-session" };
+        },
+      );
+      // The pre-send read finds the open chat (the mock keeps its id).
+      mockGetChatHistoryState.mockResolvedValueOnce({
+        ok: true,
+        session: { ...column, chatSessionId: "chat-session-1" },
+      });
+      try {
+        act(() => {
+          mockThread.mock.calls.at(-1)?.[0].onModelContextUpdate?.("call_1", {
+            structuredContent: { rows: 3 },
+          });
+        });
+        fireEvent.change(screen.getByTestId("chat-input-field"), {
+          target: { value: "next message" },
+        });
+        await act(async () => {
+          fireEvent.submit(screen.getByTestId("chat-input"));
+        });
+        await waitFor(() => {
+          expect(mockUseChatSession.branchFromThread).toHaveBeenCalledTimes(1);
+        });
+        expect(branched?.isCurrent?.()).toBe(true);
+
+        // The study and view-only block still apply to the branch's send.
+        act(() =>
+          useActiveChatSessionStore
+            .getState()
+            .setRestoredSession({ sessionId: "branch-session", origin: "api" }),
+        );
+        expect(branched?.isCurrent?.()).toBe(false);
+        act(() =>
+          useActiveChatSessionStore.setState({ restoredSession: null }),
+        );
+        expect(branched?.isCurrent?.()).toBe(true);
+
+        const bridge = usePlaygroundChatHistoryBridgeStore.getState().bridge;
+        await act(async () => {
+          void bridge?.onNewChat();
+        });
+        expect(branched?.isCurrent?.()).toBe(false);
+
+        // The refusal leaves the old chat's App context out of New chat.
+        act(() => branched?.onDispatchRefused?.());
+        mockUseChatSession.sendMessage.mockClear();
+        fireEvent.change(screen.getByTestId("chat-input-field"), {
+          target: { value: "fresh" },
+        });
+        await act(async () => {
+          fireEvent.submit(screen.getByTestId("chat-input"));
+        });
+        await waitFor(() => {
+          expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(
+            expect.objectContaining({ text: "fresh", widgetModelContext: [] }),
+          );
+        });
+      } finally {
+        mockUseChatSession.chatSessionId = "chat-session-1";
+      }
+    });
+
+    it("puts the App context back when a column branch is refused in its chat", async () => {
+      await openColumnAlone();
+      // `forkAndSend`: the detach, the fork's reset, then a refused dispatch.
+      vi.mocked(mockUseChatSession.branchFromThread).mockImplementationOnce(
+        async (options: {
+          onBeforeBranch?: () => void;
+          onDispatchRefused?: () => void;
+        }) => {
+          options.onBeforeBranch?.();
+          capturedChatSessionOptions.onReset("fork");
+          options.onDispatchRefused?.();
+          return null;
+        },
+      );
+      // The pre-send read finds the open chat (the mock keeps its id). The
+      // resend has no read: the branch already detached the thread.
+      mockGetChatHistoryState.mockResolvedValueOnce({
+        ok: true,
+        session: { ...column, chatSessionId: "chat-session-1" },
+      });
+      act(() => {
+        mockThread.mock.calls.at(-1)?.[0].onModelContextUpdate?.("call_1", {
+          structuredContent: { rows: 3 },
+        });
+      });
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "next message" },
+      });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+      await waitFor(() => {
+        expect(mockUseChatSession.branchFromThread).toHaveBeenCalledTimes(1);
+      });
+
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "next message" },
+      });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+      const resent = [
+        ...vi.mocked(mockUseChatSession.branchFromThread).mock.calls,
+        ...mockUseChatSession.sendMessage.mock.calls,
+      ].at(-1)?.[0] as { text?: string; widgetModelContext?: unknown[] };
+      expect(resent).toMatchObject({
+        text: "next message",
+        widgetModelContext: [expect.objectContaining({ toolCallId: "call_1" })],
+      });
+    });
+
+    it("drops a column branch that is still preparing when the send is cancelled", async () => {
+      await openColumnAlone();
+      let branched: { isCurrent?: () => boolean } | undefined;
+      let finish!: (result: { previousChatSessionId: string }) => void;
+      vi.mocked(mockUseChatSession.branchFromThread).mockImplementationOnce(
+        (options: { onBeforeBranch?: () => void }) => {
+          options.onBeforeBranch?.();
+          branched = options;
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        },
+      );
+      mockGetChatHistoryState.mockResolvedValueOnce({
+        ok: true,
+        session: { ...column, chatSessionId: "chat-session-1" },
+      });
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "next message" },
+      });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+      await waitFor(() => {
+        expect(mockUseChatSession.branchFromThread).toHaveBeenCalledTimes(1);
+      });
+      expect(branched?.isCurrent?.()).toBe(true);
+
+      act(() => mockChatInputProps.mock.calls.at(-1)?.[0].onCancelSubmit());
+
+      expect(branched?.isCurrent?.()).toBe(false);
+      await act(async () =>
+        finish({ previousChatSessionId: "column-session" }),
+      );
+    });
+
+    it("keeps the column open alone when the edit is refused", async () => {
+      // Refused before any branch is minted: `onBeforeBranch` never runs.
+      mockUseChatSession.rewindToMessage = vi.fn().mockResolvedValue(null);
+      await openColumnAlone();
+
+      fireEvent.click(screen.getByTestId("edit-first-message"));
+      await waitFor(() => {
+        expect(mockUseChatSession.rewindToMessage).toHaveBeenCalled();
+      });
+      expect(screen.getByText("Open multi-model session")).toBeInTheDocument();
+    });
+  });
+
+  describe("conflict detach and the conversation URL", () => {
+    const ORIGINAL_CONVERSATION_ID = "original-chat-session";
+    const USER_MESSAGE = {
+      id: "u1",
+      role: "user",
+      parts: [{ type: "text", text: "Hello" }],
+    };
+
+    afterEach(() => {
+      window.history.replaceState({}, "", "/");
+      invalidateChatHistoryPrefetch();
+    });
+
+    // A turn on the original thread whose save comes back as a conflict. No
+    // thread is opened, so `onConflict` arrives through the no-baseline branch;
+    // every detach path shares `detachHistorySession`, so the branch does not
+    // matter here.
+    const streamTurnThatConflicts = () => {
+      window.history.replaceState(
+        {},
+        "",
+        `/playground?conversation=${ORIGINAL_CONVERSATION_ID}`,
+      );
+      mockUseChatSession.chatSessionId = ORIGINAL_CONVERSATION_ID;
+      mockUseChatSession.messages = [USER_MESSAGE];
+      mockUseChatSession.status = "streaming";
+      mockUseChatSession.isStreaming = true;
+      mockUseChatSession.consumePersistReceipt.mockReturnValueOnce({
+        outcome: "conflict",
+        chatSessionId: ORIGINAL_CONVERSATION_ID,
+        turnId: "turn-1",
+        currentVersion: 5,
+      });
+    };
+
+    const finishTurnAndDetach = async (rerenderPlayground: () => void) => {
+      mockUseChatSession.status = "ready";
+      mockUseChatSession.isStreaming = false;
+      rerenderPlayground();
+      await waitFor(() => {
+        expect(mockUseChatSession.detachToLocalFork).toHaveBeenCalled();
+      });
+      await act(async () => {
+        rerenderPlayground();
+      });
+    };
+
+    it("does not reopen the conflicted thread from the URL over the fork", async () => {
+      // Regression. A conflict detaches the thread and moves the transcript to
+      // a fork with a new session id, which hydrates from an empty transcript.
+      // For that moment both restore guards are down (no active thread, no
+      // messages), and with `?conversation=` still naming the old thread the
+      // restore fetched it and loaded it over the fork: the user's reply
+      // vanished seconds after the notice said it stayed.
+      streamTurnThatConflicts();
+      // The fork stays in its hydration window (new id, no transcript) until
+      // the assertions below, so clearing the param only once the fork
+      // resolves would be too late.
+      let settleFork = () => {};
+      mockUseChatSession.detachToLocalFork.mockImplementationOnce(() => {
+        mockUseChatSession.chatSessionId = "forked-session";
+        mockUseChatSession.messages = [];
+        return new Promise<{ chatSessionId: string }>((resolve) => {
+          settleFork = () => resolve({ chatSessionId: "forked-session" });
+        });
+      });
+
+      const { rerender } = render(
+        <PlaygroundMain {...defaultProps} syncConversationToUrl />,
+      );
+      const rerenderPlayground = () =>
+        rerender(<PlaygroundMain {...defaultProps} syncConversationToUrl />);
+      // Guard against a vacuous pass: the param has to be there to be dropped.
+      expect(window.location.search).toContain(ORIGINAL_CONVERSATION_ID);
+
+      await finishTurnAndDetach(rerenderPlayground);
+
+      expect(mockGetChatHistoryDetail).not.toHaveBeenCalledWith(
+        expect.objectContaining({ chatSessionId: ORIGINAL_CONVERSATION_ID }),
+      );
+      expect(window.location.search).not.toContain(ORIGINAL_CONVERSATION_ID);
+
+      // Once the fork is live with its transcript, the address names it.
+      await act(async () => {
+        settleFork();
+      });
+      mockUseChatSession.messages = [USER_MESSAGE];
+      await act(async () => {
+        rerenderPlayground();
+      });
+      await waitFor(() => {
+        expect(window.location.search).toContain("forked-session");
+      });
+    });
+
+    it("leaves the address alone on a surface without URL sync", async () => {
+      // The eval preview renders the Playground with URL sync off and meets
+      // conflicts by design. A detach there must not drop a param that the
+      // surface never wrote.
+      streamTurnThatConflicts();
+
+      const { rerender } = render(<PlaygroundMain {...defaultProps} />);
+      await finishTurnAndDetach(() =>
+        rerender(<PlaygroundMain {...defaultProps} />),
+      );
+
+      expect(window.location.search).toBe(
+        `?conversation=${ORIGINAL_CONVERSATION_ID}`,
+      );
     });
   });
 
@@ -3265,8 +5695,7 @@ describe("PlaygroundMain", () => {
       ).toHaveClass("hidden");
       const grid = screen.getByTestId("playground-multi-model-grid");
       expect(grid.className.includes("hidden")).toBe(false);
-      expect(grid).toHaveClass("xl:grid-cols-3");
-      expect(grid).not.toHaveClass("2xl:grid-cols-3");
+      expect(grid).toHaveClass("grid-cols-3");
       expect(
         screen.getByTestId("playground-trace-view-tabs")
       ).toBeInTheDocument();
@@ -3412,6 +5841,8 @@ describe("PlaygroundMain", () => {
     });
 
     it("clears staged skill results after a starter chip send", async () => {
+      // `undefined` reads as a refused send, which keeps the staged results.
+      vi.mocked(mockUseChatSession.sendMessage).mockResolvedValueOnce(true);
       render(<PlaygroundMain {...defaultProps} />);
 
       fireEvent.click(screen.getByTestId("chat-input-attach-skill"));
@@ -3431,6 +5862,28 @@ describe("PlaygroundMain", () => {
           "0"
         );
       });
+    });
+
+    it("keeps the starter prompt and staged skills when the send is refused", async () => {
+      // A column branch the client can't run resolves false with no turn.
+      mockUseChatSession.sendMessage.mockResolvedValueOnce(false);
+      render(<PlaygroundMain {...defaultProps} />);
+
+      fireEvent.click(screen.getByTestId("chat-input-attach-skill"));
+      fireEvent.click(screen.getByRole("button", { name: "Starter chip" }));
+
+      await waitFor(() => {
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalled();
+      });
+      await waitFor(() => {
+        expect(
+          (screen.getByTestId("chat-input-field") as HTMLInputElement).value
+        ).not.toBe("");
+      });
+      expect(screen.getByTestId("chat-input")).toHaveAttribute(
+        "data-skill-count",
+        "1"
+      );
     });
 
     it("does not replay a single-model send into compare cards mounted later", async () => {
@@ -3585,6 +6038,44 @@ describe("PlaygroundMain", () => {
       });
     });
 
+    it("sends without connecting an app-wide server that is not in the Playground selection", async () => {
+      const ensureServersReady = vi.fn().mockResolvedValue({
+        readyServerNames: [],
+        missingServerNames: [],
+        failedServerNames: ["test-server"],
+        reauthServerNames: [],
+      });
+      mockSharedAppState.servers["test-server"] = { connectionStatus: "failed" };
+      mockSharedAppState.servers["picked-server"] = { connectionStatus: "connected" };
+
+      render(
+        <PlaygroundMain
+          {...defaultProps}
+          ensureServersReady={ensureServersReady}
+          playgroundServerSelectorProps={{
+            serverConfigs: {},
+            selectedServer: "test-server",
+            selectedMultipleServers: ["picked-server"],
+            isMultiSelectEnabled: true,
+            onServerChange: vi.fn(),
+            onConnect: vi.fn(),
+          }}
+        />
+      );
+
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "Hello from playground" },
+      });
+      fireEvent.click(screen.getByTestId("chat-submit-button"));
+
+      await waitFor(() => {
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ text: "Hello from playground" })
+        );
+      });
+      expect(ensureServersReady).not.toHaveBeenCalled();
+    });
+
     it("does not reconnect an unrelated standalone server for an environment-owned widget message", async () => {
       mockEnvironmentReadiness.enabled = true;
       mockUseChatSession.messages = [{ id: "existing", role: "assistant", parts: [{ type: "text", text: "Disposable thread" }] }];
@@ -3612,14 +6103,14 @@ describe("PlaygroundMain", () => {
       fireEvent.click(screen.getByTestId("chat-submit-button"));
 
       await waitFor(() => {
-        expect(mockUseChatSession.setMessages).toHaveBeenCalled();
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalled();
       });
-      // The prepend lands in the thread BEFORE the user turn, so the request
-      // carries it as history instead of trailing the model's answer.
-      const updater = mockUseChatSession.setMessages.mock.calls.at(-1)![0];
-      const next = typeof updater === "function" ? updater([]) : updater;
-      expect(JSON.stringify(next)).toContain("release-notes");
-      expect(mockUseChatSession.sendMessage).toHaveBeenCalled();
+      // The session writes these after it admits the send, so the request
+      // carries them as history and a refused send never leaves them behind.
+      const sent = mockUseChatSession.sendMessage.mock.calls.at(-1)![0] as {
+        prependMessages?: unknown[];
+      };
+      expect(JSON.stringify(sent.prependMessages)).toContain("release-notes");
     });
 
     it("shows the guided prompt in the input when post-connect onboarding is active", () => {
@@ -3757,8 +6248,9 @@ describe("PlaygroundMain", () => {
       const hint = screen.getByTestId("playground-send-nux-hint");
       const chatInput = screen.getByTestId("chat-input");
       expect(hint).toHaveTextContent(
-        "Try this prompt with Excalidraw and compare across clients"
+        "Try this prompt and compare across clients"
       );
+      expect(hint).not.toHaveTextContent("Excalidraw");
       expect(hint.closest('[data-testid="chat-input"]')).toBeNull();
       expect(
         chatInput.compareDocumentPosition(hint) &
@@ -3776,6 +6268,22 @@ describe("PlaygroundMain", () => {
         <PlaygroundMain
           {...defaultProps}
           initialInput="Draw me an MCP architecture diagram"
+          initialInputTypewriter={true}
+          blockSubmitUntilServerConnected={true}
+        />
+      );
+
+      expect(screen.getByTestId("playground-send-nux-hint")).toHaveTextContent(
+        "Try this prompt and compare across clients"
+      );
+    });
+
+    it("names Excalidraw in the send NUX hint only for the Excalidraw demo server", () => {
+      render(
+        <PlaygroundMain
+          {...defaultProps}
+          serverName="Excalidraw (App)"
+          initialInput="What can this server do?"
           initialInputTypewriter={true}
           blockSubmitUntilServerConnected={true}
         />
@@ -5173,6 +7681,49 @@ describe("multi-model columns", () => {
       ]);
     });
 
+    it("sends nothing when the send is cancelled during the computer upload", async () => {
+      previewComputerHost({});
+      let finishUpload!: () => void;
+      mockUploadAttachments.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finishUpload = () =>
+              resolve([{ name: "report.csv", path: UPLOADED_PATH }]);
+          }),
+      );
+      render(<PlaygroundMain {...defaultProps} activeProjectId="project-1" />);
+      const composer = () =>
+        mockChatInputProps.mock.calls.at(-1)?.[0] as {
+          onChangeFileAttachments: (next: unknown[]) => void;
+          onCancelSubmit?: () => void;
+          isSubmitting?: boolean;
+        };
+      await act(async () => {
+        composer().onChangeFileAttachments([
+          { id: "attachment-1", file: new File(["a,b\n"], "report.csv") },
+        ]);
+      });
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "how many rows?" },
+      });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+      await waitFor(() =>
+        expect(mockUploadAttachments).toHaveBeenCalledTimes(1),
+      );
+
+      await act(async () => composer().onCancelSubmit?.());
+      expect(composer().isSubmitting).toBe(false);
+      await act(async () => finishUpload());
+      await act(async () => {});
+
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+      expect(screen.getByTestId("chat-input-field")).toHaveValue(
+        "how many rows?",
+      );
+    });
+
     it("a non-harness computer host still uploads and notes the path, as before", async () => {
       previewComputerHost({});
 
@@ -5182,5 +7733,656 @@ describe("multi-model columns", () => {
       expect(sent.text).toContain(`- report.csv: ${UPLOADED_PATH}`);
       expect(sent.files).toHaveLength(1);
     });
+  });
+});
+
+describe("PlaygroundMain tester rules", () => {
+  const study = {
+    serverName: "asana",
+    pendingExecution: null,
+    onExecutionInjected: vi.fn(),
+    tester: {
+      hostedContext: {
+        scenarioId: "sbx_1",
+        projectId: "ws_1",
+        accessVersion: 3,
+        scenarioSurface: "share_link" as const,
+        selectedServerIds: ["srv_asana"],
+        requiresWebChatApi: true,
+      },
+      executionConfig: {
+        modelId: "openai/gpt-5-mini",
+        systemPrompt: "You are helpful.",
+        temperature: 0.4,
+        requireToolApproval: true,
+      },
+      selectedServerNames: ["asana", "down"],
+      serverConfigs: {
+        asana: {
+          name: "asana",
+          config: { url: "https://scenario-chat.invalid" },
+          lastConnectionTime: new Date(),
+          connectionStatus: "connected" as const,
+          retryCount: 0,
+          enabled: true,
+        },
+        down: {
+          name: "down",
+          config: { url: "https://scenario-chat.invalid" },
+          lastConnectionTime: new Date(),
+          connectionStatus: "failed" as const,
+          retryCount: 0,
+          enabled: true,
+        },
+      },
+      composerBlocked: true,
+      composerBlockedReason: "Get started or authorize to send messages…",
+      optionalServers: [
+        { serverId: "srv_opt", serverName: "optional", useOAuth: false },
+      ],
+      onEnableOptionalServer: vi.fn(),
+    },
+  };
+
+  it("locks the study into the shared chat session and quiets the composer", () => {
+    render(<PlaygroundMain {...study} />);
+
+    expect(capturedChatSessionOptions.executionConfig).toEqual(
+      study.tester.executionConfig,
+    );
+    expect(capturedChatSessionOptions.minimalMode).toBe(true);
+    expect(capturedChatSessionOptions.rememberPickedTarget).toBe(false);
+    expect(capturedChatSessionOptions.reasoningEffortEnabled).toBe(false);
+    expect(capturedChatSessionOptions.selectionIntent).toBe("inherit");
+    expect(capturedChatSessionOptions.hostedContext).toEqual(
+      expect.objectContaining({
+        scenarioId: "sbx_1",
+        projectId: "ws_1",
+        selectedServerIds: ["srv_asana"],
+        requiresWebChatApi: true,
+      }),
+    );
+    expect(capturedChatSessionOptions.hostedContext.executionTarget).toBeUndefined();
+    expect(capturedChatSessionOptions.selectedServers).toEqual(["asana"]);
+
+    const composer = mockChatInputProps.mock.calls.at(-1)?.[0] as {
+      minimalMode?: boolean;
+      showContextPopover?: boolean;
+      clientSelector?: unknown;
+      placeholder?: string;
+      submitDisabled?: boolean;
+      hasMessages?: boolean;
+      scenarioAttachableServers?: Array<{ serverId: string }>;
+    };
+    expect(composer.minimalMode).toBe(true);
+    expect(composer.showContextPopover).toBe(false);
+    expect(composer.clientSelector).toBeUndefined();
+    expect(composer.placeholder).toBe(
+      "Get started or authorize to send messages…",
+    );
+    expect(composer.submitDisabled).toBe(true);
+    expect(composer.scenarioAttachableServers).toEqual([
+      { serverId: "srv_opt", serverName: "optional", useOAuth: false },
+    ]);
+    expect(
+      screen.queryByText(/This is your playground for MCP/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("playground-empty-state-shell"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("playground-thread-shell")).toContainElement(
+      screen.getByTestId("chat-input"),
+    );
+    expect(composer.hasMessages).toBe(false);
+  });
+
+  it("leaves the Playground uncontrolled when no study is mounted", () => {
+    render(
+      <PlaygroundMain
+        serverName="test-server"
+        pendingExecution={null}
+        onExecutionInjected={vi.fn()}
+      />,
+    );
+    expect(capturedChatSessionOptions.executionConfig).toBeUndefined();
+    expect(capturedChatSessionOptions.minimalMode).toBeUndefined();
+    expect(capturedChatSessionOptions.rememberPickedTarget).toBe(true);
+    expect(capturedChatSessionOptions.hostedContext.scenarioId).toBeUndefined();
+    expect(screen.getByTestId("playground-empty-state-shell")).toContainElement(
+      screen.getByTestId("chat-input"),
+    );
+  });
+
+  it("drops a widget follow-up while the study composer is blocked", async () => {
+    const originalMessages = mockUseChatSession.messages;
+    mockUseChatSession.messages = [
+      { id: "m1", role: "user", parts: [{ type: "text", text: "hi" }] },
+    ];
+    try {
+      render(<PlaygroundMain {...study} />);
+      const threadProps = mockThread.mock.calls.at(-1)?.[0] as {
+        sendFollowUpMessage?: (text: string) => Promise<void> | void;
+        interactive?: boolean;
+      };
+      mockUseChatSession.sendMessage.mockClear();
+      await threadProps.sendFollowUpMessage?.("widget follow-up");
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+      expect(threadProps.interactive).toBe(false);
+    } finally {
+      mockUseChatSession.messages = originalMessages;
+    }
+  });
+
+  it("keeps the draft when the study blocks the composer during send preparation", async () => {
+    let releaseReady!: (value: {
+      readyServerNames: string[];
+      missingServerNames: string[];
+      failedServerNames: string[];
+      reauthServerNames: string[];
+    }) => void;
+    const ensureServersReady = vi.fn(
+      () =>
+        new Promise<{
+          readyServerNames: string[];
+          missingServerNames: string[];
+          failedServerNames: string[];
+          reauthServerNames: string[];
+        }>((resolve) => {
+          releaseReady = resolve;
+        }),
+    );
+    const open = {
+      ...study,
+      tester: { ...study.tester, composerBlocked: false },
+      ensureServersReady,
+    };
+    const view = render(<PlaygroundMain {...open} />);
+    fireEvent.change(screen.getByTestId("chat-input-field"), {
+      target: { value: "hello from the study" },
+    });
+    mockUseChatSession.sendMessage.mockClear();
+
+    const submit = (
+      mockChatInputProps.mock.calls.at(-1)?.[0] as {
+        onSubmit: (event: { preventDefault: () => void }) => Promise<boolean>;
+      }
+    ).onSubmit;
+    let pending!: Promise<boolean>;
+    await act(async () => {
+      pending = submit({ preventDefault: () => {} });
+    });
+    await waitFor(() => expect(ensureServersReady).toHaveBeenCalledTimes(1));
+    expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+
+    view.rerender(
+      <PlaygroundMain
+        {...open}
+        tester={{ ...open.tester, composerBlocked: true }}
+      />,
+    );
+    await act(async () => {
+      releaseReady({
+        readyServerNames: ["asana"],
+        missingServerNames: [],
+        failedServerNames: [],
+        reauthServerNames: [],
+      });
+      await pending;
+    });
+
+    expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    expect(screen.getByTestId("chat-input-field")).toHaveValue(
+      "hello from the study",
+    );
+  });
+
+  it("keeps the draft when the study blocks during chat-session preparation", async () => {
+    mockSharedAppState.servers.asana = { connectionStatus: "connected" };
+    let releaseSend!: () => void;
+    let admittedAtDispatch = true;
+    mockUseChatSession.sendMessage.mockImplementation(
+      (options: { isCurrent?: () => boolean; prependMessages?: unknown[] }) =>
+        new Promise<boolean>((resolve) => {
+          releaseSend = () => {
+            admittedAtDispatch =
+              Boolean(options.isCurrent?.()) &&
+              (options.prependMessages?.length ?? 0) === 1;
+            resolve(admittedAtDispatch);
+          };
+        }),
+    );
+    const open = {
+      ...study,
+      tester: { ...study.tester, composerBlocked: false },
+    };
+    try {
+    const view = render(<PlaygroundMain {...open} />);
+    fireEvent.click(screen.getByTestId("chat-input-attach-skill"));
+    fireEvent.change(screen.getByTestId("chat-input-field"), {
+      target: { value: "hello from the study" },
+    });
+    mockUseChatSession.sendMessage.mockClear();
+    mockUseChatSession.setMessages.mockClear();
+
+    const submit = (
+      mockChatInputProps.mock.calls.at(-1)?.[0] as {
+        onSubmit: (event: { preventDefault: () => void }) => Promise<boolean>;
+      }
+    ).onSubmit;
+    let pending!: Promise<boolean>;
+    await act(async () => {
+      pending = submit({ preventDefault: () => {} });
+    });
+    await waitFor(() =>
+      expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1),
+    );
+    expect(mockUseChatSession.setMessages).not.toHaveBeenCalled();
+
+    view.rerender(
+      <PlaygroundMain
+        {...open}
+        tester={{ ...open.tester, composerBlocked: true }}
+      />,
+    );
+    await act(async () => {
+      releaseSend();
+      await pending;
+    });
+
+    expect(admittedAtDispatch).toBe(false);
+    expect(screen.getByTestId("chat-input-field")).toHaveValue(
+      "hello from the study",
+    );
+    expect(screen.getByTestId("chat-input")).toHaveAttribute(
+      "data-skill-count",
+      "1",
+    );
+    expect(mockUseChatSession.setMessages).not.toHaveBeenCalled();
+    } finally {
+      delete mockSharedAppState.servers.asana;
+      mockUseChatSession.sendMessage.mockReset();
+    }
+  });
+
+  it("drops a widget follow-up that finishes preparing after the study blocks", async () => {
+    const originalMessages = mockUseChatSession.messages;
+    mockUseChatSession.messages = [
+      { id: "m1", role: "user", parts: [{ type: "text", text: "hi" }] },
+    ];
+    let releaseReady!: (value: {
+      readyServerNames: string[];
+      missingServerNames: string[];
+      failedServerNames: string[];
+      reauthServerNames: string[];
+    }) => void;
+    const ensureServersReady = vi.fn(
+      () =>
+        new Promise<{
+          readyServerNames: string[];
+          missingServerNames: string[];
+          failedServerNames: string[];
+          reauthServerNames: string[];
+        }>((resolve) => {
+          releaseReady = resolve;
+        }),
+    );
+    try {
+      const open = {
+        ...study,
+        tester: { ...study.tester, composerBlocked: false },
+        ensureServersReady,
+      };
+      const view = render(<PlaygroundMain {...open} />);
+      const threadProps = mockThread.mock.calls.at(-1)?.[0] as {
+        sendFollowUpMessage?: (text: string) => Promise<void> | void;
+      };
+      mockUseChatSession.sendMessage.mockClear();
+      const pending = threadProps.sendFollowUpMessage?.("widget follow-up");
+      await waitFor(() => expect(ensureServersReady).toHaveBeenCalledTimes(1));
+
+      view.rerender(
+        <PlaygroundMain
+          {...open}
+          tester={{ ...open.tester, composerBlocked: true }}
+        />,
+      );
+      await act(async () => {
+        releaseReady({
+          readyServerNames: ["asana"],
+          missingServerNames: [],
+          failedServerNames: [],
+          reauthServerNames: [],
+        });
+        await pending;
+      });
+
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    } finally {
+      mockUseChatSession.messages = originalMessages;
+    }
+  });
+
+  it("keeps the study's prompt and image policy off the visitor's saved host", () => {
+    const hostId = "hlk3m9x2q7v5b8n1t4r6s0dc";
+    mockConvexAuthState.isAuthenticated = true;
+    localStorage.setItem(
+      "mcp-previewed-host-id",
+      JSON.stringify({ "project-1": hostId }),
+    );
+    const studyImages = { placement: "collapsed" as const };
+    const hostVisibility = { directContent: { image: false } };
+    mockHostQueryState.result = {
+      hostId,
+      name: "Saved host",
+      config: {
+        id: "cfg_saved",
+        systemPrompt: "from the saved host",
+        temperature: 0.1,
+        requireToolApproval: true,
+        mcpToolResultImageRendering: { placement: "inline" },
+        modelVisibleMcpToolResults: hostVisibility,
+      },
+    };
+    const originalMessages = mockUseChatSession.messages;
+    mockUseChatSession.messages = [
+      { id: "m1", role: "user", parts: [{ type: "text", text: "hi" }] },
+    ];
+    try {
+      const view = render(
+        <PlaygroundMain
+          {...study}
+          activeProjectId="project-1"
+          tester={{
+            ...study.tester,
+            executionConfig: {
+              ...study.tester.executionConfig,
+              mcpToolResultImageRendering: studyImages,
+            },
+          }}
+        />,
+      );
+      expect(mockUseChatSession.setSystemPrompt).not.toHaveBeenCalledWith(
+        "from the saved host",
+      );
+      expect(mockUseChatSession.setTemperature).not.toHaveBeenCalledWith(0.1);
+      expect(
+        mockUseChatSession.setRequireToolApproval,
+      ).not.toHaveBeenCalledWith(true);
+      expect(capturedChatSessionOptions.mcpToolResultImageRendering).toEqual(
+        studyImages,
+      );
+      expect(
+        capturedChatSessionOptions.modelVisibleMcpToolResults,
+      ).toBeUndefined();
+
+      view.unmount();
+      mockUseChatSession.setSystemPrompt.mockClear();
+      render(
+        <PlaygroundMain
+          serverName="test-server"
+          pendingExecution={null}
+          onExecutionInjected={vi.fn()}
+          activeProjectId="project-1"
+        />,
+      );
+      expect(mockUseChatSession.setSystemPrompt).toHaveBeenCalledWith(
+        "from the saved host",
+      );
+      expect(capturedChatSessionOptions.modelVisibleMcpToolResults).toEqual(
+        hostVisibility,
+      );
+    } finally {
+      mockUseChatSession.messages = originalMessages;
+      mockConvexAuthState.isAuthenticated = false;
+      mockHostQueryState.result = null;
+    }
+  });
+
+  it("keeps widget context a follow-up did not send", async () => {
+    mockSharedAppState.servers.asana = { connectionStatus: "connected" };
+    const originalMessages = mockUseChatSession.messages;
+    mockUseChatSession.messages = [
+      { id: "m1", role: "user", parts: [{ type: "text", text: "hi" }] },
+    ];
+    const resolvers: Array<(sent: boolean) => void> = [];
+    mockUseChatSession.sendMessage.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    try {
+      render(
+        <PlaygroundMain
+          {...study}
+          tester={{ ...study.tester, composerBlocked: false }}
+        />,
+      );
+      const thread = () =>
+        mockThread.mock.calls.at(-1)?.[0] as {
+          onModelContextUpdate?: (
+            toolCallId: string,
+            context: { structuredContent?: Record<string, unknown> },
+          ) => void;
+          sendFollowUpMessage?: (text: string) => Promise<void>;
+        };
+      const contextFor = (toolCallId: string, rows: number) =>
+        expect.objectContaining({
+          toolCallId,
+          context: { structuredContent: { rows } },
+        });
+      act(() => {
+        thread().onModelContextUpdate?.("call_1", {
+          structuredContent: { rows: 3 },
+        });
+      });
+
+      let followUp: Promise<void> | undefined;
+      act(() => {
+        followUp = thread().sendFollowUpMessage?.("refused");
+      });
+      await waitFor(() => {
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+      });
+      await act(async () => {
+        resolvers[0]?.(false);
+        await followUp;
+      });
+      expect(mockUseChatSession.sendMessage.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          widgetModelContext: [contextFor("call_1", 3)],
+        }),
+      );
+
+      act(() => {
+        followUp = thread().sendFollowUpMessage?.("admitted");
+      });
+      await waitFor(() => {
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(2);
+      });
+      act(() => {
+        thread().onModelContextUpdate?.("call_1", {
+          structuredContent: { rows: 9 },
+        });
+        thread().onModelContextUpdate?.("call_2", {
+          structuredContent: { rows: 1 },
+        });
+      });
+      expect(mockUseChatSession.sendMessage.mock.calls[1]?.[0]).toEqual(
+        expect.objectContaining({
+          widgetModelContext: [contextFor("call_1", 3)],
+        }),
+      );
+      await act(async () => {
+        resolvers[1]?.(true);
+        await followUp;
+      });
+
+      act(() => {
+        followUp = thread().sendFollowUpMessage?.("next");
+      });
+      await waitFor(() => {
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(3);
+      });
+      expect(mockUseChatSession.sendMessage.mock.calls[2]?.[0]).toEqual(
+        expect.objectContaining({
+          widgetModelContext: [contextFor("call_1", 9), contextFor("call_2", 1)],
+        }),
+      );
+      await act(async () => {
+        resolvers[2]?.(true);
+        await followUp;
+      });
+    } finally {
+      delete mockSharedAppState.servers.asana;
+      mockUseChatSession.messages = originalMessages;
+      mockUseChatSession.sendMessage.mockReset();
+    }
+  });
+
+  it("sends a study attachment inline instead of uploading it to the visitor's computer", async () => {
+    const hostId = "hlk3m9x2q7v5b8n1t4r6s0dc";
+    mockConvexAuthState.isAuthenticated = true;
+    mockComputersFlag.enabled = true;
+    mockUploadAttachments.mockResolvedValue([
+      { name: "report.csv", path: "/home/user/attachments/report.csv" },
+    ]);
+    localStorage.setItem(
+      "mcp-previewed-host-id",
+      JSON.stringify({ "project-1": hostId }),
+    );
+    mockHostQueryState.result = {
+      hostId,
+      name: "Computer host",
+      config: {
+        id: "config-1",
+        modelId: "",
+        systemPrompt: "",
+        temperature: 0.7,
+        requireToolApproval: false,
+        serverIds: [],
+        optionalServerIds: [],
+        computer: { kind: "personal" },
+      },
+    };
+    mockSharedAppState.servers.asana = { connectionStatus: "connected" };
+    try {
+      render(
+        <PlaygroundMain
+          {...study}
+          activeProjectId="project-1"
+          tester={{ ...study.tester, composerBlocked: false }}
+        />,
+      );
+      const file = new File(["region,total\nwest,12\n"], "report.csv", {
+        type: "text/csv",
+      });
+      await act(async () => {
+        (
+          mockChatInputProps.mock.calls.at(-1)?.[0] as {
+            onChangeFileAttachments: (next: unknown[]) => void;
+          }
+        ).onChangeFileAttachments([{ id: "attachment-1", file }]);
+      });
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "how many rows?" },
+      });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+      await waitFor(() =>
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1),
+      );
+      expect(mockUploadAttachments).not.toHaveBeenCalled();
+      expect(mockUseChatSession.sendMessage.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          text: "how many rows?",
+          files: [
+            expect.objectContaining({
+              type: "file",
+              filename: "report.csv",
+            }),
+          ],
+        }),
+      );
+    } finally {
+      mockComputersFlag.enabled = false;
+      mockConvexAuthState.isAuthenticated = false;
+      mockHostQueryState.result = null;
+      delete mockSharedAppState.servers.asana;
+      mockUploadAttachments.mockReset();
+    }
+  });
+
+  it("offers Retry for a temporary study failure", () => {
+    const originalMessages = mockUseChatSession.messages;
+    const originalError = mockUseChatSession.error;
+    mockUseChatSession.messages = [
+      { id: "m1", role: "user", parts: [{ type: "text", text: "hello study" }] },
+    ];
+    try {
+      mockUseChatSession.error = Object.assign(new Error("gateway"), {
+        formatted: { code: "upstream_error_page" },
+      });
+      const upstream = render(<PlaygroundMain {...study} />);
+      expect(screen.getByTestId("error-box-retry")).toBeInTheDocument();
+      upstream.unmount();
+
+      mockUseChatSession.error = Object.assign(new Error("busy"), {
+        formatted: { code: "user_rate_limit", limitKind: "concurrency" },
+      });
+      const busy = render(<PlaygroundMain {...study} />);
+      expect(screen.getByTestId("error-box-retry")).toBeInTheDocument();
+      busy.unmount();
+
+      mockUseChatSession.error = Object.assign(new Error("spent"), {
+        formatted: { code: "user_rate_limit", limitKind: "total" },
+      });
+      const spent = render(<PlaygroundMain {...study} />);
+      expect(screen.queryByTestId("error-box-retry")).not.toBeInTheDocument();
+      spent.unmount();
+
+      mockUseChatSession.error = Object.assign(new Error("gateway"), {
+        formatted: { code: "upstream_error_page" },
+      });
+      render(
+        <PlaygroundMain
+          serverName="test-server"
+          pendingExecution={null}
+          onExecutionInjected={vi.fn()}
+        />,
+      );
+      expect(screen.queryByTestId("error-box-retry")).not.toBeInTheDocument();
+    } finally {
+      mockUseChatSession.messages = originalMessages;
+      mockUseChatSession.error = originalError;
+    }
+  });
+
+  it("asks the study to authorize once for the same chat error", () => {
+    const onOAuthRequired = vi.fn();
+    mockUseChatSession.error = new Error(
+      "Server requires OAuth authentication",
+    );
+    const props = {
+      ...study,
+      tester: { ...study.tester, onOAuthRequired, composerBlocked: false },
+    };
+    try {
+      const view = render(<PlaygroundMain {...props} />);
+      expect(onOAuthRequired).toHaveBeenCalledTimes(1);
+      view.rerender(
+        <PlaygroundMain
+          {...props}
+          tester={{
+            ...props.tester,
+            selectedServerNames: ["asana"],
+          }}
+        />,
+      );
+      expect(onOAuthRequired).toHaveBeenCalledTimes(1);
+    } finally {
+      mockUseChatSession.error = null;
+    }
   });
 });

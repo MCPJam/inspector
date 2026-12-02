@@ -1,17 +1,32 @@
+import type {
+  EvalAccountPlan,
+  EvalAccountSelection,
+  QuickRunAccounts,
+} from "../../services/evals/suite-account-choices.js";
+import { makeFunctionReference } from "convex/server";
 import { localHarnessIdOf, shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
+import { freezeEvalRunWebAccounts } from "../../services/web-clients/web-client-run.js";
 import { localHarnessCapabilities } from "../../services/evals/runner-capabilities.js";
+import { caseJobKey } from "../../services/evals/case-jobs.js";
 import { casesAssertingWidgetRender, failRunBeforeExecution } from "../../services/evals/harness-admission.js";
+import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
+import { CODE_EVALUATORS_UNAVAILABLE } from "@/shared/local-eval-venue";
 import { singleCaseHarnessBoxRefusal } from "../../services/evals/needs-ephemeral-sandbox.js";
 import { hostedBrowserAdvertisable } from "../../utils/computers/runtime-config.js";
 import { listBaseServers, managerAccountsAtRun } from "../../utils/mcp-connections.js";
 import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
 import { ConvexHttpClient } from "convex/browser";
-import type { MCPClientManager, MCPServerReplayConfig } from "@mcpjam/sdk";
+import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@mcpjam/sdk";
 import { readTasksPolicy } from "@mcpjam/sdk";
 import {
   caseIntentSchema,
+  evalRunModeSchema,
   evalSuiteFileToolPolicySchema,
+  inputAnswersSchema,
+  toolApprovalsSchema,
+  type InputAnswer,
+  type ToolApproval,
 } from "@mcpjam/sdk/contract";
 import { resolveToolTaskSeam } from "../../utils/task-seam.js";
 import { mcpToolOptionsFor } from "../../utils/mcp-tool-options.js";
@@ -22,7 +37,10 @@ import {
   convertToEvalTestCases,
   generateNegativeTestCases,
 } from "../../services/negative-test-agent";
-import { resolveFrozenRunGradingMode } from "../../services/evals/grading-mode.js";
+import {
+  QUICK_RUN_GRADING_MODE,
+  resolveFrozenRunGradingMode,
+} from "../../services/evals/grading-mode.js";
 import {
   startSuiteRunWithRecorder,
   type EvalRunProvenance,
@@ -48,7 +66,6 @@ import {
   defaultEvalExecutionBudgets,
   resolveSteps,
   runEvalSuiteWithAiSdk,
-  runFrozenSkillOptions,
   streamTestCase,
   throwIfEvalToolSnapshotFailed,
   type EvalTestCase,
@@ -59,6 +76,7 @@ import {
   assertEnvironmentQuickRunModel,
   assertNoConflictingEnvironmentOverrides,
   commitEnvironmentQuickRun,
+  commitLegacyAccountQuickRun,
   failCommittedQuickRun,
   loadCommittedQuickRunSkills,
   type CommittedQuickRun,
@@ -82,6 +100,12 @@ import {
 } from "./eval-case-batch.js";
 import { logger } from "../../utils/logger";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
+import {
+  loadSuiteCodeGrading,
+  quickRunCodeGrading,
+  quickRunCodeGradingRefusal,
+} from "../../services/evals/sandbox-phases/quick-run.js";
+import { convexReadFetch } from "../v1/convex-read-errors.js";
 import {
   resolveOrgModelConfig,
   type ResolvedOrgModelConfig,
@@ -116,7 +140,6 @@ import {
 } from "../../services/evals/pinned-skill-source.js";
 import type { PinnedSkillSource } from "../../services/environments/turn-skills.js";
 import { harnessToolPolicyLaunchRefusal } from "../../utils/harness/harness-proxy-policy-enforcement.js";
-import type { PinnedSkillArtifact } from "@/shared/skill-types";
 import type { LegacyModelSelection, ModelSelection } from "@mcpjam/sdk";
 import {
   readRoutingSelection,
@@ -142,6 +165,11 @@ import {
   casePredicatesSchema,
   type MatchOptionsDTO,
 } from "@/shared/eval-matching";
+import {
+  bearerNow,
+  followBearer,
+  type RunBearer,
+} from "../../utils/run-bearer.js";
 
 const toolChoiceSchema = z.union([
   z.enum(["auto", "none", "required"]),
@@ -332,6 +360,10 @@ export const passCriteriaSchema = z
 export const RunEvalsRequestSchema = z.object({
   projectId: z.string().optional(),
   suiteId: z.string().optional(),
+  runAccounts: z.array(z.object({
+    serverId: z.string().min(1),
+    connectionId: z.string().min(1),
+  }).strict()).min(1).max(32).optional(),
   suiteName: z.string().optional(),
   suiteDescription: z.string().optional(),
   toolPolicy: evalSuiteFileToolPolicySchema.optional(),
@@ -339,6 +371,8 @@ export const RunEvalsRequestSchema = z.object({
     z
       .object({
         title: z.string(),
+        inputAnswers: inputAnswersSchema.optional(),
+        toolApprovals: toolApprovalsSchema.optional(),
         query: z.string(),
         runs: z.number().int().positive().max(10),
         model: z.string(),
@@ -600,6 +634,13 @@ export const RunEvalsRequestSchema = z.object({
   rerunOfRunId: z.string().min(1).optional(),
   rerunScope: z.literal("failed_cases").optional(),
   /**
+   * `frozen` replays each prompt's recorded tool calls with no model; `live`
+   * asks the model. Stored on the run. Absent is live, except on a snapshot
+   * replay, which keeps its source run's mode; the run executes in the mode
+   * the backend returns.
+   */
+  mode: evalRunModeSchema.optional(),
+  /**
    * Per-run approval of `approximated` imported cases, by HOSTED test-case id.
    *
    * Claim-only in both directions: the caller supplies an id and a reason, and
@@ -643,7 +684,14 @@ export type RunEvalsRequest = z.infer<typeof RunEvalsRequestSchema>;
  * API callers cannot spoof run provenance. The pairing rule lives in
  * {@link EvalRunProvenance} beside the mutation call that has to honour it.
  */
-type RunEvalsWithManagerRequest = RunEvalsRequest & {
+type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
+  /** A scheduled run's job token renews while it runs (`run-bearer.ts`). */
+  convexAuthToken: RunBearer;
+  evalAccounts?: {
+    plan: EvalAccountPlan;
+    requested?: EvalAccountSelection[];
+    managerForCase: (caseId: string | undefined) => MCPClientManager;
+  };
   runtimeVenue?: "local" | "hosted";
   /** Already resolved by the public inline-suite boundary. */
   hostAttachments?: Array<{
@@ -828,6 +876,7 @@ export function applyCommittedRoutingSelection(
 
 export const RunTestCaseRequestSchema = z.object({
   testCaseId: z.string(),
+  runAccounts: RunEvalsRequestSchema.shape.runAccounts,
   /**
    * ENVIRONMENT quick run: execute the case in this project environment. The
    * environment decides the model, the client (and its configuration) and the
@@ -959,7 +1008,7 @@ type RunTestCaseWithManagerRequest = RunTestCaseRequest & {
 export const MAX_TOTAL_LLM_CALLS = 300;
 
 export function assertSuiteRunWithinCap(
-  request: RunEvalsRequest,
+  request: Omit<RunEvalsRequest, "convexAuthToken">,
   configCount = 1,
 ) {
   const override = request.iterationOverride;
@@ -1268,13 +1317,28 @@ async function loadSuiteDefaultPredicates(
 async function loadSuiteEnvironment(
   convexClient: ConvexHttpClient,
   suiteId?: string,
+  namedHostId?: string,
 ): Promise<unknown> {
   if (!suiteId) return undefined;
   try {
     const suite = await convexClient.query("testSuites:getTestSuite" as any, {
       suiteId,
     });
-    return (suite as { environment?: unknown } | undefined)?.environment;
+    if (suite?.environment?.serverBindings?.length) return suite.environment;
+    const getServerSelection = makeFunctionReference<"query",
+      { suiteId: string; namedHostId?: string },
+      { serverIds: string[]; serverNames: string[] } | null
+    >("testSuites:getSuiteRunServerSelection");
+    const selection = await convexClient.query(getServerSelection, {
+      suiteId,
+      ...(namedHostId ? { namedHostId } : {}),
+    });
+    if (!selection?.serverIds?.length) return suite?.environment;
+    return buildPersistedSuiteEnvironment({
+      resolvedServerIds: selection.serverIds,
+      persistedServerRefs: selection.serverIds,
+      serverNames: selection.serverNames,
+    });
   } catch {
     return undefined;
   }
@@ -1313,7 +1377,7 @@ function buildRuntimeEnvironmentWithBindings(args: {
   };
 }
 
-export function createConvexClients(convexAuthToken: string) {
+export function createConvexClients(convexAuthToken: RunBearer) {
   const convexUrl = process.env.CONVEX_URL;
   if (!convexUrl) {
     throw new Error("CONVEX_URL is not set");
@@ -1324,8 +1388,10 @@ export function createConvexClients(convexAuthToken: string) {
     throw new Error("CONVEX_HTTP_URL is not set");
   }
 
-  const convexClient = new ConvexHttpClient(convexUrl);
-  convexClient.setAuth(convexAuthToken);
+  const convexClient = new ConvexHttpClient(convexUrl, {
+    fetch: convexReadFetch,
+  });
+  followBearer(convexAuthToken, (token) => convexClient.setAuth(token));
 
   return { convexClient, convexHttpUrl };
 }
@@ -1377,6 +1443,7 @@ export function filterAndRemapReplayConfigs(
   replayConfigs: MCPServerReplayConfig[],
   resolvedServerIds: string[],
   persistedServerIds: string[],
+  serverConfig?: (serverId: string) => MCPServerConfig | undefined,
 ): MCPServerReplayConfig[] {
   const persistedIdByResolvedId = new Map<string, string>();
 
@@ -1390,7 +1457,12 @@ export function filterAndRemapReplayConfigs(
 
   return replayConfigs.flatMap((config) => {
     const persistedServerId = persistedIdByResolvedId.get(config.serverId);
-    if (!persistedServerId) {
+    // A credential the backend delivered stays in this process, so its
+    // connection is never stored for replay.
+    if (
+      !persistedServerId ||
+      serverConfig?.(config.serverId)?.credentialSource === "mcpjam-backend"
+    ) {
       return [];
     }
 
@@ -1576,6 +1648,8 @@ function toCaseBatchItem(
     expectedOutput?: string;
     intent?: string;
     steps?: TestStep[];
+    inputAnswers?: InputAnswer[];
+    toolApprovals?: ToolApproval[];
     advancedConfig?: any;
     matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
     predicates?: import("@/shared/eval-matching").CasePredicates;
@@ -1598,6 +1672,12 @@ function toCaseBatchItem(
       ? { intent: testCaseData.intent }
       : {}),
     steps: sanitizeForConvexTransport(testCaseData.steps),
+    ...(testCaseData.inputAnswers !== undefined
+      ? { inputAnswers: testCaseData.inputAnswers }
+      : {}),
+    ...(testCaseData.toolApprovals !== undefined
+      ? { toolApprovals: testCaseData.toolApprovals }
+      : {}),
     advancedConfig: sanitizeForConvexTransport(testCaseData.advancedConfig),
     matchOptions: testCaseData.matchOptions,
     predicates: testCaseData.predicates,
@@ -1812,6 +1892,30 @@ async function composableEnvironmentTargets(args: {
 }
 
 /**
+ * Whether a run launch may write the suite it runs. It may on every launch
+ * that is not a rerun (it upserts the suite's cases and, outside an
+ * environment launch, rewrites its server snapshot), and on `refreshSnapshot`
+ * outside an environment launch. `authorEvalSuite` writes only on these
+ * launches and the v1 CI-owned pre-check (PLB-238) refuses them, so both read
+ * it from here.
+ *
+ * "May": an environment launch that is not a rerun, sends no name or
+ * description and carries the tests already stored writes nothing, yet is
+ * refused. Telling it apart would mean diffing the stored cases before the
+ * pre-check.
+ */
+export function evalLaunchWritesSuite(args: {
+  suiteRerun: boolean | undefined;
+  refreshSnapshot: boolean | undefined;
+  environmentLaunch?: boolean;
+}): boolean {
+  return (
+    !args.suiteRerun ||
+    (args.refreshSnapshot === true && !args.environmentLaunch)
+  );
+}
+
+/**
  * Author phase of a suite run: persist the suite + its test cases (create or
  * upsert), WITHOUT creating a run record or executing anything. Extracted from
  * `prepareEvalRun` so the author-only public surface
@@ -1912,6 +2016,8 @@ export async function authorEvalSuite(args: {
       expectedOutput?: string;
       intent?: string;
       steps?: TestStep[];
+      inputAnswers?: InputAnswer[];
+      toolApprovals?: ToolApproval[];
       judgeRequirement?: string;
       advancedConfig?: any;
       matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
@@ -1935,6 +2041,8 @@ export async function authorEvalSuite(args: {
         expectedOutput: test.expectedOutput,
         intent: test.intent,
         steps: authoringSteps,
+        inputAnswers: test.inputAnswers,
+        toolApprovals: test.toolApprovals,
         advancedConfig: test.advancedConfig,
         matchOptions: test.matchOptions,
         predicates: test.predicates,
@@ -1957,7 +2065,7 @@ export async function authorEvalSuite(args: {
     // frozen execution snapshot. Only update when explicitly refreshing or
     // on first-run (non-rerun) writes.
     const shouldUpdateSnapshot =
-      !args.environmentLaunch && (!suiteRerun || refreshSnapshot === true);
+      !args.environmentLaunch && evalLaunchWritesSuite(args);
     // …and when there is nothing to update, DON'T CALL AT ALL.
     //
     // A plain rerun carries no snapshot (above) and no name or description of
@@ -2116,6 +2224,12 @@ export async function authorEvalSuite(args: {
               advancedConfigChanged ||
               matchOptionsChanged ||
               predicatesChanged ||
+              (testCaseData.inputAnswers !== undefined &&
+                JSON.stringify(normalizeForComparison(testCaseData.inputAnswers)) !==
+                  JSON.stringify(normalizeForComparison(existingTestCase.inputAnswers))) ||
+              (testCaseData.toolApprovals !== undefined &&
+                JSON.stringify(normalizeForComparison(testCaseData.toolApprovals)) !==
+                  JSON.stringify(normalizeForComparison(existingTestCase.toolApprovals))) ||
               (testCaseData.suppressedSuiteStandardCheckIds !== undefined &&
                 JSON.stringify(testCaseData.suppressedSuiteStandardCheckIds) !==
                   JSON.stringify(
@@ -2137,6 +2251,12 @@ export async function authorEvalSuite(args: {
                   ? { intent: testCaseData.intent }
                   : {}),
                 steps: sanitizeForConvexTransport(testCaseData.steps),
+                ...(testCaseData.inputAnswers !== undefined
+                  ? { inputAnswers: testCaseData.inputAnswers }
+                  : {}),
+                ...(testCaseData.toolApprovals !== undefined
+                  ? { toolApprovals: testCaseData.toolApprovals }
+                  : {}),
                 advancedConfig: sanitizeForConvexTransport(
                   testCaseData.advancedConfig,
                 ),
@@ -2450,6 +2570,7 @@ export async function prepareEvalRun(
     useCurrentSuiteConfig,
     rerunOfRunId,
     rerunScope,
+    mode,
     ephemeralEnvironment,
     toolPolicy,
     importApprovals,
@@ -2559,7 +2680,7 @@ export async function prepareEvalRun(
   // Unattended: an eval runs with nobody to approve anything, so a harness is
   // local only where its unattended evidence (Codex: its command sandbox) holds.
   let localAvailable = environmentHostConfig && venueProjectId
-    ? await shouldUseLocalHarness(harnessOfHostConfig(environmentHostConfig), convexAuthToken, venueProjectId, { scope: "unattended" })
+    ? await shouldUseLocalHarness(harnessOfHostConfig(environmentHostConfig), bearerNow(convexAuthToken), venueProjectId, { scope: "unattended" })
     : false;
   const requestedVenue = localAvailable ? "local" as const : "hosted" as const;
   // The ONE harness this launch will run locally, declared to the backend so
@@ -2723,7 +2844,7 @@ export async function prepareEvalRun(
     convexClient, resolvedSuiteId, environmentLaunch?.hostId ?? namedHostId,
   );
   if (!environmentId && venueProjectId) {
-    localAvailable = await shouldUseLocalHarness(harnessOfHostConfig(launchHostConfig), convexAuthToken, venueProjectId, { scope: "unattended" });
+    localAvailable = await shouldUseLocalHarness(harnessOfHostConfig(launchHostConfig), bearerNow(convexAuthToken), venueProjectId, { scope: "unattended" });
   }
   const launchVenue = localAvailable ? "local" as const : "hosted" as const;
   const launchLocalHarness = localAvailable
@@ -2743,6 +2864,9 @@ export async function prepareEvalRun(
     pluginVersions: runEnvironmentPluginVersions = [],
     gradingEngine: runGradingEngine,
     toolDescriptionOverride: runToolDescriptionOverride,
+    // What the run row records, which a mode-less replay inherits from its
+    // source: execute this, not the request's `mode`.
+    mode: runMode,
   } = await startSuiteRunWithRecorder({
     convexClient,
     suiteId: resolvedSuiteId,
@@ -2784,6 +2908,9 @@ export async function prepareEvalRun(
     ...(useCurrentSuiteConfig !== undefined ? { useCurrentSuiteConfig } : {}),
     ...(rerunOfRunId ? { rerunOfRunId } : {}),
     ...(rerunScope ? { rerunScope } : {}),
+    // A replay that names no mode keeps its source run's, so a named `live`
+    // must reach the backend there. Elsewhere absent already means live.
+    ...(mode === "frozen" || (mode && replayedFromRunId) ? { mode } : {}),
     ...(ephemeralEnvironment === true ? { ephemeralEnvironment: true } : {}),
     // Named explicitly, like every other field in this call: `startSuiteRun-
     // WithRecorder` reconstructs the mutation args from its own parameters,
@@ -2792,6 +2919,10 @@ export async function prepareEvalRun(
     // backend refusing a run they did approve.
     ...(importApprovals?.length ? { importApprovals } : {}),
     accountsAtRun: managerAccountsAtRun(clientManager),
+    ...(request.evalAccounts ? {
+      evalAccountPlan: request.evalAccounts.plan,
+      runAccounts: request.evalAccounts.requested,
+    } : {}),
     // Same rule, same reason. Spread apart rather than as one `launchContext`
     // object because the recorder's parameter list is the mutation's argument
     // list, and the backend takes the two as siblings of `source`.
@@ -2991,16 +3122,25 @@ export async function prepareEvalRun(
     // always provisioning, not by demanding an image.
   });
   if (!harnessAdmission.ok) {
-    await failRunBeforeExecution(convexClient, recorder, runId, {
-      reason: harnessAdmission.reason,
+    // On a local Inspector, why this machine couldn't run it, and the fix.
+    const reason = await explainEvalHarnessRefusal({
+      admission: harnessAdmission, bearer: bearerNow(convexAuthToken), projectId: venueProjectId,
     });
+    await failRunBeforeExecution(convexClient, recorder, runId, { reason });
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
-      harnessAdmission.reason,
+      reason,
       { reason: "HARNESS_UNAVAILABLE", harness: harnessAdmission.harness },
     );
   }
+  // A web client's run freezes the web accounts it runs on, before any turn.
+  await freezeEvalRunWebAccounts({
+    convexClient,
+    runId,
+    harness: harnessAdmission.harness,
+    failRun: (reason) => failRunBeforeExecution(convexClient, recorder, runId, { reason }),
+  });
   // A NATIVE-delivery harness makes its MCP calls out of process, so the policy
   // is enforced at the MCP proxy the generated `.mcp.json` points at — sealed
   // into the proxy token, so dropping the policy drops the credential. Refused
@@ -3059,14 +3199,21 @@ export async function prepareEvalRun(
     namedHostId,
   );
 
-  const replayConfigsToStore = filterAndRemapReplayConfigs(
-    clientManager.getServerReplayConfigs(),
-    resolvedServerIds,
-    persistedServerRefs,
-  );
+  const replayConfigsToStore = request.evalAccounts
+    ? []
+    : filterAndRemapReplayConfigs(
+        clientManager.getServerReplayConfigs(),
+        resolvedServerIds,
+        persistedServerRefs,
+        (serverId) => clientManager.getServerConfig(serverId),
+      );
   if (replayConfigsToStore.length > 0) {
     try {
-      await storeReplayConfig(runId, replayConfigsToStore, convexAuthToken);
+      await storeReplayConfig(
+        runId,
+        replayConfigsToStore,
+        bearerNow(convexAuthToken),
+      );
     } catch (error) {
       logger.warn("[evals] Failed to store replay config for suite run", {
         runId,
@@ -3097,7 +3244,7 @@ export async function prepareEvalRun(
     if (orgConfigTarget) {
       try {
         const orgConfig = await resolveOrgModelConfig(orgConfigTarget, {
-          bearerToken: convexAuthToken,
+          bearerToken: bearerNow(convexAuthToken),
           scenarioId,
           accessVersion,
           serverIds: resolvedServerIds,
@@ -3132,19 +3279,6 @@ export async function prepareEvalRun(
   // setup failure must precede model execution and name the component that
   // caused it.
   let pinnedSkillSource: PinnedSkillSource | undefined;
-  /**
-   * The run's frozen skills in HARNESS shape (materialized on box), built here
-   * rather than per iteration because the supporting-file download is I/O that
-   * belongs in run preparation — where a failure fails the run cleanly, before
-   * any model call, naming the skill and path.
-   *
-   * Set for EVERY runId-bearing run, empty included. The harness selects its
-   * pinned source by PRESENCE, so `[]` says "this run delivers no skills" while
-   * `undefined` falls through to a live project-wide fetch of whatever the
-   * project holds right now — which would unfreeze a frozen run, and would hand
-   * the `skillsOverride: "exclude"` arm every skill in the project.
-   */
-  let pinnedHarnessSkills: PinnedSkillArtifact[] | undefined;
   /** The run's pinned plugin servers, re-gated just before execution. */
   let executionPluginServers: RunPluginServer[] = [];
   if (runId) {
@@ -3197,7 +3331,6 @@ export async function prepareEvalRun(
         effectiveServerIds: resolvedServerIds,
         ...(pinServerNames ? { serverNames: pinServerNames } : {}),
       });
-      pinnedHarnessSkills = built.pinnedHarnessSkills;
       pinnedSkillSource = built.pinnedSkillSource;
     } catch (error) {
       await failRunBeforeExecution(convexClient, recorder, runId, {
@@ -3221,10 +3354,18 @@ export async function prepareEvalRun(
     await runEvalSuiteWithAiSdk({
       suiteId: resolvedSuiteId,
       runId,
+      ...(runMode === "frozen" ? { mode: runMode } : {}),
       // The budgets the LAUNCH froze. Omitted when the backend predates the
       // field, which the runner reads as "resolve the platform defaults" —
       // same code path, differing only in which rung each field came from.
       ...(runExecutionBudgets ? { executionBudgets: runExecutionBudgets } : {}),
+      caseJobKey: caseJobKey({
+        // Resolved, so a request that omits the project shares its launch's line.
+        projectId: venueProjectId ? String(venueProjectId) : undefined,
+        suiteId: resolvedSuiteId,
+        runGroupId,
+        runId,
+      }),
       config: executionConfig,
       modelApiKeys: resolvedModelApiKeys ?? undefined,
       orgModelConfig: resolvedOrgModelConfig,
@@ -3233,24 +3374,14 @@ export async function prepareEvalRun(
       convexHttpUrl,
       convexAuthToken,
       mcpClientManager: clientManager,
+      accountManagerForCase: request.evalAccounts?.managerForCase,
       recorder,
       suiteInjectOpenAiCompat,
       hostExecutionPolicy: suiteHostPolicy,
-      // B3b: the run's FROZEN grading-engine position, resolved once by the
-      // backend at run creation and combined here with this process's env
-      // ceiling. Threading it makes a per-suite `off` authoritative on the
-      // FIRST pass — before, only the judge second pass (which reads the run
-      // row) could see it — and is what lets a run reach `enforce` at all.
-      //
-      // AN ABSENT STAMP IS A DECISION, NOT A MISSING OPINION. The backend
-      // writes no `gradingEngine` key at all when it resolved `off` — so the
-      // snapshot of an `off` run stays byte-identical to a pre-B3b one — and
-      // this resolver treats a position with no opinion as UNCONSTRAINED,
-      // falling back to the env ceiling. Passing the absence straight through
-      // would therefore promote every `off` run to whatever the process env
-      // says the moment that var is raised, which is exactly backwards: the
-      // suite ceiling, the org flag and the legacy clamp all live upstream of
-      // that stamp, and an absent stamp is their combined answer.
+      // The run's FROZEN grading-engine position, resolved once by the backend
+      // at run creation. It reaches every iteration's first pass, so a
+      // per-suite `off` holds there as well as in the judge second pass, which
+      // reads the run row. An absent stamp is the backend's `off`.
       gradingMode: resolveFrozenRunGradingMode(runGradingEngine),
       // PR 4d: thread the raw suite hostConfig record into the runner so
       // it can resolve CONFIG fields (`systemPrompt` / `temperature` /
@@ -3271,9 +3402,6 @@ export async function prepareEvalRun(
       // no secrets at all.
       ...(environmentId ? { projectEnvironmentId: environmentId } : {}),
       ...(pinnedSkillSource ? { pinnedSkillSource } : {}),
-      // Presence is meaningful (empty ⇒ "no skills", absent ⇒ live fetch), so
-      // this checks for undefined rather than truthiness.
-      ...(pinnedHarnessSkills !== undefined ? { pinnedHarnessSkills } : {}),
       ...(toolPolicy ? { toolPolicy } : {}),
       // The SAME object, never a copy — see `extraHeaders` on the request type.
       ...(extraHeaders ? { extraHeaders } : {}),
@@ -3329,6 +3457,7 @@ export type RunEvalTestCaseWithManagerOptions = {
  * commit asserts equal to the one the manager connected.
  */
 type SingleCaseExecutionRequest = RunTestCaseWithManagerRequest & {
+  quickRunAccounts?: QuickRunAccounts;
   resolvedEnvironment?: ResolvedEnvironmentForLaunch;
 };
 
@@ -3350,6 +3479,7 @@ function buildSingleCaseRuntimeTest(args: {
   >;
   matchOptionsOverride: RunTestCaseRequest["matchOptionsOverride"];
   hostConfigOverride: Record<string, unknown> | undefined;
+  codeGradingNotRun?: ReturnType<typeof quickRunCodeGrading>;
 }) {
   const { testCase, testCaseOverrides } = args;
   const caseModelSelection = storedSelectionForCaseModel(
@@ -3395,6 +3525,10 @@ function buildSingleCaseRuntimeTest(args: {
       ),
     advancedConfig:
       testCaseOverrides?.advancedConfig ?? testCase.advancedConfig,
+    // The saved approval rules; the approval driver validates them.
+    ...(testCase.toolApprovals !== undefined
+      ? { toolApprovals: testCase.toolApprovals as unknown }
+      : {}),
     matchOptions: resolveMatchOptions(
       args.suiteDefaultMatchOptions,
       (testCaseOverrides?.matchOptions ?? testCase.matchOptions) as
@@ -3426,6 +3560,9 @@ function buildSingleCaseRuntimeTest(args: {
     }),
     hostConfigOverride: args.hostConfigOverride,
     testCaseId: testCase._id,
+    ...(args.codeGradingNotRun
+      ? { codeGradingNotRun: args.codeGradingNotRun }
+      : {}),
   };
 }
 
@@ -3454,6 +3591,7 @@ function environmentRuntimeEnvironment(
 
 /** Everything a single-case run needs, decided before anything executes. */
 export type PreparedSingleCaseExecution = {
+  accountCommit?: Pick<CommittedQuickRun, "iterationIds" | "replayed">;
   harnessRuntimeVenue: "local" | "hosted";
   convexClient: ConvexHttpClient;
   convexHttpUrl: string;
@@ -3621,23 +3759,6 @@ export async function prepareSingleCaseExecution(
     : (hostConfigOverride as Record<string, unknown> | undefined);
   const effectiveHostConfig = legacyHostConfigOverride ?? liveHostConfig;
   const harnessRuntimeVenue = await shouldUseLocalHarness(harnessOfHostConfig(effectiveHostConfig), convexAuthToken, testCase.projectId ?? projectId ?? undefined, { scope: "unattended" }) ? "local" : "hosted";
-  // Enforced at the MCP proxy for NATIVE-delivery harness runs (see the suite
-  // path); refused only where this deployment cannot seal the policy into the
-  // proxy token. Host-executed delivery enforces in-process and mints no token.
-  const harnessPolicyRefusal = harnessToolPolicyLaunchRefusal({
-    localExecution: harnessRuntimeVenue === "local",
-    hasToolPolicy: Boolean(toolPolicy),
-    harness: harnessOfHostConfig(effectiveHostConfig),
-  });
-  if (harnessPolicyRefusal) {
-    throw new WebRouteError(
-      400,
-      ErrorCode.VALIDATION_ERROR,
-      harnessPolicyRefusal,
-      { reason: "TOOL_POLICY_UNSUPPORTED" },
-    );
-  }
-
   // The same honesty gate the suite path applies, with the surface named: a
   // single-case run passes `runId: null` and boots a box only for a HARNESS
   // (keyed to the iteration). A non-harness host granting a computer-backed
@@ -3658,6 +3779,20 @@ export async function prepareSingleCaseExecution(
       { reason: "EVAL_EXECUTION_UNAVAILABLE" },
     );
   }
+  // EFTW-90: no suite run, so no box for iteration scripts or grading.
+  const codeGrading = await loadSuiteCodeGrading(
+    convexClient,
+    testCase.evalTestSuiteId,
+  );
+  const codeGradingRefusal = quickRunCodeGradingRefusal(codeGrading);
+  if (codeGradingRefusal) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      codeGradingRefusal,
+      { reason: CODE_EVALUATORS_UNAVAILABLE },
+    );
+  }
 
   const runtimeEnvironment = environmentLaunch
     ? environmentRuntimeEnvironment(resolvedServerIds, environmentLaunch)
@@ -3665,7 +3800,8 @@ export async function prepareSingleCaseExecution(
         resolvedServerIds,
         suiteEnvironment: await loadSuiteEnvironment(
           convexClient,
-          testCase.evalTestSuiteId,
+          testCase.testSuiteId ?? testCase.evalTestSuiteId,
+          namedHostId,
         ),
       });
   const test = buildSingleCaseRuntimeTest({
@@ -3681,6 +3817,7 @@ export async function prepareSingleCaseExecution(
     suiteDefaultPredicates,
     matchOptionsOverride,
     hostConfigOverride: legacyHostConfigOverride,
+    codeGradingNotRun: quickRunCodeGrading(codeGrading),
   });
 
   // A HOSTED harness single-case run boots its own disposable box now, so it
@@ -3703,7 +3840,11 @@ export async function prepareSingleCaseExecution(
       throw new WebRouteError(
         400,
         ErrorCode.VALIDATION_ERROR,
-        harnessAdmission.reason,
+        await explainEvalHarnessRefusal({
+          admission: harnessAdmission,
+          bearer: convexAuthToken,
+          projectId: testCase.projectId ?? projectId ?? null,
+        }),
         { reason: "HARNESS_UNAVAILABLE", harness: harnessAdmission.harness },
       );
     }
@@ -3730,6 +3871,25 @@ export async function prepareSingleCaseExecution(
         reason: "EVAL_EXECUTION_UNAVAILABLE",
       });
     }
+  }
+
+  // Enforced at the MCP proxy for NATIVE-delivery harness runs (see the suite
+  // path); refused only where this deployment cannot seal the policy into the
+  // proxy token. Host-executed delivery enforces in-process and mints no token.
+  // After harness admission, as on the suite path: a harness that can't run
+  // here says why, rather than which secret this deployment lacks.
+  const harnessPolicyRefusal = harnessToolPolicyLaunchRefusal({
+    localExecution: harnessRuntimeVenue === "local",
+    hasToolPolicy: Boolean(toolPolicy),
+    harness: harnessOfHostConfig(effectiveHostConfig),
+  });
+  if (harnessPolicyRefusal) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      harnessPolicyRefusal,
+      { reason: "TOOL_POLICY_UNSUPPORTED" },
+    );
   }
 
   const orgModelConfigTarget =
@@ -3766,6 +3926,8 @@ export async function prepareSingleCaseExecution(
 
   let suiteHostConfig = liveHostConfig;
   let environment: PreparedSingleCaseExecution["environment"];
+  const snapshotForCommit = () =>
+    buildQuickRunCommitSnapshot(test as unknown as EvalTestCase);
   if (environmentLaunch) {
     // The commit reserves this case's iterations, so a server that cannot be
     // listed is refused first, as the suite launch does.
@@ -3800,15 +3962,14 @@ export async function prepareSingleCaseExecution(
     }
     const committed = await commitEnvironmentQuickRun(convexClient, {
       testCaseId,
-      testCaseSnapshot: buildQuickRunCommitSnapshot(
-        test as unknown as EvalTestCase,
-      ),
+      testCaseSnapshot: snapshotForCommit(),
       count: test.runs,
       startedAt: Date.now(),
       resolved: environmentLaunch,
       // The caller's key makes a retried request replay; without one, this
       // request's own key still makes the backend call retry-safe.
       idempotencyKey: idempotencyKey ?? `quick-run:${randomUUID()}`,
+      accounts: request.quickRunAccounts,
     });
     // The preflight was waived only because the key had a quick run to
     // replay. A fresh commit (the request row expired between the lookup and
@@ -3861,6 +4022,18 @@ export async function prepareSingleCaseExecution(
     };
   }
 
+  const accountCommit = !environment && request.quickRunAccounts
+    ? await commitLegacyAccountQuickRun(convexClient, {
+        testCaseId,
+        testCaseSnapshot: snapshotForCommit(),
+        count: test.runs,
+        startedAt: Date.now(),
+        idempotencyKey: idempotencyKey ?? `quick-run:${randomUUID()}`,
+        namedHostId,
+        runtimeVenue: request.runtimeVenue,
+        accounts: request.quickRunAccounts,
+      })
+    : undefined;
   return {
     convexClient,
     convexHttpUrl,
@@ -3884,6 +4057,7 @@ export async function prepareSingleCaseExecution(
       : {}),
     ...(orgModelConfigTarget ? { orgModelConfigTarget } : {}),
     ...(environment ? { environment } : {}),
+    ...(accountCommit ? { accountCommit } : {}),
   };
 }
 
@@ -3896,7 +4070,8 @@ function isTerminalIteration(iteration: unknown): boolean {
     status === "cancelled" ||
     status === "timed_out" ||
     status === "setup_failed" ||
-    status === "skipped"
+    status === "skipped" ||
+    status === "left_recording"
   );
 }
 
@@ -3905,19 +4080,17 @@ function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
   committedQuickRunIterationIds?: string[];
   projectEnvironmentId?: string;
   pinnedSkillSource?: PinnedSkillSource;
-  pinnedHarnessSkills?: PinnedSkillArtifact[];
 } {
   const environment = prepared.environment;
-  if (!environment) return {};
+  if (!environment) return prepared.accountCommit ? {
+    committedQuickRunIterationIds: prepared.accountCommit.iterationIds,
+  } : {};
   return {
     committedQuickRunIterationIds: environment.committed.iterationIds,
     projectEnvironmentId: environment.resolved.environmentRef.environmentId,
-    ...runFrozenSkillOptions({
-      ...(environment.frozenSkills?.pinnedSkillSource
-        ? { pinnedSkillSource: environment.frozenSkills.pinnedSkillSource }
-        : {}),
-      pinnedHarnessSkills: environment.frozenSkills?.pinnedHarnessSkills ?? [],
-    }),
+    ...(environment.frozenSkills?.pinnedSkillSource
+      ? { pinnedSkillSource: environment.frozenSkills.pinnedSkillSource }
+      : {}),
   };
 }
 
@@ -3929,7 +4102,7 @@ function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
 async function replayedQuickRunIteration(
   prepared: PreparedSingleCaseExecution,
 ): Promise<{ iterationId: string; iteration: unknown }> {
-  const iterationId = prepared.environment!.committed.iterationIds[0]!;
+  const iterationId = (prepared.environment?.committed ?? prepared.accountCommit)!.iterationIds[0]!;
   const iteration = await prepared.convexClient.query(
     "testSuites:getTestIteration" as any,
     { iterationId },
@@ -3953,7 +4126,8 @@ export async function runEvalTestCaseWithManager(
   const prepared = await prepareSingleCaseExecution(clientManager, request);
   const { convexClient, convexHttpUrl, testCase } = prepared;
 
-  if (prepared.environment?.committed.replayed) {
+  const committed = prepared.environment?.committed ?? prepared.accountCommit;
+  if (committed?.replayed) {
     const replay = await replayedQuickRunIteration(prepared);
     return {
       success: true,
@@ -3986,6 +4160,8 @@ export async function runEvalTestCaseWithManager(
       compareRunId,
       suiteInjectOpenAiCompat: prepared.suiteInjectOpenAiCompat,
       hostExecutionPolicy: prepared.suiteHostPolicy,
+      // No suite run, so no frozen position to read.
+      gradingMode: QUICK_RUN_GRADING_MODE,
       // PR 4d: see comment on the suite-run wire-up site above.
       suiteHostConfig: prepared.suiteHostConfig,
       harnessRuntimeVenue: prepared.harnessRuntimeVenue,
@@ -3997,10 +4173,10 @@ export async function runEvalTestCaseWithManager(
     // attempt took its row: after an environment commit nothing may be left
     // running. A row an attempt did take is already terminal, and the
     // backend ignores a later write to a terminal quick-run row.
-    if (prepared.environment) {
+    if (committed) {
       await failCommittedQuickRun(
         convexClient,
-        prepared.environment.committed.iterationIds,
+        committed.iterationIds,
         error instanceof Error ? error.message : String(error),
       );
     }
@@ -4010,9 +4186,7 @@ export async function runEvalTestCaseWithManager(
   // An environment run answers with ITS committed row, never "the latest
   // iteration of this case" — which could be another run's, and would report
   // a rejected or crashed execution as this one's success.
-  const expectedIterationId = prepared.environment
-    ? prepared.environment.committed.iterationIds[0]
-    : quickResult?.quickRunIterationOutcomes?.[0]?.iterationId;
+  const expectedIterationId = committed?.iterationIds[0] ?? quickResult?.quickRunIterationOutcomes?.[0]?.iterationId;
 
   let latestIteration: unknown = null;
   if (expectedIterationId) {
@@ -4021,7 +4195,7 @@ export async function runEvalTestCaseWithManager(
       { iterationId: expectedIterationId },
     );
   }
-  if (!latestIteration && !prepared.environment) {
+  if (!latestIteration && !committed) {
     const recentIterations = await convexClient.query(
       "testSuites:listTestIterations" as any,
       { testCaseId },
@@ -4330,7 +4504,8 @@ export async function streamEvalTestCaseWithManager(
   const sseEncode = (event: EvalStreamEvent): Uint8Array =>
     encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
 
-  if (prepared.environment?.committed.replayed) {
+  const committed = prepared.environment?.committed ?? prepared.accountCommit;
+  if (committed?.replayed) {
     // An earlier request with this idempotency key owns these iterations.
     // Report where they stand; never execute them a second time.
     const replay = await replayedQuickRunIteration(prepared);
@@ -4424,10 +4599,10 @@ export async function streamEvalTestCaseWithManager(
     // After an environment commit nothing may be left running: the rows were
     // reserved for attempts that now cannot start.
     releaseRequestAbortListener();
-    if (prepared.environment) {
+    if (committed) {
       await failCommittedQuickRun(
         convexClient,
-        prepared.environment.committed.iterationIds,
+        committed.iterationIds,
         error instanceof Error ? error.message : String(error),
       );
     }
@@ -4446,10 +4621,10 @@ export async function streamEvalTestCaseWithManager(
       : undefined;
   } catch (error) {
     releaseRequestAbortListener();
-    if (prepared.environment) {
+    if (committed) {
       await failCommittedQuickRun(
         convexClient,
-        prepared.environment.committed.iterationIds,
+        committed.iterationIds,
         error instanceof Error ? error.message : String(error),
       );
     }
@@ -4478,6 +4653,8 @@ export async function streamEvalTestCaseWithManager(
           testCaseId,
           suiteId: testCase.evalTestSuiteId,
           runId: null,
+          // No suite run, so no frozen position to read.
+          gradingMode: QUICK_RUN_GRADING_MODE,
           // Previously unwired here: without it, a cancelled stream kept the
           // iteration loop (and any awaited task) running to completion.
           abortSignal: streamAbortController.signal,
@@ -4528,7 +4705,7 @@ export async function streamEvalTestCaseWithManager(
         // briefly for the terminal row before emitting.
         // An environment run reports ITS committed row — never another run's.
         const expectedIterationId =
-          prepared.environment?.committed.iterationIds[0] ??
+          committed?.iterationIds[0] ??
           outcomes[0]?.iterationId;
         let latestIteration: unknown = null;
         if (expectedIterationId) {
@@ -4549,7 +4726,7 @@ export async function streamEvalTestCaseWithManager(
           }
         }
         if (
-          prepared.environment &&
+          committed &&
           expectedIterationId &&
           !isTerminalIteration(latestIteration)
         ) {

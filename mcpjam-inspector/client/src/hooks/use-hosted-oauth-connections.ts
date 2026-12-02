@@ -13,8 +13,12 @@ export function useHostedOAuthConnections(
     key: string;
     connections: OAuthConnection[];
     shared: boolean;
+    localDeliveryAllowed: boolean;
   }>();
   const [error, setError] = useState<string>();
+  // Counts lists that have landed, whether they succeeded or failed, so a
+  // caller can tell its own refetch finished even when the value is unchanged.
+  const [landed, setLanded] = useState(0);
   const [revision, setRevision] = useState(0);
   const refetch = useCallback(() => setRevision((n) => n + 1), []);
   useEffect(() => {
@@ -27,20 +31,25 @@ export function useHostedOAuthConnections(
     if (enabled && projectId && serverId)
       void listOAuthConnections(projectId, serverId)
         .then((rows) => {
-          if (!cancelled) setList({ key: `${projectId}/${serverId}`, ...rows });
+          if (cancelled) return;
+          setList({ key: `${projectId}/${serverId}`, ...rows });
+          setLanded((n) => n + 1);
         })
         .catch((e) => {
-          if (!cancelled)
-            setError(
-              e instanceof Error ? e.message : "Could not load accounts",
-            );
+          if (cancelled) return;
+          // The rows may be gone (sharing stopped, an account deleted), so
+          // nothing should keep acting on them.
+          setList(undefined);
+          setLanded((n) => n + 1);
+          setError(e instanceof Error ? e.message : "Could not load accounts");
         });
     return () => {
       cancelled = true;
     };
   }, [projectId, serverId, enabled, revision]);
   // A refetch keeps the current rows on screen until the new ones land, so
-  // nothing that depends on them blinks; another server's rows never show.
+  // nothing that depends on them blinks; a failed one clears them, and
+  // another server's rows never show.
   const current =
     enabled && list?.key === `${projectId}/${serverId}` ? list : undefined;
   return {
@@ -48,7 +57,9 @@ export function useHostedOAuthConnections(
     // Until the list answers, a server counts as shared, which hides adding
     // an account that the server's mode may not allow.
     shared: current?.shared ?? true,
+    localDeliveryAllowed: current?.localDeliveryAllowed ?? false,
     loaded: current !== undefined,
+    landed,
     error,
     refetch,
   };

@@ -12,6 +12,7 @@ import {
   getConformanceClientCredentialsDynamicRegistrationMetadata,
 } from "../oauth/client-identity.js";
 import { createOAuthStateMachine } from "../oauth/state-machines/factory.js";
+import { validateAuthorizationResponseIssuer } from "../oauth/state-machines/debug-oauth-2026-07-28.js";
 import { classifyUnauthenticatedProbe } from "../oauth/state-machines/shared/challenges.js";
 import { responseFailureFindingKey } from "../oauth/state-machines/shared/response-error.js";
 import { isLoopbackOAuthUrl } from "../oauth/ssrf-guard.js";
@@ -40,6 +41,7 @@ import {
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { oauthReadiness } from "./readiness.js";
 import {
   buildUnauthenticatedMcpRequest,
@@ -77,6 +79,10 @@ type RunCollector = {
 };
 
 export interface OAuthConformanceRunnerDependencies {
+  /** Negotiate the MCP wire for a composite Auto run once it can authenticate. */
+  resolveAuthenticatedVersion?: (
+    token: string,
+  ) => Promise<OAuthConformanceConfig["protocolVersion"] | undefined>;
   createInteractiveAuthorizationSession?: typeof createInteractiveAuthorizationSession;
   completeHeadlessAuthorization?: typeof completeHeadlessAuthorization;
   performClientCredentialsGrant?: typeof performClientCredentialsGrant;
@@ -501,10 +507,14 @@ export class OAuthConformanceTest {
   }
 
   async run(): Promise<ConformanceResult> {
-    if (!this.suppressTelemetry) void captureConformanceRun("sdk");
+    if (!this.suppressTelemetry)
+      void captureConformanceRun("sdk", { suite: "oauth", mode: "single" });
     const startedAt = Date.now();
     const steps: StepResult[] = [];
     let state = cloneEmptyFlowState();
+    let wireVersion = this.config.protocolVersion;
+    let negotiatedVersion: typeof wireVersion | undefined;
+    let versionVerificationGap: string | undefined;
     let interactiveSession: InteractiveAuthorizationSession | undefined;
     let activeCollector: RunCollector | undefined;
     let redirectUrl: string | undefined;
@@ -522,6 +532,7 @@ export class OAuthConformanceTest {
       execute: () => Promise<{
         step: StepResult["step"];
         status: StepResult["status"];
+        skipReason?: StepResult["skipReason"];
         durationMs: number;
         error?: StepResult["error"];
         warnings?: StepResult["warnings"];
@@ -534,17 +545,17 @@ export class OAuthConformanceTest {
       try {
         const outcome = await execute();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
-        steps.push(
-          buildStepResult(
-            outcome.step,
-            outcome.status,
-            outcome.durationMs,
-            [],
-            attempts,
-            outcome.error,
-            outcome.warnings,
-          ),
+        const step = buildStepResult(
+          outcome.step,
+          outcome.status,
+          outcome.durationMs,
+          [],
+          attempts,
+          outcome.error,
+          outcome.warnings,
         );
+        if (outcome.skipReason) step.skipReason = outcome.skipReason;
+        steps.push(step);
       } catch (error) {
         this.config.signal?.throwIfAborted();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
@@ -677,15 +688,16 @@ export class OAuthConformanceTest {
         );
       }
 
-      const machine = createOAuthStateMachine({
-        protocolVersion: this.config.protocolVersion,
+      const callbackUrl = redirectUrl;
+      const machineForVersion = (protocolVersion: typeof wireVersion) => createOAuthStateMachine({
+        protocolVersion,
         registrationStrategy: this.config.registrationStrategy,
         state,
         getState,
         updateState,
         serverUrl: this.config.serverUrl,
         serverName: this.config.serverName,
-        redirectUrl,
+        redirectUrl: callbackUrl,
         // The executor below is the caller's `fetchFn`, so the factory's
         // pre-flight guard is the only address check on this path: it has to
         // learn about the local allowance or a loopback server under test is
@@ -699,7 +711,7 @@ export class OAuthConformanceTest {
         }),
         dynamicRegistration: mergeConformanceDynamicRegistration(
           this.config,
-          redirectUrl,
+          callbackUrl,
         ),
         clientIdMetadataUrl:
           this.config.client.clientIdMetadataUrl ??
@@ -715,6 +727,7 @@ export class OAuthConformanceTest {
         resourceIndicatorEnforcement: "reject-rfc9728",
       });
 
+      let machine = machineForVersion(wireVersion);
       let guard = 0;
       while (
         !notApplicableReason &&
@@ -881,24 +894,45 @@ export class OAuthConformanceTest {
                     request: trackedRequest,
                   });
 
+            // Auto can learn the required revision only after redemption. Check
+            // the callback now so its issuer is verified before the code is sent.
+            const checkIssuer = Boolean(this.deps.resolveAuthenticatedVersion) ||
+              this.config.protocolVersion >= "2026-07-28";
+            if (checkIssuer) {
+              const issCheck = validateAuthorizationResponseIssuer({
+                recordedIssuer:
+                  state.recordedIssuer ?? state.authorizationServerMetadata?.issuer,
+                returnedIss: authorizationResult.iss,
+                issParameterSupported:
+                  state.authorizationServerMetadata
+                    ?.authorization_response_iss_parameter_supported,
+              });
+              if (!issCheck.ok) throw new Error(issCheck.reason);
+            }
+
             updateState({
               currentStep: "received_authorization_code",
               authorizationCode: authorizationResult.code,
+              authorizationResponseIss: authorizationResult.iss,
               error: undefined,
             });
 
             const durationMs = Date.now() - stepStartedAt;
             const logs = (state.infoLogs ?? []).slice(beforeLogs);
             const attempts = resolveAttempts(activeCollector, beforeHistory, state);
-            steps.push(
-              buildStepResult(
-                "received_authorization_code",
-                "passed",
-                durationMs,
-                logs,
-                attempts,
-              ),
+            const callback = buildStepResult(
+              "received_authorization_code",
+              "passed",
+              durationMs,
+              logs,
+              attempts,
             );
+            if (checkIssuer) {
+              callback.summary = authorizationResult.iss
+                ? "The callback issuer matched the login issuer before the code was exchanged."
+                : "The callback omitted the issuer and the server did not advertise issuer support.";
+            }
+            steps.push(callback);
           } catch (error) {
             this.config.signal?.throwIfAborted();
             updateState({
@@ -930,6 +964,34 @@ export class OAuthConformanceTest {
           continue;
         }
 
+        if (
+          state.currentStep === "received_access_token" &&
+          state.accessToken &&
+          this.deps.resolveAuthenticatedVersion
+        ) {
+          try {
+            const negotiated = await this.deps.resolveAuthenticatedVersion(
+              state.accessToken,
+            );
+            negotiatedVersion = negotiated;
+            if (negotiated === undefined) {
+              versionVerificationGap = "The server did not confirm an MCP version.";
+            } else if (negotiated !== wireVersion) {
+              machine = machineForVersion(negotiated);
+              wireVersion = negotiated;
+              gradeRecordedMetadata(steps, state, wireVersion);
+            }
+          } catch {
+            this.config.signal?.throwIfAborted();
+            const warning = negotiatedVersion
+              ? `Could not apply the OAuth rules for ${negotiatedVersion}. Continuing verification with ${wireVersion}.`
+              : `Could not negotiate the authenticated MCP version. Continuing verification with ${wireVersion}.`;
+            versionVerificationGap = negotiatedVersion ? warning : "Auto could not verify the login against the server's MCP version.";
+            const grant = steps.find((step) => step.step === "received_access_token");
+            if (grant) grant.warnings = [...(grant.warnings ?? []), warning];
+            this.config.onProgress(warning);
+          }
+        }
         const startStep = state.currentStep;
         const beforeLogs = state.infoLogs?.length ?? 0;
         this.config.signal?.throwIfAborted();
@@ -1006,9 +1068,12 @@ export class OAuthConformanceTest {
 
           // A server the pre-flight found publishing this server's metadata
           // is graded from proactive discovery, so its 2xx is expected here.
+          // So is one the pre-flight saw challenge: a 401 proves it requires
+          // sign-in, and a later 2xx cannot make that not applicable.
           if (
             probe.kind === "anonymous_allowed" &&
-            authRequirement.requirement !== "optional"
+            authRequirement.requirement !== "optional" &&
+            authRequirement.requirement !== "required"
           ) {
             notApplicableReason = `the server answered a request without a token with HTTP ${probeStatus}`;
             // Replace the transition into the probe with the same single row
@@ -1079,6 +1144,7 @@ export class OAuthConformanceTest {
         ) &&
         this.config.oauthConformanceChecks
       ) {
+        const gradingConfig = { ...this.config, protocolVersion: wireVersion };
         const oauthCheckRedirectUrl = redirectUrl;
         if (this.config.registrationStrategy === "preregistered") {
           steps.push(
@@ -1091,7 +1157,7 @@ export class OAuthConformanceTest {
         } else {
           await recordOAuthCheck("oauth_dcr_http_redirect_uri", () =>
             runDcrHttpRedirectUriCheck({
-              config: this.config,
+              config: gradingConfig,
               state,
               trackedRequest,
               redirectUrl: oauthCheckRedirectUrl,
@@ -1100,7 +1166,7 @@ export class OAuthConformanceTest {
         }
         await recordOAuthCheck("oauth_invalid_client", () =>
           runInvalidClientCheck({
-            config: this.config,
+            config: gradingConfig,
             state,
             trackedRequest,
             redirectUrl: oauthCheckRedirectUrl,
@@ -1108,7 +1174,7 @@ export class OAuthConformanceTest {
         );
         await recordOAuthCheck("oauth_invalid_authorize_redirect", () =>
           runInvalidAuthorizeRedirectCheck({
-            config: this.config,
+            config: gradingConfig,
             state,
             trackedRequest,
             redirectUrl: oauthCheckRedirectUrl,
@@ -1116,7 +1182,7 @@ export class OAuthConformanceTest {
         );
         await recordOAuthCheck("oauth_invalid_token", () =>
           runInvalidTokenCheck({
-            config: this.config,
+            config: gradingConfig,
             state,
             trackedRequest,
             redirectUrl: oauthCheckRedirectUrl,
@@ -1125,7 +1191,7 @@ export class OAuthConformanceTest {
         if (oauthCheckRedirectUrl) {
           await recordOAuthCheck("oauth_invalid_redirect", () =>
             runInvalidRedirectCheck({
-              config: this.config,
+              config: gradingConfig,
               state,
               trackedRequest,
               redirectUrl: oauthCheckRedirectUrl,
@@ -1148,21 +1214,21 @@ export class OAuthConformanceTest {
         // a hard failure against normative spec text.
         await recordOAuthCheck("oauth_unauthenticated_challenge", () =>
           runUnauthenticatedChallengeCheck({
-            config: this.config,
+            config: gradingConfig,
             state,
             trackedRequest,
           }),
         );
         await recordOAuthCheck("oauth_resource_metadata_challenge", () =>
           runResourceMetadataChallengeCheck({
-            config: this.config,
+            config: gradingConfig,
             state,
             trackedRequest,
           }),
         );
         await recordOAuthCheck("oauth_stale_session_rejection", () =>
           runStaleSessionRejectionCheck({
-            config: this.config,
+            config: gradingConfig,
             state,
             trackedRequest,
           }),
@@ -1190,6 +1256,15 @@ export class OAuthConformanceTest {
       await interactiveSession?.stop().catch(() => undefined);
     }
 
+    if (versionVerificationGap) {
+      const verificationStep = steps.find((step) => step.step === "authenticated_mcp_request");
+      if (verificationStep?.status === "passed") {
+        verificationStep.status = "skipped";
+        verificationStep.skipReason = "could-not-run";
+        verificationStep.error = { message: versionVerificationGap };
+      }
+    }
+    const gradingConfig = { ...this.config, protocolVersion: wireVersion };
     const derived = deriveOAuthRunOutcome({
       steps,
       flowComplete: state.currentStep === "complete",
@@ -1215,7 +1290,7 @@ export class OAuthConformanceTest {
         // Post-auth verification must speak the negotiated wire era. For 2026
         // the MCP endpoint is stateless (no initialize), so pin the transport;
         // older OAuth flows keep the legacy default (unset).
-        ...(this.config.protocolVersion === "2026-07-28"
+        ...(wireVersion === "2026-07-28"
           ? { mcpProtocolVersion: "2026-07-28" as const }
           : {}),
       };
@@ -1499,22 +1574,28 @@ export class OAuthConformanceTest {
       }
     }
 
+    let summary = buildSummary(gradingConfig, steps, outcome);
+    if (negotiatedVersion && negotiatedVersion !== this.config.protocolVersion) {
+      summary += ` Login began with ${this.config.protocolVersion}. The authenticated server negotiated ${negotiatedVersion}.`;
+    } else if (this.deps.resolveAuthenticatedVersion && !negotiatedVersion) {
+      summary += " The server's MCP version was not confirmed.";
+    }
     const durationMs = Date.now() - startedAt;
 
     return {
       passed,
       outcome,
       ...(incompleteReason ? { incompleteReason } : {}),
-      protocolVersion: this.config.protocolVersion,
+      protocolVersion: gradingConfig.protocolVersion,
       registrationStrategy: this.config.registrationStrategy,
       serverUrl: this.config.serverUrl,
       steps,
-      summary: buildSummary(this.config, steps, outcome),
+      summary,
       durationMs,
       credentials: buildCredentials(state),
       verification,
       ...(profileId ? { profileId } : {}),
-      ...oauthReadiness(this.config, state),
+      ...oauthReadiness(gradingConfig, state),
     };
   }
 }

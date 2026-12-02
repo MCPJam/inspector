@@ -60,13 +60,21 @@ beta; they are listed [after the table](#held-tools).
 | `get_server_skill` | Fetch one skill from a saved MCP server by uri, verified against its manifest digest, advertised frontmatter, and uri identity before any content is returned. | — |
 | `read_server_skill_file` | Read one supporting file of a server-served skill, checked against that skill's own manifest for byte length and digest. | — |
 | `check_host_compatibility` | Check whether a saved MCP server's tools and widgets work on each AI host (Claude, ChatGPT, Cursor, Copilot, Codex, Goose, Mistral, n8n, Perplexity, Cline). | — |
+| `start_claude_readiness_run` | Grade a saved MCP server against Anthropic's connector-directory rules, and get a run id to poll. In beta: refused for organizations outside it. | — |
+| `start_openai_readiness_run` | Grade a saved MCP server against OpenAI's app-directory rules for a declared submission mode, and get a run id to poll. In beta. | — |
+| `start_muse_readiness_run` | Grade a saved MCP server against Meta's Muse connector guidelines, and get a run id to poll. In beta. | — |
+| `get_readiness_run` | Read one readiness run: whether it finished, its grade, the optional model pass, and per-lane coverage. | — |
+| `list_readiness_runs` | List a project's readiness runs, newest first, optionally for one publisher or one server. | — |
+| `cancel_readiness_run` | Stop a readiness run that is still going. The run's final state arrives on a later read. | — |
+| `resume_readiness_run` | Run again a readiness run that stopped on the server, when a read reports it `resumable`. Only the person who started it can. In beta. | — |
+| `get_readiness_report` | Read a finished readiness run's findings, capped and ordered most consequential first, without raw evidence. | — |
 | `start_conformance_run` | Start a conformance run on a saved MCP server with the checks and tool inputs saved for it, and get a run id to poll. Costs no MCPJam credits, but may call the server's tools. | — |
 | `get_conformance_run` | Get a conformance run's status, outcome and score: whether it finished, its grade, and the number are three separate answers. | — |
 | `list_conformance_runs` | List a project's conformance runs, newest first, optionally for one saved server; pass `nextCursor` back as `cursor` for older runs. | — |
 | `get_conformance_report` | Page through a conformance run's failing checks, 50 at a time, each with the suite and id to read it in full. | — |
 | `get_conformance_check` | Read one conformance check in full: its failure, duration, and stored details and output, each capped at 16 KB. | — |
 | `list_eval_suites` | List the eval suites saved in an MCPJam project, with latest-run summaries and pass-rate trends. | ✅ |
-| `list_eval_suite_runs` | List recent runs of an eval suite, newest first, with status, pass/fail result, and summary counts. | ✅ |
+| `list_eval_suite_runs` | List recent runs of an eval suite, newest first, with status, pass/fail result, and summary counts. Without a suite, lists the one holding the project's most recent run; when no listed run has finished, adds the newest one that has. | ✅ |
 | `run_eval_case` | Start an asynchronous run of ONE case in an existing eval suite — a persisted, fully-queryable run scoped to just that case (inspect it with get_eval_run / list_eval_run_iterations / get_eval_run_steps, same as a full run). | — |
 | `run_eval_suite` | Start an asynchronous rerun of an existing eval suite, against one target or several. Fan-out is explicit: a suite with several attached targets refuses with TARGET_REQUIRED unless you name targets or pass allAttached, and each target is one PAID run. | — |
 | `create_eval_suite` | Create a runnable eval suite from authored test cases. | — |
@@ -99,7 +107,9 @@ beta; they are listed [after the table](#held-tools).
 | `backtest_eval_run` | Preview draft assertions against stored evidence; reports missing capture and never changes saved results. | — |
 | `backtest_eval_run_judge` | Preview a draft judge rubric against recorded evidence. Spends model budget without changing saved verdicts; supports continuation. | — |
 | `request_eval_run_judge` | Run LLM-as-judge grading over a finished eval run: each case's final answer is scored against its expected output. SPENDS the organization's model budget; read the results from `get_eval_run`'s `judges.goalCompletion`. | — |
-| `list_project_environments` | List the project environments in an MCPJam project. | — |
+| `build_eval_run_findings` | Build a settled eval run's findings from its recorded evidence: no model call, no quota. On a run never analyzed, a finished build starts the analysis. | — |
+| `request_eval_run_insights` | Start the findings analysis the app's run page runs. Included with MCPJam (no credits); counts against the daily insight quota. Read the result from `get_eval_run`'s `insights.findings`. | — |
+| `cancel_eval_run_insights` | Stop a running eval run analysis, the recovery path for a run stuck pending. | — |
 | `get_project_environment` | Show one project environment: its host, optional standalone server group, pinned skill selection, pinned plugin versions, and its current `revision` (which you pass as `expectedRevision` when updating it). | — |
 | `resolve_project_environment` | Resolve a project environment to the exact execution inputs a run would use right now: the host's current config, the closed server set (including servers contributed by pinned plugin versions), and the resolved plugin versions. | — |
 | `ensure_adhoc_environment` | Get or create an unnamed, content-addressed environment for a composed stack (host plus optional model, sandbox image, server group, and pinned skills). Repeating the same stack reuses one row. Promote it with `name_environment` only when the user asks to keep it. | — |
@@ -109,6 +119,10 @@ beta; they are listed [after the table](#held-tools).
 | `send_chat_message` | Send one message to a project's MCP servers and get the reply plus the raw tool calls, per-call latency and token usage. SPENDS model credits. Send `browser: {policy: …}` initially and `browser: {}` on later browser turns. Pass the returned `sessionId` back to continue. Tools default to `read_only`; `toolMode=auto` may cause real side effects. `idempotencyKey` is required and must be stable across retries. | — |
 | `get_chat_session` | Read a session's metadata and a window of its raw messages, indexed by absolute transcript position — the same indices the trace spans reference. | — |
 | `get_chat_session_trace` | Read a session's per-turn spans: tool latency, token usage, transcript indices. Returns the latest turn by default; page older turns with `afterPromptIndex`, or pass `includeSpans=false` for summaries. | — |
+| `request_session_export` | Export the full, uncut transcripts of a finished swarm run, a finished eval run or up to 500 listed sessions as JSON Lines parts. Pass `waitSeconds` (up to 25) to wait for it. Exports served as links are private to you and deleted after 24 hours; with `destinationId` the parts go into your bucket and follow its policy. | — |
+| `get_session_export` | Read an export's status and counts. Once ready, each read returns fresh part links that work without credentials for about an hour. | — |
+| `summarize_recorded_app_actions` | Count the app actions and client decisions recorded in goal-run sessions. | — |
+| `propose_eval_case` | Turn a Playground chat or goal-run session into a proposed eval case: prompts, replies, capped approvals, app clicks and proposed checks. Save it with `create_eval_case`. | — |
 | `get_capabilities` | Your role, which betas this organization has, your plan's limits, and a `can` block of booleans. Ask this before planning work that authors, launches or publishes — the tool list is the same for every caller and cannot tell you a beta is off. | — |
 | `list_personas` | List the project's reusable synthetic characters — the cast Swarms goals run as. | — |
 | `get_persona` | Get one persona in full, including its behavioural notes. | — |
@@ -130,6 +144,12 @@ beta; they are listed [after the table](#held-tools).
 | `list_goal_run_sessions` | List the chat sessions a goal run produced, with readiness, goal scores and a first-message preview. | — |
 | `launch_goal_run` | Launch a goal run and return immediately with its id. Spends model credits across the whole fan-out; pass an idempotency key. | — |
 | `cancel_goal_run` | Stop a running goal run, settling its in-flight and pending sessions. | — |
+| `get_swarm_run` | Get one swarm run: its state, session and grading counts per goal run, and the launch that started it. Counts are final once `settled` is true. | — |
+| `list_swarm_run_sessions` | List the sessions of every goal run in a swarm run, oldest first. The list is complete once the swarm run is settled. | — |
+| `plan_swarm_run` | Work out what a swarm run launch would start, with nothing launched: each goal's targets, iterations and sessions, any problem that would refuse it, and its funding. | — |
+| `launch_swarm_run` | Launch every goal of a swarm run, of a swarm, or of a list in one call, returning once the first goal starts. Spends credits on every session; requires an idempotency key, so a retry answers with the same launch. | — |
+| `stop_swarm_run` | Stop a swarm run: its launch starts no more goals and every goal run still running stops. Results already collected are kept. | — |
+| `resume_swarm_run` | Start the goals a stopped or interrupted launch did not start, so none starts twice. Spends credits on their sessions. | — |
 | `list_swarms` | List swarm containers — the groups goals are authored under, holding their shared execution config. | — |
 | `get_swarm` | Get one swarm container: its name, defaults and fan-out. | — |
 | `create_swarm` | Create a container to author goals under. Runs nothing. | — |
@@ -182,79 +202,18 @@ beta; they are listed [after the table](#held-tools).
      output unreviewed, while a test lets a human write the row and fails when
      the row stops being true. -->
 
-### Held tools
+### Betas are listed per caller
 
-The catalog is one static list for every caller, so a tool whose feature is in
-beta would be offered to organizations that cannot use it. Until the tool list
-is resolved per caller, these are held off this surface for **everyone**
-(`HELD_WHILE_IN_BETA` in `src/tools/platformTools.ts`, which also writes their
-`EXCLUDED_FROM_CATALOG` reasons). REST, the SDK and the CLI are unaffected.
+Some tools belong to a beta that is on for some organizations only. On each
+request the worker reads which betas are on for the caller
+(`GET /api/v1/me/features`, cached for a minute per token) and lists a beta's
+tools only to a caller whose organization has it. Calling an unlisted tool
+gets the unknown-tool error. Anonymous and guest callers, and any caller whose
+report can't be read, are listed released tools only. Which beta each tool
+belongs to is `OPERATION_FEATURES` in `sdk/src/platform/features.ts`; the
+backend still refuses each call on its own.
 
-- Readiness: `start_claude_readiness_run`, `start_openai_readiness_run`,
-  `start_muse_readiness_run`, `get_readiness_run`, `list_readiness_runs`,
-  `cancel_readiness_run`, `get_readiness_report`
-- Unified sessions: `search_sessions`
-- Registry directory: `search_registry_directory`,
-  `get_registry_directory_server`, `list_registry_directory_sources`,
-  `install_registry_directory_server`
-- Hosted browser: `drive_chat_session_browser`, `observe_chat_session_browser`
-- Cloud Skills: `list_project_skills`, `get_project_skill`
-- Computers: `list_sandbox_images`, `get_sandbox_image`
-- Agent Plugins: `list_project_plugins`, `get_plugin_version`
-- GitHub checks: `list_eval_github_repos`, `connect_eval_github_repo`,
-  `list_eval_check_repos`, `connect_eval_check_repo`
-- Description experiments: `propose_eval_description_rewrite`,
-  `start_eval_description_experiment`, `get_eval_description_experiment`
-- Scheduled runs: `set_eval_suite_schedule`
-
-**The MCP Apps widgets are PAUSED.** `PLATFORM_WIDGETS_ENABLED` in
-`src/shared/platform-widgets.ts` is `false`, so every widget-backed tool —
-including `show_servers`, which stays registered as a plain tool — advertises
-no `_meta.ui`, serves no `ui://` resource, and returns an untagged payload.
-Everything below describes what comes back when that constant is flipped to
-`true`; the view map, resource URIs, payload guards and bundle are untouched
-and still tested, so re-enabling is that one edit.
-
-Widget-backed tools always advertise their MCP Apps `_meta` and always serve
-their `ui://` resource. Statelessly there is no memory of the client's
-`initialize` capabilities when a later request arrives, so per-request gating
-is impossible; always-advertise is a SHOULD deviation from SEP-1865 that leaves
-the MUST (a meaningful `content` array) intact, and `_meta.ui` is inert for
-hosts that do not render apps (see `src/tools/sessionToolRegistrar.ts`). All
-widgets ship in **one** Vite-bundled single-file app (`src/ui/app.tsx`):
-each tool registers its own `ui://mcpjam/...` resource URI (hosts cache
-templates per URI) serving the same HTML, and the worker tags the tool's
-structured content with `widget: <view>` so the app routes the result to
-the right view. The non-widget tools stay plain deliberately:
-`list_projects`/`list_project_servers` defer to the richer `show_servers`,
-`run_eval_suite` returns a receipt the run widgets supersede, and
-`get_eval_iteration_trace`/`list_chat_sessions` and the project-environment
-tools are agent-oriented payloads with no visual form.
-
-Listing tools take an optional `project` (name or ID) and default to the most
-recently updated accessible project. The eval-run polling tools
-(`get_eval_run`, `list_eval_run_iterations`, `get_eval_iteration_trace`)
-require the project the run belongs to — `run_eval_suite` and
-`list_eval_suite_runs` return it, so the loop is self-contained.
-Every tool carries `annotations.title` (Claude's directory reads the title
-there, not from the top-level `title`) and an explicit hint: reads are
-`readOnlyHint: true`, and writes announce `destructiveHint: true` unless they
-are purely additive (create a row or start new work) — updates, replacements,
-cancels, revokes, forced regenerations and anything that runs a third party's
-tool all say destructive. `idempotentHint: true` is claimed only where an
-identical retry was verified to land on the same outcome. The lists live in
-`src/tools/platformTools.ts` (`ADDITIVE_WRITE_NAMES`,
-`IDEMPOTENT_WRITE_NAMES`), and both are opt-in so an unreviewed write gets the
-conservative claim. Two of them SPEND: `run_eval_suite` and `run_eval_case`
-start LLM iterations against the organization's credits.
-`generate_eval_cases` and `import_eval_cases` also call a model, but those are
-on MCPJam — no credits are consumed; generation counts against the
-organization's daily generation quota. By default the
-platform connects the suite's saved server selection — the exact set the run
-snapshot references; `servers` is an explicit override. Naming a disabled
-server runs it (the platform authorizes eval runs by project membership; the
-`enabled` toggle only shapes default connection sets), but stdio servers
-never run hosted, explicitly named or not.
+The table above lists released tools only.
 
 ### Project environments
 
@@ -402,6 +361,9 @@ For developing against the **Home/MCPJam agent** locally, use `npm run dev:local
 (`http://localhost:6274/api/v1`). The inspector's own `npm run dev` starts this
 `dev:local` worker automatically (see `CONTRIBUTING.md`), so you normally don't
 run it by hand.
+`dev`, `dev:local` and `start` first rebuild `../sdk` when its `dist/` is older
+than its sources (`MCPJAM_SKIP_SDK_BUILD=1` skips that), since the worker bundles
+`@mcpjam/sdk/platform` from there.
 Both tenants must have **Client ID Metadata Document** enabled under
 *Connect → Configuration* in the WorkOS dashboard — it's off by default, and
 without it dynamic-client-registration MCP clients will fail to connect.

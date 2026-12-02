@@ -26,6 +26,7 @@
  * retry — the gap the in-memory refs called out and could not close.
  */
 import {
+  composerStateFromEnvironments,
   emptyModelSelection,
   parseStoredModelSelection,
   type EnvironmentComposerState,
@@ -41,8 +42,10 @@ import {
   type SwarmPushIntensity,
 } from "@/components/swarms/swarm-intensity";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
+import { isNamedEnvironment } from "@/lib/environment-label";
 
 const STORAGE_KEY = "mcp-new-swarm-flow-draft";
+const LAST_SETUP_STORAGE_KEY = "mcp-swarm-last-describe";
 const DRAFT_VERSION = 1;
 /** A tab left open across a working day resumes nothing. */
 const DRAFT_MAX_AGE_MS = 4 * 60 * 60 * 1000;
@@ -99,9 +102,16 @@ export function buildEnvironmentSelectionKey(input: {
 
 /** Ids a retry must reuse so the backend replays rows instead of doubling them. */
 export type NewSwarmLaunchIdentity = {
+  /** Saved before anything is created: every row's key and the launch's derive from it. */
   flowId: string | null;
   swarmId: string | null;
-  runGroupId: string | null;
+  /**
+   * The swarm run the server launch replied with, so a reload shows its
+   * progress. Null until it replied, and in drafts written before it existed.
+   */
+  swarmRunId: string | null;
+  /** Part of the launch's key; see `newSwarmLaunchKey`. 0 when absent. */
+  launchAttempt?: number;
   targets: LaunchTarget[] | null;
   /** `environmentSelectionKey` those targets were created for. */
   environmentKey: string | null;
@@ -122,6 +132,8 @@ export type NewSwarmFlowDraft = {
   nameEdited: boolean;
   description: string;
   targetState: EnvironmentComposerState;
+  /** An initialized target can be empty when the user clears the selections. */
+  targetInitialized?: boolean;
   resolvedEnvironmentIds: string[] | null;
   resolvedEnvironments: ProjectEnvironmentView[] | null;
   createdEnvOverlay: ProjectEnvironmentView[];
@@ -131,6 +143,12 @@ export type NewSwarmFlowDraft = {
   reusedIds: string[];
   proposed: ProposedPersona[];
   launchedRuns: SwarmLaunchedRun[];
+  /**
+   * The launch request was still waiting for the server. Its answer died with
+   * the page, so a reload asks for Start swarm again, which replays the launch
+   * by its key.
+   */
+  launching?: boolean;
   /** `launchedRunLabelsRef` as entries — a Map is not JSON. */
   runLabels: [string, string][];
   /**
@@ -154,8 +172,14 @@ type StoredDraft = {
   version: number;
   savedAt: number;
   projectId: string;
+  userId?: string;
   draft: NewSwarmFlowDraft;
 };
+
+type SwarmDescribeSetup = Pick<
+  NewSwarmFlowDraft,
+  "description" | "targetState" | "reusedIds"
+>;
 
 const FLOW_STEPS: NewSwarmFlowStep[] = ["describe", "confirm", "running"];
 const INTENSITIES: SwarmPushIntensity[] = ["quick", "standard", "launch"];
@@ -298,14 +322,19 @@ function isEnvironmentArray(value: unknown): value is ProjectEnvironmentView[] {
   );
 }
 
-function isLaunchIdentity(value: unknown): value is NewSwarmLaunchIdentity {
+/** The fields every draft has; the swarm run id and the attempt came later. */
+function isLaunchIdentity(
+  value: unknown,
+): value is Omit<NewSwarmLaunchIdentity, "swarmRunId" | "launchAttempt"> & {
+  swarmRunId?: unknown;
+  launchAttempt?: unknown;
+} {
   if (!isRecord(value)) return false;
   const nullableString = (field: unknown) =>
     field === null || typeof field === "string";
   return (
     nullableString(value.flowId) &&
     nullableString(value.swarmId) &&
-    nullableString(value.runGroupId) &&
     nullableString(value.environmentKey) &&
     (value.targets === null || isLaunchTargetArray(value.targets))
   );
@@ -373,6 +402,9 @@ function parseDraft(value: unknown): NewSwarmFlowDraft | null {
     nameEdited,
     description: value.description,
     targetState: withModelSelection(value.targetState),
+    ...(typeof value.targetInitialized === "boolean"
+      ? { targetInitialized: value.targetInitialized }
+      : {}),
     resolvedEnvironmentIds: value.resolvedEnvironmentIds,
     resolvedEnvironments: value.resolvedEnvironments,
     createdEnvOverlay: value.createdEnvOverlay,
@@ -381,12 +413,21 @@ function parseDraft(value: unknown): NewSwarmFlowDraft | null {
     reusedIds: value.reusedIds,
     proposed: value.proposed,
     launchedRuns: value.launchedRuns,
+    ...(typeof value.launching === "boolean" ? { launching: value.launching } : {}),
     runLabels: value.runLabels,
     generatingSince: value.generatingSince,
     attachingFile:
       typeof value.attachingFile === "string" ? value.attachingFile : null,
     launch: {
       ...value.launch,
+      swarmRunId:
+        typeof value.launch.swarmRunId === "string"
+          ? value.launch.swarmRunId
+          : null,
+      launchAttempt:
+        typeof value.launch.launchAttempt === "number"
+          ? value.launch.launchAttempt
+          : 0,
       targets: value.launch.targets?.map((target) => {
         if (target.iterationsKey !== undefined) return target;
         if (reusedIds.includes(target.personaId))
@@ -405,6 +446,7 @@ function parseDraft(value: unknown): NewSwarmFlowDraft | null {
 export function saveNewSwarmFlowDraft(
   projectId: string,
   draft: NewSwarmFlowDraft,
+  userId?: string,
 ): void {
   const key = projectId.trim();
   if (!key) return;
@@ -412,13 +454,21 @@ export function saveNewSwarmFlowDraft(
     version: DRAFT_VERSION,
     savedAt: Date.now(),
     projectId: key,
+    userId,
     draft,
   };
+  writeStoredSwarmSetup("sessionStorage", STORAGE_KEY, stored);
+}
+
+function writeStoredSwarmSetup(
+  storage: "sessionStorage" | "localStorage",
+  key: string,
+  value: StoredDraft | SwarmDescribeSetup,
+): void {
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    window[storage].setItem(key, JSON.stringify(value));
   } catch {
-    // Storage unavailable (or full) ⇒ the flow degrades to today's behavior:
-    // in-memory only. Never worth failing the authoring screen over.
+    // If browser storage is blocked or full, the flow continues in memory.
   }
 }
 
@@ -430,6 +480,7 @@ export function saveNewSwarmFlowDraft(
  */
 export function readNewSwarmFlowDraft(
   projectId: string | null | undefined,
+  userId?: string,
 ): NewSwarmFlowDraft | null {
   const key = projectId?.trim();
   if (!key) return null;
@@ -440,6 +491,7 @@ export function readNewSwarmFlowDraft(
     if (!isRecord(parsed)) return null;
     if (parsed.version !== DRAFT_VERSION) return null;
     if (parsed.projectId !== key) return null;
+    if (parsed.userId !== undefined && parsed.userId !== userId) return null;
     if (
       typeof parsed.savedAt !== "number" ||
       Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS
@@ -450,6 +502,86 @@ export function readNewSwarmFlowDraft(
   } catch {
     return null;
   }
+}
+
+function lastSetupKey(projectId: string, userId: string): string {
+  return `${LAST_SETUP_STORAGE_KEY}:${JSON.stringify([userId, projectId])}`;
+}
+
+export function readLastSwarmDescribeSetup(
+  projectId: string,
+  userId: string | undefined,
+): SwarmDescribeSetup | null {
+  if (!userId) return null;
+  try {
+    const raw = localStorage.getItem(lastSetupKey(projectId, userId));
+    if (!raw) return null;
+    const stored: unknown = JSON.parse(raw);
+    if (
+      !isRecord(stored) ||
+      typeof stored.description !== "string" ||
+      !isComposerState(stored.targetState) ||
+      !isStringArray(stored.reusedIds)
+    ) {
+      return null;
+    }
+    return {
+      description: stored.description,
+      targetState: withModelSelection(stored.targetState),
+      reusedIds: stored.reusedIds,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastSwarmDescribeSetup(
+  projectId: string,
+  userId: string | undefined,
+  setup: SwarmDescribeSetup,
+): void {
+  if (!userId) return;
+  writeStoredSwarmSetup("localStorage", lastSetupKey(projectId, userId), setup);
+}
+
+export function restoreLastSwarmTarget(
+  state: EnvironmentComposerState,
+  environments: readonly ProjectEnvironmentView[],
+  hosts: ReadonlyArray<{ hostId: string }>,
+  serverAttachments: ReadonlyArray<{ _id: string }>,
+): EnvironmentComposerState {
+  const savedRows = state.environmentIds.flatMap((id) => {
+    const environment = environments.find(
+      (row) =>
+        row.environmentId === id && !row.archivedAt && isNamedEnvironment(row),
+    );
+    return environment ? [environment] : [];
+  });
+  if (!state.customized && savedRows.length > 0) {
+    return composerStateFromEnvironments(savedRows, {
+      skillsEnabled: true,
+      computersEnabled: true,
+      modelsEnabled: true,
+    });
+  }
+
+  const { stack } = state;
+  return {
+    ...state,
+    environmentIds: savedRows.map((row) => row.environmentId),
+    customized: state.customized || savedRows.length === 0,
+    stack: {
+      ...stack,
+      hostIds: stack.hostIds.filter((id) =>
+        hosts.some((host) => host.hostId === id),
+      ),
+      serverAttachmentId: serverAttachments.some(
+        (group) => group._id === stack.serverAttachmentId,
+      )
+        ? stack.serverAttachmentId
+        : null,
+    },
+  };
 }
 
 /** Drop the draft. Called when the user LEAVES the flow, never on a remount. */

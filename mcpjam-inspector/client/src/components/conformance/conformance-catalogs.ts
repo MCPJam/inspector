@@ -4,6 +4,7 @@
 import {
   APPS_CHECK_CATALOG,
   CHECK_ERAS,
+  checkRunsOnVersion,
   CONFORMANCE_CHECK_METADATA,
   MCP_APPS_CHECK_IDS,
   MCP_CHECK_IDS,
@@ -20,7 +21,7 @@ import {
   TASKS_READINESS_CATALOG,
   type OAuthConformanceCheckId,
 } from "@mcpjam/sdk/browser";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { TASK_ANSWERS_CHECK } from "@/shared/conformance-settings";
 import type { ProtocolVersionPin } from "@/hooks/use-conformance-run";
 import type { CatalogEntry } from "./ConformanceCheckRows";
@@ -33,10 +34,9 @@ import type { CatalogEntry } from "./ConformanceCheckRows";
  */
 export function protocolCatalog(pin: ProtocolVersionPin): CatalogEntry[] {
   const pinnedEra = pin === "auto" ? undefined : PROTOCOL_VERSION_ERAS[pin];
-  return MCP_CHECK_IDS.filter((id) => {
-    const eras = CHECK_ERAS[id] as readonly string[];
-    return pinnedEra === undefined || eras.includes(pinnedEra);
-  }).map((id) => {
+  return MCP_CHECK_IDS.filter(
+    (id) => pin === "auto" || checkRunsOnVersion(id, pin),
+  ).map((id) => {
     const eras = CHECK_ERAS[id] as readonly string[];
     return {
       id,
@@ -76,6 +76,9 @@ export const OAUTH_ADVICE_CATALOG: CatalogEntry[] = MCP_OAUTH_READINESS_IDS.map(
   (id) => ({ id, ...OAUTH_READINESS_CATALOG[id] }),
 );
 
+// Catalog rows carry no spec link: `CatalogRow` builds it from the id and the
+// revision of the list it sits in (`ConformanceSourceVersion`), so a saved
+// run's rows and a pinned pre-run list link the pages they are graded against.
 export const APPS_CATALOG: CatalogEntry[] = MCP_APPS_CHECK_IDS.map((id) => ({
   id,
   ...APPS_CHECK_CATALOG[id],

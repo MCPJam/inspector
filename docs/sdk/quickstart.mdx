@@ -9,7 +9,7 @@ This guide walks you through installing the SDK, connecting to an MCP server, an
 ## Prerequisites
 
 - Node.js 22+
-- An LLM API key (Anthropic, OpenAI, etc.)
+- An LLM API key (Anthropic, OpenAI, etc.) from Step 3 on. Steps 1 and 2 (connect a server and call its tools) need no key.
 
 ## Installation
 
@@ -206,7 +206,7 @@ You can also generate eval code directly from the MCPJam Inspector:
 The copied markdown is a ready-to-use prompt that includes your server's capabilities and the full `@mcpjam/sdk` API reference, so the LLM has everything it needs to write your eval tests.
 
 <Tip>
-To save results to the MCPJam Evals dashboard, set `MCPJAM_API_KEY` to an **MCPJam API key (`sk_…`)** from Settings → API keys and add a `mcpjam: { suiteName: "…" }` block to `run()`. The retired project API keys (`mcpjam_…`) no longer work — see [Saving Results](/sdk/concepts/saving-results).
+To save results to the MCPJam Evals dashboard, set `MCPJAM_API_KEY` to an **MCPJam API key (`sk_…`)** from Settings → API keys and add a `mcpjam: { suiteName: "…" }` block to `run()`. The retired project API keys (`mcpjam_…`) no longer work; see [Saving Results](/sdk/concepts/saving-results).
 </Tip>
 
 ## Next Steps

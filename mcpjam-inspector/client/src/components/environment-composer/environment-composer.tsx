@@ -20,14 +20,16 @@
  * just created (Swarms does, while the live query catches up) and so tests don't
  * need a Convex provider.
  */
-import { useCallback, useMemo, type ReactNode } from "react";
+import { Fragment, useCallback, useMemo, type ReactNode } from "react";
 import { useConvexAuth } from "convex/react";
+import { Button } from "@mcpjam/design-system/button";
 import { toast } from "@/lib/toast";
 import { EnvironmentPicker } from "@/components/project-environments/environment-picker";
 import { ServerPicker } from "@/components/hosts/server-picker";
 import { ClientsPill } from "@/components/environment-composer/clients-pill";
 import { ModelsPill } from "@/components/environment-composer/models-pill";
 import { SkillsPill } from "@/components/environment-composer/skills-pill";
+import { stackSkillChoices } from "@/components/environment-composer/stack-skills";
 import { SandboxImagePill } from "@/components/environment-composer/sandbox-image-pill";
 import {
   composerStateFromEnvironments,
@@ -74,9 +76,31 @@ export const EVALS_COMPOSER_SLOTS: ComposerSlot[] = [
 ];
 
 export const SWARM_COMPOSER_SLOTS: ComposerSlot[] = [
-  ...DEFAULT_COMPOSER_SLOTS,
+  "servers",
+  "skills",
+  "clients",
   "models",
+  "computers",
+  "environments",
 ];
+
+const STRIP_ORDER: ComposerSlot[] = [
+  "environments",
+  "clients",
+  "models",
+  "servers",
+  "skills",
+  "computers",
+];
+
+const GRID_SLOT_LABELS: Record<ComposerSlot, string> = {
+  environments: "Saved environments",
+  servers: "Server",
+  skills: "Skills",
+  clients: "Clients",
+  models: "Models",
+  computers: "Computer",
+};
 
 export function EnvironmentComposer({
   projectId,
@@ -95,7 +119,9 @@ export function EnvironmentComposer({
   serverOptional = true,
   environmentsVocabulary = "environment",
   showTargetCount = true,
+  layout = "strip",
   lockedSlots,
+  onReplaceSavedSetup,
 }: {
   projectId: string;
   /** Selectable saved environments. Archived rows are filtered out here. */
@@ -137,13 +163,14 @@ export function EnvironmentComposer({
    * left.
    */
   lockedSlots?: Partial<Record<"clients" | "servers" | "environments", string>>;
-  /**
-   * Evaluate calls the saved-target picker Clients. Other surfaces keep
-   * Environments so Swarms and the Environments page stay unchanged.
-   */
+  /** Let a caller without an environment picker replace a locked selection. */
+  onReplaceSavedSetup?: () => void;
+  /** Evaluate calls the saved-environment picker Clients. */
   environmentsVocabulary?: "environment" | "client";
   /** A caller rendering its own execution plan can hide the inline count. */
   showTargetCount?: boolean;
+  /** Labeled grid fields render in the order supplied by `slots`. */
+  layout?: "strip" | "grid";
   /**
    * Prefix for this surface's test ids. The suffixes are historical (Swarms was
    * the first surface, hence "target"/"lego") — they are not composer concepts.
@@ -216,12 +243,15 @@ export function EnvironmentComposer({
    * Only while `customized` is false: once the stack is authoritative there is
    * no saved selection left to lose.
    */
-  const stackEditBlock = useMemo<"pins" | "collapse" | "models" | null>(() => {
+  const canReplaceSavedSetup = onReplaceSavedSetup !== undefined;
+  const stackEditBlock = useMemo(() => {
     if (value.customized || value.environmentIds.length === 0) return null;
     const selected = value.environmentIds
       .map((id) => liveEnvironments.find((e) => e.environmentId === id))
       .filter((e): e is NonNullable<typeof e> => Boolean(e));
-    if (selected.length !== value.environmentIds.length) return null;
+    if (selected.length !== value.environmentIds.length) {
+      return canReplaceSavedSetup ? "missing" : null;
+    }
     if (environmentsCarryPluginPins(selected)) return "pins";
     if (!modelsEnabled && environmentsCarryModels(selected)) return "models";
     return environmentsExceedOneStack(selected, {
@@ -232,6 +262,7 @@ export function EnvironmentComposer({
       ? "collapse"
       : null;
   }, [
+    canReplaceSavedSetup,
     liveEnvironments,
     modelsEnabled,
     sandboxImagesEnabled,
@@ -405,138 +436,165 @@ export function EnvironmentComposer({
     ],
   );
 
-  return (
-    <div className={cn("space-y-3", className)}>
-      <div
-        className="flex min-w-0 flex-wrap items-center gap-2"
-        data-testid={testId("lego-strip")}
-      >
-        {showEnvironmentsSlot
-          ? withLock(
-              "environments",
-              <EnvironmentPicker
-                projectId={projectId}
-                value={
-                  maxTargets === 1
-                    ? value.environmentIds[0] ?? null
-                    : value.environmentIds
-                }
-                onChange={(next: string | string[] | null) =>
-                  handleEnvironmentsChange(
-                    Array.isArray(next) ? next : next ? [next] : [],
-                  )
-                }
-                multi={maxTargets > 1}
-                max={maxTargets}
-                disabled={disabled || Boolean(lockedSlots?.environments)}
-                emptyLabel={
-                  environmentsVocabulary === "client"
-                    ? maxTargets === 1
-                      ? "Select a client"
-                      : "No clients · pick some"
-                    : maxTargets === 1
-                    ? "Select an environment"
-                    : "No environments · pick some"
-                }
-                headingLabel={
-                  environmentsVocabulary === "client"
-                    ? maxTargets > 1
-                      ? "Clients · run order"
-                      : "Clients"
-                    : undefined
-                }
-                emptyProjectLabel={
-                  environmentsVocabulary === "client"
-                    ? "No clients in this project yet."
-                    : undefined
-                }
-                triggerTestId={testId("environments-picker")}
-                triggerAriaLabel={
-                  environmentsVocabulary === "client"
-                    ? "Clients"
-                    : "Environments"
-                }
-                inModal={inModal}
-                footerSlot={environmentPickerFooter}
-              />,
-            )
-          : null}
-        {showClientsSlot
-          ? withLock(
-              "clients",
-              <ClientsPill
-                projectId={projectId}
-                value={value.stack.hostIds}
-                onChange={(hostIds) => patchStack({ hostIds })}
-                max={maxTargets}
-                disabled={slotsDisabled || Boolean(lockedSlots?.clients)}
-                testId={testId("clients-picker")}
-                inModal={inModal}
-                budget={budget}
-              />,
-            )
-          : null}
-        {modelsEnabled ? (
-          <ModelsPill
+  const slotControls: Record<ComposerSlot, ReactNode> = {
+    environments: showEnvironmentsSlot
+      ? withLock(
+          "environments",
+          <EnvironmentPicker
             projectId={projectId}
-            // The stack's own contract says a state can genuinely arrive
-            // without a selection (a draft persisted before the field existed),
-            // and that a missed guard should read as "client defaults" rather
-            // than throw mid-render. Every other reader here goes through
-            // `modelChoiceCount`, which absorbs it; this was the one that
-            // dereferenced the value directly.
-            value={value.stack.modelSelection ?? emptyModelSelection()}
-            onChange={(modelSelection) => patchStack({ modelSelection })}
-            mode="multiple"
-            disabled={slotsDisabled}
-            testId={testId("models-picker")}
+            value={
+              maxTargets === 1
+                ? value.environmentIds[0] ?? null
+                : value.environmentIds
+            }
+            onChange={(next: string | string[] | null) =>
+              handleEnvironmentsChange(
+                Array.isArray(next) ? next : next ? [next] : [],
+              )
+            }
+            multi={maxTargets > 1}
+            max={maxTargets}
+            disabled={disabled || Boolean(lockedSlots?.environments)}
+            emptyLabel={
+              environmentsVocabulary === "client"
+                ? maxTargets === 1
+                  ? "Select a client"
+                  : "No clients · pick some"
+                : maxTargets === 1
+                  ? "Select an environment"
+                  : "No environments · pick some"
+            }
+            headingLabel={
+              environmentsVocabulary === "client"
+                ? maxTargets > 1
+                  ? "Clients · run order"
+                  : "Clients"
+                : undefined
+            }
+            emptyProjectLabel={
+              environmentsVocabulary === "client"
+                ? "No clients in this project yet."
+                : undefined
+            }
+            triggerTestId={testId("environments-picker")}
+            triggerAriaLabel={
+              environmentsVocabulary === "client" ? "Clients" : "Environments"
+            }
+            inModal={inModal}
+            footerSlot={environmentPickerFooter}
+          />,
+        )
+      : null,
+    clients: showClientsSlot
+      ? withLock(
+          "clients",
+          <ClientsPill
+            projectId={projectId}
+            value={value.stack.hostIds}
+            onChange={(hostIds) => patchStack({ hostIds })}
+            max={maxTargets}
+            disabled={slotsDisabled || Boolean(lockedSlots?.clients)}
+            testId={testId("clients-picker")}
+            showSelection={layout === "grid"}
             inModal={inModal}
             budget={budget}
-            clientDefaultLabel={inheritedClientDefaultLabel}
-            harnessTargets={harnessTargets}
-          />
-        ) : null}
-        {showServersSlot
-          ? withLock(
-              "servers",
-              <ServerPicker
-                projectId={projectId}
-                value={value.stack.serverAttachmentId}
-                onChange={(serverAttachmentId) =>
-                  patchStack({ serverAttachmentId })
-                }
-                disabled={slotsDisabled || Boolean(lockedSlots?.servers)}
-                emptyTriggerLabel={emptyServerLabel}
-                triggerTestId={testId("servers-picker")}
-                onClearSelection={() =>
-                  patchStack({ serverAttachmentId: null })
-                }
-                offerClear={serverOptional}
-                inModal={inModal}
-              />,
-            )
-          : null}
-        {showSkillsSlot ? (
-          <SkillsPill
+          />,
+        )
+      : null,
+    models: modelsEnabled ? (
+      <ModelsPill
+        projectId={projectId}
+        // The stack's own contract says a state can genuinely arrive
+        // without a selection (a draft persisted before the field existed),
+        // and that a missed guard should read as "client defaults" rather
+        // than throw mid-render. Every other reader here goes through
+        // `modelChoiceCount`, which absorbs it; this was the one that
+        // dereferenced the value directly.
+        value={value.stack.modelSelection ?? emptyModelSelection()}
+        onChange={(modelSelection) => patchStack({ modelSelection })}
+        mode="multiple"
+        disabled={slotsDisabled}
+        testId={testId("models-picker")}
+        variant={layout === "grid" ? "workspace" : "pill"}
+        inModal={inModal}
+        budget={budget}
+        clientDefaultLabel={inheritedClientDefaultLabel}
+        harnessTargets={harnessTargets}
+      />
+    ) : null,
+    servers: showServersSlot
+      ? withLock(
+          "servers",
+          <ServerPicker
             projectId={projectId}
-            value={value.stack.skillSelection}
-            onChange={(skillSelection) => patchStack({ skillSelection })}
-            disabled={slotsDisabled}
-            testId={testId("skills-picker")}
-            inModal={inModal}
-          />
-        ) : null}
-        {showComputersSlot ? (
-          <SandboxImagePill
-            projectId={projectId}
-            value={value.stack.computerEnvironmentId}
-            onChange={(computerEnvironmentId) =>
-              patchStack({ computerEnvironmentId })
+            value={value.stack.serverAttachmentId}
+            onChange={(serverAttachmentId) =>
+              patchStack({ serverAttachmentId })
             }
-            disabled={slotsDisabled}
-            testId={testId("sandbox-image")}
-          />
-        ) : null}
+            disabled={slotsDisabled || Boolean(lockedSlots?.servers)}
+            emptyTriggerLabel={emptyServerLabel}
+            triggerTestId={testId("servers-picker")}
+            variant={layout === "grid" ? "field" : "pill"}
+            onClearSelection={() =>
+              patchStack({ serverAttachmentId: null })
+            }
+            offerClear={serverOptional}
+            inModal={inModal}
+          />,
+        )
+      : null,
+    skills: showSkillsSlot ? (
+      <SkillsPill
+        projectId={projectId}
+        value={value.stack.skillSelection}
+        onChange={(skillSelection) => patchStack({ skillSelection })}
+        // A saved environment's scope and server skills ride in its stack.
+        {...stackSkillChoices(value.stack, patchStack)}
+        disabled={slotsDisabled}
+        testId={testId("skills-picker")}
+        variant={layout === "grid" ? "field" : "pill"}
+        inModal={inModal}
+      />
+    ) : null,
+    computers: showComputersSlot ? (
+      <SandboxImagePill
+        projectId={projectId}
+        value={value.stack.computerEnvironmentId}
+        onChange={(computerEnvironmentId) =>
+          patchStack({ computerEnvironmentId })
+        }
+        disabled={slotsDisabled}
+        testId={testId("sandbox-image")}
+      />
+    ) : null,
+  };
+
+  return (
+    <div className={cn("space-y-3", layout === "grid" && "@container", className)}>
+      <div
+        className={
+          layout === "grid"
+            ? "grid min-w-0 gap-2.5 @min-[19rem]:grid-cols-2 @min-[40rem]:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] @min-[40rem]:has-[[data-slot=skills]]:has-[[data-slot=models]]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.75fr)_minmax(0,1.31fr)_minmax(0,1.25fr)]"
+            : "flex min-w-0 flex-wrap items-center gap-2"
+        }
+        data-testid={testId("lego-strip")}
+      >
+        {(layout === "grid" ? slots : STRIP_ORDER).map((slot) => {
+          const control = slotControls[slot];
+          if (!control) return null;
+          return layout === "grid" ? (
+            <div key={slot} data-slot={slot} className="min-w-0 space-y-1.5">
+              <span className="block text-xs font-medium text-foreground dark:text-muted-foreground">
+                {GRID_SLOT_LABELS[slot]}
+              </span>
+              <div className="min-w-0 [&_button]:max-w-full dark:[&_button[data-state=closed]]:bg-muted/30">
+                {control}
+              </div>
+            </div>
+          ) : (
+            <Fragment key={slot}>{control}</Fragment>
+          );
+        })}
       </div>
 
       {/* Only when the caller asked for the environment slot: a surface that
@@ -546,7 +604,7 @@ export function EnvironmentComposer({
           — folding in `environmentsEnabled` would leave a viewer without the
           environments flag staring at a fully greyed-out strip with nothing
           explaining why. */}
-      {stackEditBlock && !disabled && environmentsSlotRequested ? (
+      {stackEditBlock && !disabled && environmentsSlotRequested && !canReplaceSavedSetup ? (
         <p
           className="text-[11px] text-muted-foreground"
           data-testid={testId("collapse-hint")}
@@ -557,6 +615,30 @@ export function EnvironmentComposer({
             ? "This selection pins a model override, which this strip can't carry — editing the stack would run the client default instead. Change the environment selection instead."
             : "These environments don't share one setup — they differ by client or by their server group, skills or image — so editing the stack would change what some of them run. Change the environment selection instead."}
         </p>
+      ) : null}
+      {stackEditBlock && !disabled && onReplaceSavedSetup ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p
+            className="text-xs text-muted-foreground"
+            data-testid={testId("collapse-hint")}
+          >
+            {stackEditBlock === "missing"
+              ? "A saved environment is no longer available. Edit the setup to pick its replacements."
+              : stackEditBlock === "pins"
+                ? "Editing this setup removes its pinned plugin versions."
+                : stackEditBlock === "models"
+                  ? "Editing this setup uses the client’s default model."
+                  : "Editing this setup applies one configuration across its clients."}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onReplaceSavedSetup}
+          >
+            Edit setup
+          </Button>
+        </div>
       ) : null}
       {modelsEnabled &&
       slots.includes("models") &&
