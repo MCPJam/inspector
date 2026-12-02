@@ -869,11 +869,16 @@ function LivePartSwitch({
               onSendFollowUp={
                 interactive && !renderOverride?.readOnly
                   ? (text: string) =>
-                      onSendFollowUp(text, {
-                        toolCallId: toolInfo.toolCallId,
-                        toolName: toolInfo.toolName,
-                        ...(toolServerId ? { serverId: toolServerId } : {}),
-                      })
+                      onSendFollowUp(
+                        text,
+                        toolInfo.toolCallId
+                          ? {
+                              toolCallId: toolInfo.toolCallId,
+                              toolName: toolInfo.toolName,
+                              ...(toolServerId ? { serverId: toolServerId } : {}),
+                            }
+                          : undefined,
+                      )
                   : undefined
               }
               onCallTool={
