@@ -64,6 +64,32 @@ describe("CaniuseComparePage", () => {
     }
   });
 
+  it("fades the intro out after its last prompt", async () => {
+    vi.resetModules();
+    const { CaniuseComparePage: FreshPage } = await import("../CaniuseComparePage");
+    vi.useFakeTimers();
+    try {
+      render(
+        <MemoryRouter initialEntries={["/compare"]}>
+          <FreshPage />
+        </MemoryRouter>,
+      );
+      act(() => vi.advanceTimersByTime(1400));
+      act(() => vi.advanceTimersByTime(1400));
+      expect(screen.getByText("Events", { exact: true, selector: ".caniuse-prompt span" })).toBeVisible();
+      expect(document.querySelector(".caniuse-intro[data-leaving]")).toBeNull();
+      act(() => vi.advanceTimersByTime(1400));
+      expect(document.querySelector(".caniuse-intro[data-leaving]")).toBeInTheDocument();
+      expect(screen.getByText("Events", { exact: true, selector: ".caniuse-prompt span" })).toBeInTheDocument();
+      fireEvent.animationEnd(document.querySelector(".caniuse-prompt")!);
+      expect(document.querySelector(".caniuse-intro")).toBeInTheDocument();
+      fireEvent.animationEnd(document.querySelector(".caniuse-intro")!);
+      expect(document.querySelector(".caniuse-intro")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("qualifies the Events score with the probed-client denominator", () => {
     render(
       <MemoryRouter initialEntries={["/compare?capability=event-delivery"]}>
@@ -107,7 +133,10 @@ describe("CaniuseComparePage", () => {
       for (const [index, client] of ["Claude", "ChatGPT", "Cursor"].entries()) {
         expect(rows[index]).toHaveTextContent(client);
         expect(rows[index].querySelector("[data-support-level]")).toBeInTheDocument();
-        const date = rows[index].querySelector("time");
+        expect(rows[index].querySelector("time")).toBeNull();
+        const replace = screen.getByRole("button", { name: `Replace ${client}` });
+        expect(replace).toHaveAccessibleDescription(/^Verified on \d{4}-\d{2}-\d{2}$/);
+        const date = replace.querySelector("time");
         expect(date).toHaveAttribute("datetime", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
         expect(date?.querySelector(".whitespace-nowrap")).toHaveTextContent(
           /^\d{4}-\d{2}-\d{2}$/,

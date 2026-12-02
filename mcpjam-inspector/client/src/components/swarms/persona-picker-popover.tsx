@@ -18,6 +18,7 @@
  *    never be unchecked from inside the popover would be a lie.
  */
 import { Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Popover,
@@ -58,6 +59,8 @@ export function PersonaPickerPopover({
   triggerTestId,
   listTestId,
   showTriggerIcon = true,
+  triggerIcon,
+  triggerVariant = "secondary",
 }: {
   personas: readonly PersonaPickerOption[];
   open: boolean;
@@ -72,18 +75,21 @@ export function PersonaPickerPopover({
   listTestId?: string;
   /** Mockup omits the plus on Confirm's "Add existing persona". */
   showTriggerIcon?: boolean;
+  triggerIcon?: ReactNode;
+  triggerVariant?: "secondary" | "outline";
 }) {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <Button
           type="button"
-          variant="secondary"
+          variant={triggerVariant}
           size={triggerSize}
           className={triggerClassName}
           data-testid={triggerTestId}
         >
-          {showTriggerIcon ? <Plus className="mr-1.5 size-4" /> : null}
+          {triggerIcon ??
+            (showTriggerIcon ? <Plus className="mr-1.5 size-4" /> : null)}
           {triggerLabel}
         </Button>
       </PopoverTrigger>

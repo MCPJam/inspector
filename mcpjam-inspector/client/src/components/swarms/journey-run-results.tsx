@@ -801,6 +801,7 @@ export function SwarmLiveStreamPane({
             chromeDensity="compact"
             hideToolbar
             forcedViewMode={showReplay ? "browser" : viewMode}
+            hideInternalScreenshotCalls
             isLoading={isStreaming && !fallbackTrace}
             fillContent
             frame="none"

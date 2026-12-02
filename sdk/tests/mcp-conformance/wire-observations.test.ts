@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { WireObservationRecorder } from "../../src/mcp-conformance/wire-observations.js";
-import type { RawExchange } from "../../src/mcp-conformance/raw-capture.js";
+import { parseSseEvents, type RawExchange } from "../../src/mcp-conformance/raw-capture.js";
 
 function exchange(options: {
   requestBody?: unknown;
   responseBody?: unknown;
   sse?: unknown[];
+  /** HTTP method of the request. POST by default. */
+  httpMethod?: string;
+  /** HTTP status of the answer. 200 by default. */
+  status?: number;
 }): RawExchange {
   const bodyText =
     options.requestBody === undefined
@@ -13,7 +17,7 @@ function exchange(options: {
       : JSON.stringify(options.requestBody);
   return {
     request: {
-      method: "POST",
+      method: options.httpMethod ?? "POST",
       url: "http://localhost/mcp",
       headers: {},
       bodyText,
@@ -22,7 +26,7 @@ function exchange(options: {
         : {}),
     },
     response: {
-      status: 200,
+      status: options.status ?? 200,
       statusText: "OK",
       headers: {},
       bodyText: "",
@@ -160,6 +164,19 @@ describe("request-id determinability", () => {
 });
 
 describe("stream messages", () => {
+  it("records complete SSE events and ignores an unfinished frame", () => {
+    const recorder = new WireObservationRecorder();
+    const reply = { jsonrpc: "2.0", id: 1, result: { tools: [] } };
+    const raw = exchange({
+      requestBody: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    });
+    raw.response.sse = parseSseEvents(
+      `data: ${JSON.stringify(reply)}\n\ndata: {"id":2}\n`,
+    );
+    recorder.recordExchange(raw);
+    expect(recorder.observations.map(({ message }) => message)).toEqual([reply]);
+  });
+
   it("records frames the buffering capture cannot see", () => {
     const recorder = new WireObservationRecorder();
     recorder.recordStreamMessages(
@@ -186,5 +203,54 @@ describe("nothing to record", () => {
       exchange({ requestBody: { jsonrpc: "2.0", method: "x" } }),
     );
     expect(recorder.size).toBe(0);
+  });
+});
+
+describe("an HTTP error answer to GET or DELETE (catalog 44.P5)", () => {
+  // GET and DELETE carry no JSON-RPC message, and the spec sets no rule for
+  // the body of their HTTP error answer ("The server MAY respond to this
+  // request with HTTP 405 Method Not Allowed", 2025-11-25 transports.mdx:219).
+  // A JSON body there is not a JSON-RPC message to grade.
+  it.each(["GET", "DELETE"])(
+    "records nothing for a 405 to %s whose JSON body is not JSON-RPC",
+    (httpMethod) => {
+      const recorder = new WireObservationRecorder();
+      recorder.recordExchange(
+        exchange({
+          httpMethod,
+          status: 405,
+          responseBody: { detail: "Method Not Allowed" },
+        })
+      );
+      expect(recorder.size).toBe(0);
+    }
+  );
+
+  it("still records a JSON-RPC body on that answer", () => {
+    const recorder = new WireObservationRecorder();
+    recorder.recordExchange(
+      exchange({
+        httpMethod: "DELETE",
+        status: 400,
+        responseBody: {
+          jsonrpc: "2.0",
+          id: "x",
+          error: { code: -32600, message: "Bad session" },
+        },
+      })
+    );
+    expect(recorder.size).toBe(1);
+  });
+
+  it("still records a non-JSON-RPC body on an HTTP error to POST", () => {
+    const recorder = new WireObservationRecorder();
+    recorder.recordExchange(
+      exchange({
+        requestBody: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        status: 400,
+        responseBody: { detail: "Bad request" },
+      })
+    );
+    expect(recorder.size).toBe(1);
   });
 });

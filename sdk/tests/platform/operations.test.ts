@@ -1041,6 +1041,27 @@ describe("runEvalSuiteOperation", () => {
     expect(callsTo(fetchMock, "/servers")).toHaveLength(0);
   });
 
+  it("forwards a run mode, and refuses one that isn't live or frozen", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    await runEvalSuiteOperation.execute(
+      { suite: "Smoke", mode: "frozen" },
+      { client }
+    );
+
+    const createCall = fetchMock.mock.calls.find(([target]) =>
+      String(target).endsWith("/eval-runs")
+    );
+    expect(JSON.parse(String((createCall?.[1] as RequestInit).body))).toEqual({
+      suiteId: "suite-1",
+      mode: "frozen",
+    });
+    expect(
+      runEvalSuiteOperation.inputSchema.safeParse({ suite: "Smoke", mode: "replay" })
+        .success
+    ).toBe(false);
+  });
+
   it("resolves explicit server selectors by name or id and deduplicates", async () => {
     const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
 
@@ -1246,6 +1267,26 @@ describe("runEvalCaseOperation", () => {
     expect(body.serverNames).toEqual(["Echo"]);
   });
 
+  it("forwards a frozen run's mode", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    await runEvalCaseOperation.execute(
+      { suite: "Smoke", case: "echo works", mode: "frozen" },
+      { client }
+    );
+
+    const runCall = fetchMock.mock.calls.find(
+      (call) =>
+        String(call[0]).endsWith("/eval-runs") &&
+        (call[1] as RequestInit | undefined)?.method === "POST"
+    );
+    expect(JSON.parse(String((runCall?.[1] as RequestInit).body))).toEqual({
+      suiteId: "suite-1",
+      caseIds: ["case-1"],
+      mode: "frozen",
+    });
+  });
+
   it("requires a suite and a case", () => {
     expect(
       runEvalCaseOperation.inputSchema.safeParse({ suite: "Smoke" }).success
@@ -1354,6 +1395,46 @@ describe("createEvalSuiteOperation", () => {
     const body = JSON.parse(String((createCall?.[1] as RequestInit).body));
     expect(body.tests[0].predicates).toEqual(gate);
     expect(body.tests[0]).not.toHaveProperty("checks");
+  });
+
+  it("sends a case's replies and approval rules to the suite", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+    const inputAnswers = [
+      {
+        server: "flights",
+        tool: "plan_trip",
+        action: "accept",
+        content: { city: "Lima" },
+      },
+    ];
+    const toolApprovals = [
+      { server: "flights", tool: "book_flight", action: "approve", times: 1 },
+    ];
+
+    // Parsed first, as the CLI and the MCP tool do: the schema is what
+    // decides which fields survive.
+    const input = createEvalSuiteOperation.inputSchema.parse({
+      name: "Recorded",
+      servers: ["echo"],
+      model: "anthropic/claude-haiku-4.5",
+      cases: [
+        {
+          title: "books a flight",
+          steps: [{ id: "s1", kind: "prompt", prompt: "book it" }],
+          inputAnswers,
+          toolApprovals,
+        },
+      ],
+    });
+    await createEvalSuiteOperation.execute(input, { client });
+
+    const createCall = fetchMock.mock.calls.find(
+      ([target, init]) =>
+        String(target).endsWith("/eval-suites") &&
+        (init as RequestInit | undefined)?.method === "POST"
+    );
+    const body = JSON.parse(String((createCall?.[1] as RequestInit).body));
+    expect(body.tests[0]).toMatchObject({ inputAnswers, toolApprovals });
   });
 
   it("refuses a case that sets both `checks` and `predicates`", async () => {
@@ -2452,6 +2533,14 @@ describe("operation catalog consistency", () => {
     create_reviewer_handoff: { submission: "sub", attempt: "att" },
     cancel_reviewer_attempt: { submission: "sub", attempt: "att" },
     get_directory_submission_handoff: { submission: "sub" },
+    get_publishing_pack: { submission: "sub" },
+    generate_publishing_pack: { submission: "sub", expectedRevision: 0 },
+    update_publishing_pack: { submission: "sub", expectedRevision: 0, edits: {} },
+    verify_publishing_pack_video: { submission: "sub", expectedRevision: 0 },
+    save_publishing_pack_revision: { submission: "sub", expectedRevision: 0, idempotencyKey: "key" },
+    list_publishing_pack_revisions: { submission: "sub" },
+    compare_publishing_pack: { submission: "sub" },
+    download_publishing_pack: { submission: "sub", number: 1, kind: "pack" },
     list_directory_submission_findings: { submission: "sub" },
     get_directory_submission_finding: {
       submission: "sub",
@@ -2759,6 +2848,7 @@ describe("operation catalog consistency", () => {
     },
     drive_chat_session_browser: { op: "close", sessionId: "cs_1" },
     observe_chat_session_browser: { op: "trace", sessionId: "cs_1" },
+    get_chat_turn_approvals: { turnId: "turn_1" },
     get_chat_session: { sessionId: "cs_1" },
     get_chat_session_trace: { sessionId: "cs_1" },
     request_session_export: { swarmRunId: "w" },
@@ -2778,15 +2868,8 @@ describe("operation catalog consistency", () => {
     },
     delete_export_destination: { organization: "o", destination: "d" },
     test_export_destination: { organization: "o", destination: "d" },
-    compile_recorded_app_case: {
-      sessionId: "cs_1",
-      toolCallId: "call_1",
-      caseId: "case-1",
-      title: "Replay a recorded form",
-      serverName: "server",
-      assertions: [{ kind: "textVisible", toolName: "open_form", text: "Saved" }],
-    },
     summarize_recorded_app_actions: { sessionIds: ["cs_1"] },
+    propose_eval_case: { session: "cs_1" },
     render_server_widget: { server: "srv", toolName: "show_map" },
     delete_sandbox_image: { image: "i" },
     search_registry_directory: {},
@@ -2960,6 +3043,10 @@ describe("operation catalog consistency", () => {
       "publish_study",
       "unpublish_study",
       "update_project_environment",
+      "generate_publishing_pack",
+      "update_publishing_pack",
+      "verify_publishing_pack_video",
+      "save_publishing_pack_revision",
       "restore_project_environment",
       "create_sandbox_image",
       "update_sandbox_image",

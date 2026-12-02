@@ -73,6 +73,7 @@
 .:CONFORMANCE_PROFILE_IDS	not-applicable undocumented
 .:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable undocumented
 .:CONFORMANCE_SUITE_KINDS	not-applicable undocumented
+.:CONTEXT_LENGTH_EXCEEDED_MESSAGE	app-internal
 .:CORE_REVISIONS	not-applicable undocumented
 .:CORE_WIRE_SCHEMAS	not-applicable undocumented
 .:CORPUS_LOCK_VERSION	app-internal
@@ -223,6 +224,7 @@
 .:MCP_APPS_CHECK_CATEGORIES	app-internal
 .:MCP_APPS_CHECK_IDS	app-internal
 .:MCP_APPS_READINESS_IDS	python
+.:MCP_APPS_SELECTABLE_CHECK_IDS	app-internal
 .:MCP_AUTHORIZATION_SERVER_METADATA_FORMS	not-applicable undocumented
 .:MCP_CHECK_CATEGORIES	app-internal
 .:MCP_CHECK_IDS	app-internal
@@ -501,6 +503,7 @@
 .:buildOutcomeSummary	not-applicable undocumented
 .:buildPathKey	not-applicable undocumented
 .:buildProtectedResourceMetadataCandidates	not-applicable undocumented
+.:buildPublishingArtifacts	app-internal
 .:buildRunCompareReport	app-internal
 .:buildRunEvaluatorContext	not-applicable undocumented
 .:buildRunUrl	not-applicable undocumented
@@ -511,6 +514,7 @@
 .:buildXaaJwtBearerRequest	app-internal
 .:calculateLatencyStats	app-internal
 .:calculatePercentile	not-applicable undocumented
+.:callDirectoryJsonRpc	app-internal
 .:canDeclareTasksExtension	app-internal
 .:canRunConformance	app-internal
 .:cancellationLeafForVersion	not-applicable undocumented
@@ -559,6 +563,7 @@
 .:comparableAdvertisedFrontmatter	not-applicable undocumented
 .:compareCoreRevisions	not-applicable undocumented
 .:compareOpenAISnapshots	not-applicable undocumented
+.:comparePublishingDrafts	app-internal
 .:compareVariantPreferences	not-applicable undocumented
 .:comparisonKey	not-applicable undocumented
 .:composeAbortSignals	app-internal
@@ -570,6 +575,7 @@
 .:conformanceProfileDigest	not-applicable undocumented
 .:connectDirectoryReviewer	not-applicable undocumented
 .:connectionKey	app-internal
+.:contextLengthCounts	app-internal
 .:contrastRatio	not-applicable undocumented
 .:coreSpec	not-applicable undocumented
 .:createConformanceRunReporter	not-applicable undocumented
@@ -659,6 +665,7 @@
 .:draftDirectoryTestPlan	app-internal
 .:driveTaskToTerminal	app-internal
 .:earlyToolInputError	app-internal
+.:editPublishingDraft	app-internal
 .:encodeMcpHeaderValue	not-applicable undocumented
 .:enumeratedResources	app-internal
 .:errorEvaluatorResult	not-applicable undocumented
@@ -744,6 +751,7 @@
 .:gatherMuseReadinessEvidence	python
 .:gatherOpenAIReadinessEvidence	app-internal
 .:generateCodeChallenge	app-internal
+.:generatePublishingDraft	app-internal
 .:generateRandomString	app-internal
 .:generateUrlPolyfillScript	app-internal
 .:getConfidentialCimdReflectorMetadata	app-internal
@@ -793,6 +801,7 @@
 .:initXaaClientKeyPair	not-applicable undocumented
 .:injectOpenAICompat	app-internal
 .:injectScripts	app-internal
+.:inspectPublishingPlugin	app-internal
 .:isAiExecutionRefusalCode	not-applicable undocumented
 .:isAuthError	app-internal
 .:isAuthorizationRequiredCheck	not-applicable undocumented
@@ -1012,9 +1021,12 @@
 .:projectOAuthTraceSnapshot	not-applicable undocumented
 .:projectToolResultByRule	app-internal
 .:promptsToEvalResult	not-applicable undocumented
+.:proposedPublishingVersion	app-internal
 .:protectedResourceMetadataUrls	app-internal
 .:protocolEra	app-internal
 .:protocolVersionLabel	not-applicable undocumented
+.:publishingHttpsUrl	app-internal
+.:publishingPackGaps	app-internal
 .:readDeclaredInputCapabilities	not-applicable undocumented
 .:readDirectoryJsonPath	not-applicable undocumented
 .:readEvalRunDecisionSummary	app-internal
@@ -1609,6 +1621,7 @@ browser:clientDeclaresSkillsExtension	not-applicable JavaScript runtime entry po
 browser:clientExtensionIds	not-applicable JavaScript runtime entry point
 browser:comparableAdvertisedFrontmatter	not-applicable JavaScript runtime entry point
 browser:compareCoreRevisions	not-applicable JavaScript runtime entry point
+browser:comparePublishingDrafts	app-internal
 browser:comparisonKey	not-applicable JavaScript runtime entry point
 browser:computeCaptureContextHash	not-applicable JavaScript runtime entry point
 browser:computeConformanceScore	not-applicable JavaScript runtime entry point
@@ -1617,6 +1630,7 @@ browser:computeSkillVersionHash	not-applicable JavaScript runtime entry point
 browser:conformanceCheckSourceUrl	not-applicable JavaScript runtime entry point
 browser:conformanceProfile	not-applicable JavaScript runtime entry point
 browser:conformanceProfileDigest	not-applicable JavaScript runtime entry point
+browser:contextLengthCounts	not-applicable JavaScript runtime entry point
 browser:coreSpec	not-applicable JavaScript runtime entry point
 browser:createInitialXAAFlowState	not-applicable JavaScript runtime entry point
 browser:createOAuthStateMachine	not-applicable JavaScript runtime entry point
@@ -1666,6 +1680,7 @@ browser:discoverOAuthMetadata	not-applicable JavaScript runtime entry point
 browser:discoverOAuthProtectedResourceMetadata	not-applicable JavaScript runtime entry point
 browser:discoverOAuthServerInfo	not-applicable JavaScript runtime entry point
 browser:draftDirectoryTestPlan	not-applicable JavaScript runtime entry point
+browser:editPublishingDraft	app-internal
 browser:encodeMcpHeaderValue	not-applicable JavaScript runtime entry point
 browser:evaluateIdJagClientMetadata	not-applicable JavaScript runtime entry point
 browser:evaluateMcpHeaders	not-applicable JavaScript runtime entry point
@@ -1697,6 +1712,7 @@ browser:formatExecutionDeviationLine	not-applicable JavaScript runtime entry poi
 browser:formatExecutionProvenanceLine	not-applicable JavaScript runtime entry point
 browser:formatJWTTimestamp	not-applicable JavaScript runtime entry point
 browser:formatMuseClassificationSheet	not-applicable JavaScript runtime entry point
+browser:generatePublishingDraft	app-internal
 browser:getBrowserDebugDynamicRegistrationMetadata	not-applicable JavaScript runtime entry point
 browser:getDefaultClientCapabilities	not-applicable JavaScript runtime entry point
 browser:getDefaultRegistrationStrategy	not-applicable JavaScript runtime entry point
@@ -1832,8 +1848,11 @@ browser:planTasksConformance	not-applicable JavaScript runtime entry point
 browser:pooledConformanceScore	not-applicable JavaScript runtime entry point
 browser:priceModelCall	not-applicable JavaScript runtime entry point
 browser:projectOAuthTraceSnapshot	not-applicable JavaScript runtime entry point
+browser:proposedPublishingVersion	app-internal
 browser:protocolEra	not-applicable JavaScript runtime entry point
 browser:protocolVersionLabel	not-applicable JavaScript runtime entry point
+browser:publishingHttpsUrl	app-internal
+browser:publishingPackGaps	app-internal
 browser:readEventsHostSetting	not-applicable JavaScript runtime entry point
 browser:readExecutionRecord	not-applicable JavaScript runtime entry point
 browser:readImageDimensions	not-applicable JavaScript runtime entry point
@@ -1944,13 +1963,20 @@ contract:ASSERTION_KINDS	not-applicable undocumented
 contract:ASSERTION_STAGE	app-internal
 contract:CASE_ID_PREFIX	not-applicable undocumented
 contract:CHAT_SESSION_STAGE_SOURCES	app-internal
+contract:CLIENT_ACTION_ASKED_FIELDS	app-internal
+contract:CLIENT_ACTION_ASKED_MESSAGE_CHARS	app-internal
+contract:CLIENT_ACTION_FIELD_NAME_CHARS	app-internal
+contract:CLIENT_ACTION_REPLY_CHARS	app-internal
 contract:CODE_EVALUATOR_FILE_NAME_PATTERN	not-applicable undocumented
 contract:CODE_EVALUATOR_ID_PATTERN	not-applicable undocumented
 contract:CanonicalJsonError	not-applicable undocumented
 contract:DECISION_LABEL_VOCABULARIES	app-internal
 contract:DECISION_SUMMARY_FALLBACK_NEXT_ACTION	app-internal
+contract:DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION	not-applicable undocumented
 contract:DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION	not-applicable undocumented
 contract:DECISION_SUMMARY_VERDICT_CHAIN_DISAGREEMENT_NEXT_ACTION	not-applicable undocumented
+contract:DEFAULT_AGENT_STEP_MAX_ACTIONS	app-internal
+contract:DEFAULT_AGENT_STEP_TIMEOUT_MS	app-internal
 contract:DEFAULT_SUITE_WIDE_THRESHOLD_PERCENT	app-internal
 contract:DESCRIPTION_EXPERIMENT_ARMS	not-applicable undocumented
 contract:DESCRIPTION_EXPERIMENT_ASSIGNMENT_METHODS	not-applicable undocumented
@@ -2000,6 +2026,7 @@ contract:EVAL_RUN_DECISION_VERDICT_SOURCES	not-applicable undocumented
 contract:EVAL_RUN_DECISION_VERDICT_SOURCE_LABELS	app-internal
 contract:EVAL_RUN_MEASUREMENT_UNITS	not-applicable undocumented
 contract:EVAL_RUN_MEASUREMENT_UNIT_LABELS	not-applicable undocumented
+contract:EVAL_RUN_MODES	app-internal
 contract:EVAL_RUN_REPORTING_PRODUCERS	not-applicable undocumented
 contract:EVAL_RUN_REPORTING_PRODUCER_LABELS	not-applicable undocumented
 contract:EVAL_RUN_ROUTE_FACTS_SCHEMA_ID	not-applicable undocumented
@@ -2065,6 +2092,9 @@ contract:LATENCY_UNIT	not-applicable undocumented
 contract:LEGACY_SUITE_WIDE_THRESHOLD_PERCENT	not-applicable undocumented
 contract:LEGACY_TEST_SCORER_ID	not-applicable undocumented
 contract:LEGACY_TEST_VERSION	not-applicable undocumented
+contract:MAX_AGENT_STEP_ACTIONS	app-internal
+contract:MAX_AGENT_STEP_INSTRUCTION_CHARS	app-internal
+contract:MAX_AGENT_STEP_TIMEOUT_MS	app-internal
 contract:MAX_ANALYTICS_SLICES	not-applicable undocumented
 contract:MAX_BATCH_CREATE_CASES	app-internal
 contract:MAX_CASE_ASSERTIONS	not-applicable undocumented
@@ -2101,6 +2131,7 @@ contract:MAX_PROBE_ARGS_CHARS	app-internal
 contract:MAX_PROBE_RENDER_TIMEOUT_MS	app-internal
 contract:MAX_RATIONALE_LENGTH	not-applicable undocumented
 contract:MAX_RECORDED_APP_BROWSER_STEPS	app-internal
+contract:MAX_RECORDED_TOOL_CALLS	app-internal
 contract:MAX_REPEAT_CALL_INDEXES	not-applicable undocumented
 contract:MAX_REPETITIONS	not-applicable undocumented
 contract:MAX_ROUTES_PER_CASE	not-applicable undocumented
@@ -2117,6 +2148,9 @@ contract:MAX_SUITE_FILE_TITLE_CHARS	not-applicable undocumented
 contract:MAX_SUSPECTED_CONDITION_FIELD_PATH_CHARS	not-applicable undocumented
 contract:MAX_SUSPECTED_CONDITION_REMEDIATION_CHARS	not-applicable undocumented
 contract:MAX_TEST_STEPS	app-internal
+contract:MAX_TOOL_APPROVALS	app-internal
+contract:MAX_TOOL_APPROVAL_ARGUMENTS_CHARS	app-internal
+contract:MAX_TOOL_APPROVAL_TIMES	app-internal
 contract:MINTED_ID_ENTROPY_CHARS	not-applicable undocumented
 contract:MIN_IDENTIFIER_LENGTH	not-applicable undocumented
 contract:NEXT_ACTION_BY_FAILURE_CATEGORY	not-applicable undocumented
@@ -2218,12 +2252,14 @@ contract:TOOL_POLICY_BLOCK_MARKER	app-internal
 contract:TOOL_POLICY_DECISION_REASONS	not-applicable undocumented
 contract:UNIT_TIMEOUT_FIELD	not-applicable undocumented
 contract:UNLABELED_INTENT_LABEL	app-internal
+contract:UNNAMED_SECRET	app-internal
 contract:USER_VALUE_STAGES	app-internal
 contract:USER_VALUE_STAGE_LABELS	app-internal
 contract:USER_VALUE_STAGE_OUTCOMES	app-internal
 contract:USER_VALUE_STAGE_QUESTIONS	app-internal
 contract:UnmatchedToolPolicyNameError	app-internal
 contract:WIDGET_CHECK_SCORER_ID	app-internal
+contract:agentStepSchema	app-internal
 contract:aggregateEvalCaseVerdict	not-applicable undocumented
 contract:aggregateEvalRunVerdict	not-applicable undocumented
 contract:aggregateEvaluationConfigHash	not-applicable undocumented
@@ -2272,8 +2308,10 @@ contract:codeEvaluatorsSchema	app-internal
 contract:collapseImmediateRepeats	not-applicable undocumented
 contract:collectInlineJudgeArtifacts	not-applicable undocumented
 contract:compileRecordedAppCase	app-internal
+contract:compileSessionCase	app-internal
 contract:composeSuiteGateWithBaseReport	app-internal
 contract:countableOf	not-applicable undocumented
+contract:createToolApprovalLedger	app-internal
 contract:decideToolPolicy	app-internal
 contract:decideToolPolicyFromSnapshot	app-internal
 contract:decisionDiagnosticFailureCategory	app-internal
@@ -2344,6 +2382,7 @@ contract:evalRunDecisionUndecidedSchema	not-applicable undocumented
 contract:evalRunDecisionVerdictSchema	not-applicable undocumented
 contract:evalRunDecisionVerdictSourceSchema	not-applicable undocumented
 contract:evalRunMeasurementUnitSchema	not-applicable undocumented
+contract:evalRunModeSchema	app-internal
 contract:evalRunRouteFactsSchema	app-internal
 contract:evalRunRouteFactsStructuralSchema	not-applicable undocumented
 contract:evalRunServerFactsSchema	app-internal
@@ -2435,6 +2474,7 @@ contract:intentSliceKey	not-applicable undocumented
 contract:interactActionSchema	app-internal
 contract:interactStepSchema	app-internal
 contract:interpretGoalJudgeOutput	not-applicable undocumented
+contract:isAgentStep	app-internal
 contract:isAssertStep	app-internal
 contract:isDescriptionExperimentArm	not-applicable undocumented
 contract:isDescriptionExperimentEvidenceLabel	not-applicable undocumented
@@ -2471,6 +2511,7 @@ contract:isToolCallStep	app-internal
 contract:isToolPolicyBlockResult	app-internal
 contract:isToolPolicyDecisionReason	app-internal
 contract:isWidgetAssertion	app-internal
+contract:iterationEffortSchema	app-internal
 contract:iterationErrorScoreDefinition	app-internal
 contract:iterationErrorScoreResult	app-internal
 contract:iterationStatusSchema	not-applicable undocumented
@@ -2501,6 +2542,7 @@ contract:opaqueIdSchema	app-internal
 contract:parseEvalRunServerFacts	not-applicable undocumented
 contract:parseSuiteGatePolicyForAuthoring	app-internal
 contract:parseSuiteGatePolicyForRead	not-applicable undocumented
+contract:partialArgumentsMatch	app-internal
 contract:passRateOf	not-applicable undocumented
 contract:planEvalGradingPolicyEdit	not-applicable undocumented
 contract:platformExecutionBudgetCeilings	app-internal
@@ -2516,6 +2558,7 @@ contract:reachIsConsistentWithState	not-applicable undocumented
 contract:reachRate	app-internal
 contract:readToolName	not-applicable undocumented
 contract:recordedAppTraceSchema	not-applicable undocumented
+contract:recordedToolCallSchema	app-internal
 contract:referenceWindowShare	app-internal
 contract:renderGoalJudgeTemplate	not-applicable undocumented
 contract:resolveEvalGradingIterations	not-applicable undocumented
@@ -2569,6 +2612,7 @@ contract:serverFactsSetupPhaseSchema	not-applicable undocumented
 contract:sha256Hex	app-internal
 contract:skippedEvaluatorResult	not-applicable undocumented
 contract:skippedScoreResult	app-internal
+contract:stablePart	app-internal
 contract:stageAnalyticsParityBlockers	not-applicable undocumented
 contract:stageDerivationSchema	not-applicable undocumented
 contract:stageDerivationToMetadata	app-internal
@@ -2638,6 +2682,8 @@ contract:swarmVerdictValueLabel	app-internal
 contract:testStepSchema	app-internal
 contract:toEvaluatorResult	app-internal
 contract:toScoreRawOutcome	not-applicable undocumented
+contract:toolApprovalSchema	app-internal
+contract:toolApprovalsSchema	app-internal
 contract:toolCallStepSchema	app-internal
 contract:toolExecutionScoreDefinition	app-internal
 contract:toolExecutionScoreResult	app-internal
@@ -3267,6 +3313,7 @@ platform:closeTunnelOperation	not-applicable undocumented
 platform:collectSessionScreenshots	not-applicable undocumented
 platform:collectStepScreenshots	not-applicable undocumented
 platform:compareEvalRunOperation	app-internal
+platform:comparePublishingPackOperation	app-internal
 platform:compileRecordedAppCaseOperation	app-internal
 platform:computeRunTargets	not-applicable undocumented
 platform:connectEvalCheckRepoOperation	app-internal
@@ -3318,6 +3365,7 @@ platform:disabledOperations	not-applicable undocumented
 platform:dismissStudyFindingOperation	app-internal
 platform:dismissSwarmFindingOperation	app-internal
 platform:dismissUserTestingFindingOperation	not-applicable undocumented
+platform:downloadPublishingPackOperation	app-internal
 platform:draftDirectorySubmissionTestPlanOperation	app-internal
 platform:driveChatSessionBrowserOperation	app-internal
 platform:duplicateClientOperation	app-internal
@@ -3334,6 +3382,7 @@ platform:generateEvalCasesOperation	app-internal
 platform:generateGoalsOperation	app-internal
 platform:generateJourneysOperation	not-applicable undocumented
 platform:generatePersonasOperation	app-internal
+platform:generatePublishingPackOperation	app-internal
 platform:getCapabilitiesOperation	app-internal
 platform:getChatSessionOperation	app-internal
 platform:getChatSessionTraceOperation	app-internal
@@ -3380,6 +3429,7 @@ platform:getPluginVersionOperation	app-internal
 platform:getProjectServerConnectionStatusOperation	app-internal
 platform:getProjectServerOperation	app-internal
 platform:getProjectSkillOperation	app-internal
+platform:getPublishingPackOperation	app-internal
 platform:getReadinessReportOperation	app-internal
 platform:getReadinessRunOperation	app-internal
 platform:getRegistryDirectoryServerOperation	app-internal
@@ -3456,6 +3506,7 @@ platform:listProjectPluginsOperation	app-internal
 platform:listProjectServersOperation	app-internal
 platform:listProjectSkillsOperation	app-internal
 platform:listProjectsOperation	app-internal
+platform:listPublishingPackRevisionsOperation	app-internal
 platform:listReadinessRunsOperation	app-internal
 platform:listRegistryConnectionsOperation	app-internal
 platform:listRegistryDirectorySourcesOperation	app-internal
@@ -3492,9 +3543,11 @@ platform:platformBrowserToolPolicySchema	app-internal
 platform:platformRefusalHint	app-internal
 platform:projectResolutionError	app-internal
 platform:promoteImageOperation	app-internal
+platform:proposeEvalCaseOperation	app-internal
 platform:proposeEvalDescriptionRewriteOperation	app-internal
 platform:publishScenarioOperation	not-applicable undocumented
 platform:publishStudyOperation	app-internal
+platform:publishingPackEditsSchema	app-internal
 platform:readEvalRunDecisionSummary	not-applicable undocumented
 platform:readServerResourceOperation	app-internal
 platform:readServerSkillFileOperation	app-internal
@@ -3531,6 +3584,7 @@ platform:runEvalCaseOperation	app-internal
 platform:runEvalSuiteOperation	app-internal
 platform:runOperationWithPermalinks	app-internal
 platform:saveDirectorySubmissionTestPlanOperation	app-internal
+platform:savePublishingPackRevisionOperation	app-internal
 platform:searchRegistryDirectoryOperation	app-internal
 platform:searchSessionsOperation	app-internal
 platform:selectStepScreenshots	not-applicable undocumented
@@ -3576,6 +3630,7 @@ platform:updateMockServerOperation	app-internal
 platform:updatePersonaOperation	app-internal
 platform:updateProjectOperation	app-internal
 platform:updateProjectServerOperation	app-internal
+platform:updatePublishingPackOperation	app-internal
 platform:updateSecretOperation	app-internal
 platform:updateServerAccountOperation	app-internal
 platform:updateStudyOperation	app-internal
@@ -3588,6 +3643,7 @@ platform:upsertUserTestingMemberOperation	not-applicable undocumented
 platform:useImageOperation	app-internal
 platform:validateImageBlueprintOperation	app-internal
 platform:validateServerOperation	not-applicable undocumented
+platform:verifyPublishingPackVideoOperation	app-internal
 platform:waiveEvalGateOperation	app-internal
 platform:withPermalinkEnvelope	app-internal
 plugin-bundle:DEFAULT_PLUGIN_BUNDLE_LIMITS	app-internal
@@ -3614,7 +3670,9 @@ plugin-bundle:pluginDirectoryIconPath	not-applicable undocumented
 plugin-bundle:renderPluginApiKeyHeader	not-applicable undocumented
 plugin-bundle:selectPluginMcpServerMap	app-internal
 predicates:CHECK_POLICY_KEYS	not-applicable legacy predicates; Python exposes evaluators
+predicates:CLIENT_DECISION_PREDICATE_KINDS	not-applicable legacy predicates; Python exposes evaluators
 predicates:DECLARED_OUTPUT_SCHEMA	not-applicable legacy predicates; Python exposes evaluators
+predicates:FINAL_MESSAGE_PREDICATE_KINDS	not-applicable legacy predicates; Python exposes evaluators
 predicates:MATCH_PATH_PATTERN	not-applicable legacy predicates; Python exposes evaluators
 predicates:MATCH_PATTERN_FLAGS	not-applicable legacy predicates; Python exposes evaluators
 predicates:MAX_MATCH_PATH_CHARS	not-applicable legacy predicates; Python exposes evaluators
