@@ -70,7 +70,8 @@ export async function recordFlag(flag, gh, owner, repo) {
   // this one. Read it back and retry until the line is there.
   for (let attempt = 0; ; attempt++) {
     const { description } = await gh.get(`/security-advisories/${advisory.ghsa_id}`);
-    if (description.includes(flag.url)) return;
+    // Match whole lines: a URL ending in #discussion_r100 is a prefix of r1000.
+    if (description.split("\n").some((line) => line.endsWith(`: ${flag.url}`))) return;
     if (attempt === 3) throw new Error(`Could not add the flag to ${advisory.ghsa_id}.`);
     await gh.patch(`/security-advisories/${advisory.ghsa_id}`, { description: `${description}\n\nAnother flag from @${flag.by}: ${flag.url}` });
   }

@@ -104,6 +104,13 @@ test("a rerun of the same flag does not add it twice", async () => {
   assert.equal(gh.advisories[0].description, once);
 });
 
+test("a flag whose URL is a prefix of a recorded one is still added", async () => {
+  const gh = fakeGitHub();
+  await recordFlag({ ...flag("dana"), url: "https://x/c#discussion_r1000" }, gh, "", "MCPJam/inspector");
+  await recordFlag({ ...flag("ed"), url: "https://x/c#discussion_r100" }, gh, "", "MCPJam/inspector");
+  assert.ok(gh.advisories[0].description.endsWith("\n\nAnother flag from @ed: https://x/c#discussion_r100"));
+});
+
 test("two flags that both create a draft leave one draft holding both", async () => {
   const gh = fakeGitHub();
   // Hold each run's first lookup until both have looked, so neither sees the other's draft.
@@ -176,10 +183,9 @@ test("creates a draft advisory and never opens an issue or comments on the PR", 
   await main(env({ SECURITY_ADVISORY_TOKEN: "t" }), fetchImpl);
   assert.equal(created.summary, "Security flag on PR #12");
   assert.ok(calls.includes("POST https://api.github.com/repos/MCPJam/inspector/security-advisories"));
-  assert.ok(
-    calls.every((c) => c.includes("https://api.github.com/repos/MCPJam/inspector/security-advisories")),
-    calls.join("\n"),
-  );
+  for (const c of calls) {
+    assert.match(c, /^[A-Z]+ https:\/\/api\.github\.com\/repos\/MCPJam\/inspector\/security-advisories([/?]|$)/);
+  }
 });
 
 test("fails with a clear message when SECURITY_ADVISORY_TOKEN is missing", async () => {
