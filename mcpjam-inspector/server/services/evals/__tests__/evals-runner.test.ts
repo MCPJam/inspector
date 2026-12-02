@@ -677,7 +677,8 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
   }
 
   it("rechecks hosted pinned-only authority before every dispatch", async () => {
-    const config = buildQuickRunConfig();
+    const config: Parameters<typeof runEvalSuiteWithAiSdk>[0] =
+      buildQuickRunConfig();
     config.config.tests[0] = {
       title: "Two pinned calls",
       query: "",
@@ -703,20 +704,33 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       authorizeForDispatch,
       last: () => "launch-token",
       onRenew: () => {},
-    } as any;
+    };
     mcpClientManager.executeTool.mockImplementationOnce(async () => {
       revoked = true;
       return { content: [{ type: "text", text: "Allowed" }] };
     });
 
-    await runEvalSuiteWithAiSdk(config as any);
+    const result = await runEvalSuiteWithAiSdk(config);
 
     expect(mcpClientManager.executeTool).toHaveBeenCalledTimes(1);
     expect(authorizeForDispatch).toHaveBeenCalledTimes(2);
+    expect(result?.quickRunIterationOutcomes?.[0].evaluation.passed).toBe(
+      false,
+    );
+    const terminalUpdate = convexClient.action.mock.calls.find(
+      ([name, args]) =>
+        name === "testSuites:updateTestIteration" &&
+        args.iterationId === "iter-1",
+    );
+    expect(terminalUpdate?.[1]).toMatchObject({
+      status: "failed",
+      error: "SESSION_REVOKED",
+    });
   });
 
   it("keeps string-auth pinned-only local callers on their existing dispatch", async () => {
-    const config = buildQuickRunConfig();
+    const config: Parameters<typeof runEvalSuiteWithAiSdk>[0] =
+      buildQuickRunConfig();
     config.config.tests[0] = {
       title: "Local pinned call",
       query: "",
@@ -733,7 +747,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       testCaseId: "case-1",
     };
 
-    await runEvalSuiteWithAiSdk(config as any);
+    await runEvalSuiteWithAiSdk(config);
 
     expect(mcpClientManager.executeTool).toHaveBeenCalledTimes(1);
   });
