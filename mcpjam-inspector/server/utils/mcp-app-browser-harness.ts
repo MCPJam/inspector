@@ -1039,7 +1039,7 @@ export class McpAppBrowserHarness {
   /* ---- render ---- */
 
   renderWidget(input: RenderWidgetInput): Promise<WidgetRenderObservation> {
-    if (this.opts.enableViewTools && !this.renderReceipts.has(input.toolCallId)) this.viewTools.invalidate();
+    if (this.opts.enableViewTools && !this.renderReceipts.has(input.toolCallId)) this.viewTools.invalidate("replaced");
     const fingerprint = createHash("sha256")
       .update(JSON.stringify(input))
       .digest("hex");

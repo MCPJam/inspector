@@ -2,6 +2,7 @@ import { createContext, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { ROLE_LEGEND } from "@/components/evals/suite-scorer-table-model";
+import { useEvalRecordedCasesEnabled } from "@/hooks/use-decision-recording";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import {
@@ -19,6 +20,7 @@ import {
 import {
   ADD_SECTIONS,
   EVAL_ADD_CATALOG,
+  isRecordedCaseEntry,
   type EvalAddChoice,
   type EvalAddEntry,
 } from "@/components/evals/eval-add-catalog";
@@ -40,6 +42,7 @@ export function EvalAddDrawer({
   description = "Choose what happens next or what this test verifies.",
   ariaLabel,
   filter,
+  agentSteps = false,
 }: {
   onSelect: (choice: EvalAddChoice) => void;
   authorableKinds?: readonly PredicateKind[];
@@ -60,12 +63,15 @@ export function EvalAddDrawer({
   ariaLabel?: string;
   /** Narrows the catalog to what one section accepts. */
   filter?: (entry: EvalAddEntry) => boolean;
+  /** Offers the Agent step; only the steps editor places one. */
+  agentSteps?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const outcomeSelected = useRef(false);
   const promptSelected = useRef(false);
   const monitors = useFeatureFlagEnabled("synthetic-monitors");
+  const recordedCases = useEvalRecordedCasesEnabled();
   const reason = (item: EvalAddEntry) => {
     if (item.choice.kind !== "check") return undefined;
     const kind = item.choice.predicateKind;
@@ -75,6 +81,9 @@ export function EvalAddDrawer({
   };
   const entries = EVAL_ADD_CATALOG.filter((item) => {
     if (item.choice.kind === "route-check" && !allowRouteChecks) return false;
+    if (isRecordedCaseEntry(item) && !recordedCases) return false;
+    if (item.choice.kind === "step" && item.choice.stepKind === "agent" && !agentSteps)
+      return false;
     if (filter && !filter(item)) return false;
     if (
       wholeRunOnly &&

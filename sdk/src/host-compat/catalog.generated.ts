@@ -429,7 +429,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1795996800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -746,7 +746,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1795996800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -990,10 +990,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               },
             },
             permissions: {
-              mode: "custom",
-              allow: {
-                clipboardWrite: true,
-              },
+              mode: "deny-all",
             },
             sandboxAttrs: ["allow-forms"],
             sameOriginAppIframe: true,
@@ -1045,7 +1042,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               },
             },
             resourcePrefersBorder: true,
-            downloadFile: true,
+            downloadFile: false,
             requestTeardown: false,
             widgetDisplayModeRequests: "accept",
           },
@@ -4059,7 +4056,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1795996800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -4134,7 +4131,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
-        paginationTraversal: "firstPageOnly",
+        paginationTraversal: "full",
         toolListChanged: {
           listens: true,
           refetches: true,
@@ -4150,7 +4147,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "Cursor",
-              version: "3.29.9",
+              version: "3.32.23",
             },
           },
           sandbox: {
@@ -4425,7 +4422,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1795996800000,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "rgb(255, 255, 255)",
@@ -4776,7 +4773,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "chatgpt",
-              version: "26.1103.60933",
+              version: "26.1120.50957",
             },
           },
           pluginExtensions: {
@@ -4815,8 +4812,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             updateModelContext: true,
             message: true,
             toolInfo: false,
-            downloadFile: false,
-            sandboxPermissions: false,
+            downloadFile: true,
+            sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
             cspConnectDomains: {
@@ -5653,7 +5650,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794441600000,
+      verifiedAt: 1795996800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -5749,7 +5746,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       hostContext: {
         theme: "dark",
         displayMode: "inline",
-        availableDisplayModes: ["inline"],
+        availableDisplayModes: ["inline", "fullscreen"],
         containerDimensions: {
           width: 494,
           maxHeight: 720,
@@ -5859,7 +5856,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "Visual Studio Code",
-              version: "1.143.1",
+              version: "1.148.0",
             },
           },
           compatRuntime: {
@@ -5883,7 +5880,6 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             allowFeatures: {
               "cross-origin-isolated": "'src'",
               autoplay: "'src'",
-              "local-network-access": "'src'",
               "clipboard-read": "'src'",
             },
             browserStorage: {
@@ -5895,7 +5891,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           },
           mcpAppsOverrides: {
             safeAreaInsets: false,
-            availableDisplayModes: ["inline"],
+            availableDisplayModes: ["inline", "fullscreen"],
             toolInputPartial: true,
             toolCancelled: true,
             hostContextChanged: true,
