@@ -8,8 +8,10 @@ const JOIN: ShownCompanyStep = {
   organizationId: "org_acme",
   name: "Acme",
   domain: "acme.com",
+  joinWithoutApproval: false,
 };
 const OWNER: ShownCompanyStep = { ...JOIN, step: "owner" };
+const AUTO_JOIN: ShownCompanyStep = { ...JOIN, joinWithoutApproval: true };
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -27,6 +29,9 @@ function renderStep(
   const actions = {
     ask: vi.fn(() => Promise.resolve(true)),
     continue: vi.fn(() => Promise.resolve()),
+    join: vi.fn(() => Promise.resolve()),
+    setup: vi.fn(() => Promise.resolve()),
+    move: vi.fn(() => Promise.resolve()),
   };
   const onDone = vi.fn();
   render(
@@ -121,6 +126,7 @@ describe("CompanyStep", () => {
 
     fireEvent.click(button("Continue"));
     expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith();
     expect(actions.continue).not.toHaveBeenCalled();
     expect(actions.ask).toHaveBeenCalledTimes(1);
   });
@@ -132,7 +138,7 @@ describe("CompanyStep", () => {
     await act(async () => fireEvent.click(button("Ask to join")));
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Couldn't send your request. Try again, or continue in Personal.",
+      "Couldn't send your request. Try again, or continue in Personal and ask from Home later.",
     );
     expect(button("Ask to join")).toBeEnabled();
     expect(button("Continue in Personal")).toBeEnabled();
@@ -174,6 +180,7 @@ describe("CompanyStep", () => {
 
     await act(async () => pending.resolve());
     expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith();
     expect(actions.ask).not.toHaveBeenCalled();
   });
 
@@ -187,12 +194,18 @@ describe("CompanyStep", () => {
     expect(consoleError).toHaveBeenCalled();
   });
 
-  it("tells the first signup they own the Work organization", async () => {
-    const { actions, onDone } = renderStep({
+  const renderOwner = () =>
+    renderStep({
       step: OWNER,
       personalOrganizationName: "Alex's Org",
       email: "alex@acme.com",
     });
+  const SET_UP = "Set up Acme (Work) as a new org";
+  const MOVE = "Move Alex's Org (Personal) to Acme (Work)…";
+  const CONTINUE_OWNER = "Continue to Alex's Org (Personal)";
+
+  it("tells the first signup they own the Work organization and offers three choices", async () => {
+    const { actions, onDone } = renderOwner();
     expect(
       screen.getByRole("heading", {
         name: "You’re now the owner of Acme (Work)",
@@ -208,16 +221,56 @@ describe("CompanyStep", () => {
     ).toBeInTheDocument();
     expect(
       screen.getAllByRole("button").map((element) => element.textContent),
-    ).toEqual(["Continue to Alex's Org (Personal)"]);
-    expect(screen.queryByText(/Set up|Move/)).toBeNull();
+    ).toEqual([SET_UP, MOVE, CONTINUE_OWNER]);
     expect(screen.getByText("Signed in as alex@acme.com")).toBeInTheDocument();
 
-    await act(async () =>
-      fireEvent.click(button("Continue to Alex's Org (Personal)")),
-    );
+    await act(async () => fireEvent.click(button(CONTINUE_OWNER)));
     expect(actions.continue).toHaveBeenCalledTimes(1);
     expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith();
   });
+
+  it("sets up the Work organization, then leaves to it", async () => {
+    const { actions, onDone } = renderOwner();
+    const pending = deferred();
+    actions.setup.mockReturnValue(pending.promise);
+
+    fireEvent.click(button(SET_UP));
+    expect(actions.setup).toHaveBeenCalledTimes(1);
+    for (const name of [SET_UP, MOVE, CONTINUE_OWNER]) {
+      expect(button(name)).toBeDisabled();
+    }
+    expect(button(SET_UP).querySelector(".animate-spin")).not.toBeNull();
+    expect(button(MOVE).querySelector(".animate-spin")).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
+
+    await act(async () => pending.resolve());
+    expect(onDone).toHaveBeenCalledWith("work");
+    expect(actions.continue).not.toHaveBeenCalled();
+  });
+
+  it("moves the Personal organization, then leaves to the move review", async () => {
+    const { actions, onDone } = renderOwner();
+    await act(async () => fireEvent.click(button(MOVE)));
+    expect(actions.move).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith("move");
+  });
+
+  it.each([
+    ["setup", SET_UP],
+    ["move", MOVE],
+  ] as const)(
+    "leaves to Personal when %s fails, where Home offers it again",
+    async (choice, label) => {
+      const { actions, onDone } = renderOwner();
+      actions[choice].mockRejectedValueOnce(new Error("offline"));
+      await act(async () => fireEvent.click(button(label)));
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledWith();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(consoleError).toHaveBeenCalled();
+    },
+  );
 
   it("names the Personal organization by a phrase when its name is unknown", () => {
     renderStep({ step: OWNER, personalOrganizationName: null });
@@ -225,8 +278,60 @@ describe("CompanyStep", () => {
       button("Continue to your Personal organization"),
     ).toBeInTheDocument();
     expect(
+      button("Move your Personal organization to Acme (Work)…"),
+    ).toBeInTheDocument();
+    expect(
       screen.getByText(/You’re in your Personal organization for now\./),
     ).toBeInTheDocument();
+  });
+
+  it("offers Join when the company needs no approval", async () => {
+    const { actions, onDone } = renderStep({ step: AUTO_JOIN });
+    expect(
+      screen.getByRole("heading", { name: "Join Acme (Work) on MCPJam?" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Anyone with a verified acme.com email can join your company's Work organization.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button").map((element) => element.textContent),
+    ).toEqual(["Join Acme (Work)", "Continue in Personal"]);
+    expect(
+      screen.getByText(
+        "Your projects stay in Jo's Org (Personal). If Acme (Work) pays per seat, its owner approves payment for your seat before you get access.",
+      ),
+    ).toBeInTheDocument();
+
+    const pending = deferred();
+    actions.join.mockReturnValue(pending.promise);
+    fireEvent.click(button("Join Acme (Work)"));
+    expect(button("Continue in Personal")).toBeDisabled();
+    expect(
+      button("Join Acme (Work)").querySelector(".animate-spin"),
+    ).not.toBeNull();
+    await act(async () => pending.resolve());
+    expect(actions.join).toHaveBeenCalledTimes(1);
+    expect(actions.ask).not.toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledWith("work");
+  });
+
+  it("says joining failed and lets them try again", async () => {
+    const { actions, onDone } = renderStep({ step: AUTO_JOIN });
+    actions.join.mockRejectedValueOnce(new Error("offline"));
+
+    await act(async () => fireEvent.click(button("Join Acme (Work)")));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't join Acme (Work). Try again, or continue in Personal and join from Home later.",
+    );
+    expect(button("Join Acme (Work)")).toBeEnabled();
+    expect(button("Continue in Personal")).toBeEnabled();
+    expect(onDone).not.toHaveBeenCalled();
+
+    await act(async () => fireEvent.click(button("Join Acme (Work)")));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onDone).toHaveBeenCalledWith("work");
   });
 
   it("says who is signed in without an email", () => {

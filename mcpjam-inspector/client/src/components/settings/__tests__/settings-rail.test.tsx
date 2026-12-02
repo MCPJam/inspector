@@ -243,3 +243,53 @@ describe("full-screen settings navigation", () => {
     ).toEqual(["AAcme (Work)", "AAlex's Org (Personal)", "NNimbus"]);
   });
 });
+describe("the join request count", () => {
+  function renderRail(counts?: Partial<Record<string, number>>) {
+    const rail = (
+      <SettingsRail
+        enabled
+        context={{
+          organizationId: "org-a",
+          authenticated: true,
+          remoteProject: false,
+        }}
+        organizations={[{ _id: "org-a", name: "Team A" }]}
+        projects={[]}
+        defaultHub="home"
+        counts={counts}
+      />
+    );
+    const router = createMemoryRouter([{ path: "*", element: rail }], {
+      initialEntries: ["/organizations/org-a/members"],
+    });
+    render(<RouterProvider router={router} />);
+  }
+  it("draws the count at the end of the Members & sharing row", () => {
+    renderRail({ "org-members": 2 });
+    const row = screen.getByRole("button", {
+      name: "Members & sharing 2 join requests",
+    });
+    expect(row).toHaveAttribute("aria-current", "page");
+    expect(within(row).getByText("2")).toHaveAttribute("aria-hidden", "true");
+  });
+  it("names a single request in the singular", () => {
+    renderRail({ "org-members": 1 });
+    expect(
+      screen.getByRole("button", { name: "Members & sharing 1 join request" }),
+    ).toBeInTheDocument();
+  });
+  it("draws nothing for 0 or a missing count", () => {
+    renderRail({ "org-members": 0 });
+    expect(
+      screen.getByRole("button", { name: "Members & sharing" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/join request/)).toBeNull();
+  });
+  it("caps the drawn count at 99+", () => {
+    renderRail({ "org-members": 120 });
+    const row = screen.getByRole("button", {
+      name: "Members & sharing 120 join requests",
+    });
+    expect(within(row).getByText("99+")).toBeInTheDocument();
+  });
+});

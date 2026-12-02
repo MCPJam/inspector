@@ -43,8 +43,8 @@ vi.mock("convex/react", async () => {
     // Without this the mock is missing an export the tree now needs.
     useQuery: (ref: unknown, args: unknown) =>
       mockConvexQuery(nameOf(ref), args),
-    // Soft reads (join requests): each query through the same mock. A skipped
-    // read sends nothing.
+    // Soft reads (join requests, Email domain): each query through the same
+    // mock. A skipped read sends nothing.
     useQueries: (queries: Record<string, { query: unknown; args: unknown }>) =>
       Object.fromEntries(
         Object.entries(queries).map(([key, { query, args }]) => [
@@ -1116,6 +1116,85 @@ describe("OrganizationsTab member management", () => {
       );
       expect(screen.queryByText("Jo Chen")).not.toBeInTheDocument();
       expect(screen.queryByText(/request/)).not.toBeInTheDocument();
+    });
+
+    const OWNER_PAYS =
+      "Owners and admins approve requests. owner@example.com, the owner, pays for the seat.";
+
+    it("tells an admin that the owner pays for an approved seat", () => {
+      currentUserEmail = "admin@example.com";
+      render(<OrganizationsTab organizationId="org-1" section="members" />);
+      expect(screen.getByText(OWNER_PAYS)).toBeInTheDocument();
+    });
+
+    it("leaves that note out for the owner", () => {
+      render(<OrganizationsTab organizationId="org-1" section="members" />);
+      expect(screen.queryByText(OWNER_PAYS)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("email domain", () => {
+    const settingsName = "workOrganizations:getDomainSettings";
+    const settings = {
+      organizationId: "org-1",
+      domain: "acme.com",
+      discoverable: true,
+      joinWithoutApproval: false,
+      revision: 1,
+      canEdit: false,
+      ownerName: "Sam Ortiz",
+    };
+    beforeEach(() => {
+      mockConvexQuery.mockImplementation((name, args) =>
+        name === settingsName && args !== "skip"
+          ? { ...settings, canEdit: currentUserEmail === "owner@example.com" }
+          : undefined,
+      );
+    });
+
+    it("shows the owner the section after Sharing, with Save", () => {
+      render(<OrganizationsTab organizationId="org-1" section="members" />);
+      const section = screen.getByRole("region", { name: "Email domain" });
+      expect(
+        screen
+          .getByTestId("org-sharing-policy-card")
+          .compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("switch", { name: "Join without approval" }),
+      ).toBeEnabled();
+      expect(
+        screen.getByRole("button", { name: "Save changes" }),
+      ).toBeDisabled();
+    });
+
+    it("shows an admin the server's read-only view", () => {
+      currentUserEmail = "admin@example.com";
+      render(<OrganizationsTab organizationId="org-1" section="members" />);
+      expect(
+        screen.getByRole("switch", { name: "Join without approval" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByText("Only the owner, Sam Ortiz, can change these."),
+      ).toBeInTheDocument();
+    });
+
+    it("never asks for a member, who sees no section", () => {
+      currentUserEmail = "member@example.com";
+      render(<OrganizationsTab organizationId="org-1" section="members" />);
+      expect(mockConvexQuery).not.toHaveBeenCalledWith(
+        settingsName,
+        expect.anything(),
+      );
+      expect(
+        screen.queryByRole("region", { name: "Email domain" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("shows nothing when the organization has no Email domain", () => {
+      mockConvexQuery.mockImplementation(() => null);
+      render(<OrganizationsTab organizationId="org-1" section="members" />);
+      expect(screen.queryByText("Email domain")).not.toBeInTheDocument();
     });
   });
 });

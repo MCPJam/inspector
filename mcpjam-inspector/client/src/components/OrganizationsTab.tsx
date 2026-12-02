@@ -102,6 +102,10 @@ import {
   joinRequestMatches,
 } from "./organization/JoinRequestRows";
 import { useOrganizationJoinRequests } from "@/hooks/useWorkOrganizations";
+import {
+  OwnerPaysNote,
+  WorkDomainSection,
+} from "./organization/WorkDomainSettings";
 import { OrganizationModelsSection } from "./organization/OrganizationModelsSection";
 import {
   resolveSlackSettingsTab,
@@ -2150,6 +2154,9 @@ function OrganizationPage({
                         </p>
                       )}
                   </div>
+                  {canEdit && !isOwner && joinRequests.requests.length > 0 && (
+                    <OwnerPaysNote members={activeMembers} />
+                  )}
                 </CardContent>
               </Card>
             )}
@@ -2160,6 +2167,13 @@ function OrganizationPage({
                   isAdmin={canEdit}
                 />
               </div>
+            )}
+            {activeSection === "members" && (
+              <WorkDomainSection
+                organizationId={organization._id}
+                organizationName={organization.name}
+                enabled={canEdit}
+              />
             )}
 
             {activeSection === "data-management" && (

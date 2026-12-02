@@ -36,6 +36,24 @@ interface Props {
   }[];
   defaultHub: string;
   onSwitchLocalProject?: (projectId: string) => Promise<void>;
+  /** Badges by destination id; only Members & sharing has one: waiting join requests. */
+  counts?: Partial<Record<string, number>>;
+}
+function RailCount({ count }: { count?: number }) {
+  if (!count) return null;
+  // The space keeps the row's name "Members & sharing 2 join requests"; a
+  // flex row draws no box for it.
+  return (
+    <>
+      {" "}
+      <span className="ml-auto min-w-[18px] rounded-full bg-primary px-1.5 text-center text-[11px] leading-[18px] font-semibold text-primary-foreground">
+        <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
+        <span className="sr-only">
+          {count === 1 ? "1 join request" : `${count} join requests`}
+        </span>
+      </span>
+    </>
+  );
 }
 function focusDestination(target?: string) {
   const node =
@@ -54,6 +72,7 @@ export function SettingsRail({
   projects,
   defaultHub,
   onSwitchLocalProject,
+  counts,
 }: Props) {
   const navigate = useAppNavigate();
   const location = useCurrentLocationParts();
@@ -363,6 +382,7 @@ export function SettingsRail({
                   >
                     <DestinationIcon id={d.id} />
                     {d.label}
+                    <RailCount count={counts?.[d.id]} />
                   </button>
                 ))}
               </div>

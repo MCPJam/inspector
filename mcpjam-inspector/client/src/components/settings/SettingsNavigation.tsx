@@ -5,6 +5,7 @@ import { useDiscordAgentEnabled } from "@/hooks/useDiscordAgentEnabled";
 import { useTraceDestinationsEnabled } from "@/hooks/useTraceDestinationsEnabled";
 import { useIntegrationsTabEnabled } from "@/hooks/useIntegrationsTabEnabled";
 import { useTraceDestinationsAvailability } from "@/hooks/useOrgTraceDestinations";
+import { usePendingJoinRequestCount } from "@/hooks/useWorkDomainSettings";
 import { SettingsRail } from "./SettingsRail";
 import type { SettingsContext } from "@/lib/settings-manifest";
 
@@ -39,6 +40,10 @@ function AvailabilityProbe({
 export function SettingsNavigation(props: ComponentProps<typeof SettingsRail>) {
   const [availability, setAvailability] = useState<Availability | null>(null);
   const organizationId = props.context.organizationId;
+  // A soft read: an error reads as no requests, so it needs no boundary.
+  const pendingRequests = usePendingJoinRequestCount(
+    props.enabled ? organizationId : null,
+  );
   return (
     <>
       {props.enabled && organizationId && (
@@ -55,6 +60,9 @@ export function SettingsNavigation(props: ComponentProps<typeof SettingsRail>) {
       )}
       <SettingsRail
         {...props}
+        counts={
+          pendingRequests ? { "org-members": pendingRequests } : undefined
+        }
         context={{
           ...props.context,
           features:
