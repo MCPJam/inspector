@@ -47,6 +47,11 @@ import {
 import { harnessPnpmGuardCommand } from "./harness-bake.js";
 import { closeModelProxyConnections } from "./model-proxy-connections.js";
 import { readAheadRuntime } from "./runtime-read-ahead.js";
+import {
+  bridgeReapSchedule,
+  readAheadInBackground,
+  sandboxHomeLookup,
+} from "./startup-overlap.js";
 import { HarnessInfraSetupError } from "./harness-provider-error.js";
 
 export interface E2BHarnessSandboxProviderOptions {
@@ -54,6 +59,11 @@ export interface E2BHarnessSandboxProviderOptions {
   harnessId?: string;
   /** Internal acknowledgement for this turn's box, never taken from request data. */
   connectionPreparedByBroker?: () => boolean;
+  /**
+   * True when no turn has used this box yet: no bridge can be running there,
+   * so the first bridge spawn skips the reap.
+   */
+  unusedBox?: () => boolean;
   /**
    * Fired the first time `sessionEnv` is actually merged into a command's
    * environment — i.e. when the box really receives the values, not when the
@@ -381,14 +391,18 @@ export function createE2BHarnessSandboxProvider(
           connectSignal,
         );
       }
-      // Preparation must finish before exposing the session. The read-only
-      // hint and proxy socket cleanup are independent of the package guard.
-      const preparation = await Promise.allSettled([
+      // The read-only page-cache hint warms the runtime on its own; the
+      // session doesn't wait for it.
+      readAheadInBackground(
         readAheadRuntime(
           runInBox,
           { harnessId: opts.harnessId, resuming },
           connectSignal,
         ),
+      );
+      // Preparation must finish before exposing the session. Proxy socket
+      // cleanup is independent of the package guard.
+      const preparation = await Promise.allSettled([
         ...(opts.skipPnpmGuard
           ? []
           : [
@@ -447,6 +461,10 @@ export function createE2BHarnessSandboxProvider(
         );
       }
     };
+    const bridgeReaps = bridgeReapSchedule({
+      reap: reapBridges,
+      ...(opts.unusedBox ? { unusedBox: opts.unusedBox } : {}),
+    });
 
     const session: HarnessV1NetworkSandboxSession = {
       id: sandbox.sandboxId,
@@ -509,6 +527,14 @@ export function createE2BHarnessSandboxProvider(
 
       // ── exec ──────────────────────────────────────────────────────────
       run: async ({ command, workingDirectory, env, abortSignal }) => {
+        // The framework asks for the box's home several times per session.
+        const home = sandboxHomeLookup({
+          sandboxId: opts.sandboxId,
+          command,
+          setsHome: env?.HOME !== undefined || sessionEnv?.HOME !== undefined,
+        });
+        if (home?.known !== undefined)
+          return { exitCode: 0, stdout: home.known, stderr: "" };
         try {
           const res = await sandbox.commands.run(command, {
             cwd: workingDirectory ?? cwd,
@@ -520,6 +546,7 @@ export function createE2BHarnessSandboxProvider(
           // actually handed to the box. A transport rejection before
           // acceptance must not mark delivery.
           markSessionEnvUsed();
+          home?.keep(res.exitCode, res.stdout);
           return {
             exitCode: res.exitCode,
             stdout: res.stdout,
@@ -558,7 +585,7 @@ export function createE2BHarnessSandboxProvider(
         const stateDir = isBridgeSpawn(env)
           ? bridgeStateDirOf(command)
           : undefined;
-        if (stateDir) await reapBridges(stateDir, abortSignal);
+        if (stateDir) await bridgeReaps.beforeSpawn(stateDir, abortSignal);
         let outCtl!: ReadableStreamDefaultController<Uint8Array>;
         let errCtl!: ReadableStreamDefaultController<Uint8Array>;
         let streamsClosed = false;
