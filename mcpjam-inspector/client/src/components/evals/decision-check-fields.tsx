@@ -2,9 +2,15 @@ import { useId } from "react";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import { SegmentedControl } from "@/components/ui/json-editor/segmented-control";
+import { CLIENT_DECISION_PREDICATE_KINDS } from "@mcpjam/sdk/predicates";
 import type { Predicate } from "@/shared/eval-matching";
 
 type DecisionPredicate = Extract<Predicate, { type: "serverAsked" | "approvalDecided" }>;
+
+/** Kinds offered only with `eval-recorded-cases`; saved ones stay editable without it. */
+export const DECISION_CHECK_KINDS: ReadonlySet<string> = new Set(
+  CLIENT_DECISION_PREDICATE_KINDS,
+);
 
 /** Fields for the two checks that read the questions and approvals a run recorded. */
 export function DecisionCheckFields({
