@@ -246,7 +246,13 @@ describe("SwarmsTab — persona create/edit", () => {
 
   it("uses the selected persona as the toolbar label and updates the roster after deletion", async () => {
     const user = userEvent.setup();
-    const second = { ...persona, _id: "persona-2", name: "A long persona name that stays visible in the switcher" };
+    const second = {
+      ...persona,
+      _id: "persona-2",
+      name: "A long persona name that stays visible in the switcher",
+      avatarShape: 2,
+      avatarPalette: 3,
+    };
     const third = { ...persona, _id: "persona-3", name: "Persona Three" };
     personaRows.current = [persona, second, third];
     deletePersonaMutation.mockImplementation(async () => {
@@ -257,15 +263,28 @@ describe("SwarmsTab — persona create/edit", () => {
     const switcher = (name: string) => screen.findByRole("button", { name: `Switch persona: ${name}` });
     const trigger = await switcher(persona.name);
     expect(trigger).toHaveTextContent(persona.name);
+    const initialIcon = within(trigger).getByTestId("persona-pixel-avatar");
     fireEvent.change(screen.getByLabelText("Role"), { target: { value: "Draft role" } });
     trigger.focus();
     await user.keyboard("{Enter}");
     const roster = await screen.findByRole("menu");
     expect(within(roster).getByText("3 personas")).toBeVisible();
-    expect(within(roster).getByRole("menuitemradio", { name: persona.name, checked: true })).toBeVisible();
-    await user.click(await screen.findByRole("menuitemradio", { name: second.name }));
+    const initialRow = within(roster).getByRole("menuitemradio", { name: persona.name, checked: true });
+    expect(initialRow).toBeVisible();
+    expect(within(roster).getAllByTestId("persona-pixel-avatar")).toHaveLength(3);
+    const firstRowIcon = within(initialRow).getByTestId("persona-pixel-avatar");
+    expect(firstRowIcon).toHaveAttribute("data-shape", initialIcon.dataset.shape);
+    expect(firstRowIcon).toHaveAttribute("data-palette", initialIcon.dataset.palette);
+    const secondRow = within(roster).getByRole("menuitemradio", { name: second.name });
+    const secondRowIcon = within(secondRow).getByTestId("persona-pixel-avatar");
+    expect(secondRowIcon).toHaveAttribute("data-shape", "2");
+    expect(secondRowIcon).toHaveAttribute("data-palette", "3");
+    await user.click(secondRow);
     const selectedSwitcher = await switcher(second.name);
     expect(selectedSwitcher).toHaveTextContent(second.name);
+    const selectedIcon = within(selectedSwitcher).getByTestId("persona-pixel-avatar");
+    expect(selectedIcon).toHaveAttribute("data-shape", "2");
+    expect(selectedIcon).toHaveAttribute("data-palette", "3");
     expect(screen.getByRole("heading", { name: second.name })).toBeVisible();
     expect(screen.getByLabelText("Role")).not.toHaveValue("Draft role");
     await user.click(selectedSwitcher);

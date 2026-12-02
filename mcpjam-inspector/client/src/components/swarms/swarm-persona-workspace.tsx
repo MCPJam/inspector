@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Ellipsis, MessageSquare, Plus, Sparkles, Trash2, UserRound, Users } from "lucide-react";
+import { ChevronDown, Ellipsis, MessageSquare, Plus, Sparkles, Trash2, UserRound } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -30,6 +30,7 @@ import {
 import { TextareaAutosize } from "@/components/ui/textarea-autosize";
 import { toast } from "@/lib/toast";
 import { PersonaAvatarLookPicker } from "./persona-avatar-look-picker";
+import { PersonaPixelAvatar } from "./persona-pixel-avatar";
 
 const personaTabClassName =
   "relative -mb-px h-10 flex-none rounded-none border-0 border-b-2 px-1 py-2 text-muted-foreground hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-primary dark:data-[state=active]:bg-transparent";
@@ -227,7 +228,7 @@ export function SwarmPersonaWorkspace({
                 className="min-w-0 max-w-64 shrink justify-start"
                 aria-label={`Switch persona: ${persona.name}`}
               >
-                <Users aria-hidden="true" />
+                <PersonaPickerIcon persona={persona} />
                 <span className="truncate">{persona.name}</span>
                 <ChevronDown aria-hidden="true" className="ml-auto" />
               </Button>
@@ -246,7 +247,8 @@ export function SwarmPersonaWorkspace({
                     value={item._id}
                     className="[overflow-wrap:anywhere]"
                   >
-                    {item.name}
+                    <PersonaPickerIcon persona={item} />
+                    <span>{item.name}</span>
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
@@ -350,5 +352,17 @@ export function SwarmPersonaWorkspace({
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+function PersonaPickerIcon({ persona }: { persona: SwarmPersona }) {
+  return (
+    <PersonaPixelAvatar
+      seed={persona._id}
+      shapeIndex={persona.avatarShape}
+      paletteIndex={persona.avatarPalette}
+      size="sm"
+      className="[&>svg]:size-auto!"
+    />
   );
 }
