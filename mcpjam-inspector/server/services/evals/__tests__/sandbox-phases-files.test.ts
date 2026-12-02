@@ -38,9 +38,10 @@ function tarEntry(
     ...(opts.linkpath ? { linkpath: opts.linkpath } : {}),
   });
   header.encode();
-  if (!size || !body) return header.block!;
+  const block = Buffer.from(header.block!);
+  if (!size || !body) return block;
   const pad = Buffer.alloc((512 - (size % 512)) % 512);
-  return Buffer.concat([header.block!, body, pad]);
+  return Buffer.concat([block, body, pad]);
 }
 
 function archive(...entries: Buffer[]): Uint8Array {

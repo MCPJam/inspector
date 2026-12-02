@@ -30,7 +30,7 @@
     "commander": "^14.0.3",
     "posthog-node": "^5.54.1",
     "undici": "^7.30.0",
-    "ws": "^8.22.0",
+    "ws": "^8.23.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {
