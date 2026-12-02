@@ -251,6 +251,82 @@ describe("request-scoped eval run bearer", () => {
     bearer.stop();
   });
 
+  it.each(["getAuthorization", "backend gate"] as const)(
+    "records a concurrent session revocation after waiting on %s",
+    async (waitPoint) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(7_000_000);
+      const initial = token(Date.now() + 6_000);
+      let completeDispatchAuthorization!: (authorization: string) => void;
+      let dispatchAuthorizationStarted!: () => void;
+      const dispatchAuthorizationReady = new Promise<void>((resolve) => {
+        dispatchAuthorizationStarted = resolve;
+      });
+      const getAuthorization = vi.fn()
+        .mockResolvedValueOnce(`Bearer ${initial}`)
+        .mockImplementationOnce(() => new Promise<string>((resolve) => {
+          completeDispatchAuthorization = resolve;
+          dispatchAuthorizationStarted();
+        }))
+        .mockRejectedValueOnce({ code: "SESSION_REVOKED" });
+      const scope = { runId: "run-1", iterationId: "iteration-1" };
+      let completeDispatchGate!: () => void;
+      let dispatchGateStarted!: () => void;
+      const dispatchGateReady = new Promise<void>((resolve) => {
+        dispatchGateStarted = resolve;
+      });
+      let gateHeld = false;
+      const authorizeBeforeDispatch = vi.fn(async (
+        _authorization: string,
+        receivedScope: typeof scope,
+      ) => {
+        expect(receivedScope).toEqual(scope);
+        if (waitPoint === "backend gate" && !gateHeld) {
+          gateHeld = true;
+          dispatchGateStarted();
+          await new Promise<void>((resolve) => {
+            completeDispatchGate = resolve;
+          });
+        }
+      });
+      const bearer = await startRequestRunBearer(
+        getAuthorization,
+        Date.now,
+        authorizeBeforeDispatch,
+      );
+
+      try {
+        const dispatch = bearer.authorizeForDispatch(scope);
+        await dispatchAuthorizationReady;
+        if (waitPoint === "backend gate") {
+          completeDispatchAuthorization(`Bearer ${initial}`);
+          await dispatchGateReady;
+        }
+
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(getAuthorization).toHaveBeenCalledTimes(3);
+        if (waitPoint === "getAuthorization") {
+          completeDispatchAuthorization(`Bearer ${initial}`);
+        } else {
+          completeDispatchGate();
+        }
+
+        await expect(dispatch).rejects.toThrow(
+          `${BEARER_REFUSED_PREFIX}code_SESSION_REVOKED`,
+        );
+        expect(authorizeBeforeDispatch).toHaveBeenCalledTimes(
+          waitPoint === "getAuthorization" ? 1 : 2,
+        );
+        expect(authorizeBeforeDispatch).toHaveBeenLastCalledWith(
+          `Bearer ${initial}`,
+          scope,
+        );
+      } finally {
+        bearer.stop();
+      }
+    },
+  );
+
   it("does not publish a timer renewal that resolves after dispatch refusal", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(6_000_000);

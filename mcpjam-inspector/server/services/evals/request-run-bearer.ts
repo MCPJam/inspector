@@ -238,6 +238,15 @@ export async function startRequestRunBearer(
           throw new Error(errorForRefusal().message, { cause: error });
         }
       };
+      const throwIfUnavailable = async () => {
+        if (stopped) throw errorForRefusal();
+        if (refusal) {
+          if (codeOf(refusalCause) === "SESSION_REVOKED") {
+            await authorizeLastCredential();
+          }
+          throw errorForRefusal();
+        }
+      };
       if (stopped) throw errorForRefusal();
       if (refusal) {
         if (codeOf(refusalCause) === "SESSION_REVOKED") {
@@ -250,13 +259,7 @@ export async function startRequestRunBearer(
       try {
         authorization = await getAuthorization();
       } catch (error) {
-        if (stopped) throw errorForRefusal();
-        if (refusal) {
-          if (codeOf(refusalCause) === "SESSION_REVOKED") {
-            await authorizeLastCredential();
-          }
-          throw errorForRefusal();
-        }
+        await throwIfUnavailable();
         refuse(refusalOf(error) ?? "dispatch_authorization_failed", error);
         if (timer) clearTimeout(timer);
         timer = undefined;
@@ -265,16 +268,16 @@ export async function startRequestRunBearer(
         }
         throw errorForRefusal();
       }
-      if (stopped || refusal) throw errorForRefusal();
+      await throwIfUnavailable();
       if (authorizeBeforeDispatch) {
         if (!scope) throw new Error("Detached Suite dispatch scope is required.");
         try {
           await authorizeBeforeDispatch(authorization, scope);
         } catch (error) {
-          if (stopped || refusal) throw errorForRefusal();
+          await throwIfUnavailable();
           throw error;
         }
-        if (stopped || refusal) throw errorForRefusal();
+        await throwIfUnavailable();
       }
 
       let nextToken: string;
