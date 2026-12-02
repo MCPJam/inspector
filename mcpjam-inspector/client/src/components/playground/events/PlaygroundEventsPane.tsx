@@ -89,6 +89,13 @@ export function PlaygroundEventsPane() {
             );
           })
         )}
+        {runtime.subscriptionStatusUnavailable &&
+        runtime.bindings.length > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Could not load the latest connection status. Events still reach the
+            agent.
+          </p>
+        ) : null}
         {runtime.feed.error ? (
           <p role="alert" className="text-xs text-destructive">
             {runtime.feed.error}
