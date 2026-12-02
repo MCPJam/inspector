@@ -22,12 +22,12 @@ const PROMPT_COPY: Record<
   },
   pro_upgrade: {
     title: "Upgrade to Pro",
-    description: "Get more credits to continue testing",
+    description: "Keep testing with more credits",
     icon: Gem,
   },
   owner_request: {
     title: "Ask an owner to upgrade",
-    description: "Get more credits to continue testing",
+    description: "Keep testing with more credits",
     icon: Mail,
   },
 };

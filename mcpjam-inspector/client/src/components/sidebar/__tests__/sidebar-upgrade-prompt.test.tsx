@@ -237,7 +237,7 @@ describe("SidebarUpgradePrompt", () => {
     });
 
     const card = screen.getByTestId("sidebar-prompt-pro_upgrade");
-    expect(card).toHaveTextContent("Get more credits to continue testing");
+    expect(card).toHaveTextContent("Keep testing with more credits");
     fireEvent.click(card);
 
     expect(mocks.track).toHaveBeenCalledWith(
