@@ -135,13 +135,13 @@ export async function runSelectedClientChecks(
         config.signal
       );
       config.signal?.throwIfAborted();
-      // Only an answer ends the streak; a skip asked the server nothing.
+      // A skipped check can still have received an error reply.
       if (isTimedOutCheck(result)) {
         results.push(recordTimeout(check, result));
         continue;
       }
       if (
-        result.status !== "skipped" &&
+        (result.status !== "skipped" || result.details?.serverAnswered === true) &&
         !CONNECTION_DATA_CHECK_IDS.has(check.id)
       ) {
         timeoutStreak = 0;
