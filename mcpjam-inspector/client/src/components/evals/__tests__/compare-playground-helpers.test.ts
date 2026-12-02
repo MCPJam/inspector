@@ -64,6 +64,22 @@ describe("compare-playground-helpers", () => {
       }),
     ).toBe("failed");
     expect(
+      resolveQuickRunNavigationCueForRoute({
+        isRoute: false,
+        hasRouteState: false,
+        activeRecords: [makeRecord("failed")],
+        routeRecords: [makeRecord("passed")],
+      }),
+    ).toBe("failed");
+    expect(
+      resolveQuickRunNavigationCueForRoute({
+        isRoute: false,
+        hasRouteState: true,
+        activeRecords: [],
+        routeRecords: [makeRecord("passed")],
+      }),
+    ).toBeNull();
+    expect(
       resolveQuickRunNavigationCue([
         {
           ...makeRecord("passed"),

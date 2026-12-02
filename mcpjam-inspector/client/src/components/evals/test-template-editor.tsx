@@ -3158,6 +3158,7 @@ export function TestTemplateEditor({
         existingRecords: current,
         preferredIteration: routeCompareAnchorIteration ?? null,
         quickRunCompareAnchorIterationId: routeCompareAnchorIterationId,
+        activeQuickRunCompareRunId: activeCompareRunId,
         quickRunExecutionSummaries: routeQuickRunState?.executions,
         entryValue: caseEntryValue,
       }),
@@ -3165,6 +3166,7 @@ export function TestTemplateEditor({
   }, [
     caseEntryValue,
     currentTestCase,
+    activeCompareRunId,
     compareLabelByValue,
     recentIterations,
     quickRunHistoryKey,
@@ -4372,8 +4374,7 @@ export function TestTemplateEditor({
   const activeQuickRunRecords = activeCompareRunId
     ? Object.values(compareRunRecords).filter(
         (record) =>
-          record.quickRunCompareRunId === activeCompareRunId &&
-          record.attemptId != null,
+          record.quickRunCompareRunId === activeCompareRunId,
       )
     : [];
   const quickRunNavigationCue = resolveQuickRunNavigationCueForRoute({

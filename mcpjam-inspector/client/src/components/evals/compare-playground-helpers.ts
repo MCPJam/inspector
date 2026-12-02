@@ -558,6 +558,7 @@ export function buildHistoricalCompareRunRecords(params: {
   existingRecords?: Record<string, CompareRunRecord>;
   preferredIteration?: EvalIteration | null;
   quickRunCompareAnchorIterationId?: string | null;
+  activeQuickRunCompareRunId?: string | null;
   quickRunExecutionSummary?: QuickRunExecutionSummary;
   quickRunExecutionMessage?: string;
   quickRunExecutionSummaries?: QuickRunExecutionSummaryEntry[];
@@ -572,6 +573,7 @@ export function buildHistoricalCompareRunRecords(params: {
     existingRecords = {},
     preferredIteration = null,
     quickRunCompareAnchorIterationId,
+    activeQuickRunCompareRunId,
     quickRunExecutionSummary,
     quickRunExecutionMessage,
     quickRunExecutionSummaries,
@@ -686,6 +688,7 @@ export function buildHistoricalCompareRunRecords(params: {
     preserveCompletedIterations,
     preferredIteration,
     quickRunCompareAnchorIterationId,
+    activeQuickRunCompareRunId,
     latestIterationByModel,
     persistedIterations,
     executionSummaries,

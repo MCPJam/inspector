@@ -63,10 +63,11 @@ export function resolveQuickRunNavigationCueForRoute(params: {
   routeRecords: readonly QuickRunNavigationRecord[];
 }): QuickRunNavigationCueStatus | null {
   const { isRoute, hasRouteState, activeRecords, routeRecords } = params;
-  if (!isRoute || (!hasRouteState && activeRecords.length === 0)) return null;
-  return resolveQuickRunNavigationCue(
-    activeRecords.length > 0 ? activeRecords : routeRecords,
-  );
+  if (activeRecords.length > 0) {
+    return resolveQuickRunNavigationCue(activeRecords);
+  }
+  if (!isRoute || !hasRouteState) return null;
+  return resolveQuickRunNavigationCue(routeRecords);
 }
 
 export function resolveQuickRunNavigationRecords(params: {
@@ -119,6 +120,7 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
   preserveCompletedIterations: boolean;
   preferredIteration: EvalIteration | null;
   quickRunCompareAnchorIterationId?: string | null;
+  activeQuickRunCompareRunId?: string | null;
   latestIterationByModel: ReadonlyMap<string, EvalIteration>;
   persistedIterations: readonly EvalIteration[];
   executionSummaries: QuickRunExecutionSummaryEntry[];
@@ -142,6 +144,7 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
     preserveCompletedIterations,
     preferredIteration,
     quickRunCompareAnchorIterationId,
+    activeQuickRunCompareRunId,
     latestIterationByModel,
     persistedIterations,
     executionSummaries,
@@ -152,6 +155,8 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
   const routeAnchorIterationId =
     quickRunCompareAnchorIterationId ?? preferredIteration?._id ?? null;
   const belongsToCurrentLiveCompare = (record: CompareRunRecord | undefined) =>
+    (activeQuickRunCompareRunId != null &&
+      record?.quickRunCompareRunId === activeQuickRunCompareRunId) ||
     (record?.attemptId != null &&
       (routeAnchorIterationId == null ||
         record.quickRunCompareAnchorIterationId === routeAnchorIterationId)) ||
