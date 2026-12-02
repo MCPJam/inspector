@@ -45,6 +45,8 @@ import {
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
 import { trackCaseLaunchTarget } from "../evaluate/case-workspace/pending-case-launches";
 import type { ModelDefinition } from "@/shared/types";
+import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
+import { summarizeQuickRunExecution } from "./quick-run-summary";
 import {
   buildEvalConvexAuthPayload,
   getEvalApiEndpoints,
@@ -302,6 +304,9 @@ function isAlreadySettled(reason: unknown): boolean {
     /Cannot cancel (a )?run/i.test(reason.message)
   );
 }
+
+const quickRunInProgress = (status: unknown) =>
+  status === "pending" || status === "running";
 
 export function useEvalHandlers({
   mutations,
@@ -1574,6 +1579,18 @@ export function useEvalHandlers({
               ]
             : [],
         );
+        const preparationFailureRuns = preparationFailures.map(({ modelValue }) => ({
+          modelValue,
+          success: false,
+          iteration: null,
+          executionSummary: {
+            total: 1,
+            completed: 0,
+            failed: 1,
+            inProgress: 0,
+            iterations: [{ status: "setup_failed" as const, result: "failed" }],
+          },
+        }));
 
         for (const failure of preparationFailures) {
           console.error(
@@ -1589,7 +1606,9 @@ export function useEvalHandlers({
               "Failed to run test case",
             ),
           );
-          return null;
+          return isMultiModelRun
+            ? { iteration: null, runs: preparationFailureRuns }
+            : preparationFailureRuns[0] ?? null;
         }
 
         const afterTour = isAwaitingFirstRunAfterTour(suite._id);
@@ -1609,22 +1628,41 @@ export function useEvalHandlers({
                 skipLastMessageRunUpdate: isMultiModelRun || undefined,
               });
               const iteration = data?.iteration;
+              const executionSummary: QuickRunExecutionSummary | undefined =
+                data?.executionSummary;
+              const aggregate = executionSummary
+                ? summarizeQuickRunExecution(executionSummary)
+                : null;
+              const completionSettled = aggregate
+                ? aggregate.settled
+                : data?.success === false;
 
-              if (iteration) {
-                const startedAt = iteration.startedAt ?? iteration.createdAt;
-                const completedAt = iteration.updatedAt ?? iteration.createdAt;
+              if (completionSettled) {
+                const startedAt = iteration?.startedAt ?? iteration?.createdAt;
+                const completedAt =
+                  iteration?.updatedAt ?? iteration?.createdAt;
+                const durationCoversFullBatch = executionSummary
+                  ? executionSummary.total === 1 &&
+                    executionSummary.iterations?.length === 1 &&
+                    executionSummary.iterations[0]?.iterationId === iteration?._id
+                  : Boolean(iteration?._id);
                 const durationMs =
-                  startedAt && completedAt
+                  durationCoversFullBatch && startedAt && completedAt
                     ? Math.max(completedAt - startedAt, 0)
-                    : 0;
+                    : undefined;
+                const result = aggregate
+                  ? aggregate.analyticsResult
+                  : data?.success === false
+                    ? "execution_failed"
+                    : iteration?.result || "unknown";
 
                 track("eval_test_case_run_completed", {
                   location: options?.location ?? "test_case_list_sidebar",
                   suite_id: suite._id,
                   test_case_id: testCase._id,
                   model: preparedRun.modelValue,
-                  result: iteration.result || "unknown",
-                  duration_ms: durationMs,
+                  result,
+                  ...(durationMs !== undefined ? { duration_ms: durationMs } : {}),
                 });
               }
 
@@ -1647,7 +1685,7 @@ export function useEvalHandlers({
           }),
         );
 
-        const successfulRuns = runResults.filter(
+        const savedRuns = runResults.filter(
           (
             result,
           ): result is {
@@ -1656,6 +1694,26 @@ export function useEvalHandlers({
             data: any;
           } => result.ok,
         );
+        const activeRuns = savedRuns.filter((run) => {
+          const summary = run.data?.executionSummary;
+          return summary
+            ? summary.inProgress > 0 && summary.failed === 0
+            : quickRunInProgress(run.data?.iteration?.status);
+        });
+        const successfulRuns = savedRuns.filter((run) => {
+          const summary = run.data?.executionSummary;
+          return (
+            run.data?.success !== false &&
+            (summary
+              ? summary.total > 0 &&
+                summary.inProgress === 0 &&
+                summary.failed === 0 &&
+                (summary.skipped ?? 0) === 0 &&
+                (summary.unavailable ?? 0) === 0 &&
+                summary.completed === summary.total
+              : !quickRunInProgress(run.data?.iteration?.status))
+          );
+        });
         if (successfulRuns.length > 0) takeFirstRunAfterTour(suite._id);
         const failedRuns = runResults.filter(
           (
@@ -1666,6 +1724,22 @@ export function useEvalHandlers({
             error: unknown;
           } => !result.ok,
         );
+        const requestFailureRuns = failedRuns.map(({ modelValue, error }) => ({
+          modelValue,
+          success: false,
+          iteration: null,
+          message: getBillingErrorMessage(
+            error,
+            "Couldn't run the test case. Try again.",
+          ),
+          executionSummary: {
+            total: 0,
+            completed: 0,
+            failed: 0,
+            inProgress: 0,
+            iterations: [],
+          },
+        }));
         const totalModelsRequested = modelValuesToRun.length;
         const totalFailedRuns = [
           ...preparationFailures.map(({ modelValue, error }) => ({
@@ -1674,6 +1748,9 @@ export function useEvalHandlers({
             error,
           })),
           ...failedRuns,
+          ...savedRuns.filter((run) => run.data?.success === false).map((run) => ({
+            error: new Error(run.data.message),
+          })),
         ];
 
         // Each per-model rejection is caught inside the map above, so a
@@ -1685,11 +1762,17 @@ export function useEvalHandlers({
         );
 
         if (!options?.suppressCompletionToasts) {
-          if (successfulRuns.length === totalModelsRequested) {
+          if (activeRuns.length > 0) {
+            const message = isMultiModelRun
+              ? `${successfulRuns.length} completed, ${activeRuns.length} in progress, ${totalFailedRuns.length} failed.`
+              : "The quick run is still in progress.";
+            if (totalFailedRuns.length) toast.error(message);
+            else toast.info(message);
+          } else if (successfulRuns.length === totalModelsRequested) {
             toast.success(
               isMultiModelRun
                 ? `Test completed across ${totalModelsRequested} models!`
-                : "Test completed successfully!",
+                : successfulRuns[0]?.data?.message ?? "Test completed successfully!",
             );
           } else if (successfulRuns.length > 0) {
             // Kept even when the wall opened: it reports how many models did
@@ -1707,7 +1790,7 @@ export function useEvalHandlers({
               ),
             );
           }
-        } else if (successfulRuns.length === 0 && !evalIterationWallOpened) {
+        } else if (totalFailedRuns.length && successfulRuns.length === 0 && !evalIterationWallOpened) {
           toast.error(
             getBillingErrorMessage(
               totalFailedRuns[0]?.error,
@@ -1720,15 +1803,22 @@ export function useEvalHandlers({
           const firstSuccessfulIteration =
             successfulRuns.find((result) => result.data?.iteration?._id)?.data
               ?.iteration ??
-            successfulRuns[0]?.data?.iteration ??
+            savedRuns[0]?.data?.iteration ??
             null;
           return {
             iteration: firstSuccessfulIteration,
-            runs: successfulRuns.map((result) => result.data),
+            runs: [
+              ...preparationFailureRuns,
+              ...requestFailureRuns,
+              ...savedRuns.map((result) => ({
+                ...result.data,
+                modelValue: result.modelValue,
+              })),
+            ],
           };
         }
 
-        return successfulRuns[0]?.data ?? null;
+        return savedRuns[0]?.data ?? null;
       } catch (error) {
         console.error("Failed to run test case:", error);
         if (!openEvalIterationWall(error)) {

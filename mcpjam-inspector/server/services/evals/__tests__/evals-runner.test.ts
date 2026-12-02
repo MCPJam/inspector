@@ -168,6 +168,7 @@ import {
   defaultEvalExecutionBudgets,
   runEvalSuiteWithAiSdk,
   runIterationUnderBudget,
+  summarizeGradeableEvalIterations,
   streamTestCase,
 } from "../../evals-runner";
 
@@ -289,13 +290,16 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       );
       infoSpy.mockRestore();
       expect(streamTextMock).toHaveBeenCalledTimes(2);
-      expect(result?.quickRunIterationOutcomes).toHaveLength(2);
+      expect(result?.quickRunIterationOutcomes).toHaveLength(4);
       expect(result?.quickRunIterationOutcomes?.[0].evaluation.passed).toBe(
         true,
       );
       expect(result?.quickRunIterationOutcomes?.[1].creditsExhausted).toBe(
         true,
       );
+      expect(
+        result?.quickRunIterationOutcomes?.slice(2).map((outcome) => outcome.skipped),
+      ).toEqual([true, true]);
       const skipped = convexClient.action.mock.calls.filter(
         ([name, args]) =>
           name === "testSuites:updateTestIteration" &&
@@ -313,6 +317,43 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       ]);
     },
   );
+
+  it("retains credit-skipped outcomes without persisted iteration IDs", async () => {
+    const success = streamTextMock.getMockImplementation()!;
+    streamTextMock
+      .mockImplementationOnce(success)
+      .mockImplementationOnce(() => {
+        throw new Error("Credits exhausted");
+      });
+    const config = buildQuickRunConfig();
+    config.config.tests[0].runs = 4;
+    let nextId = 0;
+    convexClient.action.mockImplementation(async (name) => {
+      if (name !== "testSuites:startQuickRunIteration") {
+        return { iterationId: "iteration" };
+      }
+      const iterationNumber = ++nextId;
+      return {
+        iterationId:
+          iterationNumber <= 2 ? `iteration-${iterationNumber}` : undefined,
+      };
+    });
+
+    const result = await runEvalSuiteWithAiSdk(config as any);
+
+    expect(result?.quickRunIterationOutcomes).toHaveLength(4);
+    expect(result?.quickRunIterationOutcomes?.slice(2).map((outcome) => outcome.skipped))
+      .toEqual([true, true]);
+    expect(
+      result?.quickRunIterationOutcomes?.slice(2).map((outcome) => outcome.iterationId),
+    ).toEqual([undefined, undefined]);
+    const skipped = convexClient.action.mock.calls.filter(
+      ([name, args]) =>
+        name === "testSuites:updateTestIteration" &&
+        args.status === "skipped",
+    );
+    expect(skipped).toHaveLength(0);
+  });
 
   // OpenRouter answers a BYOK key with no balance with a 402 whose message
   // matches the MCPJam exhaustion phrases.
@@ -500,6 +541,16 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     );
   });
 
+  it("counts timeouts as failed suite trials and excludes skipped iterations", () => {
+    expect(
+      summarizeGradeableEvalIterations([
+        { evaluation: { passed: true } },
+        { evaluation: { passed: false }, timedOut: true },
+        { evaluation: { passed: false }, skipped: true },
+      ]),
+    ).toEqual({ total: 2, passed: 1, failed: 1 });
+  });
+
   it("skips the untouched row of a case that starts with a tool call once credits run out", async () => {
     const success = streamTextMock.getMockImplementation()!;
     streamTextMock
@@ -571,6 +622,11 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         name === "testSuites:updateTestIteration" && args.status === "skipped",
     );
     expect(skipped.map(([, args]) => args.iterationId)).toEqual(["row-3"]);
+    expect(recorder.finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        summary: expect.objectContaining({ total: 2, passed: 1, failed: 1 }),
+      }),
+    );
   });
 
   it("hands the run's bearer to finalize so evidence uploads as the launching user", async () => {

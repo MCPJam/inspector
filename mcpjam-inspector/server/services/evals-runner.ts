@@ -730,6 +730,8 @@ export type EvalIterationOutcome = {
   creditsExhausted?: boolean;
   /** The setup refusal, when the organization's native harness trial is used up. */
   nativeHarnessTrialRefusal?: string;
+  timedOut?: boolean;
+  skipped?: boolean;
   /**
    * OUR infrastructure failed this trial. The run summary leaves it out of
    * `total`/`passed`/`failed`, as the backend's legacy header does.
@@ -742,6 +744,29 @@ export type EvalIterationOutcome = {
    */
   leftRecording?: true;
 };
+
+type GradeableEvalIterationOutcome =
+  Pick<
+    EvalIterationOutcome,
+    "infraError" | "leftRecording" | "skipped" | "timedOut"
+  > & { evaluation: Pick<EvaluationResult, "passed"> };
+
+export function summarizeGradeableEvalIterations(
+  outcomes: readonly GradeableEvalIterationOutcome[],
+) {
+  const summary = { total: 0, passed: 0, failed: 0 };
+  for (const outcome of outcomes) {
+    if (
+      outcome.infraError ||
+      outcome.leftRecording ||
+      outcome.skipped
+    ) continue;
+    summary.total += 1;
+    if (outcome.evaluation.passed) summary.passed += 1;
+    else summary.failed += 1;
+  }
+  return summary;
+}
 
 /**
  * Did OUR infrastructure fail this iteration? Classifies the failed turn's
@@ -3454,6 +3479,7 @@ const executeTestCase = async (params: {
         timedOutOutcome: () =>
           ({
             evaluation: { passed: false },
+            timedOut: true,
             ...(precreatedIterationId
               ? { iterationId: precreatedIterationId }
               : {}),
@@ -3831,6 +3857,11 @@ const executeTestCase = async (params: {
           error: creditStop.note ?? CREDITS_EXHAUSTED_NOTE,
         });
       }
+      outcomes.push({
+        evaluation: evaluateMultiTurnResults([], []),
+        skipped: true,
+        ...(iterationId ? { iterationId } : {}),
+      });
       continue;
     }
     const precreatedIterationId = committedIterationIds
@@ -4825,18 +4856,10 @@ export const runEvalSuiteWithAiSdk = async ({
     for (const [resultIndex, result] of results.entries()) {
       if (result.status === "fulfilled") {
         const outcomes = result.value;
-        for (const { evaluation, infraError, leftRecording } of outcomes) {
-          // An infra trial measured nothing about the server, and one that
-          // left its recording measured a different journey: in no count,
-          // matching the backend's header.
-          if (infraError || leftRecording) continue;
-          summary.total += 1;
-          if (evaluation.passed) {
-            summary.passed += 1;
-          } else {
-            summary.failed += 1;
-          }
-        }
+        const gradeable = summarizeGradeableEvalIterations(outcomes);
+        summary.total += gradeable.total;
+        summary.passed += gradeable.passed;
+        summary.failed += gradeable.failed;
         summary.policyBlockedIterations += outcomes.filter(
           (outcome) => (outcome.policyBlockCount ?? 0) > 0,
         ).length;
