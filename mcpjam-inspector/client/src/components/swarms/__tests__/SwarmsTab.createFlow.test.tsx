@@ -183,7 +183,8 @@ vi.mock("@/hooks/useProjectEnvironments", async (importOriginal) => {
   };
 });
 
-let environments = environmentsRef.current;
+let environments: typeof environmentsRef.current | undefined =
+  environmentsRef.current;
 
 let existingPersonas: Array<Record<string, unknown>> = [];
 let personaJourneys: Array<Record<string, unknown>> = [];
@@ -813,6 +814,34 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(
       readNewSwarmFlowDraft("proj-1", "user-1")?.targetState.environmentIds,
     ).toEqual(["env-1"]);
+  });
+
+  it("keeps the remembered environment on Continue while the list loads", async () => {
+    saveLastSwarmDescribeSetup("proj-1", "user-1", {
+      description: "",
+      reusedIds: [],
+      targetState: { ...emptyComposerState(), environmentIds: ["env-2"] },
+    });
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    environments = undefined;
+    openDescribe();
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-reused-personas");
+
+    expect(
+      readLastSwarmDescribeSetup("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-2"]);
+    fireEvent.click(screen.getByRole("button", { name: /^back to describe$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    rendered.unmount();
+    environments = environmentsRef.current;
+    openDescribe();
+    expect(
+      readNewSwarmFlowDraft("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-2"]);
   });
 
   it("prefills the last Describe submission and resumes later edits from the draft", async () => {

@@ -1142,11 +1142,12 @@ function NewSwarmCreateFlowSession({
     targetState,
   ]);
 
+  // Continue freezes the composer for this run. Keep a remembered target for
+  // the next visit if the current composer still depends on loading data.
   const shouldKeepSavedTarget =
-    environmentsFlag === undefined && targetSeed.current !== "ready";
+    targetSeed.current === "pending" ||
+    (targetSeed.current === "fallback" && environmentsFlag !== false);
   const continueToConfirm = useCallback(() => {
-    // Reuse-only swarms can continue before the environment flag settles.
-    // Keep the saved target if the composer is still waiting for its seed.
     const setup = {
       description: draft,
       targetState: shouldKeepSavedTarget
