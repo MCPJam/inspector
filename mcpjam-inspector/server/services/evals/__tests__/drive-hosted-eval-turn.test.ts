@@ -57,6 +57,7 @@ function completedAssistantTurnResult(args: unknown[]): RunAssistantTurnResult {
     usage: {},
     turnTrace: { spans: [] },
     finishReason: "stop",
+    turnResult: { state: "finished", dispatch: "not-started" },
   };
 }
 
