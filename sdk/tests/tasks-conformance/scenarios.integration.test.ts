@@ -452,6 +452,36 @@ describe("tasks-ttl-integer-shape", () => {
     );
   });
 
+  it("fails a ttlMs sent as a string, which is not an integer either", async () => {
+    // The extension schema types `ttlMs` as integer or null: "60000" is
+    // neither, even though it spells a whole number.
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { ttlMs: "60000" } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      'ttlMs is "60000", a string, which is not an integer',
+    );
+  });
+
+  it("fails a pollIntervalMs sent as a string", async () => {
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { pollIntervalMs: "5" } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      'pollIntervalMs is "5", a string, which is not an integer',
+    );
+  });
+
+  it("fails an explicit null pollIntervalMs", async () => {
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { pollIntervalMs: null } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain("pollIntervalMs is null");
+  });
+
   it("fails a whole number beyond the schema's safe-integer range", async () => {
     const phases = quickPhases();
     phases[1] = { ...phases[1]!, ttlMs: Number.MAX_SAFE_INTEGER + 1 };
@@ -838,7 +868,9 @@ describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
     );
 
     expect(entry.status).toBe("passed");
-    expect(fixture.tasks()).toHaveLength(0);
+    // The undeclared call made none; the one task is T4's declared call,
+    // which shows the tool does make a task when asked (catalog T4.W1).
+    expect(fixture.tasks()).toHaveLength(1);
   });
 
   it("still fails a task payload labelled complete: it is not a valid tool result", async () => {

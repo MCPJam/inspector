@@ -228,6 +228,7 @@ export async function claimHarnessSessionState(args: {
   requestId?: string;
   /** The call each decision names, so a renumbered approval id cannot take the lease. */
   approvalCalls?: Array<{ approvalId: string; toolCallId: string }>;
+  apiResume?: {turnId: string; executionOwnerToken: string; decisions: Array<{approvalId: string; toolCallId: string; approved: boolean}>};
   owner: HarnessOwnerRef;
   runtimeFingerprint: string;
   /** Project-skills fingerprint; OMIT on a transient skills-fetch failure so the
@@ -245,6 +246,7 @@ export async function claimHarnessSessionState(args: {
     {
       ...args.owner,
       ...(args.approvalIds !== undefined ? { approvalIds: args.approvalIds } : {}),
+      ...(args.apiResume ? {apiResume: args.apiResume} : {}),
       ...(args.approvalCalls !== undefined ? { approvalCalls: args.approvalCalls } : {}),
       runtimeFingerprint: args.runtimeFingerprint,
       ...(args.skillsHash !== undefined ? { skillsHash: args.skillsHash } : {}),
@@ -421,8 +423,42 @@ export async function releaseUncommittedHarnessLane(args: {
   });
 }
 
+export async function markUncommittedHarnessLaneUnknown(args: {
+  commit: HarnessSessionCommitPayload;
+  projectId: string;
+  requestId: string;
+  bearer: string;
+  journeyRunId?: string;
+  hostId?: string;
+}): Promise<void> {
+  const { commit } = args;
+  const res = await postSessionState(
+    "unknown-result",
+    args.bearer,
+    {
+      projectId: args.projectId,
+      ownerType: commit.ownerType,
+      chatSessionId: commit.chatSessionId,
+      harnessId: commit.harnessId,
+      leaseId: commit.leaseId,
+      requestId: args.requestId,
+      ...(commit.scenarioId ? { scenarioId: commit.scenarioId } : {}),
+      ...(args.journeyRunId ? { journeyRunId: args.journeyRunId } : {}),
+      ...(args.hostId ? { hostId: args.hostId } : {}),
+      ...(commit.executionScope ? { executionScope: commit.executionScope } : {}),
+    },
+    AbortSignal.timeout(UNCOMMITTED_LANE_RELEASE_TIMEOUT_MS),
+  );
+  if (!res.ok) {
+    logger.warn("[harness-session-state] marking result unknown failed", {
+      error: res.error,
+    });
+  }
+}
+
 export async function commitHarnessSessionState(args: {
   guardedApprovalIds?: string[];
+  apiPause?: {turnId: string; executionOwnerToken: string; hostConfigId: string; resumeRequestJson: string};
   owner: HarnessOwnerRef;
   leaseId: string;
   expectedStateVersion: number;
@@ -447,6 +483,7 @@ export async function commitHarnessSessionState(args: {
     runtimeFingerprint: args.runtimeFingerprint,
     ...(args.skillsHash !== undefined ? { skillsHash: args.skillsHash } : {}),
     ...(args.awaitingApproval ? { awaitingApproval: true } : {}),
+    ...(args.apiPause ? {apiPause: args.apiPause} : {}),
     ...(args.guardedApprovalIds ? { guardedApprovalIds: args.guardedApprovalIds } : {}),
   };
   // Match the backend's full commit-request limit, including the ownership envelope.

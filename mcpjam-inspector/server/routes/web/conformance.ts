@@ -79,10 +79,6 @@ const conformanceWeb = new Hono();
  *
  * Local/desktop mode is exempt by construction (the guard no-ops outside
  * `HOSTED_MODE`): testing a server on localhost is the inspector's whole job.
- *
- * Only the TARGET is judged, never the Host headers the protocol suite sends
- * — its `localhost-host-rebinding-rejected` checks deliberately send
- * rebinding-shaped Host values to grade the server's own defenses.
  */
 async function assertConformanceTarget(
   rawUrl: string,

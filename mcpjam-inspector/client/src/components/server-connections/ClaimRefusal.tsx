@@ -1,14 +1,15 @@
 import type { ClaimRefusalDetails } from "@/shared/server-connection-claim-refusal";
+import { Button } from "@mcpjam/design-system/button";
+import { ShieldCheck } from "lucide-react";
 import { Shell } from "./HandoffShell";
+import { HandoffPrimaryButton } from "./HandoffPrimaryButton";
 
 /**
  * The claim was refused because of WHO is asking — the one failure on this page
  * with something to do about it.
  *
- * Both branches say the link survives, because it does: the backend checks the
- * claimant before it consumes the token, so the same URL still works after
- * signing in or switching accounts. That is the fact the old single message
- * left out, and the reason people treated a recoverable state as a dead end.
+ * The backend checks the claimant before it consumes the token, so the same
+ * URL still works after signing in or switching accounts.
  */
 export function ClaimRefusal({
   refusal,
@@ -28,38 +29,45 @@ export function ClaimRefusal({
   if (refusal.reason === "sign-in-required") {
     return (
       <Shell>
-        <div className="space-y-2">
-          <h1 className="text-lg font-semibold">
+        <img src="/mcp_jam.svg" alt="MCPJam" className="size-12" />
+        <div className="space-y-3">
+          <h1 className="text-2xl font-semibold tracking-tight">
             Sign in to finish connecting
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="break-words text-sm text-foreground/80">
             {owner
               ? `This connection request was created by ${owner}. Sign in to that account to continue.`
               : "This connection request was created by an MCPJam account. Sign in to continue."}
           </p>
-          <p className="text-sm text-muted-foreground">
-            This link is still valid — nothing has been used up.
-          </p>
         </div>
-        <button
-          type="button"
-          disabled={busy}
-          className="w-full rounded-md bg-foreground px-3 py-2 text-sm text-background disabled:opacity-50"
-          onClick={onSignIn}
-        >
-          {busy ? "Opening sign-in…" : "Sign in"}
-        </button>
+        <div className="flex gap-3 rounded-lg border bg-muted/50 p-4 text-sm">
+          <ShieldCheck
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <div className="space-y-1">
+            <p className="font-medium">
+              Signing in only verifies your MCPJam account.
+            </p>
+            <p className="text-foreground/80">
+              You’ll review the connection after signing in.
+            </p>
+          </div>
+        </div>
+        <HandoffPrimaryButton type="button" disabled={busy} onClick={onSignIn}>
+          {busy ? "Opening sign-in…" : "Sign in to MCPJam"}
+        </HandoffPrimaryButton>
       </Shell>
     );
   }
 
   return (
     <Shell>
-      <div className="space-y-2">
-        <h1 className="text-lg font-semibold">
+      <div className="space-y-3">
+        <h1 className="text-2xl font-semibold tracking-tight">
           This link belongs to a different account
         </h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="break-words text-sm text-foreground/80">
           {signedInAs ? (
             <>
               You are signed in as{" "}
@@ -76,23 +84,24 @@ export function ClaimRefusal({
             mismatch is almost always "the browser and the terminal are logged
             into different accounts", and `whoami` is the one command that
             settles it. */}
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-foreground/80">
           If you started this from the MCPJam CLI, that is the account it is
-          logged into — <code className="font-mono text-xs">mcpjam whoami</code>{" "}
+          logged into. <code className="font-mono text-xs">mcpjam whoami</code>{" "}
           will confirm which.
         </p>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-foreground/80">
           This link is still valid. Switch accounts and open it again.
         </p>
       </div>
-      <button
+      <Button
         type="button"
+        variant="contrast"
         disabled={busy}
-        className="w-full rounded-md bg-foreground px-3 py-2 text-sm text-background disabled:opacity-50"
+        className="w-full"
         onClick={onSwitchAccount}
       >
         {busy ? "Signing out…" : "Switch account"}
-      </button>
+      </Button>
     </Shell>
   );
 }

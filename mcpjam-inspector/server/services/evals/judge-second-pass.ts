@@ -558,17 +558,19 @@ export function deriveIterationPayload(args: {
         ...(iteration.authoredCase.promptTurns
           ? { turns: iteration.authoredCase.promptTurns }
           : {}),
-        // THE SAME PREDICATE THE FIRST PASS USED, not a steps-shaped
-        // approximation of it. `turnsNeedModel` reads `caseType` +
-        // `promptTurns`; `isModelFree(steps)` returns false when `steps` is
-        // ABSENT, so a legacy `widget_probe` carrying neither — which
+        // THE SAME PREDICATE THE FIRST PASS USED, with the same inputs, not a
+        // steps-shaped approximation of it. `turnsNeedModel` reads `caseType`
+        // and `promptTurns`, and `steps` for an agent step, which has no turn
+        // but needs the model; `isModelFree(steps)` returns false when `steps`
+        // is ABSENT, so a legacy `widget_probe` carrying neither — which
         // `isPinnedOnly` classifies model-free on turn count alone — would be
         // called model-driven here and gain a `selection` stage the first pass
-        // never derived. This post overwrites `stageResults` wholesale, so
-        // that invented stage would replace the correct chain.
+        // never derived. This post overwrites `stageResults` wholesale, so a
+        // stage either pass invents or drops replaces the correct chain.
         caseNeedsModel: turnsNeedModel({
           caseType: iteration.authoredCase.caseType,
           promptTurns: iteration.authoredCase.promptTurns,
+          steps: iteration.authoredCase.steps,
         }),
       })
     : iteration.stageCase;
