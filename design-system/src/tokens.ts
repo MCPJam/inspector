@@ -337,7 +337,9 @@ export const tokensCss: string = `@theme {
   --shadow-chrome-tab: 0 -2px 6px hsl(0 0% 0% / 0.07);
 }
 
-:is(.dark:root, .app-theme-scope.dark):is(
+/* Bare .dark lets a scoped dark surface keep the preset; listing the
+   longer selectors keeps the specificity above .app-theme-scope.dark. */
+:is(.dark:root, .app-theme-scope.dark, .dark):is(
     [data-theme-preset="graphite"],
     [data-theme-preset="high-contrast"],
     [data-theme-preset="warm-ash"],
@@ -365,7 +367,8 @@ export const tokensCss: string = `@theme {
 }
 
 .dark:root[data-theme-preset="graphite"],
-.app-theme-scope.dark[data-theme-preset="graphite"] {
+.app-theme-scope.dark[data-theme-preset="graphite"],
+.dark[data-theme-preset="graphite"] {
   --background: #24272d;
   --foreground: #f7f7f8;
   --popover: #2f3239;
@@ -380,7 +383,8 @@ export const tokensCss: string = `@theme {
 }
 
 .dark:root[data-theme-preset="high-contrast"],
-.app-theme-scope.dark[data-theme-preset="high-contrast"] {
+.app-theme-scope.dark[data-theme-preset="high-contrast"],
+.dark[data-theme-preset="high-contrast"] {
   --background: #1c1c1c;
   --foreground: #ffffff;
   --popover: #232323;
@@ -410,7 +414,8 @@ export const tokensCss: string = `@theme {
 }
 
 .dark:root[data-theme-preset="warm-ash"],
-.app-theme-scope.dark[data-theme-preset="warm-ash"] {
+.app-theme-scope.dark[data-theme-preset="warm-ash"],
+.dark[data-theme-preset="warm-ash"] {
   --background: #22211f;
   --foreground: #fff7ea;
   --popover: #302d29;
@@ -425,7 +430,8 @@ export const tokensCss: string = `@theme {
 }
 
 .dark:root[data-theme-preset="midnight"],
-.app-theme-scope.dark[data-theme-preset="midnight"] {
+.app-theme-scope.dark[data-theme-preset="midnight"],
+.dark[data-theme-preset="midnight"] {
   --background: #1e2738;
   --foreground: #edf4ff;
   --popover: #28344a;
@@ -442,7 +448,8 @@ export const tokensCss: string = `@theme {
 }
 
 .dark:root[data-theme-preset="moss"],
-.app-theme-scope.dark[data-theme-preset="moss"] {
+.app-theme-scope.dark[data-theme-preset="moss"],
+.dark[data-theme-preset="moss"] {
   --background: #1e2520;
   --foreground: #f0f7ec;
   --popover: #2a342d;

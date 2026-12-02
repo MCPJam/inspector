@@ -2801,6 +2801,7 @@ describe("PlaygroundMain", () => {
 
         const shell = screen.getByTestId("playground-compare-shell");
         expect(shell).toHaveAttribute("data-thread-theme", appTheme);
+        expect(shell).toHaveAttribute("data-theme-preset", "soft-pop");
         expect(shell).toHaveClass("bg-background", "text-foreground");
         expect(shell.classList.contains("dark")).toBe(appTheme === "dark");
         expect(shell.style.colorScheme).toBe(appTheme);
@@ -3853,7 +3854,7 @@ describe("PlaygroundMain", () => {
       expect(within(pending).getByTestId("trace-viewer")).toBeInTheDocument();
       expect(
         screen.getByTestId("playground-trace-diagnostics")
-      ).toBeInTheDocument();
+      ).toHaveAttribute("data-theme-preset", "soft-pop");
       expect(screen.getByTestId("thread")).toBeInTheDocument();
     });
 

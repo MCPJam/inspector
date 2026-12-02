@@ -21,74 +21,38 @@ export const THEME_PRESET_OPTIONS = [
   {
     label: "Default",
     value: "default",
-    primary: {
-      light: "oklch(0.205 0 0)",
-      dark: "oklch(0.922 0 0)",
-    },
   },
   {
     label: "Brutalist",
     value: "brutalist",
-    primary: {
-      light: "oklch(0.6489 0.2370 26.9728)",
-      dark: "oklch(0.7044 0.1872 23.1858)",
-    },
   },
   {
     label: "Soft Pop",
     value: "soft-pop",
-    primary: {
-      light: "oklch(0.5106 0.2301 276.9656)",
-      dark: "oklch(0.6801 0.1583 276.9349)",
-    },
   },
   {
     label: "Tangerine",
     value: "tangerine",
-    primary: {
-      light: "oklch(0.64 0.17 36.44)",
-      dark: "oklch(0.64 0.17 36.44)",
-    },
   },
   {
     label: "Graphite",
     value: "graphite",
-    primary: {
-      light: "oklch(0.6832 0.1382 38.744)",
-      dark: "oklch(0.6724 0.1308 38.7559)",
-    },
   },
   {
     label: "High Contrast",
     value: "high-contrast",
-    primary: {
-      light: "oklch(0.6832 0.1382 38.744)",
-      dark: "oklch(0.7669 0.1422 38.819)",
-    },
   },
   {
     label: "Warm Ash",
     value: "warm-ash",
-    primary: {
-      light: "oklch(0.6832 0.1382 38.744)",
-      dark: "oklch(0.6724 0.1308 38.7559)",
-    },
   },
   {
     label: "Midnight",
     value: "midnight",
-    primary: {
-      light: "oklch(0.6832 0.1382 38.744)",
-      dark: "oklch(0.6724 0.1308 38.7559)",
-    },
   },
   {
     label: "Moss",
     value: "moss",
-    primary: {
-      light: "oklch(0.6832 0.1382 38.744)",
-      dark: "oklch(0.6724 0.1308 38.7559)",
-    },
   },
 ] as const;
 
