@@ -1009,6 +1009,7 @@ export function SuiteIterationsView({
     value: accountSelectionDraft,
     changeCount: accountSelectionChangeCount,
     isSaving: isSavingAccountSelections,
+    saveError: accountSelectionSaveError,
     changeServerSelection,
     changeWebClientSelection,
     discard: discardAccountSelections,
@@ -1143,11 +1144,12 @@ export function SuiteIterationsView({
   }, [liveSettingsKey]);
 
   const handleCommitSettings = useCallback(async () => {
+    if (editingDisabled) return;
     const hasSuiteChanges = draftChanges.length > 0;
     const hasAccountChanges = accountSelectionChangeCount > 0;
     if (
       (!hasSuiteChanges && !hasAccountChanges) ||
-      (hasSuiteChanges && (!draftCanCommit || editingDisabled)) ||
+      (hasSuiteChanges && !draftCanCommit) ||
       isSavingSettings ||
       deletingThisSuite
     )
@@ -3333,6 +3335,12 @@ export function SuiteIterationsView({
                   changeWebClientSelection
                 }
                 savingAccountSelections={isSavingSettings || editingDisabled}
+                accountSelectionSaveError={
+                  editingDisabled ? null : accountSelectionSaveError
+                }
+                onRetryAccountSelectionSave={() => {
+                  void handleCommitSettings();
+                }}
                 sharedDefaults={{
                   value: draft.current.accounts,
                   onChange: (accounts) => dispatchDraft({ type: "edit", key: "accounts", value: accounts }),

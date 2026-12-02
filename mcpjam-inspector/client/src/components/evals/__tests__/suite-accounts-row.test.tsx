@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { SuiteAccountsRow } from "../suite-accounts-row";
 import { useSuiteAccountSelectionDraft } from "../use-suite-account-selection-draft";
 import type { EvalSuite } from "../types";
@@ -23,6 +23,12 @@ const state = vi.hoisted(() => ({
   save: vi.fn(),
   queried: [] as Array<{ name: string; args: unknown }>,
 }));
+const toastMocks = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+}));
+
+vi.mock("@/lib/toast", () => ({ toast: toastMocks }));
 
 vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: (flag: string) =>
@@ -162,6 +168,10 @@ function AccountSettingsHarness({
         onServerSelectionChange={handleServerSelectionChange}
         onWebClientSelectionChange={handleWebClientSelectionChange}
         savingAccountSelections={draft.isSaving}
+        accountSelectionSaveError={draft.saveError}
+        onRetryAccountSelectionSave={() => {
+          void draft.save();
+        }}
       />
       {draft.changeCount > 0 ? (
         <div>
@@ -316,16 +326,18 @@ describe("SuiteAccountsRow", () => {
     renderRow();
     await user.click(screen.getByRole("checkbox", { name: "Asana Dummy" }));
     await user.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "Couldn't save your account selections. Try again.",
-      ),
-    );
+    expect(
+      await screen.findByText("Couldn't save your account selections. Try again."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
     expect(screen.getByRole("checkbox", { name: "Asana Dummy" })).toBeChecked();
     expect(screen.getByRole("button", { name: "Save settings" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(state.save).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
+    );
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Save settings" })).toBeNull(),
     );
@@ -339,12 +351,22 @@ describe("SuiteAccountsRow", () => {
     renderRow();
     await user.click(screen.getByRole("checkbox", { name: "Asana Dummy" }));
     await user.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenLastCalledWith(
-        "Dummy belongs to another person.",
-      ),
-    );
+    expect(
+      await screen.findByText("Dummy belongs to another person."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Asana Dummy" })).toBeChecked();
+  });
+
+  it("clears a failed account-save error when the draft is discarded", async () => {
+    state.save.mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    renderRow();
+    await user.click(screen.getByRole("checkbox", { name: "Asana Dummy" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await screen.findByRole("button", { name: "Retry" });
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Asana Dummy" })).not.toBeChecked();
   });
 
   it("discards a pending account choice without saving it", async () => {
@@ -632,6 +654,49 @@ describe("SuiteAccountsRow web clients", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Account selections saved."),
     );
+  });
+
+  it("retries every account write after one write in a multi-write save fails", async () => {
+    state.webFlag = true;
+    state.webAccounts = [qa, evals];
+    state.save.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    renderRow();
+
+    await user.click(screen.getByRole("checkbox", { name: "Asana Dummy" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Claude web evals@example.com" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await screen.findByRole("button", { name: "Retry" });
+    expect(state.save).toHaveBeenCalledTimes(2);
+    const serverWrite = {
+      suiteId: "suite-1",
+      serverId: "srv-asana",
+      connectionIds: ["conn-live", "conn-dummy"],
+    };
+    const webWrite = {
+      suiteId: "suite-1",
+      vendor: "claude",
+      webAccountIds: ["wa-qa", "wa-evals"],
+    };
+    expect(state.save).toHaveBeenNthCalledWith(1, serverWrite);
+    expect(state.save).toHaveBeenNthCalledWith(2, webWrite);
+    expect(screen.getByRole("checkbox", { name: "Asana Dummy" })).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: "Claude web evals@example.com" }),
+    ).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => expect(state.save).toHaveBeenCalledTimes(4));
+    expect(state.save).toHaveBeenNthCalledWith(3, serverWrite);
+    expect(state.save).toHaveBeenNthCalledWith(4, webWrite);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
+    );
+    expect(toast.success).toHaveBeenCalledWith("Account selections saved.");
   });
 
   it("keeps the choices disabled until the saved choice loads", () => {

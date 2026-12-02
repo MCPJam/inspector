@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
+import { ErrorCard } from "@/components/ui/error-card";
 import { cn } from "@/lib/utils";
 import { buildProjectServerPath, navigateApp } from "@/lib/app-navigation";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
@@ -50,6 +51,11 @@ type AccountSelectionDraftProps = {
   savingAccountSelections: boolean;
 };
 
+type AccountSelectionSaveErrorProps = {
+  accountSelectionSaveError: string | null;
+  onRetryAccountSelectionSave: () => void;
+};
+
 const PERSONAL_ACCOUNTS_FOOTER =
   "Select Save settings to apply account changes. Teammates choose their own accounts.";
 
@@ -69,11 +75,13 @@ export function SuiteAccountsRow({
   onServerSelectionChange,
   onWebClientSelectionChange,
   savingAccountSelections,
+  accountSelectionSaveError,
+  onRetryAccountSelectionSave,
 }: {
   suite: EvalSuite;
   projectId?: string | null;
   sharedDefaults?: SharedDefaultsDraft;
-} & AccountSelectionDraftProps) {
+} & AccountSelectionDraftProps & AccountSelectionSaveErrorProps) {
   const enabled = useEvalAccountSelectionEnabled();
   // Web accounts follow their own flag alone, with or without server accounts.
   const webClients = useWebClientsEnabled();
@@ -92,6 +100,8 @@ export function SuiteAccountsRow({
         onServerSelectionChange={onServerSelectionChange}
         onWebClientSelectionChange={onWebClientSelectionChange}
         savingAccountSelections={savingAccountSelections}
+        accountSelectionSaveError={accountSelectionSaveError}
+        onRetryAccountSelectionSave={onRetryAccountSelectionSave}
       />
     );
   if (!webClients) return null;
@@ -111,6 +121,10 @@ export function SuiteAccountsRow({
           hint={SUITE_ACCOUNTS_HINT}
         >
           {group}
+          <AccountSelectionSaveError
+            error={accountSelectionSaveError}
+            onRetry={onRetryAccountSelectionSave}
+          />
         </SuiteSettingsRow>
       )}
     />
@@ -126,12 +140,14 @@ function SuiteAccountsSection({
   onServerSelectionChange,
   onWebClientSelectionChange,
   savingAccountSelections,
+  accountSelectionSaveError,
+  onRetryAccountSelectionSave,
 }: {
   suite: EvalSuite;
   projectId: string;
   webAccounts: boolean;
   sharedDefaults?: SharedDefaultsDraft;
-} & AccountSelectionDraftProps) {
+} & AccountSelectionDraftProps & AccountSelectionSaveErrorProps) {
   const { view, error, loading, serverIds, serverName } = useSuiteAccounts(
     suite,
     projectId,
@@ -177,8 +193,26 @@ function SuiteAccountsSection({
           frame={(group) => <div className="pt-4">{group}</div>}
         />
       ) : null}
+      <AccountSelectionSaveError
+        error={accountSelectionSaveError}
+        onRetry={onRetryAccountSelectionSave}
+      />
     </SuiteSettingsRow>
   );
+}
+
+function AccountSelectionSaveError({
+  error,
+  onRetry,
+}: {
+  error: string | null;
+  onRetry: () => void;
+}) {
+  return error ? (
+    <div className="pt-4">
+      <ErrorCard error={error} onRetry={onRetry} />
+    </div>
+  ) : null;
 }
 
 /**

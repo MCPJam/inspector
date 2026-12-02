@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { describeConvexFailure } from "@/lib/convex-error";
 import { SET_SUITE_ACCOUNT_SELECTION_MUTATION } from "@/lib/evals/eval-accounts";
 import { webAccountsApi } from "@/lib/web-accounts/api";
@@ -23,6 +23,12 @@ const setSuiteAccountSelection = makeFunctionReference<
   unknown
 >(SET_SUITE_ACCOUNT_SELECTION_MUTATION);
 
+function describeAccountSelectionSaveFailure(failure: unknown) {
+  const fallback = "Couldn't save your account selections. Try again.";
+  const refusal = describeConvexFailure(failure, fallback);
+  return refusal.refusal ? refusal.message : fallback;
+}
+
 function sameAccountIds(left: readonly string[], right: readonly string[]) {
   return left.length === right.length && left.every((id) => right.includes(id));
 }
@@ -32,6 +38,7 @@ export function useSuiteAccountSelectionDraft(suiteId: string) {
   const saveWebClientSelection = useMutation(webAccountsApi.setSuiteSelection);
   const [draftState, setDraftState] = useState({ suiteId, value: EMPTY_DRAFT });
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const value = draftState.suiteId === suiteId ? draftState.value : EMPTY_DRAFT;
   const changeCount =
     Object.keys(value.servers).length + Object.keys(value.webClients).length;
@@ -69,11 +76,15 @@ export function useSuiteAccountSelectionDraft(suiteId: string) {
   );
 
   const discard = useCallback(() => {
+    setSaveError(null);
     setDraftState({ suiteId, value: EMPTY_DRAFT });
   }, [suiteId]);
 
   const save = useCallback(async () => {
-    if (changeCount === 0) return true;
+    if (changeCount === 0) {
+      setSaveError(null);
+      return true;
+    }
     if (isSaving) return false;
 
     setIsSaving(true);
@@ -94,21 +105,18 @@ export function useSuiteAccountSelectionDraft(suiteId: string) {
         (result): result is PromiseRejectedResult => result.status === "rejected",
       );
       if (failure) {
-        const fallback = "Couldn't save your account selections. Try again.";
-        const refusal = describeConvexFailure(failure.reason, fallback);
-        toast.error(refusal.refusal ? refusal.message : fallback);
+        setSaveError(describeAccountSelectionSaveFailure(failure.reason));
         return false;
       }
 
+      setSaveError(null);
       setDraftState((current) =>
         current.suiteId === suiteId ? { suiteId, value: EMPTY_DRAFT } : current,
       );
       toast.success("Account selections saved.");
       return true;
     } catch (failure) {
-      const fallback = "Couldn't save your account selections. Try again.";
-      const refusal = describeConvexFailure(failure, fallback);
-      toast.error(refusal.refusal ? refusal.message : fallback);
+      setSaveError(describeAccountSelectionSaveFailure(failure));
       return false;
     } finally {
       setIsSaving(false);
@@ -126,6 +134,7 @@ export function useSuiteAccountSelectionDraft(suiteId: string) {
     value,
     changeCount,
     isSaving,
+    saveError,
     changeServerSelection,
     changeWebClientSelection,
     discard,
