@@ -3052,7 +3052,7 @@ async function runProjectValidation(
       if (!resolution.ok) throw projectResolutionError(resolution.message);
       const project = resolution.project;
       const outcome = await validateImportToolReferences(client, {
-        projectId: project.id,
+        project,
         resolved,
         signal,
       });

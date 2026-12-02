@@ -177,6 +177,7 @@ export {
   type RunTargetHost,
   type RunTargetPlan,
 } from "./suite-run-plans.js";
+export { resolveSuiteHostTargets } from "./suite-client-targets.js";
 
 export type {
   PlatformScenarioSummary,
