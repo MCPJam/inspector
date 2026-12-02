@@ -65,3 +65,23 @@ export function resolveWidgetSafeAreaInsets({
   }
   return playground ?? { top: 0, right: 0, bottom: 0, left: 0 };
 }
+
+/**
+ * The context to hand `AppBridge.setHostContext` after `previous` was sent.
+ * A host-context-changed notification lists only the keys present in the new
+ * context, and the view merges it over what it already had, so a device field
+ * the host stopped declaring would keep its old value in the view. Sending it
+ * as `undefined` clears it there.
+ */
+export function withClearedDeviceFields<T extends object>(
+  next: T,
+  previous: object | undefined,
+): T {
+  const cleared: Record<string, undefined> = {};
+  for (const key of ["deviceCapabilities", "safeAreaInsets"] as const) {
+    if (previous && key in previous && !(key in next)) {
+      cleared[key] = undefined;
+    }
+  }
+  return Object.keys(cleared).length ? { ...next, ...cleared } : next;
+}

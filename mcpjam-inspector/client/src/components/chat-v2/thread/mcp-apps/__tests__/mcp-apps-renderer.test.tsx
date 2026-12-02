@@ -1243,6 +1243,26 @@ describe("MCPAppsRenderer tool input streaming", () => {
     });
   });
 
+  it("ignores a stale playground preset once the playground is closed", async () => {
+    Object.assign(mockPlaygroundStoreState, {
+      isPlaygroundActive: false,
+      safeAreaPreset: "iphone-notch",
+      safeAreaInsets: { top: 44, bottom: 34, left: 0, right: 0 },
+    });
+    render(
+      <ScenarioHostStyleProvider value="slack">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext).not.toHaveProperty("safeAreaInsets");
+  });
+
   it("does not feed debug-store writes back into fresh equivalent host context", async () => {
     const actual = await vi.importActual<
       typeof import("@/stores/widget-debug-store")

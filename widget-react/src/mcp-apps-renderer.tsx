@@ -73,6 +73,7 @@ import { readToolResultMeta } from "./tool-result-utils";
 import {
   resolveWidgetDeviceCapabilities,
   resolveWidgetSafeAreaInsets,
+  withClearedDeviceFields,
 } from "./host-context-device-fields";
 import { usePersistentWidgetSurfaceHost } from "./widget-surface-context";
 import {
@@ -1729,6 +1730,9 @@ export function MCPAppsRendererSurface({
 
   const bridgeRef = useRef<AppBridge | null>(null);
   const hostContextRef = useRef<McpUiHostContext | null>(null);
+  // What the live bridge last held, so a device field that disappears can be
+  // cleared in the view rather than left at its old value.
+  const bridgeHostContextRef = useRef<McpUiHostContext | null>(null);
   const isReadyRef = useRef(false);
   const lastInlineHeightRef = useRef<string>("400px");
   // Sticky flag set when the user explicitly returned to inline (X
@@ -3959,6 +3963,7 @@ export function MCPAppsRendererSurface({
       },
       hostContext: hostContextRef.current ?? {},
     });
+    bridgeHostContextRef.current = hostContextRef.current;
 
     registerBridgeHandlers(bridge);
     const releaseExtensions = host.services.configureAppBridge?.(
@@ -4132,7 +4137,13 @@ export function MCPAppsRendererSurface({
     // notification, we'll split this gate.)
     const matrix = mcpAppsCapabilitiesRef.current;
     if (matrix !== null && matrix.hostContextChanged === false) return;
-    bridge.setHostContext(hostContext);
+    bridge.setHostContext(
+      withClearedDeviceFields(
+        hostContext,
+        bridgeHostContextRef.current ?? undefined,
+      )
+    );
+    bridgeHostContextRef.current = hostContext;
   }, [hostContext, isReady]);
 
   const handleCspViolation = useCallback(

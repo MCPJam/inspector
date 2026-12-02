@@ -16,7 +16,10 @@ import {
   HOST_TEMPLATE_IDS,
   type HostTemplateId,
 } from "@mcpjam/sdk/host-config/templates";
-import { extractHostSafeAreaInsets } from "@/lib/client-config";
+import {
+  extractHostDeviceCapabilities,
+  extractHostSafeAreaInsets,
+} from "@/lib/client-config";
 
 interface ProjectClientConfigSyncProps {
   activeProjectId: string;
@@ -55,7 +58,13 @@ export function ProjectClientConfigSync({
       displayMode,
       locale,
       timeZone,
-      deviceCapabilities: { hover, touch },
+      // Same rule for touch/hover: until the toggles leave the desktop default
+      // (or a phone/tablet device sets them), say what the host says, which
+      // for Cursor and the Copilot web client is nothing at all.
+      deviceCapabilities:
+        hover && !touch
+          ? hostTemplateDeviceCapabilities(hostStyle, themeMode)
+          : { hover, touch },
       // The device presets are a phone simulator — notch, island, gesture bar
       // — and they win as soon as the user picks one. Until then the emulated
       // host should say what the real one says: Claude reports 12px on every
@@ -106,27 +115,49 @@ export function ProjectClientConfigSync({
   return null;
 }
 
+/** The selected host's template `hostContext`, or undefined without one. */
+function hostTemplateHostContext(
+  hostStyle: PreferencesState["hostStyle"],
+  theme: PreferencesState["themeMode"],
+) {
+  // `ScenarioHostStyle` is wider than the seedable template ids, so narrow
+  // against the SDK's own list rather than casting.
+  const templateIds: readonly string[] = HOST_TEMPLATE_IDS;
+  if (!templateIds.includes(hostStyle)) {
+    return undefined;
+  }
+  const seeded = seedFromHostTemplate(hostStyle as HostTemplateId, {
+    theme,
+  }) as { hostContext?: Record<string, unknown> } | undefined;
+  return seeded?.hostContext;
+}
+
 /**
  * The insets the selected host declares in its template `hostContext`.
  *
  * Falls back to zeros for a host that omits `safeAreaInsets` — which is most
- * of them, and is what a widget on those hosts effectively gets, since
- * `hostContext.safeAreaInsets` arrives `undefined` there. A template id the
- * SDK does not know also lands on zeros rather than throwing.
+ * of them. The renderer leaves the key out for those hosts through their
+ * `safeAreaInsets` capability, so the zeros only fill the editor. A template
+ * id the SDK does not know also lands on zeros rather than throwing.
  */
 function hostTemplateSafeAreaInsets(
   hostStyle: PreferencesState["hostStyle"],
   theme: PreferencesState["themeMode"],
 ) {
-  // `ScenarioHostStyle` is wider than the seedable template ids, so narrow
-  // against the SDK's own list rather than casting — an id with no template
-  // resolves to zeros, same as a host that omits the key.
-  const templateIds: readonly string[] = HOST_TEMPLATE_IDS;
-  if (!templateIds.includes(hostStyle)) {
-    return extractHostSafeAreaInsets(undefined);
-  }
-  const seeded = seedFromHostTemplate(hostStyle as HostTemplateId, {
-    theme,
-  }) as { hostContext?: Record<string, unknown> } | undefined;
-  return extractHostSafeAreaInsets(seeded?.hostContext);
+  return extractHostSafeAreaInsets(hostTemplateHostContext(hostStyle, theme));
+}
+
+/**
+ * The touch/hover the selected host declares in its template `hostContext`,
+ * or undefined when it declares none (or has no template), so the key stays
+ * out of the default context.
+ */
+function hostTemplateDeviceCapabilities(
+  hostStyle: PreferencesState["hostStyle"],
+  theme: PreferencesState["themeMode"],
+) {
+  const hostContext = hostTemplateHostContext(hostStyle, theme);
+  return hostContext?.deviceCapabilities === undefined
+    ? undefined
+    : extractHostDeviceCapabilities(hostContext);
 }

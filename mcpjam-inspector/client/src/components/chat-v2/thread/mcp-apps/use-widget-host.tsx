@@ -306,7 +306,9 @@ export function useWidgetHost(): WidgetHostImpl {
       playgroundCapabilities: savedClient ? extractHostDeviceCapabilities(draftHostContext) : playgroundCapabilities,
       playgroundSafeAreaInsets: savedClient ? extractHostSafeAreaInsets(draftHostContext) : playgroundSafeAreaInsets,
       playgroundSafeAreaOverride:
-        !savedClient && playgroundSafeAreaPreset !== "none",
+        !savedClient &&
+        isPlaygroundActive &&
+        playgroundSafeAreaPreset !== "none",
       playgroundDeviceType,
     }),
     [

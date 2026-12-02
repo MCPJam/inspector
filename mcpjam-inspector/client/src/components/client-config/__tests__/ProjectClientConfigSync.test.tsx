@@ -96,6 +96,55 @@ describe("ProjectClientConfigSync", () => {
     });
   });
 
+  it("leaves touch/hover out for a host whose template declares none", async () => {
+    render(
+      <PreferencesStoreProvider
+        themeMode="light"
+        themePreset="default"
+        hostStyle="cursor"
+      >
+        <ProjectClientConfigSync activeProjectId="ws-device-cursor" />
+      </PreferencesStoreProvider>,
+    );
+
+    await waitFor(() => {
+      expect(useHostContextStore.getState().defaultHostContext).toHaveProperty(
+        "locale",
+      );
+    });
+    expect(
+      useHostContextStore.getState().defaultHostContext,
+    ).not.toHaveProperty("deviceCapabilities");
+  });
+
+  it("seeds touch/hover from the template, and changed toggles win", async () => {
+    render(
+      <PreferencesStoreProvider
+        themeMode="light"
+        themePreset="default"
+        hostStyle="claude"
+      >
+        <ProjectClientConfigSync activeProjectId="ws-device-claude" />
+      </PreferencesStoreProvider>,
+    );
+
+    await waitFor(() => {
+      expect(useHostContextStore.getState().defaultHostContext).toMatchObject({
+        deviceCapabilities: { hover: true, touch: false },
+      });
+    });
+
+    act(() => {
+      useUIPlaygroundStore.getState().setCapabilities({ touch: true });
+    });
+
+    await waitFor(() => {
+      expect(useHostContextStore.getState().defaultHostContext).toMatchObject({
+        deviceCapabilities: { hover: true, touch: true },
+      });
+    });
+  });
+
   it("lets a chosen device preset override the host's insets", async () => {
     // The presets are a phone simulator. Once the user picks one it wins over
     // the host declaration — otherwise Claude could never be viewed with a

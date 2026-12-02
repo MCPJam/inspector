@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   resolveWidgetDeviceCapabilities,
   resolveWidgetSafeAreaInsets,
+  withClearedDeviceFields,
 } from "../host-context-device-fields";
 
 const desktop = { hover: true, touch: false };
@@ -74,5 +75,22 @@ describe("resolveWidgetSafeAreaInsets", () => {
         playgroundOverride: false,
       }),
     ).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+  });
+});
+
+describe("withClearedDeviceFields", () => {
+  it("sends a field the host stopped declaring as undefined", () => {
+    const next = withClearedDeviceFields(
+      { theme: "light" },
+      { theme: "light", safeAreaInsets: notch, deviceCapabilities: desktop },
+    );
+    expect(next).toHaveProperty("safeAreaInsets", undefined);
+    expect(next).toHaveProperty("deviceCapabilities", undefined);
+  });
+
+  it("leaves the context alone when nothing was removed", () => {
+    const next = { theme: "light", safeAreaInsets: notch };
+    expect(withClearedDeviceFields(next, { theme: "dark" })).toBe(next);
+    expect(withClearedDeviceFields(next, undefined)).toBe(next);
   });
 });
