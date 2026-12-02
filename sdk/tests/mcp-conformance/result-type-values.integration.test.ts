@@ -36,20 +36,26 @@ function byId(checks: MCPCheckResult[], id: MCPCheckId): MCPCheckResult {
 /**
  * Run against the dual-era fixture, rewriting answers on the way back.
  * `resultTypes` sets `result.resultType` per method; `tasksExtension`
- * advertises the tasks extension in `server/discover`.
+ * advertises the tasks extension in `server/discover`. With `fixture`, the
+ * run carries the operator's `toolCalls` fixture, so check 23 sends it with
+ * the tasks extension declared; `withOutputSchema` also selects the
+ * output-schema check, whose own call to the fixture declares nothing.
+ * `declared` records, per `tools/call`, whether it declared the extension.
  */
 async function run(options: {
-  resultTypes?: Record<string, string>;
+  resultTypes?: Record<string, unknown>;
   tasksExtension?: boolean;
-  callTool?: boolean;
-}): Promise<MCPCheckResult> {
+  fixture?: boolean;
+  withOutputSchema?: boolean;
+}): Promise<{ check: MCPCheckResult; declared: boolean[] }> {
   const handler = createFixtureHandler();
+  const declared: boolean[] = [];
   const result = await new MCPConformanceTest({
     serverUrl: "http://localhost/mcp",
     protocolVersion: "2026-07-28",
-    checkIds: options.callTool ? [ID, OUTPUT_SCHEMA] : [ID],
+    checkIds: options.withOutputSchema ? [ID, OUTPUT_SCHEMA] : [ID],
     readinessIds: [],
-    ...(options.callTool
+    ...(options.fixture || options.withOutputSchema
       ? {
           fixtures: {
             toolCalls: [{ toolName: "echo", arguments: { message: "hi" } }],
@@ -59,59 +65,100 @@ async function run(options: {
     fetchFn: async (input, init) => {
       const request = new Request(input, init);
       const method = request.headers.get("Mcp-Method") ?? "";
+      if (method === "tools/call") {
+        const sent = await request.clone().json();
+        const extensions =
+          sent.params?._meta?.["io.modelcontextprotocol/clientCapabilities"]
+            ?.extensions ?? {};
+        declared.push(TASKS_EXTENSION in extensions);
+      }
       const response = await handler.fetch(request);
       const resultType = options.resultTypes?.[method];
       const advertise =
         options.tasksExtension && method === "server/discover";
-      if (resultType === undefined && !advertise) return response;
-      const body = await response.json();
-      if (resultType !== undefined) body.result.resultType = resultType;
+      if (!(method in (options.resultTypes ?? {})) && !advertise) {
+        return response;
+      }
+      const answer = await response.json();
+      if (method in (options.resultTypes ?? {})) {
+        answer.result.resultType = resultType;
+      }
       if (advertise) {
-        body.result.capabilities.extensions = {
-          ...body.result.capabilities.extensions,
+        answer.result.capabilities.extensions = {
+          ...answer.result.capabilities.extensions,
           [TASKS_EXTENSION]: {},
         };
       }
-      return Response.json(body, { headers: response.headers });
+      return Response.json(answer, { headers: response.headers });
     },
   }).run();
-  return byId(result.checks, ID);
+  return { check: byId(result.checks, ID), declared };
 }
 
 describe("check 23 grades the resultType value", () => {
   it("passes core values on discovery and the lists", async () => {
-    const check = await run({});
+    const { check, declared } = await run({});
     expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
+    // A run with no fixture sends no tool call: background runs stay read-only.
+    expect(declared).toEqual([]);
   });
 
   it("fails a list result whose resultType is not a known value (23.F2)", async () => {
-    const check = await run({ resultTypes: { "tools/list": "partial" } });
+    const { check } = await run({ resultTypes: { "tools/list": "partial" } });
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain('tools/list: "partial"');
   });
 
-  it("fails a tool result of type task when the tasks extension is not advertised (23.F2)", async () => {
-    const check = await run({
-      callTool: true,
-      resultTypes: { "tools/call": "task" },
+  it("fails task on a list even when the tasks extension is advertised", async () => {
+    const { check } = await run({
+      tasksExtension: true,
+      resultTypes: { "tools/list": "task" },
     });
     expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain('tools/call: "task"');
-    expect(check.error?.message).toContain("tasks extension");
+    expect(check.error?.message).toContain("only a tools/call may return");
   });
+});
 
-  it("passes a tool result of type task when the tasks extension is advertised (23.P3)", async () => {
-    const check = await run({
-      callTool: true,
+describe("check 23 and tool results", () => {
+  it("sends the fixture with the tasks extension declared, and passes a task when the server advertises it (23.P3)", async () => {
+    const { check, declared } = await run({
+      fixture: true,
       tasksExtension: true,
       resultTypes: { "tools/call": "task" },
     });
+    expect(declared).toEqual([true]);
     expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
     expect(check.details?.resultTypes).toMatchObject({ "tools/call": "task" });
   });
 
+  it("fails a task answer from a server that does not advertise the extension (23.F2, caps=-tasks)", async () => {
+    const { check, declared } = await run({
+      fixture: true,
+      resultTypes: { "tools/call": "task" },
+    });
+    expect(declared).toEqual([true]);
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain(
+      'tools/call: "task", but the server does not advertise the tasks extension'
+    );
+  });
+
+  it("fails a task answer to a tools/call that did not declare the extension, even when advertised", async () => {
+    // The output-schema check calls the fixture without declaring it.
+    const { check, declared } = await run({
+      withOutputSchema: true,
+      tasksExtension: true,
+      resultTypes: { "tools/call": "task" },
+    });
+    expect(declared).toContain(false);
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain(
+      "but the request did not declare the tasks extension"
+    );
+  });
+
   it("names the tool results it read when they are fine", async () => {
-    const check = await run({ callTool: true });
+    const { check } = await run({ fixture: true });
     expect(check.status).toBe("passed");
     expect(check.details?.resultTypes).toMatchObject({
       "tools/call": "complete",
@@ -119,11 +166,23 @@ describe("check 23 grades the resultType value", () => {
   });
 
   it("fails a tool result with no resultType", async () => {
-    const check = await run({
-      callTool: true,
+    const { check } = await run({
+      fixture: true,
       resultTypes: { "tools/call": "" },
     });
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("tools/call");
+  });
+
+  it("fails a resultType that is not a string, and still returns the report", async () => {
+    // `String()` on this object throws; the value is shown as JSON instead.
+    const { check } = await run({
+      fixture: true,
+      resultTypes: { "tools/call": { toString: null } },
+    });
+    expect(check.status).toBe("failed");
+    expect(check.details?.resultTypes).toMatchObject({
+      "tools/call": '{"toString":null}',
+    });
   });
 });

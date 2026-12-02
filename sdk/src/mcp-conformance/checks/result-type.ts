@@ -8,8 +8,9 @@
  * protocol and include any additional values of supported extensions that are
  * advertised via capabilities", and "A `resultType` of any value unrecognized
  * by the client **MUST** be considered invalid." The tasks extension adds
- * `task` (tasks.md:99-102), so `task` is allowed only when the server
- * advertises that extension.
+ * `task` (tasks.md:99-102), and only as the answer to a `tools/call` whose
+ * request declared the extension (tasks.md:61), from a server that advertises
+ * it. Discovery and the lists only ever take the core values.
  */
 
 import { serverDeclaresTasksExtension } from "../../mcp-client-manager/tasks-dispatch.js";
@@ -19,30 +20,54 @@ import { failedResult, passedResult } from "./helpers.js";
 
 const CORE_RESULT_TYPES = ["complete", "input_required"] as const;
 
-/** The values a server advertising `capabilities` may send. */
-export function allowedResultTypes(
-  capabilities: Record<string, unknown>
-): string[] {
-  return serverDeclaresTasksExtension(capabilities)
-    ? [...CORE_RESULT_TYPES, "task"]
-    : [...CORE_RESULT_TYPES];
+/** Whether discovery advertised the tasks extension. */
+export function advertisesTasks(capabilities: Record<string, unknown>): boolean {
+  return serverDeclaresTasksExtension(capabilities);
 }
 
 /**
- * What is wrong with one result's `resultType`: `missing`, a value outside
- * `allowed` (described), or undefined when it is fine.
+ * What is wrong with one result's `resultType`: `missing`, a described
+ * value that is not allowed here, or undefined when it is fine. `task` is
+ * allowed only on a `tools/call` that declared the extension, from a server
+ * that advertises it.
  */
 export function resultTypeProblem(
   resultType: unknown,
-  allowed: readonly string[]
+  where: {
+    method: string;
+    tasksAdvertised: boolean;
+    requestDeclaresTasks?: boolean;
+  }
 ): "missing" | string | undefined {
   if (typeof resultType !== "string" || resultType.length === 0) {
     return "missing";
   }
-  if (allowed.includes(resultType)) return undefined;
-  return resultType === "task"
-    ? `${JSON.stringify(resultType)}, but the server does not advertise the tasks extension`
-    : `${JSON.stringify(resultType)} is not a value the server supports`;
+  if ((CORE_RESULT_TYPES as readonly string[]).includes(resultType)) {
+    return undefined;
+  }
+  if (resultType !== "task") {
+    return `${JSON.stringify(resultType)} is not a value the server supports`;
+  }
+  if (where.method !== "tools/call") {
+    return `"task", which only a tools/call may return`;
+  }
+  if (!where.tasksAdvertised) {
+    return `"task", but the server does not advertise the tasks extension`;
+  }
+  return where.requestDeclaresTasks
+    ? undefined
+    : `"task", but the request did not declare the tasks extension`;
+}
+
+/** A `resultType` as shown in the details: strings as they are, else JSON. */
+function shownResultType(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value === undefined) return "<missing>";
+  try {
+    return JSON.stringify(value) ?? "<unprintable>";
+  } catch {
+    return "<unprintable>";
+  }
 }
 
 /** The failure message for missing and unsupported values, one per method. */
@@ -73,11 +98,11 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * Check 23 sends no tool call of its own (it is read-only, so a background
- * run may send it), yet a `task` result only shows up on one. After every
- * family has run, this adds the `tools/call` answers the run's other checks
- * got to check 23's verdict: a value outside the set fails it, and the values
- * read are listed in its details.
+ * A `task` result only shows up on a `tools/call`. After every family has
+ * run, this adds the `tools/call` answers the run got to check 23's verdict,
+ * including the operator's fixture call check 23 sends in an explicit run: a
+ * value not allowed for that call fails it, and the values read are listed in
+ * its details.
  *
  * Only a verdict check 23 reached itself is extended. A skip stays a skip:
  * without a readable discovery there is no supported set to grade against.
@@ -89,27 +114,39 @@ export function withRecordedToolCallResultTypes(
   return checks.map((check) => {
     if (check.id !== "modern-result-type-present") return check;
     if (check.status !== "passed" && check.status !== "failed") return check;
-    const allowed = check.details?.allowedResultTypes;
-    if (!Array.isArray(allowed)) return check;
+    const tasksAdvertised = check.details?.tasksAdvertised;
+    if (typeof tasksAdvertised !== "boolean") return check;
 
     const toolResults = observations
       .filter((entry) => entry.requestMethod === "tools/call")
-      .map((entry) => asRecord(asRecord(entry.message)?.result))
-      .filter((result): result is Record<string, unknown> => !!result);
+      .map((entry) => ({
+        result: asRecord(asRecord(entry.message)?.result),
+        requestDeclaresTasks: entry.requestDeclaresTasks === true,
+      }))
+      .filter(
+        (entry): entry is {
+          result: Record<string, unknown>;
+          requestDeclaresTasks: boolean;
+        } => entry.result !== undefined
+      );
     if (toolResults.length === 0) return check;
 
     const problems = new Set<string>();
     let missing = false;
-    for (const result of toolResults) {
-      const problem = resultTypeProblem(result.resultType, allowed);
+    for (const { result, requestDeclaresTasks } of toolResults) {
+      const problem = resultTypeProblem(result.resultType, {
+        method: "tools/call",
+        tasksAdvertised,
+        requestDeclaresTasks,
+      });
       if (problem === "missing") missing = true;
       else if (problem) problems.add(problem);
     }
     const resultTypes = {
       ...(asRecord(check.details?.resultTypes) ?? {}),
-      "tools/call": [...new Set(toolResults.map((result) => result.resultType))]
-        .map(String)
-        .join(", "),
+      "tools/call": [
+        ...new Set(toolResults.map(({ result }) => shownResultType(result.resultType))),
+      ].join(", "),
     };
     const details = { ...check.details, resultTypes };
     if (!missing && problems.size === 0) {

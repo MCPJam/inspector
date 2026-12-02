@@ -94,8 +94,9 @@ import {
   checkToolArgs,
 } from "../../conformance-tool-args.js";
 import { scanXMcpHeaderDeclarations } from "../../mcp-client-manager/mcp-header-mirror.js";
+import { MCP_TASKS_EXTENSION_ID } from "../../mcp-client-manager/tasks-dispatch.js";
 import {
-  allowedResultTypes,
+  advertisesTasks,
   resultTypeFailureMessage,
   resultTypeProblem,
 } from "./result-type.js";
@@ -794,6 +795,35 @@ async function collectCacheableResults(
   return collected;
 }
 
+/**
+ * In an explicit run, check 23 sends the operator's `toolCalls` fixtures with
+ * the tasks extension declared, the one request a server may answer with
+ * `resultType: "task"` (tasks.md:61). The answers are recorded, and check 23
+ * grades every recorded `tools/call` once all families have run
+ * (`withRecordedToolCallResultTypes`), so a "task" from a server that does not
+ * advertise the extension fails it (catalog 23.F2). A background run carries
+ * no fixtures and sends nothing here.
+ */
+async function callToolFixturesDeclaringTasks(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<void> {
+  for (const [index, fixture] of ctx.config.fixtures.toolCalls.entries()) {
+    try {
+      await modernToolCall(ctx, state, {
+        id: 7700 + index,
+        method: "tools/call",
+        params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+        name: fixture.toolName,
+        clientCapabilities: { extensions: { [MCP_TASKS_EXTENSION_ID]: {} } },
+      });
+    } catch {
+      // A call that gets no answer leaves nothing to grade; the run goes on.
+      ctx.config.signal?.throwIfAborted();
+    }
+  }
+}
+
 function runResultTypeCheck(
   probes: Array<{ method: string; result: RawHttpResult }>,
   startedAt: number
@@ -802,9 +832,10 @@ function runResultTypeCheck(
   const missing: string[] = [];
   const invalid: Array<{ method: string; problem: string }> = [];
   const observed: Record<string, unknown> = {};
-  // The supported set comes from what discovery advertises.
+  // Whether a tools/call may answer "task" depends on what discovery
+  // advertises; discovery and the lists only ever take the core values.
   const discover = probes.find(({ method }) => method === "server/discover");
-  const allowed = allowedResultTypes(
+  const tasksAdvertised = advertisesTasks(
     discover ? advertisedCapabilities(discover.result) : {}
   );
 
@@ -816,7 +847,7 @@ function runResultTypeCheck(
     const resultType = payload.resultType;
     observed[method] = resultType;
     if (method === "server/discover") requireCompleteDiscovery(payload);
-    const problem = resultTypeProblem(resultType, allowed);
+    const problem = resultTypeProblem(resultType, { method, tasksAdvertised });
     if (problem === "missing") missing.push(method);
     else if (problem) invalid.push({ method, problem });
   }
@@ -828,7 +859,7 @@ function runResultTypeCheck(
     );
   }
 
-  const details = { resultTypes: observed, allowedResultTypes: allowed };
+  const details = { resultTypes: observed, tasksAdvertised };
   return missing.length > 0 || invalid.length > 0
     ? failedResult(
         meta,
@@ -2855,11 +2886,16 @@ async function runModernCheck(
   switch (id) {
     case "modern-server-discover":
       return await runServerDiscoverCheck(ctx, state);
-    case "modern-result-type-present":
-      return blamedOnDiscover(
+    case "modern-result-type-present": {
+      const result = blamedOnDiscover(
         runResultTypeCheck(await cacheableProbes(), startedAt),
         state
       );
+      if (result.status === "passed" || result.status === "failed") {
+        await callToolFixturesDeclaringTasks(ctx, state);
+      }
+      return result;
+    }
     case "modern-cacheable-result-hints":
       return blamedOnDiscover(
         runCacheHintsCheck(await cacheableProbes(), startedAt),
