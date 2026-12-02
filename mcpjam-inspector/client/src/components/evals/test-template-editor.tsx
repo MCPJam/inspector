@@ -1207,6 +1207,7 @@ export function TestTemplateEditor({
     wasStopped: wasCompareRequestStopped,
   } = useCompareRunRequestOwnership();
   const compareLifecycleGenerationRef = useRef(0);
+  const comparePreparationLocksRef = useRef(new Set<string>());
   const trackedCompareCompletionsRef = useRef(new Set<string>());
   const routeAnchorTransition =
     openCompareIterationId != null &&
@@ -3401,9 +3402,27 @@ export function TestTemplateEditor({
     const suiteServers = isEnvironmentSuite
       ? []
       : normalizeSuiteServerRefs(quickRunSuiteServers);
+    const displayedGroupKey = routeCompareAnchorIterationId
+      ? routeCompareAnchorRunId
+        ? `compare:${routeCompareAnchorRunId}`
+        : `anchor:${routeCompareAnchorIterationId}`
+      : `compare:${activeCompareRunId ?? latestHistoricalCompareRunId ?? "new"}`;
+    const preparationScope = JSON.stringify([
+      displayedGroupKey,
+      [...new Set(runModelValues)].sort(),
+    ]);
+    if (comparePreparationLocksRef.current.has(preparationScope)) {
+      return;
+    }
+    comparePreparationLocksRef.current.add(preparationScope);
+    const releasePreparation = () => {
+      comparePreparationLocksRef.current.delete(preparationScope);
+    };
+
     if (!isEnvironmentSuite) {
       if (suiteServers.length === 0) {
         toast.error("No MCP servers are configured for this suite.");
+        releasePreparation();
         return;
       }
       const disconnectedSuiteServers = suiteServers.filter(
@@ -3411,7 +3430,12 @@ export function TestTemplateEditor({
       );
       if (disconnectedSuiteServers.length > 0) {
         if (ensureServersReady != null) {
-          const readiness = await ensureServersReady(suiteServers);
+          const readiness = await ensureServersReady(suiteServers).catch(
+            (error) => {
+              releasePreparation();
+              throw error;
+            },
+          );
           if (hasUnavailableServers(readiness)) {
             toast.error(
               formatEnsureServersReadyError(
@@ -3420,6 +3444,7 @@ export function TestTemplateEditor({
                 projectServers,
               ),
             );
+            releasePreparation();
             return;
           }
         } else {
@@ -3429,6 +3454,7 @@ export function TestTemplateEditor({
               kind: "test-case",
             }),
           );
+          releasePreparation();
           return;
         }
       }
@@ -3441,18 +3467,21 @@ export function TestTemplateEditor({
     if (isEnvironmentSuite) {
       if (isDirectGuest || !projectId) {
         toast.error("Sign in to run this suite's environments.");
+        releasePreparation();
         return;
       }
       if (!attachedEnvironments) {
         toast.error(
           "This suite's environments are still loading. Try again shortly.",
         );
+        releasePreparation();
         return;
       }
       const clientId =
         quickRunHostSelection ?? quickRunClientIds(attachedEnvironments)[0];
       if (!clientId) {
         toast.error("Pick a client to run this case.");
+        releasePreparation();
         return;
       }
       try {
@@ -3485,6 +3514,7 @@ export function TestTemplateEditor({
             ? error.message
             : "Couldn't prepare this suite's environments.",
         );
+        releasePreparation();
         return;
       }
       // The local run route executes on this inspector's connection pool and
@@ -3496,6 +3526,9 @@ export function TestTemplateEditor({
           projectId,
           environmentIds: environmentIds.values(),
           ensureServersReady,
+        }).catch((error) => {
+          releasePreparation();
+          throw error;
         });
         if (blocked) {
           toast.error(
@@ -3505,6 +3538,7 @@ export function TestTemplateEditor({
               projectServers,
             ),
           );
+          releasePreparation();
           return;
         }
       }
@@ -3543,6 +3577,7 @@ export function TestTemplateEditor({
             "Failed to save test case before running",
           ),
         );
+        releasePreparation();
         return;
       }
     }
@@ -3629,6 +3664,7 @@ export function TestTemplateEditor({
         };
       }),
     );
+    releasePreparation();
 
     for (const [index, preparedResult] of preparedResults.entries()) {
       const modelValue = runModelValues[index]!;
