@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Improve spacing in caniuse.dev capability share images and make the selected protocol version or mode easier to see.
+Improve spacing in caniuse.dev share images, highlight the selected protocol version or delivery mode, and feature distinct client brands where possible.

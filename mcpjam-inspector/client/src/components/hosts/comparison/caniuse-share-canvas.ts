@@ -6,6 +6,22 @@ export const CARD_HEIGHT = 630;
 export const CARD_INSET = 48;
 export const CARD_RIGHT = CARD_WIDTH - CARD_INSET;
 
+export function shareTextLines(value: string, measure: (line: string) => number, width: number) {
+  let widestLine = measure(value);
+  if (widestLine <= width) return [value];
+  const words = value.split(" ");
+  let lines = [value];
+  for (let index = 1; index < words.length; index++) {
+    const candidate = [words.slice(0, index).join(" "), words.slice(index).join(" ")];
+    const widestCandidate = Math.max(...candidate.map(measure));
+    if (widestCandidate < widestLine) {
+      lines = candidate;
+      widestLine = widestCandidate;
+    }
+  }
+  return lines;
+}
+
 export function fitText(value: string, width: number, measure: (shown: string) => number, keepOffset = 0) {
   if (measure(value) <= width) return value;
   let shown = value;
@@ -76,6 +92,10 @@ export async function prepareShareCanvas(
     ctx.font = `${weight} ${size}px "Caniuse Instrument Sans", sans-serif`;
     text(fitText(value, width, (shown) => ctx.measureText(shown).width, keepOffset), x, y, size, weight, token);
   }
+  function fitSize(value: string, width: number, size: number, weight: number) {
+    ctx.font = `${weight} ${size}px "Caniuse Instrument Sans", sans-serif`;
+    return Math.min(size, Math.floor(size * width / ctx.measureText(value).width));
+  }
   function image(src: string, x: number, y: number, width: number, height: number) {
     const asset = bySource.get(src);
     if (!asset || !asset.naturalWidth || !asset.naturalHeight) return;
@@ -103,6 +123,6 @@ export async function prepareShareCanvas(
   divider(549);
   image("/mcp_jam_dark.png", CARD_RIGHT - 147, 564, 147, 32);
 
-  return { ctx, text, fit, rect, divider, clientImage: (client: HostComparisonSubject, x: number, y: number, size: number) =>
+  return { ctx, text, fit, fitSize, rect, divider, clientImage: (client: HostComparisonSubject, x: number, y: number, size: number) =>
     image(clientLogo(client), x, y, size, size) };
 }

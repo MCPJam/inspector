@@ -26,15 +26,15 @@ afterEach(() => {
   if (needsFonts) Reflect.deleteProperty(document, "fonts");
 });
 
-async function cardText(coverage: CapabilityCoverage) {
+async function cardText(coverage: CapabilityCoverage, title = "MCP Events", slice = "Any mode") {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
   const fillText = vi.fn<(text: string) => void>();
   ctx.fillText = fillText;
   await drawCaniuseReportCard(
     canvas,
-    "MCP Events",
-    "Any mode",
+    title,
+    slice,
     coverage,
     new AbortController().signal,
   );
@@ -42,7 +42,7 @@ async function cardText(coverage: CapabilityCoverage) {
 }
 
 describe("caniuse report card", () => {
-  it("leaves room between the adoption label and percentage below a wrapped title", async () => {
+  it("fits Protocol versions on one line and leaves room above the percentage", async () => {
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d")!;
     const textMetrics = ctx.measureText("");
@@ -59,17 +59,18 @@ describe("caniuse report card", () => {
     await drawCaniuseReportCard(
       canvas,
       "Protocol versions",
-      "",
+      "All versions",
       coverage,
       new AbortController().signal,
     );
 
-    expect(drawn.has("Protocol")).toBe(true);
-    expect(drawn.has("versions")).toBe(true);
-    const label = drawn.get("Client adoption")!;
+    expect(drawn.has("Client adoption")).toBe(false);
+    const title = drawn.get("Protocol versions")!;
+    const scope = drawn.get("All versions")!;
     const score = drawn.get(`${coverage.score}%`)!;
-    // The canvas shim lacks glyph metrics. Reserve space for tall numerals and the label's descenders.
-    const gap = score.y - score.size * 0.75 - (label.y + label.size * 0.15);
+    expect(scope.y).toBeGreaterThan(title.y);
+    // The canvas shim lacks glyph metrics. Allow for tall numerals and descenders.
+    const gap = score.y - score.size * 0.75 - (scope.y + scope.size * 0.15);
     expect(gap).toBeGreaterThanOrEqual(20);
   });
 
@@ -77,7 +78,7 @@ describe("caniuse report card", () => {
     ["supportedProtocolVersions", "Protocol versions", "2026-07-28"],
     ["eventsDeliveryModes", "MCP Events", "poll"],
   ])(
-    "draws the selected %s value between the title and the adoption label",
+    "draws the selected %s value between the title and the percentage",
     async (fieldId, title, slice) => {
       const canvas = document.createElement("canvas");
       const ctx = canvas.getContext("2d")!;
@@ -94,12 +95,22 @@ describe("caniuse report card", () => {
 
       const [, titleX, titleY] = fillText.mock.calls.find(([value]) => value === title)!;
       const [, sliceX, sliceY] = fillText.mock.calls.find(([value]) => value === slice)!;
-      const [, , labelY] = fillText.mock.calls.find(([value]) => value === "Client adoption")!;
+      const [, , scoreY] = fillText.mock.calls.find(([value]) => value === `${coverage.score}%`)!;
       expect(sliceX).toBe(titleX);
       expect(sliceY).toBeGreaterThan(titleY);
-      expect(sliceY).toBeLessThan(labelY);
+      expect(sliceY).toBeLessThan(scoreY);
     },
   );
+
+  it("features distinct client brands while counting every supported client", async () => {
+    const coverage = capabilityCoverage(hostConfigField("supportedProtocolVersions"), clients);
+    const labels = await cardText(coverage, "Protocol versions", "");
+
+    expect(coverage.full).toBeGreaterThan(4);
+    expect(labels.filter((label) => label === "ChatGPT")).toHaveLength(1);
+    expect(labels).toContain("Claude");
+    expect(labels).toContain(`+${coverage.full - 3} more`);
+  });
 
   it("prints the numerator and all probed clients alongside the score", async () => {
     const coverage = capabilityCoverage(events, clients);

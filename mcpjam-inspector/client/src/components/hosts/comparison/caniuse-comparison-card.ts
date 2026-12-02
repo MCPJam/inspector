@@ -1,7 +1,7 @@
 import { NOT_SUPPORTED, type HostComparisonSubject, type HostConfigFieldDef } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLabel } from "./caniuse-capability-catalog";
 import { capabilityResults, publicClientIdentity } from "./caniuse-coverage";
-import { CARD_INSET, CARD_RIGHT, prepareShareCanvas } from "./caniuse-share-canvas";
+import { CARD_INSET, CARD_RIGHT, prepareShareCanvas, shareTextLines } from "./caniuse-share-canvas";
 import { isSupportField } from "./support-level";
 
 const MAX_CLIENTS = 4;
@@ -76,7 +76,7 @@ export async function drawCaniuseComparisonCard(
   const rows = comparisonImageRows(fields, clients);
   const card = await prepareShareCanvas(canvas, clients, signal);
   if (!card) return;
-  const { text, fit, rect, divider, clientImage } = card;
+  const { ctx, text, fit, fitSize, rect, divider, clientImage } = card;
   const muted = "--muted-foreground";
   text("MCP capability comparison", CARD_INSET, 155, 52, 700);
   const difference = rows.some((row) => row.difference === 2);
@@ -88,8 +88,13 @@ export async function drawCaniuseComparisonCard(
         : "Matching results across these clients"
       : "Capability support";
   text(subtitle, CARD_INSET, 193, 26, 600, "--primary");
-  // `q` comes from the URL; capping it keeps fit's per-character trim short.
-  if (query) fit(`Search: ${query.slice(0, 120)}`, 593, 193, 559, 23, 500, muted);
+  if (query) {
+    const queryWidth = CARD_RIGHT - CARD_INSET - ctx.measureText(subtitle).width - 32;
+    ctx.textAlign = "right";
+    // `q` comes from the URL; capping it keeps fit's per-character trim short.
+    fit(`Search: ${query.slice(0, 120)}`, CARD_RIGHT, 193, queryWidth, 23, 500, muted);
+    ctx.textAlign = "left";
+  }
   const fieldWidth = 326;
   const clientWidth = (CARD_RIGHT - CARD_INSET - fieldWidth) / clients.length;
   const clientX = (i: number) => CARD_INSET + fieldWidth + i * clientWidth;
@@ -99,8 +104,10 @@ export async function drawCaniuseComparisonCard(
     const name = family === "chatgpt" ? "ChatGPT" : client.hostName;
     const label = family === "chatgpt" ? `${surface} · ${mode}` : surface;
     clientImage(client, x, 219, 39);
-    fit(name, x + 49, 236, clientWidth - 56, 21, 700);
-    fit(label, x + 49, 260, clientWidth - 56, 18, 500, muted);
+    const nameWidth = clientWidth - 51;
+    const nameSize = Math.max(16, fitSize(name, nameWidth, 21, 700));
+    fit(name, x + 46, 236, nameWidth, nameSize, 700);
+    fit(label, x + 46, 260, nameWidth, 18, 500, muted);
   });
   divider(275);
 
@@ -108,7 +115,13 @@ export async function drawCaniuseComparisonCard(
   rows.slice(0, MAX_ROWS).forEach((row, i) => {
     const y = 280 + i * 50;
     if (row.difference === 2) rect(CARD_INSET, y + 2, 4, 44, 2, "--primary");
-    fit(row.label, CARD_INSET + 15, y + 30, fieldWidth - 25, 23, 650);
+    const labelWidth = fieldWidth - 25;
+    ctx.font = '650 23px "Caniuse Instrument Sans", sans-serif';
+    const labelLines = shareTextLines(row.label, (line) => ctx.measureText(line).width, labelWidth);
+    labelLines.forEach((line, index) => {
+      const twoLines = labelLines.length === 2;
+      fit(line, CARD_INSET + 15, y + (twoLines ? 21 + index * 21 : 30), labelWidth, twoLines ? 20 : 23, 650);
+    });
     const measuredLines = row.cells.filter(({ status }) => status === "value").map(({ label }) => label.split("\n", 2));
     row.cells.forEach(({ label, status }, index) => {
       const x = clientX(index);
