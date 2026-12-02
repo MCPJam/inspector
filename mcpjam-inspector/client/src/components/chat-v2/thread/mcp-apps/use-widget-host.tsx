@@ -43,6 +43,7 @@ import { useUIPlaygroundStore } from "@/stores/ui-playground-store";
 import { usePaneDisplay } from "@/contexts/pane-display-context";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import { useAppsBridgeObservations } from "@/lib/server-canvas/use-apps-bridge-observations";
+import { useAppActivityObservations } from "@/hooks/use-app-activity-capture";
 import { useWidgetDebugStore } from "@/stores/widget-debug-store";
 import type { CspViolation } from "@/stores/widget-debug-store";
 import { compareCspPolicies } from "../csp-workbench/csp-header";
@@ -376,9 +377,10 @@ export function useWidgetHost(): WidgetHostImpl {
   const setWidgetHtml = useWidgetDebugStore((s) => s.setWidgetHtml);
   const setSandboxApplied = useWidgetDebugStore((s) => s.setSandboxApplied);
   const appendLifecycle = useWidgetDebugStore((s) => s.appendLifecycle);
-  // Logged bridge traffic also feeds the server canvas's observed features.
-  const addTrafficLog = useAppsBridgeObservations(
-    useTrafficLogStore((s) => s.addLog),
+  // Logged bridge traffic also feeds the server canvas's observed features
+  // and the App activity a signed-in chat saves for its traces.
+  const addTrafficLog = useAppActivityObservations(
+    useAppsBridgeObservations(useTrafficLogStore((s) => s.addLog)),
   );
   const cspTelemetryLimiterRef = useRef(new CspViolationTelemetryLimiter());
   const cspToastGroupRef = useRef(
