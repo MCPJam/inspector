@@ -33,15 +33,11 @@ const SHARED_RULES: { rule: string; files: string[] }[] = [
     files: [CLOUD, INSPECTOR],
   },
   {
-    rule: "`https://app.mcpjam.com/billing` shows what their plan allows",
+    rule: "Give the user the step its `action` names and its `url`, copied exactly, and nothing else.",
     files: [CLOUD, EVALS],
   },
   {
-    rule: "BYOK (their own provider keys) to stop MCPJam inference charges. You cannot add the keys. BYOK does not remove platform fees.",
-    files: [CLOUD, EVALS],
-  },
-  {
-    rule: "Waiting for the allowance to reset.",
+    rule: "relay the one step the refusal's message names, with its link copied exactly, and nothing else.",
     files: [CLOUD, EVALS],
   },
   {

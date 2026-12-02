@@ -91,11 +91,9 @@ A run's decision summary carries a `nextAction` that can say to check the server
 
 ### When a run stops for credits
 
-A launch refusal (exit `4`) or a run that stops partway (exit `5`) with `user_rate_limit`, a daily or monthly MCPJam model limit, or a required platform fee means the organization is out of credits. Tell the user, and give them these options:
+A launch refusal (exit `4`) or a run that stops partway (exit `5`) with `user_rate_limit`, a daily or monthly MCPJam model limit, or a required platform fee means the organization is out of credits.
 
-- `https://app.mcpjam.com/billing` shows what their plan allows.
-- BYOK (their own provider keys) to stop MCPJam inference charges. You cannot add the keys. BYOK does not remove platform fees.
-- Waiting for the allowance to reset.
+Read the refusal's `recovery` first (`details.recovery` in a launch refusal's JSON error). Give the user the step its `action` names and its `url`, copied exactly, and nothing else. When `actor` is `owner_or_admin`, say the user has to send that link to an organization owner or admin. When `action` is `wait`, tell the user the time in `resetAt`; for any other action, don't suggest waiting. Without a `recovery`, relay the one step the refusal's message names, with its link copied exactly, and nothing else. Do not offer a second option of your own.
 
 Results the run completed before it stopped are saved. Do not relaunch on your own. If the user asks to relaunch a run you know stopped, use a new `--idempotency-key`: reusing the old key returns the stopped run instead of starting one. Never pay, upgrade, or buy credits yourself.
 
