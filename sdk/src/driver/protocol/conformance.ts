@@ -292,14 +292,15 @@ export const runConformanceConfig = z
   .meta({ id: "RunConformanceConfig" });
 
 /**
- * Not carried, besides the JavaScript-only members: `__telemetryRunSource`,
- * which labels Inspector-hosted runs.
+ * Not carried, besides the JavaScript-only members: `login`, the shared login
+ * the CLI passes to every suite (undocumented); `__telemetryRunSource`, which
+ * labels Inspector-hosted runs.
  */
 type _RunKeys = Expect<
   KeysCovered<
     z.infer<typeof runConformanceConfig>,
     RunConformanceConfig,
-    "signal" | "__suppressTelemetry" | "__telemetryRunSource"
+    "signal" | "login" | "__suppressTelemetry" | "__telemetryRunSource"
   >
 >;
 
