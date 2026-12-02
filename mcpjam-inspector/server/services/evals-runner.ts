@@ -2924,18 +2924,18 @@ const runHostedIteration = async (
 // the guard-vs-model-free-fork at the top and the per-branch runner family
 // differ. `runTestCase` / `streamTestCase` are thin wrappers below.
 // Locate the pending/running iteration row for a (test, runIndex) so a timeout
-// or credit stop can settle it. Prefers the precreated id; otherwise pairs like
+// or credit stop can settle it. Prefers the known id; otherwise pairs like
 // the recorder does: by case, iteration and model, or by case and iteration
 // alone for a case with no prompt.
 async function findIterationIdForTimeout(args: {
   convexClient: ConvexHttpClient;
   runId: string | null;
-  precreatedIterationId?: string;
+  knownIterationId?: string;
   test: EvalTestCase;
   runIndex: number;
 }): Promise<string | undefined> {
-  if (args.precreatedIterationId) {
-    return args.precreatedIterationId;
+  if (args.knownIterationId) {
+    return args.knownIterationId;
   }
   if (args.runId === null) {
     return undefined;
@@ -2987,7 +2987,7 @@ async function findIterationIdForTimeout(args: {
 async function markIterationTimedOut(args: {
   convexClient: ConvexHttpClient;
   runId: string | null;
-  precreatedIterationId?: string;
+  knownIterationId?: string;
   test: EvalTestCase;
   runIndex: number;
   /** The budget that expired, so the message names the real number. */
@@ -3434,7 +3434,7 @@ const executeTestCase = async (params: {
             await markIterationTimedOut({
               convexClient,
               runId,
-              precreatedIterationId,
+              knownIterationId: startedIterationId,
               test: timeoutTest,
               runIndex,
               budgetMs: budgets.unitTimeoutMs,
@@ -3466,7 +3466,7 @@ const executeTestCase = async (params: {
           await markIterationTimedOut({
             convexClient,
             runId,
-            precreatedIterationId,
+            knownIterationId: startedIterationId,
             test: timeoutTest,
             runIndex,
             budgetMs: budgets.unitTimeoutMs,
@@ -3480,8 +3480,8 @@ const executeTestCase = async (params: {
           ({
             evaluation: { passed: false },
             timedOut: true,
-            ...(precreatedIterationId
-              ? { iterationId: precreatedIterationId }
+            ...(startedIterationId
+              ? { iterationId: startedIterationId }
               : {}),
           }) as unknown as T,
       });
@@ -3844,7 +3844,7 @@ const executeTestCase = async (params: {
         runId,
         test,
         runIndex,
-        precreatedIterationId:
+        knownIterationId:
           committedIterationIds?.[runIndex] ?? precreatedIterationIds[runIndex],
       });
       if (iterationId) {
