@@ -58,14 +58,20 @@ it("logs a thrown save with its original error and context", () => {
 });
 
 it("does not treat a duplicate receipt as proof that the sidecar committed", async () => {
-  await requirePersistedHarnessTurn({
+  await expect(requirePersistedHarnessTurn({
     outcome: { outcome: "duplicate" },
     commit,
     requestId: "request-1",
     projectId: "project",
     bearer: "test-bearer",
+  })).rejects.toMatchObject({
+    details: { reason: "harness_persistence_unknown" },
   });
   expect(markUnknownMock).toHaveBeenCalledOnce();
+  expect(markUnknownMock).toHaveBeenCalledWith(expect.objectContaining({
+    commit,
+    requestId: "request-1",
+  }));
   expect(releaseUncommittedHarnessLane).not.toHaveBeenCalled();
 });
 

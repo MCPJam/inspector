@@ -523,10 +523,11 @@ const PERSISTENCE_COMMIT = {
   runtimeFingerprint: "fp-1",
 };
 
-function persistenceHarnessOptions() {
+function persistenceHarnessOptions(requestId?: string) {
   runAssistantTurnMock.mockImplementation(async (opts: { messages: unknown[] }) => ({
     messages: [...opts.messages, { role: "assistant", content: "hi back" }],
     assistantMessages: [], toolCalls: [], toolResults: [], turnTrace: TURN_TRACE,
+    ...(requestId ? { harnessRequestId: requestId } : {}),
     harnessSessionCommit: PERSISTENCE_COMMIT,
   }));
   const opts = baseOpts();
@@ -546,7 +547,8 @@ describe("swarm harness persistence HTTP boundary", () => {
       kind: "duplicate",
       response: { skipped: true, duplicateTurn: true, version: 1 },
       status: 200,
-      failed: false,
+      failed: true,
+      unknown: true,
     },
     {
       kind: "legacy skip",
@@ -568,7 +570,7 @@ describe("swarm harness persistence HTTP boundary", () => {
     },
   ])(
     "$kind stops or continues according to the persisted receipt",
-    async ({ response, status, failed }) => {
+    async ({ response, status, failed, unknown = false }) => {
       useRealPersistence = true;
       const fetchMock = vi.fn(
         async (input: string | URL | Request, _init?: RequestInit) =>
@@ -577,7 +579,7 @@ describe("swarm harness persistence HTTP boundary", () => {
             : Response.json({ ok: true }),
       );
       vi.stubGlobal("fetch", fetchMock);
-      await startJourneyRun(persistenceHarnessOptions());
+      await startJourneyRun(persistenceHarnessOptions(unknown ? "request-1" : undefined));
 
       expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
       expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(failed ? 1 : 2);
@@ -591,8 +593,33 @@ describe("swarm harness persistence HTTP boundary", () => {
       const releases = calls.filter(({ url }) =>
         url.endsWith("/session-state/release"),
       );
-      expect(releases).toHaveLength(failed ? 1 : 0);
-      if (failed) {
+      expect(releases).toHaveLength(failed && !unknown ? 1 : 0);
+      const unknownResults = calls.filter(({ url }) =>
+        url.endsWith("/session-state/unknown-result"),
+      );
+      expect(unknownResults).toHaveLength(unknown ? 1 : 0);
+      if (unknown) {
+        expect(unknownResults[0]?.body).toEqual({
+          projectId: "proj-1",
+          ownerType: "swarm-chat",
+          chatSessionId: PERSISTENCE_COMMIT.chatSessionId,
+          harnessId: "claude-code",
+          leaseId: "lease-1",
+          requestId: "request-1",
+          journeyRunId: "run-1",
+          hostId: "host-1",
+        });
+        expect(reportAttemptMock).toHaveBeenLastCalledWith(
+          expect.anything(),
+          expect.anything(),
+          expect.objectContaining({
+            status: "failed",
+            errorCode: "harness_persistence_unknown",
+            errorMessage:
+              "The transcript receipt is already present, but this turn's harness checkpoint could not be confirmed. This run is incomplete; start a new run to try again.",
+          }),
+        );
+      } else if (failed) {
         expect(releases[0]?.body).toEqual({
           projectId: "proj-1",
           harnessId: "claude-code",
