@@ -85,7 +85,11 @@ const NAMES_A_SOURCE = /-(?:env|file|endpoint|auth-method)$/;
 function scrubArgs(args) {
   const scrubbed = [];
   for (let i = 0; i < args.length; i++) {
-    const [flag, inline] = args[i].split(/=(.*)/s, 2);
+    // Commander also takes a short flag's value attached: `-eNAME=value`.
+    const attached = /^-e[^=]/.test(args[i]);
+    const [flag, inline] = attached
+      ? ["-e", args[i].slice(2)]
+      : args[i].split(/=(.*)/s, 2);
     const isEnv = flag === "--env" || flag === "-e";
     if (!isEnv && !(SECRET_FLAG.test(flag) && !NAMES_A_SOURCE.test(flag))) {
       scrubbed.push(args[i]);
@@ -95,7 +99,7 @@ function scrubArgs(args) {
     const redact = (value) =>
       isEnv ? value.replace(/=.*/s, "=<redacted>") : "<redacted>";
     if (inline !== undefined) {
-      scrubbed.push(`${flag}=${redact(inline)}`);
+      scrubbed.push(`${flag}${attached ? "" : "="}${redact(inline)}`);
     } else {
       scrubbed.push(flag);
       if (i + 1 < args.length) scrubbed.push(redact(args[++i]));
