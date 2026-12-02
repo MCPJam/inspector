@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { RoleChip } from "@/components/evals/scorer-role-control";
+import { FormattedValue } from "@/components/evals/formatted-value";
 import { BUILT_IN_BADGE } from "@/components/evals/runner-checks";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
 import { ProvenanceChip } from "./provenance-chip";
@@ -257,8 +258,21 @@ export function TrialScorecardRow({
             <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
               Expected
             </dt>
-            <dd className="min-w-0 whitespace-pre-wrap break-words">
-              {expectationOf(row)}
+            <dd className="min-w-0 space-y-2">
+              <FormattedValue
+                kind="text"
+                value={expectationOf(row)}
+                copyLabel="Copy expected"
+                codeClassName="font-sans text-sm"
+                preClassName="whitespace-pre-wrap break-words"
+                maxHeight="none"
+              />
+              {row.expectedToolArguments !== undefined ? (
+                <FormattedValue
+                  kind="json"
+                  value={row.expectedToolArguments}
+                />
+              ) : null}
             </dd>
             <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
               Actual
@@ -267,9 +281,16 @@ export function TrialScorecardRow({
               className="min-w-0 whitespace-pre-wrap break-words"
               data-testid="trial-scorecard-reason"
             >
-              <span data-narrative-source={narrative ? "ai" : "recorded"}>
-                {actual}
-              </span>
+              <div data-narrative-source={narrative ? "ai" : "recorded"}>
+                <FormattedValue
+                  kind="text"
+                  value={actual}
+                  copyLabel="Copy actual"
+                  codeClassName="font-sans text-sm"
+                  preClassName="whitespace-pre-wrap break-words"
+                  maxHeight="none"
+                />
+              </div>
               {row.customJudge &&
               row.customJudge.outputKind !== "passfail" &&
               "value" in row.result &&

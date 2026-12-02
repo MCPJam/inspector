@@ -673,10 +673,26 @@ describe("run results matrix", () => {
     );
     expect(
       drawer.getByRole("button", { name: "Back to test case iterations" }),
-    ).toHaveTextContent("Refund order › Run #3");
+    ).toHaveTextContent("Refund order › excalidraw #3");
     expect(
-      drawer.getByRole("heading", { name: "#1 excalidraw" }),
+      drawer.getByRole("heading", { name: "Iteration #1" }),
     ).toBeVisible();
+    expect(drawer.getByText("Cursor", { exact: true })).toBeVisible();
+    expect(drawer.getByText("Model", { exact: true })).toBeVisible();
+    expect(drawer.getByText("gpt", { exact: true })).toBeVisible();
+    expect(drawer.getByTestId("iteration-result-timestamp")).toHaveClass(
+      "text-muted-foreground",
+    );
+    const details = drawer.getByTestId("iteration-result-details");
+    expect(details).not.toHaveAttribute("open");
+    expect(
+      within(details).getByRole("button", { name: "Copy iteration ID" }),
+    ).toBeInTheDocument();
+    const summary = within(details).getByText("Details").closest("summary");
+    expect(summary).not.toBeNull();
+    expect(summary).toHaveAttribute("aria-label", "Iteration details");
+    await user.click(summary!);
+    expect(details).toHaveAttribute("open");
     expect(drawer.getByText("Failed")).toBeVisible();
     expect(drawer.getByRole("button", { name: "Scorecard" })).toBeVisible();
   });
