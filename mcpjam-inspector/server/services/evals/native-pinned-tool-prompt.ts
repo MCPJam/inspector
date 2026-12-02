@@ -151,6 +151,31 @@ export function filterPinnedNativeToolResultText(
   return didChange ? { ...visibleResult, content } : visibleResult;
 }
 
+export function omitPinnedNativeHiddenTextResources(
+  result: unknown,
+  modelVisibleMcpToolResults?: ModelVisibleMcpToolResults,
+): unknown {
+  if (!isRecord(result) || !Array.isArray(result.content)) return result;
+  const policy = resolveModelVisibleMcpToolResults(modelVisibleMcpToolResults);
+  if (policy.embeddedResources.text) return result;
+
+  let didChange = false;
+  const content = result.content.map((block) => {
+    if (
+      isRecord(block) &&
+      block.type === "resource" &&
+      isRecord(block.resource) &&
+      typeof block.resource.text === "string"
+    ) {
+      didChange = true;
+      return { type: "text", text: "[embedded resource omitted]" };
+    }
+    return block;
+  });
+
+  return didChange ? { ...result, content } : result;
+}
+
 export function stripPinnedNativeToolResultMetadata(result: unknown): unknown {
   if (!isCallToolResult(result)) return result;
 

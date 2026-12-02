@@ -11,6 +11,7 @@ import { getHarnessAdapter } from "../../utils/harness/registry.js";
 import { mapMcpImageToolOutputs } from "../../utils/mcp-tool-result-model-output.js";
 import {
   filterPinnedNativeToolResultText,
+  omitPinnedNativeHiddenTextResources,
   stripPinnedNativeToolResultMetadata,
 } from "./native-pinned-tool-prompt.js";
 // Phase-4 PR2 (plan: please-do-a-sequential-fail-fast-verdict.md).
@@ -402,6 +403,8 @@ export function buildHostedStepHandlers(
       toolName: step.toolName,
       arguments: desanitizeFromConvexTransport(step.arguments),
     };
+    let cancelledRawMessages: ModelMessage[] | undefined;
+    let historyRecorded = false;
     try {
       const serverId = ctx.resolvePinnedServerKey(pinned);
       // Mirror the local pinned branch's pre-steps; the executor already
@@ -446,6 +449,25 @@ export function buildHostedStepHandlers(
           typeof result.toolResult === "string"
             ? result.toolResult
             : JSON.stringify(result.toolResult) ?? "";
+        const toolResultMessage: ModelMessage = {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: result.toolCallId,
+              toolName,
+              output: result.toolResultIsError
+                ? { type: "error-text", value: resultText }
+                : { type: "text", value: resultText },
+            },
+          ],
+        };
+        recordedMessages = [
+          accounting.userMessage,
+          toolCallMessage,
+          toolResultMessage,
+        ];
+        cancelledRawMessages = recordedMessages;
         const structuredContentRule = structuredContentRuleOf(
           ctx.modelVisibleMcpToolResults,
         );
@@ -459,12 +481,15 @@ export function buildHostedStepHandlers(
                 toolName,
                 state: "output-available",
                 input: result.toolCall.arguments,
-                output: structuredContentRule
-                  ? stripPinnedNativeToolResultMetadata(result.toolResult)
-                  : filterPinnedNativeToolResultText(
-                      result.toolResult,
-                      ctx.modelVisibleMcpToolResults,
-                    ),
+                output: omitPinnedNativeHiddenTextResources(
+                  structuredContentRule
+                    ? stripPinnedNativeToolResultMetadata(result.toolResult)
+                    : filterPinnedNativeToolResultText(
+                        result.toolResult,
+                        ctx.modelVisibleMcpToolResults,
+                      ),
+                  ctx.modelVisibleMcpToolResults,
+                ),
               },
             ],
           } satisfies Omit<UIMessage, "id">,
@@ -514,14 +539,28 @@ export function buildHostedStepHandlers(
             ...ctx.modelVisibleMcpToolResults,
             structuredContent: structuredContentRule ?? "both",
           },
+          abortSignal: ctx.abortSignal,
           ...(serverId
             ? {
                 resolveLinkedResourceServerId: () => serverId,
-                readLinkedResource: ({ serverId: linkedServerId, uri }) =>
-                  ctx.mcpClientManager.readResource(linkedServerId, { uri }),
+                readLinkedResource: ({
+                  serverId: linkedServerId,
+                  uri,
+                  options,
+                }) =>
+                  options?.abortSignal
+                    ? ctx.mcpClientManager.readResource(
+                        linkedServerId,
+                        { uri },
+                        { signal: options.abortSignal },
+                      )
+                    : ctx.mcpClientManager.readResource(linkedServerId, { uri }),
               }
             : {}),
         });
+        if (ctx.abortSignal?.aborted) {
+          throw ctx.abortSignal.reason ?? new Error("Operation aborted");
+        }
         (acc.pendingNativeToolResults ??= []).push({
           server: step.serverName,
           tool: toolName,
@@ -530,26 +569,13 @@ export function buildHostedStepHandlers(
           output: modelVisibleResult,
           isError: result.toolResultIsError === true,
         });
-        const toolResultMessage: ModelMessage = {
-          role: "tool",
-          content: [
-            {
-              type: "tool-result",
-              toolCallId: result.toolCallId,
-              toolName,
-              output: result.toolResultIsError
-                ? { type: "error-text", value: resultText }
-                : { type: "text", value: resultText },
-            },
-          ],
-        };
-        recordedMessages = [accounting.userMessage, toolCallMessage, toolResultMessage];
       }
       acc.messageHistory.push(...recordedMessages);
       // The trace transcript moves at every site the model transcript does; a
       // pinned turn is inspector-executed (no harness narration to enrich), so
       // its slice is identical in both.
       acc.traceMessageHistory.push(...recordedMessages);
+      historyRecorded = true;
       (acc.toolsCalledByPrompt[turnOrdinal] ??= []).push(
         ...accounting.toolCalls,
       );
@@ -587,6 +613,19 @@ export function buildHostedStepHandlers(
           : {}),
       };
     } catch (error) {
+      if (
+        ctx.abortSignal?.aborted ||
+        (error instanceof Error && error.name === "AbortError")
+      ) {
+        if (cancelledRawMessages && !historyRecorded) {
+          acc.messageHistory.push(...cancelledRawMessages);
+          acc.traceMessageHistory.push(...cancelledRawMessages);
+        }
+        return {
+          usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+          cancelled: true,
+        };
+      }
       // Not a setup failure (that flag means "pinned server not connected");
       // a failed outcome halts the executor, records the remaining steps as
       // skipped, and lets the iteration persist with the error.

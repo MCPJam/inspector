@@ -10,6 +10,7 @@ import {
   executeSteps,
 } from "../step-executor";
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
+import { nativePinnedToolPromptMessage } from "../native-pinned-tool-prompt";
 
 vi.mock("../drive-hosted-eval-turn", () => ({
   driveHostedEvalTurn: vi.fn(async () => ({ kind: "completed" })),
@@ -214,6 +215,63 @@ describe("buildHostedStepHandlers — pinned toolCall", () => {
     expect(rawTrace).toContain("result metadata");
   });
 
+  it("keeps permitted PNG typed without exposing a disabled embedded text resource to the model", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const result = {
+      content: [
+        { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+        {
+          type: "resource",
+          resource: {
+            uri: "mcp://receipts/hidden",
+            text: "private embedded receipt",
+            mimeType: "text/plain",
+          },
+        },
+      ],
+      structuredContent: { receiptId: "receipt-123" },
+    };
+    const ctx = makeCtx(acc, browser, {
+      harness: "claude-code",
+      modelVisibleMcpToolResults: {
+        directContent: { image: true },
+        embeddedResources: { text: false },
+      },
+      mcpClientManager: { executeTool: vi.fn(async () => result) },
+    });
+
+    await buildHostedStepHandlers(ctx).onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    const modelPrompt = nativePinnedToolPromptMessage(
+      acc.pendingNativeToolResults ?? [],
+      "Read the screenshot",
+    );
+    const parts = Array.isArray(modelPrompt.content) ? modelPrompt.content : [];
+    expect(parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "file", mediaType: "image/png" }),
+      ]),
+    );
+    const modelText = parts
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("\n");
+    expect(modelText).toContain("receipt-123");
+    expect(modelText).not.toContain("aGVsbG8=");
+    expect(JSON.stringify(modelPrompt)).not.toContain("text/plain");
+    expect(JSON.stringify(modelPrompt)).not.toContain("mcp://receipts/hidden");
+    expect(JSON.stringify(modelPrompt)).not.toContain("private embedded receipt");
+    const rawTrace = JSON.stringify(acc.traceMessageHistory);
+    expect(rawTrace).toContain("mcp://receipts/hidden");
+    expect(rawTrace).toContain("private embedded receipt");
+    expect(rawTrace).toContain("aGVsbG8=");
+  });
+
   it.each(["fallback", "both"] as const)(
     "matches the existing %s projection when text policy flags are set",
     async (structuredContent) => {
@@ -287,12 +345,123 @@ describe("buildHostedStepHandlers — pinned toolCall", () => {
     expect(nativeOutput).not.toContain("aGVsbG8=");
     expect(nativeOutput).not.toContain("private direct text");
     expect(nativeOutput).not.toContain("private embedded text");
+    expect(nativeOutput).not.toContain("text/plain");
+    expect(nativeOutput).not.toContain("mcp://receipts/private");
     expect(nativeOutput).not.toContain("private://no-mime-type");
+    const modelPrompt = nativePinnedToolPromptMessage(
+      acc.pendingNativeToolResults ?? [],
+      "Read the screenshot",
+    );
+    expect(JSON.stringify(modelPrompt)).not.toContain("aGVsbG8=");
+    expect(JSON.stringify(modelPrompt)).not.toContain("text/plain");
+    expect(JSON.stringify(modelPrompt)).not.toContain("mcp://receipts/private");
+    expect(JSON.stringify(modelPrompt)).not.toContain("private embedded text");
     const rawTrace = JSON.stringify(acc.traceMessageHistory);
     expect(rawTrace).toContain("aGVsbG8=");
     expect(rawTrace).toContain("private direct text");
     expect(rawTrace).toContain("private embedded text");
+    expect(rawTrace).toContain("mcp://receipts/private");
     expect(rawTrace).toContain("private://no-mime-type");
+  });
+
+  it("cancels after the first linked image read without reading the next link", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const controller = new AbortController();
+    const firstUri = "https://fixture.invalid/first.png";
+    const secondUri = "https://fixture.invalid/second.png";
+    const readResource = vi.fn(
+      async (_serverId: string, { uri }: { uri: string }) => {
+        if (uri === firstUri) {
+          controller.abort(new DOMException("cancelled", "AbortError"));
+        }
+        return { contents: [{ uri, mimeType: "image/png", blob: "aGVsbG8=" }] };
+      },
+    );
+    const ctx = makeCtx(acc, browser, {
+      harness: "claude-code",
+      abortSignal: controller.signal,
+      modelVisibleMcpToolResults: {
+        linkedResources: { blob: { enabled: true, image: true } },
+      },
+      mcpClientManager: {
+        executeTool: vi.fn(async () => ({
+          content: [firstUri, secondUri].map((uri) => ({
+            type: "resource_link",
+            uri,
+            name: uri === firstUri ? "first" : "second",
+            mimeType: "image/png",
+          })),
+        })),
+        readResource,
+      },
+    });
+
+    const outcome = await executeSteps({
+      steps: [PINNED_STEP],
+      state: createStepExecutionState(),
+      browser: ctx.browser,
+      handlers: buildHostedStepHandlers(ctx),
+    });
+
+    expect(outcome.cancelled).toBe(true);
+    expect(outcome.iterationError).toBeUndefined();
+    expect(readResource).toHaveBeenCalledTimes(1);
+    expect(readResource).toHaveBeenCalledWith(
+      "srv-1",
+      { uri: firstUri },
+      { signal: controller.signal },
+    );
+    const rawTrace = JSON.stringify(acc.traceMessageHistory);
+    expect(rawTrace).toContain(firstUri);
+    expect(rawTrace).toContain(secondUri);
+  });
+
+  it("cancels after the final linked image read resolves without queuing a model result", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const controller = new AbortController();
+    const uri = "https://fixture.invalid/final.png";
+    const readResource = vi.fn(async () => {
+      controller.abort(new DOMException("cancelled", "AbortError"));
+      return {
+        contents: [{ uri, mimeType: "image/png", blob: "aGVsbG8=" }],
+      };
+    });
+    const ctx = makeCtx(acc, browser, {
+      harness: "claude-code",
+      abortSignal: controller.signal,
+      modelVisibleMcpToolResults: {
+        linkedResources: { blob: { enabled: true, image: true } },
+      },
+      mcpClientManager: {
+        executeTool: vi.fn(async () => ({
+          content: [
+            {
+              type: "resource_link",
+              uri,
+              name: "final",
+              mimeType: "image/png",
+            },
+          ],
+        })),
+        readResource,
+      },
+    });
+
+    const outcome = await executeSteps({
+      steps: [PINNED_STEP],
+      state: createStepExecutionState(),
+      browser: ctx.browser,
+      handlers: buildHostedStepHandlers(ctx),
+    });
+
+    expect(outcome.cancelled).toBe(true);
+    expect(outcome.iterationError).toBeUndefined();
+    expect(readResource).toHaveBeenCalledTimes(1);
+    expect(acc.pendingNativeToolResults).toBeUndefined();
+    const rawTrace = JSON.stringify(acc.traceMessageHistory);
+    expect(rawTrace).toContain(uri);
   });
 
   it("applies the existing image-count limit to pinned results", async () => {
