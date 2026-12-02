@@ -1138,13 +1138,15 @@ describe("TestTemplateEditor run view from route", () => {
   it("stops a streaming run without crashing the finished-model count", async () => {
     const user = userEvent.setup();
     const messageToast = vi.spyOn(toast, "message");
+    let streamSignal: AbortSignal | undefined;
     streamEvalTestCaseMock.mockImplementation(
       (
         _request: unknown,
         onEvent: (event: { type: "text_delta"; content: string }) => void,
         signal: AbortSignal,
-      ) =>
-        new Promise<void>((_resolve, reject) => {
+      ) => {
+        streamSignal = signal;
+        return new Promise<void>((_resolve, reject) => {
           signal.addEventListener("abort", () => {
             // A chunk lands right as the stream aborts (outside the click's
             // act), so React still has a queued update when the cancelled
@@ -1154,7 +1156,8 @@ describe("TestTemplateEditor run view from route", () => {
               reject(new DOMException("Aborted", "AbortError"));
             });
           });
-        }),
+        });
+      },
     );
 
     renderWithProviders(
@@ -1179,6 +1182,7 @@ describe("TestTemplateEditor run view from route", () => {
       expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(1);
     });
     await user.click(screen.getByRole("button", { name: /^cancel$/i }));
+    expect(streamSignal?.aborted).toBe(true);
 
     await waitFor(() => {
       expect(messageToast).toHaveBeenCalledWith("Compare run stopped.");
@@ -5229,8 +5233,53 @@ describe("TestTemplateEditor run view from route", () => {
     const streamGate = new Promise<void>((resolve) => {
       releaseStream = resolve;
     });
+    const liveExecutionSummary = summarizeIterations([
+      { status: "failed", result: "failed" },
+    ]);
+    let streamSignal: AbortSignal | undefined;
+    let streamedCompletionCount = 0;
+    streamEvalTestCaseMock.mockImplementationOnce(
+      async (
+        request: {
+          model: string;
+          provider: string;
+          compareRunId?: string;
+        },
+        onEvent: (event: {
+          type: "complete";
+          iterationId: string;
+          iteration: EvalIteration;
+          executionSummary: QuickRunExecutionSummary;
+        }) => void,
+        signal: AbortSignal,
+      ) => {
+        streamSignal = signal;
+        await new Promise<void>((resolve, reject) => {
+          const rejectOnAbort = () =>
+            reject(new DOMException("Aborted", "AbortError"));
+          signal.addEventListener("abort", rejectOnAbort, { once: true });
+          void streamGate.then(() => {
+            signal.removeEventListener("abort", rejectOnAbort);
+            resolve();
+          });
+        });
+        const iteration = makeCompletedIteration({
+          id: "iter-completed-old-quick-run",
+          provider: request.provider,
+          model: request.model,
+          compareRunId: request.compareRunId,
+        });
+        streamedCompletionCount += 1;
+        onEvent({
+          type: "complete",
+          iterationId: iteration._id,
+          iteration,
+          executionSummary: liveExecutionSummary,
+        });
+      },
+    );
     const view = await runCompareWithSummaries(
-      { "gpt-4": summarizeIterations([{ status: "failed", result: "failed" }]) },
+      { "gpt-4": liveExecutionSummary },
       savedCompare,
       {
         initialIterations: [savedCompare, targetSavedCompare],
@@ -5249,6 +5298,8 @@ describe("TestTemplateEditor run view from route", () => {
         openCompareFromRoute: true,
       },
     );
+    const staleRunErrorToast = vi.spyOn(toast, "error");
+    staleRunErrorToast.mockClear();
     const user = userEvent.setup();
     let selectedTab: "edit" | "runs" | null = null;
 
@@ -5309,6 +5360,7 @@ describe("TestTemplateEditor run view from route", () => {
         ),
       ).toHaveAttribute("data-iteration", targetSavedCompare._id);
     });
+    expect(streamSignal?.aborted).toBe(false);
 
     await user.click(screen.getByRole("tab", { name: "Edit" }));
     expect(selectedTab).toBe("edit");
@@ -5378,6 +5430,12 @@ describe("TestTemplateEditor run view from route", () => {
         ),
       );
     });
+    expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(1);
+    expect(streamSignal?.aborted).toBe(false);
+    expect(streamedCompletionCount).toBe(1);
+    expect(staleRunErrorToast).not.toHaveBeenCalledWith(
+      "Compare run failed for all selected models.",
+    );
     await user.click(
       within(getCompareCard("GPT-4")).getByRole("button", { name: "Chat" }),
     );

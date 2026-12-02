@@ -1395,12 +1395,9 @@ export function TestTemplateEditor({
     previousOpenCompareIterationIdRef.current = openCompareIterationId;
     if (anchorChanged && openCompareIterationId != null) {
       compareLifecycleGenerationRef.current += 1;
-      for (const [modelValue, controller] of Object.entries(
-        compareAbortControllersRef.current,
-      )) {
+      for (const modelValue of Object.keys(compareAbortControllersRef.current)) {
         compareRequestGenByModelRef.current[modelValue] =
           (compareRequestGenByModelRef.current[modelValue] ?? 0) + 1;
-        controller.abort();
       }
       setCompareRunRecords({});
       setActiveCompareRunId(null);
@@ -4056,9 +4053,25 @@ export function TestTemplateEditor({
             });
 
             return failedRecord;
+          } finally {
+            if (compareAbortControllersRef.current[modelValue] === abortController) {
+              delete compareAbortControllersRef.current[modelValue];
+            }
           }
         }),
       );
+
+      if (
+        !compareRunUserStoppedRef.current &&
+        (compareLifecycleGenerationRef.current !== compareLifecycleGeneration ||
+          preparedRuns.some(
+            ({ modelValue }) =>
+              compareRequestGenByModelRef.current[modelValue] !==
+              modelRequestGen[modelValue],
+          ))
+      ) {
+        return;
+      }
 
       const successfulCount = completedRecords.filter((record) => record.status === "completed").length;
       const runningCount = completedRecords.filter((record) => record.status === "running").length;
