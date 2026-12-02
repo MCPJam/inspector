@@ -719,13 +719,11 @@ export {
   parseResumeSelection,
   readEvalRunIncompleteCases,
   replayLaunchResumeInstruction,
-  resumeSourceOfRun,
   stoppedRunResumeInstruction,
 } from "./eval-credit-resume.js";
 export type {
   EvalResumeInstruction,
   EvalResumeSelection,
-  EvalResumeSource,
   IncompleteEvalCase,
   IncompleteEvalCases,
 } from "./eval-credit-resume.js";

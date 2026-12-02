@@ -1,11 +1,12 @@
 import {
   formatCreditRecovery,
   isCreditBlock,
+  isPlatformApiError,
   parseCreditRecovery,
+  runEvalSuiteOperation,
   type CreditRecovery,
   type EvalResumeInstruction,
-} from "@mcpjam/sdk";
-import { isPlatformApiError } from "@mcpjam/sdk/platform";
+} from "@mcpjam/sdk/platform";
 
 /**
  * What a credit refusal a person must act on gives an agent: the one step
@@ -13,10 +14,10 @@ import { isPlatformApiError } from "@mcpjam/sdk/platform";
  * refused launch once that step is done. Only the re-parsed recovery and the
  * SDK-built `resume` leave the server envelope.
  */
-interface CreditRefusal {
+export interface CreditRefusal {
   creditRecovery: CreditRecovery;
   resume?: EvalResumeInstruction;
-  /** The refused launch was itself a resume: the one call already failed. */
+  /** The refused call was the resume itself, so there is no call to offer. */
   stillBlocked?: true;
 }
 
@@ -30,27 +31,51 @@ function isResumeInstruction(value: unknown): value is EvalResumeInstruction {
   );
 }
 
-/** The credit refusal a thrown platform error carries, or `undefined`. */
-export function creditRefusalOf(error: unknown): CreditRefusal | undefined {
+/** JSON with object keys sorted, so two argument objects compare by content. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner && typeof inner === "object" && !Array.isArray(inner)
+      ? Object.fromEntries(
+          Object.entries(inner).sort(([a], [b]) => a.localeCompare(b))
+        )
+      : inner
+  );
+}
+
+/**
+ * The credit refusal a thrown platform error carries, or `undefined`. Only
+ * `run_eval_suite` attaches a `resume` (the SDK builds it), so on any other
+ * operation one sent by the server is not relayed.
+ */
+export function creditRefusalOf(
+  error: unknown,
+  operationName: string,
+  input: unknown
+): CreditRefusal | undefined {
   if (!isPlatformApiError(error)) return undefined;
   const recovery = parseCreditRecovery(error.details?.recovery);
   if (!isCreditBlock(recovery)) return undefined;
-  const resume = error.details?.resume;
+  const resume =
+    operationName === runEvalSuiteOperation.name
+      ? error.details?.resume
+      : undefined;
   if (!isResumeInstruction(resume)) return { creditRecovery: recovery };
-  // A refused launch's replay keeps its `resumeFromRunId`, so this is the
-  // resume call the first block offered, refused again. Offering it a second
-  // time would send the agent round a third time with nothing changed.
-  return resume.arguments.resumeFromRunId === undefined
+  // A stopped run's resume keeps its `resumeFromRunId` when refused, and a
+  // refused launch's replay is the offered call made as given, same
+  // `idempotencyKey` included. Offering either again would send the agent
+  // round once more with nothing changed.
+  return resume.arguments.resumeFromRunId === undefined &&
+    canonicalJson(resume.arguments) !== canonicalJson(input)
     ? { creditRecovery: recovery, resume }
     : { creditRecovery: recovery, stillBlocked: true };
 }
 
 /**
  * The text for a credit refusal: the one step unless the error message
- * already says it, then the one call to make after it. A resume refused
- * again says it is still blocked and names no call. Hosts vary in whether
- * the model sees `structuredContent`, so it is in the text too. It never
- * suggests retrying on a timer.
+ * already says it, then the one call to make after it. A refused resume says
+ * it is still blocked and names no call. Hosts vary in whether the model sees
+ * `structuredContent`, so it is in the text too. It never suggests retrying
+ * on a timer.
  */
 export function creditRefusalHint(
   refusal: CreditRefusal,
@@ -59,7 +84,7 @@ export function creditRefusalHint(
   const step = formatCreditRecovery(refusal.creditRecovery);
   const parts = [
     refusal.stillBlocked
-      ? "The resume was refused again, so it is still blocked. Tell the user, and do not call it again."
+      ? "This launch is still blocked. Tell the user it can run only once they have taken the step."
       : undefined,
     message.includes(step) ? undefined : step,
     refusal.resume

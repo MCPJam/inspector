@@ -1091,6 +1091,79 @@ describe("v1 write routes", () => {
           expect(body.details?.reason).toBe("RESUME_HOST_UNAVAILABLE");
           expect(prepareEvalRunMock).not.toHaveBeenCalled();
         });
+
+        it("refuses a default-host run on a suite that has gained an environment", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuite": () => ({
+              ...SUITE_DOC,
+              environmentIds: ["env2xxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+            }),
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "failed",
+            }),
+            "projectEnvironments:resolveEnvironmentForLaunch": () =>
+              RESOLVED_ENVIRONMENT,
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(400);
+          const body = (await res.json()) as { details?: { reason?: string } };
+          expect(body.details?.reason).toBe("RESUME_HOST_UNAVAILABLE");
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
+        });
+
+        it.each([
+          [
+            "the caller cannot read",
+            () => {
+              throw new Error("Test suite run not found or unauthorized");
+            },
+          ],
+          [
+            "belongs to another suite",
+            () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              suiteId: "suite2xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              status: "failed",
+            }),
+          ],
+        ])(
+          "answers RESUME_SOURCE_NOT_FOUND for a source run %s",
+          async (_label, readSourceRun) => {
+            mockHappyCreate();
+            mockConvexQueries({ "testSuites:getTestSuiteRun": readSourceRun });
+
+            const res = await request(
+              makeApp(),
+              "POST",
+              "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+              {
+                suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+                resumeFromRunId: SOURCE_RUN_ID,
+              },
+            );
+
+            expect(res.status).toBe(404);
+            const body = (await res.json()) as {
+              details?: { reason?: string };
+            };
+            expect(body.details?.reason).toBe("RESUME_SOURCE_NOT_FOUND");
+            expect(prepareEvalRunMock).not.toHaveBeenCalled();
+          },
+        );
       });
 
       it("rejects a server override on an environment-based suite", async () => {

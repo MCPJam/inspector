@@ -1067,7 +1067,7 @@ export async function executeEvalRunFromFile(
   // rather than a conversion that lost a name. Placed above the suite write so
   // a refusal costs nothing and leaves nothing half-synced.
   const liveCheck = await validateImportToolReferences(context.client, {
-    projectId: project.id,
+    project,
     resolved: loaded.resolved,
     knobs,
     signal: context.signal,

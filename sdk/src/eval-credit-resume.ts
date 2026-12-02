@@ -23,21 +23,6 @@ export function isCreditBlock(
   return recovery !== undefined && recovery.action !== "wait";
 }
 
-/** The suite a stopped run belongs to, read from its own record. */
-export interface EvalResumeSource {
-  suiteId?: string;
-}
-
-/**
- * The suite a stopped run belongs to. Its target is deliberately not read:
- * a resume names no target, and the backend runs it on the source run's own
- * target, including a composed or since-detached environment that no launch
- * selector could name.
- */
-export function resumeSourceOfRun(run: { suiteId?: string }): EvalResumeSource {
-  return run.suiteId ? { suiteId: run.suiteId } : {};
-}
-
 /** The MCP tool call that resumes a credit-blocked eval once a person acts. */
 export interface EvalResumeInstruction {
   tool: "run_eval_suite";
@@ -49,6 +34,11 @@ export interface EvalResumeInstruction {
  * `resumeFromRunId`, which reruns only the source run's unfinished cases on
  * the source run's own target. Cases and targets are left out because the
  * backend refuses cases beside a resume and inherits the target itself.
+ *
+ * The key is derived from the run so the call is safe to repeat: the backend
+ * does not refuse a second resume of the same source run, so an agent that
+ * re-read the stopped run and made the call again would otherwise start, and
+ * pay for, the same cases twice.
  */
 export function stoppedRunResumeInstruction(
   projectId: string,
@@ -60,6 +50,7 @@ export function stoppedRunResumeInstruction(
       project: projectId,
       suite: run.suiteId,
       resumeFromRunId: run.id,
+      idempotencyKey: `resume:${run.id}`,
     },
   };
 }
@@ -246,7 +237,9 @@ export async function readEvalRunIncompleteCases(
       { signal }
     );
     return incompleteCasesOfRun(run, page.items);
-  } catch {
+  } catch (error) {
+    // A cancelled read cancels the status read it rides on too.
+    if (signal?.aborted) throw error;
     // Safe to drop: the caller still has the recovery and the resume
     // instruction, which are what unblock the run. The selection, when the
     // run read carried one, still lists the cases, only without titles.

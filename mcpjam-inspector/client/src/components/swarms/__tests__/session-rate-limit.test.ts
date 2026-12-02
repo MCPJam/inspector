@@ -230,6 +230,28 @@ describe("describeSwarmAttemptFailure credit recovery", () => {
     ]);
   });
 
+  it("gives a locked wallet the support step even when its recovery names a purchase", () => {
+    const envelope = `swarm-agent https://x.convex.site/turn failed (402): ${JSON.stringify(
+      {
+        ok: false,
+        code: "wallet_locked",
+        error: "This organization's MCPJam wallet is locked.",
+        refusalReason: "wallet_locked",
+        recovery: {
+          version: 1,
+          reason: "wallet_locked",
+          action: "upgrade_plan",
+          actor: "caller",
+          plan: "pro",
+        },
+      },
+    )}`;
+    expect(
+      describeSwarmAttemptFailure(envelope, "wallet_locked", "Anthropic")
+        .nextSteps,
+    ).toEqual(["Contact MCPJam support to arrange more credits."]);
+  });
+
   it("tells a paid account to buy credits, link included", () => {
     expect(
       describeSwarmAttemptFailure(
@@ -337,6 +359,32 @@ describe("describeSwarmAttemptFailure stored rows from a refusal with a recovery
     expect(result.title).toBe(title);
     expect(result.nextSteps).toEqual([step]);
   });
+
+  it.each([["user_rate_limit"], ["spend_cap_exceeded"]])(
+    "keeps the limit headline and no dangling link step on a stored %s row",
+    (code) => {
+      const url = "https://app.mcpjam.com/organizations/org_free/plans";
+      const message = stored({
+        error: `Daily MCPJam model limit reached. Only an organization owner or admin can upgrade to Pro. Send them this link: ${url}`,
+        recovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "upgrade_plan",
+          actor: "owner_or_admin",
+          plan: "pro",
+          url,
+        },
+      });
+      expect(message).toBe(
+        "Daily MCPJam model limit reached. Only an organization owner or admin can upgrade to Pro. Ask one of them.",
+      );
+      // A run's other sessions are stored with the whole-run spend-cap code
+      // and the same message, and must get the same limit card.
+      expect(describeSwarmAttemptFailure(message, code, "Anthropic").title).toBe(
+        ERROR_CATALOG["provider/mcpjam_limit_daily"].title,
+      );
+    },
+  );
 });
 
 describe("describeSwarmAttemptFailure held credits", () => {

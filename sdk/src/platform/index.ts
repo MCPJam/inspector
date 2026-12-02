@@ -82,6 +82,17 @@ export {
 } from "./permalinks.js";
 
 export { readEvalRunDecisionSummary } from "../eval-decision-summary.js";
+// Also on `/contract`; re-exported here so the Worker can read a credit
+// refusal without the contract barrel, which does not tree-shake.
+export {
+  formatCreditRecovery,
+  parseCreditRecovery,
+  type CreditRecovery,
+} from "../contract/credit-recovery.js";
+export {
+  isCreditBlock,
+  type EvalResumeInstruction,
+} from "../eval-credit-resume.js";
 export type {
   PlatformWidgetSessionTarget,
   PlatformWidgetViewport,
@@ -177,6 +188,7 @@ export {
   type RunTargetHost,
   type RunTargetPlan,
 } from "./suite-run-plans.js";
+export { resolveSuiteHostTargets } from "./suite-client-targets.js";
 
 export type {
   PlatformScenarioSummary,

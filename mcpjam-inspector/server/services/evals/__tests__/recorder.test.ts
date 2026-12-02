@@ -887,6 +887,65 @@ describe("createSuiteRunRecorder", () => {
     expect(mutation.mock.calls[1]![1]).not.toHaveProperty("creditRecovery");
   });
 
+  it("finalizes a credit stop without its recovery when the backend rejects a key inside it", async () => {
+    const mutation = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          "ArgumentValidationError: Object contains extra field `retryAfterSeconds` that is not in the validator.\nPath: .creditRecovery",
+        ),
+      )
+      .mockResolvedValue(undefined);
+    const recorder = createSuiteRunRecorder({
+      convexClient: { mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+
+    await recorder.finalize({
+      status: "failed",
+      notes: "Out of MCPJam credits.",
+      creditRecovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "buy_credits",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      },
+    });
+
+    expect(mutation).toHaveBeenCalledTimes(2);
+    expect(mutation.mock.calls[1]![1]).toMatchObject({
+      runId: "run-1",
+      status: "failed",
+    });
+    expect(mutation.mock.calls[1]![1]).not.toHaveProperty("creditRecovery");
+  });
+
+  it("does not retry a finalize whose failure has nothing to do with the recovery", async () => {
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const mutation = vi.fn().mockRejectedValue(new Error("fetch failed"));
+    const recorder = createSuiteRunRecorder({
+      convexClient: { mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+
+    await recorder.finalize({
+      status: "failed",
+      creditRecovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "buy_credits",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      },
+    });
+
+    expect(mutation).toHaveBeenCalledTimes(1);
+    errorSpy.mockRestore();
+  });
+
   it("records one attempt and closes timing before uploading iteration results", async () => {
     const query = vi.fn(async (ref: string) => {
       if (ref === "testSuites:getTestSuiteRun") return { status: "running" };
