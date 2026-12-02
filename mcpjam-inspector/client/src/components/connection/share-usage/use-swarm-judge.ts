@@ -174,7 +174,7 @@ function manualError(reason: unknown): NormalizedError | null {
     return gradingError({
       title: "Manual grading is disabled",
       oneLine: "Manual grading is disabled for all sessions.",
-      nextStep: "Try again later.",
+      nextStep: "Contact your administrator to enable manual grading.",
       severity: "warning",
     });
   }
@@ -187,7 +187,7 @@ function manualError(reason: unknown): NormalizedError | null {
     });
   }
   return gradingError({
-    title: "Grading couldn't complete",
+    title: "Couldn't finish grading this session. Retry.",
     oneLine: "Couldn't grade this session. Try grading it again.",
     nextStep: "Retry to run grading again.",
   });

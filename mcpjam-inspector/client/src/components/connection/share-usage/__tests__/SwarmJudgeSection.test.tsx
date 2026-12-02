@@ -133,7 +133,7 @@ describe("SwarmJudgeSection", () => {
           ? "Manual grading is disabled"
           : reason === "already_running"
             ? "Grading is already running"
-            : "Grading couldn't complete",
+            : "Couldn't finish grading this session. Retry.",
       );
       expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
     }
@@ -164,7 +164,7 @@ describe("SwarmJudgeSection", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Grading couldn't complete",
+      "Couldn't finish grading this session. Retry.",
     );
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
     expect(screen.getByText("Previously saved result")).toBeInTheDocument();
