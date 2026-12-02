@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ModelMessage } from "ai";
+import type { JSONValue, ModelMessage } from "ai";
+import {
+  MCP_DIRECT_IMAGE_MAX_BYTES,
+  MCP_IMAGE_MAX_TOTAL_BYTES,
+} from "@mcpjam/sdk";
 import {
   createLinkedResourceServerIdResolver,
   convertToMcpjamModelMessages,
@@ -28,6 +32,20 @@ describe("mapMcpImageToolOutputs", () => {
     },
   ] as unknown as ModelMessage[];
 
+  const messagesForResult = (result: JSONValue): ModelMessage[] => [
+    {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-1",
+          toolName: "qa_return_image_tool_result",
+          output: { type: "json", value: result },
+        },
+      ],
+    },
+  ];
+
   it("maps direct MCP image tool outputs to model-visible media output when enabled", async () => {
     await expect(mapMcpImageToolOutputs(toolMessages)).resolves.toEqual([
       {
@@ -51,6 +69,70 @@ describe("mapMcpImageToolOutputs", () => {
         ],
       },
     ]);
+  });
+
+  it("omits a direct image that exceeds the byte limit", async () => {
+    const data = Buffer.alloc(MCP_DIRECT_IMAGE_MAX_BYTES + 1).toString("base64");
+    const mapped = await mapMcpImageToolOutputs(
+      messagesForResult({
+        content: [{ type: "image", data, mimeType: "image/png" }],
+      }),
+    );
+
+    expect(JSON.stringify(mapped)).toContain("image/png exceeds 10 MB limit");
+    expect(JSON.stringify(mapped)).not.toContain(data);
+  });
+
+  it("omits an image when aggregate decoded bytes exceed the limit", async () => {
+    const bytesPerImage = Math.floor(MCP_IMAGE_MAX_TOTAL_BYTES / 3) + 1;
+    const data = Buffer.alloc(bytesPerImage).toString("base64");
+    const mapped = await mapMcpImageToolOutputs(
+      messagesForResult({
+        content: Array.from({ length: 3 }, () => ({
+          type: "image",
+          data,
+          mimeType: "image/png",
+        })),
+      }),
+    );
+    const output = JSON.stringify(mapped);
+
+    expect(output).toContain("total image bytes exceed 25 MB limit");
+    expect(output.match(/\"type\":\"file\"/g)).toHaveLength(2);
+  });
+
+  it("keeps an explicit structured-content profile rule for image results", async () => {
+    const result = {
+      content: [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }],
+      structuredContent: { receiptId: "receipt-123" },
+    };
+    const messages: ModelMessage[] = [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "qa_return_image_receipt",
+            output: { type: "json", value: result },
+          },
+        ],
+      },
+    ];
+    const mapped = await mapMcpImageToolOutputs(
+      messages,
+      { modelVisibleMcpToolResults: { structuredContent: "preferred" } },
+    );
+
+    expect(mapped[0]).toMatchObject({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          output: { type: "text", value: '{"receiptId":"receipt-123"}' },
+        },
+      ],
+    });
   });
 
   it("omits direct MCP image tool outputs when disabled", async () => {

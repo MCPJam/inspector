@@ -1,10 +1,13 @@
 import type { UIMessage } from "@ai-sdk/react";
+import { DbUserReadyProvider } from "@/contexts/db-user-ready-context";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatSession } from "../use-chat-session";
 import { invalidateChatHistoryPrefetch } from "@/components/chat-v2/history/chat-history-prefetch";
 
 const mockState = vi.hoisted(() => ({
+  stoppedOwnerCheck: undefined as boolean | undefined,
+  readBranchOwner: vi.fn(),
   sendMessage: vi.fn(),
   stop: vi.fn(),
   status: "ready" as "submitted" | "streaming" | "ready" | "error",
@@ -136,14 +139,15 @@ vi.mock("convex/react", async () =>
   (await import("@/test/mocks/convex-use-queries")).withUseQueries({
   // useChatSession resolves the Convex client to submit elicitation answers
   // straight to the rendezvous table (the blocked replica isn't addressable).
-  useConvex: () => ({ mutation: vi.fn().mockResolvedValue({ ok: true }) }),
+  useConvex: () => ({ mutation: vi.fn().mockResolvedValue({ ok: true }), query: mockState.readBranchOwner }),
   useConvexAuth: () => ({
     isAuthenticated: true,
     isLoading: false,
   }),
   // useChatSession reads the credit balance (to lock free models at 0
   // credits); no balance in these tests → outOfCredits resolves false.
-  useQuery: () => undefined,
+  useQuery: (name: string) => name === "users:getCurrentUser" ? { isAnonymous: false } :
+    name === "harnessApprovalCancellation:stoppedTurnBlocksSend" ? mockState.stoppedOwnerCheck : undefined,
 }));
 
 vi.mock("@ai-sdk/react", async () => {
@@ -1060,6 +1064,28 @@ describe("useChatSession fork preservation", () => {
     expect(result.current.resumedVersion).toBe(3);
     expect(result.current.systemPrompt).toBe("Restored prompt");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("waits for the new branch owner before sending (blocked %s)", async (blocked) => {
+    mockState.stoppedOwnerCheck = false;
+    const { result } = renderHook(() => useChatSession({
+      selectedServers: [], hostedContext: { projectId: "project-1", selectedServerIds: [] },
+      harnessModelTarget: { harnessId: "claude-code" },
+    }), {wrapper: ({children}) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>});
+    act(() => result.current.setMessages([{id: "branch-origin", role: "user", parts: [{type: "text", text: "original"}]}]));
+    const original = result.current.chatSessionId;
+    let resolveOwner!: (value: boolean) => void;
+    mockState.readBranchOwner.mockReturnValueOnce(new Promise<boolean>(resolve => { resolveOwner = resolve; }));
+    const branch = result.current.rewindToMessage({
+      messageId: "branch-origin", text: "edited",
+      onBeforeBranch: () => { mockState.stoppedOwnerCheck = undefined; },
+    });
+    await waitFor(() => expect(result.current.chatSessionId).not.toBe(original));
+    expect(mockState.sendMessage).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockState.readBranchOwner).toHaveBeenCalled());
+    resolveOwner(blocked);
+    expect(Boolean(await branch)).toBe(!blocked);
+    expect(mockState.sendMessage).toHaveBeenCalledTimes(blocked ? 0 : 1);
   });
 
   it("branches to a new session and only sends once the new id is live", async () => {

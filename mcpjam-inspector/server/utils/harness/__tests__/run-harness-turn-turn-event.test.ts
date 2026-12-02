@@ -129,6 +129,7 @@ vi.mock("../harness-session-state.js", async (importOriginal) => {
     })),
     commitHarnessSessionState: vi.fn(async () => true),
     heartbeatHarnessSessionState: vi.fn(async () => "ok"),
+    markHarnessTurnResultUnknown: vi.fn(async () => {}),
     releaseHarnessSessionState: vi.fn(async () => {}),
   };
 });
@@ -169,7 +170,7 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 });
 
 import { runHarnessTurn } from "../run-harness-turn";
-import { heartbeatHarnessSessionState } from "../harness-session-state.js";
+import { claimHarnessSessionState, heartbeatHarnessSessionState, markHarnessTurnResultUnknown, releaseHarnessSessionState } from "../harness-session-state.js";
 import {
   releaseHarnessBoxReservation,
   reserveHarnessBox,
@@ -258,6 +259,8 @@ describe("runHarnessTurn: harness_turn_completed", () => {
     harnessState.errorAfterParts = null;
     harnessState.afterFirstPart = null;
     harnessState.endOnAbort = false;
+    vi.mocked(markHarnessTurnResultUnknown).mockClear();
+    vi.mocked(releaseHarnessSessionState).mockClear();
     vi.mocked(heartbeatHarnessSessionState).mockResolvedValue("ok");
     harnessState.claim = {
       stateVersion: 1,
@@ -444,6 +447,52 @@ describe("runHarnessTurn: harness_turn_completed", () => {
     });
   });
 
+  it.each([
+    { approved: true, replay: false, bound: true, dispatch: "unknown" },
+    { approved: true, replay: false, bound: false, dispatch: "unknown" },
+    { approved: true, replay: true, bound: true, dispatch: "unknown" },
+    { approved: false, replay: false, bound: true, dispatch: "not-started" },
+  ])("stops an approval continuation with approved=$approved, bound=$bound and tool-call replay=$replay", async ({ approved, replay, bound, dispatch }) => {
+    const stop = new AbortController();
+    const call = { type: "tool-call" as const, toolCallId: "write-1", toolName: "counter", input: {} };
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Increment the counter" },
+      { role: "assistant", content: [call, { type: "tool-approval-request", approvalId: "allow", toolCallId: "write-1" }] },
+      { role: "tool", content: [{ type: "tool-approval-response", approvalId: "allow", approved }] },
+    ];
+    const previous = resumable();
+    harnessState.claim = {
+      stateVersion: 3, fingerprintChanged: false, state: {
+        ...previous, awaitingApproval: true, resumeState: {
+          ...previous.resumeState, type: "continue-turn",
+          pendingToolApprovals: [{ approvalId: "allow", ...(bound ? { toolCallId: "write-1" } : {}) }],
+        },
+      },
+    };
+    harnessState.approvalContinuations = [{ approvalId: "allow", approved }];
+    // The real adapter can run the saved call without repeating its card or
+    // emitting any result before Stop. A repeated card has the same call id.
+    harnessState.streamParts = [replay ? call : { type: "start-step" }];
+    harnessState.afterFirstPart = () => stop.abort();
+    const saved = vi.fn();
+    const { options } = turn("web", {
+      messages, abortSignal: stop.signal, onConversationComplete: saved, harnessStartupRequestId: "resumed-request",
+    });
+    await runToClose(options);
+    expect(saved).toHaveBeenCalledOnce();
+    expect(saved.mock.calls[0]![3]).toEqual({ state: "cancelled", dispatch });
+    if (approved) {
+      const claim = vi.mocked(claimHarnessSessionState).mock.lastCall![0];
+      expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        owner: claim.owner, leaseId: claim.leaseId, requestId: "resumed-request",
+      }));
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+    } else {
+      expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
+      expect(releaseHarnessSessionState).toHaveBeenCalled();
+    }
+  });
+
   it("sends one event for a failed turn, with nothing from its error", async () => {
     harnessState.streamError = new Error(
       "upstream https://49983-sbx.e2b.app/v1 failed reading /home/user/work/notes.txt " +
@@ -507,6 +556,96 @@ describe("runHarnessTurn: harness_turn_completed", () => {
       outcome: "aborted",
       kind: "follow_up",
     });
+  });
+
+  it("saves the existing history and observed call once when Stop interrupts a hosted chat", async () => {
+    const stop = new AbortController();
+    const onConversationComplete = vi.fn();
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Earlier question" },
+      { role: "assistant", content: "Earlier answer" },
+      { role: "user", content: "Run the counter" },
+    ];
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "counter-1", toolName: "counter", input: {} },
+      { type: "tool-result", toolCallId: "counter-1", toolName: "counter", output: "late" },
+    ];
+    harnessState.afterFirstPart = () => stop.abort();
+    const { options } = turn("web", {
+      messages, abortSignal: stop.signal, onConversationComplete, harnessStartupRequestId: "request-1",
+    });
+    await runToClose(options);
+    expect(onConversationComplete).toHaveBeenCalledTimes(1);
+    expect(onConversationComplete).toHaveBeenCalledWith(
+      [...messages, {
+        role: "assistant",
+        content: [expect.objectContaining({ type: "tool-call", toolCallId: "counter-1" })],
+      }],
+      expect.objectContaining({ turnId: "request-1", promptIndex: 1, finishReason: "interrupted" }),
+      undefined,
+      expect.objectContaining({ state: "cancelled" }),
+    );
+    const claim = vi.mocked(claimHarnessSessionState).mock.lastCall![0];
+    expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ owner: claim.owner, leaseId: claim.leaseId, requestId: "request-1" }),
+    );
+  });
+
+  it("fences a native file mutation when Stop precedes its checkpoint", async () => {
+    const stop = new AbortController();
+    const onConversationComplete = vi.fn();
+    harnessState.adapter = { fileChangeToolName: "fileChange" };
+    harnessState.streamParts = [
+      { type: "file-change", event: "update", path: "notes.txt" },
+      { type: "finish", finishReason: "stop" },
+    ];
+    harnessState.afterFirstPart = () => stop.abort();
+    const { options } = turn("web", {
+      abortSignal: stop.signal, harnessStartupRequestId: "edit-request", onConversationComplete,
+    });
+    await runToClose(options);
+    expect(onConversationComplete).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ finishReason: "interrupted" }), undefined,
+      { state: "cancelled", dispatch: "confirmed" },
+    );
+    expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      requestId: "edit-request", leaseId: vi.mocked(claimHarnessSessionState).mock.lastCall![0].leaseId,
+    }));
+    expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+  });
+
+  it("saves only the incoming prompt when a fresh chat stops before harness setup", async () => {
+    const onConversationComplete = vi.fn();
+    const { options } = turn("web", {
+      abortSignal: AbortSignal.abort(), harnessStartupRequestId: "request-1", onConversationComplete,
+    });
+    await runToClose(options);
+    expect(onConversationComplete).toHaveBeenCalledTimes(1);
+    expect(onConversationComplete).toHaveBeenCalledWith(
+      options.messages,
+      expect.objectContaining({ turnId: "request-1", promptIndex: 0, spans: [], finishReason: "interrupted" }),
+      undefined,
+      expect.objectContaining({ state: expect.not.stringMatching(/^finished$/) }),
+    );
+  });
+
+  it("keeps the cancelled request's save identity when Stop reaches the lane before its claim", async () => {
+    const onConversationComplete = vi.fn();
+    const { options } = turn("web", { harnessStartupRequestId: "request-1", onConversationComplete });
+    harnessState.createSession.mockClear();
+    vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
+      ok: false, status: 409, error: "harness_turn_cancelled",
+    });
+    await runToClose(options);
+    expect(harnessState.createSession).not.toHaveBeenCalled();
+    expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
+    expect(onConversationComplete).toHaveBeenCalledTimes(1);
+    expect(onConversationComplete).toHaveBeenCalledWith(
+      options.messages,
+      expect.objectContaining({ turnId: "request-1", spans: [], finishReason: "interrupted" }),
+      undefined,
+      expect.anything(),
+    );
   });
 
   it("reports a lease loss as failed when the stream ends without another part", async () => {

@@ -965,6 +965,7 @@ describe("PlaygroundMain", () => {
       isAuthLoading: false,
       disableForAuthentication: false,
       submitBlocked: false,
+      stoppedTurnSendBlock: null,
       isStreaming: false,
       chatSessionId: "chat-session-1",
       resumedVersion: null,
@@ -5514,6 +5515,17 @@ describe("PlaygroundMain", () => {
       // Module-level store, not reset by the global `beforeEach`; the overlay
       // tests below change it and every other test assumes the default.
       mockUIPlaygroundStore.deviceType = "mobile";
+    });
+
+    it("keeps the saved thread visible beside the warning for a stopped action", () => {
+      mockUseChatSession.messages = [{ id: "m1", role: "assistant", parts: [{ type: "text", text: "Saved response" }] }];
+      const warning = "MCPJam couldn't confirm whether the last action completed. Check its result before running it again in a new chat.";
+      mockUseChatSession.stoppedTurnSendBlock = warning;
+      mockUseChatSession.submitBlocked = true;
+      render(<PlaygroundMain {...defaultProps} />);
+      expect(screen.getByText(warning)).toBeInTheDocument();
+      expect(mockThread.mock.calls.at(-1)![0].messages).toEqual(mockUseChatSession.messages);
+      expect(mockChatInputProps.mock.calls.at(-1)![0].submitDisabled).toBe(true);
     });
 
     it.each([null, { browserSessionId: "logical", state: "active" }])("makes API history view-only and describes available control: %j", async (browser) => {

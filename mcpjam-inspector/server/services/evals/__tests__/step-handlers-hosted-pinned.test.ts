@@ -5,6 +5,7 @@
 // the executor drains widget `ui/message` follow-ups into it afterwards.
 import { describe, it, expect, vi } from "vitest";
 import { buildHostedStepHandlers } from "../step-handlers";
+import { convertToMcpjamModelMessages } from "../../../utils/mcp-tool-result-model-output";
 import {
   createStepExecutionState,
   executeSteps,
@@ -128,6 +129,201 @@ describe("buildHostedStepHandlers — pinned toolCall", () => {
     expect(outcome.toolCalls).toEqual([
       { toolName: "show_map", arguments: { city: "SF" } },
     ]);
+  });
+
+  it("forwards public image-result details without changing the saved trace", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const result = {
+      _meta: { internal: "result metadata" },
+      content: [
+        {
+          type: "image",
+          data: "aGVsbG8=",
+          mimeType: "image/png",
+          _meta: { internal: "image metadata" },
+        },
+        {
+          type: "resource",
+          _meta: { internal: "resource block metadata" },
+          resource: {
+            uri: "mcp://receipts/latest",
+            mimeType: "text/plain",
+            text: "public receipt text",
+            _meta: { internal: "embedded resource metadata" },
+          },
+        },
+      ],
+      structuredContent: { receiptId: "receipt-123" },
+    };
+    const ctx = makeCtx(acc, browser, {
+      harness: "cursor",
+      modelVisibleMcpToolResults: {
+        directContent: { text: true, image: true },
+        embeddedResources: { text: true },
+      },
+      mcpClientManager: { executeTool: vi.fn(async () => result) },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({ step: PINNED_STEP, stepIndex: 0, turnOrdinal: 0 });
+
+    const nativeOutput = JSON.stringify(acc.pendingNativeToolResults);
+    expect(nativeOutput).toContain("receiptId");
+    expect(nativeOutput).toContain("public receipt text");
+    expect(nativeOutput).not.toContain("metadata");
+    expect(acc.traceMessageHistory).toEqual(acc.messageHistory);
+    const rawTrace = JSON.stringify(acc.traceMessageHistory);
+    expect(rawTrace).toContain("receiptId");
+    expect(rawTrace).toContain("public receipt text");
+    expect(rawTrace).toContain("result metadata");
+  });
+
+  it("keeps the explicit structured-content rule for pinned results", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const result = {
+      _meta: { internal: "result metadata" },
+      content: [
+        {
+          type: "resource",
+          resource: { text: "public receipt text" },
+        },
+        { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+      ],
+      structuredContent: { receiptId: "receipt-123" },
+    };
+    const ctx = makeCtx(acc, browser, {
+      harness: "cursor",
+      modelVisibleMcpToolResults: { structuredContent: "preferred" },
+      mcpClientManager: { executeTool: vi.fn(async () => result) },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({ step: PINNED_STEP, stepIndex: 0, turnOrdinal: 0 });
+
+    const nativeOutput = JSON.stringify(acc.pendingNativeToolResults);
+    expect(nativeOutput).toContain("receiptId");
+    expect(nativeOutput).not.toContain("public receipt text");
+    expect(nativeOutput).not.toContain("metadata");
+    const rawTrace = JSON.stringify(acc.traceMessageHistory);
+    expect(rawTrace).toContain("public receipt text");
+    expect(rawTrace).toContain("result metadata");
+  });
+
+  it.each(["fallback", "both"] as const)(
+    "matches the existing %s projection when text policy flags are set",
+    async (structuredContent) => {
+      const acc = makeAcc();
+      const browser = makeBrowser();
+      const result = {
+        content: [{ type: "text", text: "existing rule-visible text" }],
+        structuredContent: { receiptId: "receipt-123" },
+      };
+      const modelVisibleMcpToolResults = {
+        structuredContent,
+        directContent: { text: false },
+      };
+      const ctx = makeCtx(acc, browser, {
+        harness: "cursor",
+        modelVisibleMcpToolResults,
+        mcpClientManager: { executeTool: vi.fn(async () => result) },
+      });
+      const handlers = buildHostedStepHandlers(ctx);
+
+      await handlers.onToolCall({ step: PINNED_STEP, stepIndex: 0, turnOrdinal: 0 });
+
+      const pinnedResult = acc.pendingNativeToolResults?.[0];
+      const expected = await convertToMcpjamModelMessages(
+        [
+          {
+            role: "assistant",
+            parts: [
+              {
+                type: "dynamic-tool",
+                toolCallId: pinnedResult.callId,
+                toolName: "show_map",
+                state: "output-available",
+                input: { city: "SF" },
+                output: result,
+              },
+            ],
+          },
+        ] as any,
+        { modelVisibleMcpToolResults },
+      );
+      expect(JSON.parse(pinnedResult.output)).toEqual(expected);
+      expect(pinnedResult.output).toContain("existing rule-visible text");
+      expect(pinnedResult.output.includes("receiptId")).toBe(
+        structuredContent === "both",
+      );
+    },
+  );
+
+  it("respects disabled image and text visibility for pinned results", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const result = {
+      _meta: { internal: "result metadata" },
+      content: [
+        { type: "text", text: "private direct text" },
+        { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+        {
+          type: "resource",
+          resource: { text: "private embedded text", mimeType: "text/plain" },
+        },
+        { type: "resource_link", uri: "private://no-mime-type" },
+      ],
+      structuredContent: { receiptId: "receipt-123" },
+    };
+    const ctx = makeCtx(acc, browser, {
+      harness: "cursor",
+      modelVisibleMcpToolResults: {
+        directContent: { image: false, text: false },
+        embeddedResources: { text: false },
+        linkedResources: { text: false },
+      },
+      mcpClientManager: { executeTool: vi.fn(async () => result) },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({ step: PINNED_STEP, stepIndex: 0, turnOrdinal: 0 });
+
+    const nativeOutput = JSON.stringify(acc.pendingNativeToolResults);
+    expect(nativeOutput).toContain("receiptId");
+    expect(nativeOutput).not.toContain("aGVsbG8=");
+    expect(nativeOutput).not.toContain("private direct text");
+    expect(nativeOutput).not.toContain("private embedded text");
+    expect(nativeOutput).not.toContain("private://no-mime-type");
+    const rawTrace = JSON.stringify(acc.traceMessageHistory);
+    expect(rawTrace).toContain("aGVsbG8=");
+    expect(rawTrace).toContain("private direct text");
+    expect(rawTrace).toContain("private embedded text");
+    expect(rawTrace).toContain("private://no-mime-type");
+  });
+
+  it("applies the existing image-count limit to pinned results", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const result = {
+      content: Array.from({ length: 17 }, () => ({
+        type: "image",
+        data: "aGVsbG8=",
+        mimeType: "image/png",
+      })),
+      structuredContent: { receiptId: "receipt-123" },
+    };
+    const ctx = makeCtx(acc, browser, {
+      harness: "cursor",
+      mcpClientManager: { executeTool: vi.fn(async () => result) },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({ step: PINNED_STEP, stepIndex: 0, turnOrdinal: 0 });
+
+    const nativeOutput = JSON.stringify(acc.pendingNativeToolResults);
+    expect(nativeOutput).toContain("image count exceeds 16 limit");
+    expect(nativeOutput.match(/aGVsbG8=/g)).toHaveLength(16);
   });
 
   it("records a content-error into the iteration-level sink without failing the run", async () => {
