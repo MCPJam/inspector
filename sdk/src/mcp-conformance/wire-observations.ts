@@ -90,7 +90,9 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 /** Whether a request's `_meta` client capabilities declare the tasks extension. */
 function declaresTasks(request: Record<string, unknown> | undefined): boolean {
   const meta = asRecord(asRecord(request?.params)?._meta);
-  const extensions = asRecord(asRecord(meta?.[CLIENT_CAPABILITIES_META_KEY])?.extensions);
+  const extensions = asRecord(
+    asRecord(meta?.[CLIENT_CAPABILITIES_META_KEY])?.extensions
+  );
   return extensions !== undefined && MCP_TASKS_EXTENSION_ID in extensions;
 }
 

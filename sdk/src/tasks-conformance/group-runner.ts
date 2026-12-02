@@ -441,7 +441,9 @@ export class TaskGroupRunner extends TaskOperations {
               }
               const stepDurationMs = Date.now() - stepStartedAt;
               let declaredProbe:
-                | Awaited<ReturnType<TaskOperations["toolMakesTaskWhenDeclared"]>>
+                | Awaited<
+                    ReturnType<TaskOperations["toolMakesTaskWhenDeclared"]>
+                  >
                 | undefined;
               if (creation.outcome === "created") {
                 checks.push(

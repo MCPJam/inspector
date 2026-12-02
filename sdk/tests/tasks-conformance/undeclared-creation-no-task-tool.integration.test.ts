@@ -39,7 +39,10 @@ afterEach(async () => {
 async function run(
   toolName: string,
   checkIds?: MCPTasksCheckId[]
-): Promise<{ check: MCPTasksCheckResult; fixture: ServedExtensionTasksFixture }> {
+): Promise<{
+  check: MCPTasksCheckResult;
+  fixture: ServedExtensionTasksFixture;
+}> {
   const fixture = await serveExtensionTasksFixture({
     tools: {
       [TASK_TOOL_NAME]: taskTool([
