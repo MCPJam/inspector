@@ -41,6 +41,26 @@ describe("artifact parsers", () => {
     expect(parsed[1].error).toBe("expected 4");
   });
 
+  it("reads testcases whose quoted attributes hold a > or a />", () => {
+    const xml = `
+      <testsuite>
+        <testcase name="renders Foo />"><failure message="boom"/></testcase>
+        <testcase name="a > b"/>
+        <testcase name='bar />'><failure>bad</failure></testcase>
+        <testcase name="last"/>
+      </testsuite>
+    `;
+    const parsed = parseJUnitXmlArtifact(xml);
+    expect(
+      parsed.map((result) => [result.caseTitle, result.passed, result.error])
+    ).toEqual([
+      ["renders Foo />", false, "boom"],
+      ["a > b", true, undefined],
+      ["bar />", false, "bad"],
+      ["last", true, undefined],
+    ]);
+  });
+
   it("parses jest json artifacts", () => {
     const parsed = parseJestJsonArtifact({
       testResults: [

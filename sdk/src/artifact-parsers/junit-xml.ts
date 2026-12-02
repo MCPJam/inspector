@@ -17,11 +17,15 @@ function sanitizeId(value: string): string {
 
 export function parseJUnitXmlArtifact(xml: string): EvalResultInput[] {
   const results: EvalResultInput[] = [];
-  // The self-closing form comes first: tried second, the paired form's
-  // `[^>]*` takes the `/` of `<testcase .../>` and runs on to the next
-  // `</testcase>`, swallowing the case after it.
-  const testcaseRegex =
-    /<testcase\b([^>]*?)\/>|<testcase\b([^>]*)>([\s\S]*?)<\/testcase>/g;
+  // An opening tag's attributes run to the first `>` outside quotes: a quoted
+  // value may hold one (`name="renders <Foo />"`). The self-closing form comes
+  // first: tried second, the paired form would take the `/` of `<testcase .../>`
+  // and run on to the next `</testcase>`, swallowing the case after it.
+  const attrs = String.raw`(?:[^>"']|"[^"]*"|'[^']*')`;
+  const testcaseRegex = new RegExp(
+    `<testcase\\b(${attrs}*?)/>|<testcase\\b(${attrs}*)>([\\s\\S]*?)</testcase>`,
+    "g"
+  );
 
   let index = 0;
   for (const match of xml.matchAll(testcaseRegex)) {
