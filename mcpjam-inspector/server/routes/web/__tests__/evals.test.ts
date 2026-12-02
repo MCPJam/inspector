@@ -35,6 +35,7 @@ const {
   // Set by a test to stand in for the token a hosted run refreshes to.
   backgroundBearer: {
     refresh: undefined as (() => Promise<string>) | undefined,
+    lastArgs: undefined as unknown[] | undefined,
   },
   environmentQueryMock: vi.fn(),
   runEvalsWithManagerMock: vi.fn(),
@@ -74,9 +75,13 @@ vi.mock("../../../utils/v1-convex-token.js", async () => {
     ) => delegatedBearer.value ?? actual.getConvexBearerForRequest(...args),
     getBackgroundRunBearerForRequest: async (
       ...args: Parameters<typeof actual.getBackgroundRunBearerForRequest>
-    ) =>
-      backgroundBearer.refresh ??
-      actual.getBackgroundRunBearerForRequest(...args),
+    ) => {
+      backgroundBearer.lastArgs = args;
+      return (
+        backgroundBearer.refresh ??
+        actual.getBackgroundRunBearerForRequest(...args)
+      );
+    },
   };
 });
 
@@ -374,8 +379,10 @@ describe("web routes — evals", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     delegatedBearer.value = undefined;
     backgroundBearer.refresh = undefined;
+    backgroundBearer.lastArgs = undefined;
     if (testGuestKeyDir) {
       rmSync(testGuestKeyDir, { recursive: true, force: true });
       testGuestKeyDir = null;
@@ -591,6 +598,9 @@ describe("web routes — evals", () => {
     const bearer = prepareEvalRunMock.mock.calls.at(-1)?.[1]
       ?.convexAuthToken as { current(): string };
     expect(typeof bearer).toBe("object");
+    expect(backgroundBearer.lastArgs?.[2]).toMatchObject({
+      requireFreshSessionOnUse: true,
+    });
     await vi.waitFor(() => expect(bearer.current()).toBe("refreshed-jwt"));
     expect(backgroundBearer.refresh).toHaveBeenCalled();
 
@@ -600,7 +610,6 @@ describe("web routes — evals", () => {
     const calls = vi.mocked(backgroundBearer.refresh!).mock.calls.length;
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(vi.mocked(backgroundBearer.refresh!).mock.calls.length).toBe(calls);
-    vi.unstubAllEnvs();
   });
 
   it("carries a frozen run's mode to the run start, and refuses an unknown one", async () => {

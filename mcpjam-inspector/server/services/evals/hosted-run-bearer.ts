@@ -9,9 +9,13 @@ import { hasServiceCredential } from "../service-credential.js";
  * A hosted run outlives its request, and the browser's access token lives a
  * few minutes, so a long run that kept it lost its heartbeat and writes
  * partway through ("Worker heartbeat lost"). Hosted runs refresh it the way
- * swarm runs do. Locally, for a guest (whose token lasts a day and can't be
- * renewed), without a service credential to delegate with, or if background
- * authorization can't be set up, the run keeps the request's token as before.
+ * swarm runs do. Each renewal checks the original session: the mint names
+ * only the user and organization, so a revoked sign-in would otherwise keep
+ * receiving tokens for the life of the run. A token already issued stays
+ * until it expires. Locally, for a guest (whose token lasts a day and can't
+ * be renewed), without a service credential to delegate with, or if
+ * background authorization can't be set up, the run keeps the request's
+ * token as before.
  */
 export async function hostedRunBearer(
   c: Context,
@@ -22,7 +26,9 @@ export async function hostedRunBearer(
     return undefined;
   }
   try {
-    const refresh = await getBackgroundRunBearerForRequest(c, projectId);
+    const refresh = await getBackgroundRunBearerForRequest(c, projectId, {
+      requireFreshSessionOnUse: true,
+    });
     return startRefreshingBearer({
       initial: requestBearer,
       refresh,
