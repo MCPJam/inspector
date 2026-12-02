@@ -55,7 +55,6 @@ import { newGoalErrorMessage } from "./new-goal-server-setup";
 import { SwarmPersonaWorkspace, type SwarmPersona as Persona } from "./swarm-persona-workspace";
 import { SwarmPersonaGoals } from "./swarm-persona-goals";
 import { SwarmPersonaConversations } from "./swarm-persona-conversations";
-import { SectionLabel } from "@/components/shared/section-label";
 import {
   launchJourneyRun,
   LaunchJourneyRunError,
@@ -1013,7 +1012,7 @@ export function SwarmsTab({
                         : "flex items-center justify-between",
                     )}
                   >
-                    <SectionLabel>Goals</SectionLabel>
+                    <h3 className="text-base font-semibold">Goals</h3>
                     {journeyFormOpen ? null : (
                       <Button
                         type="button"

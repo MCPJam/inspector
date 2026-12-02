@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Ellipsis, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, Ellipsis, MessageSquare, Plus, Sparkles, Trash2, UserRound } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -29,6 +29,9 @@ import {
 import { TextareaAutosize } from "@/components/ui/textarea-autosize";
 import { toast } from "@/lib/toast";
 import { PersonaAvatarLookPicker } from "./persona-avatar-look-picker";
+
+const personaTabClassName =
+  "relative -mb-px h-10 flex-none rounded-none border-0 border-b-2 px-1 py-2 text-muted-foreground hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-primary dark:data-[state=active]:bg-transparent";
 
 export type SwarmPersonaIdentity = {
   name: string;
@@ -90,8 +93,8 @@ export function SwarmPersonaWorkspace({
 
   return (
     <div className="h-full overflow-y-auto px-4 py-5 sm:px-6">
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 max-w-full items-start gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 max-w-full items-center gap-3">
           <PersonaAvatarLookPicker
             seed={persona._id}
             avatarShape={persona.avatarShape}
@@ -100,13 +103,13 @@ export function SwarmPersonaWorkspace({
             onSave={onSaveLook}
           />
           <div className="min-w-0">
-            <h2 className="text-xl font-semibold tracking-tight">
+            <h2>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     ref={titleTrigger}
                     variant="ghost"
-                    className="h-auto max-w-full justify-start px-0 py-0.5 text-left text-xl font-semibold tracking-tight whitespace-normal"
+                    className="h-auto max-w-full justify-start px-0 py-0.5 text-left text-2xl font-bold tracking-tight whitespace-normal sm:text-3xl"
                     aria-description={`Switch persona. Persona ${position} of ${personas.length}.`}
                   >
                     <span className="min-w-0 [overflow-wrap:anywhere]">
@@ -185,19 +188,21 @@ export function SwarmPersonaWorkspace({
           </DropdownMenu>
         </div>
       </div>
-      <Tabs value={tab} onValueChange={onTabChange}>
-        <TabsList aria-label="Persona view">
-          <TabsTrigger value="configuration" className="flex-none">
+      <Tabs value={tab} onValueChange={onTabChange} className="gap-0">
+        <TabsList aria-label="Persona view" className="flex h-auto w-full justify-start gap-2 rounded-none border-b border-border bg-transparent p-0 sm:gap-4">
+          <TabsTrigger value="configuration" className={personaTabClassName}>
+            <UserRound aria-hidden="true" />
             Configuration
           </TabsTrigger>
-          <TabsTrigger value="conversations" className="flex-none">
+          <TabsTrigger value="conversations" className={personaTabClassName}>
+            <MessageSquare aria-hidden="true" />
             Conversations
           </TabsTrigger>
         </TabsList>
         <TabsContent
           value="configuration"
           forceMount
-          className="space-y-6 pt-4 data-[state=inactive]:hidden"
+          className="space-y-4 pt-5 data-[state=inactive]:hidden"
         >
           <PersonaConfiguration
             key={persona._id}
@@ -211,7 +216,7 @@ export function SwarmPersonaWorkspace({
           />
           {goals}
         </TabsContent>
-        <TabsContent value="conversations" className="pt-4">
+        <TabsContent value="conversations" className="pt-5">
           {conversations}
         </TabsContent>
       </Tabs>
@@ -303,8 +308,8 @@ function PersonaConfiguration({
     <form
       ref={form}
       tabIndex={-1}
-      aria-label="Persona configuration"
-      className="space-y-4"
+      aria-labelledby={`${formId}-profile`}
+      className="space-y-3 rounded-lg border border-border bg-muted/45 p-4"
       onSubmit={async (event) => {
         event.preventDefault();
         if (saving || !changed.length || !fields.name.trim()) return;
@@ -326,8 +331,9 @@ function PersonaConfiguration({
         }
       }}
     >
-      <fieldset disabled={saving} className="min-w-0 space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
+      <h3 id={`${formId}-profile`} className="text-base font-semibold">Persona profile</h3>
+      <fieldset disabled={saving} className="min-w-0 space-y-3">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
           {(["name", "role"] as const).map((field) => (
             <div className="space-y-1.5" key={field}>
               <Label htmlFor={`${formId}-${field}`}>
@@ -350,7 +356,7 @@ function PersonaConfiguration({
             aria-label="Use cases and context"
             value={fields.notes}
             onChange={(event) => setField("notes", event.target.value)}
-            minRows={4}
+            minRows={3}
             maxRows={10}
             className="resize-none text-sm leading-relaxed"
           />

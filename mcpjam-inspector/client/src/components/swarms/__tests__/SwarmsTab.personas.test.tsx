@@ -243,10 +243,17 @@ describe("SwarmsTab — persona create/edit", () => {
 
     const trigger = await screen.findByRole("button", { name: persona.name });
     expect(trigger).toHaveTextContent("1 / 3");
+    fireEvent.change(screen.getByLabelText("Role"), { target: { value: "Draft role" } });
     trigger.focus();
     await user.keyboard("{Enter}");
     await user.click(await screen.findByRole("menuitemradio", { name: second.name }));
     expect(await screen.findByRole("button", { name: second.name })).toHaveTextContent("2 / 3");
+    expect(screen.getByLabelText("Role")).not.toHaveValue("Draft role");
+    await user.click(screen.getByRole("button", { name: second.name }));
+    await user.click(await screen.findByRole("menuitemradio", { name: persona.name }));
+    expect(screen.getByLabelText("Role")).toHaveValue("Draft role");
+    await user.click(screen.getByRole("button", { name: persona.name }));
+    await user.click(await screen.findByRole("menuitemradio", { name: second.name }));
 
     await user.click(screen.getByRole("button", { name: "Persona actions" }));
     await user.click(await screen.findByRole("menuitem", { name: "Delete persona" }));
@@ -289,7 +296,7 @@ describe("SwarmsTab — persona create/edit", () => {
     const user = userEvent.setup();
     sessionRows.current = [
       { id: "thread-1", startedAt: 1, status: "active", conversation: { goal: "First goal", clientName: "Client A", serverNames: ["Saved server"] } },
-      { id: "thread-2", startedAt: 2, status: "ended", conversation: { goal: "Second goal", clientName: "Client B", modelId: "openai/gpt-4o-mini" } },
+      { id: "thread-2", startedAt: 2, status: "completed", conversation: { goal: "Second goal", clientName: "Client B", modelId: "openai/gpt-4o-mini" } },
     ];
     renderPersonasTab();
 
@@ -298,6 +305,11 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(screen.getByRole("columnheader", { name: "Client" })).toBeVisible();
     expect(screen.getByRole("columnheader", { name: "Model" })).toBeVisible();
     expect(screen.getByText("Saved server")).toBeVisible();
+    expect(screen.getByText("completed")).toHaveClass("uppercase");
+    await user.click(screen.getByRole("tab", { name: "Configuration" }));
+    await user.click(screen.getByRole("button", { name: "New goal" }));
+    await user.click(screen.getByRole("tab", { name: "Conversations" }));
+    expect(screen.getByRole("table", { name: "Persona conversations" })).toBeVisible();
 
     await user.click(screen.getByRole("combobox", { name: "Client filter" }));
     await user.click(await screen.findByRole("option", { name: "Client B" }));

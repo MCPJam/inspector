@@ -50,6 +50,10 @@ const conversationsQuery = makeFunctionReference<
 
 const all = "all";
 const unknown = "Unknown";
+const statusStyles = new Map([
+  ["completed", "bg-success/15 text-success"],
+  ["failed", "bg-destructive/15 text-destructive"],
+]);
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "short",
@@ -86,21 +90,16 @@ export function SwarmPersonaConversations({
   const hostById = new Map(hosts.map((host) => [host.hostId, host]));
   const rows = results.map((row) => {
     const host = hostById.get(row.hostId);
-    const client = row.conversation?.clientName || host?.name || unknown;
+    const lifecycle = row.verdict?.lifecycle;
     return {
       row,
-      goal:
-        row.conversation?.goal ||
-        goalNames.get(row.journeyRefId ?? "") ||
-        "Swarm conversation",
-      client,
+      goal: row.conversation?.goal || goalNames.get(row.journeyRefId ?? "") || "Swarm conversation",
+      client: row.conversation?.clientName || host?.name || unknown,
       hostStyle: row.conversation?.hostStyle ?? host?.hostStyle,
       server: row.conversation?.serverNames?.join(", ") || "—",
-      model:
-        modelLabelForSession(row.modelId ?? row.conversation?.modelId) ?? "—",
-      status: row.verdict
-        ? lifecycleChip(row.verdict.lifecycle).label
-        : (row.status ?? unknown).replaceAll("_", " "),
+      model: modelLabelForSession(row.modelId ?? row.conversation?.modelId) ?? "—",
+      status: lifecycle === "ran" ? "Completed" : lifecycle === "broke" ? "Failed"
+        : lifecycle ? lifecycleChip(lifecycle).label : (row.status ?? unknown).replaceAll("_", " "),
       date: dateFormat.format(row.startedAt),
     };
   });
@@ -119,19 +118,19 @@ export function SwarmPersonaConversations({
 
   return (
     <section aria-labelledby="swarm-persona-conversations-heading">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
         <h3
           ref={listHeading}
           tabIndex={-1}
           id="swarm-persona-conversations-heading"
-          className="text-sm font-semibold"
+          className="text-base font-semibold"
         >
           Conversations
         </h3>
         <div className="flex flex-wrap gap-2">
           {filters.map(({ label, placeholder, value, set, options }) => (
             <Select key={label} value={value} onValueChange={set}>
-              <SelectTrigger aria-label={label} className="h-8 max-w-44 text-xs">
+              <SelectTrigger aria-label={label} size="sm" className="max-w-44 rounded-full text-xs dark:bg-transparent">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -147,54 +146,52 @@ export function SwarmPersonaConversations({
         </div>
       </div>
       {visible.length ? (
-        <Table aria-label="Persona conversations">
-          <TableHeader>
-            <TableRow>
-              {["Goal", "Server", "Client", "Model", "Status", "Started"].map((label) => (
-                <TableHead key={label} scope="col">{label}</TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {visible.map((item) => (
-              <TableRow key={item.row.id}>
-                <TableCell className="min-w-40 whitespace-normal">
-                  <Button
-                    variant="ghost"
-                    className="h-auto max-w-full justify-start px-1 text-left whitespace-normal"
-                    onClick={(event) => {
-                      sessionTrigger.current = event.currentTarget;
-                      setSelectedId(item.row.id);
-                    }}
-                    aria-description={`${item.client}, ${item.date}`}
-                  >
-                    <span className="[overflow-wrap:anywhere]">{item.goal}</span>
-                    <ChevronRight className="text-muted-foreground" />
-                  </Button>
-                </TableCell>
-                <TableCell className="max-w-48 whitespace-normal [overflow-wrap:anywhere]">
-                  {item.server}
-                </TableCell>
-                <TableCell>
-                  <span className="inline-flex items-center gap-1.5">
-                    <JourneyHostLogoMark
-                      label={item.client}
-                      hostStyle={item.hostStyle}
-                    />
-                    {item.client}
-                  </span>
-                </TableCell>
-                <TableCell>{item.model}</TableCell>
-                <TableCell>
-                  <Badge variant="secondary" className="capitalize">
-                    {item.status}
-                  </Badge>
-                </TableCell>
-                <TableCell>{item.date}</TableCell>
+        <div className="overflow-hidden rounded-lg border border-border bg-card [&>[data-slot=table-container]]:max-h-[30rem]">
+          <Table aria-label="Persona conversations" className="min-w-[42rem] text-[13px]">
+            <TableHeader className="sticky top-0 z-10 bg-card [&_th]:h-9 [&_th]:bg-muted/60 [&_th]:px-4.5 [&_th]:text-[11px] [&_th]:font-semibold [&_th]:tracking-[0.06em] [&_th]:uppercase">
+              <TableRow className="border-border/60 hover:bg-transparent">
+                {["Goal", "Server", "Client", "Model", "Status"].map((label) => (
+                  <TableHead key={label} scope="col">{label}</TableHead>
+                ))}
+                <TableHead><span className="sr-only">Open session</span></TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody className="bg-popover text-muted-foreground [&_td]:px-4.5">
+              {visible.map((item) => (
+                <TableRow key={item.row.id} className="relative border-border/60 hover:bg-muted/30 has-focus-visible:bg-muted/30">
+                  <TableCell className="h-[3.25rem] w-[32%] min-w-40 whitespace-normal">
+                    <button
+                      type="button"
+                      className="text-left font-semibold text-foreground [overflow-wrap:anywhere] after:absolute after:inset-0 after:cursor-pointer focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+                      onClick={(event) => {
+                        sessionTrigger.current = event.currentTarget;
+                        setSelectedId(item.row.id);
+                      }}
+                      aria-description={`${item.client}, ${item.date}`}
+                    >
+                      {item.goal}
+                    </button>
+                    <div className="text-xs">{item.date}</div>
+                  </TableCell>
+                  <TableCell className="w-1/5 whitespace-normal [overflow-wrap:anywhere]">{item.server}</TableCell>
+                  <TableCell className="w-1/6">
+                    <span className="inline-flex items-center gap-1.5">
+                      <JourneyHostLogoMark label={item.client} hostStyle={item.hostStyle} />
+                      {item.client}
+                    </span>
+                  </TableCell>
+                  <TableCell className="w-1/5 whitespace-normal">{item.model}</TableCell>
+                  <TableCell>
+                    <Badge variant="secondary" className={`rounded-sm text-[11px] font-semibold tracking-[0.06em] uppercase ${statusStyles.get(item.status.toLowerCase()) ?? "text-muted-foreground"}`}>
+                      {item.status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="w-8"><ChevronRight aria-hidden="true" className="size-3.5" /></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       ) : (
         <p role="status" className="py-6 text-sm text-muted-foreground">
           {status === "LoadingFirstPage"
