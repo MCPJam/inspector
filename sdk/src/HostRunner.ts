@@ -82,6 +82,7 @@ import {
   structuredContentRuleOf,
 } from "./mcp-client-manager/tool-result-rule.js";
 import { assertCallToolResult } from "./mcp-client-manager/result-guards.js";
+import { describeMcpCall } from "./mcp-client-manager/mcp-call-fields.js";
 import { buildMcpAppWidgetSnapshot } from "./widget-snapshots.js";
 import { injectOpenAICompat } from "./widget-helpers.js";
 import {
@@ -266,11 +267,12 @@ function convertToToolSet(
       },
     });
 
-    Object.assign(converted, { [originalMcpInputSchema]: tool.inputSchema });
-    // Preserve _serverId like getToolsForAiSdk() does
-    if (tool._meta?._serverId) {
-      (converted as any)._serverId = tool._meta._serverId;
-    }
+    Object.assign(converted, {
+      [originalMcpInputSchema]: tool.inputSchema,
+      // Preserved as getToolsForAiSdk() sets them, for span metadata.
+      ...(tool._meta?._serverId ? { _serverId: tool._meta._serverId } : {}),
+      ...(tool._mcpCallFacts ? { _mcpCallFacts: tool._mcpCallFacts } : {}),
+    });
 
     toolSet[tool.name] = converted;
   }
@@ -936,6 +938,15 @@ export class HostRunner implements HostExecutor {
       rel: () => Date.now() - startTime,
       serverIdByTool,
       provider: spanProvider,
+      // Only calls to an MCP server get the fields; a native tool has none.
+      describeCall: (call) =>
+        serverIdByTool.has(call.toolName)
+          ? describeMcpCall({
+              ...call,
+              tool: this.tools[call.toolName],
+              signal: options?.abortSignal,
+            })
+          : {},
     });
 
     try {

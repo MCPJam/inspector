@@ -23,6 +23,8 @@ import {
   type ResolvedEnvironmentForLaunch,
 } from "../../services/environments/resolve.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
+import type { RunBearer } from "../../utils/run-bearer.js";
+import { hostedRunBearer } from "../../services/evals/hosted-run-bearer.js";
 import {
   assertEnvironmentQuickRunAdmissible,
   assertNoConflictingEnvironmentOverrides,
@@ -264,8 +266,13 @@ evals.post("/run", async (c) =>
         connection ??= current;
         return current.manager;
       }, personalAccounts) : undefined;
-      const { manager, body, convexAuthToken } = connection ?? await open();
-      const close = () => groups ? groups.close() : manager.disconnectAllServers();
+      const { manager, body, convexAuthToken: requestBearer } = connection ?? await open();
+      const runBearer = await hostedRunBearer(c, body.projectId, requestBearer);
+      const convexAuthToken: RunBearer = runBearer ?? requestBearer;
+      const close = async () => {
+        runBearer?.stop();
+        await (groups ? groups.close() : manager.disconnectAllServers());
+      };
       let prepared: PreparedEvalRun;
 
       try {

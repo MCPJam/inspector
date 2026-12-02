@@ -4,6 +4,7 @@
  * rendering.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The harness × model picker locks read each host's config; these tests mock
@@ -204,17 +205,17 @@ beforeEach(() => {
   ]);
 });
 
-function openGeneratePersona() {
+async function openGeneratePersona() {
   render(<SwarmsTab projectId="proj-1" isAuthenticated />);
   openPersonasTab();
-  fireEvent.click(
-    screen.getByRole("button", { name: /generate persona with ai/i }),
-  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Persona actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Generate persona" }));
 }
 
 describe("SwarmsTab — generate persona", () => {
   it("opens ready to submit", async () => {
-    openGeneratePersona();
+    await openGeneratePersona();
 
     await waitFor(() => {
       expect(
@@ -229,7 +230,7 @@ describe("SwarmsTab — generate persona", () => {
       journeys: [{ name: "J1", goal: "goal one" }, { goal: "goal two" }],
     });
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     await waitFor(() => {
@@ -275,9 +276,9 @@ describe("SwarmsTab — generate persona", () => {
     // The generated persona must also be SELECTED — the detail header renders
     // the selected persona's name, so a regression dropping onPersonaCreated
     // would leave "Persona One" selected and fail here.
-    await waitFor(() => {
-      expect(screen.getAllByText("Curious Newcomer").length).toBeGreaterThan(1);
-    });
+    expect(
+      await screen.findByRole("button", { name: "Curious Newcomer" }),
+    ).toBeVisible();
 
     // Forwards the dialog's grounding + count to the backend.
     expect(generatePersonaMock).toHaveBeenCalledWith(
@@ -298,7 +299,7 @@ describe("SwarmsTab — generate persona", () => {
       .mockResolvedValueOnce({ _id: "journey-1" })
       .mockRejectedValueOnce(new Error("nope"));
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     await waitFor(() => {
@@ -315,7 +316,7 @@ describe("SwarmsTab — generate persona", () => {
     });
     createJourneyMutation.mockRejectedValue(new Error("Environment not found"));
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     // No "0 of 2" success toast — the dialog stays open and says why.
@@ -348,7 +349,7 @@ describe("SwarmsTab — generate persona", () => {
       journeys: [],
     });
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     const alert = await screen.findByRole("alert");
@@ -358,12 +359,12 @@ describe("SwarmsTab — generate persona", () => {
     expect(toastMock.success).not.toHaveBeenCalled();
   });
 
-  it("names the servers field, and says what the pick is for", () => {
+  it("names the servers field, and says what the pick is for", async () => {
     // Without the association a screen reader announces the trigger's VALUE
     // with no field name, while the caption sits right above it. And the line
     // under the field is the only place left that says why the pick matters —
     // it came off the old picker's tooltip, which went with the picker.
-    openGeneratePersona();
+    await openGeneratePersona();
 
     expect(screen.getByLabelText("Servers")).toBe(
       screen.getByTestId("generate-server-picker"),
@@ -385,7 +386,7 @@ describe("SwarmsTab — generate persona", () => {
         }),
     );
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
     await waitFor(() => {
       expect(generatePersonaMock).toHaveBeenCalledTimes(1);
@@ -419,7 +420,7 @@ describe("SwarmsTab — generate persona", () => {
       () => new Promise((resolve) => (release = resolve)),
     );
 
-    openGeneratePersona();
+    await openGeneratePersona();
 
     const submit = screen.getByRole("button", { name: /generate persona/i });
     // Two clicks with no render in between: `pending` has not committed yet,
@@ -442,7 +443,7 @@ describe("SwarmsTab — generate persona", () => {
       new SwarmGenerateError(429, "You've hit your usage limit for today."),
     );
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     const alert = await screen.findByRole("alert");
@@ -468,7 +469,7 @@ describe("SwarmsTab — generate persona", () => {
       ),
     );
 
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     await waitFor(() => expect(generatePersonaMock).toHaveBeenCalledTimes(1));
