@@ -81,6 +81,7 @@ export function SwarmPersonaConversations({
   const [clientFilter, setClientFilter] = useState(all);
   const [statusFilter, setStatusFilter] = useState(all);
   const [selectedId, setSelectedId] = useState<string>();
+  const [actionMenuContainer, setActionMenuContainer] = useState<HTMLDivElement | null>(null);
   const sessionTrigger = useRef<HTMLButtonElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const goalNames = new Map(
@@ -98,7 +99,7 @@ export function SwarmPersonaConversations({
       client: row.conversation?.clientName || host?.name || unknown,
       hostStyle: row.conversation?.hostStyle ?? host?.hostStyle,
       server: row.conversation?.serverNames?.join(", ") || "—",
-      model: modelLabelForSession(row.modelId ?? row.conversation?.modelId) ?? "—",
+      model: modelLabelForSession(row.modelId ?? row.conversation?.modelId),
       status: status.charAt(0).toUpperCase() + status.slice(1).toLowerCase(),
       date: dateFormat.format(row.startedAt),
     };
@@ -180,7 +181,7 @@ export function SwarmPersonaConversations({
                       <span className="truncate">{item.client}</span>
                     </span>
                   </TableCell>
-                  <TableCell className="whitespace-normal [overflow-wrap:anywhere]">{item.model}</TableCell>
+                  <TableCell className="whitespace-normal [overflow-wrap:anywhere]">{item.model ?? "—"}</TableCell>
                   <TableCell>
                     <Badge variant="secondary" className={`rounded-sm text-[11px] font-semibold tracking-[0.06em] uppercase ${statusStyles.get(item.status.toLowerCase()) ?? "text-muted-foreground"}`}>
                       {item.status}
@@ -229,15 +230,18 @@ export function SwarmPersonaConversations({
               else listHeading.current?.focus();
             }}
           >
-            <SheetHeader className="max-h-[30dvh] shrink-0 overflow-y-auto border-b border-border/40 pr-12">
+            <SheetHeader className="max-h-[30dvh] shrink-0 overflow-y-auto border-b border-border/40 pr-20">
               <SheetTitle className="[overflow-wrap:anywhere]">{selected.goal}</SheetTitle>
               <SheetDescription>
-                {personaName} · {selected.client} · {selected.date}
+                {personaName} · {selected.client}{selected.model && ` / ${selected.model}`} · {selected.date}
               </SheetDescription>
             </SheetHeader>
+            <div ref={setActionMenuContainer} className="absolute right-10 top-2" />
             <div className="min-h-0 flex-1">
               <ShareUsageThreadDetail
                 threadId={selected.row.id}
+                hideHeader
+                actionMenuContainer={actionMenuContainer}
                 sessionLink={
                   selected.row.journeyRunId && selected.row.hostId
                     ? `${getShareableAppOrigin()}${buildSwarmSessionPath({
