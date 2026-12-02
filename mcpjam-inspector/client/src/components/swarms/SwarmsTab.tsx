@@ -133,7 +133,7 @@ import type {
 // pathological case.
 const AGENT_SNAPSHOT_MAX_PERSONAS = 30;
 
-/** Above this, the library is long enough that scanning it needs a filter. */
+const AGENT_SNAPSHOT_MAX_JOURNEYS = 30;
 
 const SWARM_VIEW_OPTIONS = [
   { value: "overview" as const, label: "Overview" },
@@ -141,10 +141,14 @@ const SWARM_VIEW_OPTIONS = [
   { value: "sessions" as const, label: "Sessions" },
 ] as const;
 
-const AGENT_SNAPSHOT_MAX_JOURNEYS = 30;
 const linkedRunQuery = makeFunctionReference<"query", { runId: string }, (JourneyRun & { journeyRefId: string }) | null>(
   SWARM_QUERIES.getJourneyRun,
 );
+const linkedGoalQuery = makeFunctionReference<
+  "query",
+  { projectId: string; journeyRefId: string },
+  Journey | null
+>(SWARM_QUERIES.getJourney);
 
 type Journey = {
   _id: string;
@@ -444,14 +448,19 @@ export function SwarmsTab({
     }
   }, [projectId, creatingPersona, createPersona]);
 
-  const [dismissedRunLink, setDismissedRunLink] = useState(false);
+  const [runLinkId, setRunLinkId] = useState(deepLink.threadId ? undefined : deepLink.runId);
   const linkedRun = useQuery(
     linkedRunQuery,
-    viewMode === "journeys" && deepLink.runId && !deepLink.threadId && !dismissedRunLink
-      ? { runId: deepLink.runId }
+    effectiveProjectId && viewMode === "journeys" && runLinkId
+      ? { runId: runLinkId }
       : "skip",
   );
-  const detailJourney = linkedRun && journeys?.find((journey) => journey._id === linkedRun.journeyRefId);
+  const detailJourney = useQuery(
+    linkedGoalQuery,
+    effectiveProjectId && linkedRun
+      ? { projectId: effectiveProjectId, journeyRefId: linkedRun.journeyRefId }
+      : "skip",
+  );
 
   // ── Agent bridge ──────────────────────────────────────────────────────────
   // The swarms tool group + this screen's command handlers and snapshot. Lives
@@ -989,12 +998,7 @@ export function SwarmsTab({
                 }}
                 onCreate={() => void handleCreatePersona()}
                 onGenerate={() => setGenerateMode("persona")}
-                onSave={async (patch) => {
-                  await updatePersona({
-                    personaRefId: selectedPersona._id,
-                    ...patch,
-                  });
-                }}
+                onSave={(patch) => updatePersona({ personaRefId: selectedPersona._id, ...patch })}
                 onSaveLook={(patch) => savePersonaField(selectedPersona._id, patch)}
                 onDelete={async () => {
                   const index = personas.indexOf(selectedPersona);
@@ -1087,7 +1091,7 @@ export function SwarmsTab({
               </div>
             )}
             {linkedRun && detailJourney && (
-              <Sheet open onOpenChange={(open) => { if (!open) setDismissedRunLink(true); }}>
+              <Sheet open onOpenChange={(open) => { if (!open) setRunLinkId(undefined); }}>
                 <SheetContent className="gap-0 p-0 sm:max-w-3xl" aria-describedby={undefined}>
                   <SheetTitle className="sr-only">{detailJourney.goal}</SheetTitle>
                   <RunSessionsProvider

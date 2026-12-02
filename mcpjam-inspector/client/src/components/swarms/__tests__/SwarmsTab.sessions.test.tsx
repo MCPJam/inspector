@@ -48,6 +48,13 @@ const journey = {
   hostIds: ["host-1", "host-2"],
   config: { sessionsPerTarget: 2, maxTurns: 6 },
 };
+const secondPersona = { ...persona, _id: "persona-2", name: "Persona Two" };
+const secondJourney = {
+  ...journey,
+  _id: "journey-2",
+  personaRefId: secondPersona._id,
+  goal: "Reschedule a flight",
+};
 const host = { hostId: "host-1", name: "Host One" };
 const hostTwo = { hostId: "host-2", name: "Host Two" };
 
@@ -118,6 +125,7 @@ const swarmSessionMetrics = (sessionCount: number) => ({
 // Capture every paginated-query dispatch so we can assert the session query's
 // arg NAME is `journeyRunId`.
 const paginatedCalls: Array<{ name: string; args: unknown }> = [];
+const linkedGoalReads = vi.fn();
 let projectSessionsStatus:
   | "LoadingFirstPage"
   | "CanLoadMore"
@@ -136,12 +144,30 @@ vi.mock("convex/react", () => ({
     switch (name) {
       case "journeyRuns:getJourneyRun": {
         const { runId } = args as { runId: string };
-        return { ...(runId === "run-fail" ? runWithMissingFailures : run), journeyRefId: journey._id };
+        return {
+          ...(runId === "run-fail" ? runWithMissingFailures : run),
+          _id: runId,
+          journeyRefId: runId === "run-second" ? secondJourney._id : journey._id,
+        };
       }
       case "personas:listPersonas":
-        return [persona];
+        return [persona, secondPersona];
       case "journeys:listJourneysByPersona":
-        return [journey];
+        return (args as { personaRefId: string }).personaRefId ===
+          secondPersona._id
+          ? [secondJourney]
+          : [journey];
+      case "journeys:getJourney": {
+        linkedGoalReads(args);
+        const { projectId, journeyRefId } = args as {
+          projectId: string;
+          journeyRefId: string;
+        };
+        if (projectId !== "proj-1") return null;
+        return (
+          [journey, secondJourney].find((item) => item._id === journeyRefId) ?? null
+        );
+      }
       case "hosts:listHosts":
         return [host, hostTwo];
       case "journeys:getJourneyRollup":
@@ -455,6 +481,55 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
       expect(call).toBeTruthy();
       expect(call!.args).toEqual({ journeyRunId: "run-1" });
     });
+  });
+
+  it("opens a run from another persona without changing the selected persona", async () => {
+    window.history.replaceState({}, "", "/swarms?run=run-second");
+    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
+
+    const sheet = await screen.findByRole("dialog", {
+      name: secondJourney.goal,
+    });
+    expect(sheet).toBeVisible();
+    expect(linkedGoalReads).toHaveBeenCalledWith({
+      projectId: "proj-1",
+      journeyRefId: secondJourney._id,
+    });
+    expect(paginatedCalls).toContainEqual({
+      name: "journeyRuns:listSessionsByJourneyRun",
+      args: { journeyRunId: "run-second" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(await screen.findByRole("heading", { name: persona.name })).toBeVisible();
+  });
+
+  it("leaves the run sheet closed when the linked goal is outside the active project", async () => {
+    window.history.replaceState({}, "", "/swarms?run=run-second");
+    render(<SwarmsTab projectId="another-project" isAuthenticated />);
+
+    await waitFor(() =>
+      expect(linkedGoalReads).toHaveBeenCalledWith({
+        projectId: "another-project",
+        journeyRefId: secondJourney._id,
+      }),
+    );
+    expect(screen.queryByRole("dialog", { name: secondJourney.goal })).toBeNull();
+  });
+
+  it("opens an exact session link in Sessions without fetching the run's goal", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/swarms?persona=persona-1&run=run-1&session=thread-xyz",
+    );
+    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
+
+    expect(await screen.findByTestId("swarms-sessions-panel")).toBeVisible();
+    expect(await screen.findByTestId("viewer")).toHaveAttribute(
+      "data-thread-id",
+      session.id,
+    );
+    expect(linkedGoalReads).not.toHaveBeenCalled();
   });
 
   it("surfaces failed attempts that never persisted a session transcript", async () => {
