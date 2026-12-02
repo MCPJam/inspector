@@ -247,6 +247,31 @@ describe("MCP request admission", () => {
     expect(c.admit).toHaveBeenCalledTimes(admitCalls);
   });
 
+  it("reports a throttled JSON-RPC reply without queueing or replaying it", async () => {
+    const c = coordinator();
+    const upstream = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 429,
+          headers: { "Retry-After": "7" },
+        }),
+    );
+    const fetch = createMcpBackpressureFetch({
+      key: "reply-feedback",
+      fetch: upstream,
+      coordinator: c,
+      swarm: {},
+    });
+    const reply = { method: "POST", body: JSON.stringify({ id: 7, result: {} }) };
+    expect((await fetch(url, reply)).status).toBe(429);
+    expect(upstream).toHaveBeenCalledExactlyOnceWith(url, reply);
+    expect(c.admit).not.toHaveBeenCalled();
+    expect(c.report).toHaveBeenCalledExactlyOnceWith({
+      status: 429,
+      retryAfterMs: 7000,
+    });
+  });
+
   it("refuses a wait that would leave the call too little of its timeout", async () => {
     const c = coordinator();
     vi.mocked(c.admit).mockResolvedValueOnce({

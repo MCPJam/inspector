@@ -124,6 +124,37 @@ export function createMcpBackpressureFetch(options: {
         ),
   );
   let feedbackFailed = false;
+  const fetchWithPressure: typeof fetch = async (input, init) => {
+    const response = await options.fetch(input, init);
+    const retryAfterMs =
+      response.status === 402 ? undefined : retryAfterMsOf({ response });
+    if (
+      enabled() &&
+      ((response.status === 402 && options.swarm) ||
+        response.status === 429 ||
+        (response.status === 503 && retryAfterMs !== undefined))
+    ) {
+      const pressure = {
+        status: response.status,
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+      };
+      options.onPressure?.(pressure);
+      try {
+        await options.coordinator.report(pressure);
+      } catch {
+        if (response.status === 402) {
+          logger.warn(
+            "[mcp.backpressure] could not record upstream payment refusal",
+          );
+          return response;
+        }
+        feedbackFailed = true;
+        void response.body?.cancel().catch(() => undefined);
+        throw new McpAdmissionError("mcp_admission_unavailable");
+      }
+    }
+    return response;
+  };
   return (async (input, init) => {
     const method =
       init?.method ?? (input instanceof Request ? input.method : "GET");
@@ -132,7 +163,7 @@ export function createMcpBackpressureFetch(options: {
     const message = await readPostMessage(input, init);
     // A reply to a server's request (elicitation, sampling) starts no work
     // upstream; holding it would stall the server's own call.
-    if (isJsonRpcResponse(message)) return options.fetch(input, init);
+    if (isJsonRpcResponse(message)) return fetchWithPressure(input, init);
     if (message?.method === "notifications/cancelled") {
       const id = requestId(message.params?.requestId);
       const queued = id === undefined ? undefined : queuedByRequestId?.get(id);
@@ -224,35 +255,7 @@ export function createMcpBackpressureFetch(options: {
     signal?.throwIfAborted();
     options.onAdmitted?.(Date.now() - startedAt);
     // Exactly one upstream dispatch. Admission retries never replay this call.
-    const response = await options.fetch(input, init);
-    const retryAfterMs =
-      response.status === 402 ? undefined : retryAfterMsOf({ response });
-    if (
-      enabled() &&
-      ((response.status === 402 && options.swarm) ||
-        response.status === 429 ||
-        (response.status === 503 && retryAfterMs !== undefined))
-    ) {
-      const pressure = {
-        status: response.status,
-        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
-      };
-      options.onPressure?.(pressure);
-      try {
-        await options.coordinator.report(pressure);
-      } catch {
-        if (response.status === 402) {
-          logger.warn(
-            "[mcp.backpressure] could not record upstream payment refusal",
-          );
-          return response;
-        }
-        feedbackFailed = true;
-        void response.body?.cancel().catch(() => undefined);
-        throw new McpAdmissionError("mcp_admission_unavailable");
-      }
-    }
-    return response;
+    return fetchWithPressure(input, init);
   }) as typeof fetch;
 }
 
