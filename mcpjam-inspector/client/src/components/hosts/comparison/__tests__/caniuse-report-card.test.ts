@@ -42,6 +42,65 @@ async function cardText(coverage: CapabilityCoverage) {
 }
 
 describe("caniuse report card", () => {
+  it("leaves room between the adoption label and percentage below a wrapped title", async () => {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d")!;
+    const textMetrics = ctx.measureText("");
+    ctx.measureText = (value) => ({
+      ...textMetrics,
+      width: (value.length * Number.parseFloat(ctx.font.split(" ")[1])) / 2.2,
+    });
+    const drawn = new Map<string, { y: number; size: number }>();
+    ctx.fillText = (value, _x, y) => {
+      drawn.set(value, { y, size: Number.parseFloat(ctx.font.split(" ")[1]) });
+    };
+    const protocol = hostConfigField("supportedProtocolVersions");
+    const coverage = capabilityCoverage(protocol, clients);
+    await drawCaniuseReportCard(
+      canvas,
+      "Protocol versions",
+      "",
+      coverage,
+      new AbortController().signal,
+    );
+
+    expect(drawn.has("Protocol")).toBe(true);
+    expect(drawn.has("versions")).toBe(true);
+    const label = drawn.get("Client adoption")!;
+    const score = drawn.get(`${coverage.score}%`)!;
+    // The canvas shim lacks glyph metrics. Reserve space for tall numerals and the label's descenders.
+    const gap = score.y - score.size * 0.75 - (label.y + label.size * 0.15);
+    expect(gap).toBeGreaterThanOrEqual(20);
+  });
+
+  it.each([
+    ["supportedProtocolVersions", "Protocol versions", "2026-07-28"],
+    ["eventsDeliveryModes", "MCP Events", "poll"],
+  ])(
+    "draws the selected %s value between the title and the adoption label",
+    async (fieldId, title, slice) => {
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d")!;
+      const fillText = vi.fn<(value: string, x: number, y: number) => void>();
+      ctx.fillText = fillText;
+      const coverage = capabilityCoverage(hostConfigField(fieldId), clients, slice);
+      await drawCaniuseReportCard(
+        canvas,
+        title,
+        slice,
+        coverage,
+        new AbortController().signal,
+      );
+
+      const [, titleX, titleY] = fillText.mock.calls.find(([value]) => value === title)!;
+      const [, sliceX, sliceY] = fillText.mock.calls.find(([value]) => value === slice)!;
+      const [, , labelY] = fillText.mock.calls.find(([value]) => value === "Client adoption")!;
+      expect(sliceX).toBe(titleX);
+      expect(sliceY).toBeGreaterThan(titleY);
+      expect(sliceY).toBeLessThan(labelY);
+    },
+  );
+
   it("prints the numerator and all probed clients alongside the score", async () => {
     const coverage = capabilityCoverage(events, clients);
     expect(coverage.probed).toBeGreaterThan(coverage.published);

@@ -37,17 +37,15 @@ export async function drawCaniuseReportCard(
   const muted = "--muted-foreground";
   const leftWidth = 532;
   if (slice) {
-    ctx.textAlign = "right";
-    text(slice, CARD_RIGHT, 69, 24, 500, muted);
-    ctx.textAlign = "left";
-  }
-
-  ctx.font = '700 72px "Caniuse Instrument Sans", sans-serif';
-  const lines = titleLines(title, (line) => ctx.measureText(line).width, leftWidth);
-  let titleY = lines.length === 1 ? 196 : 168;
-  for (const line of lines) {
-    fit(line, CARD_INSET, titleY, leftWidth, lines.length === 1 ? 72 : 55, 700);
-    titleY += 56;
+    fit(title, CARD_INSET, 150, leftWidth, 42, 650);
+    fit(slice, CARD_INSET, 218, leftWidth, 58, 700);
+  } else {
+    ctx.font = '700 72px "Caniuse Instrument Sans", sans-serif';
+    const lines = titleLines(title, (line) => ctx.measureText(line).width, leftWidth);
+    const titleY = lines.length === 1 ? 184 : 162;
+    lines.forEach((line, index) => {
+      fit(line, CARD_INSET, titleY + index * 56, leftWidth, lines.length === 1 ? 72 : 55, 700);
+    });
   }
   if (coverage.score === null) {
     text("No published client results yet.", CARD_INSET, 325, 30, 600, muted);
@@ -61,8 +59,9 @@ export async function drawCaniuseReportCard(
           ? `support ${coverage.eventsMode} delivery`
           : "fully support this capability";
     const ratio = `${coverage.full} of ${coverage.probed} probed clients`;
-    text(metricLabel, CARD_INSET, titleY, 27, 650);
-    text(`${coverage.score}%`, CARD_INSET, 415, 181, 700, "--primary");
+    // Reserve the same space above the score whether the title wraps or not.
+    text(metricLabel, CARD_INSET, 260, 27, 650);
+    text(`${coverage.score}%`, CARD_INSET, 420, 174, 700, "--primary");
     text(ratio, CARD_INSET, 468, 33, 700);
     text(verb, CARD_INSET, 506, 32, 500, muted);
   }
@@ -102,5 +101,9 @@ export async function drawCaniuseReportCard(
     ? `${coverage.unpublished} without a published result`
     : `Results for all ${coverage.probed} probed clients`;
   text(footer, CARD_INSET, 589, 22, 500, muted);
-  fit(pagePath, 578, 589, 407, 22, 650, muted);
+  const footerEnd = CARD_INSET + ctx.measureText(footer).width;
+  const pathRight = CARD_RIGHT - 147 - 24;
+  ctx.textAlign = "right";
+  fit(pagePath, pathRight, 589, pathRight - footerEnd - 24, 22, 650, muted);
+  ctx.textAlign = "left";
 }
