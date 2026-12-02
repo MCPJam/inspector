@@ -94,6 +94,12 @@ import {
   checkToolArgs,
 } from "../../conformance-tool-args.js";
 import { scanXMcpHeaderDeclarations } from "../../mcp-client-manager/mcp-header-mirror.js";
+import { MCP_TASKS_EXTENSION_ID } from "../../mcp-client-manager/tasks-dispatch.js";
+import {
+  advertisesTasks,
+  resultTypeFailureMessage,
+  resultTypeProblem,
+} from "./result-type.js";
 import {
   templateMayMatch,
   walkResourceTemplates,
@@ -227,7 +233,8 @@ const MODERN_CHECK_METADATA = {
     id: "modern-result-type-present",
     category: "protocol",
     title: "Modern Result Type",
-    description: "Every modern result carries the wire member resultType.",
+    description:
+      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     id: "modern-cacheable-result-hints",
@@ -788,13 +795,49 @@ async function collectCacheableResults(
   return collected;
 }
 
+/**
+ * In an explicit run, check 23 sends the operator's `toolCalls` fixtures with
+ * the tasks extension declared, the one request a server may answer with
+ * `resultType: "task"` (tasks.md:61). The answers are recorded, and check 23
+ * grades every recorded `tools/call` once all families have run
+ * (`withRecordedToolCallResultTypes`), so a "task" from a server that does not
+ * advertise the extension fails it (catalog 23.F2). A background run carries
+ * no fixtures and sends nothing here.
+ */
+async function callToolFixturesDeclaringTasks(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<void> {
+  for (const [index, fixture] of ctx.config.fixtures.toolCalls.entries()) {
+    try {
+      await modernToolCall(ctx, state, {
+        id: 7700 + index,
+        method: "tools/call",
+        params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+        name: fixture.toolName,
+        clientCapabilities: { extensions: { [MCP_TASKS_EXTENSION_ID]: {} } },
+      });
+    } catch {
+      // A call that gets no answer leaves nothing to grade; the run goes on.
+      ctx.config.signal?.throwIfAborted();
+    }
+  }
+}
+
 function runResultTypeCheck(
   probes: Array<{ method: string; result: RawHttpResult }>,
   startedAt: number
 ): MCPCheckResult {
   const meta = MODERN_CHECK_METADATA["modern-result-type-present"];
   const missing: string[] = [];
+  const invalid: Array<{ method: string; problem: string }> = [];
   const observed: Record<string, unknown> = {};
+  // Whether a tools/call may answer "task" depends on what discovery
+  // advertises; discovery and the lists only ever take the core values.
+  const discover = probes.find(({ method }) => method === "server/discover");
+  const tasksAdvertised = advertisesTasks(
+    discover ? advertisedCapabilities(discover.result) : {}
+  );
 
   for (const { method, result } of probes) {
     const payload = jsonRpcResult(result);
@@ -804,9 +847,9 @@ function runResultTypeCheck(
     const resultType = payload.resultType;
     observed[method] = resultType;
     if (method === "server/discover") requireCompleteDiscovery(payload);
-    if (typeof resultType !== "string" || resultType.length === 0) {
-      missing.push(method);
-    }
+    const problem = resultTypeProblem(resultType, { method, tasksAdvertised });
+    if (problem === "missing") missing.push(method);
+    else if (problem) invalid.push({ method, problem });
   }
 
   if (Object.keys(observed).length === 0) {
@@ -816,16 +859,15 @@ function runResultTypeCheck(
     );
   }
 
-  return missing.length > 0
+  const details = { resultTypes: observed, tasksAdvertised };
+  return missing.length > 0 || invalid.length > 0
     ? failedResult(
         meta,
         Date.now() - startedAt,
-        `Modern results are missing the required wire member resultType: ${missing.join(
-          ", "
-        )}`,
-        { resultTypes: observed }
+        resultTypeFailureMessage(missing, invalid),
+        details
       )
-    : passedResult(meta, Date.now() - startedAt, { resultTypes: observed });
+    : passedResult(meta, Date.now() - startedAt, details);
 }
 
 function runCacheHintsCheck(
@@ -2872,11 +2914,16 @@ async function runModernCheck(
   switch (id) {
     case "modern-server-discover":
       return await runServerDiscoverCheck(ctx, state);
-    case "modern-result-type-present":
-      return blamedOnDiscover(
+    case "modern-result-type-present": {
+      const result = blamedOnDiscover(
         runResultTypeCheck(await cacheableProbes(), startedAt),
         state
       );
+      if (result.status === "passed" || result.status === "failed") {
+        await callToolFixturesDeclaringTasks(ctx, state);
+      }
+      return result;
+    }
     case "modern-cacheable-result-hints":
       return blamedOnDiscover(
         runCacheHintsCheck(await cacheableProbes(), startedAt),

@@ -12,6 +12,30 @@ export type EvalTraceSpanCategory =
   | "discovery";
 export type EvalTraceSpanStatus = "ok" | "error";
 
+/**
+ * How MCPJam's own client made one MCP call, and why it failed, on that call's
+ * span. Declared once for this repo; the backend's copy is
+ * `convex/lib/mcpCallSpanFields.ts`, and a mirror pin keeps the names equal.
+ * A field for MCP calls is added here, one member, and nowhere else.
+ */
+export type McpCallSpanFields = {
+  /** The failure cause: a JSON-RPC code, an HTTP status or a named value. */
+  errorType?: string;
+  /** Who produced the failure signal, not who is at fault. */
+  errorSource?: "server" | "tool" | "client" | "transport";
+  mcpProtocolVersion?: string;
+  /** `http` covers Streamable HTTP and the SSE fallback. */
+  mcpTransport?: "stdio" | "http";
+  /** Host of the dialed URL; never its path, query or credentials. */
+  serverAddress?: string;
+  serverPort?: number;
+  /** First 16 hex of SHA-256 of the session id; the id itself is never stored. */
+  mcpSessionHash?: string;
+  mcpServerName?: string;
+  mcpServerVersion?: string;
+  authChallenge?: { kind: "http_401" | "http_403_insufficient_scope" | "tool_result_meta"; status?: 401 | 403 };
+};
+
 export type EvalTraceSpanInput = {
   id: string;
   parentId?: string;
@@ -60,7 +84,7 @@ export type EvalTraceSpanInput = {
   wireCorroborated?: boolean;
   evidenceRequestId?: string;
   evidenceStatus?: "complete" | "incomplete";
-};
+} & McpCallSpanFields;
 
 export type EvalTraceInput =
   | string

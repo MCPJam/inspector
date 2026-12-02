@@ -10,6 +10,10 @@ requires-python = ">=3.11"
 license = "MIT"
 dependencies = ["pydantic>=2.7", "uvicorn>=0.30"]
 
+[project.entry-points.pytest11]
+# Installing mcpjam enables `mcpjam.pytest`; `-p no:mcpjam` turns it off.
+mcpjam = "mcpjam.pytest_plugin"
+
 [dependency-groups]
 dev = [
   "pytest>=8.3",

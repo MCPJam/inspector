@@ -1,13 +1,7 @@
 import { originalMcpInputSchema } from "./original-mcp-input-schema.js";
 import { discoveryRunMetadata } from "./sdk-version.js";
-import {
-  redactUnavailableToolError,
-  validateDeferredToolInputs,
-} from "./progressive-discovery/step.js";
-import {
-  collectRejectedToolCalls,
-  markRejectedCalls,
-} from "./progressive-discovery/rejected-calls.js";
+import { redactUnavailableToolError, validateDeferredToolInputs } from "./progressive-discovery/step.js";
+import { collectRejectedToolCalls, markRejectedCalls } from "./progressive-discovery/rejected-calls.js";
 /**
  * HostRunner - Runs LLM prompts with tool calling for evals
  */
@@ -81,13 +75,10 @@ import type {
 import {
   ensureJsonSchemaObject,
   isAppOnlyTool,
+  projectMcpToolResultForModel,
 } from "./mcp-client-manager/tool-converters.js";
-import { mcpCallToolResultToModelOutput } from "./mcp-client-manager/model-output.js";
-import {
-  projectToolResultByRule,
-  structuredContentRuleOf,
-} from "./mcp-client-manager/tool-result-rule.js";
 import { assertCallToolResult } from "./mcp-client-manager/result-guards.js";
+import { describeMcpCall } from "./mcp-client-manager/mcp-call-fields.js";
 import { buildMcpAppWidgetSnapshot } from "./widget-snapshots.js";
 import { injectOpenAICompat } from "./widget-helpers.js";
 import {
@@ -172,7 +163,8 @@ interface HostRunnerBaseConfig {
   maxSteps?: number;
   /** Custom providers registry for non-standard LLM providers */
   customProviders?:
-    Map<string, CustomProvider> | Record<string, CustomProvider>;
+    | Map<string, CustomProvider>
+    | Record<string, CustomProvider>;
   /** Optional MCP client manager for capturing MCP App replay snapshots */
   mcpClientManager?: MCPClientManager;
   /**
@@ -255,29 +247,20 @@ function convertToToolSet(
         const result = await tool.execute(args as Record<string, unknown>);
         return assertCallToolResult(result, `Tool "${tool.name}" result`);
       },
-      toModelOutput: ({ output }) => {
-        const rule = structuredContentRuleOf(
-          options.modelVisibleMcpToolResults
-        );
-        if (rule) {
-          return projectToolResultByRule(output as CallToolResult, rule, {
-            modelVisibleMcpToolResults: options.modelVisibleMcpToolResults,
-          });
-        }
-        return (mcpCallToolResultToModelOutput(output as CallToolResult, {
-          modelVisibleMcpToolResults: options.modelVisibleMcpToolResults,
-        }) ?? {
-          type: "json" as const,
-          value: output as any,
-        }) as any;
-      },
+      toModelOutput: ({ output }) =>
+        projectMcpToolResultForModel(
+          output as CallToolResult,
+          tool._meta,
+          { modelVisibleMcpToolResults: options.modelVisibleMcpToolResults },
+        ),
     });
 
-    Object.assign(converted, { [originalMcpInputSchema]: tool.inputSchema });
-    // Preserve _serverId like getToolsForAiSdk() does
-    if (tool._meta?._serverId) {
-      (converted as any)._serverId = tool._meta._serverId;
-    }
+    Object.assign(converted, {
+      [originalMcpInputSchema]: tool.inputSchema,
+      // Preserved as getToolsForAiSdk() sets them, for span metadata.
+      ...(tool._meta?._serverId ? { _serverId: tool._meta._serverId } : {}),
+      ...(tool._mcpCallFacts ? { _mcpCallFacts: tool._mcpCallFacts } : {}),
+    });
 
     toolSet[tool.name] = converted;
   }
@@ -366,10 +349,12 @@ export class HostRunner implements HostExecutor {
   private temperature: number | undefined;
   private readonly reasoningEffort: ModelReasoningEffort | undefined;
   private readonly reasoningProviderOptions:
-    ReasoningEffortProviderOptions | undefined;
+    | ReasoningEffortProviderOptions
+    | undefined;
   private readonly maxSteps: number;
   private readonly customProviders?:
-    Map<string, CustomProvider> | Record<string, CustomProvider>;
+    | Map<string, CustomProvider>
+    | Record<string, CustomProvider>;
   private readonly mcpClientManager?: MCPClientManager;
   private readonly injectOpenAiCompat: boolean;
   /**
@@ -380,7 +365,8 @@ export class HostRunner implements HostExecutor {
    * byte-identical to before this was wired up.
    */
   private readonly openAiCompatCapabilities:
-    Record<string, unknown> | undefined;
+    | Record<string, unknown>
+    | undefined;
 
   /**
    * Immutable host snapshot driving this runner, if constructed with a
@@ -402,7 +388,8 @@ export class HostRunner implements HostExecutor {
    * `withOptions` re-runs them against the raw `Tool[]` under a new host.
    */
   private readonly toolDescriptionOverrides:
-    Readonly<Record<string, string>> | undefined;
+    | Readonly<Record<string, string>>
+    | undefined;
 
   /** Normalized provider name parsed from the model string */
   private readonly _parsedProvider: string;
@@ -871,7 +858,12 @@ export class HostRunner implements HostExecutor {
         const rawTool = isToolArray(this.rawTools)
           ? this.rawTools.find((candidate) => candidate.name === name)
           : undefined;
-        const { execute: _execute, ...metadata } = rawTool ?? {};
+        // Functions stay out: the recorded context is cloned and serialized.
+        const {
+          execute: _execute,
+          _mcpCallFacts: _facts,
+          ...metadata
+        } = rawTool ?? {};
         return {
           ...metadata,
           name,
@@ -939,6 +931,15 @@ export class HostRunner implements HostExecutor {
       rel: () => Date.now() - startTime,
       serverIdByTool,
       provider: spanProvider,
+      // Only calls to an MCP server get the fields; a native tool has none.
+      describeCall: (call) =>
+        serverIdByTool.has(call.toolName)
+          ? describeMcpCall({
+              ...call,
+              tool: this.tools[call.toolName],
+              signal: options?.abortSignal,
+            })
+          : {},
     });
 
     try {
@@ -952,8 +953,8 @@ export class HostRunner implements HostExecutor {
         customProviders: this.customProviders,
       };
       const model = (this.createLanguageModel ?? createModelFromString)(
-        this.model,
-        modelOptions
+          this.model,
+          modelOptions
       );
       const stopAfterToolCallNames = this.normalizeStopAfterToolCall(
         options?.stopAfterToolCall
@@ -993,21 +994,10 @@ export class HostRunner implements HostExecutor {
 
       const generateTextOptions: any = {
         model: withUniqueToolCallIds(
-          withProviderSafeToolNames(
-            model,
-            () => discovery?.currentStep()?.shown
-          ),
-          contextMessages
+          withProviderSafeToolNames(model, () => discovery?.currentStep()?.shown),
+          contextMessages,
         ),
-        tools: discovery
-          ? {
-              ...validateDeferredToolInputs(
-                instrumentedTools,
-                discovery.currentStep
-              ),
-              ...discovery.metaTools,
-            }
-          : instrumentedTools,
+        tools: discovery ? { ...validateDeferredToolInputs(instrumentedTools, discovery.currentStep), ...discovery.metaTools } : instrumentedTools,
         ...(discovery && {
           repairToolCall: redactUnavailableToolError,
           prepareStep: ({ stepNumber }: { stepNumber: number }) =>
@@ -1064,19 +1054,11 @@ export class HostRunner implements HostExecutor {
           lastCompletedStepText = stepResult.text ?? "";
           collectRejectedToolCalls(rejected, stepResult.toolCalls);
           for (const call of stepResult.toolCalls) {
-            if (
-              rejected.has(call.toolCallId) &&
-              typeof call.input === "string"
-            ) {
-              malformedToolCalls.push({
-                toolName: call.toolName,
-                input: call.input,
-              });
+            if (rejected.has(call.toolCallId) && typeof call.input === "string") {
+              malformedToolCalls.push({ toolName: call.toolName, input: call.input });
             }
           }
-          completedStepMessages.push(
-            ...markRejectedCalls(stepResult.response?.messages ?? [], rejected)
-          );
+          completedStepMessages.push(...markRejectedCalls(stepResult.response?.messages ?? [], rejected));
           const blocked = this.policyBlockedToolCallIds?.();
           completedToolCalls.push(
             ...stepResult.toolCalls
@@ -1119,9 +1101,7 @@ export class HostRunner implements HostExecutor {
       // Add response messages (assistant + tool messages from agentic loop).
       // `responseMessages` spans every step; in AI SDK 7 `response` is only
       // the final step's.
-      messages.push(
-        ...markRejectedCalls(result.responseMessages ?? [], rejected)
-      );
+      messages.push(...markRejectedCalls(result.responseMessages ?? [], rejected));
 
       const recordedSpans = spanIntegration.getSpans();
       patchEvalSpansMessageRangesFromSteps(
@@ -1176,11 +1156,7 @@ export class HostRunner implements HostExecutor {
       const partialToolCalls = [
         ...completedToolCalls,
         ...pendingStepToolCalls
-          .filter(
-            (toolCall) =>
-              !blockedAtFailure?.has(toolCall.toolCallId) &&
-              !rejected.has(toolCall.toolCallId)
-          )
+          .filter((toolCall) => !blockedAtFailure?.has(toolCall.toolCallId) && !rejected.has(toolCall.toolCallId))
           .map((toolCall) => ({
             toolName: toolCall.toolName,
             arguments: toolCall.arguments,
@@ -1298,8 +1274,7 @@ export class HostRunner implements HostExecutor {
       // Carried with the model. A clone that changes the MODEL revalidates it
       // against the new model (and refuses), rather than dropping it.
       reasoningEffort:
-        options.reasoningEffort ??
-        (carryParent ? this.reasoningEffort : undefined),
+        options.reasoningEffort ?? (carryParent ? this.reasoningEffort : undefined),
       injectOpenAiCompat: nextInjectOpenAiCompat,
       toolDescriptionOverrides:
         options.toolDescriptionOverrides ?? this.toolDescriptionOverrides,

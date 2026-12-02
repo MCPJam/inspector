@@ -26,7 +26,8 @@ import {
 } from "../evals/eval-list-filter";
 import { useProjectRunHistory } from "../evals/use-project-run-history";
 import type { EvalSuiteRun, EvalIteration } from "../evals/types";
-import { buildRunResultsMatrix, cellResult } from "./run-results-matrix-model";
+import { buildRunResultsMatrix } from "./run-results-matrix-model";
+import { cellStatus } from "./run-queue-model";
 import { targetKeyLabel } from "@/lib/eval-target-key";
 import { RunResultsMatrix } from "./run-results-matrix";
 import {
@@ -113,8 +114,21 @@ export function CombinedRunContent({
       (run._id === routeRun._id ? routeRun : undefined);
     return full ? [full] : [];
   });
-  const iterations = [...history.details.values()].flatMap(
-    (detail) => detail.iterations,
+  // The grid reads the rows the page subscribes to whenever it has them. The
+  // history read is fetched once and refreshed only when a run row changes,
+  // so while cases start and finish, or a cancel settles them, its cells
+  // would keep saying Running or Queued after the header moved on.
+  const liveRows = new Map<string, EvalIteration[]>();
+  for (const iteration of allIterations ?? []) {
+    const runId = iteration.suiteRunId;
+    if (!runId) continue;
+    const rows = liveRows.get(runId);
+    if (rows) rows.push(iteration);
+    else liveRows.set(runId, [iteration]);
+  }
+  const iterations = runs.flatMap(
+    (run) =>
+      liveRows.get(run._id) ?? history.details.get(run._id)?.iterations ?? [],
   );
   // Ready once the loading panel gives way to the grid, so a slow member
   // run does not close the restore window before its rows exist.
@@ -242,7 +256,7 @@ export function CombinedRunContent({
           (target.cells.get(row.key)?.length ?? 0) > 0 &&
           row.title.toLowerCase().includes(matrixFilters.search) &&
           (matrixFilters.status === ALL_EVAL_FILTER_VALUES ||
-            cellResult(target.cells.get(row.key) ?? []) ===
+            cellStatus(target.cells.get(row.key) ?? []) ===
               matrixFilters.status),
       ),
   );

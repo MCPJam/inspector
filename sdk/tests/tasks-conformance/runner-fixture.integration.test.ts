@@ -192,9 +192,11 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
     ]);
     expect(probes.every((probe) => probe.reachedWire === true)).toBe(true);
 
-    // The undeclared tools/call reached it too, and produced no task.
+    // The undeclared tools/call reached it too, and produced no task. The
+    // fourth task is T4's own declared call, which shows the tool does make a
+    // task when the extension is declared (catalog T4.W1).
     expect(undeclaredRequests(fixture, "tools/call").length).toBeGreaterThan(0);
-    expect(fixture.tasks()).toHaveLength(3);
+    expect(fixture.tasks()).toHaveLength(4);
   });
 
   it("passes the rest of the suite against a conformant fixture", async () => {

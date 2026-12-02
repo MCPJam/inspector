@@ -1239,6 +1239,17 @@ export type {
   ReportEvalResultsInput,
   ReportEvalResultsOutput,
 } from "./eval-reporting-types.js";
+// How MCPJam's client made each MCP call, and why it failed, for trace spans.
+export { describeMcpCall } from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  DescribeMcpCallInput,
+  McpCallSpanFields,
+} from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  McpCallFacts,
+  McpCallFactsReader,
+  McpCallTarget,
+} from "./mcp-client-manager/mcp-call-target.js";
 
 export {
   finalizePassedForEval,

@@ -40,22 +40,26 @@
  */
 
 import type { MCPClientManager } from "./mcp-client-manager/index.js";
+// Imported from their own modules, not the barrel: the barrel loads
+// MCPClientManager, which loads this file, so its exports aren't ready yet.
+import { isSkillNotFoundError } from "./mcp-client-manager/skills-ext.js";
 import {
   MAX_SKILL_RESOURCE_ENTRIES,
   MAX_SKILL_TOTAL_BYTES,
+  type SkillEntry,
+} from "./mcp-client-manager/skills-ext-types.js";
+import {
   SkillIntegrityError,
   checkManifestLimits,
   checkSkillIdentity,
   enumeratedResources,
   findListedResource,
   isDynamicResources,
-  isSkillNotFoundError,
   sha256HexOfText,
   verifyDigest,
   verifySize,
   verifySkillMarkdown,
-  type SkillEntry,
-} from "./mcp-client-manager/index.js";
+} from "./mcp-client-manager/skills-integrity.js";
 import {
   listAllServerSkills,
   type SkillListingCacheAttributes,
@@ -109,7 +113,10 @@ export interface ServerSkillSummary {
   /** Present ⇒ live-only: discoverable and refused for loading. */
   unloadable?: {
     reason:
-      "no_resources" | "dynamic_resources" | "too_many_resources" | "too_large";
+      | "no_resources"
+      | "dynamic_resources"
+      | "too_many_resources"
+      | "too_large";
     message: string;
   };
 }
@@ -487,9 +494,7 @@ export async function listServerSkillCatalog(
     rejected,
     omittedCacheAttributes: drained.omittedCacheAttributes,
     ...(drained.ttlMs !== undefined ? { ttlMs: drained.ttlMs } : {}),
-    ...(drained.cacheScope !== undefined
-      ? { cacheScope: drained.cacheScope }
-      : {}),
+    ...(drained.cacheScope !== undefined ? { cacheScope: drained.cacheScope } : {}),
   };
 }
 
@@ -715,12 +720,7 @@ export async function readVerifiedServerSkillFile(
   }
 
   const text =
-    cachedVerifiedText(
-      manager,
-      args.serverId,
-      args.resourceUri,
-      listed.digest
-    ) ??
+    cachedVerifiedText(manager, args.serverId, args.resourceUri, listed.digest) ??
     (await readResourceText(
       manager,
       args.serverId,

@@ -1009,6 +1009,8 @@ export interface Tool extends BaseTool {
     _serverId: string;
     [key: string]: unknown;
   };
+  /** The call's connection and wire facts, read by `describeMcpCall`. */
+  _mcpCallFacts?: import("./mcp-call-target.js").McpCallFactsReader;
 }
 
 // Re-export base type for users who need it
