@@ -8,7 +8,7 @@ import {
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { Trash2 } from "lucide-react";
 import { DropdownMenuItem } from "@mcpjam/design-system/dropdown-menu";
-import { ProjectLinkRowMenu } from "@/components/sharing/project-link-share";
+import { ProjectLinkRowActions } from "@/components/sharing/project-link-share";
 import { buildEvaluatePath } from "@/lib/app-navigation";
 import { cn } from "@/lib/utils";
 import { runClientIdentity } from "../evals/helpers";
@@ -391,7 +391,7 @@ export function EvaluateHistoryRow({
       </TableCell>
       {showActions && (
         <TableCell className="w-px pr-3">
-          <ProjectLinkRowMenu
+          <ProjectLinkRowActions
             target={{
               projectId: onOpen
                 ? (representative.runSummary?.projectId ?? projectId)
@@ -415,7 +415,7 @@ export function EvaluateHistoryRow({
                 Delete run
               </DropdownMenuItem>
             )}
-          </ProjectLinkRowMenu>
+          </ProjectLinkRowActions>
         </TableCell>
       )}
     </TableRow>

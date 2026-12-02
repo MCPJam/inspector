@@ -38,7 +38,7 @@ import {
   type SwarmWave,
 } from "./swarm-overview-panel";
 
-import { ProjectLinkRowMenu } from "@/components/sharing/project-link-share";
+import { ProjectLinkRowActions } from "@/components/sharing/project-link-share";
 import { buildSwarmPath } from "@/lib/app-navigation";
 
 const overviewQuery = makeFunctionReference<"query", { projectId: string }, SwarmOverview>(
@@ -436,7 +436,7 @@ function History({
               )}
               <PersonaPills names={row.personas} personas={personas} />
             </button>
-            <ProjectLinkRowMenu
+            <ProjectLinkRowActions
               target={{
                 projectId,
                 resourceName: row.heading,

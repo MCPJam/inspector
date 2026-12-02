@@ -173,21 +173,33 @@ export function ProjectLinkShareButton({
   testId?: string;
 }) {
   const link = useProjectLink(target);
-  const [open, setOpen] = useState(false);
-  if (!link) return null;
+  return link ? <ProjectLinkButton link={link} testId={testId} /> : null;
+}
 
+function ProjectLinkButton({
+  link,
+  testId,
+  iconOnly = false,
+}: {
+  link: ProjectLink;
+  testId?: string;
+  iconOnly?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
-          variant="outline"
-          size="sm"
-          className="h-8 gap-1.5 rounded-lg"
+          variant={iconOnly ? "ghost" : "outline"}
+          size={iconOnly ? "icon" : "sm"}
+          className={iconOnly ? "size-8" : "h-8 gap-1.5 rounded-lg"}
+          aria-label={iconOnly ? `Share ${link.resourceName}` : undefined}
+          onClick={iconOnly ? (event) => event.stopPropagation() : undefined}
           data-testid={testId}
         >
           <Share2 className="size-3.5" aria-hidden />
-          Share
+          {!iconOnly && "Share"}
         </Button>
       </PopoverTrigger>
       <ProjectLinkPopover link={link} open={open} />
@@ -195,20 +207,18 @@ export function ProjectLinkShareButton({
   );
 }
 
-export function ProjectLinkRowMenu({
+export function ProjectLinkRowActions({
   target,
   children,
-  triggerClassName,
 }: {
   target: ProjectLinkTarget;
   children?: ReactNode;
-  triggerClassName?: string;
 }) {
   const link = useProjectLink(target);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const openingShare = useRef(false);
-  if (!link && !children) return null;
+  if (!children) return link ? <ProjectLinkButton link={link} iconOnly /> : null;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -224,7 +234,7 @@ export function ProjectLinkRowMenu({
                 type="button"
                 size="icon"
                 variant="ghost"
-                className={triggerClassName ?? "size-8"}
+                className="size-8"
                 aria-label={`Actions for ${target.resourceName}`}
               >
                 <Ellipsis className="size-4" aria-hidden />

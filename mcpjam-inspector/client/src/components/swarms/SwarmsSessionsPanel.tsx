@@ -46,10 +46,7 @@ import {
 
 type SessionsGroupBy = "session" | "run" | "goal";
 import { buildSwarmPath } from "@/lib/app-navigation";
-import {
-  ProjectLinkRowMenu,
-  type ProjectLinkTarget,
-} from "@/components/sharing/project-link-share";
+import type { ProjectLinkTarget } from "@/components/sharing/project-link-share";
 
 export function SwarmsSessionsPanel({
   projectId,
@@ -252,13 +249,6 @@ export function SwarmsSessionsPanel({
     };
   }
 
-  const rowsById = new Map(rows.map((row) => [row.id, row]));
-  function sessionActions(id: string) {
-    const row = rowsById.get(id);
-    const target = row && sessionTarget(row);
-    return target ? <ProjectLinkRowMenu target={target} /> : null;
-  }
-
   const emptyListCopy = hostFilter
     ? "No loaded sessions for this client"
     : runIdSet
@@ -408,7 +398,6 @@ export function SwarmsSessionsPanel({
                     threadsById={threadsById}
                     selectedThreadId={selectedThreadId}
                     onSelectThread={setSelectedThreadId}
-                    renderActions={sessionActions}
                     runLabels={groupBy === "goal" ? goalLabels : runLabels}
                     groupUnit={groupBy === "goal" ? "goal" : "run"}
                   />
@@ -417,7 +406,6 @@ export function SwarmsSessionsPanel({
                     threads={threads}
                     selectedThreadId={selectedThreadId}
                     onSelectThread={setSelectedThreadId}
-                    renderActions={sessionActions}
                   />
                 )}
               </div>
