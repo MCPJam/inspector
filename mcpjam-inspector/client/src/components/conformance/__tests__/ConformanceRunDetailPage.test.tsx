@@ -485,7 +485,7 @@ describe("ConformanceRunDetailPage", () => {
     ).toBeInTheDocument();
     fireEvent.click(header);
     expect(header).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/^7 checks in this suite\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/^6 checks in this suite\.$/)).toBeInTheDocument();
   });
 
   it("shows a suite with nothing applicable as NOT APPLICABLE, without a score", () => {

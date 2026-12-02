@@ -2,7 +2,8 @@
  * The editor's draft from a stored case, and whether the draft has changed
  * since. The comparison is today's editor's (hasUnsavedChanges): normalized
  * steps, title, runs, scenario, outcome, config, envelopes, kind, the judge
- * opt-out and the negative flag the draft would save.
+ * opt-out and the negative flag the draft would save, and the replies and
+ * approval rules a recording brings.
  */
 import { stableStringifyJson } from "@mcpjam/sdk/widget-runtime";
 import {
@@ -35,6 +36,8 @@ export function seedCaseStepsDraft(testCase: EvalCase): CaseStepsDraft {
     expectedOutput: testCase.expectedOutput ?? "",
     judgeConfigOverride: testCase.judgeConfigOverride,
     kind: testCase.kind,
+    inputAnswers: testCase.inputAnswers,
+    toolApprovals: testCase.toolApprovals,
     toolsChoice: initialToolsChoice({
       tools,
       isNegativeTest: testCase.isNegativeTest,
@@ -103,6 +106,8 @@ export function isCaseStepsDirty(
     [draft.kind, testCase.kind],
     [draft.judgeConfigOverride, testCase.judgeConfigOverride],
     [draft.toolsChoice === "noTool", testCase.isNegativeTest ?? false],
+    [draft.inputAnswers ?? [], testCase.inputAnswers ?? []],
+    [draft.toolApprovals ?? [], testCase.toolApprovals ?? []],
   ];
   return (
     caseAccountsChanged(draft, testCase) ||

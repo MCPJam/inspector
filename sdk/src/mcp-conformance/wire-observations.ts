@@ -79,11 +79,30 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/**
+ * An HTTP error answer to GET or DELETE whose body is not JSON-RPC. Those
+ * requests carry no JSON-RPC message, and the spec sets no rule for the body
+ * of their error answer ("The server MAY respond to this request with HTTP 405
+ * Method Not Allowed", 2025-11-25 transports.mdx:219), so a `{"detail": ...}`
+ * there is not a message to grade (catalog 44.P5). A body that says it is
+ * JSON-RPC is still graded.
+ */
+function isNonJsonRpcErrorBody(exchange: RawExchange): boolean {
+  const { request, response } = exchange;
+  if (request.method !== "GET" && request.method !== "DELETE") return false;
+  if (response.status >= 200 && response.status < 300) return false;
+  if (response.sse) return false;
+  const body = asRecord(response.json);
+  return body === undefined || !("jsonrpc" in body);
+}
+
 /** Every JSON-RPC message an exchange's response carried, JSON body or SSE. */
 function responseMessages(exchange: RawExchange): unknown[] {
   const { response } = exchange;
+  if (isNonJsonRpcErrorBody(exchange)) return [];
   if (response.sse) {
     return response.sse
+      .filter((event) => event.terminated)
       .map((event) => event.json)
       .filter((json): json is unknown => json !== undefined);
   }

@@ -76,7 +76,7 @@ export interface ConformanceProfile {
 }
 
 /**
- * `mcp-protocol` v2026-11-28.1 — 34 of the 36 checks shipping before the
+ * `mcp-protocol` v2026-11-30.1 — 32 of the 36 checks shipping before the
  * conformance-gap program's new checks landed, plus eight of those checks.
  *
  * FROZEN AT EXACTLY TODAY'S POOL, deliberately. Every check the gap program
@@ -116,10 +116,12 @@ export interface ConformanceProfile {
  * that point.
  *
  * v2026-11-28.1 retires the session ID check into SHOULD advice.
+ * v2026-11-29.1 moves subscription graceful close to SHOULD advice.
+ * v2026-11-30.1 removes the localhost Origin acceptance check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-11-28.1",
+  version: "2026-11-30.1",
   scored: [
     "server-initialize",
     "ping",
@@ -133,7 +135,6 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "resources-list",
     "protocol-invalid-method-error",
     "localhost-host-rebinding-rejected",
-    "localhost-host-valid-accepted",
     "server-sse-polling-session",
     "server-sse-streams-functional",
     "notification-post-accepted",
@@ -154,7 +155,6 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-logs-require-log-level",
     "modern-subscription-ack-precedes-notifications",
     "modern-subscription-filter-and-tagging",
-    "modern-subscription-graceful-close",
     "wire-schema-valid",
     "modern-cache-hint-coverage",
     "modern-cache-hint-values-valid",
