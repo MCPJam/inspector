@@ -741,7 +741,12 @@ export function safeResolveMatchOptions(
 function expectedToolArgumentsFor(
   predicate: Predicate,
 ): ScorecardRow["expectedToolArguments"] {
-  if (predicate.type !== "toolCalledWith") return undefined;
+  if (
+    predicate.type !== "toolCalledWith" ||
+    predicate.args.argumentMatching === "ignore"
+  ) {
+    return undefined;
+  }
   return [
     {
       toolName: predicate.toolName,

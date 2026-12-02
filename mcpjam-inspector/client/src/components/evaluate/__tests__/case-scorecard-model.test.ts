@@ -165,6 +165,35 @@ describe("buildCaseScorecard — typed expected tool arguments", () => {
       { toolName: "lookup", arguments: expectedArguments },
     ]);
   });
+
+  it("does not expose args on toolCalledWith assertions that ignore arguments", () => {
+    const ignoredPredicate = {
+      type: "toolCalledWith",
+      toolName: "lookup",
+      args: { args: expectedArguments, argumentMatching: "ignore" },
+      role: "advisory",
+      severity: "warn",
+    } as Predicate;
+    const rows = allRows({
+      ...base,
+      predicates: { mode: "extend", list: [ignoredPredicate] },
+      steps: [
+        prompt("p1", "look up the record"),
+        assert("a1", ignoredPredicate),
+      ],
+    });
+    const caseRow = rows.find(
+      (candidate) => candidate.predicate === ignoredPredicate,
+    );
+    const stepRow = rows.find((candidate) => candidate.key === "step:a1");
+
+    expect({
+      case: caseRow?.expectedToolArguments,
+      step: stepRow?.expectedToolArguments,
+    }).toEqual({ case: undefined, step: undefined });
+    expect(caseRow?.predicate).toEqual(ignoredPredicate);
+    expect(stepRow?.predicate).toEqual(ignoredPredicate);
+  });
 });
 
 describe("buildCaseScorecard — built-in runner checks", () => {
