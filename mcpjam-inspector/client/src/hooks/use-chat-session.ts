@@ -146,6 +146,7 @@ import { loadPickedTarget, savePickedTarget } from "@/lib/playground-picked-targ
 import { withReasoningEffort } from "@/lib/reasoning-effort-selection";
 import { resolveModelSelection } from "@/lib/model-selection";
 import {
+  harnessChoiceRefusalReason,
   harnessDefaultModel,
   harnessPickerModels,
   isNoRunnableHarnessModel,
@@ -279,6 +280,7 @@ import {
 import { parseToolResultAuthChallenge } from "@mcpjam/sdk/browser";
 import {
   getTraceSpansDurationMs,
+  liveChatTraceTurnEvents,
   mergeLiveChatTraceUsage,
   rebaseTraceSpans,
   type LiveChatTraceEnvelope,
@@ -287,6 +289,7 @@ import {
   type LiveChatTraceToolCall,
   type LiveChatTraceUsage,
 } from "@/shared/live-chat-trace";
+import { readEventAtTurn, type EventAtTurn } from "@/shared/event-at-turn";
 import {
   applyPreviewSpansUserMessageIndices,
   buildLiveChatPreviewSpans,
@@ -311,7 +314,16 @@ import {
   snapshotPageToolsForTurn,
 } from "@/lib/webmcp-inspector/chat-dispatch";
 import { pageToolCallNeedsApproval } from "@/shared/client-fulfilled-tools";
-import { createUiAwareApprovalResponseHandler } from "@/lib/webmcp/ui-tool-approval";
+import {
+  eventToolCallNeedsApproval,
+  isEventAgentToolName,
+  type EventAgentToolName,
+  type EventToolsSnapshot,
+} from "@/shared/event-agent-tools";
+import {
+  createUiAwareApprovalResponseHandler,
+  findPartByApprovalId,
+} from "@/lib/webmcp/ui-tool-approval";
 import { respondToChatElicitation } from "@/lib/apis/elicitation-api";
 import {
   HOSTED_MRTR_VERSION,
@@ -358,6 +370,8 @@ import { getTrackedTaskScope, getOwnedTaskScope } from "@/lib/task-tracker";
 import { useHarnessWorkdirStore } from "@/stores/harness-workdir-store";
 import { useHarnessAgentActivityStore } from "@/stores/harness-agent-activity-store";
 import { useHarnessLiveOutputStore } from "@/stores/harness-live-output-store";
+import { isToolNotificationDataPart } from "@/shared/tool-notification";
+import { useToolNotificationStore } from "@/stores/tool-notification-store";
 import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { ingestHostedRpcLogsFromResponse } from "@/lib/apis/web/rpc-logs";
 import type { ExecutionConfig } from "@/lib/chat-execution-config";
@@ -519,6 +533,15 @@ function pluginGlobalTurnFields(
 }
 
 export interface UseChatSessionOptions {
+  /**
+   * Called after the person's answers to a suspended server question round are
+   * sent, with the chat and the messages as they were when the person submitted.
+   */
+  onMrtrRoundAnswered?: (
+    round: HostedMrtrRound,
+    responses: Record<string, MrtrElicitationResponse>,
+    origin: { chatSessionId: string; messages: readonly UIMessage[] },
+  ) => void;
   /** A card's saved choice; its connection and settings remain authoritative. */
   pickedModelSelection?: RequestedModelSelection;
   selectionIntent?: "picked" | "inherit";
@@ -706,6 +729,22 @@ export interface UseChatSessionOptions {
    * run code on a third-party site.
    */
   usePageTools?: boolean;
+  /**
+   * The Playground's MCP Events agent tools (`event-agent-tools.ts`):
+   * `snapshot` is read at POST time to advertise them, and `execute` fulfils
+   * each call. Absent on surfaces with no Events pane.
+   */
+  eventAgentTools?: {
+    snapshot: (
+      selectedServers?: readonly string[],
+    ) => EventToolsSnapshot | undefined;
+    execute: (
+      name: EventAgentToolName,
+      toolCallId: string,
+      input: unknown,
+      selectedServers?: readonly string[],
+    ) => Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>;
+  };
   /** Callback when chat is reset */
   onReset?: (reason?: ChatSessionResetReason) => void;
 }
@@ -756,12 +795,15 @@ export interface UseChatSessionReturn {
    * then. FIFO — surfaces render `[0]`.
    */
   pendingElicitations: HostedElicitationRequestEvent[];
-  /** Submit accept/decline/cancel. Resolves once the answer is durable. */
+  /**
+   * Submit accept/decline/cancel. Resolves once the answer is durable: `true`
+   * when the server took it, `false` when it was refused or couldn't be sent.
+   */
   respondToElicitation: (answer: {
     rendezvousId: string;
     action: HostedElicitationAction;
     content?: Record<string, unknown>;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   elicitationResponding: boolean;
   /** -32042 notices — display-only, anchored to the failed tool call. */
   urlElicitationRequired: HostedElicitationUrlRequiredEvent[];
@@ -795,6 +837,11 @@ export interface UseChatSessionReturn {
     /** Items an App's editable draft left in the composer, sent as-is. */
     extraParts?: UIMessage["parts"];
     widgetModelContext?: WidgetModelContextEntry[];
+    /**
+     * The MCP event that started this turn. Sent with every request of the
+     * turn, its continuations included, until the next send in this session.
+     */
+    eventAtTurn?: EventAtTurn;
     /**
      * Resolves `true` once the message was actually dispatched, `false` on
      * every fail-closed preflight path (server-id resolution failed, or the
@@ -855,7 +902,11 @@ export interface UseChatSessionReturn {
     > &
       Pick<
         Parameters<UseChatSessionReturn["sendMessage"]>[0],
-        "pluginMentions" | "extraParts" | "widgetModelContext" | "isCurrent"
+        | "pluginMentions"
+        | "extraParts"
+        | "widgetModelContext"
+        | "eventAtTurn"
+        | "isCurrent"
       > & {
         /** Attached prompt and skill messages, copied in after the transcript. */
         prependMessages?: UIMessage[];
@@ -963,11 +1014,12 @@ export interface UseChatSessionReturn {
   // Tool approval
   requireToolApproval: boolean;
   setRequireToolApproval: (value: boolean) => void;
+  /** `true` once the response reached the chat, `false` when it couldn't be given. */
   addToolApprovalResponse: (options: {
     id: string;
     approved: boolean;
     reason?: string;
-  }) => void;
+  }) => Promise<boolean>;
 
   // Actions
   resetChat: () => void;
@@ -1045,6 +1097,7 @@ export interface UseChatSessionReturn {
         requestPayloadsBlobUrl?: string | null;
         modelId?: string;
         pageToolsAtTurn?: MintedPageToolRecord[];
+        eventAtTurn?: EventAtTurn;
       }>;
     },
     options?: {
@@ -1178,6 +1231,8 @@ interface LiveTraceTurnState {
   finishReason?: string;
   /** Persisted model id (rehydration only). */
   modelId?: string;
+  /** The MCP event that started this turn: from `turn_start` live, or the persisted trace. */
+  event?: EventAtTurn;
 }
 
 interface LiveTraceAccumulatorState {
@@ -1253,6 +1308,8 @@ export interface HydratedTurnTrace {
    * array, which means "this turn advertised none".
    */
   pageToolsAtTurn?: MintedPageToolRecord[];
+  /** The MCP event that started this turn, as the backend reader returned it. */
+  eventAtTurn?: EventAtTurn;
 }
 
 interface PersistedWidgetSnapshot {
@@ -1283,6 +1340,7 @@ async function resolveHydratedTurnTraces(
         requestPayloadsBlobUrl?: string | null;
         modelId?: string;
         pageToolsAtTurn?: MintedPageToolRecord[];
+        eventAtTurn?: EventAtTurn;
       }>
     | undefined,
 ): Promise<HydratedTurnTrace[] | undefined> {
@@ -1341,6 +1399,7 @@ async function resolveHydratedTurnTraces(
           );
         }
       }
+      const eventAtTurn = readEventAtTurn(trace.eventAtTurn);
       return {
         turnId: trace.turnId,
         promptIndex: trace.promptIndex,
@@ -1354,6 +1413,7 @@ async function resolveHydratedTurnTraces(
         ...(trace.pageToolsAtTurn !== undefined
           ? { pageToolsAtTurn: trace.pageToolsAtTurn }
           : {}),
+        ...(eventAtTurn ? { eventAtTurn } : {}),
       };
     }),
   );
@@ -1424,6 +1484,7 @@ function buildLiveTraceStateFromTurnTraces(
       ...(trace.pageToolsAtTurn !== undefined
         ? { pageToolsAtTurn: trace.pageToolsAtTurn }
         : {}),
+      ...(trace.eventAtTurn ? { event: trace.eventAtTurn } : {}),
     };
   }
 
@@ -1752,6 +1813,7 @@ function applyLiveTraceEvent(
             actualToolCalls: prev?.actualToolCalls ?? [],
             usage: prev?.usage,
             startedAtMs: event.startedAtMs,
+            ...(event.event ? { event: event.event } : {}),
           },
         },
         activeTurnId: event.turnId,
@@ -1863,6 +1925,7 @@ function buildLiveTraceEnvelope(
   const turns: LiveChatTraceEnvelope["turns"] = [];
   let usage: LiveChatTraceUsage | undefined;
   const actualToolCalls: LiveChatTraceToolCall[] = [];
+  const turnEvents = liveChatTraceTurnEvents(state.turnOrder.map((id) => state.turns[id]));
   let nextOffsetMs = 0;
   let traceStartedAtMs: number | undefined;
 
@@ -1917,6 +1980,7 @@ function buildLiveTraceEnvelope(
     actualToolCalls: dedupeTraceToolCalls(actualToolCalls),
     events: state.events,
     turns,
+    ...(turnEvents.length > 0 ? { turnEvents } : {}),
     requestPayloads:
       state.requestPayloadHistory.length > 0
         ? state.requestPayloadHistory
@@ -1983,14 +2047,6 @@ function mergePreviewSpansIntoLiveEnvelope(
 }
 
 function isTransientMessage(message: UIMessage): boolean {
-  if (
-    message.role === "system" &&
-    (message as { metadata?: { source?: string } }).metadata?.source ===
-      "server-instruction"
-  ) {
-    return true;
-  }
-
   return message.id?.startsWith("widget-state-") ?? false;
 }
 
@@ -2419,11 +2475,12 @@ export function useChatSession(
    */
   const ownedMrtrAnswers = useRef(new Map<string, ReturnType<typeof createPrivateFormAnswer>>());
   useEffect(() => () => { for (const answer of ownedMrtrAnswers.current.values()) answer.dispose(); ownedMrtrAnswers.current.clear(); }, []);
+  const onMrtrRoundAnsweredRef = useRef(options.onMrtrRoundAnswered);
   const mrtrResumeSenderRef = useRef<
     | ((
         round: HostedMrtrRound,
         responses: Record<string, MrtrElicitationResponse>,
-      ) => Promise<void>)
+      ) => Promise<boolean>)
     | null
   >(null);
   /** -32042 notices: display-only, anchored to the tool call that failed. */
@@ -2553,6 +2610,11 @@ export function useChatSession(
   // not the one captured when the transport was memoized.
   const usePageToolsRef = useRef(false);
   usePageToolsRef.current = options.usePageTools === true;
+  const eventAgentToolsRef = useRef(options.eventAgentTools);
+  eventAgentToolsRef.current = options.eventAgentTools;
+  // The Events tools reach only the servers selected for this conversation.
+  const eventToolServersRef = useRef<readonly string[]>(selectedServers);
+  eventToolServersRef.current = selectedServers;
   const isHostedGuest = HOSTED_MODE && !workOsUser && !isWorkOsLoading;
   const sharedGuestMode =
     isHostedGuest && !isAuthLoading && !!hostedProjectId && !!hostedScenarioId;
@@ -2656,7 +2718,10 @@ export function useChatSession(
             // user's answers) rather than silently dropping a live round.
             throw new Error("Chat is not ready to resume this operation.");
           }
-          await send(round, responses);
+          // The chat the person answered in, in case they move to another
+          // before the answers are sent.
+          const origin = { chatSessionId: chatSessionIdRef.current, messages: messagesRef.current };
+          if (await send(round, responses)) onMrtrRoundAnsweredRef.current?.(round, responses, origin);
         },
         cancel: () => withdraw("dismissed by user"),
       });
@@ -3128,6 +3193,9 @@ export function useChatSession(
         } else if (isHarnessSubagentStepDataPart(part)) {
           // A subagent's step, shown live on its Agent call's card.
           useHarnessAgentActivityStore.getState().applyStep(part.data);
+        } else if (isToolNotificationDataPart(part)) {
+          // A progress or log record a server sent while this tool call ran.
+          useToolNotificationStore.getState().apply(part.data);
         } else if (isHarnessToolOutputDataPart(part)) {
           // A running command's output, shown live on its activity row.
           useHarnessLiveOutputStore
@@ -3391,9 +3459,22 @@ export function useChatSession(
     [availableModels],
   );
   const environmentModel = hostedEnvironmentId ? options.inheritedEnvironmentModel : undefined;
+  // The lead preference is shared across Playground clients. If the new
+  // harness refuses that hosted model, use its ordinary fallback only when
+  // it can keep the turn on MCPJam's key. Explicit selections stay pinned.
+  const sharedLead = useMemo(() => {
+    if (savedLeadSelection?.source !== "hosted" || !harnessId ||
+        pickedTarget === hostedTargetKeyValue) return savedLeadSelection;
+    const target = { harnessId, runtimeVersion: harnessRuntimeVersion };
+    if (!harnessChoiceRefusalReason(savedLeadSelection, target, "chat")) return savedLeadSelection;
+    const fallback = harnessDefaultModel(availableModels, target, preferredModelId);
+    return fallback && !fallback.disabled && isMCPJamProvidedModelMenuItem(fallback)
+      ? undefined : savedLeadSelection;
+  }, [savedLeadSelection, harnessId, harnessRuntimeVersion, pickedTarget,
+    hostedTargetKeyValue, availableModels, preferredModelId]);
   const savedSelection = (restoredChoice?.target === hostedTargetKeyValue
     ? restoredChoice.selection : undefined) ?? pickedModelSelection ?? environmentModel?.modelSelection ??
-    (!initialModelId && !environmentModel ? savedLeadSelection : undefined);
+    (!initialModelId && !environmentModel ? sharedLead : undefined);
   const selectedModel = useMemo<ModelDefinition>(() => {
     if (savedSelection) {
       const candidates = initialModelId
@@ -3961,6 +4042,10 @@ export function useChatSession(
   const pendingWidgetModelContextRef = useRef<
     WidgetModelContextEntry[] | undefined
   >(undefined);
+  // The event the last admitted send in a session started from, or that a
+  // restored session's latest turn records (`loadChatSession`). Unlike widget
+  // context it is not drained: a continuation of that turn carries it too.
+  const turnEventAtTurnRef = useRef<{ chatSessionId: string; event: EventAtTurn } | null>(null);
   // Convex server ids resolved by the hosted preflight (`hostedEnsureServerIds`)
   // in `sendMessage`, consumed once by the (synchronous) transport body so the
   // hosted send carries real ids for ad-hoc/App servers, not display names.
@@ -4255,6 +4340,11 @@ export function useChatSession(
           rewindRef.current?.chatSessionId === chatSessionIdRef.current
             ? rewindRef.current.lineage
             : undefined;
+        // MCP Events agent tools, for the servers whose catalog says they
+        // declare Events right now.
+        const eventTools = eventAgentToolsRef.current?.snapshot(
+          eventToolServersRef.current,
+        );
         return {
           harnessStartupRequestId: harnessStartupRequestRef.current,
           ...(ownerRequestId
@@ -4413,6 +4503,11 @@ export function useChatSession(
           // the tool it stood for.
           ...(usePageToolsRef.current
             ? { pageTools: snapshotPageToolsForTurn() }
+            : {}),
+          ...(eventTools ? { eventTools } : {}),
+          ...(turnEventAtTurnRef.current?.chatSessionId ===
+          chatSessionIdRef.current
+            ? { eventAtTurn: turnEventAtTurnRef.current.event }
             : {}),
           // MCPJam UI tools are agent-surface-only; the only uiTools sender
           // is agent-chat-instances.ts (/api/web/mcpjam-agent).
@@ -4582,6 +4677,41 @@ export function useChatSession(
             addToolOutput,
           });
         }
+        return;
+      }
+
+      // MCP Events agent tools: exact names, run by the Playground's events
+      // runtime. A turn always gets an output, or the stream would wait.
+      if (isEventAgentToolName(toolName)) {
+        // A call that changes a watch waits for the approval pill when the
+        // user turned on Require tool approval: the same predicate and the
+        // same per-turn value the server built the tool from. The approval
+        // response handler runs it.
+        if (
+          eventToolCallNeedsApproval(
+            toolName,
+            turnRequireToolApprovalRef.current,
+          )
+        ) {
+          return;
+        }
+        const executor = eventAgentToolsRef.current;
+        const output = executor
+          ? await executor.execute(
+              toolName,
+              pageToolCallId,
+              pageToolInput,
+              eventToolServersRef.current,
+            )
+          : {
+              content: [{ type: "text" as const, text: "MCP Events aren't available in this chat. Open the Events pane to use them." }],
+              isError: true,
+            };
+        addToolOutput({
+          tool: toolName,
+          toolCallId: pageToolCallId,
+          output,
+        } as Parameters<typeof addToolOutput>[0]);
         return;
       }
 
@@ -4759,18 +4889,23 @@ export function useChatSession(
   // routed through the shared defer/fulfill handler; a raw AI SDK approval
   // response would leave a no-execute page tool without a result.
   const addToolApprovalResponse = useMemo(() => {
+    // The SDK call the handler makes, so the wrapper can wait on it.
+    let applied: Promise<void> | undefined;
     const respond = createUiAwareApprovalResponseHandler({
       getMessages: () => messagesRef.current,
-      addToolApprovalResponse: sdkAddToolApprovalResponse,
+      addToolApprovalResponse: (approval) => {
+        applied = Promise.resolve(sdkAddToolApprovalResponse(approval));
+      },
       addToolOutput,
     });
-    return async (response: Parameters<typeof respond>[0]) => {
+    return async (response: Parameters<typeof respond>[0]): Promise<boolean> => {
       if (isForwardingApprovalId(response.id)) {
         const result = await authFetch("/api/web/harness-forwarding/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: response.id, approved: response.approved }) });
-        if (!result.ok) { toast.error("This approval is no longer available. Try the turn again."); return; }
+        if (!result.ok) { toast.error("This approval is no longer available. Try the turn again."); return false; }
         const acknowledged: unknown = await result.json();
-        if (!acknowledged || typeof acknowledged !== "object" || !("ok" in acknowledged) || acknowledged.ok !== true) { toast.error("The approval could not be confirmed. Try again."); return; }
-        return sdkAddToolApprovalResponse(response);
+        if (!acknowledged || typeof acknowledged !== "object" || !("ok" in acknowledged) || acknowledged.ok !== true) { toast.error("The approval could not be confirmed. Try again."); return false; }
+        await sdkAddToolApprovalResponse(response);
+        return true;
       }
       const selection = restoredApprovalSelectionRef.current;
       if (reasoningEffortHarness && isHostedTransport && hostedEnsureServerIds &&
@@ -4785,10 +4920,53 @@ export function useChatSession(
           });
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "Could not prepare the saved servers for this approval. Try approving again.");
-          return;
+          return false;
         }
       }
-      return respond(response);
+      // MCP Events agent tools are client-fulfilled: approving runs the call
+      // here and supplies its output; denying lets the server settle it.
+      const located = findPartByApprovalId(messagesRef.current, response.id);
+      if (located && isEventAgentToolName(located.toolName)) {
+        if (!response.approved) {
+          await sdkAddToolApprovalResponse(response);
+          return true;
+        }
+        const executor = eventAgentToolsRef.current;
+        const output = executor
+          ? await executor.execute(
+              located.toolName,
+              located.toolCallId,
+              located.input,
+              eventToolServersRef.current,
+            )
+          : {
+              content: [{ type: "text" as const, text: "MCP Events aren't available in this chat. Open the Events pane to use them." }],
+              isError: true,
+            };
+        addToolOutput({
+          tool: located.toolName,
+          toolCallId: located.toolCallId,
+          output,
+        } as Parameters<typeof addToolOutput>[0]);
+        return true;
+      }
+      // Only a call still waiting on this approval takes it; the SDK settles
+      // quietly for an id it no longer has, which would record a decision
+      // nothing applied.
+      if (located?.state !== "approval-requested") return false;
+      applied = undefined;
+      // An approved UI or page tool runs here and says whether it took the
+      // call; anything else goes to the SDK.
+      const fulfilled = respond(response);
+      const sent = applied as Promise<void> | undefined;
+      try {
+        if (fulfilled && !(await fulfilled)) return false;
+        await sent;
+      } catch {
+        toast.error("The approval couldn't be applied. Try again.");
+        return false;
+      }
+      return true;
     };
   }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds]);
 
@@ -5115,6 +5293,18 @@ export function useChatSession(
       round: HostedMrtrRound,
       responses: Record<string, MrtrElicitationResponse>,
     ) => {
+      // Refused before anything is sent, as `sendMessage` refuses, so no
+      // answer is recorded for a resume the transport would turn away. A
+      // throw keeps the round and its answers for a retry once a model is
+      // allowed.
+      const refuseIfPolicyBlocks = () => {
+        const orgPolicy = orgPolicySendRef.current;
+        if (!orgPolicy.blocked) return;
+        const refusal = orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending);
+        toast.error(refusal);
+        throw new Error(refusal);
+      };
+      refuseIfPolicyBlocks();
       const toolCallId = round.pluginModelOperation?.toolCallId ?? findUnresolvedMrtrToolCallId(
         messagesRef.current,
         round.operationLabel,
@@ -5130,7 +5320,7 @@ export function useChatSession(
         toast.error(
           "This chat no longer has the tool call that needed input, so the operation was cancelled.",
         );
-        return;
+        return false;
       }
       // Fire the turn without awaiting the whole stream: the round is answered
       // the moment the request is dispatched, and holding the dialog's
@@ -5141,9 +5331,11 @@ export function useChatSession(
         if (!answer) { answer = createPrivateFormAnswer({ kind: "mrtr", id: round.continuationId, round: round.round }); ownedMrtrAnswers.current.set(round.key, answer); }
         {
           const responsesBlobId = await answer.prepare(responses);
+          // The policy can change while the answer uploads.
+          refuseIfPolicyBlocks();
           void baseSendMessage(undefined, { body: buildOwnedMrtrChatResumeBody({ operation: round.pluginModelOperation, serverId: round.serverId, continuationId: round.continuationId, round: round.round, responsesBlobId }) }).catch((error) => { console.warn("[hosted-mrtr] owned resume turn failed", error); });
         }
-        return;
+        return true;
       }
       void baseSendMessage(undefined, {
         body: buildMrtrChatResumeBody({
@@ -5156,10 +5348,12 @@ export function useChatSession(
       }).catch((error) => {
         console.warn("[hosted-mrtr] resume turn failed", error);
       });
+      return true;
     },
     [baseSendMessage],
   );
   mrtrResumeSenderRef.current = submitMrtrResume;
+  onMrtrRoundAnsweredRef.current = options.onMrtrRoundAnswered;
 
   // SEP-2350: hold chat-triggered scope step-ups for the duration of the turn.
   //
@@ -5588,6 +5782,7 @@ export function useChatSession(
       pluginMentions?: PluginMentionSelection[];
       extraParts?: UIMessage["parts"];
       widgetModelContext?: WidgetModelContextEntry[];
+      eventAtTurn?: EventAtTurn;
     }) => {
       if (harnessStopBlockedRef.current) throw new Error("Confirm Stop before continuing this conversation.");
       const {
@@ -5600,6 +5795,7 @@ export function useChatSession(
         prependMessages,
         pluginMentions,
         extraParts,
+        eventAtTurn,
       } = options;
 
       // SEP-2350 turn boundary: a new user turn spins up a fresh per-turn MCP
@@ -5632,10 +5828,6 @@ export function useChatSession(
       savedClientSendGuard.begin();
       const sendIsCurrent = sendPreparationGuard.begin();
       chatToolCallRequestIdsRef.current.clear();
-      pendingWidgetModelContextRef.current =
-        widgetModelContext && widgetModelContext.length > 0
-          ? widgetModelContext
-          : undefined;
       // Resolves `true` once `baseSendMessage` has actually been invoked, and
       // `false` on every fail-closed path below. The preflight bails by
       // RETURNING (after surfacing its own toast), not by rejecting, so a caller
@@ -5663,6 +5855,10 @@ export function useChatSession(
         // during the preflight below would post this turn under an unrelated
         // session and ingest it into that transcript.
         const sessionAtSend = chatSessionIdRef.current;
+        let preparedServers: {
+          serverIds: string[];
+          serverNames: string[];
+        } | null = null;
         const browserProjectAtSend = browserProjectIdRef.current;
         // NEVER for an environment target. The environment's servers already
         // carry authoritative Convex ids and are re-resolved server-side; some
@@ -5685,8 +5881,6 @@ export function useChatSession(
             // to the NEW target, so sending would run a message composed for
             // one bundle against another. Fail closed and let the user resend.
             if (hostedTargetKeyRef.current !== targetAtSend) {
-              pendingWidgetModelContextRef.current = undefined;
-              resolvedHostedServersRef.current = null;
               toast.error(
                 "The chat target changed while this message was being prepared. Send it again to run it against the current selection.",
               );
@@ -5697,20 +5891,16 @@ export function useChatSession(
             // while this message was being prepared, so the POST would land in
             // a transcript this message was never composed for. Fail closed.
             if (chatSessionIdRef.current !== sessionAtSend) {
-              pendingWidgetModelContextRef.current = undefined;
-              resolvedHostedServersRef.current = null;
               toast.error(
                 "The chat changed while this message was being prepared. Send it again to run it in the current thread.",
               );
               return false;
             }
-            resolvedHostedServersRef.current = {
+            preparedServers = {
               serverIds: resolved.map((r) => r.serverId),
               serverNames: serverNamesSnapshot,
             };
           } catch (error) {
-            pendingWidgetModelContextRef.current = undefined;
-            resolvedHostedServersRef.current = null;
             toast.error(
               error instanceof Error
                 ? error.message
@@ -5722,8 +5912,6 @@ export function useChatSession(
         // A scenario's servers come from the scenario, not this selection.
         if (usesWebEngine && !hostedScenarioId && !hostedEnvironmentId && !hostedEnsureServerIds &&
             hostedSelectedServerIds.length !== serverNamesSnapshot.length) {
-          pendingWidgetModelContextRef.current = undefined;
-          resolvedHostedServersRef.current = null;
           toast.error("Save the selected servers before sending this message.");
           return false;
         }
@@ -5738,8 +5926,6 @@ export function useChatSession(
             );
           }
         } catch (error) {
-          pendingWidgetModelContextRef.current = undefined;
-          resolvedHostedServersRef.current = null;
           toast.error(
             error instanceof Error
               ? error.message
@@ -5750,8 +5936,6 @@ export function useChatSession(
         let admitted = false;
         try {
           if (!canStartTurn() || !sendIsCurrent() || (isCurrent && !isCurrent())) {
-            pendingWidgetModelContextRef.current = undefined;
-            resolvedHostedServersRef.current = null;
             return false;
           }
           // History for this request, written only once the send is admitted.
@@ -5809,7 +5993,18 @@ export function useChatSession(
           const requestOptions = cancelSignIn
             ? { body: { scopeStepUpCancel: cancelSignIn } }
             : undefined;
+          // Set only once admitted: a send refused while it was prepared (a
+          // cancel, a thread change) must not clear or replace the next one's.
+          pendingWidgetModelContextRef.current =
+            widgetModelContext && widgetModelContext.length > 0
+              ? widgetModelContext
+              : undefined;
+          if (preparedServers)
+            resolvedHostedServersRef.current = preparedServers;
           appMessageTurnRef.current = pluginMessage !== undefined;
+          turnEventAtTurnRef.current = eventAtTurn
+            ? { chatSessionId: sessionAtSend, event: eventAtTurn }
+            : null;
           activeSendSessions.current.add(sessionAtSend);
           admitted = true;
           let sent: Promise<void>;
@@ -6221,6 +6416,7 @@ export function useChatSession(
           pluginMentions: options.pluginMentions,
           extraParts: options.extraParts,
           widgetModelContext: options.widgetModelContext,
+          eventAtTurn: options.eventAtTurn,
           isCurrent: options.isCurrent,
         });
       } catch {
@@ -6559,6 +6755,15 @@ export function useChatSession(
 
       restoredApprovalSelectionRef.current = Array.isArray(session.resumeConfig?.selectedServers)
         ? { sessionId: session.chatSessionId, serverNames: [...session.resumeConfig.selectedServers] }
+        : null;
+      // A continuation of the restored latest turn (after a tool approval, say)
+      // carries that turn's event, never one this tab sent before the restore.
+      const latestTurn = hydratedTurnTraces?.reduce<HydratedTurnTrace | undefined>(
+        (latest, trace) => (!latest || trace.promptIndex >= latest.promptIndex ? trace : latest),
+        undefined,
+      );
+      turnEventAtTurnRef.current = latestTurn?.eventAtTurn
+        ? { chatSessionId: session.chatSessionId, event: latestTurn.eventAtTurn }
         : null;
       skipNextForkDetectionRef.current = true;
       rewindRef.current = null;
@@ -7046,9 +7251,11 @@ export function useChatSession(
               : "That request was already resolved.",
           );
         }
+        return result.ok;
       } catch (error) {
         console.warn("[elicitation] respond failed", error);
         toast.error("Couldn't send your response. The request will time out.");
+        return false;
       } finally {
         setElicitationResponding(false);
       }

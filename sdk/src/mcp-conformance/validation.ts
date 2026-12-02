@@ -6,6 +6,7 @@ import {
   MCP_LOG_LEVELS,
   MCP_READINESS_IDS,
   PROTOCOL_VERSION_ERAS,
+  REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
   type MCPCheckCategory,
   type MCPCheckEra,
@@ -39,7 +40,7 @@ function normalizeCategories(
 function normalizeCheckIds(
   checkIds: MCPCheckId[] | undefined,
 ): MCPCheckId[] | undefined {
-  if (!checkIds || checkIds.length === 0) {
+  if (!checkIds) {
     return undefined;
   }
 
@@ -54,11 +55,40 @@ function normalizeCheckIds(
 }
 
 /**
+ * Picks without the check ids that were removed with nothing in their place.
+ * The other picks run as asked. A list of ONLY removed ids has nothing left to
+ * run, and an emptied list would run every check instead, so it is refused
+ * with the reason the check went away.
+ */
+function dropRemovedCheckIds(
+  checkIds: MCPConformanceConfig["checkIds"],
+): Exclude<MCPConformanceConfig["checkIds"], undefined> | undefined {
+  if (checkIds === undefined) {
+    return undefined;
+  }
+  const removed = checkIds.filter((id) =>
+    Object.hasOwn(REMOVED_MCP_CHECK_IDS, id),
+  ) as (keyof typeof REMOVED_MCP_CHECK_IDS)[];
+  if (removed.length === 0) {
+    return checkIds;
+  }
+  const kept = checkIds.filter(
+    (id) => !Object.hasOwn(REMOVED_MCP_CHECK_IDS, id),
+  );
+  if (kept.length === 0) {
+    const [id] = removed;
+    throw new Error(
+      `MCP conformance check ${id} was removed and nothing runs in its place. ${REMOVED_MCP_CHECK_IDS[id!]} Pick another check, or leave checkIds out to run every check.`,
+    );
+  }
+  return kept;
+}
+
+/**
  * Picks with each retired check id swapped for the advice that replaced it.
  * Advice runs whatever checks are picked, so the advice is added only when
- * the caller narrowed it. A retired id picked on its own keeps the run to the
- * logging check, which calls the same log tool: an emptied list would run
- * every check instead.
+ * the caller narrowed it. Only the retired logging check has a related scored
+ * probe. Selecting the retired session check alone runs zero scored checks.
  */
 function resolveRetiredCheckIds(
   checkIds: MCPConformanceConfig["checkIds"],
@@ -68,14 +98,19 @@ function resolveRetiredCheckIds(
     Object.hasOwn(RETIRED_MCP_CHECK_IDS, id),
   ) as (keyof typeof RETIRED_MCP_CHECK_IDS)[];
   if (retired.length === 0) {
-    return { checkIds: checkIds as MCPCheckId[] | undefined, readinessIds };
+    return {
+      checkIds: checkIds?.length ? (checkIds as MCPCheckId[]) : undefined,
+      readinessIds,
+    };
   }
   const current = checkIds!.filter(
     (id) => !Object.hasOwn(RETIRED_MCP_CHECK_IDS, id),
   ) as MCPCheckId[];
   return {
     checkIds:
-      current.length > 0 ? current : ["modern-logs-require-log-level"],
+      current.length === 0 && retired.includes("modern-log-level-filtering")
+        ? ["modern-logs-require-log-level"]
+        : current,
     readinessIds:
       readinessIds === undefined
         ? undefined
@@ -290,7 +325,10 @@ export function normalizeMCPConformanceConfig(
   }
 
   const categories = normalizeCategories(config.categories);
-  const picks = resolveRetiredCheckIds(config.checkIds, config.readinessIds);
+  const picks = resolveRetiredCheckIds(
+    dropRemovedCheckIds(config.checkIds),
+    config.readinessIds,
+  );
   const checkIds = normalizeCheckIds(picks.checkIds);
   const readinessIds = normalizeReadinessIds(picks.readinessIds);
   const { protocolVersion, era } = normalizeProtocolVersion(

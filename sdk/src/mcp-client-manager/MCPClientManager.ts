@@ -1,3 +1,4 @@
+import { requireCompleteDiscovery } from "../discovery-result.js";
 import { validBetaHttpEventTypes, withEventsBetaRouting } from "./events-beta-routing.js";
 import { readServerEventTypes } from "../server-list-reads.js";
 import { guardToolResponseStreams } from "./tool-response-stream.js";
@@ -9,6 +10,14 @@ import {
 } from "./auth-challenge-isolation.js";
 import { connectionErrorMessage } from "./connection-error-message.js";
 import { ToolDeclarationCapture } from "./tool-declaration-capture.js";
+import { ToolCallAnswers } from "./tool-call-answers.js";
+import { outputSchemaError } from "./mcp-call-fields.js";
+import {
+  mcpCallTarget,
+  mcpDestinationKey,
+  type McpCallFactsReader,
+  type McpCallTarget,
+} from "./mcp-call-target.js";
 import {
   EventsCapabilityCapture,
   resolveEventsSupport,
@@ -313,34 +322,36 @@ import { http1Fetch } from "../http1-fetch.js";
  * adapter's own surface instead of pinning a second name to the same type.
  */
 /**
- * Whether an error means the caller's cancellation or DEADLINE fired, rather
- * than the lookup merely failing.
+ * Whether the request ended on our side: the caller cancelled, a deadline
+ * fired, or the connection closed. Anything else is the lookup merely failing.
  *
  * Used by the best-effort schema lookups, which degrade on a miss but must not
- * swallow either: a cancelled call has to stay cancelled, and a call that blew
- * its timeout during the lookup must not then go on to issue the `tools/call`
- * the timeout was supposed to prevent.
+ * swallow these: a cancelled call has to stay cancelled, and a call whose
+ * lookup timed out or lost its connection must not then go on to issue the
+ * `tools/call` the timeout was supposed to prevent.
  *
- * Covers all three shapes the deadline can arrive in — a DOM `AbortError` /
- * `TimeoutError`, a plain `Error` carrying those names, and the SDK's own
- * in-band `RequestTimeout` (-32001), which is what `ClientRequestOptions.timeout`
- * actually raises and is therefore the one most likely to be hit.
+ * The upstream client raises its own timeout as an `SdkError` with the string
+ * code `REQUEST_TIMEOUT`, and wraps a caller's abort in the same code. A
+ * connection that closes under the request is `CONNECTION_CLOSED`. A numeric
+ * code, `-32000` and `-32001` included, is the server's own JSON-RPC error,
+ * so the server did answer. `AbortError` is a signal's own reason.
  */
 function isAbortError(error: unknown): boolean {
-  if (typeof DOMException !== "undefined" && error instanceof DOMException) {
-    return error.name === "AbortError" || error.name === "TimeoutError";
-  }
-  const code = (error as { code?: unknown } | null)?.code;
-  if (
-    code === MCP_ERROR_CODES.RequestTimeout ||
-    code === MCP_ERROR_CODES.ConnectionClosed
-  ) {
-    return true;
-  }
-  return (
-    error instanceof Error &&
-    (error.name === "AbortError" || error.name === "TimeoutError")
-  );
+  if (isRequestTimeout(error)) return true;
+  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
+  return code === "CONNECTION_CLOSED" || name === "AbortError";
+}
+
+/**
+ * A request that ran out of time on our side: the upstream client's
+ * `REQUEST_TIMEOUT`, or a `TimeoutError`. Not a cancel, and not a closed
+ * connection. A numeric `-32001` does not count: here that code only arrives
+ * as the server's own JSON-RPC error, so the server did answer.
+ */
+function isRequestTimeout(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, name } = error as { code?: unknown; name?: unknown };
+  return code === "REQUEST_TIMEOUT" || name === "TimeoutError";
 }
 
 /** The server's `-32020` (HeaderMismatch): it refused the request's headers. */
@@ -431,6 +442,12 @@ export class MCPClientManager {
   private readonly liveClientStates = new Map<string, LiveClientState>();
   private readonly toolsMetadataCache = new Map<string, Map<string, any>>();
   private readonly toolDeclarationCapture = new ToolDeclarationCapture();
+  private readonly toolCallAnswers = new ToolCallAnswers();
+  /** Each server's identity as of its last completed connect. */
+  private readonly mcpCallTargets = new Map<
+    string,
+    { target: McpCallTarget; destination: string }
+  >();
   /** Raw `capabilities.events` from the handshake (contract C10). */
   private readonly eventsCapabilityCapture = new EventsCapabilityCapture();
   /** In-flight `events/stream` requests we opened, per server (push). */
@@ -954,6 +971,27 @@ export class MCPClientManager {
       ?.client?.getNegotiatedProtocolVersion?.();
   }
 
+  /** How MCPJam reaches this server, for the span fields of a call to it. */
+  describeMcpCallTarget(serverId: string): McpCallTarget {
+    const config = this.registeredServers.get(serverId)?.config;
+    const saved = this.mcpCallTargets.get(serverId);
+    if (!config) return saved?.target ?? {};
+    return saved?.destination === mcpDestinationKey(config)
+      ? saved.target
+      : mcpCallTarget({ config });
+  }
+
+  private mcpCallFacts(
+    serverId: string,
+    tool: { name: string; outputSchema?: unknown }
+  ): McpCallFactsReader {
+    return (_toolCallId, startedAt) => ({
+      target: this.describeMcpCallTarget(serverId),
+      outputSchemaDeclared: tool.outputSchema !== undefined,
+      wire: this.toolCallAnswers.since(serverId, tool.name, startedAt),
+    });
+  }
+
   getServerCapabilities(serverId: string): ServerCapabilities | undefined {
     return this.liveClientStates.get(serverId)?.client?.getServerCapabilities();
   }
@@ -1254,6 +1292,8 @@ export class MCPClientManager {
     this.toolsMetadataCache.delete(serverId);
     this.toolsAnnotationsCache.delete(serverId);
     this.toolDeclarationCapture.clear(serverId);
+    this.toolCallAnswers.clear(serverId);
+    this.mcpCallTargets.delete(serverId);
     this.eventsCapabilityCapture.clear(serverId);
     this.eventStreamTaps.delete(serverId);
     this.aggregatedToolsListWarmed.delete(serverId);
@@ -1333,6 +1373,7 @@ export class MCPClientManager {
     } catch (error) {
       this.toolDeclarationCapture.clear(serverId);
       if (isMethodUnavailableError(error, "tools/list")) {
+        options?.onMethodUnavailable?.(error);
         this.toolsMetadataCache.set(serverId, new Map());
         this.toolsAnnotationsCache.set(serverId, new Map());
         // A server without `tools/list` cannot declare `x-mcp-header` on
@@ -1368,6 +1409,7 @@ export class MCPClientManager {
         return result.tools.map((tool) => ({
           ...tool,
           _meta: { ...tool._meta, _serverId: serverId },
+          _mcpCallFacts: this.mcpCallFacts(serverId, tool),
           execute: async (
             args: Record<string, unknown>,
             options?: { signal?: AbortSignal }
@@ -1592,9 +1634,12 @@ export class MCPClientManager {
             },
           });
 
-          // Attach server ID metadata to each tool
-          for (const [_name, tool] of Object.entries(tools)) {
-            (tool as any)._serverId = id;
+          for (const [name, tool] of Object.entries(tools)) {
+            const declared = listToolsResult.tools.find((t) => t.name === name);
+            Object.assign(tool, {
+              _serverId: id,
+              _mcpCallFacts: this.mcpCallFacts(id, declared ?? { name }),
+            });
           }
           return tools;
         } catch (error) {
@@ -1870,6 +1915,7 @@ export class MCPClientManager {
         );
       } catch (error) {
         if (isMethodUnavailableError(error, "resources/list")) {
+          options?.onMethodUnavailable?.(error);
           return { resources: [] } as Awaited<
             ReturnType<Client["listResources"]>
           >;
@@ -1978,6 +2024,7 @@ export class MCPClientManager {
         );
       } catch (error) {
         if (isMethodUnavailableError(error, "prompts/list")) {
+          options?.onMethodUnavailable?.(error);
           return { prompts: [] } as Awaited<ReturnType<Client["listPrompts"]>>;
         }
         throw error;
@@ -2025,6 +2072,14 @@ export class MCPClientManager {
    * there; its result is discarded and the ping contract's `EmptyResult`
    * returned, so callers stay era-agnostic. Legacy connections keep the
    * wire-identical `ping`.
+   *
+   * A `ping` that gets no answer in time ends the connection. Every 2025
+   * revision says of a ping: "Timeouts SHOULD be treated as connection
+   * failures" (basic/utilities/ping.mdx, Error Handling). The timeout is still
+   * thrown; a retry, or the next call on this server, opens a new connection.
+   * A caller's own abort is not a timeout and leaves the connection as it is,
+   * and so does the modern `server/discover` probe, which that rule does not
+   * cover.
    */
   async pingServer(
     serverId: string,
@@ -2035,7 +2090,23 @@ export class MCPClientManager {
         await client.discover(options);
         return {} as Awaited<ReturnType<Client["ping"]>>;
       }
-      return client.ping(options);
+      try {
+        return await client.ping(options);
+      } catch (error) {
+        // Close here, before any retry, so a retry cannot reuse the connection
+        // that timed out. Only close the connection that sent this ping: by
+        // now another call may have opened a new one for the same server.
+        if (
+          !options?.signal?.aborted &&
+          isRequestTimeout(error) &&
+          this.liveClientStates.get(serverId)?.client === client
+        ) {
+          await this.destroyLiveState(serverId, {
+            abortRetryOperations: false,
+          });
+        }
+        throw error;
+      }
     });
   }
 
@@ -2515,6 +2586,26 @@ export class MCPClientManager {
       this.getTasksWire(serverId) === "legacy" &&
       supportsTasksCancel(this.getServerCapabilities(serverId))
     );
+  }
+
+  /**
+   * The client capabilities this connection advertises: once connected, the
+   * set `initialize` actually sent (stored on the live state, as
+   * `getServerConnectionInfo` reads it); before that, the configured set after
+   * the same handler gates (an exact set loses `elicitation` when nothing is
+   * registered to answer it). A server may only send requests for these
+   * (2025-11-25 `basic/lifecycle.mdx`), so this is the set to judge "can the
+   * server ask me something I cannot answer" against. `undefined` for a
+   * server that is not registered.
+   */
+  getAdvertisedClientCapabilities(
+    serverId: string
+  ): ClientCapabilityOptions | undefined {
+    const sent =
+      this.liveClientStates.get(serverId)?.initializedClientCapabilities;
+    if (sent) return sent;
+    const config = this.registeredServers.get(serverId)?.config;
+    return config ? this.buildCapabilities(serverId, config) : undefined;
   }
 
   /**
@@ -3369,6 +3460,12 @@ export class MCPClientManager {
         throw new Error(`MCP server "${serverId}" connection was cancelled.`);
       }
 
+      // All transports have finished negotiation here. A rejected reply goes
+      // through connection cleanup without triggering another transport attempt.
+      const discovery = upstreamClient.getDiscoverResult?.();
+      if (discovery) {
+        requireCompleteDiscovery(discovery, upstreamClient.getNegotiatedProtocolVersion());
+      }
       state.client = client;
       state.transport = transport;
       // Post-negotiation re-resolution: now that the era is known, a
@@ -3385,6 +3482,10 @@ export class MCPClientManager {
       );
       state.connectPromise = undefined;
       this.liveClientStates.set(serverId, state);
+      this.mcpCallTargets.set(serverId, {
+        target: mcpCallTarget({ config, client, transport }),
+        destination: mcpDestinationKey(config),
+      });
 
       // Auto-`setLoggingLevel("debug")` — gated on the server actually
       // advertising the logging capability. The 2026-07-28 stateless
@@ -4781,6 +4882,7 @@ export class MCPClientManager {
       } catch {
         this.toolDeclarationCapture.clear(event.serverId);
       }
+      this.toolCallAnswers.observe(event);
       try {
         this.eventsCapabilityCapture.observe(event);
       } catch {
@@ -5686,7 +5788,7 @@ export class MCPClientManager {
       return;
     }
     if (typed.structuredContent === undefined) {
-      throw new TypeError(
+      throw outputSchemaError(
         `Tool "${toolName}" has an output schema but did not return structured content.`
       );
     }
@@ -5695,7 +5797,7 @@ export class MCPClientManager {
     );
     const validation = validate(typed.structuredContent);
     if (!validation.valid) {
-      throw new TypeError(
+      throw outputSchemaError(
         `Tool "${toolName}" structured content does not match its output schema: ${
           validation.errorMessage ?? "invalid"
         }.`

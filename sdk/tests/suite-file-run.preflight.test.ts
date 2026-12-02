@@ -282,6 +282,38 @@ describe("stage 2 — every selected case is validated before anything runs", ()
     ]);
   });
 
+  it("refuses approval rules and decision checks, which a local run has no client to apply or record", async () => {
+    const decided = `  - id: c_decided
+    title: decided
+    toolApprovals:
+      - tool: cancel_booking
+        action: deny
+    steps:
+      - id: s1
+        kind: prompt
+        prompt: Cancel my booking
+      - id: a1
+        kind: assert
+        assertion:
+          type: approvalDecided
+          toolName: cancel_booking
+          decision: denied
+    assertions:
+      - type: serverAsked
+        messageContains: Which booking
+`;
+    const error = await refused(suite(decided));
+    expect(
+      error.details.problems!.map((problem) => [problem.reason, problem.stepId ?? problem.pointer ?? null])
+    ).toEqual([
+      // A deny rule the local run ignored would let cancel_booking run.
+      ["toolApprovals", null],
+      ["clientDecisionAssertion", "a1"],
+      ["clientDecisionAssertion", "assertions[0]"],
+    ]);
+    expect(fixture.methods).toEqual([]);
+  });
+
   it("refuses gating checks on tool results or per-call latency, which a local run does not capture", async () => {
     const unmeasured = `  - id: c_results
     title: results and latency

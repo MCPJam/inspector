@@ -144,13 +144,6 @@ vi.mock("convex/react", () => ({
         return HOSTS;
       case "projectEnvironments:listEnvironments":
         return environmentsRef.current;
-      case "serverInspections:getEnvironmentToolInventory":
-        return {
-          environmentName: "ChatGPT prod",
-          serverCount: 2,
-          toolCount: 7,
-          capturedAt: 1_700_000_000_000,
-        };
       default:
         return undefined;
     }
@@ -186,13 +179,13 @@ vi.mock("@/hooks/useViews", () => ({
 }));
 
 const generateSwarmPersonaBatchMock = vi.fn();
-const launchJourneyRunMock = vi.fn();
+const launchSwarmRunMock = vi.fn();
 
 vi.mock("@/lib/swarm-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/swarm-api")>();
   return {
     ...actual,
-    launchJourneyRun: (...args: unknown[]) => launchJourneyRunMock(...args),
+    launchSwarmRun: (...args: unknown[]) => launchSwarmRunMock(...args),
     generateSwarmPersonaBatch: (...args: unknown[]) =>
       generateSwarmPersonaBatchMock(...args),
   };
@@ -221,34 +214,11 @@ vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock("@/components/project-environments/environment-picker", () => ({
-  EnvironmentPicker: ({
-    value,
-    onChange,
-    triggerTestId,
-  }: {
-    value: string[];
-    onChange: (next: string[]) => void;
-    triggerTestId?: string;
-  }) => (
-    <button
-      type="button"
-      data-testid={triggerTestId ?? "environments-picker"}
-      onClick={() => {
-        // One click per client, the way the picker's checkboxes read:
-        // [] → [ChatGPT] → [ChatGPT, Claude].
-        if (value.length === 0) onChange(["env-gpt"]);
-        else if (value.length === 1) onChange(["env-gpt", "env-claude"]);
-        else onChange([]);
-      }}
-    >
-      {value.length ? `${value.length} env` : "pick env"}
-    </button>
-  ),
-}));
-
 import { SwarmsTab } from "../SwarmsTab";
+import { saveLastSwarmDescribeSetup } from "../new-swarm-flow-draft";
+import { emptyComposerState } from "@/components/environment-composer/environment-stack";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
+import { startedSwarmLaunch } from "./swarms-tab-test-helpers";
 
 /** Both per-client environments, as the Environments page saved them. */
 function perClientEnvironments() {
@@ -276,22 +246,31 @@ function perClientEnvironments() {
   ];
 }
 
-/** Describe with a paragraph and BOTH per-client environments selected. */
-function describeAcrossBothClients() {
-  // Confirm's judge picker shows a provider logo, which reads the theme from
-  // the provider the app mounts the flow under.
-  render(
+function swarmsTab() {
+  return (
     <PreferencesStoreProvider themeMode="light" themePreset="default">
       <SwarmsTab projectId="proj-1" isAuthenticated createFlow />
-    </PreferencesStoreProvider>,
+    </PreferencesStoreProvider>
   );
-  fireEvent.change(screen.getByTestId("new-swarm-describe-input"), {
-    target: { value: "Finance ops reconciling payouts" },
+}
+
+/** Resume a setup that previously used both named environments. */
+function describeAcrossBothClients() {
+  saveLastSwarmDescribeSetup("proj-1", "user-1", {
+    description: "Finance ops reconciling payouts",
+    reusedIds: [],
+    targetState: {
+      ...emptyComposerState(),
+      environmentIds: ["env-gpt", "env-claude"],
+    },
   });
-  const picker = screen.getByTestId("new-swarm-environments-picker");
-  // Auto-seed already has env-gpt; one click adds env-claude.
-  fireEvent.click(picker);
-  expect(picker).toHaveTextContent("2 env");
+  // Confirm's judge picker shows a provider logo, which reads the theme from
+  // the provider the app mounts the flow under.
+  const view = render(swarmsTab());
+  expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue(
+    "Finance ops reconciling payouts",
+  );
+  return view;
 }
 
 beforeEach(() => {
@@ -303,6 +282,7 @@ beforeEach(() => {
   // The flow mirrors its resumable state into sessionStorage, so a leftover
   // draft would otherwise resume the previous case's slate.
   sessionStorage.clear();
+  localStorage.clear();
   environmentsRef.current = perClientEnvironments();
   let personaSeq = 0;
   let journeySeq = 0;
@@ -313,9 +293,9 @@ beforeEach(() => {
   createJourneyMock.mockImplementation(async () => ({
     _id: `journey-${++journeySeq}`,
   }));
-  launchJourneyRunMock.mockImplementation(async () => ({
-    runId: `run-${++journeySeq}`,
-  }));
+  launchSwarmRunMock.mockImplementation(async (request) =>
+    startedSwarmLaunch(request),
+  );
   generateSwarmPersonaBatchMock.mockResolvedValue({
     personas: [
       {
@@ -331,7 +311,7 @@ beforeEach(() => {
 });
 
 describe("SwarmsTab — a swarm across two per-client environments", () => {
-  it("launches both environments on one wave", async () => {
+  it("launches both environments in one swarm run", async () => {
     describeAcrossBothClients();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
@@ -362,15 +342,13 @@ describe("SwarmsTab — a swarm across two per-client environments", () => {
       expect("rubric" in args).toBe(false);
     }
 
-    // One launch per journey, each in the same wave, and no per-run override:
-    // the journeys already carry the selection, so restating it would be one.
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
-    const waveIds = new Set(
-      launchJourneyRunMock.mock.calls.map((call) => call[0].swarmRunGroupId)
-    );
-    expect(waveIds.size).toBe(1);
-    for (const [args] of launchJourneyRunMock.mock.calls) {
-      expect("environmentIds" in args).toBe(false);
+    // One launch for both journeys, and no per-run override: the journeys
+    // already carry the selection, so restating it would be one.
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    const { goals } = launchSwarmRunMock.mock.calls[0]![0];
+    expect(goals).toHaveLength(2);
+    for (const goal of goals) {
+      expect("environmentIds" in goal).toBe(false);
     }
     await screen.findByTestId("new-swarm-running-step");
   });
@@ -381,17 +359,20 @@ describe("SwarmsTab — a swarm across two per-client environments", () => {
     // dropped it would produce a single-client swarm presented as a
     // comparison, so it fails with a sentence naming the fix — and writes
     // nothing.
+    const { rerender } = describeAcrossBothClients();
     environmentsRef.current = [perClientEnvironments()[0]];
-    describeAcrossBothClients();
+    rerender(swarmsTab());
 
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /no longer available\. Remove it and pick another/i
     );
+    fireEvent.click(screen.getByRole("button", { name: "Edit setup" }));
+    expect(screen.getByTestId("new-swarm-clients-picker")).toBeEnabled();
     expect(generateSwarmPersonaBatchMock).not.toHaveBeenCalled();
     expect(createSwarmMock).not.toHaveBeenCalled();
     expect(createJourneyMock).not.toHaveBeenCalled();
-    expect(launchJourneyRunMock).not.toHaveBeenCalled();
+    expect(launchSwarmRunMock).not.toHaveBeenCalled();
   });
 });
