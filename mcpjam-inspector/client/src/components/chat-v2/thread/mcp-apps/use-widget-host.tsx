@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ClientCspToastGroup } from "@/lib/client-csp-toast";
+import { withoutThemeBoundColors } from "@/lib/host-context-colors";
 import {
   HOSTED_MODE,
   SANDBOX_ORIGIN,
@@ -41,6 +42,7 @@ import { useSavedClient, useEffectiveHostContext } from "@/contexts/saved-client
 import { useUIPlaygroundStore } from "@/stores/ui-playground-store";
 import { usePaneDisplay } from "@/contexts/pane-display-context";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
+import { useAppsBridgeObservations } from "@/lib/server-canvas/use-apps-bridge-observations";
 import { useWidgetDebugStore } from "@/stores/widget-debug-store";
 import type { CspViolation } from "@/stores/widget-debug-store";
 import { compareCspPolicies } from "../csp-workbench/csp-header";
@@ -266,28 +268,7 @@ export function useWidgetHost(): WidgetHostImpl {
     };
     const configuredTheme = extractHostTheme(effectiveHostContext);
     if (configuredTheme && configuredTheme !== paneTheme) {
-      // A saved client's concrete --color-* values are bound to its own
-      // theme. When the pane overrides that theme they must fall back to
-      // the host preset's per-theme palette; `light-dark()` values already
-      // follow the new theme via color-scheme and stay.
-      const styles = next.styles;
-      if (styles && typeof styles === "object" && !Array.isArray(styles)) {
-        const variables = (styles as { variables?: unknown }).variables;
-        if (
-          variables &&
-          typeof variables === "object" &&
-          !Array.isArray(variables)
-        ) {
-          const filtered = Object.fromEntries(
-            Object.entries(variables).filter(
-              ([key, value]) =>
-                !key.startsWith("--color-") ||
-                (typeof value === "string" && value.includes("light-dark(")),
-            ),
-          );
-          next.styles = { ...styles, variables: filtered };
-        }
-      }
+      return withoutThemeBoundColors(next);
     }
     return next;
   }, [effectiveHostContext, paneTheme]);
@@ -298,6 +279,9 @@ export function useWidgetHost(): WidgetHostImpl {
   const playgroundCapabilities = useUIPlaygroundStore((s) => s.capabilities);
   const playgroundSafeAreaInsets = useUIPlaygroundStore(
     (s) => s.safeAreaInsets,
+  );
+  const playgroundSafeAreaPreset = useUIPlaygroundStore(
+    (s) => s.safeAreaPreset,
   );
   const sharedDeviceType = useUIPlaygroundStore((s) => s.deviceType);
   const playgroundDeviceType = paneDisplay?.deviceType ?? sharedDeviceType;
@@ -321,6 +305,10 @@ export function useWidgetHost(): WidgetHostImpl {
       playgroundDisplayMode: savedClient ? extractHostDisplayMode(draftHostContext) ?? "inline" : playgroundDisplayMode,
       playgroundCapabilities: savedClient ? extractHostDeviceCapabilities(draftHostContext) : playgroundCapabilities,
       playgroundSafeAreaInsets: savedClient ? extractHostSafeAreaInsets(draftHostContext) : playgroundSafeAreaInsets,
+      playgroundSafeAreaOverride:
+        !savedClient &&
+        isPlaygroundActive &&
+        playgroundSafeAreaPreset !== "none",
       playgroundDeviceType,
     }),
     [
@@ -338,6 +326,7 @@ export function useWidgetHost(): WidgetHostImpl {
       playgroundDisplayMode,
       playgroundCapabilities,
       playgroundSafeAreaInsets,
+      playgroundSafeAreaPreset,
       playgroundDeviceType,
     ],
   );
@@ -395,7 +384,10 @@ export function useWidgetHost(): WidgetHostImpl {
   const setWidgetHtml = useWidgetDebugStore((s) => s.setWidgetHtml);
   const setSandboxApplied = useWidgetDebugStore((s) => s.setSandboxApplied);
   const appendLifecycle = useWidgetDebugStore((s) => s.appendLifecycle);
-  const addTrafficLog = useTrafficLogStore((s) => s.addLog);
+  // Logged bridge traffic also feeds the server canvas's observed features.
+  const addTrafficLog = useAppsBridgeObservations(
+    useTrafficLogStore((s) => s.addLog),
+  );
   const cspTelemetryLimiterRef = useRef(new CspViolationTelemetryLimiter());
   const cspToastGroupRef = useRef(
     new ClientCspToastGroup(

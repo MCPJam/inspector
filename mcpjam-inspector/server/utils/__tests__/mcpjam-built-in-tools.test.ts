@@ -187,6 +187,14 @@ describe("workspace tool catalog", () => {
       "list_directory_submission_findings",
       "get_directory_submission_finding",
       "export_directory_submission",
+      "get_publishing_pack",
+      "generate_publishing_pack",
+      "update_publishing_pack",
+      "verify_publishing_pack_video",
+      "save_publishing_pack_revision",
+      "list_publishing_pack_revisions",
+      "compare_publishing_pack",
+      "download_publishing_pack",
       "list_directory_submission_events",
       "record_directory_submission_status",
       "record_directory_submission_snapshot",
@@ -260,6 +268,9 @@ describe("workspace tool catalog", () => {
       "list_goal_runs",
       "get_goal_run",
       "list_goal_run_sessions",
+      "get_swarm_run",
+      "list_swarm_run_sessions",
+      "plan_swarm_run",
       "list_swarms",
       "get_swarm",
       "create_swarm",
@@ -511,7 +522,7 @@ describe("live server operations", () => {
     });
   });
 
-  it("fails deterministically for stdio servers instead of a connect error", async () => {
+  it("diagnoses a stdio server deterministically instead of attempting a connect", async () => {
     const { client, calls } = makeClient({
       "GET /api/v1/projects": () => ({ json: PROJECTS_PAGE }),
       "GET /api/v1/projects/proj_1/servers": () => ({ json: SERVERS_PAGE }),
@@ -523,9 +534,10 @@ describe("live server operations", () => {
 
     const result = (await execTool(builtTool, {
       server: "Local stdio",
-    })) as { error: string };
+    })) as { report: { status: string; connection: { detail: string } } };
 
-    expect(result.error).toMatch(/stdio servers are not supported/);
+    expect(result.report.status).toBe("error");
+    expect(result.report.connection.detail).toMatch(/local command \(stdio\)/);
     expect(calls.some((call) => call.method === "POST")).toBe(false);
   });
 

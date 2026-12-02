@@ -58,6 +58,7 @@ import {
 } from "./backend-client.js";
 import type {
   ReviewerAttemptView,
+  ReviewerAttemptWrite,
   ReviewerSignInOutcome,
 } from "./reviewer-sign-in.js";
 import {
@@ -68,7 +69,9 @@ import {
   type ReadinessPublisher,
 } from "./runner.js";
 import { requestTestArgumentDrafts } from "./test-argument-drafts.js";
-import { runDirectoryTestPlan } from "./test-plan-run.js";
+import { saveRehearsalMedia } from "./rehearsal-media.js";
+import type { RehearsalCollection } from "./emulator-rehearsal.js";
+import { runDirectoryTestPlan, type DirectoryToolTestReport } from "./test-plan-run.js";
 import {
   ReadinessPackageUnreadableError,
   readRunPackage,
@@ -84,6 +87,7 @@ import {
   redactConformanceReportForSharing,
   type DirectoryFeatureClaim,
   type DirectoryReviewerIdentityEvidence,
+  type DirectoryReviewerPathEvidence,
   type DirectoryFlow,
   type DirectoryLazyAuthProbeConfig,
   type OpenAISubmissionMode,
@@ -131,6 +135,7 @@ export interface ExecuteHostedReadinessOptions {
    * takes no attempt, so the run joins it before anything dials.
    */
   reviewerAttemptId?: string;
+  saveRehearsalMedia?: typeof saveRehearsalMedia;
   /**
    * Rehearses the reviewer's sign-in on the attempt the run joined, before
    * grading. The routes inject the live rehearsal, so a run without one, and
@@ -327,41 +332,76 @@ async function reviewerFor(
   options: ExecuteHostedReadinessOptions,
   signIn: ReviewerSignInOutcome | undefined,
 ): Promise<ReadinessReviewerAccount> {
-  if (signIn?.kind !== "connected") return options.reviewer ?? NO_REVIEWER_ACCOUNT;
+  if (signIn?.kind !== "connected")
+    return options.reviewer ?? NO_REVIEWER_ACCOUNT;
   const known = options.reviewer;
-  if (known && "accountId" in known && known.accountId === signIn.reviewerAccountId) {
+  if (
+    known &&
+    "accountId" in known &&
+    known.accountId === signIn.reviewerAccountId
+  ) {
     return known;
   }
   return options.authorizeReviewer
     ? options.authorizeReviewer(signIn.reviewerAccountId)
-    : { missing: "MCPJam could not use the reviewer account this run connected. Run again." };
+    : {
+        missing:
+          "MCPJam could not use the reviewer account this run connected. Run again.",
+      };
 }
 
 /**
- * How a connected attempt ends once the run graded with it: failed when the
- * identity check named another account or tenant, passed otherwise, saying
- * who signed in and whether the identity was checked.
+ * How a connected attempt ends once the run graded with it, saying who signed
+ * in and what the identity check found.
+ *
+ * FAILS CLOSED. It passes when the check confirmed the reviewer, or when the
+ * submission named no identity tool to check with. A check that was asked
+ * for and could not be made (the tool erred, its result lacked the field, the
+ * reviewer's session failed, or its settings are unusable) fails, like one
+ * that named another account or tenant: neither shows who MCPJam signed in as.
  */
 export function attemptEnding(
   signIn: Extract<ReviewerSignInOutcome, { kind: "connected" }>,
   identity: DirectoryReviewerIdentityEvidence | undefined,
-): { outcome: "passed" | "failed"; detail: string } {
+): ReviewerAttemptWrite {
   const who =
     signIn.signedInBy === "person"
       ? "A person signed in as the reviewer through the handoff link"
       : "MCPJam signed in as the reviewer from a clean browser";
   const why = (identity?.reason ?? "").replace(/[.\s]*$/, "");
-  if (identity?.outcome === "wrong-account" || identity?.outcome === "wrong-tenant") {
-    const what = identity.outcome === "wrong-account" ? "account" : "organization";
+  if (
+    identity?.outcome === "wrong-account" ||
+    identity?.outcome === "wrong-tenant"
+  ) {
+    const what =
+      identity.outcome === "wrong-account" ? "account" : "organization";
     return {
       outcome: "failed",
       detail: `${who}, but the identity check found a different ${what} than the submission names${why ? `: ${why}` : ""}. Check the reviewer credentials and tenant, then start a new attempt.`,
     };
   }
+  if (identity?.outcome !== "verified" && !identity?.notAsked) {
+    if (signIn.signedInBy === "person") {
+      const reason = `The reviewer signed in, but the identity check could not run${why ? `: ${why}` : ""}.`;
+      return {
+        stage: { stage: "identity", status: "blocked", detail: reason },
+        waitingFor: {
+          reason,
+          action: "Check the server and the identity tool settings, then resume to retry verification with the connected reviewer account.",
+        },
+      };
+    }
+    return {
+      outcome: "failed",
+      detail: `${who}, but MCPJam could not confirm who it signed in as${why ? `: ${why}` : ""}. Fix the identity tool settings under Reviewer check, then start a new attempt.`,
+    };
+  }
   const checked =
     identity?.outcome === "verified"
-      ? "the identity check confirmed the reviewer"
-      : `the identity was not checked${why ? ` (${why})` : ""}`;
+      ? identity.expected?.identity
+        ? "the identity check confirmed the reviewer"
+        : "the organization check passed; account identity was not checked"
+      : "the submission names no identity tool, so the identity was not checked";
   return {
     outcome: "passed",
     detail: `${who}, connected the reviewer account and graded the submission; ${checked}.`,
@@ -375,7 +415,7 @@ export function attemptEnding(
 async function endAttempt(
   lease: ReadinessLease,
   attemptId: string,
-  ending: { outcome: "passed" | "failed"; detail: string },
+  ending: ReviewerAttemptWrite,
 ) {
   try {
     await recordReviewerAttempt(lease, attemptId, ending);
@@ -489,8 +529,41 @@ export async function executeHostedReadinessRun(
       ? await readRunPackage(lease)
       : undefined;
     const reviewer = await reviewerFor(options, signIn);
+    const saveMedia = options.saveRehearsalMedia ?? saveRehearsalMedia;
+    const emulator: RehearsalCollection = { ...(signIn?.kind === "connected" && options.reviewerAttemptId && { reviewerAttemptId: options.reviewerAttemptId }), marketplace: options.publisher === "claude" ? "claude" : "openai", widgets: [], saveMedia: (caseId, media) => saveMedia(lease, caseId, media, controller.signal) };
+    let toolTests: DirectoryToolTestReport | undefined;
+    const runTests = async (reviewerPath?: DirectoryReviewerPathEvidence) => {
+      toolTests = options.submissionId
+      ? await runDirectoryTestPlan({
+          lease,
+          ...(options.publisher !== "muse" && { emulator }),
+          target: options.target,
+          fetchFn: options.fetchFn,
+          // As the reviewer checks: the reviewer account, never `mcpHeaders`,
+          // and not at all once its identity check names someone else.
+          // With no sign-in, as a directory's reviewer: with no credential,
+          // and with no reviewer account's fixtures or identity either.
+          ...(directoryDeclaresNoSignIn(submission?.answers ?? [])
+            ? { reviewer: NO_SIGN_IN }
+            : {
+                reviewer,
+                fixtures: reviewerPath?.fixtures,
+                identity: reviewerPath?.identity,
+              }),
+          signal: controller.signal,
+          deadlineAt: startedAtMs + RUN_DEADLINE_MS,
+          // The same opt-in: drafting sends the tools' text to a model.
+          requestDrafts: options.includeLlmObservations
+            ? (request) => requestTestArgumentDrafts(lease, request)
+            : undefined,
+        })
+      : undefined;
+
+      return emulator.widgets;
+    };
     const { result, reviewerPath } = await runDirectoryReadiness({
       publisher: options.publisher,
+      observeWidgets: runTests,
       target: options.target,
       submissionMode: options.submissionMode,
       mcpHeaders: options.mcpHeaders,
@@ -523,31 +596,7 @@ export async function executeHostedReadinessRun(
         : undefined,
     });
 
-    // Test plans belong to submissions, so only a submission run has one.
-    const toolTests = options.submissionId
-      ? await runDirectoryTestPlan({
-          lease,
-          target: options.target,
-          fetchFn: options.fetchFn,
-          // As the reviewer checks: the reviewer account, never `mcpHeaders`,
-          // and not at all once its identity check names someone else.
-          // With no sign-in, as a directory's reviewer: with no credential,
-          // and with no reviewer account's fixtures or identity either.
-          ...(directoryDeclaresNoSignIn(submission?.answers ?? [])
-            ? { reviewer: NO_SIGN_IN }
-            : {
-                reviewer,
-                fixtures: reviewerPath?.fixtures,
-                identity: reviewerPath?.identity,
-              }),
-          signal: controller.signal,
-          deadlineAt: startedAtMs + RUN_DEADLINE_MS,
-          // The same opt-in: drafting sends the tools' text to a model.
-          requestDrafts: options.includeLlmObservations
-            ? (request) => requestTestArgumentDrafts(lease, request)
-            : undefined,
-        })
-      : undefined;
+    if (options.publisher !== "openai") await runTests(reviewerPath);
 
     if (signIn?.kind === "connected" && options.reviewerAttemptId) {
       await endAttempt(
@@ -599,6 +648,7 @@ export async function executeHostedReadinessRun(
         ...(runPackage ? { gradedPluginVersion: runPackage.version } : {}),
         // Redacted where it is built, so the plan issues' codes stay readable.
         ...(toolTests ? { toolTests } : {}),
+        ...(emulator.selected ? { publishingRehearsal: emulator.selected } : {}),
       },
     );
 

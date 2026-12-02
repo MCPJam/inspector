@@ -261,6 +261,7 @@ import {
 } from "../../../utils/harness/playground-box.js";
 import { MCPClientManager } from "@mcpjam/sdk";
 import { TurnTiming } from "../../../utils/turn-timing.js";
+import { DEMOTED_SYSTEM_MESSAGE_LABEL } from "../../../utils/history-provenance.js";
 
 describe("web routes — chat-v2 hosted mode", () => {
   const originalFetch = global.fetch;
@@ -555,12 +556,16 @@ describe("web routes — chat-v2 hosted mode", () => {
         surface: "preview",
         modelId: "openai/gpt-5-mini",
         modelSource: "mcpjam",
-      })
+      }),
+      expect.anything(),
     );
     // Non-direct flows must NOT send hostConfig — backend skips with
     // missing_field, which is the desired behavior for scenario/serverShare.
     const persistArgs = persistChatSessionToConvexMock.mock.calls[0][0];
     expect(persistArgs.hostConfig).toBeUndefined();
+    // The request context, so a failed save is logged as a typed event.
+    const persistContext = persistChatSessionToConvexMock.mock.calls[0][1];
+    expect(persistContext.req.raw).toBeInstanceOf(Request);
   });
 
   it("validates a pageTools snapshot and forwards it, so a hosted turn can offer a page's own tools", async () => {
@@ -1020,6 +1025,41 @@ describe("web routes — chat-v2 hosted mode", () => {
     expect(handleMCPJamFreeChatModelMock).not.toHaveBeenCalled();
   });
 
+  it("asks a signed-out visitor to sign in before a share link's harness turn", async () => {
+    const { app, token } = createWebTestApp();
+    // The backend's answer when the link's client runs a harness that a
+    // signed-in guest would get.
+    fetchScenarioRuntimeConfigMock.mockResolvedValue({
+      ok: false,
+      status: 401,
+      code: "SCENARIO_SIGN_IN_REQUIRED",
+      error: "Sign in to preview this scenario.",
+    });
+
+    const response = await postJson(
+      app,
+      "/api/web/chat-v2",
+      {
+        projectId: "project-1",
+        selectedServerIds: ["server-1"],
+        scenarioId: "cbx_1",
+        accessVersion: 1,
+        chatSessionId: "chat-cb-sign-in",
+        messages: [{ role: "user", parts: [{ type: "text", text: "hi" }] }],
+        model: { id: "openai/gpt-5-mini", provider: "openai", name: "GPT-5 Mini" },
+      },
+      token
+    );
+
+    // `details.code` is what the share-link page reads to replace the chat
+    // with its sign-in prompt (`classifyScenarioAccessError`).
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      details: { code: "SCENARIO_SIGN_IN_REQUIRED" },
+    });
+    expect(handleMCPJamFreeChatModelMock).not.toHaveBeenCalled();
+  });
+
   it("a scenario session ignores a stray hostId (scenario path wins)", async () => {
     const { app, token } = createWebTestApp();
 
@@ -1213,6 +1253,44 @@ describe("web routes — chat-v2 hosted mode", () => {
     );
   });
 
+  it("forwards a multi-model column for hosted direct chats", async () => {
+    const { app, token } = createWebTestApp();
+    const multiModel = {
+      groupId: "group-1",
+      position: 1,
+      columnKind: "model",
+      compareId: "openai/gpt-5-mini",
+    };
+
+    const response = await postJson(
+      app,
+      "/api/web/chat-v2",
+      {
+        projectId: "project-1",
+        selectedServerIds: ["server-1"],
+        selectedServerNames: ["Asana"],
+        chatSessionId: "chat-session-column",
+        multiModel,
+        messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+        model: {
+          id: "openai/gpt-5-mini",
+          provider: "openai",
+          name: "GPT-5 Mini",
+        },
+      },
+      token
+    );
+
+    expect(response.status).toBe(200);
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatSessionId: "chat-session-column",
+        multiModel,
+      }),
+      expect.anything(),
+    );
+  });
+
   it("forwards directVisibility for hosted direct chats", async () => {
     const { app, token } = createWebTestApp();
 
@@ -1261,7 +1339,8 @@ describe("web routes — chat-v2 hosted mode", () => {
           // resolvedTemperature from prepareChatV2Mock default (0.7)
           temperature: 0.7,
         }),
-      })
+      }),
+      expect.anything(),
     );
     const persistArgs = persistChatSessionToConvexMock.mock.calls[0][0];
     expect(
@@ -1307,7 +1386,8 @@ describe("web routes — chat-v2 hosted mode", () => {
         resumeConfig: expect.objectContaining({
           modelVisibleMcpToolResults: resolvedImagePolicyMatcher(false),
         }),
-      })
+      }),
+      expect.anything(),
     );
   });
 
@@ -1452,6 +1532,57 @@ describe("web routes — chat-v2 hosted mode", () => {
         chatSessionId: "chat-session-senders",
         directVisibility: "project",
         messages: [
+          {
+            role: "user",
+            parts: [{ type: "text", text: "hello from alice" }],
+            metadata: { senderUserId: "u-alice" },
+          },
+        ],
+        model: {
+          id: "openai/gpt-5-mini",
+          provider: "openai",
+          name: "GPT-5 Mini",
+        },
+      },
+      token
+    );
+
+    expect(response.status).toBe(200);
+    const persistArgs = persistChatSessionToConvexMock.mock.calls[0][0];
+    expect(persistArgs.sessionMessages).toEqual([
+      {
+        role: "user",
+        content: "preview request",
+        senderUserId: "u-alice",
+      },
+    ]);
+  });
+
+  it("keeps sender metadata on the right message when the history opens with an old instruction message", async () => {
+    const { app, token } = createWebTestApp();
+
+    const response = await postJson(
+      app,
+      "/api/web/chat-v2",
+      {
+        projectId: "project-1",
+        selectedServerIds: ["server-1"],
+        chatSessionId: "chat-session-senders-legacy",
+        directVisibility: "project",
+        messages: [
+          // How a saved chat's `Server docs instructions:` system message
+          // reaches this route: a user message under the demotion label. The
+          // model never sees it, and neither may the sender pairing count it.
+          {
+            role: "user",
+            parts: [
+              { type: "text", text: DEMOTED_SYSTEM_MESSAGE_LABEL },
+              {
+                type: "text",
+                text: "Server docs instructions: Search first.",
+              },
+            ],
+          },
           {
             role: "user",
             parts: [{ type: "text", text: "hello from alice" }],

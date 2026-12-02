@@ -74,6 +74,13 @@ on:
         required: false
         type: boolean
         default: false
+      macos_runner:
+        description: >-
+          Runner label for every macOS leg (default `macos-latest`). A release
+          passes an Apple Silicon label outside GitHub's five-job macOS cap.
+        required: false
+        type: string
+        default: ""
     outputs:
       conformance_version:
         description: The identifier to stamp into `lifecycleConformanceVersion`.
@@ -95,6 +102,11 @@ on:
         default: ""
       runtime_pack_versions:
         description: Other runtimes' pinned published packs, `<harnessId>=<version>` pairs (empty builds source).
+        required: false
+        type: string
+        default: ""
+      macos_runner:
+        description: Runner label for every macOS leg (empty means macos-latest).
         required: false
         type: string
         default: ""
@@ -176,6 +188,7 @@ jobs:
           RUNTIME_INPUT: ${{ inputs.runtime_pack_versions }}
           HARNESSES: ${{ inputs.harnesses }}
           CERTIFIED_ONLY: ${{ inputs.certified_only }}
+          MACOS_RUNNER: ${{ inputs.macos_runner }}
         run: node mcpjam-inspector/scripts/plan-local-harness-conformance.mjs >> "$GITHUB_OUTPUT"
 
   unit:
@@ -194,10 +207,25 @@ jobs:
       # From the REPO ROOT: this is an npm workspace, so dependencies install
       # and hoist there. Installing inside the package produces a second,
       # partial tree and the adapter ends up in neither place the build looks.
+      #
+      # Up to three attempts, and every install step below runs this same
+      # script. A registry download that stalls after its response has started
+      # fails `npm ci` with EIDLETIMEOUT, and npm's own fetch retries cover
+      # only requests that have not answered yet. `npm ci` deletes
+      # node_modules first, so each attempt starts clean.
       - name: Install workspace dependencies
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-        run: npm ci --legacy-peer-deps
+        run: &npm-ci-with-retry |
+          for attempt in 1 2 3; do
+            status=0
+            npm ci --legacy-peer-deps || status=$?
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            echo "::warning::npm ci attempt $attempt of 3 failed with exit code $status."
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 15)); fi
+          done
+          echo "::error::npm ci failed on all 3 attempts."
+          exit "$status"
       # Advisory, as in lint.yml: merging publishes the pack a moved
       # fingerprint describes. The release gate is where it must match.
       - name: Report pack input fingerprints
@@ -328,7 +356,7 @@ jobs:
         if: steps.deps.outputs.cache-hit != 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-        run: npm ci --legacy-peer-deps
+        run: *npm-ci-with-retry
       # What `npm ci` writes outside node_modules: the telemetry catalogs.
       - name: Run the install-time generators
         if: steps.deps.outputs.cache-hit == 'true'
@@ -572,7 +600,7 @@ jobs:
       - name: Install workspace dependencies
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-        run: npm ci --legacy-peer-deps
+        run: *npm-ci-with-retry
 
       # The Job Object launcher is what whole-tree cleanup rests on here, so a
       # conformance run without it is not testing Windows support — it is
@@ -834,7 +862,7 @@ jobs:
         if: steps.deps.outputs.cache-hit != 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-        run: npm ci --legacy-peer-deps
+        run: *npm-ci-with-retry
       - name: Run the install-time generators
         if: steps.deps.outputs.cache-hit == 'true'
         run: npm run prepare
@@ -1106,7 +1134,7 @@ jobs:
         if: steps.deps.outputs.cache-hit != 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-        run: npm ci --legacy-peer-deps
+        run: *npm-ci-with-retry
       - name: Run the install-time generators
         if: steps.deps.outputs.cache-hit == 'true'
         run: npm run prepare

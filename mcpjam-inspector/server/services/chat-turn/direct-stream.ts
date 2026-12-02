@@ -6,12 +6,17 @@ import {
   type UIMessageChunk,
 } from "ai";
 import type { ModelMessage, ProviderOptions } from "@ai-sdk/provider-utils";
-import { describeError, describeAsSlug } from "@mcpjam/sdk";
+import {
+  CONTEXT_LENGTH_EXCEEDED_MESSAGE,
+  describeError,
+  describeAsSlug,
+} from "@mcpjam/sdk";
 import type {
   ProgressiveToolPlan,
   ToolDiscoveryState,
 } from "@mcpjam/sdk";
 import { isAbortError } from "@/shared/abort-errors";
+import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { PersistChatOutcome } from "../../utils/chat-ingestion.js";
 import { writePersistReceipt } from "../../utils/chat-ingestion.js";
 import {
@@ -40,7 +45,7 @@ import {
 } from "../../utils/direct-chat-scope-step-up.js";
 import type { MrtrEngineResume } from "../../utils/mrtr-hosted-chat.js";
 
-function formatStreamError(error: unknown, provider?: string): string {
+export function formatStreamError(error: unknown, provider?: string): string {
   if (!(error instanceof Error)) {
     return String(error);
   }
@@ -60,6 +65,20 @@ function formatStreamError(error: unknown, provider?: string): string {
     "responseBody" in error && typeof error.responseBody === "string"
       ? error.responseBody
       : undefined;
+
+  // A chat too long for the model, answered like the backend answers it.
+  // Before the overload check, which matches "overloaded" anywhere in the
+  // body: OpenRouter bodies list other providers' failed attempts.
+  if (normalized.slug === "provider/context_length_exceeded") {
+    return JSON.stringify({
+      code: "context_length_exceeded",
+      message: CONTEXT_LENGTH_EXCEEDED_MESSAGE,
+      statusCode,
+      isRetryable: false,
+      details: responseBody ?? error.message,
+      normalized,
+    });
+  }
   if (
     isProviderOverloadError({
       message: error.message,
@@ -144,6 +163,7 @@ export function streamDirectChatWithLiveTrace(options: {
   onLiveTextDelta?: RunDirectChatTurnOptions["onLiveTextDelta"];
   onEngineError?: RunDirectChatTurnOptions["onEngineError"];
   transformStepMessages?: RunDirectChatTurnOptions["transformStepMessages"];
+  priceStepCall?: RunDirectChatTurnOptions["priceStepCall"];
   onPersistError?: RunDirectChatTurnOptions["onPersistError"];
   onStreamComplete?: () => void | Promise<void>;
   formatError?: (error: unknown) => string;
@@ -165,6 +185,8 @@ export function streamDirectChatWithLiveTrace(options: {
   settleSuspendedHistoryToolCall?: SettleSuspendedToolCall;
   shouldPauseAfterStep?: () => boolean;
   suspendedToolCallIds?: () => ReadonlySet<string>;
+  /** The MCP event that started this turn, echoed on `turn_start`. */
+  eventAtTurn?: EventAtTurn;
 }): Response {
   const {
     provider,
@@ -182,6 +204,7 @@ export function streamDirectChatWithLiveTrace(options: {
     settleSuspendedHistoryToolCall,
     shouldPauseAfterStep,
     suspendedToolCallIds,
+    eventAtTurn,
     ...turnOptions
   } = options;
   // `runDirectChatTurn` awaits `onPersist` but discards its return value, so
@@ -246,7 +269,7 @@ export function streamDirectChatWithLiveTrace(options: {
         settleSuspendedToolCall: settleSuspendedHistoryToolCall,
       });
       if (!shouldRunModel) return;
-      const traceEvents = buildDirectChatTraceCallbacks(writer);
+      const traceEvents = buildDirectChatTraceCallbacks(writer, eventAtTurn);
       handle = runDirectChatTurn({
         ...turnOptions,
         // Logical provider for span metadata (OTel gen_ai.provider.name).

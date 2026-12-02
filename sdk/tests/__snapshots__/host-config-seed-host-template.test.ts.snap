@@ -38,6 +38,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -79,6 +80,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -226,6 +228,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {},
+      },
       "initialize": {
         "clientInfo": {
           "name": "openai-mcp",
@@ -243,9 +248,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -393,6 +399,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {},
+      },
       "initialize": {
         "clientInfo": {
           "name": "openai-mcp",
@@ -410,9 +419,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -569,6 +579,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "openai-mcp (Codex)",
@@ -586,9 +601,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -745,6 +761,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "openai-mcp (Codex)",
@@ -762,9 +783,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -928,6 +950,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "openai-mcp (Codex)",
@@ -945,9 +972,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -1111,6 +1139,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "openai-mcp (Codex)",
@@ -1128,9 +1161,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -1285,6 +1319,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {},
+      },
       "initialize": {
         "clientInfo": {
           "name": "openai-mcp",
@@ -1306,9 +1343,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -1463,6 +1501,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {},
+      },
       "initialize": {
         "clientInfo": {
           "name": "openai-mcp",
@@ -1484,9 +1525,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -1823,6 +1865,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -2159,6 +2202,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -2496,6 +2540,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -2833,6 +2878,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -2845,19 +2891,17 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "clientCapabilities": {
       "elicitation": {
         "form": {},
-        "url": {},
       },
-      "extensions": {
-        "io.modelcontextprotocol/tasks": {},
+      "roots": {
+        "listChanged": true,
       },
-      "roots": {},
     },
     "computer": {
       "kind": "personal",
     },
     "connectionDefaults": {
       "headers": {},
-      "requestTimeout": 10000,
+      "requestTimeout": 300000,
     },
     "harness": "claude-code",
     "hostCapabilitiesOverride": {},
@@ -2869,7 +2913,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "description": "Anthropic's agentic coding tool",
           "name": "claude-code",
           "title": "Claude Code",
-          "version": "2.1.312",
+          "version": "2.1.290",
           "websiteUrl": "https://claude.com/claude-code",
         },
         "supportedProtocolVersions": [
@@ -2890,8 +2934,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
     "progressiveToolDiscovery": true,
-    "requireToolApproval": false,
+    "requireToolApproval": true,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -2904,19 +2949,17 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "clientCapabilities": {
       "elicitation": {
         "form": {},
-        "url": {},
       },
-      "extensions": {
-        "io.modelcontextprotocol/tasks": {},
+      "roots": {
+        "listChanged": true,
       },
-      "roots": {},
     },
     "computer": {
       "kind": "personal",
     },
     "connectionDefaults": {
       "headers": {},
-      "requestTimeout": 10000,
+      "requestTimeout": 300000,
     },
     "harness": "claude-code",
     "hostCapabilitiesOverride": {},
@@ -2928,7 +2971,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "description": "Anthropic's agentic coding tool",
           "name": "claude-code",
           "title": "Claude Code",
-          "version": "2.1.312",
+          "version": "2.1.290",
           "websiteUrl": "https://claude.com/claude-code",
         },
         "supportedProtocolVersions": [
@@ -2949,8 +2992,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
     "progressiveToolDiscovery": true,
-    "requireToolApproval": false,
+    "requireToolApproval": true,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -2976,7 +3020,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
-      "downloadFile": {},
       "logging": {},
       "message": {
         "text": {},
@@ -3181,7 +3224,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": true,
+          "downloadFile": false,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
@@ -3261,10 +3304,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "mode": "declared",
           },
           "permissions": {
-            "allow": {
-              "clipboardWrite": true,
-            },
-            "mode": "custom",
+            "mode": "deny-all",
           },
           "sameOriginAppIframe": true,
           "sandboxAttrs": [
@@ -3302,6 +3342,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "optionalServerIds": [],
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -3327,7 +3368,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
-      "downloadFile": {},
       "logging": {},
       "message": {
         "text": {},
@@ -3532,7 +3572,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": true,
+          "downloadFile": false,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
@@ -3612,10 +3652,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "mode": "declared",
           },
           "permissions": {
-            "allow": {
-              "clipboardWrite": true,
-            },
-            "mode": "custom",
+            "mode": "deny-all",
           },
           "sameOriginAppIframe": true,
           "sandboxAttrs": [
@@ -3653,6 +3690,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "optionalServerIds": [],
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -4005,6 +4043,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "optionalServerIds": [],
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -4357,6 +4396,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "optionalServerIds": [],
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -4393,6 +4433,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -4429,6 +4470,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -4449,7 +4491,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "connectionDefaults": {
       "headers": {},
-      "requestTimeout": 10000,
+      "requestTimeout": 300000,
     },
     "harness": "codex",
     "hostCapabilitiesOverride": {},
@@ -4489,7 +4531,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "clientInfo": {
           "name": "codex-mcp-client",
           "title": "Codex",
-          "version": "0.168.0",
+          "version": "0.163.0",
         },
         "supportedProtocolVersions": [
           "2025-06-18",
@@ -4505,8 +4547,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
     "progressiveToolDiscovery": true,
-    "requireToolApproval": false,
+    "requireToolApproval": true,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -4527,7 +4570,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "connectionDefaults": {
       "headers": {},
-      "requestTimeout": 10000,
+      "requestTimeout": 300000,
     },
     "harness": "codex",
     "hostCapabilitiesOverride": {},
@@ -4567,7 +4610,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "clientInfo": {
           "name": "codex-mcp-client",
           "title": "Codex",
-          "version": "0.168.0",
+          "version": "0.163.0",
         },
         "supportedProtocolVersions": [
           "2025-06-18",
@@ -4583,8 +4626,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
     "progressiveToolDiscovery": true,
-    "requireToolApproval": false,
+    "requireToolApproval": true,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -4675,7 +4719,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": false,
+          "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
@@ -4684,7 +4728,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "resourcePrefersBorder": true,
           "resourceTeardown": false,
           "safeAreaInsets": true,
-          "sandboxPermissions": false,
+          "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
           "toolCancelled": false,
@@ -4736,7 +4780,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1103.60933",
+            "version": "26.1120.50957",
           },
         },
       },
@@ -4764,6 +4808,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -4854,7 +4899,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": false,
+          "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
@@ -4863,7 +4908,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "resourcePrefersBorder": true,
           "resourceTeardown": false,
           "safeAreaInsets": true,
-          "sandboxPermissions": false,
+          "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
           "toolCancelled": false,
@@ -4915,7 +4960,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1103.60933",
+            "version": "26.1120.50957",
           },
         },
       },
@@ -4943,6 +4988,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -4952,7 +4998,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "browserProfileId": undefined,
     "builtInToolIds": [],
     "chatUiOverride": undefined,
-    "clientCapabilities": {},
+    "clientCapabilities": {
+      "sampling": {},
+    },
     "computer": {
       "kind": "personal",
     },
@@ -4991,6 +5039,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "widgetDisplayModeRequests": "accept",
         },
       },
+      "initialize": {
+        "clientInfo": {
+          "name": "copilot-cli",
+          "version": "1.0.92",
+        },
+      },
       "paginationTraversal": "full",
       "profileVersion": 1,
       "toolListChanged": {
@@ -5002,6 +5056,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": undefined,
     "requireToolApproval": true,
     "respectToolVisibility": false,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -5011,7 +5066,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "browserProfileId": undefined,
     "builtInToolIds": [],
     "chatUiOverride": undefined,
-    "clientCapabilities": {},
+    "clientCapabilities": {
+      "sampling": {},
+    },
     "computer": {
       "kind": "personal",
     },
@@ -5050,6 +5107,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "widgetDisplayModeRequests": "accept",
         },
       },
+      "initialize": {
+        "clientInfo": {
+          "name": "copilot-cli",
+          "version": "1.0.92",
+        },
+      },
       "paginationTraversal": "full",
       "profileVersion": 1,
       "toolListChanged": {
@@ -5061,6 +5124,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": undefined,
     "requireToolApproval": true,
     "respectToolVisibility": false,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -5112,22 +5176,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "maxHeight": 400,
         "maxWidth": 768,
       },
-      "deviceCapabilities": {
-        "hover": true,
-        "touch": false,
-      },
       "displayMode": "inline",
       "locale": "en-US",
       "platform": "desktop",
-      "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
-      },
       "theme": "dark",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "ms-copilot",
+      "userAgent": "officeweb_fullpage|client=M365ChatClient",
     },
     "hostStyle": "copilot",
     "mcpProfile": {
@@ -5195,6 +5249,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -5246,22 +5301,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "maxHeight": 400,
         "maxWidth": 768,
       },
-      "deviceCapabilities": {
-        "hover": true,
-        "touch": false,
-      },
       "displayMode": "inline",
       "locale": "en-US",
       "platform": "desktop",
-      "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
-      },
       "theme": "light",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "ms-copilot",
+      "userAgent": "officeweb_fullpage|client=M365ChatClient",
     },
     "hostStyle": "copilot",
     "mcpProfile": {
@@ -5329,6 +5374,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -5338,7 +5384,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "browserProfileId": undefined,
     "builtInToolIds": [],
     "chatUiOverride": undefined,
-    "clientCapabilities": {},
+    "clientCapabilities": {
+      "elicitation": {
+        "form": {},
+      },
+    },
     "computer": {
       "kind": "personal",
     },
@@ -5351,14 +5401,21 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "cursor-cli",
     "mcpProfile": {
+      "initialize": {
+        "clientInfo": {
+          "name": "Cursor",
+          "version": "1.0.0",
+        },
+      },
       "profileVersion": 1,
       "versionNegotiation": "legacy-first",
     },
     "modelId": "cursor/auto",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
-    "requireToolApproval": false,
+    "progressiveToolDiscovery": true,
+    "requireToolApproval": true,
     "respectToolVisibility": false,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -5368,7 +5425,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "browserProfileId": undefined,
     "builtInToolIds": [],
     "chatUiOverride": undefined,
-    "clientCapabilities": {},
+    "clientCapabilities": {
+      "elicitation": {
+        "form": {},
+      },
+    },
     "computer": {
       "kind": "personal",
     },
@@ -5381,14 +5442,21 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "cursor-cli",
     "mcpProfile": {
+      "initialize": {
+        "clientInfo": {
+          "name": "Cursor",
+          "version": "1.0.0",
+        },
+      },
       "profileVersion": 1,
       "versionNegotiation": "legacy-first",
     },
     "modelId": "cursor/auto",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
-    "requireToolApproval": false,
+    "progressiveToolDiscovery": true,
+    "requireToolApproval": true,
     "respectToolVisibility": false,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -5493,7 +5561,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "Cursor",
-            "version": "3.29.9",
+            "version": "3.32.24",
           },
         },
       },
@@ -5508,7 +5576,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "2025-11-25",
         ],
       },
-      "paginationTraversal": "firstPageOnly",
+      "paginationTraversal": "full",
       "profileVersion": 1,
       "toolListChanged": {
         "listens": true,
@@ -5520,6 +5588,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": false,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -5624,7 +5693,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "Cursor",
-            "version": "3.29.9",
+            "version": "3.32.24",
           },
         },
       },
@@ -5639,7 +5708,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "2025-11-25",
         ],
       },
-      "paginationTraversal": "firstPageOnly",
+      "paginationTraversal": "full",
       "profileVersion": 1,
       "toolListChanged": {
         "listens": true,
@@ -5651,6 +5720,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": false,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -5758,7 +5828,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "initialize": {
         "clientInfo": {
           "name": "google-adk",
-          "version": "2.14.0",
+          "version": "2.14.1",
         },
         "supportedProtocolVersions": [
           "2025-11-25",
@@ -5771,6 +5841,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -5878,7 +5949,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "initialize": {
         "clientInfo": {
           "name": "google-adk",
-          "version": "2.14.0",
+          "version": "2.14.1",
         },
         "supportedProtocolVersions": [
           "2025-11-25",
@@ -5891,6 +5962,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -6141,6 +6213,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -6391,6 +6464,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -6441,9 +6515,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -6494,9 +6569,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -6676,6 +6752,13 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {
+          "poll": true,
+          "push": true,
+          "webhook": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "mcpjam-inspector",
@@ -6689,6 +6772,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -6868,6 +6952,13 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/events": {
+          "poll": true,
+          "push": true,
+          "webhook": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "mcpjam-inspector",
@@ -6881,6 +6972,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -7060,6 +7152,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -7239,6 +7332,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -7301,6 +7395,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -7363,6 +7458,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -7399,6 +7495,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -7435,6 +7532,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -7468,9 +7566,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -7504,9 +7603,70 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
-    "progressiveToolDiscovery": false,
+    "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
+    "serverConnectionOverrides": undefined,
+    "serverIds": [],
+    "systemPrompt": "",
+    "temperature": 1,
+  },
+  "opencode/dark": {
+    "browserProfileId": undefined,
+    "builtInToolIds": [],
+    "chatUiOverride": undefined,
+    "clientCapabilities": {},
+    "computer": {
+      "kind": "personal",
+    },
+    "connectionDefaults": {
+      "headers": {},
+      "requestTimeout": 300000,
+    },
+    "harness": "opencode",
+    "hostCapabilitiesOverride": {},
+    "hostContext": {},
+    "hostStyle": "opencode",
+    "mcpProfile": {
+      "profileVersion": 1,
+    },
+    "modelId": "anthropic/claude-haiku-4.5",
+    "optionalServerIds": [],
+    "progressiveToolDiscovery": true,
+    "requireToolApproval": true,
+    "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
+    "serverConnectionOverrides": undefined,
+    "serverIds": [],
+    "systemPrompt": "",
+    "temperature": 1,
+  },
+  "opencode/light": {
+    "browserProfileId": undefined,
+    "builtInToolIds": [],
+    "chatUiOverride": undefined,
+    "clientCapabilities": {},
+    "computer": {
+      "kind": "personal",
+    },
+    "connectionDefaults": {
+      "headers": {},
+      "requestTimeout": 300000,
+    },
+    "harness": "opencode",
+    "hostCapabilitiesOverride": {},
+    "hostContext": {},
+    "hostStyle": "opencode",
+    "mcpProfile": {
+      "profileVersion": 1,
+    },
+    "modelId": "anthropic/claude-haiku-4.5",
+    "optionalServerIds": [],
+    "progressiveToolDiscovery": true,
+    "requireToolApproval": true,
+    "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -7543,6 +7703,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -7579,6 +7740,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -7815,6 +7977,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -8051,6 +8214,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": false,
     "requireToolApproval": false,
     "respectToolVisibility": true,
+    "runUnloadedToolCalls": true,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -8117,6 +8281,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {
       "availableDisplayModes": [
         "inline",
+        "fullscreen",
       ],
       "containerDimensions": {
         "maxHeight": 720,
@@ -8220,6 +8385,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "mcpAppsOverrides": {
           "availableDisplayModes": [
             "inline",
+            "fullscreen",
           ],
           "cspBaseUriDomains": true,
           "cspConnectDomains": {
@@ -8268,7 +8434,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "autoplay": "'src'",
             "clipboard-read": "'src'",
             "cross-origin-isolated": "'src'",
-            "local-network-access": "'src'",
           },
           "browserStorage": {
             "indexedDB": true,
@@ -8294,7 +8459,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "Visual Studio Code",
-            "version": "1.143.1",
+            "version": "1.148.0",
           },
         },
       },
@@ -8321,6 +8486,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": false,
+    "runUnloadedToolCalls": false,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",
@@ -8387,6 +8553,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {
       "availableDisplayModes": [
         "inline",
+        "fullscreen",
       ],
       "containerDimensions": {
         "maxHeight": 720,
@@ -8490,6 +8657,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "mcpAppsOverrides": {
           "availableDisplayModes": [
             "inline",
+            "fullscreen",
           ],
           "cspBaseUriDomains": true,
           "cspConnectDomains": {
@@ -8538,7 +8706,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "autoplay": "'src'",
             "clipboard-read": "'src'",
             "cross-origin-isolated": "'src'",
-            "local-network-access": "'src'",
           },
           "browserStorage": {
             "indexedDB": true,
@@ -8564,7 +8731,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "Visual Studio Code",
-            "version": "1.143.1",
+            "version": "1.148.0",
           },
         },
       },
@@ -8591,6 +8758,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "progressiveToolDiscovery": true,
     "requireToolApproval": false,
     "respectToolVisibility": false,
+    "runUnloadedToolCalls": false,
     "serverConnectionOverrides": undefined,
     "serverIds": [],
     "systemPrompt": "",

@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { HOSTED_MODE } from "@/lib/config";
 import type { LocalHarnessId } from "@/shared/harness-descriptors";
 import { useHostedBrowserAvailable } from "./useHostedBrowserAvailability";
@@ -99,6 +99,7 @@ export function useLocalHarnessRollouts(): Readonly<Record<LocalHarnessId, boole
     codex: useFeatureFlagEnabled("local-codex-enabled") === true,
     "copilot-cli": useFeatureFlagEnabled("local-copilot-cli-enabled") === true,
     cursor: useFeatureFlagEnabled("local-cursor-enabled") === true,
+    opencode: useFeatureFlagEnabled("local-opencode-enabled") === true,
   };
 }
 

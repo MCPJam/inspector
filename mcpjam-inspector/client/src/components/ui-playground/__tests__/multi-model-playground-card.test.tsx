@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { createCompareBroadcast } from "../compare-broadcast";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import type { UIMessage } from "ai";
 import { MultiModelPlaygroundCard } from "../multi-model-playground-card";
 import { getScenarioShellStyle } from "@/lib/scenario-client-style";
 import type { MultiModelCardSummary } from "@/components/chat-v2/model-compare-card-header";
@@ -9,6 +10,7 @@ import type { BroadcastChatTurnRequest } from "@/components/chat-v2/multi-model-
 import { showPluginNotice } from "@/lib/plugins/plugin-notice-display";
 import type { LiveChatTraceEnvelope } from "@/shared/live-chat-trace";
 import { useBrowserComparisonStore } from "@/stores/browser-comparison-store";
+import { usePaneDisplay } from "@/contexts/pane-display-context";
 
 const composition = vi.hoisted(() => ({ wanted: false, failed: false, blockingError: undefined as string | undefined, inputs: vi.fn() }));
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
@@ -31,6 +33,11 @@ vi.mock("@/hooks/use-playground-hidden-environment", () => ({
 }));
 
 vi.mock("@/lib/plugins/plugin-notice-display", () => ({ showPluginNotice: vi.fn() }));
+
+const traceCost = vi.hoisted(() => ({ on: false }));
+vi.mock("@/hooks/useTraceCostEnabled", () => ({
+  useTraceCostEnabled: () => traceCost.on,
+}));
 
 vi.mock("use-stick-to-bottom", () => {
   const StickToBottomComponent = ({
@@ -58,6 +65,7 @@ vi.mock("@/components/chat-v2/history/chat-history-prefetch", () => ({
   getCachedChatHistoryDetail: historyDetail,
 }));
 let sessionModel: { id: string; name: string; provider: string; hosted?: boolean } | undefined;
+const emptyMessages: UIMessage[] = [];
 const mockUseChatSession = {
   loadChatSession: vi.fn().mockResolvedValue(undefined),
   // Elicitation surface (hosted). These suites never elicit, but the shape
@@ -79,7 +87,7 @@ const mockUseChatSession = {
   set selectedModel(value: typeof sessionModel) {
     sessionModel = value === model ? undefined : value;
   },
-  messages: [],
+  messages: emptyMessages,
   setMessages: vi.fn(),
   sendMessage: vi.fn(),
   stop: vi.fn(),
@@ -141,7 +149,11 @@ vi.mock("@/components/host-workspace/CompareLaneWorkspace", () => ({
 }));
 
 vi.mock("@/components/chat-v2/thread", () => ({
-  Thread: (props: unknown) => { lane.thread(props); return <div data-testid="thread" />; },
+  Thread: (props: unknown) => {
+    const display = usePaneDisplay();
+    lane.thread(props);
+    return <div data-testid="thread" data-pane-theme={display?.theme} />;
+  },
 }));
 
 vi.mock("@/components/evals/trace-viewer", () => ({
@@ -354,6 +366,28 @@ function Harness({
 }
 
 describe("MultiModelPlaygroundCard", () => {
+  it("exposes the resolved host pane theme to the widget display context", () => {
+    const previousMessages = mockUseChatSession.messages;
+    onTestFinished(() => {
+      mockUseChatSession.messages = previousMessages;
+    });
+    mockUseChatSession.messages = [
+      { id: "m-1", role: "user", parts: [{ type: "text", text: "Hello" }] },
+    ];
+    const { rerender } = render(<Harness compareKind="host" theme="dark" />);
+
+    expect(screen.getByTestId("thread")).toHaveAttribute(
+      "data-pane-theme",
+      "dark",
+    );
+
+    rerender(<Harness compareKind="host" theme="light" />);
+    expect(screen.getByTestId("thread")).toHaveAttribute(
+      "data-pane-theme",
+      "light",
+    );
+  });
+
   it("scopes opposite themes over entire sibling panes without changing the workspace", () => {
     const { container, rerender } = render(
       <div className="app-theme-scope dark" data-testid="workspace">
@@ -731,11 +765,58 @@ describe("MultiModelPlaygroundCard", () => {
     });
   });
 
+  it("does not stop the next turn when only the session's stop function changes", async () => {
+    const card = (stopRequestId: number) => (
+      <MultiModelPlaygroundCard
+        compareId={String(model.id)}
+        compareLabel={model.name}
+        compareKind="model"
+        model={model}
+        comparisonSummaries={[]}
+        selectedServers={[]}
+        broadcastRequest={null}
+        deterministicExecutionRequest={null}
+        stopRequestId={stopRequestId}
+        executionConfig={{
+          systemPrompt: "",
+          temperature: 0.7,
+          requireToolApproval: false,
+        }}
+        displayMode="inline"
+        onDisplayModeChange={vi.fn()}
+        hostStyle="chatgpt"
+        effectiveThreadTheme="light"
+        deviceType="mobile"
+        onSummaryChange={vi.fn()}
+      />
+    );
+    const stopForPress = mockUseChatSession.stop;
+    try {
+      const { rerender } = render(card(0));
+      rerender(card(1));
+      await waitFor(() => {
+        expect(stopForPress).toHaveBeenCalledTimes(1);
+      });
+
+      // The chat session hands back a new `stop` whenever its status or
+      // messages change, such as when the next turn starts after a Stop.
+      const stopForNextTurn = vi.fn();
+      mockUseChatSession.stop = stopForNextTurn;
+      rerender(card(1));
+
+      expect(stopForNextTurn).not.toHaveBeenCalled();
+      expect(stopForPress).toHaveBeenCalledTimes(1);
+    } finally {
+      mockUseChatSession.stop = stopForPress;
+    }
+  });
+
   describe("summary while streaming", () => {
     const idleSession = { ...mockUseChatSession };
 
     afterEach(() => {
       Object.assign(mockUseChatSession, idleSession);
+      traceCost.on = false;
     });
 
     // `useChatSession` rebuilds the live trace envelope on every trace event,
@@ -759,6 +840,7 @@ describe("MultiModelPlaygroundCard", () => {
 
     const streamingCard = (
       onSummaryChange: (summary: MultiModelCardSummary) => void,
+      broadcast: ReturnType<typeof createCompareBroadcast> | null = null,
     ) => (
       <MultiModelPlaygroundCard
         compareId={String(model.id)}
@@ -767,7 +849,10 @@ describe("MultiModelPlaygroundCard", () => {
         model={model}
         comparisonSummaries={[]}
         selectedServers={[]}
-        broadcastRequest={null}
+        broadcastRequest={broadcast?.request ?? null}
+        claimBroadcastDelivery={(request) =>
+          broadcast?.claim(request, "test-lane") ?? false
+        }
         deterministicExecutionRequest={null}
         stopRequestId={0}
         executionConfig={{
@@ -821,6 +906,80 @@ describe("MultiModelPlaygroundCard", () => {
       expect(onSummaryChange).toHaveBeenLastCalledWith(
         expect.objectContaining({ status: "running", tokens: 42 }),
       );
+    });
+
+    it("lifts the latest turn's cost when a call is priced, not on every streamed token", () => {
+      traceCost.on = true;
+      const pricedAtToken = (amounts: number[]): LiveChatTraceEnvelope => ({
+        ...envelopeAtToken(),
+        spans: amounts.map((amountUsd, stepIndex) => ({
+          id: `llm-${stepIndex}`,
+          name: "LLM",
+          category: "llm",
+          startMs: 0,
+          endMs: 10,
+          promptIndex: 0,
+          stepIndex,
+          cost: {
+            calculationVersion: 1,
+            currency: "USD",
+            completeness: "complete",
+            amountUsd,
+            source: "provider_reported",
+          },
+        })),
+      });
+      Object.assign(mockUseChatSession, {
+        messages: [
+          { id: "m-1", role: "user", parts: [{ type: "text", text: "hi" }] },
+        ],
+        status: "streaming",
+        isStreaming: true,
+        liveTraceEnvelope: pricedAtToken([0.002]),
+      });
+      const onSummaryChange = vi.fn();
+      const { rerender } = render(streamingCard(onSummaryChange));
+      expect(onSummaryChange).toHaveBeenCalledTimes(1);
+
+      for (let token = 0; token < 100; token++) {
+        Object.assign(mockUseChatSession, {
+          liveTraceEnvelope: pricedAtToken([0.002]),
+        });
+        rerender(streamingCard(onSummaryChange));
+      }
+      expect(onSummaryChange).toHaveBeenCalledTimes(1);
+
+      Object.assign(mockUseChatSession, {
+        liveTraceEnvelope: pricedAtToken([0.002, 0.001]),
+      });
+      rerender(streamingCard(onSummaryChange));
+      expect(onSummaryChange).toHaveBeenCalledTimes(2);
+      expect(onSummaryChange.mock.calls[1]?.[0].cost).toMatchObject({
+        knownSubtotalUsd: 0.003,
+        totalCalls: 2,
+      });
+    });
+
+    it("carries the broadcast its latest prompt answers, and none after a follow-up", () => {
+      mockUseChatSession.messages = [
+        { id: "m-1", role: "user", parts: [{ type: "text", text: "hi" }] },
+      ] as never;
+      const onSummaryChange = vi.fn();
+      const broadcast = createCompareBroadcast(
+        { id: 3, text: "hi", prependMessages: [] },
+        ["test-lane"],
+      );
+      render(streamingCard(onSummaryChange, broadcast));
+      expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+      expect(onSummaryChange.mock.calls.at(-1)?.[0].broadcastId).toBe(3);
+
+      act(() =>
+        lane.thread.mock.calls.at(-1)![0].sendFollowUpMessage("And hotels?"),
+      );
+      expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(2);
+      expect(
+        onSummaryChange.mock.calls.at(-1)?.[0].broadcastId,
+      ).toBeUndefined();
     });
   });
 

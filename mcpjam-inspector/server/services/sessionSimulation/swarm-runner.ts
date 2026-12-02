@@ -1,10 +1,17 @@
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch.js";
 import { resolveToolTaskSeam } from "../../utils/task-seam.js";
-import { readTasksPolicy } from "@mcpjam/sdk";
+import { describeError, originOf, readTasksPolicy } from "@mcpjam/sdk";
 import { resolveBrowserHostCapabilities } from "../../utils/browser-host-capabilities.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
 import { orgKeyHarnessName } from "@/shared/org-key-surfaces";
+import { isWebClientRuntimeId } from "@/shared/web-clients";
+import {
+  createSwarmWebAccounts,
+  type SwarmWebSession,
+} from "../web-clients/swarm-web-accounts.js";
+import { WebAccountUnavailableError } from "../web-clients/web-client-run.js";
+import { appliedToolApproval } from "@/shared/tool-approval";
 import type { LocalHarnessActor } from "../../utils/harness/local/acting-user.js";
 import { isLocalHarnessVenue, prepareLocalHarnessRun, acquireLocalHarnessSlot, assertLocalHarnessCapabilities, localHarnessIdOf } from "../../utils/harness/local/run-resources.js";
 import {
@@ -329,7 +336,14 @@ function targetSessionIdentity(target: PinnedHostExecutionSpec): {
  * `serverIds`. Host-aware (unlike the scenario {@link SimulationManagerFactory})
  * so a single fan-out run can connect different servers per host.
  */
-export type JourneyManagerFactory = (host: PinnedHostExecutionSpec) => Promise<{
+export type JourneyManagerFactory = (
+  host: PinnedHostExecutionSpec,
+  hooks?: {
+    /** Called once the factory starts waiting on the host's MCP servers. */
+    onConnecting?: () => void;
+    clientDriver?: Parameters<SimulationManagerFactory>[0];
+  },
+) => Promise<{
   manager: Awaited<ReturnType<SimulationManagerFactory>>["manager"];
   connectedServerIds: string[];
   connectedServerNames?: string[];
@@ -463,6 +477,10 @@ function runsLocally(
     return harness !== undefined && opts.localHarnessIds.includes(harness);
   }
   return isLocalHarnessVenue(harness, "unattended");
+}
+
+function personaClientActionsEnabled(): boolean {
+  return process.env.MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS?.trim().toLowerCase() === "true";
 }
 
 export async function startJourneyRun(
@@ -712,6 +730,8 @@ async function runJourneyFanOut(
   // against a wedged host could sit open indefinitely, holding its sandboxes
   // and its spend.
   const runDeadline = withDeadline(abortSignal, budgets.runTimeoutMs, "run");
+  // Web client targets share the swarm's web accounts, one session per account.
+  const webAccounts = createSwarmWebAccounts({ projectId, runId, getBearer });
   const runStop = new AbortController();
   const sessionSignals = composeAbortSignals([
     runDeadline.signal,
@@ -874,13 +894,20 @@ async function runJourneyFanOut(
     // Hoisted so the worker-level catch below knows how far this target got and
     // can finalize the attempts it left behind.
     let sessionIdx = 0;
+    // Whether this runner's claim on `sessionIdx` applied. Until it has, the
+    // attempt may be another runner's, so the catch's sweep leaves alone any
+    // attempt whose claim doesn't apply.
+    let claimedSessionIdx = false;
     let targetSponsorshipRejected = false;
     // A pure property read, so it lives OUT here where both the per-target
     // admission block and the per-attempt binding check can see it — and
     // outside the fail-closed guard below, which is only for things that can
     // throw.
     const localHarness = runsLocally(opts, (target.agentLoop ?? target.harness));
-    const harnessNeedsBox = (target.agentLoop ?? target.harness) !== undefined && !localHarness;
+    // A web client drives the vendor's website: no box, the same preflight.
+    const webClientTarget = isWebClientRuntimeId(target.agentLoop ?? target.harness);
+    const harnessNeedsBox =
+      (target.agentLoop ?? target.harness) !== undefined && !localHarness && !webClientTarget;
     // A target on the org's vendor key (Cursor) runs on the customer's own
     // vendor account. Read without throwing on a harness this build lacks.
     const externalAccount =
@@ -1014,10 +1041,9 @@ async function runJourneyFanOut(
         //     policy out of it for the MCP manager — this feeds the same value to
         //     the harness gate.
         //   - APPROVAL vs MCP TOOLS. Whether a harness can pause on the surface
-        //     its MCP tools actually run on. Claude Code now can, on all three
-        //     (`supportsMcpToolApproval: true`, via the bridge's `canUseTool`
-        //     under "allow-reads"); Codex cannot pause at all, so
-        //     `requireToolApproval` still refuses a Codex target outright.
+        //     its MCP tools actually run on. A swarm keeps the target's switch
+        //     and MCPJam denies each request the runtime pauses on, so a
+        //     runtime that cannot pause there is refused.
         //
         // Deliberately NOT re-derived as a local subset: a rule added to the chat
         // preflight later must apply here too, and the only way to guarantee that
@@ -1029,7 +1055,10 @@ async function runJourneyFanOut(
                 harnessId: dispatch.harnessId!,
                 surface: "swarms",
                 localExecution: localHarness,
-                requireToolApproval: target.requireToolApproval,
+                requireToolApproval: appliedToolApproval(
+                  "synthetic",
+                  target.requireToolApproval,
+                ),
                 // PLUGIN servers count. A target whose MCP servers come solely
                 // from a plugin has an empty `serverIds` and would otherwise slip
                 // the approval gate this exists to close. The snapshot's pinned
@@ -1083,13 +1112,16 @@ async function runJourneyFanOut(
                 // A swarm's results are compared, so an unverified harness ×
                 // model pair is refused, not run with a warning.
                 purpose: "swarm",
-                unattended: true,
                 // The target's saved selection: an org connection on the
                 // harness's own vendor runs on the organization's key.
                 ...(modelSelection ? { selection: modelSelection } : {}),
               });
         const harnessName = harnessDisplayName((target.agentLoop ?? target.harness) ?? "");
-        harnessTargetBlockedReason = !harnessNeedsBox
+        harnessTargetBlockedReason = webClientTarget
+          ? harnessAvailability && !harnessAvailability.ok
+            ? harnessAvailability.reason
+            : undefined
+          : !harnessNeedsBox
           ? undefined
           : !targetWantsHarnessBox(target)
           ? `The ${harnessName} client needs a computer. Attach a computer to this client to continue.`
@@ -1156,6 +1188,7 @@ async function runJourneyFanOut(
       }
 
       for (sessionIdx = 0; sessionIdx < sessionsPerTarget; sessionIdx++) {
+        claimedSessionIdx = false;
         // Run-level stop (shutdown/cancel/deadline) halts THIS target too.
         if (stopScheduling()) return;
         // Funding-scoped stop: a spend cap skips this target's credit-funded
@@ -1169,6 +1202,7 @@ async function runJourneyFanOut(
         // Queue before claiming an attempt or starting its deadline. Release
         // after each session so other runs share the machine fairly.
         let releaseLocalSlot: (() => void) | undefined;
+        let webSession: SwarmWebSession | undefined;
         if (runsLocally(opts, (target.agentLoop ?? target.harness))) {
           try {
             releaseLocalSlot = await acquireLocalHarnessSlot(attemptSignal);
@@ -1180,6 +1214,15 @@ async function runJourneyFanOut(
           }
         }
         try {
+        // A web client session waits for a free account and holds it for all
+        // its turns. Like the local slot: before the claim, the deadline and
+        // this session's token, so a long wait doesn't age the token.
+        try {
+          webSession = await webAccounts.acquire(target.agentLoop ?? target.harness, attemptSignal);
+        } catch (err) {
+          if (attemptSignal.aborted && creditStop.signal.aborted && !stopScheduling()) continue;
+          throw err;
+        }
         // Per-SESSION re-resolution — the granularity that actually bounds
         // staleness. Everything constructed below bakes this value in for the
         // session's lifetime: the browser-artifact outbox, the widget-snapshot
@@ -1270,6 +1313,7 @@ async function runJourneyFanOut(
           );
           continue;
         }
+        claimedSessionIdx = true;
 
         const attemptStartedAt = Date.now();
         logEvent("attempt.start", {
@@ -1316,8 +1360,10 @@ async function runJourneyFanOut(
         // A target already known to be unrunnable (harness, no box possible)
         // gets refused by the shared core before any tool runs, so provisioning
         // would boot a paid box purely to release it unused — once per
-        // configured session.
-        if (!harnessTargetBlockedReason) {
+        // configured session. A web client never uses one, whatever computer
+        // or image it carries: the vendor's app runs on the vendor's site, and
+        // none of MCPJam's own tools reach it, so no shell notice applies.
+        if (!harnessTargetBlockedReason && !webClientTarget) {
           const intent = sandboxIntentFor(
             target,
             hostedBrowserAvailable,
@@ -1403,6 +1449,7 @@ async function runJourneyFanOut(
                 ? { runtimeKind: "desktop-browser" as const }
                 : {}),
               signal: attemptSignal,
+              timeoutMs: runDeadline.budgetMs,
             });
             if (provisioned.ok) {
               attemptSandbox = provisioned.sandbox;
@@ -1518,7 +1565,9 @@ async function runJourneyFanOut(
         // A harness with no binding must never be handed to the shared core:
         // `runHarnessTurn` would fall back to reserving the launcher's shared
         // personal computer.
-        const harnessBlockedReason = !harnessNeedsBox
+        const harnessBlockedReason = webClientTarget
+          ? harnessTargetBlockedReason
+          : !harnessNeedsBox
           ? undefined
             : (harnessTargetBlockedReason ??
             (attemptSandbox
@@ -1545,6 +1594,7 @@ async function runJourneyFanOut(
             chatSessionId,
             maxTurns,
             runtime: {
+              clientWorkspaceHost: target,
               hostCapabilities: resolveBrowserHostCapabilities(target),
               modelDefinition,
               ...(modelSelection ? { modelSelection } : {}),
@@ -1555,8 +1605,10 @@ async function runJourneyFanOut(
                 : {}),
               maxSteps: SWARM_PERSONA_TURN_MAX_STEPS,
               maxOutputTokens: HOSTED_STEP_MAX_OUTPUT_TOKENS,
+              ...(webSession ? { webClientRun: webSession.run } : {}),
               requireToolApproval: target.requireToolApproval,
               respectToolVisibility: target.respectToolVisibility,
+              runUnloadedToolCalls: target.runUnloadedToolCalls,
               progressiveToolDiscovery: target.progressiveToolDiscovery,
               requireNativeToolDiscovery: target.requireNativeToolDiscovery,
               builtInToolIds: target.builtInToolIds,
@@ -1626,12 +1678,29 @@ async function runJourneyFanOut(
             authHeader: `Bearer ${bearer}`,
             // Each attempt gets a fresh manager + browser context, scoped to THIS
             // target's pinned required servers.
-            managerFactory: () => managerFactory(target),
+            managerFactory: (clientDriver) => managerFactory(target, { clientDriver }),
             // Thread the run-level stop signal (composed with shutdown/cancel) so a
             // spend-cap short-circuit cancels this host's in-flight turns.
             abortSignal: attemptSignal,
             budgets,
-            nextPersonaTurn: (transcriptSoFar) =>
+            ...(personaClientActionsEnabled()
+              ? {
+                  enablePersonaAppClicks: true,
+                  nextPersonaClientAction: async (transcriptSoFar, clientAction, signal) =>
+                    (await swarmPersonaNextTurn(convexHttpUrl, sessionBearer, {
+                      projectId,
+                      runId,
+                      hostId,
+                      ...(targetId ? { targetId } : {}),
+                      sessionIdx: attemptSessionIdx,
+                      transcriptSoFar,
+                      clientAction,
+                      signal,
+                      ...(sponsored ? { sponsored: true } : {}),
+                    })).message,
+                }
+              : {}),
+            nextPersonaTurn: (transcriptSoFar, appControls, recentActions) =>
               swarmPersonaNextTurn(convexHttpUrl, sessionBearer, {
                 projectId,
                 runId,
@@ -1639,6 +1708,8 @@ async function runJourneyFanOut(
                 ...(targetId ? { targetId } : {}),
                 sessionIdx: attemptSessionIdx,
                 transcriptSoFar,
+                ...(appControls?.length ? { appControls } : {}),
+                ...(recentActions?.length ? { recentActions } : {}),
                 // Forward the run-level stop (composed shutdown/cancel + spend-cap
                 // runStop) so a short-circuit aborts a parked persona fetch
                 // immediately and the session unwinds (instead of lingering up to
@@ -2157,7 +2228,7 @@ async function runJourneyFanOut(
             await attemptSandbox.release();
           }
         }
-        } finally { releaseLocalSlot?.(); }
+        } finally { releaseLocalSlot?.(); webSession?.lease.release(); }
       }
     } catch (err) {
       // A worker-level throw (a model-less pinned spec whose modelId can't
@@ -2196,18 +2267,52 @@ async function runJourneyFanOut(
         return;
       }
       logEvent("target.worker_failed", { runId, hostId, targetId, sessionIdx });
-      logger.error(
-        "[swarm.runner] target worker failed; finalizing its attempts",
-        err,
-        {
+      const failureContext = {
+        runId,
+        hostId,
+        targetId,
+        sessionIdx,
+        setupReason:
+          err instanceof SwarmSetupError ? err.partial.reason : undefined,
+      };
+      // No web account left is the accounts' state, not a fault here.
+      const webAccountFailure =
+        err instanceof WebAccountUnavailableError ? err.message : undefined;
+      // A setup stopped by the user's own server or its configuration (a
+      // refused connection, an unknown host) is theirs to fix; it fails the
+      // target the same way but is not an MCPJam error to page on. The origin
+      // is trusted only for a failure from the target's servers: the same
+      // refused connection from a Convex lookup, or a 401 on a credential
+      // MCPJam pays for in the model call, is ours.
+      const described =
+        err instanceof SwarmSetupError && err.fromTargetServer
+          ? describeError(err.cause)
+          : undefined;
+      const causeOrigin = described ? originOf(described) : undefined;
+      if (webAccountFailure) {
+        logger.warn("[swarm.runner] no web account left for this target; finalizing its attempts", {
           runId,
           hostId,
           targetId,
           sessionIdx,
-          setupReason:
-            err instanceof SwarmSetupError ? err.partial.reason : undefined,
-        },
-      );
+        });
+      } else if (
+        causeOrigin === "user_server" ||
+        causeOrigin === "user_config"
+      ) {
+        // The slug keeps a wrong downgrade findable in Axiom once it is off
+        // Sentry.
+        logger.warn(
+          "[swarm.runner] target worker failed; finalizing its attempts",
+          { ...failureContext, slug: described?.slug },
+        );
+      } else {
+        logger.error(
+          "[swarm.runner] target worker failed; finalizing its attempts",
+          err,
+          failureContext,
+        );
+      }
       // Finalize this target's not-yet-terminal attempts `[sessionIdx..N)`: the
       // sweep re-claims the in-flight attempt (if the throw landed after a
       // claim; an idempotent re-claim with the same chatSessionId) and every
@@ -2254,15 +2359,17 @@ async function runJourneyFanOut(
           ? humanizeSwarmAttemptErrorMessage(causeMessage)
           : undefined;
       const failureMessage =
+        webAccountFailure ??
         signInMessage ??
         (err instanceof SwarmSetupError && !signInFailure
           ? setupFailureMessage(err.partial, err.platformFailure)
           : undefined);
-      const failureCode =
-        signInFailure ??
-        (err instanceof SwarmSetupError
-          ? "prerequisites_unavailable"
-          : "host_worker_failed");
+      const failureCode = webAccountFailure
+        ? "web_account_unavailable"
+        : (signInFailure ??
+          (err instanceof SwarmSetupError
+            ? "prerequisites_unavailable"
+            : "host_worker_failed"));
       // Sponsored conversations are never claimed here: claiming one counts as
       // execution and would spend the allowance for a conversation that never
       // ran. They are closed below instead.
@@ -2280,6 +2387,11 @@ async function runJourneyFanOut(
         sessionsPerTarget,
         failureCode,
         failureMessage,
+        // Before this runner's claim (waiting for a web account, say), an
+        // attempt whose claim doesn't apply is another runner's, with its own
+        // terminal. After it, the in-flight attempt is this runner's, and its
+        // re-claim doesn't apply either.
+        !claimedSessionIdx,
       );
       // Capacity leaves them for the run-level finalize. A sponsorship refusal
       // closes only this target, preserving healthy targets. Other failures close this target's

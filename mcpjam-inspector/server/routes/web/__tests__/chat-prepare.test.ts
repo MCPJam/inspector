@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
 const mocks = vi.hoisted(() => ({
@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn(),
   selectsMaterialized: vi.fn(),
   canProvision: vi.fn(),
+  credentialRefusal: vi.fn(),
 }));
 
 vi.mock("../../../services/chat-turn/managed-setup.js", () => ({
@@ -28,6 +29,10 @@ vi.mock("../../../utils/harness/environment-secret-delivery.js", () => ({
 vi.mock("../../../utils/harness/harness-box.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   canProvisionHarnessBoxes: mocks.canProvision,
+}));
+vi.mock("../../../utils/harness/playground-box.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  playgroundCredentialRefusal: mocks.credentialRefusal,
 }));
 
 import chatPrepare from "../chat-prepare.js";
@@ -69,36 +74,25 @@ function setupValue(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
-  vi.stubEnv("MCPJAM_HARNESS_PREPARE_BOX", "true");
-  vi.stubEnv("MCPJAM_HARNESS_PREPARE_BOX_ORG_IDS", undefined);
   mocks.setup.mockResolvedValue(setupValue());
   mocks.turnAuthorization.mockResolvedValue(undefined);
   mocks.prepare.mockResolvedValue({ outcome: "prepared" });
   mocks.selectsMaterialized.mockResolvedValue(false);
   mocks.canProvision.mockReturnValue(true);
+  mocks.credentialRefusal.mockResolvedValue(null);
 });
 
-afterEach(() => vi.unstubAllEnvs());
-
 describe("POST /api/web/chat/prepare", () => {
-  it("with the switch off, asks the backend nothing", async () => {
-    vi.stubEnv("MCPJAM_HARNESS_PREPARE_BOX", undefined);
+  it("asks the backend nothing for a member without an organization", async () => {
+    mocks.setup.mockResolvedValue(
+      setupValue({ authorizedOrganizationId: undefined }),
+    );
     const res = await post();
     expect(await res.json()).toEqual({
       outcome: "skipped",
       reason: "disabled",
     });
-    expect(mocks.setup).not.toHaveBeenCalled();
-    expect(mocks.prepare).not.toHaveBeenCalled();
-  });
-
-  it("prepares nothing for an organization off the list", async () => {
-    vi.stubEnv("MCPJAM_HARNESS_PREPARE_BOX_ORG_IDS", "org_other");
-    const res = await post();
-    expect(await res.json()).toEqual({
-      outcome: "skipped",
-      reason: "disabled",
-    });
+    expect(mocks.turnAuthorization).not.toHaveBeenCalled();
     expect(mocks.prepare).not.toHaveBeenCalled();
   });
 
@@ -149,8 +143,55 @@ describe("POST /api/web/chat/prepare", () => {
     expect(mocks.prepare.mock.calls[0]![0].projectEnvironmentId).toBe("env_1");
   });
 
+  it.each(["codex", "copilot-cli", "opencode"])(
+    "prepares a %s chat's box the same way",
+    async (harness) => {
+      mocks.setup.mockResolvedValue(
+        setupValue({ resolvedExecution: { harness } }),
+      );
+      expect(await (await post()).json()).toEqual({ outcome: "prepared" });
+      expect(mocks.prepare.mock.calls[0]![0]).toMatchObject({
+        harnessId: harness,
+        chatSessionId: "chat_1",
+      });
+      expect(mocks.credentialRefusal).not.toHaveBeenCalled();
+    },
+  );
+
+  it("checks a Cursor CLI chat's organization key first, and boots its box with the turn environment's grant, as the Send does", async () => {
+    mocks.setup.mockResolvedValue(
+      setupValue({ resolvedExecution: { harness: "cursor" } }),
+    );
+    expect(await (await post()).json()).toEqual({ outcome: "prepared" });
+    expect(mocks.credentialRefusal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        harnessId: "cursor",
+        bearer: "member",
+        projectId: "project_1",
+      }),
+    );
+    expect(mocks.prepare.mock.calls[0]![0]).toMatchObject({
+      harnessId: "cursor",
+      projectEnvironmentId: "env_1",
+    });
+  });
+
+  it("boots nothing for a Cursor CLI chat whose organization has no key ready", async () => {
+    mocks.setup.mockResolvedValue(
+      setupValue({ resolvedExecution: { harness: "cursor" } }),
+    );
+    mocks.credentialRefusal.mockResolvedValue(
+      "Ask an org admin to add a Cursor key in Organization → AI providers.",
+    );
+    expect(await (await post()).json()).toEqual({
+      outcome: "skipped",
+      reason: "not_eligible",
+    });
+    expect(mocks.prepare).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ["another client", { resolvedExecution: { harness: "cursor" } }],
+    ["an unknown runtime", { resolvedExecution: { harness: "not-a-harness" } }],
     ["no harness", { resolvedExecution: { harness: undefined } }],
     ["a local runtime", { harnessExecutionTarget: { kind: "local" } }],
     ["a study", { turnMode: "recorded" }],
@@ -164,7 +205,21 @@ describe("POST /api/web/chat/prepare", () => {
         },
       },
     ],
+    [
+      "a Cursor CLI compare column",
+      {
+        resolvedExecution: { harness: "cursor" },
+        hostedBody: {
+          projectId: "project_1",
+          chatSessionId: "chat_1",
+          comparePane: true,
+        },
+      },
+    ],
     ["no conversation", { hostedBody: { projectId: "project_1" } }],
+    // The vendor's own app runs a web client's turn: no box to prepare.
+    ["a Claude web chat", { resolvedExecution: { harness: "claude-web" } }],
+    ["a ChatGPT web chat", { resolvedExecution: { harness: "chatgpt-web" } }],
   ])("skips %s", async (_name, overrides) => {
     mocks.setup.mockResolvedValue(setupValue(overrides));
     const res = await post();

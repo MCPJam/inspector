@@ -174,13 +174,10 @@ describe("checkHarnessRuntimeAvailable", () => {
     if (!r.ok) expect(r.reason).toMatch(/isn’t supported/);
   });
 
-  // The gpt-5.6 line is hosted, Codex-mappable by the OLD `gpt-5` prefix rule,
-  // and equipped with ZERO tools by the pinned CLI (measured: gate P5 in
-  // `.spike-codex-appserver`). Left admitted it produces the worst outcome this
-  // gate exists to prevent — not an error, a confident chat-only answer from a
-  // host the user believes can act. The refusal has to come out as
-  // `model-unsupported` so eval admission keeps treating it as a re-decidable
-  // MODEL refusal rather than a host-level one.
+  // Codex 0.149.x equipped the gpt-5.6 line with zero tools. A newer CLI has
+  // not been measured, so the evidence table marks it unknown and this gate
+  // refuses it as `model-unverified`: a re-decidable model refusal, rather
+  // than a host the user believes can act answering with no tools.
   it.each([
     ["openai/gpt-5.6-terra"],
     ["openai/gpt-5.6-sol"],
@@ -646,37 +643,9 @@ describe("harnessToolApprovalRefusalReason", () => {
     },
   );
 
-  // An eval or swarm has nobody to answer, so a runtime that CAN pause is
-  // refused there too: admitted, it failed at its first gated call (evals) or
-  // parked a pause nobody resumed (swarms).
-  it.each(["claude-code", "codex"] as const)(
-    "refuses %s under approval in an unattended run, servers or not",
-    (harnessId) => {
-      for (const hasSelectedMcpServers of [false, true]) {
-        expect(
-          harnessToolApprovalRefusalReason({
-            adapter: getHarnessAdapter(harnessId),
-            requireToolApproval: true,
-            hasSelectedMcpServers,
-            unattended: true,
-          }),
-        ).toMatch(/cannot wait for tool approval in evals or swarms/);
-      }
-    },
-  );
-
-  it("leaves an unattended run with approval off alone", () => {
-    expect(
-      harnessToolApprovalRefusalReason({
-        adapter: claudeCode,
-        requireToolApproval: false,
-        hasSelectedMcpServers: true,
-        unattended: true,
-      }),
-    ).toBeUndefined();
-  });
-
-  it("still admits Claude Code under approval when someone can answer", () => {
+  // Who answers is the approval policy's, not this gate's: in an eval, a swarm
+  // or an API turn MCPJam denies each request a runtime that can pause raises.
+  it("admits Claude Code under approval whoever answers", () => {
     expect(
       harnessToolApprovalRefusalReason({
         adapter: claudeCode,

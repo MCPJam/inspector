@@ -131,6 +131,7 @@ const mockPlaygroundStoreState = {
   displayMode: "inline" as const,
   capabilities: { hover: true, touch: false },
   safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+  safeAreaPreset: "none" as string,
   deviceType: "desktop" as const,
 };
 
@@ -412,6 +413,7 @@ describe("MCPAppsRenderer tool input streaming", () => {
       displayMode: "inline",
       capabilities: { hover: true, touch: false },
       safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+      safeAreaPreset: "none",
       deviceType: "desktop",
     });
     mockBridge.sendToolInput.mockClear();
@@ -1177,6 +1179,167 @@ describe("MCPAppsRenderer tool input streaming", () => {
       | Record<string, unknown>
       | undefined;
     expect(hostContext).not.toHaveProperty("toolInfo");
+  });
+
+  it("omits safeAreaInsets and deviceCapabilities for a host that sends neither (Slackbot)", async () => {
+    render(
+      <ScenarioHostStyleProvider value="slack">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext).not.toHaveProperty("safeAreaInsets");
+    expect(hostContext).not.toHaveProperty("deviceCapabilities");
+  });
+
+  it("strips draft safeAreaInsets when the host does not send them", async () => {
+    mockHostContextStoreState.draftHostContext = {
+      safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+      deviceCapabilities: { hover: true, touch: false },
+    };
+    render(
+      <ScenarioHostStyleProvider value="slack">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext).not.toHaveProperty("safeAreaInsets");
+    // A declared value is the host config's own, so it still goes out.
+    expect(hostContext?.deviceCapabilities).toEqual({
+      hover: true,
+      touch: false,
+    });
+  });
+
+  it("sends a playground device preset's insets even when the host omits them", async () => {
+    Object.assign(mockPreferencesState, { hostStyle: "slack" });
+    Object.assign(mockPlaygroundStoreState, {
+      isPlaygroundActive: true,
+      safeAreaPreset: "iphone-notch",
+      safeAreaInsets: { top: 44, bottom: 34, left: 0, right: 0 },
+    });
+    render(<HostedRenderer {...baseProps} />);
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext?.safeAreaInsets).toEqual({
+      top: 44,
+      bottom: 34,
+      left: 0,
+      right: 0,
+    });
+  });
+
+  it("sends no zero insets for a host that sends insets but sets no value", async () => {
+    render(
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext).not.toHaveProperty("safeAreaInsets");
+    expect(hostContext).not.toHaveProperty("deviceCapabilities");
+  });
+
+  it("sends touch alone when only touch is set, without adding hover", async () => {
+    mockHostContextStoreState.draftHostContext = {
+      deviceCapabilities: { touch: true },
+    };
+    render(
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext?.deviceCapabilities).toEqual({ touch: true });
+  });
+
+  it("sends only the playground toggle the user changed", async () => {
+    Object.assign(mockPlaygroundStoreState, {
+      isPlaygroundActive: true,
+      capabilities: { hover: true, touch: true },
+    });
+    render(<HostedRenderer {...baseProps} />);
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext?.deviceCapabilities).toEqual({ touch: true });
+  });
+
+  it("clears insets in the view when the host stops declaring them", async () => {
+    mockHostContextStoreState.draftHostContext = { safeAreaInsets: {} };
+    const tree = (
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>
+    );
+    const { rerender } = render(tree);
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    expect(
+      appBridgeArgsRef.current?.options?.hostContext?.safeAreaInsets,
+    ).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+    act(() => triggerReady());
+
+    mockHostContextStoreState.draftHostContext = {};
+    rerender(
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.setHostContext.mock.lastCall?.[0]).toHaveProperty(
+        "safeAreaInsets",
+        undefined,
+      );
+    });
+  });
+
+  it("ignores a stale playground preset once the playground is closed", async () => {
+    Object.assign(mockPlaygroundStoreState, {
+      isPlaygroundActive: false,
+      safeAreaPreset: "iphone-notch",
+      safeAreaInsets: { top: 44, bottom: 34, left: 0, right: 0 },
+    });
+    render(
+      <ScenarioHostStyleProvider value="slack">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext).not.toHaveProperty("safeAreaInsets");
   });
 
   it("does not feed debug-store writes back into fresh equivalent host context", async () => {
@@ -3004,6 +3167,67 @@ describe("MCPAppsRenderer tool input streaming", () => {
     expect(mockPreferencesState.themeMode).toBe("light");
   });
 
+  it.each(["light", "dark"] as const)(
+    "updates the single-client palette after a %s theme toggle",
+    async (initialTheme) => {
+      const { useHostContextStore } = await vi.importActual<
+        typeof import("@/stores/client-context-store")
+      >("@/stores/client-context-store");
+      useHostContextStore.getState().applyHostTemplate({
+        theme: initialTheme,
+        styles: {
+          variables: {
+            ...CHATGPT_HOST_STYLE.mcp.resolveStyleVariables(initialTheme),
+            "--font-sans": "Custom Sans",
+          },
+        },
+      });
+      mockPlaygroundStoreState.isPlaygroundActive = true;
+      mockPreferencesState.hostStyle = "chatgpt";
+      mockHostContextStoreState.draftHostContext =
+        useHostContextStore.getState().draftHostContext;
+      const { rerender } = render(<HostedRenderer {...baseProps} />);
+      await vi.waitFor(() => expect(mockBridge.connect).toHaveBeenCalled());
+      expect(appBridgeArgsRef.current?.options?.hostContext?.theme).toBe(
+        initialTheme,
+      );
+      act(() => triggerReady());
+      const bridgeCount = mockAppBridgeCtor.mock.calls.length;
+
+      for (const theme of [
+        initialTheme === "light" ? "dark" : "light",
+        initialTheme,
+      ] as const) {
+        useHostContextStore.getState().patchHostContext({ theme });
+        mockHostContextStoreState.draftHostContext =
+          useHostContextStore.getState().draftHostContext;
+        rerender(<HostedRenderer {...baseProps} />);
+        await vi.waitFor(() =>
+          expect(mockBridge.setHostContext).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+              theme,
+              styles: expect.objectContaining({
+                variables: expect.objectContaining({
+                  "--color-background-primary":
+                    CHATGPT_HOST_STYLE.mcp.resolveStyleVariables(theme)[
+                      "--color-background-primary"
+                    ],
+                  "--color-text-primary":
+                    CHATGPT_HOST_STYLE.mcp.resolveStyleVariables(theme)[
+                      "--color-text-primary"
+                    ],
+                  "--font-sans": "Custom Sans",
+                }),
+              }),
+            }),
+          ),
+        );
+      }
+      expect(mockAppBridgeCtor).toHaveBeenCalledTimes(bridgeCount);
+      expect(mockBridge.close).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps explicit host context theme inside the playground", async () => {
     Object.assign(mockPlaygroundStoreState, {
       isPlaygroundActive: true,
@@ -4086,6 +4310,37 @@ describe("MCPAppsRenderer tool input streaming", () => {
         null,
       );
     });
+  });
+
+  it("hands a recorded click to the host with the clicked element's text", async () => {
+    const onRecorderStep = vi.fn();
+    render(
+      <HostedRenderer
+        {...baseProps}
+        recordMode
+        onRecorderStep={onRecorderStep}
+      />,
+    );
+
+    await vi.waitFor(() => {
+      expect(sandboxedIframePropsRef.current?.onMessage).toBeTypeOf("function");
+    });
+
+    const step = { kind: "click", target: { testId: "fare-row" } };
+    act(() => {
+      sandboxedIframePropsRef.current.onMessage({
+        data: { type: "recorder:step", step, elementText: "LA2045 · $412" },
+      } as MessageEvent);
+      // The app's iframe sent this message, so a malformed text is dropped.
+      sandboxedIframePropsRef.current.onMessage({
+        data: { type: "recorder:step", step, elementText: { html: "<b>" } },
+      } as MessageEvent);
+    });
+
+    expect(onRecorderStep.mock.calls).toEqual([
+      [step, "LA2045 · $412"],
+      [step, undefined],
+    ]);
   });
 
   it("shows a closed channel when an opaque view reloads itself", async () => {
@@ -5664,6 +5919,7 @@ describe("MCPAppsRenderer requestTeardown policy", () => {
       displayMode: "inline",
       capabilities: { hover: true, touch: false },
       safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+      safeAreaPreset: "none",
       deviceType: "desktop",
     });
     mockBridge.oninitialized = null;

@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   handleGenerateTests: vi.fn(),
   handleRerun: vi.fn(),
   handleCancelRun: vi.fn(),
+  handleRunTestCase: vi.fn(),
   useEvalHandlers: vi.fn(),
   confirmDelete: vi.fn(async () => true),
   setSuiteToDelete: vi.fn(),
@@ -93,6 +94,10 @@ vi.mock("posthog-js", () => ({
 // Decision summaries remain enabled regardless of the legacy flag.
 vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: () => mocks.evaluateFlag.enabled,
+}));
+const stepsEditorFlag = vi.hoisted(() => ({ enabled: false }));
+vi.mock("@/hooks/use-test-case-steps-editor-enabled", () => ({
+  useTestCaseStepsEditorEnabled: () => stepsEditorFlag.enabled,
 }));
 
 vi.mock("@/stores/preferences/preferences-provider", () => ({
@@ -262,7 +267,7 @@ vi.mock("../evals/use-eval-handlers", () => ({
       handleDeleteRun: vi.fn(),
       directDeleteRun: vi.fn().mockResolvedValue(undefined),
       directDeleteTestCase: vi.fn().mockResolvedValue(undefined),
-      handleRunTestCase: vi.fn().mockResolvedValue(undefined),
+      handleRunTestCase: mocks.handleRunTestCase,
       confirmDelete: mocks.confirmDelete,
       confirmDeleteRun: vi.fn(),
       confirmDeleteTestCase: vi.fn(),
@@ -275,6 +280,11 @@ vi.mock("../evals/use-eval-queries", () => ({
 }));
 
 import { EvaluateTab } from "../EvaluateTab";
+import {
+  invokeQuickRun,
+  makeQuickRunNavigationFixture,
+  type OnRunQuickCase,
+} from "../evals/__tests__/quick-run-navigation-test-helper";
 
 function makeSuiteEntry(
   serverNames: string[],
@@ -418,6 +428,7 @@ function withMixedEnvironmentSuiteA() {
 describe("EvaluateTab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.handleRunTestCase.mockReset().mockResolvedValue(undefined);
     mocks.isDirectGuest = false;
     mocks.isAuthenticated = true;
     // Default OFF, matching `useFeatureFlagEnabled`'s own "still loading"
@@ -496,6 +507,25 @@ describe("EvaluateTab", () => {
       ]),
     });
   });
+
+  it.each(["root-summary-id", "run-summary-id", "later-model", "multi-model-saved-siblings", "environment-key"] as const)(
+    "opens Quick Compare from a %s saved row",
+    async (scenario) => {
+      const fixture = makeQuickRunNavigationFixture(scenario);
+      mocks.handleRunTestCase.mockResolvedValue(fixture.data);
+      render(<EvaluateTab projectId="ws-1" />);
+      const props = mocks.suiteIterationsView.mock.calls.at(-1)?.[0] as {
+        onRunTestCase: OnRunQuickCase;
+      };
+      await invokeQuickRun(props.onRunTestCase, () => mocks.toTestEdit.mock.calls.length === 1);
+      expect(fixture.data.iteration).toBeNull();
+      expect(mocks.toTestEdit).toHaveBeenCalledWith(
+        "suite-a",
+        "case-1",
+        expect.objectContaining(fixture.expected),
+      );
+    },
+  );
 
   it.each([false, true])("leaves grading of launched case runs to the backend (skipJudge: %s)", async (skipJudge) => {
     mocks.handleRerun.mockResolvedValueOnce({
@@ -1028,6 +1058,31 @@ describe("EvaluateTab", () => {
     });
   });
 
+  it("opens the suite's test cases from a case's crumb behind eval-test-case-steps-editor", async () => {
+    stepsEditorFlag.enabled = true;
+    mocks.route.current = {
+      type: "test-edit",
+      suiteId: "suite-a",
+      testId: "tc-1",
+    };
+    mocks.useEvalQueries.mockImplementation(
+      ({ selectedSuiteId }: { selectedSuiteId: string | null }) =>
+        makeQueryState(selectedSuiteId),
+    );
+    try {
+      render(<EvaluateTab projectId="ws-1" />);
+      await userEvent
+        .setup()
+        .click(screen.getByRole("button", { name: "Suite suite-a" }));
+      expect(mocks.toSuiteOverview).toHaveBeenCalledWith(
+        "suite-a",
+        "test-cases",
+      );
+    } finally {
+      stepsEditorFlag.enabled = false;
+    }
+  });
+
   it("redirects invalid suite routes back to the eval list", async () => {
     mocks.route.current = { type: "suite-overview", suiteId: "missing-suite" };
 
@@ -1042,7 +1097,7 @@ describe("EvaluateTab", () => {
   });
 
   it("does not bounce a just-created suite the cached overview hasn't caught up to", () => {
-    // "Promote to test case" into a NEW suite runs as an action; its result
+    // "Save as test case" into a NEW suite runs as an action; its result
     // can arrive before the overview subscription's update, so the page
     // mounts on an overview that does not list the suite yet — while the
     // suite's own query is still in flight.
@@ -1273,7 +1328,7 @@ describe("EvaluateTab", () => {
       );
     });
 
-    it("runEvalSuite launches the count Setup Run would start at, not each case's saved runs", async () => {
+    it("runEvalSuite launches the count the Set up run sheet would start at, not each case's saved runs", async () => {
       localStorage.setItem("mcpjam:suite-run-iterations:suite-b", "1");
       try {
         render(<EvaluateTab projectId="ws-1" />);
