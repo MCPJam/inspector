@@ -137,6 +137,41 @@ describe("comparison image card", () => {
     expect(labels).toContain("MCP capability comparison");
   });
 
+  it("draws full, bold status labels at thumbnail-readable sizes across four columns", async () => {
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { ready: Promise.resolve() },
+    });
+    const fourClients = [...clients, subjects["preset:claude"]];
+    const roots = hostConfigField("capabilities.roots");
+    const fields = [
+      { ...events, read: (config: Parameters<typeof events.read>[0]) =>
+        config === fourClients[0].config ? ["poll"] : config === fourClients[1].config ? [] : undefined },
+      { ...roots, read: (config: Parameters<typeof roots.read>[0]) =>
+        config === fourClients[0].config ? { listChanged: false } : { listChanged: true } },
+    ];
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d")!;
+    const metrics = ctx.measureText("");
+    const statusLabels = ["Supported", "Not supported", "Partial", "Not yet tested"];
+    const drawn = new Set<string>();
+    ctx.measureText = (value) => ({
+      ...metrics,
+      width: value.length * Number.parseFloat(ctx.font.split(" ")[1]) * 0.5,
+    });
+    ctx.fillText = (value) => {
+      if (!statusLabels.includes(value)) return;
+      const [weight, size] = ctx.font.split(" ");
+      expect(["700", "bold"]).toContain(weight);
+      expect(Number.parseFloat(size) / 4).toBeGreaterThanOrEqual(8);
+      drawn.add(value);
+    };
+
+    await drawCaniuseComparisonCard(canvas, fourClients, fields, "", new AbortController().signal);
+
+    expect(drawn).toEqual(new Set(statusLabels));
+  });
+
   it("does not call coverage gaps differences", async () => {
     const gaps = { ...events, read: (config: Parameters<typeof events.read>[0]) =>
       config === clients[0].config ? ["poll"] : undefined };

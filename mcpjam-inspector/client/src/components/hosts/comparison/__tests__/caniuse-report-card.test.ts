@@ -119,6 +119,37 @@ describe("caniuse report card", () => {
     expect(fillText).toHaveBeenCalledWith("poll", 48, 218);
   });
 
+  it.each([false, true])("keeps wide supporting text in the left column (stacked: %s)", async (stacked) => {
+    const coverage = capabilityCoverage(events, clients);
+    expect(coverage.full).toBeGreaterThan(0);
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d")!;
+    const metrics = ctx.measureText("");
+    ctx.measureText = (value) => ({
+      ...metrics,
+      width: value === "MCP Events · Any mode"
+        ? stacked ? 700 : 500
+        : value.length * Number.parseFloat(ctx.font.split(" ")[1]) * 0.66,
+    });
+    const support: { value: string; end: number; y: number }[] = [];
+    const labels: string[] = [];
+    ctx.fillText = (value, x, y) => {
+      labels.push(value);
+      if (x === 48 && y >= 449 && y < 549) {
+        support.push({ value, end: x + ctx.measureText(value).width, y });
+      }
+    };
+
+    await drawCaniuseReportCard(canvas, "MCP Events", "Any mode", coverage, new AbortController().signal);
+
+    expect(labels).toContain(stacked ? "Any mode" : "MCP Events · Any mode");
+    expect(support).toHaveLength(3);
+    expect(support[0].value).toBe(`${coverage.full} of ${coverage.probed} probed clients`);
+    expect(support.slice(1).map(({ value }) => value).join(" ")).toBe("support at least one delivery mode");
+    expect(support[2].y).toBeGreaterThan(support[1].y);
+    expect(support.every(({ end }) => end <= 580)).toBe(true);
+  });
+
   it("features distinct client brands while counting every supported client", async () => {
     const coverage = capabilityCoverage(hostConfigField("supportedProtocolVersions"), clients);
     const labels = await cardText(coverage, "Protocol versions", "");

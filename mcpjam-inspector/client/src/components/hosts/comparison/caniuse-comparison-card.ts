@@ -100,7 +100,7 @@ export async function drawCaniuseComparisonCard(
     fit(`Search: ${query.slice(0, 120)}`, CARD_RIGHT, 193, queryWidth, 23, 500, muted);
     ctx.textAlign = "left";
   }
-  const fieldWidth = 326;
+  const fieldWidth = 248;
   const clientWidth = (CARD_RIGHT - CARD_INSET - fieldWidth) / clients.length;
   const clientX = (i: number) => CARD_INSET + fieldWidth + i * clientWidth;
   clients.forEach((client, i) => {
@@ -131,7 +131,9 @@ export async function drawCaniuseComparisonCard(
     row.cells.forEach(({ label, status }, index) => {
       const x = clientX(index);
       if (status !== "value") {
-        statusPill(label, x, y + 7, clientWidth - 10, 34, 19, status);
+        statusPill(label, x, y + 3, clientWidth - 10, 42, 36, status, {
+          weight: 700, padding: 12, minSize: 32,
+        });
         return;
       }
       const width = clientWidth - 30;
