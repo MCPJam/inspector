@@ -414,13 +414,12 @@ describe("Inspector production deployment outcome notifications", () => {
             name: "Deploy Webapp",
             path: ".github/workflows/deploy-webapp.yml",
           }
-        : {
-            total_count: 2,
-            jobs: [
-              { name: "deploy", conclusion: "success", run_attempt: 1 },
-              { name: "smoke", conclusion: "success", run_attempt: 2 },
-            ],
-          };
+        : url.pathname.includes("/attempts/2/")
+          ? { total_count: 1, jobs: [{ name: "smoke", conclusion: "success" }] }
+          : {
+              total_count: 1,
+              jobs: [{ name: "deploy", conclusion: "success" }],
+            };
       return { ok: true, json: async () => body } as Response;
     };
 
@@ -433,43 +432,42 @@ describe("Inspector production deployment outcome notifications", () => {
         fetchImpl,
       }),
     ).toBeNull();
-    expect(requests[1]?.pathname).toBe(
-      "/repos/MCPJam/inspector/actions/runs/48392017/jobs",
-    );
-    expect(requests[1]?.searchParams.get("filter")).toBe("all");
+    expect(requests.map((url) => url.pathname)).toEqual([
+      "/repos/MCPJam/inspector/actions/workflows/41",
+      "/repos/MCPJam/inspector/actions/runs/48392017/attempts/2/jobs",
+      "/repos/MCPJam/inspector/actions/runs/48392017/attempts/1/jobs",
+    ]);
   });
 
   it.each([
     {
       name: "preserves a failure from the triggering attempt",
-      jobs: [
-        { name: "deploy", conclusion: "success", run_attempt: 1 },
-        { name: "deploy", conclusion: "failure", run_attempt: 2 },
-        { name: "deploy", conclusion: "success", run_attempt: 3 },
-      ],
+      attemptTwo: { name: "deploy", conclusion: "failure" },
+      attemptOne: { name: "deploy", conclusion: "success" },
       kind: "failed",
     },
     {
       name: "does not use a later failure for the triggering attempt",
-      jobs: [
-        { name: "deploy", conclusion: "success", run_attempt: 1 },
-        { name: "deploy", conclusion: "success", run_attempt: 2 },
-        { name: "deploy", conclusion: "failure", run_attempt: 3 },
-      ],
+      attemptTwo: { name: "deploy", conclusion: "success" },
+      attemptOne: { name: "deploy", conclusion: "success" },
       kind: null,
     },
-  ])("$name", async ({ jobs, kind }) => {
+  ])("$name", async ({ attemptTwo, attemptOne, kind }) => {
     const event = workflowRun("Deploy Webapp");
     event.workflow_run.run_attempt = 2;
+    const requests: URL[] = [];
     const fetchImpl = async (input: URL | RequestInfo) => {
       const url = new URL(input.toString());
+      requests.push(url);
       const body = url.pathname.endsWith("/workflows/41")
         ? {
             id: 41,
             name: "Deploy Webapp",
             path: ".github/workflows/deploy-webapp.yml",
           }
-        : { total_count: jobs.length, jobs };
+        : url.pathname.includes("/attempts/2/")
+          ? { total_count: 1, jobs: [attemptTwo] }
+          : { total_count: 1, jobs: [attemptOne] };
       return { ok: true, json: async () => body } as Response;
     };
 
@@ -481,6 +479,9 @@ describe("Inspector production deployment outcome notifications", () => {
       fetchImpl,
     });
     expect(notification?.kind ?? null).toBe(kind);
+    expect(requests.some((url) => url.pathname.includes("/attempts/3/"))).toBe(
+      false,
+    );
   });
 
   it("posts Slack messages only through an injected fetch implementation", async () => {

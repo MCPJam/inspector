@@ -271,55 +271,38 @@ export async function fetchDeploymentNotification(
     return null;
   }
 
-  const jobs = [];
-  let page = 1;
-  let totalCount = null;
-  do {
-    const path =
-      run.run_attempt > 1
-        ? `${prefix}/runs/${run.id}/jobs?filter=all&per_page=100&page=${page}`
-        : `${prefix}/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`;
-    const jobPage = await getGitHubJson(path, {
-      apiUrl,
-      token,
-      fetchImpl,
-    });
-    if (
-      !Array.isArray(jobPage.jobs) ||
-      !Number.isSafeInteger(jobPage.total_count)
-    ) {
-      throw new Error("GitHub Actions returned an invalid deployment job list");
-    }
-    totalCount ??= jobPage.total_count;
-    jobs.push(...jobPage.jobs);
-    if (run.run_attempt === 1) break;
-    page += 1;
-  } while (jobs.length < totalCount);
-
-  if (jobs.length < totalCount) {
-    throw new Error(
-      "GitHub Actions returned an incomplete deployment job list",
-    );
-  }
-
   const jobsByName = new Map();
-  for (const job of jobs) {
-    if (
-      run.run_attempt > 1 &&
-      (!Number.isSafeInteger(job.run_attempt) ||
-        job.run_attempt > run.run_attempt)
-    ) {
-      continue;
+  for (let attempt = run.run_attempt; attempt >= 1; attempt -= 1) {
+    const jobs = [];
+    let page = 1;
+    let totalCount = 0;
+    do {
+      const jobPage = await getGitHubJson(
+        `${prefix}/runs/${run.id}/attempts/${attempt}/jobs?per_page=100&page=${page}`,
+        { apiUrl, token, fetchImpl },
+      );
+      if (
+        !Array.isArray(jobPage.jobs) ||
+        !Number.isSafeInteger(jobPage.total_count)
+      ) {
+        throw new Error(
+          "GitHub Actions returned an invalid deployment job list",
+        );
+      }
+      totalCount = jobPage.total_count;
+      jobs.push(...jobPage.jobs);
+      page += 1;
+    } while (jobs.length < totalCount);
+
+    if (jobs.length < totalCount) {
+      throw new Error(
+        "GitHub Actions returned an incomplete deployment job list",
+      );
     }
-    const previous = jobsByName.get(job.name);
-    const jobAttempt = Number.isSafeInteger(job.run_attempt)
-      ? job.run_attempt
-      : 0;
-    const previousAttempt = Number.isSafeInteger(previous?.run_attempt)
-      ? previous.run_attempt
-      : 0;
-    if (!previous || jobAttempt >= previousAttempt) {
-      jobsByName.set(job.name, job);
+    for (const job of jobs) {
+      if (!jobsByName.has(job.name)) {
+        jobsByName.set(job.name, job);
+      }
     }
   }
 
