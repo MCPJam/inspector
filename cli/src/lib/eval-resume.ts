@@ -70,24 +70,55 @@ function detailString(details: unknown, field: string): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
+/** The replay call's arguments the SDK put on a refusal's `details.resume`. */
+function resumeArguments(details: unknown): unknown {
+  return details && typeof details === "object"
+    ? (details as { resume?: { arguments?: unknown } }).resume?.arguments
+    : undefined;
+}
+
+/** A string field of the replay call the SDK put on a refusal's `details`. */
+function resumeArgument(details: unknown, field: string): string | undefined {
+  return detailString(resumeArguments(details), field);
+}
+
 /**
- * The idempotency key a launch error carried in its `details` (the file path
- * mints one and records it there), or `undefined`. Lets a refused-launch resume
- * command reuse the key that launch would have used.
+ * The idempotency key a launch error carried in its `details`, or `undefined`:
+ * the one the file path minted and recorded there, else the one the SDK minted
+ * for a keyless launch and put on the replay call. Lets a refused-launch
+ * resume command reuse the key that launch used.
  */
 export function idempotencyKeyOfErrorDetails(
   details: unknown,
 ): string | undefined {
-  return detailString(details, "idempotencyKey");
+  return (
+    detailString(details, "idempotencyKey") ??
+    resumeArgument(details, "idempotencyKey")
+  );
 }
 
-/** A field of the replay call the SDK put on a refusal's `details.resume`. */
-function resumeArgument(details: unknown, field: string): string | undefined {
-  const resume =
-    details && typeof details === "object"
-      ? (details as { resume?: { arguments?: unknown } }).resume
-      : undefined;
-  return detailString(resume?.arguments, field);
+/**
+ * The targets an `--all-targets` launch resolved to, as the SDK pinned them on
+ * the replay call in a refusal's `details`, or `undefined` when it pinned
+ * none. Replaying `--all-targets` itself would also launch, and charge for, a
+ * target attached after the refusal.
+ */
+export function pinnedTargetsOfErrorDetails(
+  details: unknown,
+): { environment: string[]; client: string[] } | undefined {
+  const args = resumeArguments(details);
+  if (!args || typeof args !== "object") return undefined;
+  const ids = (field: "environments" | "hosts") => {
+    const value = (args as Record<string, unknown>)[field];
+    return Array.isArray(value)
+      ? value.filter((id): id is string => typeof id === "string")
+      : [];
+  };
+  const environment = ids("environments");
+  const client = ids("hosts");
+  return environment.length > 0 || client.length > 0
+    ? { environment, client }
+    : undefined;
 }
 
 /**
@@ -132,25 +163,44 @@ export function resumeReadsStdin(
  */
 const SAFE_TOKEN = /^[A-Za-z0-9._:/=+-]+$/;
 
-/** What a double-quoted string expands in a POSIX shell or PowerShell. */
-const EXPANDS_IN_DOUBLE_QUOTES = /["$`\\!]/;
+/** An apostrophe, including the typographic ones PowerShell also ends a quote on. */
+const APOSTROPHE = /['\u2018\u2019\u201A\u201B]/;
+
+/**
+ * What a double-quoted string expands or ends on in a POSIX shell or
+ * PowerShell, typographic double quotes included. A backslash counts only
+ * where POSIX reads it as an escape: before `"`, `$`, a backtick or another
+ * backslash, or last, where it would escape the closing quote.
+ */
+const EXPANDS_IN_DOUBLE_QUOTES = /["\u201C\u201D\u201E$`!]|\\(?=["$`\\]|$)/;
 
 /**
  * Quote one argument so the printed command pastes into bash, zsh or
  * PowerShell. Single quotes read the same in all of them until the value holds
  * an apostrophe, which each escapes differently, so such a value is
- * double-quoted when nothing in it would expand.
+ * double-quoted when nothing in it would expand. An apostrophe beside
+ * something that expands has no form all three read alike: that value keeps
+ * the POSIX escape, and the JSON output's `resumeArgv` carries it unquoted.
  */
 export function shellQuoteArg(arg: string): string {
   if (SAFE_TOKEN.test(arg)) return arg;
-  if (arg.includes("'") && !EXPANDS_IN_DOUBLE_QUOTES.test(arg)) {
+  if (APOSTROPHE.test(arg) && !EXPANDS_IN_DOUBLE_QUOTES.test(arg)) {
     return `"${arg}"`;
   }
   return `'${arg.replace(/'/g, "'\\''")}'`;
 }
 
+/** What a resume command is rebuilt from besides the launch options. */
+export interface ResumeSource {
+  sourceRunId?: string;
+  idempotencyKey?: string;
+  suiteId?: string;
+  projectId?: string;
+}
+
 /**
- * The `mcpjam cloud eval run …` to run after the user tops up credits.
+ * The argv of the `mcpjam cloud eval run …` to run after the user tops up
+ * credits.
  *
  * A refused launch created no run, so resuming is the same launch again with
  * the same `--idempotency-key` plus `--resume`, every selector and compose
@@ -162,8 +212,11 @@ export function shellQuoteArg(arg: string): string {
  * A run that stopped partway is resumed on its suite with `--resume
  * --resume-from <runId>` and no target: the backend runs it on the source
  * run's own target, which a selector may not be able to name (a composed or
- * since-detached environment). The key is dropped there because reusing it
- * would return the stopped run instead of starting the resume.
+ * since-detached environment). It keeps the launch's grading flags, because
+ * the backend inherits only the target and the case list. Its key is derived
+ * from the stopped run, `resume:<runId>`: the launch's own key would return
+ * the stopped run itself, and a fixed key makes running the printed command
+ * twice return the resume it already started instead of a second paid run.
  *
  * A refused launch that was itself `--resume-from` replays as that resume: the
  * same key and source run, and no target or case, since the source run decides
@@ -171,18 +224,13 @@ export function shellQuoteArg(arg: string): string {
  * the cases that already finished.
  *
  * Secrets never appear: `--api-key`, `--api-header` and `--api-url` are not
- * reconstructed. Arguments are quoted so a value with spaces or JSON survives a
- * paste into a shell unchanged.
+ * reconstructed. {@link buildResumeCommand} quotes the arguments so a value
+ * with spaces or JSON survives a paste into a shell unchanged.
  */
-export function buildResumeCommand(
+export function buildResumeArgv(
   options: EvalRunLaunchOptions,
-  resume: {
-    sourceRunId?: string;
-    idempotencyKey?: string;
-    suiteId?: string;
-    projectId?: string;
-  } = {},
-): string {
+  resume: ResumeSource = {},
+): string[] {
   const argv: string[] = ["mcpjam", "cloud", "eval", "run"];
   const push = (...tokens: string[]) => argv.push(...tokens);
   const pushEach = (flag: string, values: readonly string[] | undefined) => {
@@ -226,12 +274,14 @@ export function buildResumeCommand(
   if (options.minPassRate !== undefined)
     push("--min-pass-rate", String(options.minPassRate));
 
-  if (!resumesSource) {
-    if (options.excludeSkills) push("--exclude-skills");
-    if (options.refreshSnapshot) push("--refresh-snapshot");
-    if (options.matchOptions !== undefined)
-      push("--match-options", options.matchOptions);
+  // A resume inherits only its target and case list from the source run, so
+  // dropping a grading flag would grade the rerun cases differently.
+  if (options.excludeSkills) push("--exclude-skills");
+  if (options.refreshSnapshot && !resumesSource) push("--refresh-snapshot");
+  if (options.matchOptions !== undefined)
+    push("--match-options", options.matchOptions);
 
+  if (!resumesSource) {
     const composeClient = options.composeClient ?? options.composeHost;
     if (composeClient) push("--compose-client", composeClient);
     if (options.composeComputer)
@@ -256,12 +306,25 @@ export function buildResumeCommand(
   if (options.reporter !== undefined) push("--reporter", options.reporter);
   if (options.out !== undefined) push("--out", options.out);
 
-  if (!stoppedResume) {
-    const key = resume.idempotencyKey ?? options.idempotencyKey;
-    if (key) push("--idempotency-key", key);
-  }
+  const key = stoppedResume
+    ? `resume:${resume.sourceRunId}`
+    : (resume.idempotencyKey ?? options.idempotencyKey);
+  if (key) push("--idempotency-key", key);
   push("--resume");
   if (sourceRunId !== undefined) push("--resume-from", sourceRunId);
 
+  return argv;
+}
+
+/** A resume argv as one line to paste into a shell. */
+export function quoteResumeArgv(argv: readonly string[]): string {
   return argv.map(shellQuoteArg).join(" ");
+}
+
+/** {@link buildResumeArgv} as one line to paste into a shell. */
+export function buildResumeCommand(
+  options: EvalRunLaunchOptions,
+  resume: ResumeSource = {},
+): string {
+  return quoteResumeArgv(buildResumeArgv(options, resume));
 }

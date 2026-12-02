@@ -3766,9 +3766,16 @@ export function registerEvalCommands(program: Command): void {
         // A resume runs the source run's own unfinished cases, so it cannot also
         // fan out across targets. Caught here with a clear message rather than as
         // an opaque schema rejection from the group launch endpoint.
-        if (options.resumeFrom !== undefined && options.allTargets) {
+        const targetSelectors =
+          (options.environment?.length ?? 0) +
+          (options.client?.length ?? 0) +
+          (options.host?.length ?? 0);
+        if (
+          options.resumeFrom !== undefined &&
+          (options.allTargets || targetSelectors > 1)
+        ) {
           throw usageError(
-            "--resume-from cannot be combined with --all-targets; a resume reruns the stopped run's own unfinished cases."
+            "--resume-from cannot be combined with --all-targets or several --environment/--client targets; a resume reruns the stopped run's own unfinished cases on one target."
           );
         }
         const reporter = parseReporterFormat(options.reporter);
@@ -4342,10 +4349,25 @@ export function registerEvalCommands(program: Command): void {
           result.targets.length === 1
             ? completion.creditStops[0]?.recovery
             : undefined;
+        // A replayed fan-out returns the targets that had started as their
+        // earlier runs (`deduped`). Their stops belong to the first launch,
+        // which already reported them, so they are not this resume's blocks.
+        const earlierRunIds = new Set(
+          resumed && result.targets.length > 1
+            ? result.targets.flatMap((target) =>
+                target.status === "started" && target.deduped
+                  ? [target.runId]
+                  : []
+              )
+            : []
+        );
         const creditBlocks = [
           ...refusedBlocks,
           ...completion.creditStops
-            .filter((stop) => isCreditBlock(stop.recovery))
+            .filter(
+              (stop) =>
+                isCreditBlock(stop.recovery) && !earlierRunIds.has(stop.run.id)
+            )
             .map((stop) =>
               stoppedRunCreditBlock(stop, {
                 ...options,
@@ -4585,20 +4607,22 @@ export function registerEvalCommands(program: Command): void {
         // block: the reader must resume it once the user tops up. The resume
         // command reconstructs from the run record (suite + project + this run
         // as the source); `status` carries no launch knobs, so it is the exact
-        // minimum that runs the unfinished cases.
-        const statusBlock = isCreditBlock(result.creditRecovery)
-          ? stoppedRunCreditBlock(
-              {
-                run: result.run,
-                recovery: result.creditRecovery,
-                ...(result.incompleteCases
-                  ? { incompleteCases: result.incompleteCases }
-                  : {}),
-              },
-              { project: result.project.id }
-            )
-          : undefined;
-        const statusResumeCommand = statusBlock?.resumeCommand;
+        // minimum that runs the unfinished cases. With no `resume` the SDK found
+        // nothing left to run (every unfinished case was deleted), and the
+        // backend would refuse the command with RESUME_NOTHING_TO_RESUME.
+        const statusBlock =
+          isCreditBlock(result.creditRecovery) && result.resume
+            ? stoppedRunCreditBlock(
+                {
+                  run: result.run,
+                  recovery: result.creditRecovery,
+                  ...(result.incompleteCases
+                    ? { incompleteCases: result.incompleteCases }
+                    : {}),
+                },
+                { project: result.project.id }
+              )
+            : undefined;
         // The wire-shaped result is useful in JSON, but human output must not
         // leak raw decision enums (for example `argumentMismatch`) before the
         // label-aware summary below. The operation still returns the canonical
@@ -4616,8 +4640,12 @@ export function registerEvalCommands(program: Command): void {
                 } = result;
                 return humanResult;
               })()
-            : statusResumeCommand
-              ? { ...result, resumeCommand: statusResumeCommand }
+            : statusBlock
+              ? {
+                  ...result,
+                  resumeCommand: statusBlock.resumeCommand,
+                  resumeArgv: statusBlock.resumeArgv,
+                }
               : result;
         writeResult(resultForOutput, globalOptions.format);
         writeRunAccounts(globalOptions.format, [result.run], accountServerNames);

@@ -230,6 +230,48 @@ test("a refused solo launch replays on the project and suite in its details", ()
   );
 });
 
+test("a refused solo launch replays the key and targets the SDK pinned", () => {
+  // A plain `--suite` launch has no key of its own: the SDK mints one and
+  // pins what `--all-targets` resolved to, so the replay is the same launch.
+  const block = refusedLaunchCreditBlock(
+    {
+      resume: {
+        tool: "run_eval_suite",
+        arguments: {
+          project: "proj_1",
+          suite: "suite_1",
+          idempotencyKey: "minted-1",
+          environments: ["env_1"],
+        },
+      },
+    },
+    RECOVERY,
+    { suite: "Smoke", allTargets: true, notes: "Sam's run, cost $5" },
+  );
+  assert.equal(
+    block.resumeCommand,
+    "mcpjam cloud eval run --suite suite_1 --project proj_1 --environment env_1 --notes 'Sam'\\''s run, cost $5' --idempotency-key minted-1 --resume",
+  );
+  // No quoting reads that note alike in bash and PowerShell; the argv does.
+  assert.deepEqual(block.resumeArgv, [
+    "mcpjam",
+    "cloud",
+    "eval",
+    "run",
+    "--suite",
+    "suite_1",
+    "--project",
+    "proj_1",
+    "--environment",
+    "env_1",
+    "--notes",
+    "Sam's run, cost $5",
+    "--idempotency-key",
+    "minted-1",
+    "--resume",
+  ]);
+});
+
 test("a refused target with a wait, or another failure, is not a block", () => {
   const blocks = refusedTargetCreditBlocks(
     receipt([
@@ -259,6 +301,7 @@ test("one step printed once, then a labelled resume per blocked target", () => {
     recovery: RECOVERY,
     resumeCommand:
       "mcpjam cloud eval run --suite s1 --environment env_stg --resume",
+    resumeArgv: [],
   };
   const stopped = stoppedRunCreditBlock(
     {
@@ -281,7 +324,7 @@ test("one step printed once, then a labelled resume per blocked target", () => {
     [
       "Recovery: Upgrade to Pro to keep going: https://app.mcpjam.com/billing",
       "Resume Staging (env_stg): mcpjam cloud eval run --suite s1 --environment env_stg --resume",
-      "Resume Prod (run run_2): mcpjam cloud eval run --suite s1 --resume --resume-from run_2",
+      "Resume Prod (run run_2): mcpjam cloud eval run --suite s1 --idempotency-key resume:run_2 --resume --resume-from run_2",
       'Incomplete (the resume reruns these): "Refund flow", "Login"',
       "",
     ].join("\n"),
@@ -292,7 +335,7 @@ test("under --resume it says still blocked and prints no command", () => {
   const out = capture();
   writeCreditBlocks(
     "human",
-    [{ target: "", recovery: RECOVERY, resumeCommand: "x" }],
+    [{ target: "", recovery: RECOVERY, resumeCommand: "x", resumeArgv: [] }],
     true,
     out,
   );
@@ -307,9 +350,11 @@ test("JSON: a solo block stays top-level, a fan-out lists every target", () => {
     target: "Prod (env_prod)",
     recovery: RECOVERY,
     resumeCommand: "cmd",
+    resumeArgv: ["cmd"],
   };
   assert.deepEqual(creditBlocksJsonFields([block], false, true), {
     resumeCommand: "cmd",
+    resumeArgv: ["cmd"],
   });
   assert.deepEqual(creditBlocksJsonFields([block], true, false), {
     creditBlocks: [
@@ -328,6 +373,7 @@ test("a launch that did not wait: a block outranks a setup failure beside it", (
     target: "t",
     recovery: RECOVERY,
     resumeCommand: "c",
+    resumeArgv: [],
   };
   assert.equal(launchCreditExitCode({ failedCount: 1 }, [block]), 6);
   // The other target failed to launch: a setup failure (4), not a verdict.

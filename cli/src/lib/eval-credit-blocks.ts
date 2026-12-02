@@ -17,12 +17,15 @@ import type {
   RunEvalSuiteResult,
 } from "@mcpjam/sdk/platform";
 import {
-  buildResumeCommand,
+  buildResumeArgv,
   idempotencyKeyOfErrorDetails,
+  pinnedTargetsOfErrorDetails,
   projectIdOfErrorDetails,
+  quoteResumeArgv,
   resumeReadsStdin,
   suiteIdOfErrorDetails,
   type EvalRunLaunchOptions,
+  type ResumeSource,
 } from "./eval-resume.js";
 import { EVAL_RUN_BLOCKED_EXIT_CODE, worstOf } from "./eval-run-exit-code.js";
 
@@ -39,6 +42,11 @@ export interface CreditBlock {
   runId?: string;
   recovery: CreditRecovery;
   resumeCommand: string;
+  /**
+   * The same command as an argv, for a caller that runs it without a shell:
+   * no quoting covers every value in bash and PowerShell alike.
+   */
+  resumeArgv: string[];
   /** The cases the resume will run, for a stopped run. */
   incompleteCases?: IncompleteEvalCases;
   /** The resume reads the suite file from stdin, which must be piped again. */
@@ -50,6 +58,15 @@ export interface RunCreditStop {
   run: PlatformEvalRun;
   recovery: CreditRecovery;
   incompleteCases?: IncompleteEvalCases;
+}
+
+/** A resume's argv and the shell line it prints as. */
+function resumeOf(
+  options: EvalRunLaunchOptions,
+  source: ResumeSource,
+): Pick<CreditBlock, "resumeCommand" | "resumeArgv"> {
+  const resumeArgv = buildResumeArgv(options, source);
+  return { resumeCommand: quoteResumeArgv(resumeArgv), resumeArgv };
 }
 
 /** True when the launch named its targets with flags rather than its file. */
@@ -104,7 +121,7 @@ export function refusedTargetCreditBlocks(
         ),
       }
     : options;
-  const resumeCommand = buildResumeCommand(replay, {
+  const resume = resumeOf(replay, {
     idempotencyKey: options.idempotencyKey ?? result.idempotencyKey,
     suiteId: result.suite.id,
     projectId: result.project.id,
@@ -116,7 +133,7 @@ export function refusedTargetCreditBlocks(
     return {
       target: name ? `${name} (${targetId})` : targetId,
       recovery,
-      resumeCommand,
+      ...resume,
       ...(pipeAgain ? { pipeAgain: true as const } : {}),
     };
   });
@@ -124,8 +141,8 @@ export function refusedTargetCreditBlocks(
 
 /**
  * The block of a single launch credits refused before it created a run: the
- * same launch replayed with the key and, for a `--file` launch, the suite the
- * thrown error's `details` recorded.
+ * same launch replayed with the key, the suite and project, and, for an
+ * `--all-targets` launch, the targets the thrown error's `details` recorded.
  */
 export function refusedLaunchCreditBlock(
   details: unknown,
@@ -133,10 +150,16 @@ export function refusedLaunchCreditBlock(
   options: EvalRunLaunchOptions,
 ): CreditBlock {
   const suiteId = suiteIdOfErrorDetails(details);
+  const pinned = options.allTargets
+    ? pinnedTargetsOfErrorDetails(details)
+    : undefined;
+  const replay: EvalRunLaunchOptions = pinned
+    ? { ...options, allTargets: false, host: undefined, ...pinned }
+    : options;
   return {
     target: "",
     recovery,
-    resumeCommand: buildResumeCommand(options, {
+    ...resumeOf(replay, {
       idempotencyKey: idempotencyKeyOfErrorDetails(details),
       suiteId,
       projectId: projectIdOfErrorDetails(details),
@@ -156,10 +179,7 @@ export function stoppedRunCreditBlock(
     target: name ? `${name} (run ${run.id})` : `run ${run.id}`,
     runId: run.id,
     recovery: stop.recovery,
-    resumeCommand: buildResumeCommand(options, {
-      sourceRunId: run.id,
-      ...resumeSourceOfRun(run),
-    }),
+    ...resumeOf(options, { sourceRunId: run.id, ...resumeSourceOfRun(run) }),
     ...(stop.incompleteCases ? { incompleteCases: stop.incompleteCases } : {}),
   };
 }
@@ -268,7 +288,7 @@ function creditBlockJson(block: CreditBlock, resumed: boolean) {
   return {
     ...(resumed
       ? { stillBlocked: true as const }
-      : { resumeCommand: block.resumeCommand }),
+      : { resumeCommand: block.resumeCommand, resumeArgv: block.resumeArgv }),
     ...(block.pipeAgain && !resumed ? { resumeReadsStdin: true as const } : {}),
     ...(block.incompleteCases
       ? { incompleteCases: block.incompleteCases }

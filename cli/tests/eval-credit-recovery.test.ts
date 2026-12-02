@@ -34,7 +34,8 @@ const corpus = JSON.parse(
 ) as { cases: CreditRefusalFixture[] };
 
 async function startRunFixture(
-  fixture: CreditRefusalFixture
+  fixture: CreditRefusalFixture,
+  run: Record<string, unknown> = {}
 ): Promise<{ baseUrl: string; close: () => Promise<void> }> {
   const iteration = {
     id: "iter-1",
@@ -90,6 +91,7 @@ async function startRunFixture(
           createdAt: 1,
           completedAt: 2,
           judges: {},
+          ...run,
         })
       );
       return;
@@ -200,3 +202,37 @@ for (const fixture of corpus.cases) {
     }
   });
 }
+
+test("eval status offers no resume when nothing is left to run", async () => {
+  const fixture = corpus.cases.find((entry) => {
+    const recovery = parseCreditRecovery(entry.body.recovery);
+    return recovery !== undefined && recovery.action !== "wait";
+  })!;
+  // Every unfinished case was deleted: the backend's selection is empty and it
+  // would refuse the resume with RESUME_NOTHING_TO_RESUME.
+  const server = await startRunFixture(fixture, {
+    resumeSelection: { caseIds: [], totalCaseCount: 1 },
+  });
+  try {
+    const human = await captureProcessOutput(() =>
+      main(statusArgv(server.baseUrl, "human"), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.equal(human.result.exitCode, 0, human.stderr);
+    assert.ok(
+      human.stdout.includes(`Recovery: ${fixture.expectedRecovery}\n`),
+      human.stdout
+    );
+    assert.doesNotMatch(human.stdout, /Resume:/);
+    const json = await captureProcessOutput(() =>
+      main(statusArgv(server.baseUrl, "json"), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.equal(json.result.exitCode, 0);
+    assert.equal(JSON.parse(json.stdout.trim()).resumeCommand, undefined);
+  } finally {
+    await server.close();
+  }
+});

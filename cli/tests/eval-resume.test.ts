@@ -11,6 +11,7 @@ import {
   buildResumeCommand,
   creditRecoveryOfCliError,
   idempotencyKeyOfErrorDetails,
+  pinnedTargetsOfErrorDetails,
   resumeReadsStdin,
   shellQuoteArg,
   suiteIdOfErrorDetails,
@@ -53,6 +54,23 @@ test("shellQuoteArg: an apostrophe, a comma and an @ parse in PowerShell too", (
   assert.equal(shellQuoteArg("@team"), "'@team'");
 });
 
+test("shellQuoteArg: a typographic apostrophe and a Windows path parse in PowerShell too", () => {
+  // PowerShell ends a single-quoted string on a typographic apostrophe, and
+  // POSIX double quotes keep a backslash that escapes nothing.
+  assert.equal(shellQuoteArg("Sam\u2019s report"), `"Sam\u2019s report"`);
+  assert.equal(
+    shellQuoteArg("C:\\Users\\O'Brien\\suite.yaml"),
+    `"C:\\Users\\O'Brien\\suite.yaml"`,
+  );
+  // A backslash POSIX would read as an escape, or a typographic double quote
+  // PowerShell would end on, keeps the POSIX form; `resumeArgv` covers those.
+  assert.equal(shellQuoteArg("O'Brien\\"), "'O'\\''Brien\\'");
+  assert.equal(
+    shellQuoteArg("Sam's \u201Cdraft\u201D"),
+    "'Sam'\\''s \u201Cdraft\u201D'",
+  );
+});
+
 // ---------------------------------------------------------------------------
 // buildResumeCommand
 // ---------------------------------------------------------------------------
@@ -78,16 +96,37 @@ test("buildResumeCommand: a passed idempotency key override wins", () => {
   assert.ok(command.endsWith("--resume"));
 });
 
-test("buildResumeCommand: stopped run uses --resume-from and drops the key", () => {
+test("buildResumeCommand: stopped run uses --resume-from and a key of its own", () => {
+  // The launch's key would return the stopped run; a key derived from the run
+  // makes a second paste return the resume it already started.
   const command = buildResumeCommand(
     { suite: "s1", project: "p1", idempotencyKey: "key-123" },
     { sourceRunId: "run_9" },
   );
   assert.equal(
     command,
-    "mcpjam cloud eval run --suite s1 --project p1 --resume --resume-from run_9",
+    "mcpjam cloud eval run --suite s1 --project p1 --idempotency-key resume:run_9 --resume --resume-from run_9",
   );
-  assert.ok(!command.includes("--idempotency-key"));
+  assert.ok(!command.includes("key-123"));
+});
+
+test("buildResumeCommand: stopped run keeps the launch's grading flags", () => {
+  const command = buildResumeCommand(
+    {
+      suite: "s1",
+      project: "p1",
+      iterations: 3,
+      minPassRate: 80,
+      excludeSkills: true,
+      refreshSnapshot: true,
+      matchOptions: '{"toolCallOrder":"exact"}',
+    },
+    { sourceRunId: "run_9", suiteId: "s1" },
+  );
+  assert.equal(
+    command,
+    `mcpjam cloud eval run --suite s1 --project p1 --iterations 3 --min-pass-rate 80 --exclude-skills --match-options '{"toolCallOrder":"exact"}' --idempotency-key resume:run_9 --resume --resume-from run_9`,
+  );
 });
 
 test("buildResumeCommand: a refused resume replays as that resume", () => {
@@ -142,7 +181,7 @@ test("buildResumeCommand: stopped run names no target, case or fan-out", () => {
   );
   assert.equal(
     command,
-    "mcpjam cloud eval run --suite s1 --project p1 --iterations 3 --wait --resume --resume-from run_9",
+    "mcpjam cloud eval run --suite s1 --project p1 --iterations 3 --wait --idempotency-key resume:run_9 --resume --resume-from run_9",
   );
 });
 
@@ -160,7 +199,7 @@ test("buildResumeCommand: stopped composed run resumes on its suite by id", () =
   );
   assert.equal(
     command,
-    "mcpjam cloud eval run --suite suite_7 --project p1 --resume --resume-from run_9",
+    "mcpjam cloud eval run --suite suite_7 --project p1 --idempotency-key resume:run_9 --resume --resume-from run_9",
   );
 });
 
@@ -265,4 +304,35 @@ test("idempotencyKeyOfErrorDetails: extracts a string key, else undefined", () =
   );
   assert.equal(idempotencyKeyOfErrorDetails({ idempotencyKey: 7 }), undefined);
   assert.equal(idempotencyKeyOfErrorDetails(undefined), undefined);
+});
+
+test("idempotencyKeyOfErrorDetails: falls back to the key the SDK minted on the replay", () => {
+  const details = {
+    resume: {
+      tool: "run_eval_suite",
+      arguments: { project: "p1", suite: "s1", idempotencyKey: "minted-1" },
+    },
+  };
+  assert.equal(idempotencyKeyOfErrorDetails(details), "minted-1");
+  assert.equal(
+    idempotencyKeyOfErrorDetails({ ...details, idempotencyKey: "file-1" }),
+    "file-1",
+  );
+});
+
+test("pinnedTargetsOfErrorDetails: reads the targets the SDK pinned on the replay", () => {
+  const pinned = (args: Record<string, unknown>) =>
+    pinnedTargetsOfErrorDetails({
+      resume: { tool: "run_eval_suite", arguments: args },
+    });
+  assert.deepEqual(pinned({ environments: ["env_1", "env_2"] }), {
+    environment: ["env_1", "env_2"],
+    client: [],
+  });
+  assert.deepEqual(pinned({ hosts: ["host_1"] }), {
+    environment: [],
+    client: ["host_1"],
+  });
+  assert.equal(pinned({ environments: [] }), undefined);
+  assert.equal(pinnedTargetsOfErrorDetails({}), undefined);
 });

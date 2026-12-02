@@ -70,7 +70,7 @@ import {
  * 4, or 5. Only a run that reached `status: "completed"` with
  * `result: "failed"` may ever produce 1.
  *
- * ## Severity order: 1 > 6 > 3 > 4 > 5 > 0
+ * ## Severity order: 1 > 3 > 6 > 4 > 5 > 0
  *
  * A launch can fan out to several targets, so the exit code is a worst-of
  * merge over every started run plus every wait/report failure. The order is
@@ -81,13 +81,13 @@ import {
  *   hides a verdict's 1 — one invariant, easy to test. A credit stop
  *   finalizes a run `status: "failed"`, never `completed/failed`, so 6 and 1
  *   never describe the same run; on a fan-out a real regression still wins.
- * - **6 beats 3/4/5.** A credit block is the one failure a person can clear
- *   right now, and the credential already authenticated (the backend named
- *   the org's billing), so it outranks auth, setup and no-verdict — but never
- *   a measured regression.
- * - **3 beats 4.** A credential failure poisons every other observation (a
+ * - **3 beats 6.** A credential failure poisons every other observation (a
  *   mid-poll 401 may be *why* siblings show no verdict) and is prerequisite
- *   to fixing anything else.
+ *   to fixing anything else, a credit block included: a resume run with a
+ *   dead credential cannot start.
+ * - **6 beats 4/5.** A credit block is the one failure a person can clear
+ *   right now, so it outranks setup and no-verdict — but never a measured
+ *   regression or a dead credential.
  * - **4 beats 5.** A definite CLI-observed setup defect ("target 2 never
  *   launched: host offline") is more actionable than an absence ("no verdict
  *   observed"), and 5-conditions are frequently downstream of the
@@ -223,10 +223,10 @@ export interface EvalRunWaitExitInput {
 
 /**
  * Severity order, most severe first. Anything absent from `codes` loses to 0.
- * 6 (a person-must-act credit block) sits just under a measured verdict
- * failure — see the severity-order doc above.
+ * 6 (a person-must-act credit block) sits under a measured verdict failure
+ * and a dead credential — see the severity-order doc above.
  */
-const SEVERITY_ORDER = [1, 6, 3, 4, 5, 0] as const;
+const SEVERITY_ORDER = [1, 3, 6, 4, 5, 0] as const;
 
 /** The exit code for a blocked run or launch — a person must act. See the doc block. */
 export const EVAL_RUN_BLOCKED_EXIT_CODE = 6;

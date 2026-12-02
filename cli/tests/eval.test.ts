@@ -398,7 +398,13 @@ interface EvalFixtureOptions {
    */
   groupRunOverrides?: Record<
     string,
-    { status?: string; result?: string | null }
+    {
+      status?: string;
+      result?: string | null;
+      creditRecovery?: Record<string, unknown>;
+      /** The launch returns this run as one a keyed retry already started. */
+      deduped?: boolean;
+    }
   >;
   /**
    * `"launch"` — the launch POST (single-target `/eval-runs`, grouped
@@ -970,10 +976,14 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
           return { target, status: "failed", error: failure };
         }
         started += 1;
+        const runId = `run-group-${index + 1}`;
         return {
           target,
           status: "started",
-          runId: `run-group-${index + 1}`,
+          runId,
+          ...(options.groupRunOverrides?.[runId]?.deduped
+            ? { deduped: true }
+            : {}),
           runStatus: "running",
           servers: [{ id: "srv-ready", name: "Ready Server" }],
           environment: null,
@@ -1190,6 +1200,9 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
           notes: null,
           createdAt: 10,
           completedAt: 20,
+          ...(override?.creditRecovery
+            ? { creditRecovery: override.creditRecovery }
+            : {}),
         })
       );
       return;
@@ -6736,8 +6749,155 @@ test("eval run --wait --reporter prints a credit stop's resume on stderr", async
     );
     assert.match(
       run.stderr,
-      /Resume: mcpjam cloud eval run --suite suite-1 --project proj-alpha --wait --reporter json-summary --resume --resume-from run-case\n/
+      /Resume: mcpjam cloud eval run --suite suite-1 --project proj-alpha --wait --reporter json-summary --idempotency-key resume:run-case --resume --resume-from run-case\n/
     );
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --suite refused for credits prints the key the SDK minted", async () => {
+  const fixture = await startEvalFixture({
+    singleRunLaunchError: {
+      code: "FORBIDDEN",
+      message: "Out of credits.",
+      status: 403,
+      details: {
+        recovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/billing",
+        },
+      },
+    },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--format",
+          "json"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.equal(run.result.exitCode, 6, run.stderr);
+    const document = JSON.parse(run.stdout) as {
+      resumeCommand: string;
+      resumeArgv: string[];
+    };
+    // Without the minted key, two pastes of the command would start two runs.
+    const [flag, key, resume] = document.resumeArgv.slice(-3);
+    assert.equal(flag, "--idempotency-key");
+    assert.match(String(key), /^[0-9a-f-]{36}$/);
+    assert.equal(resume, "--resume");
+    assert.ok(
+      document.resumeCommand.endsWith(`--idempotency-key ${key} --resume`),
+      document.resumeCommand
+    );
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --resume-from refuses several targets before any request", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    for (const selectors of [
+      ["--environment", "env-a", "--environment", "env-b"],
+      ["--environment", "env-a", "--client", "host-claude"],
+      ["--all-targets"],
+    ]) {
+      const run = await captureProcessOutput(() =>
+        main(
+          evalArgv(
+            fixture.baseUrl,
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            ...selectors,
+            "--resume-from",
+            "run-original"
+          ),
+          { telemetry: telemetryDisabled }
+        )
+      );
+      assert.equal(run.result.exitCode, 2, selectors.join(" "));
+      assert.match(run.stderr, /--resume-from cannot be combined with/);
+    }
+    assert.equal(fixture.runBodies.length, 0);
+    assert.equal(fixture.groupBodies.length, 0);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --resume --wait does not report a replayed target's earlier stop", async () => {
+  // The replay returns the target that had started as its earlier run, which
+  // still carries the first launch's credit stop. The first launch reported
+  // that stop; the resume must not call itself still blocked over it.
+  const fixture = await startEvalFixture({
+    suiteDetail: {
+      hosts: [
+        { id: "host-claude", name: "Claude" },
+        { id: "host-chatgpt", name: "ChatGPT" },
+      ],
+    },
+    groupRunOverrides: {
+      "run-group-1": {
+        status: "failed",
+        result: null,
+        deduped: true,
+        creditRecovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/billing",
+        },
+      },
+    },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--client",
+          "host-claude",
+          "--client",
+          "host-chatgpt",
+          "--wait",
+          "--idempotency-key",
+          "k1",
+          "--resume",
+          "--format",
+          "human"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.doesNotMatch(run.stdout + run.stderr, /Still blocked/);
+    // The earlier run has no verdict (5); it is not a new block (6).
+    assert.equal(run.result.exitCode, 5, run.stdout + run.stderr);
   } finally {
     process.exitCode = 0;
     await fixture.close();
