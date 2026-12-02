@@ -23,7 +23,7 @@ jobs:
   notify:
     if: >-
       github.repository == 'MCPJam/inspector' &&
-      github.event.repository.full_name == 'MCPJam/inspector' &&
+      github.event.workflow_run.head_repository.full_name == 'MCPJam/inspector' &&
       github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
     steps:

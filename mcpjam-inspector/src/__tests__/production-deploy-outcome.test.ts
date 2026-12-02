@@ -381,6 +381,13 @@ describe("Inspector production deployment outcome notifications", () => {
       actions: "read",
       contents: "read",
     });
+    expect(listenerWorkflow.jobs.notify.if).toBe(
+      [
+        "github.repository == 'MCPJam/inspector'",
+        "github.event.workflow_run.head_repository.full_name == 'MCPJam/inspector'",
+        "github.event.workflow_run.head_branch == 'main'",
+      ].join(" && "),
+    );
     expect(listenerWorkflow.jobs.notify.environment).toBeUndefined();
     const steps = listenerWorkflow.jobs.notify.steps;
     const checkout = steps.find((step: { uses?: string }) =>
