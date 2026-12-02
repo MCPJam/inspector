@@ -117,6 +117,56 @@ describe("buildCaseScorecard — shape", () => {
   });
 });
 
+describe("buildCaseScorecard — typed expected tool arguments", () => {
+  const expectedArguments = {
+    enabled: false,
+    missing: null,
+    count: 0,
+    label: "0",
+    values: [false, null, 12, "twelve"],
+  };
+
+  it("retains toolCalledWith args on a case predicate as structured values", () => {
+    const row = allRows({
+      ...base,
+      predicates: {
+        mode: "extend",
+        list: [
+          {
+            type: "toolCalledWith",
+            toolName: "lookup",
+            args: { args: expectedArguments },
+          } as Predicate,
+        ],
+      },
+    }).find((candidate) => candidate.predicate?.type === "toolCalledWith");
+
+    expect(row?.expectedToolArguments).toEqual([
+      { toolName: "lookup", arguments: expectedArguments },
+    ]);
+  });
+
+  it("retains advisory step predicate args as structured values", () => {
+    const row = allRows({
+      ...base,
+      steps: [
+        prompt("p1", "look up the record"),
+        assert("a1", {
+          type: "toolCalledWith",
+          toolName: "lookup",
+          args: { args: expectedArguments },
+          role: "advisory",
+          severity: "warn",
+        } as Predicate),
+      ],
+    }).find((candidate) => candidate.key === "step:a1");
+
+    expect(row?.expectedToolArguments).toEqual([
+      { toolName: "lookup", arguments: expectedArguments },
+    ]);
+  });
+});
+
 describe("buildCaseScorecard — built-in runner checks", () => {
   const builtins = (input: CaseScorecardInput) =>
     allRows(input).filter((row) => row.provenance === "builtin");
@@ -282,6 +332,37 @@ describe("buildCaseScorecard — the route's arguments", () => {
     );
     expect(expectationOf(row!)).toBe(
       "Call get_me with the expected arguments (exact matching)",
+    );
+  });
+
+  it("retains route arguments as typed values for rich Expected rendering", () => {
+    const expectedArguments = {
+      enabled: false,
+      missing: null,
+      count: 0,
+      label: "0",
+      values: [false, null, 12, "twelve"],
+    };
+    const row = allRowsOf(
+      buildCaseScorecard({
+        ...base,
+        steps: [
+          prompt("p1", "who am I?"),
+          assert("t1", {
+            type: "toolCalledWith",
+            toolName: "get_me",
+            args: { args: expectedArguments },
+          } as Predicate),
+        ],
+        toolsChoice: "tools",
+      }),
+    ).find((candidate) => candidate.key === "route:arguments");
+
+    expect(row?.expectedToolArguments).toEqual([
+      { toolName: "get_me", arguments: expectedArguments },
+    ]);
+    expect(expectationOf(row!)).toBe(
+      "Call get_me with the expected arguments (partial matching)",
     );
   });
 
