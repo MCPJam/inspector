@@ -81,6 +81,10 @@ export function SwarmPersonaWorkspace({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const titleTrigger = useRef<HTMLButtonElement>(null);
+  const [drafts, setDrafts] = useState<Record<string, Partial<SwarmPersonaIdentity>>>({});
+  const [saving, setSaving] = useState(false);
+  const setDraft = (draft: Partial<SwarmPersonaIdentity>) =>
+    setDrafts((current) => ({ ...current, [persona._id]: draft }));
   const activeTab = configurationRequested ? "configuration" : tab;
   const position = personas.findIndex((item) => item._id === persona._id) + 1;
 
@@ -199,6 +203,10 @@ export function SwarmPersonaWorkspace({
             key={persona._id}
             persona={persona}
             autoEditName={autoEditName}
+            draft={drafts[persona._id] ?? {}}
+            setDraft={setDraft}
+            saving={saving}
+            setSaving={setSaving}
             onSave={onSave}
           />
           {goals}
@@ -255,15 +263,21 @@ export function SwarmPersonaWorkspace({
 function PersonaConfiguration({
   persona,
   autoEditName,
+  draft,
+  setDraft,
+  saving,
+  setSaving,
   onSave,
 }: {
   persona: SwarmPersona;
   autoEditName: boolean;
+  draft: Partial<SwarmPersonaIdentity>;
+  setDraft: (draft: Partial<SwarmPersonaIdentity>) => void;
+  saving: boolean;
+  setSaving: (saving: boolean) => void;
   onSave: (patch: Partial<SwarmPersonaIdentity>) => Promise<void>;
 }) {
   const formId = useId();
-  const [draft, setDraft] = useState<Partial<SwarmPersonaIdentity>>({});
-  const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const fields = {
     name: persona.name,
@@ -276,7 +290,7 @@ function PersonaConfiguration({
   );
   const setField = (field: keyof SwarmPersonaIdentity, value: string) => {
     setSaveError(undefined);
-    setDraft((current) => ({ ...current, [field]: value }));
+    setDraft({ ...draft, [field]: value });
   };
   const form = useRef<HTMLFormElement>(null);
   const finish = () => {
