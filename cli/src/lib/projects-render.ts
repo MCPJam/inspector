@@ -26,6 +26,12 @@ function table(rows: string[][]): string[] {
   );
 }
 
+const paymentAdvice: Record<NonNullable<PlatformOrganization["paymentAction"]>, string> = {
+  update_payment_method: "Update the payment method in Billing.",
+  contact_organization_owner: "Contact the organization owner.",
+  contact_support: "Contact MCPJam support.",
+};
+
 /**
  * Organizations render alongside projects rather than in their own module: an
  * organization id is only ever useful as an argument to a project command
@@ -49,6 +55,15 @@ export function formatOrganizationsHuman(
     ]),
   ]);
   lines.push("", `${organizations.length} organization(s).`);
+  for (const organization of organizations) {
+    if (organization.paymentState !== "past_due") continue;
+    const advice = organization.paymentAction && paymentAdvice[organization.paymentAction];
+    lines.push(
+      "",
+      `${organization.name} (${organization.id}) has a past-due payment.`,
+      ...(advice ? [advice] : []),
+    );
+  }
   return lines.join("\n");
 }
 

@@ -18,6 +18,8 @@
  */
 import { Hono } from "hono";
 import { ConvexHttpClient } from "convex/browser";
+import { makeFunctionReference } from "convex/server";
+import type { PlatformOrganization } from "@mcpjam/sdk/platform";
 import {
   getConvexBearerForRequest,
   getDelegatedOrganizationId,
@@ -27,6 +29,18 @@ import { translateConvexReadError } from "./convex-read-errors.js";
 import { v1PageJson } from "./envelope.js";
 
 const organizations = new Hono();
+
+const getMyOrganizations = makeFunctionReference<
+  "query",
+  Record<string, never>,
+  Array<Record<string, unknown>> | null
+>("organizations:getMyOrganizations");
+
+const getBillingStatus = makeFunctionReference<
+  "query",
+  { organizationId: string },
+  { paymentState: string; canManageBilling: boolean } | null
+>("billing:getOrganizationBillingStatus");
 
 function convexClient(token: string): ConvexHttpClient {
   const url = process.env.CONVEX_URL;
@@ -51,7 +65,7 @@ function convexClient(token: string): ConvexHttpClient {
  * means a column added to the organizations table cannot silently become part
  * of a public API response.
  */
-function toOrganizationDto(row: Record<string, unknown>) {
+function toOrganizationDto(row: Record<string, unknown>): PlatformOrganization {
   return {
     id: String(row._id ?? row.id ?? ""),
     name: String(row.name ?? ""),
@@ -71,34 +85,49 @@ function toOrganizationDto(row: Record<string, unknown>) {
 // reaches this handler.
 organizations.get("/organizations", async (c) => {
   const token = await getConvexBearerForRequest(c);
-  let rows: Array<Record<string, unknown>>;
+  const delegatedOrganizationId = getDelegatedOrganizationId(c);
   try {
+    const client = convexClient(token);
     // Direct Convex call, so the shared read-error classifier applies: Convex's
     // failure text is written for us and can quote function names and argument
     // validator output. It goes to the log, redacted; the caller gets a code.
-    rows = ((await convexClient(token).query(
-      "organizations:getMyOrganizations" as any,
-      {} as any
-    )) ?? []) as Array<Record<string, unknown>>;
+    const rows = (await client.query(getMyOrganizations, {})) ?? [];
+
+    // The backing query answers for the acting human. Intersect with the
+    // key's scope before reading additional state for any organization.
+    const items = await Promise.all(
+      rows.map(async (row): Promise<PlatformOrganization | null> => {
+        const organization = toOrganizationDto(row);
+        if (
+          delegatedOrganizationId &&
+          organization.id !== delegatedOrganizationId
+        ) {
+          return null;
+        }
+        // Use the same eligibility and payment state as the Billing page.
+        // Only rows with a possible failed payment need the additional read.
+        if (row.seatPending === true || row.stripeSubscriptionStatus !== "past_due") {
+          return organization;
+        }
+        const billing = await client.query(getBillingStatus, {
+          organizationId: organization.id,
+        });
+        if (billing?.paymentState !== "past_due") return organization;
+        return {
+          ...organization,
+          paymentState: "past_due",
+          paymentAction: billing.canManageBilling
+            ? "update_payment_method"
+            : organization.myRole === "owner"
+              ? "contact_support"
+              : "contact_organization_owner",
+        };
+      })
+    );
+    return v1PageJson(c, items.filter((organization) => organization !== null));
   } catch (error) {
     throw translateConvexReadError(error, { scope: "v1.organizations" });
   }
-
-  // THE CLAMP. `getMyOrganizations` answers for the acting HUMAN and takes no
-  // organization argument, so a delegated token — which is org-scoped by
-  // construction everywhere else — would carry every sibling organization of
-  // whoever minted the `sk_` key straight through it. Intersect here, matching
-  // how the Convex `/v1/projects` route rejects an `organizationId` filter
-  // outside the key's scope (convex/publicApi/routes.ts).
-  const delegatedOrganizationId = getDelegatedOrganizationId(c);
-  const items = rows
-    .map(toOrganizationDto)
-    .filter(
-      (organization) =>
-        !delegatedOrganizationId || organization.id === delegatedOrganizationId
-    );
-
-  return v1PageJson(c, items);
 });
 
 export default organizations;

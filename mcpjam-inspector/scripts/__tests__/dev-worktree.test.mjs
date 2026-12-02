@@ -168,7 +168,7 @@ test("plans one coherent instance: ports, origins, worker vars, no inherited tar
       plan.workerVars.PLATFORM_API_URL,
       "http://localhost:6276/api/v1",
     );
-    assert.equal(plan.workerVars.MCPJAM_APP_ORIGIN, "http://localhost:6276");
+    assert.equal(plan.workerVars.MCPJAM_APP_ORIGIN, "http://localhost:5175");
   } finally {
     w.done();
   }

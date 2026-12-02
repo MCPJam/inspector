@@ -2,6 +2,24 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import test from "node:test";
 import { main } from "../src/index.js";
+import { formatOrganizationsHuman } from "../src/lib/projects-render.js";
+
+test("terminal organization output explains what to do about past-due payments", () => {
+  const output = formatOrganizationsHuman([
+    {
+      id: "org_a",
+      name: "Alpha",
+      plan: "team",
+      myRole: "member",
+      isCreator: false,
+      logoUrl: null,
+      createdAt: null,
+      paymentState: "past_due",
+      paymentAction: "contact_organization_owner",
+    },
+  ]);
+  assert.match(output, /Alpha \(org_a\) has a past-due payment\.\nContact the organization owner\./);
+});
 
 const telemetryDisabled = {
   env: {
@@ -754,6 +772,46 @@ test("server connect rejects a URL that is not http(s) at the keyboard", async (
   }
 });
 
+test("server connect --no-wait omits the handoff while discovering", async () => {
+  const fixture = await startConnectionFixture({
+    created: {
+      connectionRequestId: "scr_1",
+      status: "discovering",
+      handoffUrl: "https://app.mcpjam.test/connect/server/tok",
+    },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...projectsArgv(
+            fixture.baseUrl,
+            "servers",
+            "connect",
+            "--url",
+            "https://example.com/mcp",
+          ),
+          "--no-browser",
+          "--no-wait",
+          "--format",
+          "json",
+        ],
+        { telemetry: telemetryDisabled },
+      ),
+    );
+    assert.equal(run.result.exitCode, 0);
+    assert.deepEqual(JSON.parse(run.stdout), {
+      connectionRequestId: "scr_1",
+      status: "discovering",
+    });
+    assert.doesNotMatch(run.stderr, /Open this link|connect\/server\/tok/);
+    assert.match(run.stderr, /run connect again without --no-wait/);
+    assert.equal(fixture.polls, 0);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("server connect prints the authorization link even with --no-browser", async () => {
   const fixture = await startConnectionFixture({
     created: {
@@ -785,6 +843,7 @@ test("server connect prints the authorization link even with --no-browser", asyn
     // A browser that fails to launch, or launches on the wrong machine over
     // SSH, otherwise leaves the user with a request they cannot finish.
     assert.match(run.stderr, /connect\/server\/tok/);
+    assert.equal(JSON.parse(run.stdout).handoffUrl, "https://app.mcpjam.test/connect/server/tok");
     // `--no-wait` hands back a request id, so it must also say how to follow it
     // — and how to stop it, because a request nobody finishes holds a slot.
     assert.match(run.stderr, /connect-status --request scr_1/);
@@ -996,16 +1055,17 @@ test("server connect-cancel stops a pending request", async () => {
   }
 });
 
-test("server connect stops watching once the request settles", async () => {
+test("server connect finishes a public connection without a browser handoff", async () => {
   const fixture = await startConnectionFixture({
     created: {
       connectionRequestId: "scr_1",
-      status: "validating",
+      status: "discovering",
+      handoffUrl: "https://app.mcpjam.test/connect/server/tok",
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     },
     statuses: [
       { connectionRequestId: "scr_1", status: "validating" },
-      { connectionRequestId: "scr_1", status: "ready" },
+      { connectionRequestId: "scr_1", status: "ready", server: { enabled: true } },
     ],
   });
   try {
@@ -1029,7 +1089,43 @@ test("server connect stops watching once the request settles", async () => {
 
     assert.equal(run.result.exitCode, 0);
     assert.equal(JSON.parse(run.stdout).status, "ready");
+    assert.doesNotMatch(run.stderr, /Open this link|connect\/server\/tok/);
     assert.equal(fixture.polls, 2);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("server connect waits for a human step before showing the link", async () => {
+  const fixture = await startConnectionFixture({
+    created: {
+      connectionRequestId: "scr_1",
+      status: "discovering",
+      handoffUrl: "https://app.mcpjam.test/connect/server/tok",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    },
+    statuses: [
+      { connectionRequestId: "scr_1", status: "awaiting_project" },
+      { connectionRequestId: "scr_1", status: "awaiting_authorization" },
+      { connectionRequestId: "scr_1", status: "ready", server: { enabled: false } },
+    ],
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...projectsArgv(
+            fixture.baseUrl, "servers", "connect", "--url", "https://example.com/mcp",
+          ),
+          "--no-browser", "--format", "json",
+        ],
+        { telemetry: telemetryDisabled },
+      ),
+    );
+    assert.equal(run.result.exitCode, 1);
+    assert.equal(run.stderr.match(/Open this link/g)?.length, 1);
+    assert.match(run.stderr, /saved server is disabled/);
+    assert.equal(fixture.polls, 3);
   } finally {
     await fixture.close();
   }
@@ -1232,11 +1328,13 @@ test("a failing command does not leave its exit code on the next main()", async 
   }
 });
 
-test("Ctrl-C during an in-flight poll returns without waiting out the request", async () => {
+test("Ctrl-C during a terminal poll returns the last status without logging the handoff", async () => {
   // Waking the backoff sleep is only half of it. When the interrupt lands while
   // a status request is in flight, nothing re-reads the flag until that request
   // resolves — so the CLI printed "Stopped watching" and then sat there for up
   // to the request timeout, which is the hang the message exists to prevent.
+  const handoffUrl = "https://app.mcpjam.test/connect/server/tok";
+  let polls = 0;
   const server: Server = createServer(async (req, res) => {
     for await (const _chunk of req) {
       // drain body
@@ -1249,12 +1347,17 @@ test("Ctrl-C during an in-flight poll returns without waiting out the request", 
       res.end(
         JSON.stringify({
           connectionRequestId: "scr_1",
-          status: "awaiting_authorization",
+          status: "discovering",
+          handoffUrl,
         }),
       );
       return;
     }
     if (url.pathname.startsWith("/api/v1/server-connections/")) {
+      if (++polls === 1) {
+        res.end(JSON.stringify({ connectionRequestId: "scr_1", status: "validating" }));
+        return;
+      }
       // Never answers. The only ways out are the request timeout and the
       // interrupt; the test asserts which one actually happens.
       process.nextTick(() => process.emit("SIGINT"));
@@ -1267,6 +1370,8 @@ test("Ctrl-C during an in-flight poll returns without waiting out the request", 
   const port = (server.address() as { port: number }).port;
 
   const startedAt = Date.now();
+  const originalTTY = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
+  Object.defineProperty(process.stderr, "isTTY", { value: true, configurable: true });
   try {
     const run = await captureProcessOutput(() =>
       main(
@@ -1296,10 +1401,19 @@ test("Ctrl-C during an in-flight poll returns without waiting out the request", 
       Date.now() - startedAt < 10_000,
       `interrupt took ${Date.now() - startedAt}ms; the request was not aborted`,
     );
-    // Nothing fresher was ever received, so the create response is what gets
-    // reported rather than a crash or an invented status.
-    assert.equal(JSON.parse(run.stdout).connectionRequestId, "scr_1");
+    assert.equal(polls, 2);
+    assert.doesNotMatch(run.stderr, /Open this link|connect\/server\/tok/);
+    assert.match(run.stderr, /run connect again without --no-wait/);
+    assert.deepEqual(JSON.parse(run.stdout), {
+      connectionRequestId: "scr_1",
+      status: "validating",
+    });
   } finally {
+    if (originalTTY) {
+      Object.defineProperty(process.stderr, "isTTY", originalTTY);
+    } else {
+      Reflect.deleteProperty(process.stderr, "isTTY");
+    }
     process.exitCode = 0;
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

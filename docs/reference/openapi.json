@@ -22530,6 +22530,20 @@
             "type": ["string", "null"],
             "description": "Billing plan slug: `free`, `team` or `enterprise`."
           },
+          "paymentState": {
+            "type": "string",
+            "enum": ["past_due"],
+            "description": "Present when the organization has a past-due payment."
+          },
+          "paymentAction": {
+            "type": "string",
+            "enum": [
+              "update_payment_method",
+              "contact_organization_owner",
+              "contact_support"
+            ],
+            "description": "The next step available to the caller for a past-due payment."
+          },
           "myRole": {
             "type": ["string", "null"],
             "description": "The caller's role in the organization."
