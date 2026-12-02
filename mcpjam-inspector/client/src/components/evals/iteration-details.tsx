@@ -858,7 +858,13 @@ export function IterationDetails({
           isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest,
         },
       ),
-    [expectedToolCalls, actualToolCalls, blob, iteration.testCaseSnapshot],
+    [
+      expectedToolCalls,
+      actualToolCalls,
+      blob,
+      iteration.testCaseSnapshot?.isNegativeTest,
+      iteration.testCaseSnapshot?.matchOptions,
+    ],
   );
 
   const toolCallsGrids =
