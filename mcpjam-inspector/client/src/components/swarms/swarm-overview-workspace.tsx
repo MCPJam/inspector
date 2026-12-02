@@ -401,21 +401,38 @@ function History({
               row.id === activeId && "bg-muted",
             )}
           >
-            <span className="flex w-full items-center gap-2">
-              <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <span className="max-w-full truncate text-sm font-semibold" title={row.heading}>
-                  {row.heading}
+            <button
+              type="button"
+              aria-pressed={row.id === activeId}
+              onClick={() => onSelect(row.id)}
+              data-testid="swarm-overview-run-row"
+              data-wave-id={row.wave.waveId}
+              className={cn(
+                "flex w-full min-w-0 flex-col gap-2 border-l-2 px-3 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                row.id === activeId
+                  ? "border-l-primary bg-muted"
+                  : "border-l-transparent hover:bg-muted/50",
+              )}
+            >
+              <span className="flex w-full items-center gap-2">
+                <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="max-w-full truncate text-sm font-semibold" title={row.heading}>
+                    {row.heading}
+                  </span>
+                  {row.date && <span className="shrink-0 text-sm text-foreground/75">{row.date}</span>}
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                    {row.totals.succeeded} {row.totals.succeeded === 1 ? "session" : "sessions"}
+                  </span>
+                  {(row.wave.state === "running" || row.wave.state === "launching") && (
+                    <span className="text-xs text-muted-foreground">Running</span>
+                  )}
                 </span>
-                {row.date && <span className="shrink-0 text-sm text-foreground/75">{row.date}</span>}
-                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                  {row.totals.succeeded} {row.totals.succeeded === 1 ? "session" : "sessions"}
-                </span>
-                {(row.wave.state === "running" || row.wave.state === "launching") && (
-                  <span className="text-xs text-muted-foreground">Running</span>
+                {row.clients.length > 0 && (
+                  <WaveClientLogoStrip targets={row.targets} hostStyleByName={hostStyleByName} />
                 )}
               </span>
-              {row.clients.length > 0 && (
-                <WaveClientLogoStrip targets={row.targets} hostStyleByName={hostStyleByName} />
+              {row.title && (
+                <span className="max-w-full truncate text-sm text-muted-foreground">{row.title}</span>
               )}
               <PersonaPills names={row.personas} personas={personas} />
             </button>

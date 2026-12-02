@@ -817,15 +817,34 @@ export function ShareUsageThreadDetail({
               >
                 Save as test case
               </Button>
-            ) : (
-              shareTarget && (
-                <ProjectLinkShareButton
-                  target={shareTarget}
-                  testId="share-usage-share-session"
-                />
-              )
-            )}
-          </div>
+            )
+          ) : null}
+          <SessionAnalyzeNowButton thread={thread} />
+          {shareTarget === undefined ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 rounded-lg px-2.5 text-xs"
+              data-testid="share-usage-share-session"
+              title={
+                sessionLink
+                  ? "Copy a link to this session"
+                  : "Copy this session's reference"
+              }
+              onClick={() => void handleCopySessionRef()}
+            >
+              <Share2 className="mr-1.5 size-3.5" />
+              Share this session
+            </Button>
+          ) : (
+            shareTarget && (
+              <ProjectLinkShareButton
+                target={shareTarget}
+                testId="share-usage-share-session"
+              />
+            )
+          )}
         </div>
       </div>
       )}
