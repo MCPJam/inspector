@@ -776,5 +776,11 @@ export interface MCPClientCheckDefinition {
   >;
   title: string;
   description: string;
+  /**
+   * The capability the check lists. When the server's capabilities are known
+   * and leave it out, the runner reports the check not applicable before it
+   * runs: the client sends no list for an undeclared capability.
+   */
+  capability?: "tools" | "prompts" | "resources";
   run: (ctx: MCPClientCheckContext) => Promise<MCPCheckResult>;
 }
