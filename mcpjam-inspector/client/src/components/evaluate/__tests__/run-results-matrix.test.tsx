@@ -342,6 +342,7 @@ describe("run results matrix", () => {
       failed: 0,
       pending: 0,
       cancelled: 0,
+      leftRecording: 0,
     });
   });
 
@@ -351,8 +352,15 @@ describe("run results matrix", () => {
         iteration("i1", "one", { result: "pending", status: "running" }),
         iteration("i2", "one", { result: "cancelled", status: "cancelled" }),
         iteration("i3", "one", { result: "timed_out", status: "timed_out" }),
+        iteration("i4", "one", { result: "failed", status: "left_recording" }),
       ]),
-    ).toEqual({ passed: 0, failed: 1, pending: 1, cancelled: 1 });
+    ).toEqual({ passed: 0, failed: 1, pending: 1, cancelled: 1, leftRecording: 1 });
+  });
+
+  it("labels a cell that left the recording apart from a failure", () => {
+    const left = iteration("i1", "one", { result: "failed", status: "left_recording" });
+    expect(cellResult([left, iteration("i2", "one")])).toBe("left_recording");
+    expect(cellResult([left, iteration("i3", "one", { result: "failed" })])).toBe("failed");
   });
 
   it("splits legacy mixed-model runs and preserves an empty sibling column", () => {

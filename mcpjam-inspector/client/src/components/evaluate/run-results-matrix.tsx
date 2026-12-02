@@ -70,6 +70,9 @@ const STATUS_LABEL: Record<CellStatus, string> = {
   running: "Running",
   queued: "Queued",
   cancelled: "Cancelled",
+  // Shown on the cell, not offered as a filter: a recording that ended is a
+  // finished result, the way the grid treated it before the cell moved out.
+  left_recording: "Left the recording",
 };
 const STATUS_ORDER = [
   "failed",

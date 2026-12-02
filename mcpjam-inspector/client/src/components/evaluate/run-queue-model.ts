@@ -31,7 +31,12 @@ export function caseQueueState(
   return untouched ? "queued" : "running";
 }
 
-export type CellStatus = "passed" | "failed" | "cancelled" | CaseQueueState;
+export type CellStatus =
+  | "passed"
+  | "failed"
+  | "cancelled"
+  | "left_recording"
+  | CaseQueueState;
 
 /**
  * What a results cell says and what the Status filter matches: the cell's

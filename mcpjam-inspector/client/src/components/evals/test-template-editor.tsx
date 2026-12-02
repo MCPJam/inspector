@@ -341,6 +341,7 @@ import { TrialScorecard } from "../evaluate/case-scorecard/trial-scorecard";
 import type { ToolCatalogStatus } from "../evaluate/case-scorecard/route-row";
 import { IterationReportScorecard } from "../evaluate/case-scorecard/iteration-report-subscriber";
 import { authoredForTrial } from "../evaluate/case-scorecard/trial-authored";
+import { agentStepGap } from "../evaluate/case-steps/agent-step-model";
 
 type TestTemplate = CaseSaveForm;
 
@@ -645,6 +646,7 @@ function isToolCallStepIncomplete(step: ToolCallStep): boolean {
  * `assertValidWidgetAssertion`.
  */
 function getWidgetStepGap(step: TestStep): string | null {
+  if (step.kind === "agent") return agentStepGap(step);
   if (isInteractStep(step)) return getInteractStepGap(step);
   if (
     isAssertStep(step) &&
