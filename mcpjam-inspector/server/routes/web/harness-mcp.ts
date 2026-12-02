@@ -523,6 +523,7 @@ async function handle(c: any) {
           params: (body as { params?: unknown }).params,
           serverId,
           manager,
+          managerScope: "dedicated",
           caller: listenCaller,
           cancelKey: listenKey(body.id),
           maxMs: HARNESS_MCP_STREAM_MAX_MS,

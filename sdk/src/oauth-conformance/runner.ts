@@ -532,6 +532,7 @@ export class OAuthConformanceTest {
       execute: () => Promise<{
         step: StepResult["step"];
         status: StepResult["status"];
+        skipReason?: StepResult["skipReason"];
         durationMs: number;
         error?: StepResult["error"];
         warnings?: StepResult["warnings"];
@@ -544,17 +545,17 @@ export class OAuthConformanceTest {
       try {
         const outcome = await execute();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
-        steps.push(
-          buildStepResult(
-            outcome.step,
-            outcome.status,
-            outcome.durationMs,
-            [],
-            attempts,
-            outcome.error,
-            outcome.warnings,
-          ),
+        const step = buildStepResult(
+          outcome.step,
+          outcome.status,
+          outcome.durationMs,
+          [],
+          attempts,
+          outcome.error,
+          outcome.warnings,
         );
+        if (outcome.skipReason) step.skipReason = outcome.skipReason;
+        steps.push(step);
       } catch (error) {
         this.config.signal?.throwIfAborted();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);

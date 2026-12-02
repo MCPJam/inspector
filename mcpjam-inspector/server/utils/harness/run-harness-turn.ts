@@ -852,6 +852,9 @@ export async function runHarnessTurn(
   if (isWebClientRuntimeId(options.harness)) {
     return runWebClientHarnessTurn(options, streamSink);
   }
+  const harnessRequestId = options.chatSessionId
+    ? options.harnessStartupRequestId ?? crypto.randomUUID()
+    : undefined;
   const hostToolCancellation = createHostToolCancellation();
   const {
     messages,
@@ -1553,8 +1556,8 @@ export async function runHarnessTurn(
       // wake / broker start / session connect / model stream / finalize) so
       // "takes forever" can be attributed instead of guessed.
       const tStart = turnEvent.mark("start");
-      const startupBinding = chatSessionId && options.harnessStartupRequestId
-        ? { chatSessionId, requestId: options.harnessStartupRequestId }
+      const startupBinding = chatSessionId && harnessRequestId
+        ? { chatSessionId, requestId: harnessRequestId }
         : undefined;
       const reportStartup = (phase: Parameters<typeof harnessStartupPart>[0]) => {
         if (startupBinding) writer.write(harnessStartupPart(phase, startupBinding));
@@ -2248,7 +2251,7 @@ export async function runHarnessTurn(
         decided = isApprovalResume && (forwardingRuntime?.boundApprovals || options.harnessApiApproval) ? decidedCalls(messages, approvalContinuations) : undefined;
         const claim = await claimHarnessSessionState({
           owner,
-          requestId: options.harnessStartupRequestId,
+          requestId: harnessRequestId,
           ...(warmAgentPilot || isApprovalResume ? { approvalIds: approvalContinuations.map(({ approvalId }) => approvalId) } : {}),
           ...(decided ? { approvalCalls: decided } : {}),
           ...(options.harnessApiApproval?.resuming ? {apiResume: {
@@ -2927,7 +2930,13 @@ export async function runHarnessTurn(
         }
         if (useNativeForwarding) await forwardThrough(broker.forwarding, broker.expiresAt);
         connectionPreparedByBroker = true;
-        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot);
+        // A durable Codex approval keeps the app-server process across two
+        // broker leases. Its next model request needs a fresh connection.
+        const codexApiApproval = harnessAdapter.id === "codex" && options.harnessApiApproval !== undefined;
+        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexApiApproval);
+        if (codexApiApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
+        if (harnessAdapter.id === "opencode" && options.harnessApiApproval !== undefined)
+          auth = { ...auth, MCPJAM_OPENCODE_API_APPROVAL: "1" };
         modelEndpoint = org.brokeredEndpoint;
       }
       await settleMcpConfig();
@@ -5269,7 +5278,12 @@ export async function runHarnessTurn(
       },
     });
     const response = createUIMessageStreamResponse({ stream });
-    return { response, messageHistory, aborted: false };
+    return {
+      response,
+      messageHistory,
+      aborted: false,
+      ...(harnessRequestId ? { harnessRequestId } : {}),
+    };
   }
 
   // streamSink === "none": run inline against a no-op writer; trace +
@@ -5285,6 +5299,7 @@ export async function runHarnessTurn(
   return {
     messageHistory,
     aborted,
+    ...(harnessRequestId ? { harnessRequestId } : {}),
     ...(capturedTurnTrace ? { turnTrace: capturedTurnTrace } : {}),
     ...(capturedTurnTrace && drainEndedByAbort
       ? { backgroundDrainEnded: true }
