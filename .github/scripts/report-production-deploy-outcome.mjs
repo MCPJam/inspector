@@ -24,12 +24,16 @@ const PRODUCTION_WORKFLOWS = new Map([
         { name: "deploy-backend-prod", required: false },
         { name: "deploy-webapp / deploy", required: false },
         {
-          name: "deploy-slack-app / Deploy to Railway",
+          name: "deploy-webapp / smoke / smoke",
           requiredAfter: "deploy-webapp / deploy",
         },
         {
+          name: "deploy-slack-app / Deploy to Railway",
+          requiredAfter: "deploy-webapp / smoke / smoke",
+        },
+        {
           name: "roll-out-hosted-template",
-          requiredAfter: "deploy-webapp / deploy",
+          requiredAfter: "deploy-webapp / smoke / smoke",
         },
       ],
     },

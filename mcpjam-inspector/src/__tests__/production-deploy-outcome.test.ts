@@ -185,10 +185,11 @@ describe("Inspector production deployment outcome notifications", () => {
       workflowRun("Release"),
       ".github/workflows/release.yml",
       [
-        { name: "deploy-backend-prod", conclusion: "skipped" },
-        { name: "publish-evals-action", conclusion: "skipped" },
-        { name: "deploy-webapp / deploy", conclusion: "skipped" },
-        { name: "deploy-slack-app / Deploy to Railway", conclusion: "skipped" },
+      { name: "deploy-backend-prod", conclusion: "skipped" },
+      { name: "publish-evals-action", conclusion: "skipped" },
+      { name: "deploy-webapp / deploy", conclusion: "skipped" },
+      { name: "deploy-webapp / smoke / smoke", conclusion: "skipped" },
+      { name: "deploy-slack-app / Deploy to Railway", conclusion: "skipped" },
         { name: "roll-out-hosted-template", conclusion: "skipped" },
         { name: "docker-release / publish", conclusion: "skipped" },
         { name: "publish-packages", conclusion: "skipped" },
@@ -211,6 +212,7 @@ describe("Inspector production deployment outcome notifications", () => {
     const event = workflowRun("Release");
     const notification = build(event, ".github/workflows/release.yml", [
       { name: "deploy-webapp / deploy", conclusion: "success" },
+      { name: "deploy-webapp / smoke / smoke", conclusion: "success" },
       { name: "deploy-slack-app / Deploy to Railway", conclusion: "skipped" },
       { name: "roll-out-hosted-template", conclusion: "skipped" },
     ]);
@@ -219,6 +221,24 @@ describe("Inspector production deployment outcome notifications", () => {
       "`deploy-slack-app / Deploy to Railway` was skipped",
     );
     expect(notification?.text).toContain(
+      "`roll-out-hosted-template` was skipped",
+    );
+  });
+
+  it("reports webapp smoke failure without blaming its intentional follow-on skips", () => {
+    const event = workflowRun("Release");
+    const notification = build(event, ".github/workflows/release.yml", [
+      { name: "deploy-webapp / deploy", conclusion: "success" },
+      { name: "deploy-webapp / smoke / smoke", conclusion: "failure" },
+      { name: "deploy-slack-app / Deploy to Railway", conclusion: "skipped" },
+      { name: "roll-out-hosted-template", conclusion: "skipped" },
+    ]);
+    expect(notification).toMatchObject({ kind: "failed" });
+    expect(notification?.text).toContain("`deploy-webapp / smoke / smoke`");
+    expect(notification?.text).not.toContain(
+      "`deploy-slack-app / Deploy to Railway` was skipped",
+    );
+    expect(notification?.text).not.toContain(
       "`roll-out-hosted-template` was skipped",
     );
   });
