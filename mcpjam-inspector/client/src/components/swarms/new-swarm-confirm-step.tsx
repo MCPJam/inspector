@@ -15,6 +15,16 @@ import {
 } from "react";
 import { AlertTriangle, Loader2, Minus, Plus, Trash2 } from "lucide-react";
 import { useQuery } from "convex/react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@mcpjam/design-system/alert-dialog";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { PersonaPickerPopover } from "@/components/swarms/persona-picker-popover";
@@ -785,6 +795,9 @@ export function NewSwarmConfirmStep({
 }) {
   const [selected, setSelected] = useState<SelectedPersona | null>(null);
   const [focusedPersona, setFocusedPersona] = useState<SelectedPersona | null>(null);
+  const [pendingPersona, setPendingPersona] = useState<SelectedPersona | null>(
+    null,
+  );
   const [reusedResolved, setReusedResolved] = useState<
     Record<string, ReusedResolved>
   >({});
@@ -1131,11 +1144,13 @@ export function NewSwarmConfirmStep({
   const discardReused = useCallback(
     (persona: ReusedPersona, goals: ReusedGoal[]) => {
       const { dirty } = diffReusedDraft(reusedDrafts[persona._id], persona, goals);
-      if (dirty) {
+      if (reusedDrafts[persona._id]) {
         setReusedDrafts((drafts) => {
           const { [persona._id]: _discarded, ...rest } = drafts;
           return rest;
         });
+      }
+      if (dirty) {
         toast.info(`Discarded unsaved changes to ${persona.name}.`);
       }
       setSelected(null);
@@ -1154,7 +1169,14 @@ export function NewSwarmConfirmStep({
 
   function selectPersona(persona: SelectedPersona) {
     if (selectedReused) {
-      discardReused(selectedReused, reusedResolved[selectedReused._id]?.goals ?? []);
+      if (persona.kind === "reused" && persona.id === selectedReused._id) return;
+      const goals = reusedResolved[selectedReused._id]?.goals ?? [];
+      const draft = reusedDrafts[selectedReused._id];
+      if (diffReusedDraft(draft, selectedReused, goals).dirty) {
+        setPendingPersona(persona);
+        return;
+      }
+      discardReused(selectedReused, goals);
     } else {
       setSelected(null);
     }
@@ -1416,6 +1438,37 @@ export function NewSwarmConfirmStep({
           details={details}
           conversations={conversations}
         />
+
+        <AlertDialog
+          open={pendingPersona !== null}
+          onOpenChange={(open) => {
+            if (!open) setPendingPersona(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Discard persona changes?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Switching personas will discard your unsaved changes.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  if (!pendingPersona || !selectedReused) return;
+                  discardReused(
+                    selectedReused,
+                    reusedResolved[selectedReused._id]?.goals ?? [],
+                  );
+                  setFocusedPersona(pendingPersona);
+                }}
+              >
+                Discard changes
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         <NewSwarmConfirmFooter
           personaTotal={personaTotal}

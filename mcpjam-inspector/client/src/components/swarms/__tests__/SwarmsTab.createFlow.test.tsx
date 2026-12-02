@@ -3358,6 +3358,40 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
     );
   });
 
+  it("keeps a saved persona draft until the author confirms a switch", async () => {
+    existingPersonas = [ANA, { ...ANA, _id: "persona-bo", name: "Bo" }];
+    personaJourneys = [JOURNEY];
+    openDescribe();
+    pickExistingPersona(/include ana/i);
+    pickExistingPersona(/include bo/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    const personas = await screen.findByTestId("new-swarm-reused-personas");
+    const ana = within(personas).getByRole("button", { name: /ana/i });
+    const bo = within(personas).getByRole("button", { name: /bo/i });
+    editReviewedPersona(ana);
+
+    const role = screen.getByLabelText("Persona role");
+    fireEvent.change(role, { target: { value: "Finance ops" } });
+    fireEvent.click(ana);
+    expect(role).toHaveValue("Finance ops");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    fireEvent.click(bo);
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Discard persona changes?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect(role).toHaveValue("Finance ops");
+
+    fireEvent.click(bo);
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(bo).toHaveAttribute("aria-current", "true");
+    expect(updatePersonaMock).not.toHaveBeenCalled();
+
+    editReviewedPersona(ana);
+    expect(screen.getByLabelText("Persona role")).toHaveValue("Ops");
+  });
+
   /**
    * Escape is a CANCEL for a reused persona, not just a collapse.
    *
