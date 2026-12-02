@@ -968,9 +968,9 @@
     "spendNotice": false
   },
   {
-    "name": "compile_recorded_app_case",
+    "name": "summarize_recorded_app_actions",
     "annotations": {
-      "title": "Compile a recorded MCP App into an eval case",
+      "title": "Summarize persona app actions across goal-run sessions",
       "readOnlyHint": true,
       "destructiveHint": false,
       "openWorldHint": false
@@ -978,9 +978,9 @@
     "spendNotice": false
   },
   {
-    "name": "summarize_recorded_app_actions",
+    "name": "propose_eval_case",
     "annotations": {
-      "title": "Summarize persona app actions across goal-run sessions",
+      "title": "Propose an eval case from a session",
       "readOnlyHint": true,
       "destructiveHint": false,
       "openWorldHint": false

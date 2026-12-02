@@ -1449,6 +1449,7 @@ async function runJourneyFanOut(
                 ? { runtimeKind: "desktop-browser" as const }
                 : {}),
               signal: attemptSignal,
+              timeoutMs: runDeadline.budgetMs,
             });
             if (provisioned.ok) {
               attemptSandbox = provisioned.sandbox;
@@ -1593,6 +1594,7 @@ async function runJourneyFanOut(
             chatSessionId,
             maxTurns,
             runtime: {
+              clientWorkspaceHost: target,
               hostCapabilities: resolveBrowserHostCapabilities(target),
               modelDefinition,
               ...(modelSelection ? { modelSelection } : {}),

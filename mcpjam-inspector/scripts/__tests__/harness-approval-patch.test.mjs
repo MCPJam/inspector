@@ -7,6 +7,7 @@ import {
   installApprovalPatch,
   patchAgent,
   patchAcp,
+  patchOpenCode,
 } from "../patch-harness-approvals.mjs";
 
 const require = createRequire(import.meta.url);
@@ -15,6 +16,7 @@ test("the pinned approval patch is installed and idempotent", () => {
   for (const [name, file, patch] of [
     ["@ai-sdk/harness", "dist/agent/index.js", patchAgent],
     ["@ai-sdk/harness-acp", "dist/index.js", patchAcp],
+    ["@ai-sdk/harness-opencode", "dist/index.js", patchOpenCode],
   ]) {
     const source = readFileSync(
       join(dirname(require.resolve(`${name}/package.json`)), file),
@@ -27,6 +29,7 @@ test("the pinned approval patch is installed and idempotent", () => {
 test("an unrecognized runtime cannot silently skip the approval correction", () => {
   assert.throws(() => patchAgent("different runtime"), /no longer matches/);
   assert.throws(() => patchAcp("different runtime"), /no longer matches/);
+  assert.throws(() => patchOpenCode("different runtime"), /no longer matches/);
 });
 
 
