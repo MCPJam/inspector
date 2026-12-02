@@ -302,6 +302,13 @@ export async function fetchDeploymentNotification(
 
   const jobsByName = new Map();
   for (const job of jobs) {
+    if (
+      run.run_attempt > 1 &&
+      (!Number.isSafeInteger(job.run_attempt) ||
+        job.run_attempt > run.run_attempt)
+    ) {
+      continue;
+    }
     const previous = jobsByName.get(job.name);
     const jobAttempt = Number.isSafeInteger(job.run_attempt)
       ? job.run_attempt

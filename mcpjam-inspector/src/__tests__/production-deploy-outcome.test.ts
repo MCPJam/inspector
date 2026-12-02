@@ -410,6 +410,50 @@ describe("Inspector production deployment outcome notifications", () => {
     expect(requests[1]?.searchParams.get("filter")).toBe("all");
   });
 
+  it.each([
+    {
+      name: "preserves a failure from the triggering attempt",
+      jobs: [
+        { name: "deploy", conclusion: "success", run_attempt: 1 },
+        { name: "deploy", conclusion: "failure", run_attempt: 2 },
+        { name: "deploy", conclusion: "success", run_attempt: 3 },
+      ],
+      kind: "failed",
+    },
+    {
+      name: "does not use a later failure for the triggering attempt",
+      jobs: [
+        { name: "deploy", conclusion: "success", run_attempt: 1 },
+        { name: "deploy", conclusion: "success", run_attempt: 2 },
+        { name: "deploy", conclusion: "failure", run_attempt: 3 },
+      ],
+      kind: null,
+    },
+  ])("$name", async ({ jobs, kind }) => {
+    const event = workflowRun("Deploy Webapp");
+    event.workflow_run.run_attempt = 2;
+    const fetchImpl = async (input: URL | RequestInfo) => {
+      const url = new URL(input.toString());
+      const body = url.pathname.endsWith("/workflows/41")
+        ? {
+            id: 41,
+            name: "Deploy Webapp",
+            path: ".github/workflows/deploy-webapp.yml",
+          }
+        : { total_count: jobs.length, jobs };
+      return { ok: true, json: async () => body } as Response;
+    };
+
+    const notification = await fetchDeploymentNotification(event, {
+      repository,
+      serverUrl,
+      apiUrl,
+      token: "test-token",
+      fetchImpl,
+    });
+    expect(notification?.kind ?? null).toBe(kind);
+  });
+
   it("posts Slack messages only through an injected fetch implementation", async () => {
     let requestUrl = "";
     let request: RequestInit | undefined;
