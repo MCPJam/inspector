@@ -13,8 +13,9 @@ import { fileURLToPath } from "url";
  * (`@/hooks/use-inspector-auth`) instead of AuthKit's `useAuth`.
  *
  * It reads one file at a time and trusts allow-listed files whole, so an
- * AuthKit `useAuth()` result passed to another file, or a new `signIn` call
- * inside an allow-listed file, gets past it.
+ * AuthKit `useAuth()` result passed to another file, a new `signIn` call
+ * inside an allow-listed file, or a name that one file takes from both hooks,
+ * gets past it.
  */
 
 const CLIENT_SRC = resolve(fileURLToPath(import.meta.url), "../../..");
@@ -33,8 +34,21 @@ const ALLOWED = new Set([
   "hooks/usePluginServerSignIn.ts",
 ]);
 
+/** Names destructured from `useInspectorAuth()` start sign-in through the guard. */
+const GUARDED_DESTRUCTURE = /\{([^{}]*)\}\s*=\s*useInspectorAuth\(\)/g;
+const COMMENT = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm;
+
 function startsAuthUnguarded(source: string): boolean {
-  return AUTHKIT_IMPORT.test(source) && AUTH_START.test(source);
+  if (!AUTHKIT_IMPORT.test(source)) return false;
+  let code = source.replace(COMMENT, "");
+  const guarded = [...code.matchAll(GUARDED_DESTRUCTURE)]
+    .flatMap(([, names]) => names.split(",").map((name) => name.trim()))
+    .filter((name) => /^\w+$/.test(name));
+  code = code.replace(GUARDED_DESTRUCTURE, "");
+  for (const name of guarded) {
+    code = code.replace(new RegExp(`(?<![.\\w])${name}\\s*\\(`, "g"), "");
+  }
+  return AUTH_START.test(code);
 }
 
 function sourceFiles(dir: string): string[] {
@@ -88,6 +102,7 @@ describe("WorkOS sign-in guard ratchet (PLB-506)", () => {
       'import { useAuth as useWorkOS } from "@workos-inc/authkit-react";\nconst auth = useWorkOS();\nawait auth.signUp();',
       'import { createClient } from "@workos-inc/authkit-js";\nlocation.assign(await client.getSignInUrl());',
       'const { createClient } = await import("@workos-inc/authkit-js");\nawait (await createClient(id)).signIn();',
+      'import { useAuth } from "@workos-inc/authkit-react";\nconst { signUp } = useInspectorAuth();\nconst { signIn } = useAuth();\nsignIn();',
     ]) {
       expect(startsAuthUnguarded(sample), sample).toBe(true);
     }
@@ -95,6 +110,7 @@ describe("WorkOS sign-in guard ratchet (PLB-506)", () => {
       'import { useAuth } from "@workos-inc/authkit-react";\nconst { user } = useAuth();',
       'import { useInspectorAuth } from "@/hooks/use-inspector-auth";\nconst { signIn } = useInspectorAuth();',
       "// authkit-js mints the verifier when the app calls signIn()",
+      'import { useAuth } from "@workos-inc/authkit-react";\nconst { user } = useAuth();\nfunction useStartSignUp() {\n  const { signUp } = useInspectorAuth();\n  // Both writes must land before signUp() navigates away.\n  signUp(options);\n}',
     ]) {
       expect(startsAuthUnguarded(sample), sample).toBe(false);
     }
