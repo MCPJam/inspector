@@ -198,18 +198,22 @@ export function createMcpBackpressureFetch(options: {
         : (queued?.signal ?? originalSignal);
     const startedAt = Date.now();
     // A notification such as notifications/initialized has no RPC timer.
-    const budgetMs = id === undefined ? waitBudgetMs : requestWaitBudgetMs;
-    // With no wait budget, a short-timeout request still gets one admission check.
+    const rpcTimeoutMs = id === undefined ? undefined : requestTimeoutMs;
+    const queueBudgetMs = id === undefined ? waitBudgetMs : requestWaitBudgetMs;
+    // Check admission before applying the shorter budget for queueing.
     const deadline = withDeadline(
       signal ?? undefined,
-      budgetMs || (requestTimeoutMs ?? waitBudgetMs),
+      Math.min(waitBudgetMs, rpcTimeoutMs ?? Infinity),
       "toolCall",
     );
+    let waited = false;
     try {
       while (enabled()) {
         deadline.signal.throwIfAborted();
         const decision = await options.coordinator.admit(deadline.signal);
         deadline.signal.throwIfAborted();
+        if (waited && Date.now() >= startedAt + queueBudgetMs)
+          throw new McpAdmissionError("mcp_admission_wait_exhausted");
         if (decision.allowed) break;
         // Positive jitter ONLY: Retry-After is a minimum, never shortened.
         const delayMs =
@@ -217,9 +221,10 @@ export function createMcpBackpressureFetch(options: {
           (options.jitter ?? (() => Math.floor(Math.random() * 100)))();
         if (
           !Number.isFinite(delayMs) ||
-          Date.now() + delayMs >= startedAt + budgetMs
+          Date.now() + delayMs >= startedAt + queueBudgetMs
         )
           throw new McpAdmissionError("mcp_admission_wait_exhausted");
+        waited = true;
         options.onWait?.({ reason: decision.reason, delayMs });
         const until = Date.now() + delayMs;
         // Recheck the kill switch locally, without polling Convex early.

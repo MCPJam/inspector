@@ -316,6 +316,36 @@ describe("MCP request admission", () => {
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 
+  it("allows ready requests when admission itself takes longer than the wait budget", async () => {
+    const c = coordinator();
+    vi.mocked(c.admit).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(
+            () => resolve({ allowed: true, retryAfterMs: 0, reason: "ready" }),
+            100,
+          );
+        }),
+    );
+    const upstream = vi.fn(async () => new Response(null, { status: 200 }));
+    const fetch = createMcpBackpressureFetch({
+      key: "short-ready-request",
+      fetch: upstream,
+      coordinator: c,
+      swarm: { requestTimeoutMs: 5050 },
+    });
+    const request = {
+      method: "POST",
+      body: JSON.stringify({ method: "tools/call", id: 11 }),
+    };
+    const admitted = expect(fetch(url, request)).resolves.toMatchObject({
+      status: 200,
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    await admitted;
+    expect(upstream).toHaveBeenCalledExactlyOnceWith(url, request);
+  });
+
   it.each([120_000, 300_000])(
     "keeps the full queue cap when the %dms timeout has room for the call",
     async (requestTimeoutMs) => {
