@@ -21,7 +21,12 @@ vi.mock("@/components/ui/json-editor", () => ({
     collapsible?: boolean;
     defaultExpandDepth?: number;
     wrapLongLinesInView?: boolean;
-    searchMatches?: Array<{ index: number; active: boolean }>;
+    searchMatches?: Array<{
+      start: number;
+      end: number;
+      index: number;
+      active: boolean;
+    }>;
   }) => (
     <div
       data-testid="key-value-editor"
@@ -31,8 +36,14 @@ vi.mock("@/components/ui/json-editor", () => ({
       data-wrap-long-lines={String(wrapLongLinesInView)}
     >
       {JSON.stringify(value)}
-      {searchMatches?.map(({ index, active }) => (
-        <mark key={index} data-match-index={index} data-active={String(active)} />
+      {searchMatches?.map(({ start, end, index, active }) => (
+        <mark
+          key={index}
+          data-match-start={start}
+          data-match-end={end}
+          data-match-index={index}
+          data-active={String(active)}
+        />
       ))}
     </div>
   ),
@@ -127,6 +138,38 @@ describe("EvalRawPayloadInspector", () => {
     rerender(<EvalRawPayloadInspector trace={{ value: "needle" }} />);
     expect(screen.getByRole("textbox", { name: "Search full payload" })).toHaveValue("");
     expect(screen.getByTestId("key-value-editor").querySelectorAll("[data-match-index]")).toHaveLength(0);
+  });
+
+  it("preserves case-insensitive literal match offsets after expanding Unicode", () => {
+    const payload = { value: "🧪İNeedle a+b aaab" };
+    const source = JSON.stringify(payload, null, 2);
+    render(<EvalRawPayloadInspector trace={payload} />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
+
+    const search = screen.getByRole("textbox", { name: "Search full payload" });
+    fireEvent.change(search, { target: { value: "nEeDlE" } });
+    let match = screen
+      .getByTestId("key-value-editor")
+      .querySelector("[data-match-index='0']");
+    const needleStart = source.indexOf("Needle");
+    expect(match).toHaveAttribute("data-match-start", String(needleStart));
+    expect(match).toHaveAttribute(
+      "data-match-end",
+      String(needleStart + "Needle".length),
+    );
+
+    fireEvent.change(search, { target: { value: "a+b" } });
+    const literalMatches = screen
+      .getByTestId("key-value-editor")
+      .querySelectorAll("[data-match-index]");
+    const literalStart = source.indexOf("a+b");
+    expect(literalMatches).toHaveLength(1);
+    match = literalMatches[0];
+    expect(match).toHaveAttribute("data-match-start", String(literalStart));
+    expect(match).toHaveAttribute(
+      "data-match-end",
+      String(literalStart + "a+b".length),
+    );
   });
 
   it("wraps long full-payload lines while preserving line numbers", () => {

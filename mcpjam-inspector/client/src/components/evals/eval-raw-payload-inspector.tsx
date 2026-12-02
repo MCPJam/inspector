@@ -19,22 +19,15 @@ const compactRailTriggerClass =
 const viewTriggerClass = "h-[33px] flex-none rounded-none border-0 border-b-2 border-transparent px-2.5 text-xs shadow-none data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:border-foreground dark:data-[state=active]:bg-transparent";
 
 function findMatches(source: string, query: string): Match[] {
-  if (!query) return [];
-  const matches: Match[] = [];
-  const needle = query.toLocaleLowerCase();
-  let offset = 0;
-  source.split("\n").forEach((line) => {
-    const lowered = line.toLocaleLowerCase();
-    let from = 0;
-    let found = lowered.indexOf(needle, from);
-    while (found >= 0) {
-      matches.push({ start: offset + found, end: offset + found + needle.length, index: matches.length, active: false });
-      from = found + needle.length;
-      found = lowered.indexOf(needle, from);
-    }
-    offset += line.length + 1;
-  });
-  return matches;
+  if (!query || query.includes("\n")) return [];
+  const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const literal = new RegExp(escapedQuery, "giu");
+  return Array.from(source.matchAll(literal), (match, index) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+    index,
+    active: false,
+  }));
 }
 
 function topLevelEntries(trace: unknown): Array<[string, unknown]> {
