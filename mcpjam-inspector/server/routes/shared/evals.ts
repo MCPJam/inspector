@@ -7,6 +7,7 @@ import { makeFunctionReference } from "convex/server";
 import { localHarnessIdOf, shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { freezeEvalRunWebAccounts } from "../../services/web-clients/web-client-run.js";
 import { localHarnessCapabilities } from "../../services/evals/runner-capabilities.js";
+import { caseJobKey } from "../../services/evals/case-jobs.js";
 import { casesAssertingWidgetRender, failRunBeforeExecution } from "../../services/evals/harness-admission.js";
 import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
 import { CODE_EVALUATORS_UNAVAILABLE } from "@/shared/local-eval-venue";
@@ -3358,6 +3359,13 @@ export async function prepareEvalRun(
       // field, which the runner reads as "resolve the platform defaults" —
       // same code path, differing only in which rung each field came from.
       ...(runExecutionBudgets ? { executionBudgets: runExecutionBudgets } : {}),
+      caseJobKey: caseJobKey({
+        // Resolved, so a request that omits the project shares its launch's line.
+        projectId: venueProjectId ? String(venueProjectId) : undefined,
+        suiteId: resolvedSuiteId,
+        runGroupId,
+        runId,
+      }),
       config: executionConfig,
       modelApiKeys: resolvedModelApiKeys ?? undefined,
       orgModelConfig: resolvedOrgModelConfig,
