@@ -4,8 +4,14 @@ import { buildEvaluatePath, navigateApp } from "@/lib/app-navigation";
 import type { SuiteNavigation } from "../evals/suite-iterations-view";
 import { suiteEditRoute } from "../evals/create-suite-navigation";
 
-function applyEvaluatePath(route: EvalRoute, options?: { replace?: boolean }) {
-  navigateApp(buildEvaluatePath(route), { replace: options?.replace });
+function applyEvaluatePath(
+  route: EvalRoute,
+  options?: { replace?: boolean; state?: unknown },
+) {
+  navigateApp(buildEvaluatePath(route), {
+    replace: options?.replace,
+    state: options?.state,
+  });
 }
 
 export function navigatePlaygroundEvalsRoute(
@@ -56,7 +62,7 @@ export function createPlaygroundSuiteNavigation(): SuiteNavigation {
             ? { fromEvalServer: options.fromEvalServer }
             : {}),
         },
-        { replace: options?.replace },
+        { replace: options?.replace, state: options?.state },
       );
     },
     toSuiteEdit: (suiteId, fromCaseChecks, tab, options) => {
