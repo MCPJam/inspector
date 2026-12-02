@@ -21,6 +21,7 @@ vi.mock("../../../utils/mcp-app-widget-capture.js", () => ({
   uploadVideoBlob,
 }));
 
+import { logger } from "../../../utils/logger.js";
 import {
   finalizeEvalIteration as finalizeEvalIterationWithStatus,
   type FinalizeEvalIterationParams,
@@ -874,7 +875,7 @@ describe("finalizeEvalIteration — infra errors", () => {
 
   test("any other write failure is not retried", async () => {
     const { client, calls } = makeClient({
-      updateThrows: new Error("Server Error"),
+      updateThrows: new Error("EVAL_RUN_CONFIG_CONFLICT"),
     });
     await finalizeEvalIteration({
       convexClient: client,
@@ -968,5 +969,39 @@ describe("finalizeEvalIteration — routing records", () => {
     // The W1 path ran: the transcript went with the iteration write.
     expect(update!.args.messages).toBeDefined();
     expect(JSON.stringify(update!.args)).not.toContain("harnessMcp");
+  });
+});
+
+describe("finalizeEvalIteration — transient write failures", () => {
+  test("retries a masked Server Error instead of leaving the iteration running (PLB-631)", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const client = {
+      query: vi.fn(async () => ({ status: "running" })),
+      action: vi.fn(async (ref: string, args: Record<string, unknown>) => {
+        if (ref !== "testSuites:updateTestIteration") return undefined;
+        sent.push(args);
+        if (sent.length === 1) {
+          throw new Error("[Request ID: 6b20214b2f1da84e] Server Error");
+        }
+        return undefined;
+      }),
+    } as unknown as ConvexHttpClient;
+    const loggedError = vi.spyOn(logger, "error");
+    await finalizeEvalIteration({
+      convexClient: client,
+      iterationId: "iter1",
+      passed: false,
+      toolsCalled: [],
+      usage: usageZero,
+      messages,
+      status: "failed",
+      error: "MCPJam model limit reached",
+    });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(loggedError).not.toHaveBeenCalledWith(
+      "[evals] Failed to record iteration result:",
+      expect.anything(),
+    );
   });
 });

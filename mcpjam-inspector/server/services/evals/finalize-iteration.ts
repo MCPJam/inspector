@@ -13,6 +13,7 @@ import type {
   RunnerWidgetRenderObservation,
 } from "@/shared/eval-trace";
 import { logger } from "../../utils/logger.js";
+import { retryIterationWrite } from "./iteration-write-retry.js";
 import { uploadVideoBlob } from "../../utils/mcp-app-widget-capture.js";
 import { evalSnapshotUploadTarget } from "../../utils/snapshot-upload-target.js";
 import type { UsageTotals } from "./types.js";
@@ -1182,14 +1183,18 @@ export type FinalizeEvalIterationParams = {
  * `infraError`, `effort` or the `left_recording` status rejects it by name
  * (deploy skew): the row is then written once more without what it named —
  * `left_recording` as the `completed` it was before — rather than left
- * `running` for the stale sweep.
+ * `running` for the stale sweep. Transient failures are retried first.
  */
 async function writeIterationResult(
   convexClient: ConvexHttpClient,
   args: Record<string, unknown> & { iterationId: string },
 ): Promise<void> {
+  const write = (fields: Record<string, unknown>) =>
+    retryIterationWrite(args.iterationId, () =>
+      convexClient.action("testSuites:updateTestIteration" as any, fields),
+    );
   try {
-    await convexClient.action("testSuites:updateTestIteration" as any, args);
+    await write(args);
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
     const older = { ...args };
@@ -1206,7 +1211,7 @@ async function writeIterationResult(
       iterationId: args.iterationId,
       dropped,
     });
-    await convexClient.action("testSuites:updateTestIteration" as any, older);
+    await write(older);
   }
 }
 
