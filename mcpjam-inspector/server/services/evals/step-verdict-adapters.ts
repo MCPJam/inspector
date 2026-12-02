@@ -9,6 +9,7 @@ import { stepTurnIndices, type TestStep } from "@/shared/steps";
 import type { PredicateResult, ToolCall } from "@/shared/eval-matching";
 import type { EvalStepResultRecord } from "@/shared/eval-step-replay";
 import type { StepExecutionState } from "./step-executor";
+import { offRecordingMarksByStep } from "./client-decisions";
 
 /**
  * Failed `interact` steps + failed widget-DOM `assert` steps, shaped as the
@@ -81,11 +82,28 @@ export function resolveTurnCheckResultsFromStepExecution(
  *
  * Status per kind:
  *   - any step in `skippedSteps`            → "skipped" (fail-fast halted before it ran)
- *   - `assert`                              → from `assertionResults[stepId].passed`
+ *   - `assert`                              → from the recorded predicate verdict or DOM result
  *   - `interact`                            → "fail" if in `interactionFailures`, else "ok"
  *   - `prompt` / `toolCall`                 → "ok" (executed; cycle errors are iteration-level)
+ *
+ * A step where the run left its recording (a question no saved reply fit, a
+ * call no approval rule covered) carries those marks as `offRecording`.
  */
 export function buildStepResultRecords(
+  state: Pick<
+    StepExecutionState,
+    "assertionResults" | "interactionFailures" | "skippedSteps" | "clientDecisionLog"
+  >,
+  steps: TestStep[],
+): EvalStepResultRecord[] {
+  const marks = offRecordingMarksByStep(state.clientDecisionLog);
+  return buildStepVerdicts(state, steps).map((record) => {
+    const offRecording = marks.get(record.stepId);
+    return offRecording ? { ...record, offRecording } : record;
+  });
+}
+
+function buildStepVerdicts(
   state: Pick<
     StepExecutionState,
     "assertionResults" | "interactionFailures" | "skippedSteps"
@@ -106,7 +124,9 @@ export function buildStepResultRecords(
       if (r) {
         return {
           ...base,
-          status: r.passed ? "ok" : "fail",
+          status: r.predicateResult?.status === "not_applicable"
+            ? "not_applicable"
+            : r.passed ? "ok" : "fail",
           ...(r.reason ? { reason: r.reason } : {}),
         };
       }
@@ -114,11 +134,14 @@ export function buildStepResultRecords(
       // surface it as pending rather than a false pass.
       return { ...base, status: "pending" };
     }
-    if (step.kind === "interact") {
+    if (step.kind === "interact" || step.kind === "agent") {
       const f = interactFails.get(step.id);
       return f
         ? { ...base, status: "fail", reason: f.reason }
         : { ...base, status: "ok" };
+    }
+    if (step.kind === "toolCall" && step.approval === "deny") {
+      return { ...base, status: "ok", reason: "The saved approval denied the call." };
     }
     return { ...base, status: "ok" };
   });

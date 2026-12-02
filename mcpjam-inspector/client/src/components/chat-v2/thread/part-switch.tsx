@@ -809,7 +809,7 @@ function LivePartSwitch({
                 const toolCallId = tcid as string;
                 return {
                   recordMode: true,
-                  onRecorderStep: (step: unknown) => {
+                  onRecorderStep: (step: unknown, elementText?: string) => {
                     recorderDebug("part recorder step", {
                       toolName: toolInfo.toolName,
                       toolCallId,
@@ -820,6 +820,7 @@ function LivePartSwitch({
                       toolName: toolInfo.toolName,
                       toolCallId,
                       step,
+                      elementText,
                     });
                   },
                   onRecorderReady: () => {

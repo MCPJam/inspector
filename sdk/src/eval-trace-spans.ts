@@ -8,6 +8,7 @@ import type {
 } from "ai";
 import type { EvalTraceSpanInput } from "./eval-reporting-types.js";
 import { isToolPolicyBlockResult } from "./contract/tool-policy.js";
+import { isCallToolResultError } from "./eval-tool-execution.js";
 import {
   extractReportedProviderCost,
   normalizeModelUsage,
@@ -251,7 +252,6 @@ export function createEvalSpanIntegration(options: {
     },
 
     onToolExecutionEnd(event: ToolExecutionEndEvent) {
-      const succeeded = event.toolOutput.type === "tool-result";
       // A policy refusal is not an executed call: no MCP request was made, so
       // it gets no tool span and cannot read as a tool error — the rule the
       // hosted trace capture applies to the same marker.
@@ -262,6 +262,11 @@ export function createEvalSpanIntegration(options: {
         sink.discardTool(event.toolCall.toolCallId);
         return;
       }
+      // A result with `isError: true` is a call the tool ran and reported as
+      // failed, so its span fails too, as the hosted trace capture records it.
+      const succeeded =
+        event.toolOutput.type === "tool-result" &&
+        !isCallToolResultError(event.toolOutput.output);
       sink.onToolEnd(event.toolCall.toolCallId, {
         status: succeeded ? "ok" : "error",
       });

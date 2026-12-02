@@ -4,8 +4,11 @@ import { LegacyEvalRedirect } from "./components/routing/legacy-eval-redirect";
 import { LegacyEvalCaseRedirect } from "./components/routing/legacy-eval-case-redirect";
 import { ByokCreditsPage } from "./components/billing/ByokCreditsPage";
 import { CreditUsagePage } from "./components/billing/CreditUsagePage";
-import { createBrowserRouter, RouterProvider, redirect } from "react-router";
+import { createBrowserRouter, redirect } from "react-router";
+import { RouterProvider } from "react-router/dom";
 import { RouteErrorScreen } from "./components/RouteErrorScreen";
+import { CaniuseComparePage } from "./components/hosts/comparison/CaniuseComparePage";
+import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
 import App, {
   ApiKeysSettingsRoute,
   BenchResultsRoute,
@@ -129,11 +132,19 @@ export function redirectSuiteEditToSettings({ request }: { request: Request }) {
   return redirect(url.pathname.replace(/\/edit\/?$/, target) + url.search);
 }
 
+function RootRoute() {
+  return isCaniuseLandingHost(window.location.hostname) ? (
+    <CaniuseComparePage />
+  ) : (
+    <HomeRoute />
+  );
+}
+
 const ROUTE_ELEMENTS: Record<
   string,
   { element?: React.ReactElement; loader?: (args: any) => unknown }
 > = {
-  "/": { element: <HomeRoute /> },
+  "/": { element: <RootRoute /> },
   home: { element: <HomeRoute /> },
   servers: { element: <ServersRoute /> },
   // Same element as `servers`: the route param selects, and re-mounting a
@@ -160,6 +171,7 @@ const ROUTE_ELEMENTS: Record<
   // first-run onboarding redirect. `bare` forces the no-sub-nav render
   // even for signed-in users.
   "embed/host-compare": { element: <HostCompareRoute bare /> },
+  compare: { element: <CaniuseComparePage /> },
   // score.mcpjam.com: paste a server URL, run the four conformance suites,
   // get one 0-100 number on a private shareable link. Chrome-less like the
   // caniuse surface above, and reachable by guests with no sign-in.
@@ -499,6 +511,10 @@ function buildRouteChildren() {
   //    wrong project's screen can never flash.
   const legacyChildren = projectRoutes.map((route) => {
     const rendered = elementFor(route);
+    // caniuse.dev's root is the public Compare page; it has no project.
+    if (route.path === "/" && isCaniuseLandingHost(window.location.hostname)) {
+      return routeChildFor(route, rendered);
+    }
     if (rendered.loader) {
       // A redirect renders nothing of its own, so there is nothing to hold
       // back: let it rewrite the path, and the normalizer for the target

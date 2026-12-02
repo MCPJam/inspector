@@ -49,6 +49,7 @@ import {
 } from "./harness/harness-availability.js";
 import type { HarnessSessionCommitPayload } from "./harness/harness-session-state.js";
 import { logger } from "./logger.js";
+import type { TurnAuthorization } from "../services/turn-authorization.js";
 
 /**
  * Authentication context for `runAssistantTurn`.
@@ -61,6 +62,8 @@ export type RunAssistantTurnAuthContext = {
   kind: "user_bearer";
   /** Full `authorization` header value, e.g. `"Bearer …"`. */
   token: string;
+  /** Read on every model step instead of `token`, for a bearer that renews. */
+  turnAuthorization?: TurnAuthorization;
   /** Originating client IP for the per-IP guest spend cap. */
   clientIp?: string | null;
 };
@@ -80,6 +83,8 @@ export interface RunAssistantTurnOptions
 
   modelDefinition: ModelDefinition;
   systemPrompt: string;
+  /** See `MCPJamHandlerOptions.serverInstructions`. */
+  serverInstructions?: string;
   temperature?: number;
   /**
    * The reasoning effort this turn asked for (else the one on the selection in
@@ -277,7 +282,7 @@ export interface RunAssistantTurnOptions
   /** The turn's skill plan. Pass-through to `runHarnessTurn`, which carries it
    *  out. */
   skillPlan?: MCPJamHandlerOptions["skillPlan"];
-
+  harnessApiApproval?: MCPJamHandlerOptions["harnessApiApproval"];
 
   /**
    * The disposable box this session already owns (B-isolation phase 6).
@@ -493,10 +498,16 @@ function buildHandlerOptions(
     modelId: String(opts.modelDefinition.id),
     provider: opts.modelDefinition.provider,
     systemPrompt: opts.systemPrompt,
+    ...(opts.serverInstructions
+      ? { serverInstructions: opts.serverInstructions }
+      : {}),
     tools: opts.tools,
     mcpClientManager: opts.mcpClientManager,
     unavailableServerIds: opts.unavailableServerIds,
     authHeader: opts.authContext.token,
+    ...(opts.authContext.turnAuthorization
+      ? { turnAuthorization: opts.authContext.turnAuthorization }
+      : {}),
     ...(opts.temperature !== undefined
       ? { temperature: opts.temperature }
       : {}),
@@ -539,8 +550,8 @@ function buildHandlerOptions(
     ...(opts.hostId ? { hostId: opts.hostId } : {}),
     ...harnessSkillOptions(opts),
     ...(opts.webClientRun ? { webClientRun: opts.webClientRun } : {}),
-    // The attempt's own disposable box. Absent ⇒ the harness reserves the
-    // personal computer, exactly as before.
+    // A bound box belongs to this attempt.
+    ...(opts.harnessApiApproval ? { harnessApiApproval: opts.harnessApiApproval } : {}),
     ...(opts.harnessSandboxBinding
       ? { harnessSandboxBinding: opts.harnessSandboxBinding }
       : {}),

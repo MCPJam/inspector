@@ -42,6 +42,7 @@ import {
   collectStepSpanIdsWithChildren,
   type TraceRevealSelection,
 } from "./trace-timeline";
+import { traceTurnEventsByPromptIndex } from "./trace-turn-event";
 import {
   RecordedTraceToolbar,
   type TimelineFilter,
@@ -184,6 +185,8 @@ interface TraceViewerProps {
   forcedViewMode?: "timeline" | "chat" | "raw" | "tools" | "browser" | "steps";
   /** Hide the internal toolbar when the parent shell provides its own tabs. */
   hideToolbar?: boolean;
+  /** Swarm Chat omits internal screenshot-only Computer Use calls. */
+  hideInternalScreenshotCalls?: boolean;
   /** Let the active panel fill the available height instead of clamping to a max height. */
   fillContent?: boolean;
   /** Where the trace timeline puts its span detail; see `TraceTimeline`. */
@@ -421,6 +424,7 @@ export function TraceViewer({
   verdictWord,
   forcedViewMode,
   hideToolbar = false,
+  hideInternalScreenshotCalls = false,
   fillContent = false,
   hideTranscriptRevealControls = false,
   onRevealNavigateToChat,
@@ -511,6 +515,10 @@ export function TraceViewer({
   );
   const turnRuntimeByPromptIndex = useMemo(
     () => getTraceTurnRuntimeByPromptIndex(trace),
+    [trace]
+  );
+  const turnEventByPromptIndex = useMemo(
+    () => traceTurnEventsByPromptIndex(trace),
     [trace]
   );
   // PR 7: browser-rendered MCP App eval artifacts (render observations +
@@ -653,8 +661,16 @@ export function TraceViewer({
         toolServerMap,
         connectedServerIds,
         toolResultDisplay: "tool-card",
+        hideInternalScreenshotCalls,
       }),
-    [preparedTrace, trace, toolsMetadata, toolServerMap, connectedServerIds]
+    [
+      preparedTrace,
+      trace,
+      toolsMetadata,
+      toolServerMap,
+      connectedServerIds,
+      hideInternalScreenshotCalls,
+    ]
   );
 
   // Frozen replay: when simply VIEWING a completed run, show the live App from
@@ -1102,6 +1118,7 @@ export function TraceViewer({
                   hasRecordedSpans ? timelineViewportMaxMs : undefined
                 }
                 turnRuntimeByPromptIndex={turnRuntimeByPromptIndex}
+                turnEventByPromptIndex={turnEventByPromptIndex}
                 fillContent={fillContent}
                 detailPlacement={traceDetailPlacement}
                 iterationCost={iterationCost}
