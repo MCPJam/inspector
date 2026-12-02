@@ -801,6 +801,42 @@ export function buildHistoricalCompareRunRecords(params: {
     changed = true;
   }
 
+  for (const [modelValue, record] of Object.entries(nextRecords)) {
+    const summaryIterations = record.quickRunExecutionSummary?.iterations;
+    if (!summaryIterations) continue;
+
+    const representativeIteration = summaryIterations
+      .map(({ iterationId }) => {
+        if (!iterationId) return undefined;
+        return persistedIterations.find(
+          (iteration) => iteration._id === iterationId,
+        ) ?? (record.iteration?._id === iterationId ? record.iteration : undefined);
+      })
+      .find((iteration): iteration is EvalIteration => iteration !== undefined);
+    const isStaleRouteAnchor =
+      record.attemptId != null &&
+      record.iteration != null &&
+      record.quickRunCompareAnchorIterationId === record.iteration._id &&
+      !summaryIterations.some(
+        ({ iterationId }) => iterationId === record.iteration?._id,
+      );
+    const iteration =
+      representativeIteration ??
+      (isStaleRouteAnchor ? null : record.iteration);
+    if (iteration === record.iteration) continue;
+
+    nextRecords[modelValue] = {
+      ...record,
+      iteration,
+      metrics: buildCompareRunRecord({
+        modelValue: record.modelValue,
+        modelLabel: record.modelLabel,
+        iteration,
+      }).metrics,
+    };
+    changed = true;
+  }
+
   return changed || hadKeysNotInSelection
     ? areCompareRunRecordsEquivalent(existingRecords, nextRecords)
       ? existingRecords

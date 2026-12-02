@@ -275,6 +275,71 @@ describe("compare-playground-helpers", () => {
     ]);
   });
 
+  it("uses a saved retry sibling instead of the suite anchor when the primary is unavailable", () => {
+    const suiteAnchor = makeIteration({
+      id: "iter-suite-anchor",
+      modelValue: "openai/gpt-4",
+      createdAt: 100,
+      suiteRunId: "suite-run",
+    });
+    const retrySibling = makeIteration({
+      id: "iter-retry-sibling",
+      modelValue: "openai/gpt-4",
+      createdAt: 300,
+      compareRunId: "compare-retry",
+      result: "failed",
+    });
+    const retrySummary = {
+      total: 2,
+      completed: 0,
+      failed: 1,
+      inProgress: 0,
+      unavailable: 1,
+      iterations: [
+        { status: "unavailable" as const },
+        {
+          iterationId: retrySibling._id,
+          status: "failed" as const,
+          result: "failed",
+        },
+      ],
+    };
+    const liveRecord = {
+      ...buildCompareRunRecord({
+        modelValue: "openai/gpt-4",
+        modelLabel: "GPT-4",
+        iteration: suiteAnchor,
+      }),
+      quickRunExecutionSummary: retrySummary,
+      quickRunCompareRunId: "compare-retry",
+      quickRunCompareAnchorIterationId: suiteAnchor._id,
+      attemptId: "attempt-retry",
+    };
+
+    const records = buildHistoricalCompareRunRecords({
+      selectedModelValues: ["openai/gpt-4"],
+      modelLabelByValue: { "openai/gpt-4": "GPT-4" },
+      iterations: [suiteAnchor, retrySibling],
+      existingRecords: { "openai/gpt-4": liveRecord },
+      preferredIteration: suiteAnchor,
+      quickRunExecutionSummaries: [
+        {
+          iterationId: suiteAnchor._id,
+          modelValue: "openai/gpt-4",
+          summary: retrySummary,
+        },
+      ],
+    });
+
+    expect(records["openai/gpt-4"]).toMatchObject({
+      status: "failed",
+      result: "failed",
+      quickRunCompareRunId: "compare-retry",
+      attemptId: "attempt-retry",
+    });
+    expect(records["openai/gpt-4"]?.iteration?._id).toBe(retrySibling._id);
+  });
+
   it("settles exact saved repetitions independently outside the newest compare group", () => {
     const firstRunning = {
       ...makeIteration({

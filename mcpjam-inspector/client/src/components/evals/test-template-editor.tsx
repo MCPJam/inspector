@@ -3195,8 +3195,12 @@ export function TestTemplateEditor({
       const singleIteration = summary.iterations?.length === 1
         ? summary.iterations[0]
         : undefined;
-      const durationMs = summary.total === 1 &&
-        singleIteration?.iterationId === record.iteration?._id
+      const singleIterationId = singleIteration?.iterationId;
+      const hasSingleIterationRecord =
+        summary.total === 1 &&
+        typeof singleIterationId === "string" &&
+        singleIterationId === record.iteration?._id;
+      const durationMs = hasSingleIterationRecord
         ? record.metrics.durationMs
         : null;
 
@@ -3208,8 +3212,12 @@ export function TestTemplateEditor({
         model: record.modelValue,
         result: aggregate.analyticsResult,
         ...(typeof durationMs === "number" ? { duration_ms: durationMs } : {}),
-        tool_call_count: record.metrics.toolCallCount,
-        mismatch_count: record.metrics.mismatchCount,
+        ...(hasSingleIterationRecord
+          ? {
+              tool_call_count: record.metrics.toolCallCount,
+              mismatch_count: record.metrics.mismatchCount,
+            }
+          : {}),
       });
     }
   }, [

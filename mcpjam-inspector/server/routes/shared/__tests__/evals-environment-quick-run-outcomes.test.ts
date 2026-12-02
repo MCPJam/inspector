@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import { MCPClientManager } from "@mcpjam/sdk";
+import { createMockMcpClientManager } from "../../mcp/__tests__/helpers/mock-mcp-client-manager.js";
 
 const queryMock = vi.hoisted(() => vi.fn());
 const actionMock = vi.hoisted(() => vi.fn());
@@ -75,13 +77,14 @@ const EXECUTION = {
   pinnedSkillCount: 0,
 };
 
-const clientManager = {
+const clientManagerMocks = createMockMcpClientManager({
   listServers: vi.fn(() => ["srv-1"]),
   hasServer: vi.fn((id: string) => id === "srv-1"),
   getToolsForAiSdk: vi.fn(async () => ({})),
   listTools: vi.fn(async () => ({ tools: [] })),
   getConnectionStatus: vi.fn(() => "connected"),
-};
+});
+const clientManager = Object.assign(new MCPClientManager(), clientManagerMocks);
 
 let iterationRows: Record<string, unknown> = {};
 
@@ -125,9 +128,9 @@ async function runQuickRun(
   request: Parameters<typeof streamEvalTestCaseWithManager>[1],
 ): Promise<Record<string, unknown>> {
   if (kind === "buffered") {
-    return await runEvalTestCaseWithManager(clientManager as never, request) as Record<string, unknown>;
+    return await runEvalTestCaseWithManager(clientManager, request) as Record<string, unknown>;
   }
-  const stream = await streamEvalTestCaseWithManager(clientManager as never, request);
+  const stream = await streamEvalTestCaseWithManager(clientManager, request);
   const eventLine = (await drain(stream))
     .split(/\r?\n/)
     .find((line) => line.startsWith("data:") && line.includes('"type":"complete"'));
@@ -141,8 +144,8 @@ describe("environment Quick outcome reporting", () => {
     iterationRows = {};
     process.env.CONVEX_URL = "https://example.convex.cloud";
     process.env.CONVEX_HTTP_URL = "https://example.convex.site";
-    clientManager.listTools.mockReset().mockResolvedValue({ tools: [] });
-    clientManager.getConnectionStatus.mockReset().mockReturnValue("connected");
+    clientManagerMocks.listTools.mockReset().mockResolvedValue({ tools: [] });
+    clientManagerMocks.getConnectionStatus.mockReset().mockReturnValue("connected");
     queryMock.mockImplementation(async (
       ref: string | Parameters<typeof getFunctionName>[0],
       args?: unknown,

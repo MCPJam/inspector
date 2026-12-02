@@ -4446,6 +4446,8 @@ describe("TestTemplateEditor run view from route", () => {
     expect(modelCompletions()).toHaveLength(1);
     expect(modelCompletions()[0]?.[1]).toMatchObject({ result: "execution_failed" });
     expect(modelCompletions()[0]?.[1]).not.toHaveProperty("duration_ms");
+    expect(modelCompletions()[0]?.[1]).not.toHaveProperty("tool_call_count");
+    expect(modelCompletions()[0]?.[1]).not.toHaveProperty("mismatch_count");
   });
 
   it("shows a natural setup-failure heading and the next step", async () => {
