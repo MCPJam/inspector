@@ -47,7 +47,12 @@ const PRODUCTION_WORKFLOWS = new Map([
     {
       name: "Deploy MCP Production",
       events: ["workflow_dispatch"],
-      jobs: [{ name: "deploy", gatedBy: ["verify-staging", "eval-gate"] }],
+      jobs: [
+        {
+          name: "deploy",
+          gatedBy: ["verify-staging", "eval-gate / run-suite"],
+        },
+      ],
     },
   ],
   [

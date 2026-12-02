@@ -114,7 +114,11 @@ describe("Inspector production deployment outcome notifications", () => {
             status: "completed",
             conclusion: "success",
           },
-          { name: "eval-gate", status: "completed", conclusion: "success" },
+          {
+            name: "eval-gate / run-suite",
+            status: "completed",
+            conclusion: "success",
+          },
         );
       }
       const notification = build(workflowRun(name, event), path, jobs);
@@ -223,7 +227,7 @@ describe("Inspector production deployment outcome notifications", () => {
     const event = workflowRun("Deploy MCP Production");
     const notification = build(event, ".github/workflows/deploy-mcp-prod.yml", [
       { name: "verify-staging", conclusion: "failure" },
-      { name: "eval-gate", conclusion: "failure" },
+      { name: "eval-gate / run-suite", conclusion: "failure" },
       { name: "deploy", conclusion: "skipped" },
     ]);
     expect(notification).toBeNull();
@@ -233,7 +237,7 @@ describe("Inspector production deployment outcome notifications", () => {
     const event = workflowRun("Deploy MCP Production");
     const notification = build(event, ".github/workflows/deploy-mcp-prod.yml", [
       { name: "verify-staging", conclusion: "success" },
-      { name: "eval-gate", conclusion: "skipped" },
+      { name: "eval-gate / run-suite", conclusion: "skipped" },
       { name: "deploy", conclusion: "skipped" },
     ]);
     expect(notification).toMatchObject({ kind: "skipped" });
