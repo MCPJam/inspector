@@ -82,7 +82,7 @@ const VARIANTS: PreviewVariant[] = [
       ...SHARED,
       title: "You're out of eval iterations today",
       description:
-        "Free includes 75 a day, and yours reset at 8:00 PM, about 9 hours from now. The Team plan includes 5,000 per seat each month, so evals can run smoothly on every PR instead of limiting your daily quality checks. Only an owner can upgrade this organization.",
+        "Free includes 75 a day, and yours reset at 8:00 PM, about 9 hours from now. The Team plan includes 5,000 per seat each month, so evals can run smoothly on every PR instead of limiting your daily quality checks. Ask an owner to upgrade this organization.",
       showUpgrade: false,
       showEnterprise: false,
       requestRecipients: [
@@ -112,7 +112,7 @@ const VARIANTS: PreviewVariant[] = [
       ...SHARED,
       title: "You're out of eval iterations today",
       description:
-        "Free includes 75 a day, and yours reset at 8:00 PM, about 9 hours from now. Only an owner can upgrade this organization.",
+        "Free includes 75 a day, and yours reset at 8:00 PM, about 9 hours from now. Ask an owner to upgrade this organization.",
       showUpgrade: false,
       showEnterprise: false,
       requestRecipients: [],

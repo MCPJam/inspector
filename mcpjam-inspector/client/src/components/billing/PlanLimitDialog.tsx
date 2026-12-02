@@ -355,7 +355,8 @@ function PlanLimitWall() {
       window_kind: limit.windowKind,
       current_plan: upgrade.currentPlan,
       effective_plan: upgrade.effectivePlan,
-      can_manage_billing: upgrade.canUpgradePlan,
+      can_manage_billing: upgrade.canManageBilling,
+      can_upgrade_plan: upgrade.canUpgradePlan,
       audience: upgrade.canUpgradePlan ? "billing_manager" : "member",
       primary_action: showUpgrade
         ? "upgrade"
@@ -380,6 +381,7 @@ function PlanLimitWall() {
     showRequest,
     showUpgrade,
     upgrade.annualSupported,
+    upgrade.canManageBilling,
     upgrade.canUpgradePlan,
     upgrade.currentPlan,
     upgrade.effectivePlan,
@@ -402,12 +404,14 @@ function PlanLimitWall() {
       plan: upgrade.effectivePlan,
       current_plan: upgrade.currentPlan,
       effective_plan: upgrade.effectivePlan,
-      can_manage_billing: upgrade.canUpgradePlan,
+      can_manage_billing: upgrade.canManageBilling,
+      can_upgrade_plan: upgrade.canUpgradePlan,
     });
   }, [
     close,
     limit,
     organizationId,
+    upgrade.canManageBilling,
     upgrade.canUpgradePlan,
     upgrade.currentPlan,
     upgrade.effectivePlan,
@@ -503,7 +507,7 @@ function PlanLimitWall() {
         planSentence ? `${planSentence}.` : ""
       } ${upgradeSentence}`.trim()}${
         isBillingReady && isFreePlan && !upgrade.canUpgradePlan
-          ? " Only an owner can upgrade this organization."
+          ? " Ask an owner to upgrade this organization."
           : ""
       }`}
       showUpgrade={showUpgrade}

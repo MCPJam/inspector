@@ -312,9 +312,9 @@ export function MCPJamLimitDialog() {
   const creditsRequestAction =
     isKnownNonManager && !isFreeEffectivePlan ? "buyCredits" : "upgrade";
   // Names owners only, because the one action this wall offers is an email to
-  // the resolved owners. Admins can buy credits but cannot upgrade, so naming
-  // them here promised a recipient the button never writes to — and, on Free,
-  // implied admins could upgrade at all.
+  // the resolved owners. Naming admins here promised a recipient the button
+  // never writes to, and on a backend that predates `canUpgradePlan` an admin
+  // can't upgrade either.
   const upgradeBenefit = creditUpgradeBenefit(
     creditsUpgrade.creditUpgradePlans,
   );
@@ -349,8 +349,9 @@ export function MCPJamLimitDialog() {
     / +/g,
     " ",
   );
-  // Audience follows the billing permission, the same rule the eval wall uses.
-  // `can_buy_credits` is what separates an admin from a plain member.
+  // Audience follows the upgrade permission, the same rule the eval wall uses.
+  // On a backend that predates `canUpgradePlan`, `can_buy_credits` is what
+  // separates an admin from a plain member.
   const creditsAudience = creditsUpgrade.canUpgradePlan
     ? "billing_manager"
     : "member";
@@ -396,7 +397,8 @@ export function MCPJamLimitDialog() {
           : "buy_credits",
       current_plan: creditsUpgrade.currentPlan,
       effective_plan: creditsUpgrade.effectivePlan,
-      can_manage_billing: creditsUpgrade.canUpgradePlan,
+      can_manage_billing: creditsUpgrade.canManageBilling,
+      can_upgrade_plan: creditsUpgrade.canUpgradePlan,
       can_buy_credits: !isKnownNonManager && !isFreeEffectivePlan,
       request_action: creditsRequestAction,
       request_recipient_count: requestRecipients.length,
@@ -409,6 +411,7 @@ export function MCPJamLimitDialog() {
     creditsAudience,
     creditsRequestAction,
     creditsUpgrade.annualSupported,
+    creditsUpgrade.canManageBilling,
     creditsUpgrade.canUpgradePlan,
     creditsUpgrade.currentPlan,
     creditsUpgrade.effectivePlan,

@@ -183,8 +183,8 @@ describe("TopupGatedErrorBox", () => {
     ["free", false, true, "Request upgrade"],
     ["free", false, false, "Request upgrade"],
     ["team", false, false, "Request credits"],
-  ])("routes %s credit recovery to a plan-aware dialog", (plan, owner, manager, label) => {
-    Object.assign(billingState, { effectivePlan: plan, canUpgradePlan: owner, isLoadingBilling: false });
+  ])("routes %s credit recovery to a plan-aware dialog", (plan, canUpgradePlan, manager, label) => {
+    Object.assign(billingState, { effectivePlan: plan, canUpgradePlan, isLoadingBilling: false });
     const purchase = vi.fn();
     render(<TopupGatedErrorBox {...RATE_LIMIT_PROPS} canTopUp canManageCredits={manager} organizationId="billed-org" onTopUp={purchase} />);
     useMCPJamLimitDialogStore.getState().setAuthStatus("signedIn");

@@ -17,6 +17,8 @@ const {
   billingState: {
     planCatalog: undefined as unknown,
     isLoadingPlanCatalog: false,
+    canManageBilling: true,
+    canUpgradePlan: undefined as boolean | undefined,
   },
   startPlanChange: vi.fn(),
   toastError: vi.fn(),
@@ -31,7 +33,8 @@ vi.mock("@/hooks/useOrganizationBilling", () => ({
       plan: "free",
       effectivePlan: "free",
       organizationName: "Acme Robotics",
-      canManageBilling: true,
+      canManageBilling: billingState.canManageBilling,
+      canUpgradePlan: billingState.canUpgradePlan,
     },
     planCatalog: billingState.planCatalog,
     startPlanChange,
@@ -77,6 +80,8 @@ function planCatalog(
 beforeEach(() => {
   billingState.planCatalog = undefined;
   billingState.isLoadingPlanCatalog = false;
+  billingState.canManageBilling = true;
+  billingState.canUpgradePlan = undefined;
   startPlanChange.mockReset();
   startPlanChange.mockResolvedValue({ kind: "updated", subscription: {} });
   toastError.mockReset();
@@ -99,6 +104,40 @@ describe("resolveUpgradeInterval", () => {
 });
 
 describe("useUpgradeCheckout", () => {
+  it.each([
+    ["an admin on a backend with canUpgradePlan", true, true],
+    ["an admin on an older backend", undefined, false],
+  ])(
+    "reports %s apart from the owner-only flag",
+    async (_label, serverCanUpgradePlan, canUpgradePlan) => {
+      billingState.canManageBilling = false;
+      billingState.canUpgradePlan = serverCanUpgradePlan;
+      billingState.planCatalog = planCatalog(["monthly", "annual"]);
+      const { result } = renderHook(() =>
+        useUpgradeCheckout({
+          organizationId: "org-1",
+          origin: "evals",
+          limitKind: "evalIterations",
+        }),
+      );
+
+      expect(result.current.canManageBilling).toBe(false);
+      expect(result.current.canUpgradePlan).toBe(canUpgradePlan);
+
+      await act(async () => {
+        await result.current.start();
+      });
+
+      expect(trackMock).toHaveBeenCalledWith(
+        "plan_limit_upgrade_clicked",
+        expect.objectContaining({
+          can_manage_billing: false,
+          can_upgrade_plan: canUpgradePlan,
+        }),
+      );
+    },
+  );
+
   it("defaults to annual, then switches to monthly when pricing only supports monthly", async () => {
     const view = renderHook(() =>
       useUpgradeCheckout({

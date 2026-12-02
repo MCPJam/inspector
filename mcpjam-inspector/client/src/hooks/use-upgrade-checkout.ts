@@ -520,6 +520,7 @@ export function useUpgradeCheckout({
     // Keep the persisted plan separate for real billing/checkout decisions.
     currentPlan,
     organizationName: billingStatus?.organizationName ?? "your organization",
+    canManageBilling,
     canUpgradePlan,
     isLoadingBilling,
     /** Prices and interval support come from here, so the CTA stays disabled
