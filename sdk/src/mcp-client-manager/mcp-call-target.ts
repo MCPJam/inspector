@@ -88,9 +88,10 @@ export function mcpSessionHash(sessionId: string): string {
 }
 
 /**
- * Whether two configs reach the same server. A saved target outlives its
- * connection, but not a re-registration at another address: a failed connect
- * there would otherwise leave the old server's identity on the new one's calls.
+ * Whether two configs reach the same server: the URL, or the stdio command,
+ * args and working directory. A saved target outlives its connection, but not
+ * a re-registration elsewhere: a failed connect there would otherwise leave
+ * the old server's identity on the new one's calls.
  */
 export function sameMcpDestination(
   a: MCPServerConfig,
@@ -101,7 +102,8 @@ export function sameMcpDestination(
       "command" in a &&
       "command" in b &&
       a.command === b.command &&
-      JSON.stringify(a.args ?? []) === JSON.stringify(b.args ?? [])
+      JSON.stringify(a.args ?? []) === JSON.stringify(b.args ?? []) &&
+      a.cwd === b.cwd
     );
   }
   return a.url === b.url;

@@ -5,9 +5,10 @@ import {
   outputSchemaError,
   type DescribeMcpCallInput,
 } from "../src/mcp-client-manager/mcp-call-fields.js";
-import type {
-  McpCallFacts,
-  McpCallTarget,
+import {
+  sameMcpDestination,
+  type McpCallFacts,
+  type McpCallTarget,
 } from "../src/mcp-client-manager/mcp-call-target.js";
 import { ToolResponseStreamEndedError } from "../src/mcp-client-manager/tool-response-stream.js";
 
@@ -374,5 +375,25 @@ describe("describeMcpCall rules", () => {
       errorType: "ECONNREFUSED",
       errorSource: "transport",
     });
+  });
+});
+
+describe("sameMcpDestination", () => {
+  const stdio = { command: "node", args: ["./server.js"], cwd: "/srv/a" };
+
+  it("matches the same URL, or the same stdio command, args and folder", () => {
+    expect(
+      sameMcpDestination({ url: "http://a/mcp" }, { url: "http://a/mcp" })
+    ).toBe(true);
+    expect(sameMcpDestination(stdio, { ...stdio })).toBe(true);
+  });
+
+  it("tells apart another URL, folder, args or transport", () => {
+    expect(
+      sameMcpDestination({ url: "http://a/mcp" }, { url: "http://b/mcp" })
+    ).toBe(false);
+    expect(sameMcpDestination(stdio, { ...stdio, cwd: "/srv/b" })).toBe(false);
+    expect(sameMcpDestination(stdio, { ...stdio, args: [] })).toBe(false);
+    expect(sameMcpDestination(stdio, { url: "http://a/mcp" })).toBe(false);
   });
 });
