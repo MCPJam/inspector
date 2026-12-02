@@ -13,19 +13,13 @@ export function inlineStepTitle(
 ): string {
   if (isPromptStep(step)) return "Prompt";
   if (isToolCallStep(step)) return step.toolName;
-  if (
-    isAssertStep(step) &&
-    !isWidgetAssertion(step.assertion) &&
-    step.assertion.type === "toolCalledWith"
-  ) {
+  if (!isAssertStep(step) || isWidgetAssertion(step.assertion)) {
+    return fallbackTitle;
+  }
+  if (step.assertion.type === "toolCalledWith") {
     return "Exact argument match";
   }
-  if (
-    inlineInspector &&
-    isAssertStep(step) &&
-    !isWidgetAssertion(step.assertion) &&
-    step.assertion.type === "responseContains"
-  ) {
+  if (inlineInspector && step.assertion.type === "responseContains") {
     return "Response contains expected text";
   }
   return fallbackTitle;
