@@ -25,6 +25,7 @@ import {
   classifyToolAuthChallenge,
   type ToolAuthChallengeFinding,
 } from "./run-setup-signals.js";
+import { errorSpanFields, toolSpanFields } from "./tool-span-fields.js";
 
 /**
  * Pull the MCP error code off a thrown tool error. This is an MCP-LAYER code,
@@ -302,6 +303,7 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
         let notRun = false;
         let mcpErrorCode: number | undefined;
         let authChallenge: ToolAuthChallengeFinding | undefined;
+        let outcome: { result?: unknown; error?: unknown } = {};
         // What a mock did with this call, read off the connection's responses.
         const mockMarks: MockCallMark[] = [];
         let asked = 0;
@@ -340,6 +342,7 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
             isToolPolicyBlockResult(result) ||
             clientDenialOf(result) === "denied";
           if (notRun) return result;
+          outcome = { result };
           if (isCallToolResultError(result)) {
             success = false;
             authChallenge = classifyToolAuthChallenge(
@@ -350,6 +353,7 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           return result;
         } catch (err) {
           success = false;
+          outcome = { error: err };
           mcpErrorCode = extractMcpErrorCode(err);
           authChallenge = classifyToolAuthChallenge(
             { error: err },
@@ -366,6 +370,15 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
             toolCallId,
           )?.connectionId;
           if (!notRun) {
+            const fields = toolSpanFields({
+              name,
+              tool: raw,
+              toolCallId,
+              input,
+              startedAt: toolStartedAt,
+              outcome,
+              abortSignal: options.abortSignal,
+            });
             const toolSpan: EvalTraceSpan = {
               id: `tool-${toolCallId}`,
               name,
@@ -380,6 +393,7 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
               ...(connectionId ? { connectionId } : {}),
               status: success ? "ok" : "error",
               ...(mcpErrorCode !== undefined ? { mcpErrorCode } : {}),
+              ...fields,
               ...createOffsetInterval(
                 ctx.runStartedAt,
                 toolStartedAt,
@@ -424,6 +438,7 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
                 ...(connectionId ? { connectionId } : {}),
                 status: "error",
                 ...(mcpErrorCode !== undefined ? { mcpErrorCode } : {}),
+                ...errorSpanFields(fields),
                 ...createOffsetInterval(
                   ctx.runStartedAt,
                   toolStartedAt,
@@ -910,6 +925,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
         options?: {
           toolCallId?: string;
           messages?: unknown;
+          abortSignal?: AbortSignal;
         },
       ) => unknown;
       _serverId?: string;
@@ -927,6 +943,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
         options?: {
           toolCallId?: string;
           messages?: unknown;
+          abortSignal?: AbortSignal;
         },
       ) => {
         const startedAt = Date.now();
@@ -938,6 +955,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
         let success = true;
         let mcpErrorCode: number | undefined;
         let authChallenge: ToolAuthChallengeFinding | undefined;
+        let outcome: { result?: unknown; error?: unknown } = {};
         // What a mock did with this call, read off the connection's responses.
         const mockMarks: MockCallMark[] = [];
         try {
@@ -945,6 +963,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
             (marks) => mockMarks.push(...marks),
             () => origExecute(input, options),
           );
+          outcome = { result };
           if (isCallToolResultError(result)) {
             success = false;
             authChallenge = classifyToolAuthChallenge(
@@ -955,6 +974,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
           return result;
         } catch (error) {
           success = false;
+          outcome = { error };
           mcpErrorCode = extractMcpErrorCode(error);
           authChallenge = classifyToolAuthChallenge(
             { error },
@@ -963,6 +983,15 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
           throw error;
         } finally {
           const finishedAt = Date.now();
+          const fields = toolSpanFields({
+            name,
+            tool: raw,
+            toolCallId,
+            input,
+            startedAt,
+            outcome,
+            abortSignal: options?.abortSignal,
+          });
           const toolSpan: EvalTraceSpan = {
             id: `backend-tool-${toolCallId}`,
             parentId: formatBackendStepSpanId(
@@ -988,6 +1017,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
               : {}),
             status: success ? "ok" : "error",
             ...(mcpErrorCode !== undefined ? { mcpErrorCode } : {}),
+            ...fields,
             ...createOffsetInterval(params.runStartedAt, startedAt, finishedAt),
           };
           if (authChallenge) {
@@ -1039,6 +1069,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
                 : {}),
               status: "error",
               ...(mcpErrorCode !== undefined ? { mcpErrorCode } : {}),
+              ...errorSpanFields(fields),
               ...createOffsetInterval(
                 params.runStartedAt,
                 startedAt,

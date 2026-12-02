@@ -5,6 +5,7 @@ import type { PromptTurnToolCall } from "./steps";
 import type { PredicateResult } from "@mcpjam/sdk/predicates";
 import {
   parseModelCallCostEvidence,
+  type McpCallSpanFields,
   type ModelCallCostEvidence,
 } from "@mcpjam/sdk/browser";
 import { parseSpanCallId } from "./span-call-id";
@@ -109,7 +110,7 @@ export type EvalTraceSpan = {
    * happen".
    */
   evidenceStatus?: "complete" | "incomplete";
-};
+} & McpCallSpanFields;
 
 /**
  * Error-code names. Source of truth = the MCP SDK `ErrorCode` enum
