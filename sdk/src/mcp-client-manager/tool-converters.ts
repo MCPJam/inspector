@@ -308,9 +308,10 @@ export function projectMcpToolResultForModel(
   const visible = scrubMetaFromToolResult(result);
   const rule = structuredContentRuleOf(options.modelVisibleMcpToolResults);
   if (rule) return projectToolResultByRule(visible, rule, options);
-  const defaultVisible = isChatGPTAppTool(toolMeta) && !isMcpAppTool(toolMeta)
-    ? scrubStructuredContentFromToolResult(visible)
-    : visible;
+  const defaultVisible =
+    isMcpAppTool(toolMeta) || isChatGPTAppTool(toolMeta)
+      ? scrubStructuredContentFromToolResult(visible)
+      : visible;
   return mcpToolResultToModelOutput(defaultVisible, options);
 }
 

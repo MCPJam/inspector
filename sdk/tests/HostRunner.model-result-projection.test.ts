@@ -140,7 +140,7 @@ describe("HostRunner MCP model-result projection", () => {
     expect(nextPrompt).not.toContain("private legacy structured data");
   });
 
-  it("keeps structured content for a dual-metadata MCP App through Tool[] conversion", async () => {
+  it("keeps the no-rule content-only default for a dual-metadata MCP App", async () => {
     const result: CallToolResult = {
       content: [{ type: "text", text: "public modern text" }],
       structuredContent: { receipt: "public modern receipt" },
@@ -193,7 +193,7 @@ describe("HostRunner MCP model-result projection", () => {
 
     const nextPrompt = JSON.stringify(model.doGenerateCalls[1]?.prompt);
     expect(nextPrompt).toContain("public modern text");
-    expect(nextPrompt).toContain("public modern receipt");
+    expect(nextPrompt).not.toContain("public modern receipt");
     expect(nextPrompt).not.toContain("private protocol metadata");
   });
 });

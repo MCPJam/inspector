@@ -5,7 +5,7 @@ import {
   projectMcpToolResultForModel,
 } from "../src/mcp-client-manager/tool-converters";
 describe("shared MCP model result projection", () => {
-  it("matches the existing tool converter without changing the original App result", async () => {
+  it("matches the no-rule App default without changing the original result", async () => {
     const metadata = { ui: { resourceUri: "ui://app" } };
     const result: CallToolResult = {
       content: [
@@ -57,13 +57,12 @@ describe("shared MCP model result projection", () => {
             },
           },
         ],
-        structuredContent: result.structuredContent,
       },
     });
     expect(result).toEqual(rawResult);
   });
 
-  it("keeps public structured content for MCP Apps that also advertise a ChatGPT template", async () => {
+  it("keeps public structured content for an MCP App under an explicit dual policy", async () => {
     const metadata = {
       ui: { resourceUri: "ui://app" },
       "openai/outputTemplate": "ui://app",
@@ -73,30 +72,29 @@ describe("shared MCP model result projection", () => {
       structuredContent: { receipt: "public receipt", _meta: { app: "data" } },
       _meta: { private: "protocol metadata" },
     };
+    const policy = { structuredContent: "both" as const };
     const tools = await convertMCPToolsToVercelTools(
       {
         tools: [
           { name: "show", inputSchema: { type: "object" }, _meta: metadata },
         ],
       },
-      { callTool: async () => result },
+      { callTool: async () => result, modelVisibleMcpToolResults: policy },
     );
-    const expected = {
-      type: "json",
-      value: {
-        content: [{ type: "text", text: "model text" }],
-        structuredContent: result.structuredContent,
-      },
-    };
+    const projected = await projectMcpToolResultForModel(result, metadata, {
+      modelVisibleMcpToolResults: policy,
+    });
 
-    expect(await projectMcpToolResultForModel(result, metadata)).toEqual(expected);
+    expect(JSON.stringify(projected)).toContain("model text");
+    expect(JSON.stringify(projected)).toContain("public receipt");
+    expect(JSON.stringify(projected)).not.toContain("protocol metadata");
     expect(
       await tools.show.toModelOutput!({
         toolCallId: "call",
         input: {},
         output: result,
       }),
-    ).toEqual(expected);
+    ).toEqual(projected);
   });
 
   it("keeps legacy ChatGPT App results content-only by default", async () => {
