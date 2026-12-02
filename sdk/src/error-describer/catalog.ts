@@ -1111,7 +1111,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
   "swarm/native_harness_trial_exhausted": entry(
     "swarm/native_harness_trial_exhausted",
     "Native harness trial limit",
-    "This organization has used up its free native harness trial. Switch to MCPJam Harness or ask an owner to upgrade the plan.",
+    "This organization has used up its free trial for clients that use their own harness. Switch to MCPJam Harness or ask an owner to upgrade the plan.",
     ["Everyone in the organization shares the trial allowance."],
     ["Choose MCPJam Harness for the client to keep testing on the current plan."],
     "unknown-error",
