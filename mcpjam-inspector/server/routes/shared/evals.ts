@@ -4,9 +4,16 @@ import type {
   QuickRunAccounts,
 } from "../../services/evals/suite-account-choices.js";
 import { makeFunctionReference } from "convex/server";
+import {
+  quickRunUnavailableIteration,
+  quickRunResponse,
+  quickRunPrimaryIteration,
+  summarizeQuickRunIterations,
+} from "./quick-run-response.js";
 import { localHarnessIdOf, shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { freezeEvalRunWebAccounts } from "../../services/web-clients/web-client-run.js";
 import { localHarnessCapabilities } from "../../services/evals/runner-capabilities.js";
+import { caseJobKey } from "../../services/evals/case-jobs.js";
 import { casesAssertingWidgetRender, failRunBeforeExecution } from "../../services/evals/harness-admission.js";
 import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
 import { CODE_EVALUATORS_UNAVAILABLE } from "@/shared/local-eval-venue";
@@ -3358,6 +3365,13 @@ export async function prepareEvalRun(
       // field, which the runner reads as "resolve the platform defaults" —
       // same code path, differing only in which rung each field came from.
       ...(runExecutionBudgets ? { executionBudgets: runExecutionBudgets } : {}),
+      caseJobKey: caseJobKey({
+        // Resolved, so a request that omits the project shares its launch's line.
+        projectId: venueProjectId ? String(venueProjectId) : undefined,
+        suiteId: resolvedSuiteId,
+        runGroupId,
+        runId,
+      }),
       config: executionConfig,
       modelApiKeys: resolvedModelApiKeys ?? undefined,
       orgModelConfig: resolvedOrgModelConfig,
@@ -4074,9 +4088,13 @@ function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
   pinnedSkillSource?: PinnedSkillSource;
 } {
   const environment = prepared.environment;
-  if (!environment) return prepared.accountCommit ? {
-    committedQuickRunIterationIds: prepared.accountCommit.iterationIds,
-  } : {};
+  if (!environment) {
+    return {
+      ...(prepared.accountCommit
+        ? { committedQuickRunIterationIds: prepared.accountCommit.iterationIds }
+        : {}),
+    };
+  }
   return {
     committedQuickRunIterationIds: environment.committed.iterationIds,
     projectEnvironmentId: environment.resolved.environmentRef.environmentId,
@@ -4093,13 +4111,20 @@ function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
  */
 async function replayedQuickRunIteration(
   prepared: PreparedSingleCaseExecution,
-): Promise<{ iterationId: string; iteration: unknown }> {
-  const iterationId = (prepared.environment?.committed ?? prepared.accountCommit)!.iterationIds[0]!;
-  const iteration = await prepared.convexClient.query(
-    "testSuites:getTestIteration" as any,
-    { iterationId },
+): Promise<{ iterationId: string; iteration: unknown; repetitions: unknown[] }> {
+  const iterationIds = (prepared.environment?.committed ?? prepared.accountCommit)!.iterationIds;
+  const repetitions = await Promise.all(
+    iterationIds.map((iterationId) =>
+      prepared.convexClient.query("testSuites:getTestIteration" as any, {
+        iterationId,
+      }),
+    ),
   );
-  return { iterationId, iteration };
+  return {
+    iterationId: iterationIds[0]!,
+    iteration: repetitions[0],
+    repetitions,
+  };
 }
 
 export async function runEvalTestCaseWithManager(
@@ -4121,14 +4146,7 @@ export async function runEvalTestCaseWithManager(
   const committed = prepared.environment?.committed ?? prepared.accountCommit;
   if (committed?.replayed) {
     const replay = await replayedQuickRunIteration(prepared);
-    return {
-      success: true,
-      replayed: true,
-      message: isTerminalIteration(replay.iteration)
-        ? "This quick run already completed."
-        : "This quick run is already running in another request.",
-      iteration: replay.iteration,
-    };
+    return quickRunResponse(replay.iteration, true, replay.repetitions);
   }
 
   let quickResult: Awaited<ReturnType<typeof runEvalSuiteWithAiSdk>>;
@@ -4178,22 +4196,30 @@ export async function runEvalTestCaseWithManager(
   // An environment run answers with ITS committed row, never "the latest
   // iteration of this case" — which could be another run's, and would report
   // a rejected or crashed execution as this one's success.
-  const expectedIterationId = committed?.iterationIds[0] ?? quickResult?.quickRunIterationOutcomes?.[0]?.iterationId;
-
-  let latestIteration: unknown = null;
-  if (expectedIterationId) {
-    latestIteration = await convexClient.query(
-      "testSuites:getTestIteration" as any,
-      { iterationId: expectedIterationId },
-    );
-  }
-  if (!latestIteration && !committed) {
-    const recentIterations = await convexClient.query(
-      "testSuites:listTestIterations" as any,
-      { testCaseId },
-    );
-    latestIteration = recentIterations?.[0] || null;
-  }
+  const outcomes = quickResult?.quickRunIterationOutcomes ?? [];
+  const expectedIterations = committed
+    ? [
+        ...committed.iterationIds.map((iterationId, index) => ({
+          iterationId,
+          outcome: outcomes[index],
+        })),
+        ...outcomes.slice(committed.iterationIds.length).map((outcome) => ({
+          iterationId: undefined,
+          outcome,
+        })),
+      ]
+    : outcomes.map((outcome) => ({ iterationId: outcome.iterationId, outcome }));
+  const latestIterations = await Promise.all(
+    expectedIterations.map(async ({ iterationId, outcome }) => {
+      if (!iterationId) return quickRunUnavailableIteration(outcome);
+      const iteration = await convexClient.query(
+        "testSuites:getTestIteration" as any,
+        { iterationId },
+      );
+      return iteration ?? quickRunUnavailableIteration(outcome);
+    }),
+  );
+  const latestIteration = quickRunPrimaryIteration(latestIterations);
 
   if (
     !options?.skipLastMessageRunUpdate &&
@@ -4206,11 +4232,7 @@ export async function runEvalTestCaseWithManager(
     });
   }
 
-  return {
-    success: true,
-    message: "Test case completed successfully",
-    iteration: latestIteration,
-  };
+  return quickRunResponse(latestIteration, false, latestIterations);
 }
 
 // Map each manager key back to the runtime display name the inspector client
@@ -4501,25 +4523,23 @@ export async function streamEvalTestCaseWithManager(
     // An earlier request with this idempotency key owns these iterations.
     // Report where they stand; never execute them a second time.
     const replay = await replayedQuickRunIteration(prepared);
+    const replayIterationId =
+      replay.iteration &&
+      typeof replay.iteration === "object" &&
+      "_id" in replay.iteration &&
+      typeof replay.iteration._id === "string"
+        ? replay.iteration._id
+        : undefined;
     return new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(
           sseEncode(
-            isTerminalIteration(replay.iteration)
-              ? {
-                  type: "complete",
-                  iterationId: replay.iterationId,
-                  iteration: replay.iteration,
-                }
-              : {
-                  type: "error",
-                  message:
-                    "This quick run is already running in another request.",
-                  details: JSON.stringify({
-                    reason: "QUICK_RUN_ALREADY_STARTED",
-                    iterationId: replay.iterationId,
-                  }),
-                },
+            {
+              type: "complete",
+              ...(replayIterationId ? { iterationId: replayIterationId } : {}),
+              iteration: replay.iteration ?? null,
+              executionSummary: summarizeQuickRunIterations(replay.repetitions),
+            },
           ),
         );
         controller.close();
@@ -4684,74 +4704,43 @@ export async function streamEvalTestCaseWithManager(
           },
         });
 
-        // Retrieve the finalized iteration to attach to the `complete` event.
-        // The iteration is pre-created as `running` and finalized to a terminal
-        // status (`completed`/`failed`/`cancelled`) by `finalizeEvalIteration`
-        // right before the stream loop returns. An immediate read can race that
-        // write and return either `null` (write not yet visible) or the still
-        // `running` row (mid-finalize). Both are toxic to the client: a `null`
-        // or non-terminal `iteration` on `complete` makes a fully-graded run
-        // look like a failure — the Preview row vanishes and the user sees
-        // "Compare run failed for all selected models" (telemetry: rare
-        // `result=unknown` / `pending` compare_model_completed events). Poll
-        // briefly for the terminal row before emitting.
-        // An environment run reports ITS committed row — never another run's.
-        const expectedIterationId =
-          committed?.iterationIds[0] ??
-          outcomes[0]?.iterationId;
-        let latestIteration: unknown = null;
-        if (expectedIterationId) {
-          for (let attempt = 0; attempt < 6; attempt++) {
-            latestIteration = await convexClient.query(
-              "testSuites:getTestIteration" as any,
-              { iterationId: expectedIterationId },
-            );
-            if (isTerminalIteration(latestIteration)) break;
-            // Backoff ~150ms between reads; total budget ~0.75s before we fall
-            // back. Don't keep the last (possibly non-terminal) read on the
-            // final attempt — let the fallback try a fresh listing instead.
-            if (attempt < 5) {
-              await new Promise((resolve) => setTimeout(resolve, 150));
-            } else {
-              latestIteration = null;
+        // Finalization may race the first read. Wait briefly for this attempt's
+        // terminal row, then report its actual status when the stream closes.
+        const expectedIterations = committed
+          ? [
+              ...committed.iterationIds.map((iterationId, index) => ({
+                iterationId,
+                outcome: outcomes[index],
+              })),
+              ...outcomes.slice(committed.iterationIds.length).map((outcome) => ({
+                iterationId: undefined,
+                outcome,
+              })),
+            ]
+          : outcomes.map((outcome) => ({
+              iterationId: outcome.iterationId,
+              outcome,
+            }));
+        const latestIterations = await Promise.all(
+          expectedIterations.map(async ({ iterationId, outcome }) => {
+            if (!iterationId) return quickRunUnavailableIteration(outcome);
+            let latestIteration: unknown = null;
+            for (let attempt = 0; attempt < 6; attempt++) {
+              latestIteration = await convexClient.query(
+                "testSuites:getTestIteration" as any,
+                { iterationId },
+              );
+              if (isTerminalIteration(latestIteration)) break;
+              if (attempt < 5) {
+                await new Promise((resolve) => setTimeout(resolve, 150));
+              }
             }
-          }
-        }
-        if (
-          committed &&
-          expectedIterationId &&
-          !isTerminalIteration(latestIteration)
-        ) {
-          // Still finalizing: report the committed row as it stands. Never
-          // the listing fallback below, which can pick another run's row.
-          latestIteration = await convexClient.query(
-            "testSuites:getTestIteration" as any,
-            { iterationId: expectedIterationId },
-          );
-        } else if (!isTerminalIteration(latestIteration)) {
-          const recentIterations = await convexClient.query(
-            "testSuites:listTestIterations" as any,
-            { testCaseId },
-          );
-          // Prefer a TERMINAL row so we never emit a `running` iteration on
-          // `complete` (the client reads that as a failed run). Order: our own
-          // created row if terminal → most recent terminal row → then the
-          // non-terminal fallbacks only as a last resort.
-          const byId = expectedIterationId
-            ? recentIterations?.find(
-                (iter: any) => iter?._id === expectedIterationId,
-              )
-            : undefined;
-          const terminalById = isTerminalIteration(byId) ? byId : undefined;
-          const terminalRecent = recentIterations?.find((iter: any) =>
-            isTerminalIteration(iter),
-          );
-          latestIteration =
-            terminalById ??
-            terminalRecent ??
-            byId ??
-            recentIterations?.[0] ??
-            latestIteration;
+            return latestIteration ?? quickRunUnavailableIteration(outcome);
+          }),
+        );
+        const latestIteration = quickRunPrimaryIteration(latestIterations);
+        if (latestIterations.length === 0) {
+          throw new Error(quickRunResponse(null).message);
         }
 
         // Update lastMessageRun
@@ -4771,8 +4760,9 @@ export async function streamEvalTestCaseWithManager(
           controller.enqueue(
             sseEncode({
               type: "complete",
-              iterationId: expectedIterationId,
+              iterationId: latestIteration?._id,
               iteration: latestIteration,
+              executionSummary: summarizeQuickRunIterations(latestIterations),
             }),
           );
         } catch {

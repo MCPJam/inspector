@@ -423,6 +423,39 @@ export async function releaseUncommittedHarnessLane(args: {
   });
 }
 
+export async function markUncommittedHarnessLaneUnknown(args: {
+  commit: HarnessSessionCommitPayload;
+  projectId: string;
+  requestId: string;
+  bearer: string;
+  journeyRunId?: string;
+  hostId?: string;
+}): Promise<void> {
+  const { commit } = args;
+  const res = await postSessionState(
+    "unknown-result",
+    args.bearer,
+    {
+      projectId: args.projectId,
+      ownerType: commit.ownerType,
+      chatSessionId: commit.chatSessionId,
+      harnessId: commit.harnessId,
+      leaseId: commit.leaseId,
+      requestId: args.requestId,
+      ...(commit.scenarioId ? { scenarioId: commit.scenarioId } : {}),
+      ...(args.journeyRunId ? { journeyRunId: args.journeyRunId } : {}),
+      ...(args.hostId ? { hostId: args.hostId } : {}),
+      ...(commit.executionScope ? { executionScope: commit.executionScope } : {}),
+    },
+    AbortSignal.timeout(UNCOMMITTED_LANE_RELEASE_TIMEOUT_MS),
+  );
+  if (!res.ok) {
+    logger.warn("[harness-session-state] marking result unknown failed", {
+      error: res.error,
+    });
+  }
+}
+
 export async function commitHarnessSessionState(args: {
   guardedApprovalIds?: string[];
   apiPause?: {turnId: string; executionOwnerToken: string; hostConfigId: string; resumeRequestJson: string};
