@@ -1279,6 +1279,7 @@ export function MCPAppsRendererSurface({
         playgroundOverride: playgroundSafeAreaOverride,
       }),
     [
+      configuredSafeAreaInsets !== undefined,
       configuredSafeAreaInsets?.top,
       configuredSafeAreaInsets?.right,
       configuredSafeAreaInsets?.bottom,

@@ -1292,6 +1292,36 @@ describe("MCPAppsRenderer tool input streaming", () => {
     expect(hostContext?.deviceCapabilities).toEqual({ touch: true });
   });
 
+  it("clears insets in the view when the host stops declaring them", async () => {
+    mockHostContextStoreState.draftHostContext = { safeAreaInsets: {} };
+    const tree = (
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>
+    );
+    const { rerender } = render(tree);
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    expect(
+      appBridgeArgsRef.current?.options?.hostContext?.safeAreaInsets,
+    ).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+    act(() => triggerReady());
+
+    mockHostContextStoreState.draftHostContext = {};
+    rerender(
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.setHostContext.mock.lastCall?.[0]).toHaveProperty(
+        "safeAreaInsets",
+        undefined,
+      );
+    });
+  });
+
   it("ignores a stale playground preset once the playground is closed", async () => {
     Object.assign(mockPlaygroundStoreState, {
       isPlaygroundActive: false,
