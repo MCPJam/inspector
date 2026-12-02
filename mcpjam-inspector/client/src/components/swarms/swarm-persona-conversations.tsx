@@ -32,8 +32,7 @@ import {
 } from "@mcpjam/design-system/table";
 import { ShareUsageThreadDetail } from "@/components/connection/share-usage/ShareUsageThreadDetail";
 import { modelLabelForSession } from "@/components/connection/share-usage/session-client-model";
-import { buildSwarmSessionPath } from "@/lib/app-navigation";
-import { getShareableAppOrigin } from "@/lib/scenario-session";
+import { buildSwarmPath } from "@/lib/app-navigation";
 import { SWARM_QUERIES, type JourneySessionRow } from "@/lib/swarm-api";
 import { JourneyHostLogoMark } from "./journey-host-logo";
 import { lifecycleChip } from "./swarm-verdict-presentation";
@@ -238,15 +237,17 @@ export function SwarmPersonaConversations({
             <div className="min-h-0 flex-1">
               <ShareUsageThreadDetail
                 threadId={selected.row.id}
-                sessionLink={
-                  selected.row.journeyRunId && selected.row.hostId
-                    ? `${getShareableAppOrigin()}${buildSwarmSessionPath({
-                        personaRefId,
-                        runId: selected.row.journeyRunId,
-                        hostId: selected.row.hostId,
-                        threadId: selected.row.id,
-                      })}`
-                    : undefined
+                shareTarget={
+                  selected.row.journeyRunId
+                    ? {
+                        projectId: selected.row.projectId,
+                        resourceName: `${personaName} session`,
+                        path: buildSwarmPath(selected.row.journeyRunId, {
+                          tab: "sessions",
+                          session: selected.row.id,
+                        }),
+                      }
+                    : null
                 }
                 hideInternalScreenshotCalls
                 promote={

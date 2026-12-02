@@ -2,6 +2,7 @@
  * Personas configuration, roster navigation and conversation review.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ProjectLinkTarget } from "@/components/sharing/project-link-share";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
@@ -91,8 +92,16 @@ vi.mock("@/lib/swarm-api", async (importOriginal) => {
 });
 
 vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
-  ShareUsageThreadDetail: ({ threadId }: { threadId: string }) => (
-    <p>Reader for {threadId}</p>
+  ShareUsageThreadDetail: ({
+    threadId,
+    shareTarget,
+  }: {
+    threadId: string;
+    shareTarget?: ProjectLinkTarget;
+  }) => (
+    <p data-share-project={shareTarget?.projectId} data-share-path={shareTarget?.path}>
+      Reader for {threadId}
+    </p>
   ),
 }));
 vi.mock("@/components/hosts/server-picker", () => ({
@@ -299,7 +308,18 @@ describe("SwarmsTab — persona create/edit", () => {
     const user = userEvent.setup();
     sessionRows.current = [
       { id: "thread-1", startedAt: 1, status: "active", conversation: { goal: "First goal", clientName: "Client A", serverNames: ["Saved server"] } },
-      { id: "thread-2", startedAt: 2, status: "completed", conversation: { goal: "Second goal", clientName: "Client B", modelId: "openai/gpt-4o-mini" } },
+      {
+        id: "thread-2",
+        startedAt: 2,
+        status: "completed",
+        projectId: "projectsource1234",
+        journeyRunId: "run-2",
+        conversation: {
+          goal: "Second goal",
+          clientName: "Client B",
+          modelId: "openai/gpt-4o-mini",
+        },
+      },
       { id: "thread-3", startedAt: 3, verdict: { lifecycle: "ran" }, conversation: { goal: "Third goal", clientName: "Client A" } },
     ];
     renderPersonasTab();
@@ -327,7 +347,13 @@ describe("SwarmsTab — persona create/edit", () => {
     await user.click(await screen.findByRole("option", { name: "Client B" }));
     expect(screen.queryByRole("button", { name: "First goal" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Second goal" }));
-    expect(await screen.findByRole("dialog", { name: "Second goal" })).toHaveTextContent("Reader for thread-2");
+    const dialog = await screen.findByRole("dialog", { name: "Second goal" });
+    const reader = within(dialog).getByText("Reader for thread-2");
+    expect(reader).toHaveAttribute("data-share-project", "projectsource1234");
+    expect(reader).toHaveAttribute(
+      "data-share-path",
+      "/swarms/run-2?tab=sessions&session=thread-2",
+    );
   });
 
   it("saves an edited goal and renders no per-goal Run or delete action", async () => {
