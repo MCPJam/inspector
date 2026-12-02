@@ -1496,3 +1496,196 @@ describe("cancellation checker: deleted run", () => {
     ).toBe(true);
   });
 });
+
+describe("max concurrent cases across one launch", () => {
+  afterEach(() => {
+    harnessBoxOptionsOverride.current = undefined;
+    seedAttachmentsOverride.current = undefined;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+  });
+
+  /** Runs one suite per target at once, as a Run all does, sharing a job key. */
+  async function runLaunch(args: {
+    targets: number;
+    cases: number;
+    holdMs: number;
+    maxConcurrentCases?: number;
+    runTimeoutMs?: number;
+    jobKey?: (target: number) => string;
+  }) {
+    vi.useFakeTimers();
+    vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
+    vi.stubEnv("MCPJAM_EVAL_ISOLATED_ITERATION_TIMEOUT", "1");
+    vi.stubEnv("E2B_API_KEY", "test-key");
+    vi.stubEnv("COMPUTERS_TERMINAL_TOKEN_SECRET", "test-secret");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-token");
+    let nextBox = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) => {
+        const json = (body: unknown) =>
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        if (!String(url).endsWith("/evals/sandbox/provision")) return json({});
+        nextBox++;
+        return json({
+          sandboxId: `sbx-${nextBox}`,
+          sandboxRowId: `row-${nextBox}`,
+          runtimeKind: "desktop-browser",
+          workdir: "/home/user",
+        });
+      }),
+    );
+    harnessBoxOptionsOverride.current = (options) => ({
+      ...options,
+      release: async () => {},
+      touch: vi.fn(async () => "touched" as const),
+    });
+    seedAttachmentsOverride.current = async () => ({ note: null });
+    const active = { now: 0, peak: 0 };
+    const started: string[] = [];
+    executeStepsMock.mockImplementation((options: any) => {
+      active.now++;
+      active.peak = Math.max(active.peak, active.now);
+      started.push(String(options?.test?.title ?? options?.testCase?.title ?? ""));
+      return new Promise((resolve) =>
+        setTimeout(() => {
+          active.now--;
+          resolve({});
+        }, args.holdMs),
+      );
+    });
+    const finalized: Array<Record<string, unknown>> = [];
+    const runs = Array.from({ length: args.targets }, (_, target) => {
+      const rows = new Map<string, Record<string, any>>();
+      const tests = Array.from({ length: args.cases }, (_, index) => ({
+        title: `Target ${target + 1} case ${index + 1}`,
+        query: "Open the page",
+        model: "gpt-5-mini",
+        provider: "openai",
+        runs: 1,
+        testCaseId: `case-${index + 1}`,
+        expectedToolCalls: [],
+        promptTurns: [
+          { id: "turn-1", prompt: "Open the page", expectedToolCalls: [] },
+        ],
+      }));
+      return runEvalSuiteWithAiSdk({
+        suiteId: "suite-1",
+        runId: `run-${target + 1}`,
+        caseJobKey: args.jobKey?.(target) ?? "project-1:suite-1:group-1",
+        recorder: {
+          startIteration: vi.fn(async () => {
+            const id = `iter-${target}-${rows.size + 1}`;
+            rows.set(id, { _id: id, status: "pending", result: "pending" });
+            return id;
+          }),
+          beginExecutionAttempt: vi.fn(async () => {}),
+          finishIteration: vi.fn(async (update) =>
+            Object.assign(rows.get(update.iterationId) ?? {}, update),
+          ),
+          finalize: vi.fn(async (update) => {
+            finalized.push({ run: target + 1, ...update });
+          }),
+        },
+        config: { tests, environment: { servers: ["srv-1"] } },
+        suiteHostConfig: {
+          builtInToolIds: ["browser"],
+          browserToolPolicy: { mode: "allow_all" },
+        },
+        orgModelConfigTarget: { projectId: "project-1" },
+        modelApiKeys: { openai: "sk-test" },
+        convexClient: {
+          query: vi.fn(async (name) =>
+            name === "testSuites:getTestSuiteRunDetails"
+              ? { iterations: [...rows.values()] }
+              : { status: "running" },
+          ),
+          mutation: vi.fn(async () => ({})),
+          action: vi.fn(async (name, update) => {
+            if (name === "testSuites:updateTestIteration")
+              Object.assign(rows.get(update.iterationId) ?? {}, update);
+          }),
+        },
+        convexHttpUrl: "https://example.convex.site",
+        convexAuthToken: "token",
+        mcpClientManager: {
+          getToolsForAiSdk: vi.fn(async () => ({})),
+          listTools: vi.fn(async () => ({ tools: [] })),
+          getAllToolAnnotations: vi.fn(() => ({})),
+          hasCachedToolAnnotations: vi.fn(() => true),
+          getConnectionStatus: vi.fn(() => "connected"),
+          listServers: vi.fn(() => ["srv-1"]),
+          getAllToolsMetadata: vi.fn(() => ({})),
+          executeTool: vi.fn(),
+        },
+        executionBudgets: {
+          ...defaultEvalExecutionBudgets(),
+          ...(args.runTimeoutMs ? { runTimeoutMs: args.runTimeoutMs } : {}),
+          ...(args.maxConcurrentCases
+            ? { maxConcurrentCases: args.maxConcurrentCases }
+            : {}),
+        },
+      } as any);
+    });
+    let settled = false;
+    void Promise.allSettled(runs).finally(() => {
+      settled = true;
+    });
+    while (!settled) await vi.advanceTimersByTimeAsync(1_000);
+    await Promise.all(runs);
+    return { active, started, finalized };
+  }
+
+  it("runs one case at a time across every run of the launch", async () => {
+    const { active, started, finalized } = await runLaunch({
+      targets: 2,
+      cases: 3,
+      holdMs: 60_000,
+      maxConcurrentCases: 1,
+    });
+    expect(active.peak).toBe(1);
+    expect(started).toHaveLength(6);
+    expect(finalized.map((update) => update.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+  });
+
+  it("keeps separate launches on separate limits", async () => {
+    const { active } = await runLaunch({
+      targets: 2,
+      cases: 3,
+      holdMs: 60_000,
+      maxConcurrentCases: 1,
+      jobKey: (target) => `project-1:suite-1:run-${target + 1}`,
+    });
+    expect(active.peak).toBe(2);
+  });
+
+  it("starts every case at once without a limit", async () => {
+    const { active } = await runLaunch({ targets: 2, cases: 3, holdMs: 60_000 });
+    expect(active.peak).toBe(6);
+  });
+
+  it("does not count time waiting behind the other run toward a run's time limit", async () => {
+    // Six 60s cases one at a time take 6 minutes; each run spends only 3 of
+    // them running its own cases, inside a 4-minute run time limit.
+    const { finalized } = await runLaunch({
+      targets: 2,
+      cases: 3,
+      holdMs: 60_000,
+      maxConcurrentCases: 1,
+      runTimeoutMs: 4 * 60_000,
+    });
+    expect(finalized.map((update) => update.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+  });
+});
