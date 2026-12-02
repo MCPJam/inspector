@@ -584,7 +584,7 @@ export function EnvironmentComposer({
           if (!control) return null;
           return layout === "grid" ? (
             <div key={slot} data-slot={slot} className="min-w-0 space-y-1.5">
-              <span className="block text-xs font-medium text-muted-foreground">
+              <span className="block text-xs font-medium text-foreground dark:text-muted-foreground">
                 {GRID_SLOT_LABELS[slot]}
               </span>
               <div className="min-w-0 [&_button]:max-w-full dark:[&_button[data-state=closed]]:bg-muted/30">

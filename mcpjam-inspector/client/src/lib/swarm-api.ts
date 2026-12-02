@@ -78,13 +78,6 @@ export const SWARM_QUERIES = {
   /** Project environments picker (env-based journeys — flag-gated UI). */
   listEnvironments: "projectEnvironments:listEnvironments",
   /**
-   * Captured tool inventory behind one environment, for the create flow's
-   * "Grounded on N tools" hint. Resolves through the same helper as swarm
-   * generation, so N is what the prompts actually see. Returns null for an
-   * unresolvable environment — the hint hides rather than erroring.
-   */
-  getEnvironmentToolInventory: "serverInspections:getEnvironmentToolInventory",
-  /**
    * Pre-run credit estimate for the next run of a journey (flag-gated UI,
    * fetched lazily on tooltip open — never as a live subscription).
    */

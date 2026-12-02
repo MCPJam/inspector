@@ -1,6 +1,5 @@
 /**
- * "Add existing personas" — the popover that lets a swarm pull in personas the
- * project already has.
+ * The popover for selecting saved personas and adding personas on Confirm.
  *
  * One component for both call sites in the create flow (BB-122/123). Describe
  * and Confirm shipped it as two near-identical 40-line bodies, which is exactly
@@ -13,9 +12,8 @@
  *  - Describe offers the whole library as a CHECKLIST — the picker is where you
  *    both attach and detach, so its rows are `role="checkbox"` and carry their
  *    selected state.
- *  - Confirm offers only what is not already attached, as an ADD list —
- *    detaching there is the card's own Remove button, so a checkbox that could
- *    never be unchecked from inside the popover would be a lie.
+ *  - Confirm offers a new persona and saved personas that can still be added.
+ *    Its rows are buttons; Remove lives in the selected persona's panel.
  */
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
@@ -45,7 +43,7 @@ export type PersonaPickerMode =
       onToggle: (personaId: string) => void;
     }
   /** Attach only; the caller has already filtered out what is attached. */
-  | { kind: "add"; onAdd: (personaId: string) => void };
+  | { kind: "add"; onAdd: (personaId: string) => void; onCreate: () => void };
 
 export function PersonaPickerPopover({
   personas,
@@ -59,7 +57,6 @@ export function PersonaPickerPopover({
   triggerClassName,
   triggerTestId,
   listTestId,
-  showTriggerIcon = true,
   triggerIcon,
   triggerVariant = "secondary",
 }: {
@@ -75,8 +72,6 @@ export function PersonaPickerPopover({
   triggerClassName?: string;
   triggerTestId?: string;
   listTestId?: string;
-  /** Mockup omits the plus on Confirm's "Add existing persona". */
-  showTriggerIcon?: boolean;
   triggerIcon?: ReactNode;
   triggerVariant?: "secondary" | "outline";
 }) {
@@ -90,12 +85,11 @@ export function PersonaPickerPopover({
           className={triggerClassName}
           data-testid={triggerTestId}
         >
-          {triggerIcon ??
-            (showTriggerIcon ? <Plus className="mr-1.5 size-4" /> : null)}
+          {triggerIcon ?? <Plus aria-hidden />}
           {triggerDescription ? (
             <span className="grid gap-0.5">
               <span className="font-medium">{triggerLabel}</span>
-              <span className="text-sm font-normal text-muted-foreground">
+              <span className="text-sm font-normal text-foreground">
                 {triggerDescription}
               </span>
             </span>
@@ -104,16 +98,43 @@ export function PersonaPickerPopover({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-1">
+      <PopoverContent
+        align={mode.kind === "add" ? "end" : "start"}
+        className="w-80 max-w-[calc(100vw-2rem)] p-1"
+      >
+        {mode.kind === "add" ? (
+          <div className="mb-1 border-b border-border pb-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start px-2"
+              onClick={() => {
+                onOpenChange(false);
+                mode.onCreate();
+              }}
+            >
+              <Plus aria-hidden />
+              New persona
+            </Button>
+          </div>
+        ) : null}
         <div
           role="group"
           aria-label={groupLabel}
           className="max-h-72 space-y-0.5 overflow-y-auto"
           data-testid={listTestId}
         >
+          {mode.kind === "add" && personas.length > 0 ? (
+            <p className="px-2 pt-1.5 text-xs text-muted-foreground">
+              Saved personas
+            </p>
+          ) : null}
           {personas.length === 0 ? (
             <p className="px-2 py-1.5 text-sm text-muted-foreground">
-              This project has no saved personas yet.
+              {mode.kind === "add"
+                ? "No saved personas to add."
+                : "This project has no saved personas yet."}
             </p>
           ) : null}
           {personas.map((persona) => {
@@ -131,11 +152,14 @@ export function PersonaPickerPopover({
                     ? `Include ${persona.name}`
                     : `Add ${persona.name}`
                 }
-                onClick={() =>
-                  mode.kind === "toggle"
-                    ? mode.onToggle(persona._id)
-                    : mode.onAdd(persona._id)
-                }
+                onClick={() => {
+                  if (mode.kind === "toggle") {
+                    mode.onToggle(persona._id);
+                  } else {
+                    onOpenChange(false);
+                    mode.onAdd(persona._id);
+                  }
+                }}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
                   selected

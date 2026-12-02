@@ -11,12 +11,11 @@
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@workos-inc/authkit-react";
-import { useConvex, useConvexAuth, useQuery } from "convex/react";
+import { useConvex, useConvexAuth } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { ChevronLeft, Loader2 } from "lucide-react";
 import { NewSwarmDescribeStep } from "./new-swarm-describe-step";
 import { ProgressStepper } from "@/components/shared/progress-stepper";
-import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { SWARM_DESCRIPTION_MAX_CHARS } from "@/shared/swarm-description";
 import {
   appendToDraft,
@@ -74,7 +73,6 @@ import {
   SWARM_INTENSITY_PRESETS,
 } from "@/components/swarms/swarm-intensity";
 import {
-  SWARM_QUERIES,
   LaunchJourneyRunError,
   SwarmGenerateError,
   generateSwarmPersonaBatch,
@@ -273,44 +271,6 @@ export type CreateJourneyDraft = {
 };
 
 type FlowPersona = ReusedPersona;
-
-/**
- * Tool-count hint for the grounding line, isolated so an older backend without
- * the query (or an unresolvable environment) can't break the form — the parent
- * wraps this in an ErrorBoundary and simply renders no hint.
- */
-function EnvironmentGroundingHint({
-  projectId,
-  environmentId,
-}: {
-  projectId: string;
-  environmentId: string;
-}) {
-  const inventory = useQuery(
-    SWARM_QUERIES.getEnvironmentToolInventory as any,
-    { projectId, environmentId } as any,
-  ) as
-    | {
-        environmentName: string;
-        serverCount: number;
-        toolCount: number;
-        capturedAt: number | null;
-      }
-    | null
-    | undefined;
-
-  // Absent, unresolvable, or nothing captured: say nothing. A "0 tools" line
-  // reads as a failure the user has to act on, when the real answer is that
-  // generation will fall back to describing the surface by name.
-  if (!inventory || inventory.toolCount === 0) return null;
-  return (
-    <p className="text-sm leading-relaxed text-muted-foreground">
-      Grounded on {inventory.toolCount}{" "}
-      {inventory.toolCount === 1 ? "tool" : "tools"} from{" "}
-      {inventory.environmentName}.
-    </p>
-  );
-}
 
 function errorMessageOf(err: unknown, fallback: string): string {
   // The org's AI key policy refused it: name every dependency that can't run
@@ -2115,9 +2075,6 @@ export function NewSwarmCreateFlow({
     return out;
   }, [allEnvironments, envListForPayload, hostNameById]);
 
-  const groundingEnvironmentId =
-    environmentIds[0] ?? targetState.environmentIds[0] ?? null;
-
   return (
     <div
       className="flex h-full min-h-0 flex-col"
@@ -2247,16 +2204,7 @@ export function NewSwarmCreateFlow({
                 disabled={generating || materializing}
                 serverBlock={serverBlock}
                 required
-              >
-                {groundingEnvironmentId ? (
-                  <ErrorBoundary fallback={null}>
-                    <EnvironmentGroundingHint
-                      projectId={projectId}
-                      environmentId={groundingEnvironmentId}
-                    />
-                  </ErrorBoundary>
-                ) : null}
-              </SwarmTargetComposer>
+              />
             }
           >
             {/* `errorMessage` is a bare string from a dozen call sites, most of
