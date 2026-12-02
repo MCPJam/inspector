@@ -14,7 +14,7 @@ import { ToolCallAnswers } from "./tool-call-answers.js";
 import { outputSchemaError } from "./mcp-call-fields.js";
 import {
   mcpCallTarget,
-  sameMcpDestination,
+  mcpDestinationKey,
   type McpCallFactsReader,
   type McpCallTarget,
 } from "./mcp-call-target.js";
@@ -444,7 +444,10 @@ export class MCPClientManager {
   private readonly toolDeclarationCapture = new ToolDeclarationCapture();
   private readonly toolCallAnswers = new ToolCallAnswers();
   /** Each server's identity as of its last completed connect. */
-  private readonly mcpCallTargets = new Map<string, McpCallTarget>();
+  private readonly mcpCallTargets = new Map<
+    string,
+    { target: McpCallTarget; destination: string }
+  >();
   /** Raw `capabilities.events` from the handshake (contract C10). */
   private readonly eventsCapabilityCapture = new EventsCapabilityCapture();
   /** In-flight `events/stream` requests we opened, per server (push). */
@@ -971,10 +974,11 @@ export class MCPClientManager {
   /** How MCPJam reaches this server, for the span fields of a call to it. */
   describeMcpCallTarget(serverId: string): McpCallTarget {
     const config = this.registeredServers.get(serverId)?.config;
-    return (
-      this.mcpCallTargets.get(serverId) ??
-      (config ? mcpCallTarget({ config }) : {})
-    );
+    const saved = this.mcpCallTargets.get(serverId);
+    if (!config) return saved?.target ?? {};
+    return saved?.destination === mcpDestinationKey(config)
+      ? saved.target
+      : mcpCallTarget({ config });
   }
 
   private mcpCallFacts(
@@ -3060,10 +3064,6 @@ export class MCPClientManager {
     config: MCPServerConfig,
     timeout: number
   ): RegisteredServerState {
-    const previous = this.registeredServers.get(serverId)?.config;
-    if (previous && !sameMcpDestination(previous, config)) {
-      this.mcpCallTargets.delete(serverId);
-    }
     const state: RegisteredServerState = {
       config,
       timeout,
@@ -3482,10 +3482,10 @@ export class MCPClientManager {
       );
       state.connectPromise = undefined;
       this.liveClientStates.set(serverId, state);
-      this.mcpCallTargets.set(
-        serverId,
-        mcpCallTarget({ config, client, transport })
-      );
+      this.mcpCallTargets.set(serverId, {
+        target: mcpCallTarget({ config, client, transport }),
+        destination: mcpDestinationKey(config),
+      });
 
       // Auto-`setLoggingLevel("debug")` — gated on the server actually
       // advertising the logging capability. The 2026-07-28 stateless

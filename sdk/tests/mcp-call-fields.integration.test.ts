@@ -191,6 +191,22 @@ describe("identity", () => {
       serverPort: 1,
     });
   });
+
+  it("drops the snapshot when the caller edits the registered config in place", async () => {
+    const fixture = await serveMcpCallFixture();
+    fixtures.push(fixture);
+    manager = new MCPClientManager();
+    const config = { url: fixture.url, timeout: 2_000 };
+    await manager.connectToServer("fx", config);
+    await manager.disconnectServer("fx");
+    config.url = "http://127.0.0.1:1/mcp";
+    await manager.connectToServer("fx", config).catch(() => undefined);
+    expect(manager.describeMcpCallTarget("fx")).toEqual({
+      mcpTransport: "http",
+      serverAddress: "127.0.0.1",
+      serverPort: 1,
+    });
+  });
 });
 
 describe("causes, through the installed client", () => {

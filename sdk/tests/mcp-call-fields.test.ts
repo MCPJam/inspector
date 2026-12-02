@@ -6,7 +6,7 @@ import {
   type DescribeMcpCallInput,
 } from "../src/mcp-client-manager/mcp-call-fields.js";
 import {
-  sameMcpDestination,
+  mcpDestinationKey,
   type McpCallFacts,
   type McpCallTarget,
 } from "../src/mcp-client-manager/mcp-call-target.js";
@@ -378,22 +378,19 @@ describe("describeMcpCall rules", () => {
   });
 });
 
-describe("sameMcpDestination", () => {
+describe("mcpDestinationKey", () => {
   const stdio = { command: "node", args: ["./server.js"], cwd: "/srv/a" };
+  const key = mcpDestinationKey;
 
-  it("matches the same URL, or the same stdio command, args and folder", () => {
-    expect(
-      sameMcpDestination({ url: "http://a/mcp" }, { url: "http://a/mcp" })
-    ).toBe(true);
-    expect(sameMcpDestination(stdio, { ...stdio })).toBe(true);
+  it("is the same for the same URL, or the same stdio command, args and folder", () => {
+    expect(key({ url: "http://a/mcp" })).toBe(key({ url: "http://a/mcp" }));
+    expect(key(stdio)).toBe(key({ ...stdio }));
   });
 
-  it("tells apart another URL, folder, args or transport", () => {
-    expect(
-      sameMcpDestination({ url: "http://a/mcp" }, { url: "http://b/mcp" })
-    ).toBe(false);
-    expect(sameMcpDestination(stdio, { ...stdio, cwd: "/srv/b" })).toBe(false);
-    expect(sameMcpDestination(stdio, { ...stdio, args: [] })).toBe(false);
-    expect(sameMcpDestination(stdio, { url: "http://a/mcp" })).toBe(false);
+  it("differs for another URL, folder, args or transport", () => {
+    expect(key({ url: "http://a/mcp" })).not.toBe(key({ url: "http://b/mcp" }));
+    expect(key(stdio)).not.toBe(key({ ...stdio, cwd: "/srv/b" }));
+    expect(key(stdio)).not.toBe(key({ ...stdio, args: [] }));
+    expect(key(stdio)).not.toBe(key({ url: "http://a/mcp" }));
   });
 });

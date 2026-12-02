@@ -88,25 +88,18 @@ export function mcpSessionHash(sessionId: string): string {
 }
 
 /**
- * Whether two configs reach the same server: the URL, or the stdio command,
- * args and working directory. A saved target outlives its connection, but not
- * a re-registration elsewhere: a failed connect there would otherwise leave
- * the old server's identity on the new one's calls.
+ * Where a config sends MCPJam's client: the URL, or the stdio command, args
+ * and working directory. Saved with a target and compared again when a call is
+ * described, so a re-registration elsewhere (or an edit to the config object
+ * the manager holds) never leaves the old server's identity on the new one's
+ * calls.
  */
-export function sameMcpDestination(
-  a: MCPServerConfig,
-  b: MCPServerConfig
-): boolean {
-  if ("command" in a || "command" in b) {
-    return (
-      "command" in a &&
-      "command" in b &&
-      a.command === b.command &&
-      JSON.stringify(a.args ?? []) === JSON.stringify(b.args ?? []) &&
-      a.cwd === b.cwd
-    );
-  }
-  return a.url === b.url;
+export function mcpDestinationKey(config: MCPServerConfig): string {
+  return JSON.stringify(
+    "command" in config
+      ? ["stdio", config.command, config.args ?? [], config.cwd ?? null]
+      : ["http", config.url]
+  );
 }
 
 /** Without a client (a failed connect), only the config's facts. */
