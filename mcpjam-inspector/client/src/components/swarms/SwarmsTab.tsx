@@ -417,6 +417,7 @@ export function SwarmsTab({
   // prefill-over-commit posture — a journey targets hosts + sets fan-out
   // config, so the human finishes and submits it).
   const [journeyFormOpen, setJourneyFormOpen] = useState(false);
+  const [personaTab, setPersonaTab] = useState("configuration");
   const [journeyGoalSeed, setJourneyGoalSeed] = useState("");
   const [creatingPersona, setCreatingPersona] = useState(false);
   const [personaAutoEditId, setPersonaAutoEditId] = useState<string | null>(
@@ -433,6 +434,7 @@ export function SwarmsTab({
         role: "Role",
       } as any);
       setPersonaAutoEditId(row._id);
+      setPersonaTab("configuration");
       setSelectedPersonaId(row._id);
     } catch (error) {
       toast.error(
@@ -705,6 +707,7 @@ export function SwarmsTab({
         const goal =
           typeof payload?.goal === "string" ? payload.goal.trim() : "";
         setJourneyGoalSeed(goal);
+        setPersonaTab("configuration");
         setJourneyFormOpen(true);
         return {
           status: "form_opened",
@@ -943,7 +946,10 @@ export function SwarmsTab({
         projectId={effectiveProjectId}
         viewMode={viewMode}
         viewOptions={SWARM_VIEW_OPTIONS}
-        onViewModeChange={setViewMode}
+        onViewModeChange={(mode) => {
+          setViewMode(mode);
+          if (mode === "journeys") setPersonaTab("configuration");
+        }}
         creatingSwarm={creatingPersona}
         // Same condition the body uses to choose the empty hero, so the header
         // and the body can never disagree about whether this project has
@@ -975,7 +981,8 @@ export function SwarmsTab({
                 running={runningSet.has(selectedPersona._id)}
                 autoEditName={personaAutoEditId === selectedPersona._id}
                 creating={creatingPersona}
-                configurationRequested={journeyFormOpen}
+                tab={personaTab}
+                onTabChange={setPersonaTab}
                 onSelect={(id) => {
                   setSelectedPersonaId(id);
                   setJourneyFormOpen(false);

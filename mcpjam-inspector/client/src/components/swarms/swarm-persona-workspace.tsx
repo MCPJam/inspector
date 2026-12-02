@@ -49,7 +49,8 @@ export function SwarmPersonaWorkspace({
   running,
   autoEditName,
   creating,
-  configurationRequested,
+  tab,
+  onTabChange,
   onSelect,
   onCreate,
   onGenerate,
@@ -64,7 +65,8 @@ export function SwarmPersonaWorkspace({
   running: boolean;
   autoEditName: boolean;
   creating: boolean;
-  configurationRequested: boolean;
+  tab: string;
+  onTabChange: (tab: string) => void;
   onSelect: (id: string) => void;
   onCreate: () => void;
   onGenerate: () => void;
@@ -77,7 +79,6 @@ export function SwarmPersonaWorkspace({
   goals: ReactNode;
   conversations: ReactNode;
 }) {
-  const [tab, setTab] = useState("configuration");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const titleTrigger = useRef<HTMLButtonElement>(null);
@@ -85,7 +86,6 @@ export function SwarmPersonaWorkspace({
   const [saving, setSaving] = useState(false);
   const setDraft = (draft: Partial<SwarmPersonaIdentity>) =>
     setDrafts((current) => ({ ...current, [persona._id]: draft }));
-  const activeTab = configurationRequested ? "configuration" : tab;
   const position = personas.findIndex((item) => item._id === persona._id) + 1;
 
   return (
@@ -185,7 +185,7 @@ export function SwarmPersonaWorkspace({
           </DropdownMenu>
         </div>
       </div>
-      <Tabs value={activeTab} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={onTabChange}>
         <TabsList aria-label="Persona view">
           <TabsTrigger value="configuration" className="flex-none">
             Configuration
