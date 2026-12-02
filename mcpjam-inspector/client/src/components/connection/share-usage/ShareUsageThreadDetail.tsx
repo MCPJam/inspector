@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { AlertTriangle, Gavel, Loader2, RotateCcw, Share2 } from "lucide-react";
 import { toast } from "sonner";
@@ -209,8 +210,34 @@ export function SwarmJudgeSection({
 
 import {
   ProjectLinkShareButton,
+  useCanShareProject,
   type ProjectLinkTarget,
 } from "@/components/sharing/project-link-share";
+
+function SessionDetailHeader({
+  thread,
+  children,
+}: {
+  thread: SharedChatThread;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-5">
+      <div className="flex min-w-0 items-center gap-3">
+        <p className="truncate text-sm font-semibold text-card-foreground">
+          {thread.visitorDisplayName}
+        </p>
+        <SessionClientModelChip
+          sessionId={thread._id}
+          modelId={thread.modelId}
+          modelSelection={thread.modelSelection}
+        />
+        <SessionFeedbackMark thread={thread} variant="header" />
+      </div>
+      <div className="flex shrink-0 items-center gap-2">{children}</div>
+    </div>
+  );
+}
 
 interface ShareUsageThreadDetailProps {
   shareTarget?: ProjectLinkTarget | null;
@@ -300,6 +327,7 @@ export function ShareUsageThreadDetail({
   hideInternalScreenshotCalls = false,
   fallbackHostStyle,
 }: ShareUsageThreadDetailProps) {
+  const canShareProject = useCanShareProject(shareTarget?.projectId);
   const savedHost = useHostSnapshotForSession(threadId);
   const fallbackHost = savedHost.status === "unavailable" ? hostSnapshotFromStyle(fallbackHostStyle) : null;
   const host = fallbackHost ? { status: "ready" as const, snapshot: fallbackHost } : savedHost;
@@ -677,30 +705,44 @@ export function ShareUsageThreadDetail({
     );
   }
 
+  const projectShare = shareTarget && (
+    <ProjectLinkShareButton
+      target={shareTarget}
+      testId="share-usage-share-session"
+    />
+  );
+
   if (!adaptedTrace || adaptedTrace.messages.length === 0) {
     // A swarm session with no persisted transcript (a failed or empty attempt)
     // must still expose the on-demand judge entry point — the verdict grades
     // the journey goal, not the transcript. Render a minimal shell with the
     // judge section instead of a dead-end "No messages" message.
     if (thread.sourceType === "swarm") {
+      const header = !hideHeader && canShareProject && (
+        <SessionDetailHeader thread={thread}>{projectShare}</SessionDetailHeader>
+      );
       // Unless its attempt ended without recording a single message (#5188):
       // then there is nothing to judge or promote, and "may not have run" is a
       // guess about something the attempt row already knows. Say it never
       // ran, and why.
       if (thread.runAttemptStatus && threadNeverRan(thread)) {
         return (
-          <div className="flex h-full items-center justify-center px-6">
-            <SwarmSessionNotRun
-              status={thread.runAttemptStatus}
-              errorCode={thread.runAttemptErrorCode}
-              errorMessage={thread.runAttemptErrorMessage}
-              modelId={thread.modelId}
-            />
+          <div className="flex h-full flex-col">
+            {header}
+            <div className="flex min-h-0 flex-1 items-center justify-center px-6">
+              <SwarmSessionNotRun
+                status={thread.runAttemptStatus}
+                errorCode={thread.runAttemptErrorCode}
+                errorMessage={thread.runAttemptErrorMessage}
+                modelId={thread.modelId}
+              />
+            </div>
           </div>
         );
       }
       return (
         <div className="flex h-full flex-col">
+          {header}
           <SwarmJudgeSection
             threadId={threadId}
             goalScore={thread.goalScore}
@@ -708,8 +750,8 @@ export function ShareUsageThreadDetail({
           />
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
             <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
-            {/* This branch has no header, so the disabled promote button and
-                its hover reason never render here — and an empty transcript is
+            {/* This branch omits the disabled promote button and its hover
+                reason — and an empty transcript is
                 USUALLY a run that died before it said anything, which is the
                 question the reader has. Say it in the empty state instead of
                 leaving them to guess (BB-247, CodeRabbit on PR 5127). */}
@@ -738,21 +780,7 @@ export function ShareUsageThreadDetail({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {hideHeader ? null : (
-      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <p className="truncate text-sm font-semibold text-card-foreground">
-            {thread.visitorDisplayName}
-          </p>
-          {/* Which client and model ran this session — beside the name on both
-              products, so nobody has to open Raw or the trace to find out. */}
-          <SessionClientModelChip
-            sessionId={thread._id}
-            modelId={thread.modelId}
-            modelSelection={thread.modelSelection}
-          />
-          <SessionFeedbackMark thread={thread} variant="header" />
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
+      <SessionDetailHeader thread={thread}>
           {thread.sourceType === "direct" && thread.chatSessionId && (
             <Button asChild variant="outline" size="sm">
               <a
@@ -837,16 +865,8 @@ export function ShareUsageThreadDetail({
               <Share2 className="mr-1.5 size-3.5" />
               Share this session
             </Button>
-          ) : (
-            shareTarget && (
-              <ProjectLinkShareButton
-                target={shareTarget}
-                testId="share-usage-share-session"
-              />
-            )
-          )}
-        </div>
-      </div>
+          ) : projectShare}
+      </SessionDetailHeader>
       )}
 
       {thread.sourceType === "swarm" &&

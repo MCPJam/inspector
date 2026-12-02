@@ -8,7 +8,13 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppRouteReactContext } from "@/lib/app-route-context";
 import { ShareUsageThreadDetail } from "../ShareUsageThreadDetail";
+
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  HOSTED_MODE: true,
+}));
 
 const {
   mockMessageView,
@@ -1536,6 +1542,36 @@ describe("ShareUsageThreadDetail — a swarm session that never ran", () => {
     expect(mockRequestJudge).not.toHaveBeenCalled();
     expect(screen.queryByText(/Not ready to judge/)).not.toBeInTheDocument();
   });
+
+  it.each([0, 2])(
+    "shares the selected session when no transcript loads (%i recorded messages)",
+    async (messageCount) => {
+      mockThreadState.messageCount = messageCount;
+      const projectId = "projectsource1234";
+      const path = "/swarms/run-1?tab=sessions&session=thread-1";
+      const user = userEvent.setup();
+      render(
+        <AppRouteReactContext.Provider
+          value={{
+            activeProject: { sharedProjectId: projectId, name: "Commerce" },
+            isAuthenticated: true,
+            workOsUser: { id: "user" },
+          }}
+        >
+          <ShareUsageThreadDetail
+            threadId="thread-1"
+            shareTarget={{ projectId, resourceName: "Swarm session", path }}
+          />
+        </AppRouteReactContext.Provider>,
+      );
+
+      await user.click(await screen.findByRole("button", { name: "Share" }));
+      await user.click(screen.getByRole("button", { name: "Copy link" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith(
+        `${window.location.origin}/p/${projectId}${path}`,
+      );
+    },
+  );
 
   it("falls back to the attempt status when no reason was recorded", async () => {
     // An older backend sends no error fields at all.
