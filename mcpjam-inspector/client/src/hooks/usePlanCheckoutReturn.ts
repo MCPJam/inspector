@@ -1,5 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
+import { useOrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
+import { UPGRADE_RETURN_PARAM } from "@/hooks/use-upgrade-checkout";
 
 /**
  * The query param the backend adds to a plan checkout's success URL (never
@@ -8,21 +10,48 @@ import { toast } from "@/lib/toast";
  */
 export const PLAN_CHECKOUT_RETURN_PARAM = "plan_checkout";
 
+export const PLAN_CHECKOUT_PENDING_MESSAGE =
+  "Confirming your plan change. Wait for the confirmation before you tell an agent to continue.";
+
 export const PLAN_CHECKOUT_SUCCESS_MESSAGE =
   "Plan upgraded. If an agent sent you here, go back and tell it to continue.";
+
+/** One toast, updated in place from pending to confirmed. */
+const PLAN_CHECKOUT_TOAST_ID = "plan-checkout-return";
+
+/**
+ * What the URL says about a plan checkout this page load returned from:
+ * nothing, a checkout started at a limit wall (whose `upgrade=return` marker
+ * `UpgradeReturnFlow` owns and confirms), or any other checkout.
+ */
+function readPlanCheckoutReturn(): "limit_wall" | "other" | null {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get(PLAN_CHECKOUT_RETURN_PARAM) !== "success") return null;
+  return params.get(UPGRADE_RETURN_PARAM) === "return" ? "limit_wall" : "other";
+}
 
 /**
  * After a completed plan checkout, tell the person to go back to their agent:
  * a credit refusal sends them here with an upgrade link, and the agent waits to
- * be told to continue rather than retrying on its own. Mounted once at the app
- * root, because the checkout returns to whichever page started it.
+ * be told to continue rather than retrying on its own. Stripe can redirect
+ * before its webhook changes the plan, so the confirmation waits for the
+ * organization's billing to show a paid plan, and a pending message stands in
+ * until then. Mounted once at the app root, because the checkout returns to
+ * whichever page started it.
  */
-export function usePlanCheckoutReturn(): void {
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get(PLAN_CHECKOUT_RETURN_PARAM) !== "success") return;
+export function usePlanCheckoutReturn(organizationId: string | null): void {
+  // Read during render: the limit wall strips its own `upgrade=return` marker
+  // in a child effect, which runs before this hook's.
+  const [checkoutReturn] = useState(readPlanCheckoutReturn);
+  const [awaitingPlan, setAwaitingPlan] = useState(false);
+  const billingStatus = useOrganizationBillingStatus(
+    awaitingPlan ? organizationId : null,
+  );
 
+  useEffect(() => {
+    if (!checkoutReturn) return;
+    const params = new URLSearchParams(window.location.search);
     params.delete(PLAN_CHECKOUT_RETURN_PARAM);
     const search = params.toString();
     // Kept, not nulled: the router stores its key, index and caller state here.
@@ -31,6 +60,17 @@ export function usePlanCheckoutReturn(): void {
       "",
       window.location.pathname + (search ? `?${search}` : "") + window.location.hash,
     );
-    toast.success(PLAN_CHECKOUT_SUCCESS_MESSAGE);
-  }, []);
+    // `UpgradeReturnFlow` confirms a limit-wall upgrade once billing shows it.
+    if (checkoutReturn === "limit_wall") return;
+    toast.info(PLAN_CHECKOUT_PENDING_MESSAGE, { id: PLAN_CHECKOUT_TOAST_ID });
+    setAwaitingPlan(true);
+  }, [checkoutReturn]);
+
+  useEffect(() => {
+    if (!awaitingPlan || !billingStatus || billingStatus.plan === "free") {
+      return;
+    }
+    setAwaitingPlan(false);
+    toast.success(PLAN_CHECKOUT_SUCCESS_MESSAGE, { id: PLAN_CHECKOUT_TOAST_ID });
+  }, [awaitingPlan, billingStatus]);
 }
