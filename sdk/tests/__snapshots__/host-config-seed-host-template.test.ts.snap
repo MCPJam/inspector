@@ -3336,9 +3336,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "paginationTraversal": "full",
       "profileVersion": 1,
-      "toolListChanged": {
-        "listens": false,
-      },
       "unauthorizedChallengeTrigger": "bearer-header",
     },
     "modelId": "anthropic/claude-haiku-5.5",
@@ -3687,9 +3684,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "paginationTraversal": "full",
       "profileVersion": 1,
-      "toolListChanged": {
-        "listens": false,
-      },
       "unauthorizedChallengeTrigger": "bearer-header",
     },
     "modelId": "anthropic/claude-haiku-5.5",
@@ -4043,9 +4037,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "paginationTraversal": "full",
       "profileVersion": 1,
-      "toolListChanged": {
-        "listens": false,
-      },
       "unauthorizedChallengeTrigger": "bearer-header",
     },
     "modelId": "anthropic/claude-haiku-5.5",
@@ -4399,9 +4390,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "paginationTraversal": "full",
       "profileVersion": 1,
-      "toolListChanged": {
-        "listens": false,
-      },
       "unauthorizedChallengeTrigger": "bearer-header",
     },
     "modelId": "anthropic/claude-haiku-5.5",

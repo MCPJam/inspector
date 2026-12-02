@@ -638,11 +638,6 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         // Probed 2026-08-26 on the 2026-07-28 `server/discover` lane: Claude
         // followed `nextCursor` and fetched page two of tools/list.
         paginationTraversal: "full",
-        // The server advertised `tools.listChanged` and the client
-        // opened no `subscriptions/listen` stream (`not-subscribed`). One
-        // Anthropic client (`Anthropic/ClaudeAI`) makes the model's calls for
-        // web and Desktop. Nothing was delivered, so `refetches` is unmeasured.
-        toolListChanged: { listens: false },
         //
         // Mid-session sign-in: from Anthropic's PUBLISHED connector docs, not
         // a probe (no manual measurement pass has happened yet). Claude starts
@@ -892,11 +887,6 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         // Probed 2026-08-26 on the 2026-07-28 `server/discover` lane: Claude
         // followed `nextCursor` and fetched page two of tools/list.
         paginationTraversal: "full",
-        // The server advertised `tools.listChanged` and the client
-        // opened no `subscriptions/listen` stream (`not-subscribed`). One
-        // Anthropic client (`Anthropic/ClaudeAI`) makes the model's calls for
-        // web and Desktop. Nothing was delivered, so `refetches` is unmeasured.
-        toolListChanged: { listens: false },
         //
         // Mid-session sign-in: from Anthropic's PUBLISHED connector docs, not
         // a probe (no manual measurement pass has happened yet). Claude starts

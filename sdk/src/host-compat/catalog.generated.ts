@@ -636,9 +636,6 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         profileVersion: 1,
         mcpProtocolVersion: "auto",
         paginationTraversal: "full",
-        toolListChanged: {
-          listens: false,
-        },
         unauthorizedChallengeTrigger: "bearer-header",
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
@@ -957,9 +954,6 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         profileVersion: 1,
         mcpProtocolVersion: "auto",
         paginationTraversal: "full",
-        toolListChanged: {
-          listens: false,
-        },
         unauthorizedChallengeTrigger: "bearer-header",
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
