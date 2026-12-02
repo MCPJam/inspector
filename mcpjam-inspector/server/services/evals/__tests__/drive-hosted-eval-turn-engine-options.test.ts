@@ -2,6 +2,7 @@ import { buildLiveEffectiveCapabilities } from "../../environments/effective-cap
 import { resolveTurnSkills } from "../../environments/turn-skills";
 import { jsonSchema } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 /**
  * The exact options a hosted eval turn hands the engine, per route. Pinned so
@@ -32,6 +33,7 @@ vi.mock(
 
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
 import type { DriveHostedEvalTurnParams } from "../drive-hosted-eval-turn";
+import type { PendingNativeToolResult } from "../native-pinned-tool-prompt.js";
 import { buildHostedStepHandlers } from "../step-handlers";
 import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../../hosted-step-limits.js";
@@ -56,6 +58,16 @@ import {
   decodeHarnessAttachments,
   takeHarnessPromptAttachments,
 } from "../../../utils/harness/harness-attachments.js";
+import {
+  HARNESS_PROMPT_IMAGE_CONVERSATION_BUDGET,
+  HARNESS_PROMPT_IMAGE_TURN_BUDGET,
+  harnessPromptImageHistory,
+  prepareHarnessPromptImages,
+  resetHarnessPromptImageLibraryForTests,
+  setHarnessPromptImageLibraryLoaderForTests,
+  shouldPrepareHarnessPromptImages,
+  withHarnessPromptImages,
+} from "../../../utils/harness/harness-prompt-images.js";
 
 const manager = { id: "manager" };
 const selection = {
@@ -382,6 +394,7 @@ describe("hosted eval turn engine options", () => {
       extraBodyFields: { maxOutputTokens: HOSTED_STEP_MAX_OUTPUT_TOKENS },
       harness: "claude-code",
       modelSelection: selection,
+      onHarnessPromptImageBytesAdmitted: expect.any(Function),
     });
   });
 
@@ -754,6 +767,261 @@ describe("hosted eval turn engine options", () => {
     expect(runAssistantTurnMock.mock.calls[1]![0].evalRequireResume).toBe(true);
     expect(commitHarnessSessionMock).toHaveBeenCalledTimes(2);
     expect(input.acc.pendingNativeToolResults).toEqual([]);
+  });
+
+  it("enforces the aggregate image budget across native Eval turns and resets per attempt", async () => {
+    const imageBytes = 800 * 1024;
+    const preparedImageBytes = 768 * 1024;
+    const imageSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const imageDataByTurn = Array.from({ length: 4 }, (_, turn) => {
+      const bytes = Buffer.alloc(imageBytes, turn + 1);
+      imageSignature.copy(bytes);
+      return bytes.toString("base64");
+    });
+    const preparedImageDataByTurn = Array.from({ length: 4 }, (_, turn) =>
+      Buffer.alloc(preparedImageBytes, turn + 1).toString("base64"),
+    );
+    expect(imageDataByTurn[0]?.length).toBe(Math.ceil(imageBytes / 3) * 4);
+    expect(preparedImageDataByTurn[0]?.length).toBe(1024 * 1024);
+
+    type TestSharpPipeline = {
+      rotate: () => TestSharpPipeline;
+      clone: () => TestSharpPipeline;
+      resize: (options: {
+        width: number;
+        height: number;
+        fit: "inside";
+        withoutEnlargement: boolean;
+      }) => TestSharpPipeline;
+      metadata: () => Promise<{ format?: string }>;
+      png: () => TestSharpPipeline;
+      jpeg: () => TestSharpPipeline;
+      webp: (options: { quality: number }) => TestSharpPipeline;
+      toBuffer: () => Promise<Buffer>;
+    };
+    type TestSharp = (
+      input: Buffer,
+      options?: Record<string, unknown>,
+    ) => TestSharpPipeline;
+    let imageMarker = 0;
+    const pipeline: TestSharpPipeline = {
+      rotate: () => pipeline,
+      clone: () => pipeline,
+      resize: () => pipeline,
+      metadata: async () => ({ format: "png" }),
+      png: () => pipeline,
+      jpeg: () => pipeline,
+      webp: () => pipeline,
+      toBuffer: async () => Buffer.alloc(preparedImageBytes, imageMarker),
+    };
+    const fakeSharp: TestSharp = (input) => {
+      imageMarker = input[8] ?? 0;
+      return pipeline;
+    };
+    setHarnessPromptImageLibraryLoaderForTests(async () => fakeSharp);
+
+    const pendingResult = (
+      turn: number,
+      imageCount: number,
+    ): PendingNativeToolResult => ({
+      server: "Weather",
+      tool: "show_map",
+      callId: `call-${turn}`,
+      isError: false,
+      output: [
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: `call-${turn}`,
+              toolName: "show_map",
+              output: {
+                type: "content",
+                value: [
+                  { type: "text", text: `receipt-${turn}` },
+                  ...Array.from({ length: imageCount }, () => ({
+                    type: "file",
+                    mediaType: "image/png",
+                    data: { type: "data", data: imageDataByTurn[turn]! },
+                  })),
+                ],
+              },
+            },
+          ],
+        } satisfies ModelMessage,
+      ],
+    });
+    const capturedOptions: RunAssistantTurnOptions[] = [];
+    const preparedTurns: Awaited<ReturnType<typeof prepareHarnessPromptImages>>[] = [];
+    const inlineImageCounts: number[] = [];
+    const preparedModelInputs: RunAssistantTurnOptions["messages"][] = [];
+    runAssistantTurnMock.mockImplementation(
+      async (options: RunAssistantTurnOptions) => {
+        capturedOptions.push(options);
+        const attachmentInput = takeHarnessPromptAttachments(options.messages);
+        decodeHarnessAttachments(attachmentInput.attachments);
+        expect(
+          shouldPrepareHarnessPromptImages({
+            isApprovalResume: false,
+            promptImageInput: true,
+            attachmentCount: attachmentInput.attachments.length,
+          }),
+        ).toBe(true);
+        preparedTurns.push(
+          await prepareHarnessPromptImages({
+            attachments: attachmentInput.attachments,
+            history: harnessPromptImageHistory(attachmentInput.messages),
+            priorConversationImageBase64Bytes:
+              options.priorConversationImageBase64Bytes,
+          }),
+        );
+        const admittedImageBytes = preparedTurns.at(-1)!.reduce(
+          (total, result) =>
+            result.status === "attached" ? total + result.base64Bytes : total,
+          0,
+        );
+        if (admittedImageBytes > 0) {
+          options.onHarnessPromptImageBytesAdmitted?.(admittedImageBytes);
+        }
+        const inlinePrompt = withHarnessPromptImages(
+          attachmentInput.messages,
+          preparedTurns.at(-1)!,
+        );
+        preparedModelInputs.push(inlinePrompt);
+        inlineImageCounts.push(
+          inlinePrompt
+            .filter((message) => message.role === "user")
+            .flatMap((message) =>
+              Array.isArray(message.content) ? message.content : [],
+            )
+            .filter((part) => part.type === "image").length,
+        );
+        return {
+          messages: [...options.messages, { role: "assistant", content: "ok" }],
+          usage: {},
+          turnResult: { state: "finished", dispatch: "not-started" },
+          turnTrace: { spans: [] },
+        };
+      },
+    );
+
+    try {
+      const input = params({ harness: "claude-code" });
+      const sameAttemptBytes: number[] = [];
+      for (let turn = 0; turn < 3; turn++) {
+        input.prompt = `image prompt ${turn}`;
+        input.promptIndex = turn;
+        input.acc.pendingNativeToolResults = [pendingResult(turn, 5)];
+        await driveHostedEvalTurn(input);
+        sameAttemptBytes.push(
+          input.acc.nativeEvalPromptImageBase64BytesUsed ?? 0,
+        );
+      }
+
+      const newAttempt = params({ harness: "claude-code" });
+      newAttempt.prompt = "fresh attempt prompt";
+      newAttempt.acc.pendingNativeToolResults = [pendingResult(3, 1)];
+      await driveHostedEvalTurn(newAttempt);
+
+      expect(input.acc).not.toBe(newAttempt.acc);
+      expect(
+        capturedOptions.map((turn) => turn.priorConversationImageBase64Bytes),
+      ).toEqual([
+        undefined,
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET,
+        HARNESS_PROMPT_IMAGE_CONVERSATION_BUDGET,
+        undefined,
+      ]);
+      expect(
+        preparedTurns.map(
+          (results) => results.filter((result) => result.status === "attached").length,
+        ),
+      ).toEqual([4, 4, 0, 1]);
+      expect(inlineImageCounts).toEqual([4, 4, 0, 1]);
+      expect(sameAttemptBytes).toEqual([
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET,
+        HARNESS_PROMPT_IMAGE_CONVERSATION_BUDGET,
+        HARNESS_PROMPT_IMAGE_CONVERSATION_BUDGET,
+      ]);
+      expect(
+        preparedTurns.map((results) =>
+          results.reduce(
+            (total, result) =>
+              result.status === "attached" ? total + result.base64Bytes : total,
+            0,
+          ),
+        ),
+      ).toEqual([
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET,
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET,
+        0,
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET / 4,
+      ]);
+      expect(input.acc.nativeEvalPromptImageBase64BytesUsed).toBe(
+        HARNESS_PROMPT_IMAGE_CONVERSATION_BUDGET,
+      );
+      expect(newAttempt.acc.nativeEvalPromptImageBase64BytesUsed).toBe(
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET / 4,
+      );
+
+      for (const [index, turn] of capturedOptions.entries()) {
+        expect(turn.messages).toHaveLength(1);
+        const resultTurn = index === 3 ? 3 : index;
+        const prompt = index === 3 ? "fresh attempt prompt" : `image prompt ${index}`;
+        const rawPromptText = takeHarnessPromptAttachments(turn.messages).messages
+          .filter((message) => message.role === "user")
+          .flatMap((message) =>
+            Array.isArray(message.content) ? message.content : [],
+          )
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n");
+        const rawAttachments = takeHarnessPromptAttachments(turn.messages).attachments;
+        expect(rawPromptText).toContain(prompt);
+        expect(rawPromptText).toContain(`receipt-${resultTurn}`);
+        expect(rawAttachments).toHaveLength(resultTurn === 3 ? 1 : 5);
+        const rawAttachmentData = rawAttachments.map((attachment) => {
+          const data = attachment.data;
+          return data && typeof data === "object" && "data" in data
+            ? data.data
+            : data;
+        });
+        expect(rawAttachmentData).toContain(imageDataByTurn[resultTurn]);
+        const modelParts = preparedModelInputs[index]!
+          .filter((message) => message.role === "user")
+          .flatMap((message) =>
+            Array.isArray(message.content) ? message.content : [],
+          );
+        const modelText = modelParts
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n");
+        const modelImages = modelParts.filter((part) => part.type === "image");
+        expect(modelText).toContain(prompt);
+        expect(modelText).toContain(`receipt-${resultTurn}`);
+        if (index === 2) {
+          expect(modelImages).toHaveLength(0);
+        } else {
+          expect(modelImages).toHaveLength(index === 3 ? 1 : 4);
+          expect(modelImages).toContainEqual(
+            expect.objectContaining({ image: preparedImageDataByTurn[resultTurn] }),
+          );
+        }
+        for (let earlier = 0; earlier < resultTurn; earlier++) {
+          expect(rawPromptText).not.toContain(`image prompt ${earlier}`);
+          expect(rawPromptText).not.toContain(`receipt-${earlier}`);
+          expect(rawAttachmentData).not.toContain(imageDataByTurn[earlier]);
+          expect(modelText).not.toContain(`image prompt ${earlier}`);
+          expect(modelText).not.toContain(`receipt-${earlier}`);
+          expect(modelImages).not.toContainEqual(
+            expect.objectContaining({ image: preparedImageDataByTurn[earlier] }),
+          );
+        }
+      }
+    } finally {
+      resetHarnessPromptImageLibraryForTests();
+    }
   });
 
   it("stops later prompt steps after a native setup failure", async () => {

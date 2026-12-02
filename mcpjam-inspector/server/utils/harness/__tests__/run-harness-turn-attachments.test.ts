@@ -374,6 +374,7 @@ describe("runHarnessTurn: composer attachments", () => {
   });
 
   it("Claude Code stand-in stays text-only when an image is pasted", async () => {
+    const onHarnessPromptImageBytesAdmitted = vi.fn<(base64Bytes: number) => void>();
     const png = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
       "base64",
@@ -381,6 +382,7 @@ describe("runHarnessTurn: composer attachments", () => {
     await runHarnessTurn(
       baseOptions({
         harnessSandboxBinding: BINDING,
+        onHarnessPromptImageBytesAdmitted,
         messages: [
           {
             role: "user",
@@ -397,6 +399,12 @@ describe("runHarnessTurn: composer attachments", () => {
       }) as never,
       "none",
     );
+    expect(state.sandboxSession.writeBinaryFile).toHaveBeenCalledTimes(1);
+    const savedImage = state.sandboxSession.writeBinaryFile.mock.calls[0]![0] as {
+      content: Uint8Array;
+    };
+    expect(Buffer.from(savedImage.content)).toEqual(png);
+    expect(onHarnessPromptImageBytesAdmitted).not.toHaveBeenCalled();
     expect(streamedPrompt().every((part) => part.type === "text")).toBe(true);
     expect(state.adapterRejected).toBeNull();
     expect(streamedPrompt().at(-1)!.text).toContain(
@@ -406,6 +414,7 @@ describe("runHarnessTurn: composer attachments", () => {
 
   it("declaring adapter: image parts ride the prompt, then the note", async () => {
     state.promptImageInput = true;
+    const onHarnessPromptImageBytesAdmitted = vi.fn<(base64Bytes: number) => void>();
     const png = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
       "base64",
@@ -414,6 +423,7 @@ describe("runHarnessTurn: composer attachments", () => {
       baseOptions({
         harnessSandboxBinding: BINDING,
         harness: "codex",
+        onHarnessPromptImageBytesAdmitted,
         messages: [
           {
             role: "user",
@@ -440,6 +450,15 @@ describe("runHarnessTurn: composer attachments", () => {
       text: "what colour is this",
     });
     expect(prompt[1]?.type).toBe("image");
+    const admittedImageBytes = prompt.reduce(
+      (total, part) =>
+        part.type === "image" ? total + (part.image?.length ?? 0) : total,
+      0,
+    );
+    expect(onHarnessPromptImageBytesAdmitted).toHaveBeenCalledOnce();
+    expect(onHarnessPromptImageBytesAdmitted).toHaveBeenCalledWith(
+      admittedImageBytes,
+    );
     expect(prompt.at(-1)?.text).toContain("(attached)");
     expect(state.adapterRejected).toBeNull();
   });

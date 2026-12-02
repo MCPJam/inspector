@@ -427,6 +427,7 @@ export interface DriveHostedEvalTurnParams {
     toolsCalledByPrompt: ToolCall[][];
     committedNativeCheckpointAttemptId?: string;
     pendingNativeToolResults?: PendingNativeToolResult[];
+    nativeEvalPromptImageBase64BytesUsed?: number;
   };
   buildSinks?: (ctx: HostedEvalTurnSinkContext) => HostedEvalTurnSinks;
 }
@@ -622,6 +623,9 @@ export async function driveHostedEvalTurn(
   const inputMessages: ModelMessage[] = nativeSdkHarness
     ? [nativePrompt]
     : [...acc.messageHistory];
+  const priorConversationImageBase64Bytes = nativeSdkHarness
+    ? acc.nativeEvalPromptImageBase64BytesUsed ?? 0
+    : undefined;
 
   const baselineUsage = {
     inputTokens: acc.accumulatedUsage.inputTokens ?? 0,
@@ -866,6 +870,17 @@ export async function driveHostedEvalTurn(
           : {}),
       },
       messages: appendPluginModelContext(inputMessages, appContext),
+      ...(priorConversationImageBase64Bytes
+        ? { priorConversationImageBase64Bytes }
+        : {}),
+      ...(nativeSdkHarness
+        ? {
+            onHarnessPromptImageBytesAdmitted: (base64Bytes: number) => {
+              acc.nativeEvalPromptImageBase64BytesUsed =
+                (acc.nativeEvalPromptImageBase64BytesUsed ?? 0) + base64Bytes;
+            },
+          }
+        : {}),
       // Eval's `runTestCase` already resolved the canonical model id
       // (`getCanonicalModelId(modelDefinition.id, provider)`) and threads it
       // in as `modelId`. The engine reads `modelDefinition.id` for the wire

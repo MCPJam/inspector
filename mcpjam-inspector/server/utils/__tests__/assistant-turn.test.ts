@@ -384,6 +384,7 @@ describe("runAssistantTurn", () => {
     it("reach the harness turn beside its system prompt", async () => {
       global.fetch = vi.fn();
       runHarnessTurnMock.mockResolvedValue({ messageHistory: [], aborted: false });
+      const onHarnessPromptImageBytesAdmitted = vi.fn<(base64Bytes: number) => void>();
       await runAssistantTurn({
         messages: [{ role: "user", content: "Hi." }] as never,
         modelDefinition: {
@@ -404,10 +405,14 @@ describe("runAssistantTurn", () => {
         streamSink: "none",
         persistMode: "caller",
         harness: "cursor",
+        priorConversationImageBase64Bytes: 4 * 1024 * 1024,
+        onHarnessPromptImageBytesAdmitted,
       });
       expect(runHarnessTurnMock.mock.calls[0]?.[0]).toMatchObject({
         systemPrompt: "You are helpful",
         serverInstructions: "## docs\nSearch first.",
+        priorConversationImageBase64Bytes: 4 * 1024 * 1024,
+        onHarnessPromptImageBytesAdmitted,
       });
     });
   });

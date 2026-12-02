@@ -253,12 +253,18 @@ function baseParams(
 
 describe("native pinned result model projection", () => {
   it.each([
-    ["unset profile", undefined, true],
-    ["fallback profile", { structuredContent: "fallback" }, true],
-    ["unset text-only result", undefined, false],
+    ["unset profile", undefined, true, false],
+    ["public embedded text", { embeddedResources: { text: true } }, true, true],
+    [
+      "fallback profile with public embedded text",
+      { structuredContent: "fallback", embeddedResources: { text: true } },
+      true,
+      true,
+    ],
+    ["unset text-only result", undefined, false, false],
   ] as const)(
     "keeps the full result for Eval rendering while excluding private metadata from model input (%s)",
-    async (_profileName, modelVisibleMcpToolResults, includeResource) => {
+    async (_profileName, modelVisibleMcpToolResults, includeResource, includeResourceText) => {
     const toolResult = {
       content: [
         {
@@ -361,8 +367,15 @@ describe("native pinned result model projection", () => {
       expect(modelInput).not.toContain("private-receipt-456");
       expect(modelInput).not.toContain("privateBlockReceipt");
       expect(modelInput).not.toContain("private-block-receipt-567");
-      if (includeResource) {
+      if (includeResource && includeResourceText) {
         expect(modelInput).toContain("public-resource-receipt");
+        expect(modelInput).not.toContain("privateResourceBlockReceipt");
+        expect(modelInput).not.toContain("private-resource-block-678");
+        expect(modelInput).not.toContain("privateResourceReceipt");
+        expect(modelInput).not.toContain("private-resource-receipt-789");
+      } else if (includeResource) {
+        expect(modelInput).not.toContain("public-resource-receipt");
+        expect(modelInput).toContain("[embedded resource omitted]");
         expect(modelInput).not.toContain("privateResourceBlockReceipt");
         expect(modelInput).not.toContain("private-resource-block-678");
         expect(modelInput).not.toContain("privateResourceReceipt");

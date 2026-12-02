@@ -1,4 +1,5 @@
 import { resolveAgentLoop } from './harness/agent-loop-dispatch.js';
+import { harnessPromptImageBudgetHandlerOptions, type AssistantTurnHandlerOptions } from "./harness/assistant-turn-image-budget-options.js";
 /**
  * Assistant turn engine (Stage 1 of horizontally-safe synthetic scenario
  * sessions — see plan v3 §A "engine extraction").
@@ -78,9 +79,7 @@ export type RunAssistantTurnStreamSink = "ui" | "none";
 /** Whether `runAssistantTurn` runs the chat-ingestion path itself. */
 export type RunAssistantTurnPersistMode = "handler" | "caller";
 
-export interface RunAssistantTurnOptions
-  extends Pick<MCPJamHandlerOptions, "turnTiming">,
-    EvalHarnessTurnOptions {
+export interface RunAssistantTurnOptions extends AssistantTurnHandlerOptions, EvalHarnessTurnOptions {
   messages: ModelMessage[];
   projectId?: string;
   scenarioId?: string;
@@ -493,6 +492,7 @@ function buildHandlerOptions(
 
   const handlerOptions: MCPJamHandlerOptions = {
     messages: opts.messages,
+    ...harnessPromptImageBudgetHandlerOptions(opts),
     modelId: String(opts.modelDefinition.id),
     provider: opts.modelDefinition.provider,
     systemPrompt: opts.systemPrompt,
