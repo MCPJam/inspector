@@ -130,6 +130,8 @@ type RunEvalsRequest = EvalRequestWithServers & {
    * boundary or it is silently stripped.
    */
   environmentId?: string;
+  /** `frozen` replays recorded tool calls with no model; absent is live. */
+  mode?: "frozen";
 };
 
 type RunTestCaseRequest = EvalRequestWithServers & {
