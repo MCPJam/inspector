@@ -20,9 +20,9 @@ const setupFailed = {
 };
 
 const SETUP_TITLE =
-  "Couldn't set up this iteration. Fix the script under Setup and cleanup in suite settings.";
+  "Couldn't set up this iteration. Fix the script under Setup and cleanup scripts in suite settings.";
 const CLEANUP_TITLE =
-  "Couldn't clean up after this iteration. Fix the script under Setup and cleanup in suite settings.";
+  "Couldn't clean up after this iteration. Fix the script under Setup and cleanup scripts in suite settings.";
 
 describe("Setup failed, on the iteration page", () => {
   it("shows the design's card open, with Edit scripts and the script output", async () => {
@@ -37,7 +37,7 @@ describe("Setup failed, on the iteration page", () => {
     expect(card.getByText(SETUP_TITLE)).toBeInTheDocument();
     expect(
       card.getByText(
-        "The Before each iteration script stopped with an error, so the agent didn't run. This iteration is left out of the pass rate.",
+        "The “Prepare each iteration” script stopped with an error, so the agent didn't run. This iteration is left out of the pass rate.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -101,7 +101,7 @@ describe("IterationErrorCards", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(2);
     expect(
       within(screen.getByTestId("script-failure-iterationCleanup")).getByText(
-        "The After each iteration script stopped with an error. This iteration's results are unchanged.",
+        "The “Clean up each iteration” script stopped with an error. This iteration's results are unchanged.",
       ),
     ).toBeInTheDocument();
   });
@@ -152,12 +152,12 @@ describe("RunScriptNotices, on the run page", () => {
     );
     expect(
       screen.getByText(
-        "The Before the run script stopped with an error, so no iteration started.",
+        "The “Prepare the run” script stopped with an error, so no iteration started.",
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The After the run script couldn't run. The run's results are unchanged.",
+        "The “Clean up after the run” script couldn't run. The run's results are unchanged.",
       ),
     ).toBeInTheDocument();
     expect(

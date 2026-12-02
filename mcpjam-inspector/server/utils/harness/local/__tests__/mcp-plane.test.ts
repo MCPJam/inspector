@@ -48,7 +48,7 @@ describe("local MCP plane", () => {
     await expect(request("selected")).rejects.toThrow();
   });
 
-  it("advertises tools without tool-list change notifications in modern discovery", async () => {
+  it("preserves upstream tool-list change notifications in modern discovery", async () => {
     const upstream = {
       supportedVersions: ["2026-07-28"],
       capabilities: { tools: { listChanged: true }, prompts: {} },
@@ -73,7 +73,7 @@ describe("local MCP plane", () => {
     expect(response.status).toBe(200);
     const { result } = await response.json();
     expect(result).toMatchObject({ resultType: "complete", supportedVersions: ["2026-07-28"] });
-    expect(result.capabilities).toEqual({ tools: {}, prompts: {} });
+    expect(result.capabilities).toEqual(upstream.capabilities);
     expect(upstream.capabilities.tools.listChanged).toBe(true);
   });
 });
