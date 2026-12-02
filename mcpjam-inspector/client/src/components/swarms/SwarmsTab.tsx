@@ -145,8 +145,7 @@ const linkedRunQuery = makeFunctionReference<"query", { runId: string }, (Journe
   SWARM_QUERIES.getJourneyRun,
 );
 const linkedGoalQuery = makeFunctionReference<
-  "query",
-  { projectId: string; journeyRefId: string },
+  "query", { projectId: string; journeyRefId: string },
   Journey | null
 >(SWARM_QUERIES.getJourney);
 
@@ -1062,9 +1061,7 @@ export function SwarmsTab({
                         projectId={projectId}
                         environments={environments}
                         environmentsEnabled={environmentsEnabled}
-                        onSave={async (journeyRefId, goal) => {
-                          await updateJourney({ journeyRefId, goal });
-                        }}
+                        onSave={(journeyRefId, goal) => updateJourney({ journeyRefId, goal })}
                       />
                     ) : (
                       <p className="text-sm text-muted-foreground">Loading goals…</p>
