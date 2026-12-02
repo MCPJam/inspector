@@ -41,6 +41,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { tsImport } from "tsx/esm/api";
 import {
   EVIDENCE_THEMES,
   artifactSlug,
@@ -126,21 +127,17 @@ function commitOf(dir) {
   return { sha: head.stdout.trim(), dirty: status.stdout.trim() !== "" };
 }
 
-/** The surfaces of the checkout being driven, so its own routes are used. */
+/**
+ * The surfaces of the checkout being driven, so its own routes are used.
+ * Loaded through tsx because Node strips TypeScript types without a flag only
+ * from 22.18.0, and the package allows 22.0.
+ */
 async function loadSurfaces(dir = INSPECTOR_DIR) {
-  try {
-    const { listAppSurfaces } = await import(
-      pathToFileURL(join(dir, "shared", "app-surfaces.ts")).href
-    );
-    return listAppSurfaces();
-  } catch (error) {
-    // The package allows Node 22.0, but Node only strips TypeScript types
-    // without a flag from 22.18.0.
-    if (error.code !== "ERR_UNKNOWN_FILE_EXTENSION") throw error;
-    throw new Error(
-      `Reading shared/app-surfaces.ts needs Node 22.18.0 or later (this is ${process.version}), or 22.6.0 or later with NODE_OPTIONS=--experimental-strip-types.`,
-    );
-  }
+  const { listAppSurfaces } = await tsImport(
+    pathToFileURL(join(dir, "shared", "app-surfaces.ts")).href,
+    { parentURL: import.meta.url, tsconfig: false },
+  );
+  return listAppSurfaces();
 }
 
 function positiveInt(value, name, fallback) {

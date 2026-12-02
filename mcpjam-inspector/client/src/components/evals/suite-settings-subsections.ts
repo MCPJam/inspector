@@ -29,7 +29,6 @@ export function getSubsectionsForGroup(
     isVerdictPolicyV2: boolean;
     showComputerEnvironment: boolean;
     showSchedule: boolean;
-    showDelete: boolean;
   },
 ): readonly SuiteSettingsSubsection[] {
   switch (groupId) {
@@ -61,8 +60,21 @@ export function getSubsectionsForGroup(
           label: manifestLabel("checks"),
           target: { type: "passOrFailChecks" },
         },
+        {
+          id: "grading",
+          label: manifestLabel("grading"),
+          target: { type: "row", key: "grading" },
+        },
       ];
     }
+    case "setup":
+      return [
+        {
+          id: "scripts",
+          label: manifestLabel("scripts"),
+          target: { type: "row", key: "scripts" },
+        },
+      ];
     case "runs": {
       const subs: SuiteSettingsSubsection[] = [];
       subs.push({

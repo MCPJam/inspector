@@ -1,0 +1,108 @@
+import { clientLogo } from "./CaniuseSite";
+import type { HostComparisonSubject } from "@/lib/host-config-field-schema";
+
+export const CARD_WIDTH = 1200;
+export const CARD_HEIGHT = 630;
+export const CARD_INSET = 48;
+export const CARD_RIGHT = CARD_WIDTH - CARD_INSET;
+
+export function fitText(value: string, width: number, measure: (shown: string) => number, keepOffset = 0) {
+  if (measure(value) <= width) return value;
+  let shown = value;
+  if (measure(value.slice(0, keepOffset + 1) + "…") > width) {
+    shown = "…" + value.slice(Math.max(0, keepOffset - 4));
+    if (measure(shown) <= width) return shown;
+  }
+  do {
+    shown = shown.slice(0, -1);
+  } while (shown && measure(shown + "…") > width);
+  return shown + "…";
+}
+
+async function loadImage(src: string) {
+  const image = new Image();
+  image.src = src;
+  try {
+    await image.decode();
+    return image;
+  } catch {
+    // Labels keep the export readable if a brand asset is unavailable.
+    return null;
+  }
+}
+
+export async function prepareShareCanvas(
+  canvas: HTMLCanvasElement,
+  clients: readonly HostComparisonSubject[],
+  signal: AbortSignal,
+) {
+  const context = canvas.getContext("2d");
+  if (!context) {
+    throw new Error("Couldn't create the share image. Try again.");
+  }
+  const ctx = context;
+  const sources = [...new Set([
+    "/caniuse-jar.webp",
+    "/mcp_jam_dark.png",
+    ...clients.map(clientLogo),
+  ])];
+  const [images] = await Promise.all([
+    Promise.all(sources.map(async (src) => [src, await loadImage(src)] as const)),
+    // Canvas falls back to sans-serif when the brand font can't load.
+    Promise.allSettled([document.fonts.load?.('700 32px "Caniuse Instrument Sans"')]),
+    document.fonts.ready,
+  ]);
+  if (signal.aborted) return null;
+
+  const bySource = new Map(images);
+  const styles = getComputedStyle(canvas);
+  const color = (token: string) => styles.getPropertyValue(token).trim();
+  function rect(x: number, y: number, width: number, height: number, radius: number, token: string, stroke?: string) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, height, radius);
+    ctx.fillStyle = color(token);
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = color(stroke);
+      ctx.stroke();
+    }
+  }
+  function text(value: string, x: number, y: number, size: number, weight = 600, token = "--foreground") {
+    ctx.font = `${weight} ${size}px "Caniuse Instrument Sans", sans-serif`;
+    ctx.fillStyle = color(token);
+    ctx.fillText(value, x, y);
+  }
+  function fit(value: string, x: number, y: number, width: number, size: number, weight = 600, token = "--foreground", keepOffset = 0) {
+    ctx.font = `${weight} ${size}px "Caniuse Instrument Sans", sans-serif`;
+    text(fitText(value, width, (shown) => ctx.measureText(shown).width, keepOffset), x, y, size, weight, token);
+  }
+  function image(src: string, x: number, y: number, width: number, height: number) {
+    const asset = bySource.get(src);
+    if (!asset || !asset.naturalWidth || !asset.naturalHeight) return;
+    const scale = Math.min(width / asset.naturalWidth, height / asset.naturalHeight);
+    const w = asset.naturalWidth * scale;
+    const h = asset.naturalHeight * scale;
+    ctx.drawImage(asset, x + (width - w) / 2, y + (height - h) / 2, w, h);
+  }
+  function divider(y: number) {
+    rect(CARD_INSET, y, CARD_RIGHT - CARD_INSET, 1, 0, "--border");
+  }
+
+  rect(0, 0, CARD_WIDTH, CARD_HEIGHT, 0, "--background");
+  const glow = ctx.createRadialGradient(152, 310, 0, 152, 310, 520);
+  glow.addColorStop(0, color("--primary"));
+  glow.addColorStop(1, "transparent");
+  ctx.fillStyle = glow;
+  ctx.globalAlpha = 0.2;
+  ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
+  ctx.globalAlpha = 1;
+
+  image("/caniuse-jar.webp", CARD_INSET, 39, 31, 36);
+  text("caniuse.dev", 89, 69, 30, 700);
+  divider(91);
+  divider(549);
+  image("/mcp_jam_dark.png", CARD_RIGHT - 147, 564, 147, 32);
+
+  return { ctx, text, fit, rect, divider, clientImage: (client: HostComparisonSubject, x: number, y: number, size: number) =>
+    image(clientLogo(client), x, y, size, size) };
+}

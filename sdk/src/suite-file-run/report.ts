@@ -112,6 +112,7 @@ const iterationSchema = z
       "timed_out",
       "setup_failed",
       "skipped",
+      "left_recording",
     ]),
     taskVerdict: z.enum(["passed", "failed"]).optional(),
     evaluatorError: z.boolean().optional(),
@@ -424,7 +425,7 @@ function caseLine(
 }
 
 /** One phrase for an iteration a sign-in challenge interrupted. */
-function authRequiredLabel(
+export function authRequiredLabel(
   authRequired: NonNullable<
     LocalEvalRunMetadata["cases"][number]["iterations"][number]["authRequired"]
   >
