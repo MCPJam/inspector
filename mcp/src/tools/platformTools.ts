@@ -231,7 +231,11 @@ import {
   type PlatformOperation,
   type PlatformPermalink,
 } from "@mcpjam/sdk/platform";
-import { creditRefusalHint, creditRefusalOf } from "./creditRefusal.js";
+import {
+  creditRefusalHint,
+  creditRefusalOf,
+  type CreditRefusal,
+} from "./creditRefusal.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import { MCPJAM_APP_HTML } from "../generated/McpAppsHtml.bundled.js";
 import {
@@ -1283,9 +1287,10 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
       permalinks
     );
   } catch (error) {
+    const creditRefusal = creditRefusalOf(error, operation.name, input);
     return toolError(
-      describeOperationError(error),
-      errorStructuredContent(error)
+      describeOperationError(error, creditRefusal),
+      errorStructuredContent(error, creditRefusal)
     );
   }
 }
@@ -1296,7 +1301,8 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
 // calmly instead of with the alarming destructive styling. The model/CLI still
 // see `isError` plus the human-readable text message.
 function errorStructuredContent(
-  error: unknown
+  error: unknown,
+  creditRefusal: CreditRefusal | undefined
 ): Record<string, unknown> | undefined {
   if (isPlatformApiError(error)) {
     // A usage-limit refusal also carries WHEN to come back and whether credits
@@ -1304,6 +1310,9 @@ function errorStructuredContent(
     // server envelope — so an agent can wait instead of looping or suggesting
     // a top-up that cannot lift it.
     const refusal = describePlatformRefusal(error);
+    // A credit block's one step is a person's; a wait time beside it would be
+    // a second action, as in the text.
+    if (refusal && creditRefusal) delete refusal.retryAfterSeconds;
     // A feature-gate refusal keeps its own code and the feature it names, so
     // an agent can tell FEATURE_UNAVAILABLE for one beta from any other 403.
     // Only these two keys: the rest of `details` is the server's envelope.
@@ -1328,14 +1337,17 @@ function errorStructuredContent(
         ...(error.requestId ? { requestId: error.requestId } : {}),
         ...(refusal ? { refusal } : {}),
         ...(Object.keys(details).length > 0 ? { details } : {}),
-        ...creditRefusalOf(error),
+        ...creditRefusal,
       },
     };
   }
   return undefined;
 }
 
-function describeOperationError(error: unknown): string {
+function describeOperationError(
+  error: unknown,
+  creditRefusal: CreditRefusal | undefined
+): string {
   if (isPlatformApiError(error)) {
     // Wire errors keep their stable code for agent retry logic; synthesized
     // client-side errors (status 0) are already self-explanatory messages.
@@ -1349,7 +1361,6 @@ function describeOperationError(error: unknown): string {
     // Hosts vary in whether the model sees `structuredContent`, so the retry
     // guidance is in the text too.
     const refusal = describePlatformRefusal(error);
-    const creditRefusal = creditRefusalOf(error);
     return [
       base,
       // A credit block names a step a person takes; a wait hint beside it
