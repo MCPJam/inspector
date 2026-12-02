@@ -1,6 +1,7 @@
 /** Manual goals inherit validated targets or resolve explicit replacements. */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 // The harness × model picker locks read each host's config; these tests mock
 // convex/react without that query, so the reads answer "not known yet".
 vi.mock("@/hooks/use-host-harness-targets", () => ({
@@ -22,6 +23,7 @@ const persona = {
   role: "tester",
   notes: "",
 };
+const secondPersona = { ...persona, _id: "persona-2", personaId: "p2", name: "Persona Two" };
 const host = {
   hostId: "host-1",
   name: "Host One",
@@ -95,7 +97,7 @@ vi.mock("convex/react", () => ({
     if (args === "skip") return undefined;
     switch (name) {
       case "personas:listPersonas":
-        return [persona];
+        return [persona, secondPersona];
       case "journeys:listJourneysByPersona":
         return siblingGoals.value;
       case "hosts:listHosts":
@@ -236,6 +238,41 @@ describe("SwarmsTab — new goal form", () => {
         .config,
     ).toEqual({ sessionsPerTarget: 1, maxTurns: 6 });
   });
+
+  it.each(["switching personas", "canceling"])(
+    "preserves a reopened goal draft after %s while the first save is pending",
+    async (action) => {
+      const user = userEvent.setup();
+      const pending = Promise.withResolvers<{ _id: string }>();
+      createJourneyMutation.mockReturnValueOnce(pending.promise);
+      await openGoalForm();
+      await createGoal("First draft");
+      await waitFor(() => expect(createJourneyMutation).toHaveBeenCalledWith(
+        expect.objectContaining({ personaRefId: persona._id, goal: "First draft" }),
+      ));
+
+      if (action === "switching personas") {
+        await user.click(screen.getByRole("button", { name: "Switch persona: Persona One" }));
+        await user.click(await screen.findByRole("menuitemradio", { name: "Persona Two" }));
+      } else {
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+      }
+      await user.click(screen.getByRole("button", { name: "New goal" }));
+      fireEvent.change(screen.getByLabelText("Goal"), { target: { value: "Newer draft" } });
+
+      await act(async () => pending.resolve({ _id: "first-goal" }));
+
+      expect(screen.getByLabelText("Goal")).toHaveValue("Newer draft");
+      await user.click(screen.getByRole("button", { name: "Create goal" }));
+      await waitFor(() => expect(createJourneyMutation).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          personaRefId: action === "switching personas" ? secondPersona._id : persona._id,
+          goal: "Newer draft",
+        }),
+      ));
+      expect(await screen.findByRole("button", { name: "New goal" })).toBeVisible();
+    },
+  );
 
   it("leaves a new goal ungraded, to be scored from its card", async () => {
     await openGoalForm();
