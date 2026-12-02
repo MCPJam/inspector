@@ -70,9 +70,7 @@ function buildConnectionFailureResult(
   startedAt: number,
 ): MCPAppsConformanceResult {
   const selectedCheckIds = buildCheckSelection(config);
-  const failureCheckId = selectedCheckIds.has("ui-tools-present")
-    ? "ui-tools-present"
-    : selectedCheckIds.values().next().value;
+  const failureCheckId = selectedCheckIds.values().next().value;
   const checks: MCPAppsCheckResult[] = [];
   // Refused for credentials: no check reached the server, so none failed.
   const authorizationRefused = isAuthorizationRefusal(error);

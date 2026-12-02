@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import type { EvalIteration, EvalSuiteRun } from "../../../evals/types";
 import { buildRunResultsMatrix } from "../../run-results-matrix-model";
 import { IterationReport } from "../iteration-report";
@@ -13,9 +14,45 @@ vi.mock("../../../evals/use-selected-run", () => ({
   }),
 }));
 // The full report is covered elsewhere; here it only shows that it rendered.
+type ScorecardMockContext = {
+  envelope: null;
+  trace: null;
+  envelopeLoading: boolean;
+  reviewActive: boolean;
+  judgeHidden: boolean;
+  onJudgeVisibilityChange: (hidden: boolean) => void;
+  scoresSection: null;
+};
+
 vi.mock("../../../evals/iteration-details", () => ({
-  IterationDetails: (props: { trialVerdictWord?: string }) => (
-    <div data-testid="iteration-details">{props.trialVerdictWord}</div>
+  IterationDetails: (props: {
+    trialVerdictWord?: string;
+    traceTabAppearance?: string;
+    scorecard?: { render: (context: ScorecardMockContext) => ReactNode };
+  }) => (
+    <div
+      data-testid="iteration-details"
+      data-tab-appearance={props.traceTabAppearance}
+    >
+      {props.trialVerdictWord}
+      {props.scorecard?.render({
+        envelope: null,
+        trace: null,
+        envelopeLoading: false,
+        reviewActive: false,
+        judgeHidden: false,
+        onJudgeVisibilityChange: () => {},
+        scoresSection: null,
+      })}
+    </div>
+  ),
+}));
+vi.mock("../../case-scorecard/iteration-report-subscriber", () => ({
+  IterationReportScorecard: (props: { presentation?: string }) => (
+    <div
+      data-testid="iteration-report-scorecard"
+      data-presentation={props.presentation}
+    />
   ),
 }));
 
@@ -106,6 +143,35 @@ describe("IterationReport", () => {
     render(<IterationReport iteration={row} target={targetFor(row)} />);
     expect(screen.getByTestId("iteration-details")).toHaveTextContent(
       "Setup failed",
+    );
+  });
+
+  it("opts into the inspector and larger tabs only on the full iteration page", () => {
+    const row = iteration({});
+    const { rerender } = render(
+      <IterationReport
+        iteration={row}
+        target={targetFor(row)}
+        fullIterationPage
+      />,
+    );
+    expect(screen.getByTestId("iteration-details")).toHaveAttribute(
+      "data-tab-appearance",
+      "result",
+    );
+    expect(screen.getByTestId("iteration-report-scorecard")).toHaveAttribute(
+      "data-presentation",
+      "inspector",
+    );
+
+    rerender(<IterationReport iteration={row} target={targetFor(row)} />);
+    expect(screen.getByTestId("iteration-details")).toHaveAttribute(
+      "data-tab-appearance",
+      "segment",
+    );
+    expect(screen.getByTestId("iteration-report-scorecard")).toHaveAttribute(
+      "data-presentation",
+      "legacy",
     );
   });
 });

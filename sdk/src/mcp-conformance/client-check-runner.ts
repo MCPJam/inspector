@@ -18,6 +18,7 @@ import {
   failedResult,
   notApplicableResult,
   timedOutResult,
+  undeclaredCapabilityResult,
 } from "./checks/helpers.js";
 import {
   isRequestTimeoutError,
@@ -111,6 +112,21 @@ export async function runSelectedClientChecks(
       continue;
     }
 
+    // Also deterministic, and also before the session guards below: a list
+    // the server never declared is not applicable whether or not the server
+    // has stopped answering (catalog 6.S1, 7.S1, 9.S1, 10.S1).
+    const undeclared =
+      check.capability &&
+      undeclaredCapabilityResult(
+        check,
+        ctx.initializationInfo?.serverCapabilities,
+        check.capability
+      );
+    if (undeclared) {
+      results.push(undeclared);
+      continue;
+    }
+
     if (connectionLostBy) {
       results.push(blockedResult(check, connectionLostBy));
       continue;
@@ -135,13 +151,13 @@ export async function runSelectedClientChecks(
         config.signal
       );
       config.signal?.throwIfAborted();
-      // Only an answer ends the streak; a skip asked the server nothing.
+      // A skipped check can still have received an error reply.
       if (isTimedOutCheck(result)) {
         results.push(recordTimeout(check, result));
         continue;
       }
       if (
-        result.status !== "skipped" &&
+        (result.status !== "skipped" || result.details?.serverAnswered === true) &&
         !CONNECTION_DATA_CHECK_IDS.has(check.id)
       ) {
         timeoutStreak = 0;

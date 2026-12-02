@@ -111,12 +111,13 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       # The paired backend pins the same authoring steps, including recorded
-      # approvals, question checks and host-scoped locators.
+      # approvals, question checks and host-scoped locators,
+      # agent steps and recorded tool calls (KES-1125 B2).
       - name: Checkout pinned backend contract
         uses: actions/checkout@v7
         with:
           repository: MCPJam/mcpjam-backend
-          ref: 9add1f7e6aec54eea2b7596fb684bc6c79d9ab19
+          ref: 16b3c638e79ff6821e5550bf0b0effbe41eb7f28
           token: ${{ secrets.BACKEND_PREVIEW_DISPATCH_TOKEN }}
           path: .authoring-backend
           persist-credentials: false
@@ -208,8 +209,10 @@ jobs:
       #    workerd-*, esbuild, @oven/bun-*) and node-pty is the one that can
       #    fall back to compiling. One extra cache entry removes the question.
       #
-      # Every job attempts the save and the losers log a benign "Cache already
-      # exists". Be honest about the cold case: the first run after any
+      # Every job but the Inspector shards attempts the save, and the losers log
+      # a benign "Cache already exists". The shards only restore, because the
+      # save would sit at the end of the PR's slowest jobs. Be honest about the
+      # cold case: the first run after any
       # package-lock.json change gets no benefit at all — every job misses and
       # installs, and only then is the cache populated for later runs on that
       # lockfile. With cancel-in-progress above, a cancelled job also skips its
@@ -229,13 +232,31 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Install ripgrep (repo-guard checks in `npm test`)
-        # GitHub-hosted runners ship ripgrep, but the Playwright image does not.
-        # `npm test` opens with check:mcp-v1-runtime-imports / check:platform-
-        # runtime-safety, which are `! rg -n '...'`. With rg missing the shell
-        # returns 127 and `! 127` evaluates to 0 — the guards would vacuously
-        # pass instead of running. Installing one package is fast (~seconds),
-        # unlike the `--with-deps` browser libs we dropped.
-        run: apt-get update && apt-get install -y ripgrep
+        # The guards use negated rg commands, so a missing executable could
+        # make them pass without scanning. Verify the binary before the guards run.
+        run: |
+          set -eu
+          case "$(uname -m)" in
+            x86_64)
+              target=x86_64-unknown-linux-musl
+              digest=1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599 ;;
+            aarch64)
+              target=aarch64-unknown-linux-gnu
+              digest=2b661c6ef508e902f388e9098d9c4c5aca72c87b55922d94abdba830b4dc885e ;;
+            *)
+              apt-get -o Acquire::Retries=3 update
+              apt-get -o Acquire::Retries=3 install -y ripgrep
+              rg --version
+              exit 0 ;;
+          esac
+          release="ripgrep-15.1.0-$target"
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --fail --silent --show-error --location --retry 3 \
+            "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/$release.tar.gz" -o "$release.tar.gz"
+          echo "$digest  $release.tar.gz" | sha256sum --check
+          tar -xzf "$release.tar.gz" "$release/rg"
+          "$RUNNER_TEMP/$release/rg" --version
+          echo "$RUNNER_TEMP/$release" >> "$GITHUB_PATH"
 
       - name: Run SDK → CLI verification
         # Everything except the inspector suite, which the sharded `inspector`
@@ -249,16 +270,54 @@ jobs:
         #
         # When only Inspector files changed, the other workspaces cannot be
         # affected, so only the repo guards run (they scan Inspector code).
+        #
+        # When only docs changed, only the test files that mention docs/ run
+        # (the match the Inspector shard's `docs` scope uses), each with its
+        # workspace's runner. A workspace with no runner here sends the job to
+        # every suite, so a new docs-reading test is never skipped.
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
           REST: ${{ needs.scope.result == 'success' && needs.scope.outputs.rest || 'full' }}
+        shell: bash
         run: |
-          if [ "$REST" = "checks" ]; then
-            echo "Only Inspector files changed: running the repo guards, not the other workspaces' suites."
-            npm run test:checks && npm run test:packaging:assert -w @mcpjam/sdk && npm run exports:check -w @mcpjam/sdk
-          else
-            npm run test:ci:rest
-          fi
+          case "$REST" in
+            checks)
+              echo "Only Inspector files changed: running the repo guards, not the other workspaces' suites."
+              npm run test:checks && npm run test:packaging:assert -w @mcpjam/sdk && npm run exports:check -w @mcpjam/sdk
+              ;;
+            docs)
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              mapfile -t files < <(git grep -l -F 'docs/' -- '*.test.*' ':!mcpjam-inspector/' ':!.github/' ':!scripts/')
+              if [ "${#files[@]}" -eq 0 ]; then
+                echo "No test outside the Inspector mentions docs/."
+                exit 0
+              fi
+              workspaces=$(printf '%s\n' "${files[@]%%/*}" | sort -u)
+              for ws in $workspaces; do
+                case "$ws" in
+                  sdk|cli|mcp) ;;
+                  *)
+                    echo "$ws has a test that mentions docs/ and no docs-only runner: running every suite."
+                    npm run test:ci:rest
+                    exit
+                    ;;
+                esac
+              done
+              for ws in $workspaces; do
+                mapfile -t ws_files < <(printf '%s\n' "${files[@]}" | sed -n "s#^$ws/##p")
+                echo "Only docs changed: running the $ws tests that mention docs/: ${ws_files[*]}"
+                if [ "$ws" = cli ]; then
+                  # The CLI's runner always runs every file; these read docs/ only.
+                  (cd cli && npx tsx --test "${ws_files[@]}")
+                else
+                  npm run test -w "$ws" -- "${ws_files[@]}"
+                fi
+              done
+              ;;
+            *)
+              npm run test:ci:rest
+              ;;
+          esac
 
   # Node 26 bundles undici 8, whose fetch negotiates HTTP/2, and the CLI's
   # `engines` admits Node 26. Every other job here runs Node 24, so this is the
@@ -394,6 +453,11 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci --legacy-peer-deps
 
+      # The driver imports the SDK's source, which reads @mcpjam/evaluators
+      # from its built dist/, as the SDK's own pretest builds it.
+      - name: Build @mcpjam/evaluators
+        run: npm run build -w @mcpjam/evaluators
+
       - name: Check the generated protocol and Python code are current
         run: |
           npm run driver:protocol:check -w @mcpjam/sdk
@@ -459,8 +523,8 @@ jobs:
   # matrix reports one check under the unexpanded name and the required ones
   # wait forever. The scope's `inspector_shards` says how many shards run (a
   # failed scope runs all six) and the shards split the tests between them:
-  # six for the whole suite, whose ~5 min of tests is the gate's long pole,
-  # fewer when a change reaches few tests and setup is most of each shard.
+  # six for any code change, since the slowest shard is what a PR waits for,
+  # and one when only docs changed.
   # dependabot-auto-merge.yml names these jobs too ("Inspector Tests N/6"); it
   # fails safe (holds) if they drift, but update it with them.
   #
@@ -506,9 +570,11 @@ jobs:
           cache: npm
 
       # Same node_modules cache as the `test` job — see the rationale there.
+      # Restore only: after a lockfile change the save took 60-90 s at the end
+      # of every shard, and the `test` job saves the same entry.
       - name: Cache workspace node_modules
         id: node-modules
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: |
             node_modules
@@ -522,10 +588,12 @@ jobs:
 
       - name: Build the SDK
         # The inspector's vitest configs alias many @mcpjam/sdk subpaths to
-        # source, but the bare package export still resolves to dist. The root
+        # source, but the bare package export still resolves to dist, and the
+        # pretest's browser-harness bundle imports dist too. The root
         # `npm test` chain builds the SDK before any suite runs; this job is not
-        # in that chain, so it builds the SDK itself.
-        run: npm run build -w @mcpjam/sdk
+        # in that chain, so it builds the SDK itself. JavaScript only: nothing
+        # here reads the declaration files, which are most of the build.
+        run: npm run build:js -w @mcpjam/sdk
 
       - name: Run inspector tests (shard ${{ env.SHARD }}/${{ env.SHARDS }})
         # `npm run test -w @mcpjam/inspector` also fires the workspace's

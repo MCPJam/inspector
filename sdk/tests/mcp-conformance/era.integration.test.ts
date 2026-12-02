@@ -25,6 +25,14 @@ import {
  * must be served over an actual port rather than driven in-process.
  */
 
+function isLocalOrigin(origin: string): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
 interface ServedFixture {
   url: string;
   close: () => Promise<void>;
@@ -33,8 +41,19 @@ interface ServedFixture {
 async function serveFixtureOnPort(
   options: BuildFixtureServerOptions = {},
 ): Promise<ServedFixture> {
-  const handler = createFixtureHandler(options);
-  const httpServer = http.createServer(toNodeHandler(handler));
+  const handler = toNodeHandler(createFixtureHandler(options));
+  // Every revision says a server MUST validate Origin and, since 2025-11-25,
+  // answer a foreign one with 403. The fixture does it in front of the
+  // handler, as a local server would, so the Origin check has a conforming
+  // server to grade on both eras.
+  const httpServer = http.createServer((req, res) => {
+    const origin = req.headers.origin;
+    if (origin !== undefined && !isLocalOrigin(origin)) {
+      res.writeHead(403).end();
+      return;
+    }
+    void handler(req, res);
+  });
   await new Promise<void>((resolve) =>
     httpServer.listen(0, "127.0.0.1", resolve)
   );
@@ -63,8 +82,6 @@ const LEGACY_ONLY: MCPCheckId[] = [
   "logging-set-level",
   "server-sse-polling-session",
   "server-sse-streams-functional",
-  "localhost-host-rebinding-rejected",
-  "localhost-host-valid-accepted",
 ];
 
 // Neutral checks that carry real surface on the modern fixture — must pass.
@@ -75,6 +92,8 @@ const MODERN_PASSING: MCPCheckId[] = [
   "prompts-list",
   "resources-list",
   "protocol-invalid-method-error",
+  // 2026-07-28 keeps the Origin MUST, so the modern run grades it too.
+  "localhost-host-rebinding-rejected",
 ];
 
 /**

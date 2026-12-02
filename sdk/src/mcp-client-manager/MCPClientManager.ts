@@ -10,6 +10,14 @@ import {
 } from "./auth-challenge-isolation.js";
 import { connectionErrorMessage } from "./connection-error-message.js";
 import { ToolDeclarationCapture } from "./tool-declaration-capture.js";
+import { ToolCallAnswers } from "./tool-call-answers.js";
+import { outputSchemaError } from "./mcp-call-fields.js";
+import {
+  mcpCallTarget,
+  mcpDestinationKey,
+  type McpCallFactsReader,
+  type McpCallTarget,
+} from "./mcp-call-target.js";
 import {
   EventsCapabilityCapture,
   resolveEventsSupport,
@@ -434,6 +442,12 @@ export class MCPClientManager {
   private readonly liveClientStates = new Map<string, LiveClientState>();
   private readonly toolsMetadataCache = new Map<string, Map<string, any>>();
   private readonly toolDeclarationCapture = new ToolDeclarationCapture();
+  private readonly toolCallAnswers = new ToolCallAnswers();
+  /** Each server's identity as of its last completed connect. */
+  private readonly mcpCallTargets = new Map<
+    string,
+    { target: McpCallTarget; destination: string }
+  >();
   /** Raw `capabilities.events` from the handshake (contract C10). */
   private readonly eventsCapabilityCapture = new EventsCapabilityCapture();
   /** In-flight `events/stream` requests we opened, per server (push). */
@@ -957,6 +971,27 @@ export class MCPClientManager {
       ?.client?.getNegotiatedProtocolVersion?.();
   }
 
+  /** How MCPJam reaches this server, for the span fields of a call to it. */
+  describeMcpCallTarget(serverId: string): McpCallTarget {
+    const config = this.registeredServers.get(serverId)?.config;
+    const saved = this.mcpCallTargets.get(serverId);
+    if (!config) return saved?.target ?? {};
+    return saved?.destination === mcpDestinationKey(config)
+      ? saved.target
+      : mcpCallTarget({ config });
+  }
+
+  private mcpCallFacts(
+    serverId: string,
+    tool: { name: string; outputSchema?: unknown }
+  ): McpCallFactsReader {
+    return (_toolCallId, startedAt) => ({
+      target: this.describeMcpCallTarget(serverId),
+      outputSchemaDeclared: tool.outputSchema !== undefined,
+      wire: this.toolCallAnswers.since(serverId, tool.name, startedAt),
+    });
+  }
+
   getServerCapabilities(serverId: string): ServerCapabilities | undefined {
     return this.liveClientStates.get(serverId)?.client?.getServerCapabilities();
   }
@@ -1257,6 +1292,8 @@ export class MCPClientManager {
     this.toolsMetadataCache.delete(serverId);
     this.toolsAnnotationsCache.delete(serverId);
     this.toolDeclarationCapture.clear(serverId);
+    this.toolCallAnswers.clear(serverId);
+    this.mcpCallTargets.delete(serverId);
     this.eventsCapabilityCapture.clear(serverId);
     this.eventStreamTaps.delete(serverId);
     this.aggregatedToolsListWarmed.delete(serverId);
@@ -1372,6 +1409,7 @@ export class MCPClientManager {
         return result.tools.map((tool) => ({
           ...tool,
           _meta: { ...tool._meta, _serverId: serverId },
+          _mcpCallFacts: this.mcpCallFacts(serverId, tool),
           execute: async (
             args: Record<string, unknown>,
             options?: { signal?: AbortSignal }
@@ -1596,9 +1634,12 @@ export class MCPClientManager {
             },
           });
 
-          // Attach server ID metadata to each tool
-          for (const [_name, tool] of Object.entries(tools)) {
-            (tool as any)._serverId = id;
+          for (const [name, tool] of Object.entries(tools)) {
+            const declared = listToolsResult.tools.find((t) => t.name === name);
+            Object.assign(tool, {
+              _serverId: id,
+              _mcpCallFacts: this.mcpCallFacts(id, declared ?? { name }),
+            });
           }
           return tools;
         } catch (error) {
@@ -3441,6 +3482,10 @@ export class MCPClientManager {
       );
       state.connectPromise = undefined;
       this.liveClientStates.set(serverId, state);
+      this.mcpCallTargets.set(serverId, {
+        target: mcpCallTarget({ config, client, transport }),
+        destination: mcpDestinationKey(config),
+      });
 
       // Auto-`setLoggingLevel("debug")` — gated on the server actually
       // advertising the logging capability. The 2026-07-28 stateless
@@ -4837,6 +4882,7 @@ export class MCPClientManager {
       } catch {
         this.toolDeclarationCapture.clear(event.serverId);
       }
+      this.toolCallAnswers.observe(event);
       try {
         this.eventsCapabilityCapture.observe(event);
       } catch {
@@ -5742,7 +5788,7 @@ export class MCPClientManager {
       return;
     }
     if (typed.structuredContent === undefined) {
-      throw new TypeError(
+      throw outputSchemaError(
         `Tool "${toolName}" has an output schema but did not return structured content.`
       );
     }
@@ -5751,7 +5797,7 @@ export class MCPClientManager {
     );
     const validation = validate(typed.structuredContent);
     if (!validation.valid) {
-      throw new TypeError(
+      throw outputSchemaError(
         `Tool "${toolName}" structured content does not match its output schema: ${
           validation.errorMessage ?? "invalid"
         }.`
