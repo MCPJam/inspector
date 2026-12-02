@@ -87,6 +87,26 @@ export function mcpSessionHash(sessionId: string): string {
   return bytesToHex(sha256(utf8ToBytes(sessionId))).slice(0, 16);
 }
 
+/**
+ * Whether two configs reach the same server. A saved target outlives its
+ * connection, but not a re-registration at another address: a failed connect
+ * there would otherwise leave the old server's identity on the new one's calls.
+ */
+export function sameMcpDestination(
+  a: MCPServerConfig,
+  b: MCPServerConfig
+): boolean {
+  if ("command" in a || "command" in b) {
+    return (
+      "command" in a &&
+      "command" in b &&
+      a.command === b.command &&
+      JSON.stringify(a.args ?? []) === JSON.stringify(b.args ?? [])
+    );
+  }
+  return a.url === b.url;
+}
+
 /** Without a client (a failed connect), only the config's facts. */
 export function mcpCallTarget(input: {
   config: MCPServerConfig;

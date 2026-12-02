@@ -35,7 +35,10 @@ export type DescribeMcpCallInput = {
   challenge?: { source: AuthChallengeSource };
 };
 
-type Cause = Pick<McpCallSpanFields, "errorType" | "errorSource" | "authChallenge">;
+type Cause = Pick<
+  McpCallSpanFields,
+  "errorType" | "errorSource" | "authChallenge"
+>;
 
 /** Failures MCPJam's side raised, recognised by object, not by message. */
 const outputSchemaRaises = new WeakSet<object>();
@@ -70,7 +73,8 @@ const TASK_OUTCOME_CAUSES: Record<string, Cause> = {
   unreachable: { errorType: "_OTHER", errorSource: "transport" },
 };
 
-const TRANSPORT_CODE = /^(E[A-Z0-9_]*|UND_ERR_.*|CLIENT_HTTP_.*|SEND_FAILED|NOT_CONNECTED)$/;
+const TRANSPORT_CODE =
+  /^(E[A-Z0-9_]*|UND_ERR_.*|CLIENT_HTTP_.*|SEND_FAILED|NOT_CONNECTED)$/;
 const MAX_BODY_CHARS = 64 * 1024;
 
 type Node = {
@@ -134,10 +138,12 @@ function httpStatus(node: Node): number | undefined {
 /** A 2025-revision HTTP error whose body is the server's JSON-RPC error. */
 function bodyRpcCode(node: Node): number | undefined {
   const text = node.data?.text;
-  if (typeof text !== "string" || text.length > MAX_BODY_CHARS) return undefined;
+  if (typeof text !== "string" || text.length > MAX_BODY_CHARS)
+    return undefined;
   try {
     const body: unknown = JSON.parse(text);
-    const code = isRecord(body) && isRecord(body.error) ? body.error.code : undefined;
+    const code =
+      isRecord(body) && isRecord(body.error) ? body.error.code : undefined;
     return isInteger(code) ? code : undefined;
   } catch {
     return undefined;
@@ -150,9 +156,12 @@ function resultCause(result: unknown): Cause | undefined {
     return { errorType: "_OTHER", errorSource: "client" };
   }
   if (result.isError !== true) return undefined;
-  const task = isRecord(result._meta) ? result._meta[TASK_SEAM_META_KEY] : undefined;
+  const task = isRecord(result._meta)
+    ? result._meta[TASK_SEAM_META_KEY]
+    : undefined;
   const outcome = isRecord(task) ? task.outcome : undefined;
-  return typeof outcome === "string" && Object.hasOwn(TASK_OUTCOME_CAUSES, outcome)
+  return typeof outcome === "string" &&
+    Object.hasOwn(TASK_OUTCOME_CAUSES, outcome)
     ? TASK_OUTCOME_CAUSES[outcome]
     : undefined;
 }
@@ -167,7 +176,10 @@ function errorCause(
   if (signal?.aborted && timedOut(signal.reason)) {
     return { errorType: "timeout", errorSource: "client" };
   }
-  if (signal?.aborted || (isRecord(input.error) && input.error.name === "AbortError")) {
+  if (
+    signal?.aborted ||
+    (isRecord(input.error) && input.error.name === "AbortError")
+  ) {
     return { errorType: "cancelled", errorSource: "client" };
   }
   const chain = causeChain(unwrapEraNegotiationCause(input.error));
@@ -178,15 +190,18 @@ function errorCause(
     return { errorType: "connection_closed", errorSource: "transport" };
   }
   const codes = chain.map((node) => node.code).filter(isInteger);
-  const answered = facts && codes.find((code) => facts.wire.errorCodes.has(code));
+  const answered =
+    facts && codes.find((code) => facts.wire.errorCodes.has(code));
   if (answered !== undefined) {
     return { errorType: String(answered), errorSource: "server" };
   }
   const unexplained = codes.find((code) => code < 0);
   if (unexplained !== undefined) {
-    if (!facts) return { errorType: String(unexplained), errorSource: "server" };
+    if (!facts)
+      return { errorType: String(unexplained), errorSource: "server" };
     const { wire, outputSchemaDeclared } = facts;
-    return outputSchemaDeclared && (wire.toolResultArrived || !wire.toolRequestSent)
+    return outputSchemaDeclared &&
+      (wire.toolResultArrived || !wire.toolRequestSent)
       ? { errorType: "output_schema_error", errorSource: "client" }
       : { errorType: "_OTHER", errorSource: "client" };
   }
@@ -209,7 +224,10 @@ function errorCause(
   }
   const code = chain
     .map((node) => node.code)
-    .find((value): value is string => typeof value === "string" && /^[A-Z][A-Z0-9_]*$/.test(value));
+    .find(
+      (value): value is string =>
+        typeof value === "string" && /^[A-Z][A-Z0-9_]*$/.test(value)
+    );
   if (code !== undefined) {
     return {
       errorType: code.slice(0, 64),
@@ -218,12 +236,18 @@ function errorCause(
   }
   const name = chain[0]?.name;
   return {
-    errorType: typeof name === "string" && STANDARD_ERROR_NAMES.has(name) ? name : "_OTHER",
+    errorType:
+      typeof name === "string" && STANDARD_ERROR_NAMES.has(name)
+        ? name
+        : "_OTHER",
     errorSource: "client",
   };
 }
 
-function classify(input: DescribeMcpCallInput, facts: McpCallFacts | undefined): Cause {
+function classify(
+  input: DescribeMcpCallInput,
+  facts: McpCallFacts | undefined
+): Cause {
   const failed = isRecord(input.result) && input.result.isError === true;
   if (input.error === undefined) {
     if (!input.challenge && !failed) return {};
@@ -251,7 +275,9 @@ function readFacts(input: DescribeMcpCallInput): McpCallFacts | undefined {
  * Never throws: when working the fields out fails, it returns `{}` and the
  * span is written as before.
  */
-export function describeMcpCall(input: DescribeMcpCallInput): McpCallSpanFields {
+export function describeMcpCall(
+  input: DescribeMcpCallInput
+): McpCallSpanFields {
   try {
     const facts = readFacts(input);
     const target = facts?.target ?? input.target ?? {};

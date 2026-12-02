@@ -39,7 +39,11 @@ const call = (input: DescribeMcpCallInput) =>
 
 const cause = (input: DescribeMcpCallInput) => {
   const { errorType, errorSource, authChallenge } = call(input);
-  return { errorType, errorSource, ...(authChallenge ? { authChallenge } : {}) };
+  return {
+    errorType,
+    errorSource,
+    ...(authChallenge ? { authChallenge } : {}),
+  };
 };
 
 const coded = (code: unknown, extra: Record<string, unknown> = {}) =>
@@ -62,16 +66,19 @@ describe("describeMcpCall identity", () => {
         throw new Error("boom");
       },
     };
-    expect(describeMcpCall({ tool, startedAt: 0, error: new Error("x") })).toEqual(
-      {}
-    );
+    expect(
+      describeMcpCall({ tool, startedAt: 0, error: new Error("x") })
+    ).toEqual({});
   });
 });
 
 describe("describeMcpCall rules", () => {
   it("rule 2: MCPJam's own refusal is _OTHER/client", () => {
     const result = markClientRefusal({ isError: true, content: [] });
-    expect(cause({ result })).toEqual({ errorType: "_OTHER", errorSource: "client" });
+    expect(cause({ result })).toEqual({
+      errorType: "_OTHER",
+      errorSource: "client",
+    });
   });
 
   it.each([
@@ -103,7 +110,11 @@ describe("describeMcpCall rules", () => {
     "rule 4: a challenge the caller passes (%s)",
     (source, errorType, errorSource, authChallenge) => {
       const replaced = { isError: true, content: [] };
-      for (const outcome of [{}, { result: replaced }, { error: new Error("x") }]) {
+      for (const outcome of [
+        {},
+        { result: replaced },
+        { error: new Error("x") },
+      ]) {
         expect(cause({ ...outcome, challenge: { source } })).toEqual({
           errorType,
           errorSource,
@@ -205,7 +216,10 @@ describe("describeMcpCall rules", () => {
     for (const tool of [arrived, neverSent]) {
       expect(
         describeMcpCall({ tool, startedAt: 0, error: coded(-32602) })
-      ).toMatchObject({ errorType: "output_schema_error", errorSource: "client" });
+      ).toMatchObject({
+        errorType: "output_schema_error",
+        errorSource: "client",
+      });
     }
   });
 
@@ -263,11 +277,17 @@ describe("describeMcpCall rules", () => {
     const error = coded("CLIENT_HTTP_NOT_IMPLEMENTED", {
       data: { status: 400, text: body },
     });
-    expect(cause({ error })).toEqual({ errorType: "-32602", errorSource: "server" });
+    expect(cause({ error })).toEqual({
+      errorType: "-32602",
+      errorSource: "server",
+    });
     const plain = coded("CLIENT_HTTP_NOT_IMPLEMENTED", {
       data: { status: 400, text: "Bad Request" },
     });
-    expect(cause({ error: plain })).toEqual({ errorType: "400", errorSource: "transport" });
+    expect(cause({ error: plain })).toEqual({
+      errorType: "400",
+      errorSource: "transport",
+    });
   });
 
   it("rules 14 and 15: the client's timeout and a closed connection", () => {
@@ -291,7 +311,9 @@ describe("describeMcpCall rules", () => {
       errorType: "502",
       errorSource: "transport",
     });
-    expect(cause({ error: Object.assign(new Error("s"), { statusCode: 503 }) })).toEqual({
+    expect(
+      cause({ error: Object.assign(new Error("s"), { statusCode: 503 }) })
+    ).toEqual({
       errorType: "503",
       errorSource: "transport",
     });
@@ -336,7 +358,8 @@ describe("describeMcpCall rules", () => {
 
   it("walks at most five causes", () => {
     let error: Error = coded("ECONNREFUSED");
-    for (let i = 0; i < 5; i += 1) error = new Error(`wrap ${i}`, { cause: error });
+    for (let i = 0; i < 5; i += 1)
+      error = new Error(`wrap ${i}`, { cause: error });
     expect(cause({ error }).errorType).toBe("ECONNREFUSED");
     error = new Error("one more", { cause: error });
     expect(cause({ error }).errorType).toBe("_OTHER");

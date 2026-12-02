@@ -12,7 +12,12 @@ import { connectionErrorMessage } from "./connection-error-message.js";
 import { ToolDeclarationCapture } from "./tool-declaration-capture.js";
 import { ToolCallAnswers } from "./tool-call-answers.js";
 import { outputSchemaError } from "./mcp-call-fields.js";
-import { mcpCallTarget, type McpCallFactsReader, type McpCallTarget } from "./mcp-call-target.js";
+import {
+  mcpCallTarget,
+  sameMcpDestination,
+  type McpCallFactsReader,
+  type McpCallTarget,
+} from "./mcp-call-target.js";
 import {
   EventsCapabilityCapture,
   resolveEventsSupport,
@@ -967,7 +972,8 @@ export class MCPClientManager {
   describeMcpCallTarget(serverId: string): McpCallTarget {
     const config = this.registeredServers.get(serverId)?.config;
     return (
-      this.mcpCallTargets.get(serverId) ?? (config ? mcpCallTarget({ config }) : {})
+      this.mcpCallTargets.get(serverId) ??
+      (config ? mcpCallTarget({ config }) : {})
     );
   }
 
@@ -3054,6 +3060,10 @@ export class MCPClientManager {
     config: MCPServerConfig,
     timeout: number
   ): RegisteredServerState {
+    const previous = this.registeredServers.get(serverId)?.config;
+    if (previous && !sameMcpDestination(previous, config)) {
+      this.mcpCallTargets.delete(serverId);
+    }
     const state: RegisteredServerState = {
       config,
       timeout,
@@ -3472,7 +3482,10 @@ export class MCPClientManager {
       );
       state.connectPromise = undefined;
       this.liveClientStates.set(serverId, state);
-      this.mcpCallTargets.set(serverId, mcpCallTarget({ config, client, transport }));
+      this.mcpCallTargets.set(
+        serverId,
+        mcpCallTarget({ config, client, transport })
+      );
 
       // Auto-`setLoggingLevel("debug")` — gated on the server actually
       // advertising the logging capability. The 2026-07-28 stateless

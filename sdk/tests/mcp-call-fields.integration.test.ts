@@ -7,7 +7,10 @@ import { MCPClientManager } from "../src/mcp-client-manager/index.js";
 import { describeMcpCall } from "../src/mcp-client-manager/mcp-call-fields.js";
 import { mcpSessionHash } from "../src/mcp-client-manager/mcp-call-target.js";
 import { mergeConnectionToolsets } from "../src/mcp-client-manager/multi-connection-tools.js";
-import { createFixtureHandler, FIXTURE_SERVER_INFO } from "./support/dual-era-fixture.js";
+import {
+  createFixtureHandler,
+  FIXTURE_SERVER_INFO,
+} from "./support/dual-era-fixture.js";
 import {
   MCP_CALL_FIXTURE_INFO,
   MCP_CALL_FIXTURE_SESSION,
@@ -37,15 +40,18 @@ afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.close();
 });
 
-async function connected(options: {
-  collector?: boolean;
-  timeout?: number;
-  version?: string;
-} = {}): Promise<{ fixture: McpCallFixture; manager: MCPClientManager }> {
+async function connected(
+  options: {
+    collector?: boolean;
+    timeout?: number;
+    version?: string;
+  } = {}
+): Promise<{ fixture: McpCallFixture; manager: MCPClientManager }> {
   const fixture = await serveMcpCallFixture();
   fixtures.push(fixture);
   manager = new MCPClientManager();
-  if (options.collector !== false) manager.setMrtrInputCollector("fx", async () => ({}));
+  if (options.collector !== false)
+    manager.setMrtrInputCollector("fx", async () => ({}));
   await manager.connectToServer("fx", {
     url: fixture.url,
     mcpProtocolVersion: options.version ?? "2025-06-18",
@@ -96,14 +102,20 @@ describe("identity", () => {
         mcpServerName: MCP_CALL_FIXTURE_INFO.name,
         mcpServerVersion: MCP_CALL_FIXTURE_INFO.version,
       });
-      expect(mcpSessionHash(MCP_CALL_FIXTURE_SESSION)).toMatch(/^[0-9a-f]{16}$/);
+      expect(mcpSessionHash(MCP_CALL_FIXTURE_SESSION)).toMatch(
+        /^[0-9a-f]{16}$/
+      );
     }
   );
 
   it("a 2026-07-28 connection has no session hash", async () => {
     const server = http.createServer(toNodeHandler(createFixtureHandler()));
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    fixtures.push({ close: () => new Promise((resolve) => server.close(() => resolve())) });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
+    fixtures.push({
+      close: () => new Promise((resolve) => server.close(() => resolve())),
+    });
     const { port } = server.address() as AddressInfo;
     manager = new MCPClientManager();
     manager.setMrtrInputCollector("fx", async () => ({}));
@@ -147,7 +159,10 @@ describe("identity", () => {
     });
     const fresh = new MCPClientManager();
     await fresh
-      .connectToServer("closed", { url: "http://127.0.0.1:1/mcp", timeout: 2_000 })
+      .connectToServer("closed", {
+        url: "http://127.0.0.1:1/mcp",
+        timeout: 2_000,
+      })
       .catch(() => undefined);
     expect(fresh.describeMcpCallTarget("closed")).toEqual({
       mcpTransport: "http",
@@ -155,6 +170,26 @@ describe("identity", () => {
       serverPort: 1,
     });
     expect(new URL(fixture.url).hostname).toBe("127.0.0.1");
+  });
+
+  it("drops the snapshot only when the server is registered at another address", async () => {
+    const { fixture } = await connected();
+    await manager!.disconnectServer("fx");
+    await fixture.close();
+    await manager!
+      .connectToServer("fx", { url: fixture.url, timeout: 2_000 })
+      .catch(() => undefined);
+    expect(manager!.describeMcpCallTarget("fx")).toMatchObject({
+      mcpSessionHash: mcpSessionHash(MCP_CALL_FIXTURE_SESSION),
+    });
+    await manager!
+      .connectToServer("fx", { url: "http://127.0.0.1:1/mcp", timeout: 2_000 })
+      .catch(() => undefined);
+    expect(manager!.describeMcpCallTarget("fx")).toEqual({
+      mcpTransport: "http",
+      serverAddress: "127.0.0.1",
+      serverPort: 1,
+    });
   });
 });
 
@@ -187,7 +222,9 @@ describe("causes, through the installed client", () => {
     });
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 100);
-    expect(await described("slow", { signal: controller.signal })).toMatchObject({
+    expect(
+      await described("slow", { signal: controller.signal })
+    ).toMatchObject({
       errorType: "cancelled",
       errorSource: "client",
     });
@@ -197,25 +234,53 @@ describe("causes, through the installed client", () => {
 describe("merged multi-account tools", () => {
   it("routes identity to the chosen connection, and marks MCPJam's refusal", async () => {
     const { fixture } = await connected();
-    const perKey = { fx: await manager!.getToolsForAiSdk("fx"), fy: await manager!.getToolsForAiSdk("fx") };
+    const second = await serveMcpCallFixture();
+    fixtures.push(second);
+    manager!.setMrtrInputCollector("fy", async () => ({}));
+    await manager!.connectToServer("fy", {
+      url: second.url,
+      mcpProtocolVersion: "2025-06-18",
+      timeout: 10_000,
+    });
+    const secondPort = Number(new URL(second.url).port);
+    expect(secondPort).not.toBe(Number(new URL(fixture.url).port));
+    const perKey = {
+      fx: await manager!.getToolsForAiSdk("fx"),
+      fy: await manager!.getToolsForAiSdk("fy"),
+    };
     const connections = [
       { serverId: "srv", connectionId: "a", key: "fx", label: "A" },
       { serverId: "srv", connectionId: "b", key: "fy", label: "B" },
     ];
-    const merged = mergeConnectionToolsets(perKey, { srv: connections }, {
-      snapshot: new Map([["a", "fx"], ["b", "fy"]]),
-    });
+    const merged = mergeConnectionToolsets(
+      perKey,
+      { srv: connections },
+      {
+        snapshot: new Map([
+          ["a", "fx"],
+          ["b", "fy"],
+        ]),
+      }
+    );
     const echo = merged.echo!;
     const startedAt = Date.now();
     const options = { toolCallId: "m1", messages: [] };
-    const result = await echo.execute!({ link_id: "a" }, options);
-    expect(describeMcpCall({ tool: echo, toolCallId: "m1", startedAt, result })).toMatchObject({
-      serverPort: Number(new URL(fixture.url).port),
-      mcpTransport: "http",
-    });
-    const refused = await echo.execute!({ link_id: "gone" }, { ...options, toolCallId: "m2" });
+    // "b" is not the base account, so only real routing reports its port.
+    const result = await echo.execute!({ link_id: "b" }, options);
     expect(
-      describeMcpCall({ tool: echo, toolCallId: "m2", startedAt, result: refused })
+      describeMcpCall({ tool: echo, toolCallId: "m1", startedAt, result })
+    ).toMatchObject({ serverPort: secondPort, mcpTransport: "http" });
+    const refused = await echo.execute!(
+      { link_id: "gone" },
+      { ...options, toolCallId: "m2" }
+    );
+    expect(
+      describeMcpCall({
+        tool: echo,
+        toolCallId: "m2",
+        startedAt,
+        result: refused,
+      })
     ).toEqual({ errorType: "_OTHER", errorSource: "client" });
   });
 });

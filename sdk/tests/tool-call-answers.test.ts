@@ -22,7 +22,11 @@ const error = (id: number | string, code: number) => ({
   id,
   error: { code, message: "no" },
 });
-const result = (id: number | string) => ({ jsonrpc: "2.0", id, result: { content: [] } });
+const result = (id: number | string) => ({
+  jsonrpc: "2.0",
+  id,
+  result: { content: [] },
+});
 
 describe("ToolCallAnswers", () => {
   it("records error codes of any method, and a tool's request and result", () => {
@@ -63,7 +67,12 @@ describe("ToolCallAnswers", () => {
   it("ignores the server's own requests and the client's answers to them", () => {
     const { answers, send, receive } = observer();
     send(call(1, "echo"));
-    receive({ jsonrpc: "2.0", id: 1, method: "elicitation/create", params: {} });
+    receive({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "elicitation/create",
+      params: {},
+    });
     send({ jsonrpc: "2.0", id: 1, result: { action: "accept" } });
     expect(answers.since("s", "echo", 0).toolResultArrived).toBe(false);
     receive(result(1));
@@ -116,7 +125,11 @@ describe("ToolCallAnswers", () => {
       answers.observe({ direction: "receive", serverId: "s", message: hostile })
     ).not.toThrow();
     expect(() =>
-      answers.observe({ direction: "send", serverId: "s", message: [call(1, "x")] })
+      answers.observe({
+        direction: "send",
+        serverId: "s",
+        message: [call(1, "x")],
+      })
     ).not.toThrow();
   });
 });

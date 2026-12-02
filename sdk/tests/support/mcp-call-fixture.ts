@@ -11,7 +11,10 @@ import type { AddressInfo } from "node:net";
 import { readJsonRpcBody, requestId } from "./json-rpc-fixture.js";
 
 export const MCP_CALL_FIXTURE_SESSION = "fixture-session-7";
-export const MCP_CALL_FIXTURE_INFO = { name: "mcp-call-fixture", version: "2.1.0" };
+export const MCP_CALL_FIXTURE_INFO = {
+  name: "mcp-call-fixture",
+  version: "2.1.0",
+};
 
 const LEGACY = ["2025-03-26", "2025-06-18", "2025-11-25"];
 
@@ -39,7 +42,12 @@ export interface McpCallFixture {
   close: () => Promise<void>;
 }
 
-function json(res: http.ServerResponse, status: number, body: unknown, session = true) {
+function json(
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+  session = true
+) {
   res
     .writeHead(status, {
       "Content-Type": "application/json",
@@ -58,13 +66,20 @@ export async function serveMcpCallFixture(): Promise<McpCallFixture> {
     const body = await readJsonRpcBody(req, res);
     if (!body) return;
     const id = requestId(body);
-    const answer = (result: unknown) => json(res, 200, { jsonrpc: "2.0", id, result });
+    const answer = (result: unknown) =>
+      json(res, 200, { jsonrpc: "2.0", id, result });
     const fail = (code: number, status = 200) =>
-      json(res, status, { jsonrpc: "2.0", id, error: { code, message: "refused" } });
+      json(res, status, {
+        jsonrpc: "2.0",
+        id,
+        error: { code, message: "refused" },
+      });
     if (body.method === "initialize") {
       const asked = body.params?.protocolVersion;
       answer({
-        protocolVersion: LEGACY.includes(asked as string) ? asked : "2025-06-18",
+        protocolVersion: LEGACY.includes(asked as string)
+          ? asked
+          : "2025-06-18",
         capabilities: { tools: {} },
         serverInfo: MCP_CALL_FIXTURE_INFO,
       });
@@ -80,7 +95,10 @@ export async function serveMcpCallFixture(): Promise<McpCallFixture> {
       case "echo":
         return answer({ content: [{ type: "text", text: "ok" }] });
       case "is_error":
-        return answer({ isError: true, content: [{ type: "text", text: "no" }] });
+        return answer({
+          isError: true,
+          content: [{ type: "text", text: "no" }],
+        });
       case "bad_params":
         return fail(-32602);
       case "code_404":
