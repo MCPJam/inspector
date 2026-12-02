@@ -785,6 +785,8 @@ describe("chat-ingestion", () => {
                   sessionId: "session-doc",
                   turnId: request.turnId,
                   updateId: request.turnTraceUpdateId,
+                  previousUpdateId:
+                    request.turnTraceExpectedPreviousUpdateId,
                 },
               }
             : {}),
@@ -814,14 +816,16 @@ describe("chat-ingestion", () => {
           sessionId: "session-doc",
           turnId: "turn-1",
           updateId: request.turnTraceUpdateId,
+          previousUpdateId: null,
         },
       });
       expect(request.turnTraceUpdateId).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(request.turnTraceExpectedPreviousUpdateId).toBeNull();
       expect(bodies).toHaveLength(2);
       expect(bodies[0]).toBe(bodies[1]);
     });
 
-    it.each(["chatSessionId", "sessionId", "turnId", "updateId"] as const)(
+    it.each(["chatSessionId", "sessionId", "turnId", "updateId", "previousUpdateId"] as const)(
       "does not accept a mismatched %s trace receipt",
       async (field) => {
         vi.useFakeTimers();
@@ -839,6 +843,8 @@ describe("chat-ingestion", () => {
               sessionId: "session-doc",
               turnId: request.turnId,
               updateId: request.turnTraceUpdateId,
+              previousUpdateId:
+                request.turnTraceExpectedPreviousUpdateId,
               [field]: "mismatched",
             },
           });

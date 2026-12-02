@@ -84,7 +84,7 @@ export type PersistChatOutcome =
       outcome: "failed";
       failureKind: PersistChatFailureKind;
       status?: number;
-      commitDisposition?: "committed" | "unknown";
+      commitDisposition?: "committed" | "unknown" | "not-committed";
       retryHandle?: string;
       retryProjectId?: string;
     }
@@ -411,6 +411,7 @@ interface PersistChatSessionOptions {
   lastActivityAt?: number;
   timeoutMs?: number;
   requireTraceReceipt?: boolean;
+  turnTraceExpectedPreviousUpdateId?: string | null;
   resumeConfig?: ResumeConfig;
   expectedVersion?: number;
   rewind?: ChatRewind;
@@ -667,7 +668,13 @@ function buildIngestBody(
     // turnTrace, so no call site changes; traceless callers (headless replays)
     // stay on the legacy path.
     ...(options.turnTrace?.turnId ? { turnId: options.turnTrace.turnId } : {}),
-    ...(turnTraceUpdateId ? { turnTraceUpdateId } : {}),
+    ...(turnTraceUpdateId
+      ? {
+          turnTraceUpdateId,
+          turnTraceExpectedPreviousUpdateId:
+            options.turnTraceExpectedPreviousUpdateId ?? null,
+        }
+      : {}),
     ...(options.rewind ? { rewind: options.rewind } : {}),
     ...(options.multiModel ? { multiModel: options.multiModel } : {}),
     ...(options.turnTrace ? { turnTrace: options.turnTrace } : {}),
@@ -884,7 +891,16 @@ export async function persistChatSessionToConvex(
     options.requireTraceReceipt && options.turnTrace
       ? createTurnTraceUpdateId()
       : undefined;
-  const body = buildIngestBody(options, turnTraceUpdateId);
+  let body: string;
+  try {
+    body = buildIngestBody(options, turnTraceUpdateId);
+  } catch {
+    return {
+      outcome: "failed",
+      failureKind: "exception",
+      commitDisposition: "not-committed",
+    };
+  }
   const retain = (outcome: PersistChatOutcome): PersistChatOutcome => {
     if (outcome.outcome !== "failed" || !options.retryOwner || !options.turnTrace?.turnId) return outcome;
     const status = outcome.status;

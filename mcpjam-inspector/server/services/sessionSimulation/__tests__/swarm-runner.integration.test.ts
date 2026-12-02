@@ -571,10 +571,30 @@ describe("swarm harness persistence HTTP boundary", () => {
     async ({ response, status, failed }) => {
       useRealPersistence = true;
       const fetchMock = vi.fn(
-        async (input: string | URL | Request, _init?: RequestInit) =>
-          String(input).endsWith("/ingest-chat")
-            ? Response.json(response, { status })
-            : Response.json({ ok: true }),
+        async (input: string | URL | Request, init?: RequestInit) => {
+          if (!String(input).endsWith("/ingest-chat")) {
+            return Response.json({ ok: true });
+          }
+          const request = JSON.parse(String(init?.body));
+          const turnTraceReceipt = request.turnTraceUpdateId
+            ? {
+                chatSessionId: request.chatSessionId,
+                sessionId: "session-doc",
+                turnId: request.turnId,
+                updateId: request.turnTraceUpdateId,
+                previousUpdateId:
+                  request.turnTraceExpectedPreviousUpdateId ?? null,
+              }
+            : undefined;
+          return Response.json(
+            {
+              ...response,
+              sessionId: "session-doc",
+              ...(turnTraceReceipt ? { turnTraceReceipt } : {}),
+            },
+            { status },
+          );
+        },
       );
       vi.stubGlobal("fetch", fetchMock);
       await startJourneyRun(persistenceHarnessOptions());
@@ -652,7 +672,7 @@ describe("swarm harness persistence failures without a usable receipt", () => {
     return { posted };
   }
 
-  it("releases the lane and fails the session after exhausted 5xx retries", async () => {
+  it("retains the lane and fails the session after ambiguous exhausted 5xx retries", async () => {
     useRealPersistence = true;
     const { posted } = stubConvex({
       ingest: () => Response.json({ error: "down" }, { status: 503 }),
@@ -664,7 +684,7 @@ describe("swarm harness persistence failures without a usable receipt", () => {
       JSON.parse(String(init?.body)).harnessSessionCommit,
     );
     expect(turnPersistAttempts).toHaveLength(3);
-    expect(posted("/session-state/release")).toHaveLength(1);
+    expect(posted("/session-state/release")).toHaveLength(0);
     expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(1);
     expect(reportAttemptMock).toHaveBeenLastCalledWith(
       expect.anything(),

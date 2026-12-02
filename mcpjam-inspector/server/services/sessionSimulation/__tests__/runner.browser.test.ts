@@ -461,6 +461,7 @@ beforeEach(() => {
       chatSessionId?: string;
       requireTraceReceipt?: boolean;
       turnTrace?: { turnId?: string };
+      turnTraceExpectedPreviousUpdateId?: string | null;
     }) => Promise.resolve({
       outcome: "saved",
       version: 1,
@@ -470,7 +471,9 @@ beforeEach(() => {
               chatSessionId: options.chatSessionId ?? "test-session",
               sessionId: "test-session-doc",
               turnId: options.turnTrace.turnId,
-              updateId: "test-update",
+              updateId: `test-update-${persistChatSessionToConvexMock.mock.calls.length + 1}`,
+              previousUpdateId:
+                options.turnTraceExpectedPreviousUpdateId ?? null,
             },
           }
         : {}),
@@ -827,6 +830,91 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(initialTrace.clientActions).toBeUndefined();
   });
 
+  it("stops after an unconfirmed late trace update without replaying the turn", async () => {
+    const context = buildFakeBrowserContext({ computerUse: true });
+    const control = { toolCallId: "app-call", role: "button", name: "Save" };
+    let clientDriver: PersonaClientDriver | undefined;
+    createBrowserSessionContextMock.mockReturnValue({
+      ...context,
+      listPersonaAppControls: vi.fn().mockResolvedValue([control]),
+      clickPersonaAppControl: () => {
+        const params = createBrowserSessionContextMock.mock.calls[0]![0];
+        void params.callWidgetTool("server-1", "open-form", {});
+        return { ok: true };
+      },
+    });
+    const args = baseAdapter();
+    args.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "open the form", endSession: false })
+      .mockResolvedValueOnce({ message: "", endSession: true, clickIndex: 0 });
+    runAssistantTurnMock.mockImplementationOnce(async (opts: any) => ({
+      messages: [...opts.messages, { role: "assistant", content: "done" }],
+      assistantMessages: [],
+      toolCalls: [],
+      toolResults: [],
+      turnTrace: { ...TURN_TRACE, turnId: "late-update-turn" },
+    }));
+    let persistenceCount = 0;
+    persistChatSessionToConvexMock.mockImplementation(async (options: {
+      chatSessionId?: string;
+      turnTrace?: { turnId?: string };
+      turnTraceExpectedPreviousUpdateId?: string | null;
+    }) => {
+      persistenceCount += 1;
+      if (persistenceCount === 2) {
+        return {
+          outcome: "failed",
+          failureKind: "protocol_error",
+          status: 200,
+          commitDisposition: "committed",
+        };
+      }
+      return {
+        outcome: "saved",
+        version: 1,
+        turnTraceReceipt: {
+          chatSessionId: options.chatSessionId ?? "test-session",
+          sessionId: "test-session-doc",
+          turnId: options.turnTrace?.turnId ?? "late-update-turn",
+          updateId: "initial-trace-update",
+          previousUpdateId: options.turnTraceExpectedPreviousUpdateId ?? null,
+        },
+      };
+    });
+    const executeTool = vi.fn(async () => {
+      await clientDriver?.elicitationCallback({
+        requestId: "ask", serverId: "server-1", message: "Confirm", schema: {},
+      });
+      return { content: [] };
+    });
+    const enqueueClientActions = vi.fn();
+    const result = await runSyntheticHostSession({
+      ...args,
+      enablePersonaAppClicks: true,
+      managerFactory: async (driver) => {
+        clientDriver = driver;
+        const manager = await args.managerFactory();
+        return { ...manager, manager: Object.assign(manager.manager, { executeTool }) };
+      },
+      nextPersonaClientAction: async () => '{"action":"decline"}',
+      browserArtifacts: { ...buildFakeOutbox(), enqueueClientActions },
+    });
+
+    expect(result.outcome).toBe("failed");
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+    expect(args.nextPersonaTurn).toHaveBeenCalledTimes(2);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(2);
+    expect(persistChatSessionToConvexMock.mock.calls[1]![0]).toMatchObject({
+      turnTraceExpectedPreviousUpdateId: "initial-trace-update",
+      turnTrace: { clientActions: [expect.objectContaining({ kind: "question" })] },
+    });
+    expect(enqueueClientActions).toHaveBeenNthCalledWith(1, 0, [
+      expect.objectContaining({ kind: "question" }),
+    ]);
+    expect(enqueueClientActions).toHaveBeenNthCalledWith(2, 0, []);
+  });
+
   it("rejects an empty persona message without calling the assistant", async () => {
     createBrowserSessionContextMock.mockReturnValue(
       buildFakeBrowserContext({ computerUse: true })
@@ -921,6 +1009,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     type CapturedIngestBody = {
       chatSessionId?: string;
       turnTraceUpdateId?: string;
+      turnTraceExpectedPreviousUpdateId?: string | null;
       harnessSessionCommit?: typeof firstCommit;
       turnTrace?: {
         turnId?: string;
@@ -952,6 +1041,8 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
               sessionId,
               turnId: body.turnTrace.turnId,
               updateId: body.turnTraceUpdateId,
+              previousUpdateId:
+                body.turnTraceExpectedPreviousUpdateId ?? null,
             }
           : undefined;
       const current = body.harnessSessionCommit as typeof firstCommit | undefined;

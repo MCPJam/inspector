@@ -6,6 +6,7 @@ export interface PersistedTurnTraceReceipt {
   sessionId: string;
   turnId: string;
   updateId: string;
+  previousUpdateId: string | null;
 }
 
 export function createTurnTraceUpdateId(): string {
@@ -13,7 +14,12 @@ export function createTurnTraceUpdateId(): string {
 }
 
 export function expectedTurnTraceReceipt(body: string):
-  | { chatSessionId: string; turnId: string; updateId: string }
+  | {
+      chatSessionId: string;
+      turnId: string;
+      updateId: string;
+      expectedPreviousUpdateId: string | null;
+    }
   | undefined {
   try {
     const parsed = JSON.parse(body) as Record<string, unknown>;
@@ -22,12 +28,15 @@ export function expectedTurnTraceReceipt(body: string):
       typeof parsed.chatSessionId === "string" &&
       typeof parsed.turnId === "string" &&
       typeof parsed.turnTraceUpdateId === "string" &&
+      (parsed.turnTraceExpectedPreviousUpdateId === null ||
+        typeof parsed.turnTraceExpectedPreviousUpdateId === "string") &&
       trace?.turnId === parsed.turnId
     ) {
       return {
         chatSessionId: parsed.chatSessionId,
         turnId: parsed.turnId,
         updateId: parsed.turnTraceUpdateId,
+        expectedPreviousUpdateId: parsed.turnTraceExpectedPreviousUpdateId,
       };
     }
   } catch {
@@ -48,16 +57,20 @@ export function matchingTurnTraceReceipt(
     typeof receipt.sessionId === "string" &&
     typeof receipt.turnId === "string" &&
     typeof receipt.updateId === "string" &&
+    (receipt.previousUpdateId === null ||
+      typeof receipt.previousUpdateId === "string") &&
     receipt?.chatSessionId === expected.chatSessionId &&
     receipt.sessionId === parsed.sessionId &&
     receipt.turnId === expected.turnId &&
-    receipt.updateId === expected.updateId
+    receipt.updateId === expected.updateId &&
+    receipt.previousUpdateId === expected.expectedPreviousUpdateId
   ) {
     return {
       chatSessionId: receipt.chatSessionId,
       sessionId: receipt.sessionId,
       turnId: receipt.turnId,
       updateId: receipt.updateId,
+      previousUpdateId: receipt.previousUpdateId,
     };
   }
   return undefined;

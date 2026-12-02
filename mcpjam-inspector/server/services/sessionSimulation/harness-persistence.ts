@@ -1,11 +1,16 @@
 import type { PersistChatOutcome } from "../../utils/chat-ingestion.js";
+import type { PersistedTurnTraceReceipt } from "../../utils/turn-trace-receipt.js";
 import {
   releaseUncommittedHarnessLane,
   type HarnessSessionCommitPayload,
 } from "../../utils/harness/harness-session-state.js";
 import { logger } from "../../utils/logger.js";
 
-export function hasConfirmedTraceReceipt(outcome: PersistChatOutcome): boolean {
+export function hasConfirmedTraceReceipt(
+  outcome: PersistChatOutcome,
+): outcome is PersistChatOutcome & {
+  turnTraceReceipt: PersistedTurnTraceReceipt;
+} {
   return (
     (outcome.outcome === "saved" || outcome.outcome === "duplicate") &&
     Boolean(outcome.turnTraceReceipt)
@@ -40,6 +45,8 @@ export async function requirePersistedHarnessTurn(args: {
     return;
   }
   const definitelyUncommitted =
+    (outcome.outcome === "failed" &&
+      outcome.commitDisposition === "not-committed") ||
     outcome.outcome === "skipped" ||
     outcome.outcome === "conflict" ||
     outcome.outcome === "not-attempted" ||

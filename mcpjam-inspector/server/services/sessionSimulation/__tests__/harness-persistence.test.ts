@@ -35,6 +35,7 @@ it("requires a receipt before accepting a trace cache update", () => {
       sessionId: "doc",
       turnId: "turn",
       updateId: "update",
+      previousUpdateId: null,
     },
   })).toBe(true);
 });

@@ -169,6 +169,7 @@ import {
   hasConfirmedTraceReceipt,
   requirePersistedHarnessTurn,
 } from "./harness-persistence.js";
+import type { PersistedTurnTraceReceipt } from "../../utils/turn-trace-receipt.js";
 import { persistNativeTurnCheckpoint } from "./native-turn-checkpoint.js";
 import { resolveBrowserSecrets } from "../../utils/secrets/browser-secrets.js";
 import { markRuntimeSecretsDelivered } from "../../utils/harness/runtime-secrets.js";
@@ -783,6 +784,7 @@ export async function runSyntheticHostSession(
   // an artifact that somehow arrives without its own promptIndex.
   let lastPromptIndex = 0;
   let lastPersistedTurnTrace: PersistedTurnTrace | undefined;
+  let lastPersistedTurnTraceReceipt: PersistedTurnTraceReceipt | undefined;
 
   /**
    * Persist the session row when no turn ever did. Idempotent.
@@ -861,7 +863,11 @@ export async function runSyntheticHostSession(
   const updateLastPersistedTurnClientActions = async (
     clientActions: NonNullable<PersistedTurnTrace["clientActions"]>,
   ): Promise<void> => {
-    if (!lastPersistedTurnTrace || clientActions.length === 0) return;
+    if (
+      !lastPersistedTurnTrace ||
+      !lastPersistedTurnTraceReceipt ||
+      clientActions.length === 0
+    ) return;
     const updatedTrace: PersistedTurnTrace = {
       ...lastPersistedTurnTrace,
       clientActions: [...(lastPersistedTurnTrace.clientActions ?? []), ...clientActions],
@@ -889,12 +895,19 @@ export async function runSyntheticHostSession(
       ...(persist.targetId ? { targetId: persist.targetId } : {}),
       turnTrace: updatedTrace,
       requireTraceReceipt: true,
+      turnTraceExpectedPreviousUpdateId:
+        lastPersistedTurnTraceReceipt.updateId,
       resumeConfig,
     }).catch(failedHarnessPersist(undefined));
     warnIfSimulationPersistNotSaved(outcome, "turn", chatSessionId);
-    if (hasConfirmedTraceReceipt(outcome)) {
-      lastPersistedTurnTrace = updatedTrace;
+    if (!hasConfirmedTraceReceipt(outcome)) {
+      throw Object.assign(
+        new Error("The late trace update could not be confirmed."),
+        { details: { reason: "trace_receipt_unconfirmed" } },
+      );
     }
+    lastPersistedTurnTrace = updatedTrace;
+    lastPersistedTurnTraceReceipt = outcome.turnTraceReceipt;
   };
 
   // Transcript so far — hoisted for `ensureSessionPersisted`, which persists
@@ -1665,6 +1678,7 @@ export async function runSyntheticHostSession(
             warnIfSimulationPersistNotSaved(checkpoint, "turn", chatSessionId);
             if (hasConfirmedTraceReceipt(checkpoint)) {
               lastPersistedTurnTrace = latestTurn.turnTrace;
+              lastPersistedTurnTraceReceipt = checkpoint.turnTraceReceipt;
             }
           } else if (latestTurn.turnTrace) {
             const outcome = await persistChatSessionToConvex({
@@ -1695,6 +1709,7 @@ export async function runSyntheticHostSession(
             warnIfSimulationPersistNotSaved(outcome, "turn", chatSessionId);
             if (hasConfirmedTraceReceipt(outcome)) {
               lastPersistedTurnTrace = latestTurn.turnTrace;
+              lastPersistedTurnTraceReceipt = outcome.turnTraceReceipt;
             }
             anyTurnPersisted = true;
           }
@@ -1803,7 +1818,10 @@ export async function runSyntheticHostSession(
         toolSnapshot = undefined;
       }
 
-      if (persistTurnTrace) lastPersistedTurnTrace = undefined;
+      if (persistTurnTrace) {
+        lastPersistedTurnTrace = undefined;
+        lastPersistedTurnTraceReceipt = undefined;
+      }
       const turnPersist = await persistChatSessionToConvex({
         chatSessionId,
         modelId: String(modelDefinition.id),
@@ -1832,9 +1850,9 @@ export async function runSyntheticHostSession(
         // page tools" is a different fact from "we do not know", and only the
         // second is what an absent field means. The same holds for the skills
         // a pinned target's turn was handed.
-                turnTrace: persistTurnTrace,
-                ...(persistTurnTrace ? { requireTraceReceipt: true } : {}),
-                resumeConfig,
+        turnTrace: persistTurnTrace,
+        ...(persistTurnTrace ? { requireTraceReceipt: true } : {}),
+        resumeConfig,
         ...(toolSnapshot ? { toolSnapshot } : {}),
         // §3: ride this turn's harness resume-state commit into /ingest-chat
         // atomically with the transcript (the caller-persist path — the harness
@@ -1843,10 +1861,11 @@ export async function runSyntheticHostSession(
         // derives the lane's journeyRunId/hostId from the top-level swarm
         // attribution above. Undefined for the emulated engine.
         ...(harnessSessionCommit ? { harnessSessionCommit } : {}),
-              }).catch(failedHarnessPersist(harnessSessionCommit));
+      }).catch(failedHarnessPersist(harnessSessionCommit));
       warnIfSimulationPersistNotSaved(turnPersist, "turn", chatSessionId);
       if (persistTurnTrace && hasConfirmedTraceReceipt(turnPersist)) {
         lastPersistedTurnTrace = persistTurnTrace;
+        lastPersistedTurnTraceReceipt = turnPersist.turnTraceReceipt;
       }
       // Do not retry a rejected turn from the terminal empty-session fallback.
       anyTurnPersisted = true;
