@@ -4,6 +4,10 @@ import {
   type McpCallSpanFields,
 } from "@mcpjam/sdk";
 import { toolOrigin } from "@/shared/tool-origin";
+import {
+  toolSkillSpanField,
+  type ToolSkillSpanField,
+} from "@/shared/tool-skill";
 import { logger } from "../../utils/logger.js";
 import { isMrtrSuspendedSignal } from "../../utils/mrtr-hosted-collector.js";
 import { isScopeStepUpSuspendSignal } from "../../utils/scope-step-up-continuation.js";
@@ -28,7 +32,7 @@ export type ToolSpanCall = {
   abortSignal?: AbortSignal;
 };
 
-export type ToolSpanFields = McpCallSpanFields;
+export type ToolSpanFields = McpCallSpanFields & ToolSkillSpanField;
 
 type ToolSpanFieldSource = (call: ToolSpanCall) => ToolSpanFields;
 
@@ -54,6 +58,8 @@ function mcpCallFields(call: ToolSpanCall): ToolSpanFields {
 
 export const TOOL_SPAN_FIELD_SOURCES: readonly ToolSpanFieldSource[] = [
   mcpCallFields,
+  // The skill a skill tool addressed, and the server that served it.
+  ({ tool, input }) => toolSkillSpanField(tool, input),
 ];
 
 /** Never throws: a source that fails adds nothing, and the span is written. */

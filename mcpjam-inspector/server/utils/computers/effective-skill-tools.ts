@@ -69,7 +69,9 @@ import {
   liveServerSkillCatalogEntry,
   liveServerSkillFiles,
   type LiveServerSkills,
+  type SetSkillDispatch,
 } from "./live-server-skills.js";
+import type { ToolSkill } from "../../../shared/tool-skill.js";
 
 type EffectiveSkill =
   | RuntimePluginSkill
@@ -171,6 +173,18 @@ function serverOf(skill: EffectiveSkill): RuntimeServerSkill | undefined {
 
 function localOf(skill: EffectiveSkill): RuntimeLocalSkill | undefined {
   return "directory" in skill ? (skill as RuntimeLocalSkill) : undefined;
+}
+
+/**
+ * The skill a span names for one of the set's own skills. A captured server
+ * skill names its server and URI; a Library, plugin or local skill only its
+ * name, since its address is MCPJam's own or a path on this machine.
+ */
+function setSkill(skill: EffectiveSkill): ToolSkill {
+  const server = serverOf(skill);
+  return server
+    ? { name: server.name, uri: server.skillUri, serverId: server.serverId }
+    : { name: skill.name };
 }
 
 /**
@@ -337,40 +351,47 @@ export function createEffectiveSkillTools(args: {
   const readFiles = makeFileReader();
   const serverFiles = args.live ? liveServerSkillFiles(args.live) : undefined;
 
-  async function loadFromSet(name: string): Promise<string> {
-    const resolved = resolveRef(lookup, name);
-    if (!resolved.ok) return resolved.error;
-    const { skill } = resolved;
-    try {
-      // A server-origin skill is tagged with its origin at the point it
-      // enters context, exactly as the live path tags it; the local
-      // template below would present it as a filesystem skill.
-      const server = serverOf(skill);
-      if (server) return await loadCapturedServerSkill(server);
-      return `# Skill: ${skill.ref}\n\n${await readContent(skill)}`;
-    } catch (error) {
-      return `Error loading "${skill.ref}": ${
-        error instanceof Error ? error.message : "Unknown error"
-      }`;
-    }
-  }
+  /** The set's own skill a name addresses: what `execute` loads, and the skill a span names. */
+  const set: SetSkillDispatch<Resolution> = {
+    target: (name) => resolveRef(lookup, name),
+    async load(resolved) {
+      if (!resolved.ok) return resolved.error;
+      const { skill } = resolved;
+      try {
+        // A server-origin skill is tagged with its origin at the point it
+        // enters context, exactly as the live path tags it; the local
+        // template below would present it as a filesystem skill.
+        const server = serverOf(skill);
+        if (server) return await loadCapturedServerSkill(server);
+        return `# Skill: ${skill.ref}\n\n${await readContent(skill)}`;
+      } catch (error) {
+        return `Error loading "${skill.ref}": ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`;
+      }
+    },
+    skill: (resolved) => (resolved.ok ? setSkill(resolved.skill) : undefined),
+  };
 
   return {
     loadSkill: {
       ...(args.live
-        ? liveLoadSkillTool(args.live, loadFromSet)
-        : tool({
-            description:
-              "Load a skill's full instructions by reference. Use when a task matches a skill's purpose.",
-            inputSchema: z.object({
-              name: z
-                .string()
-                .describe(
-                  "The skill reference from the skills list above — a bare name ('pdf-processing') or a plugin reference ('my-plugin/pdf-processing').",
-                ),
-            }),
-            execute: ({ name }) => loadFromSet(name),
-          })),
+        ? liveLoadSkillTool(args.live, set)
+        : tool(
+            {
+              description:
+                "Load a skill's full instructions by reference. Use when a task matches a skill's purpose.",
+              inputSchema: z.object({
+                name: z
+                  .string()
+                  .describe(
+                    "The skill reference from the skills list above — a bare name ('pdf-processing') or a plugin reference ('my-plugin/pdf-processing').",
+                  ),
+              }),
+              execute: ({ name }) => set.load(set.target(name)),
+            },
+            ({ name }) => set.skill(set.target(name)),
+          )),
       // Floor: never, for every origin, live server skills included. See the
       // header.
       needsApproval: needsApprovalFor("never", false),
