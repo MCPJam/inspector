@@ -9,10 +9,6 @@ export type SwarmViewOption = {
   label: string;
 };
 
-/**
- * The one line that says what a swarm buys you, so it holds on every view and
- * on the empty state, the way Evaluate renders its own description (BB-236).
- */
 const SWARM_HEADER_DESCRIPTION =
   "Design synthetic testing agents with unique personas and goals, then run automated user journeys to see how users actually interact with your MCP server.";
 
@@ -48,10 +44,10 @@ export function SwarmsTabHeader({
   showCreate = true,
 }: SwarmsTabHeaderProps) {
   return (
-<LandingPageHeader
+    <LandingPageHeader
       testId="swarms-tab-header-chrome"
       title="Swarm"
-      description={SWARM_HEADER_DESCRIPTION}
+      description={viewMode === "overview" ? SWARM_HEADER_DESCRIPTION : undefined}
       tabs={{
         value: viewMode,
         options: viewOptions,

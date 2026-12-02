@@ -4,6 +4,7 @@ import {
   commitHarnessSessionState,
   getHarnessResumeEligibility,
   heartbeatHarnessSessionState,
+  markUncommittedHarnessLaneUnknown,
   type HarnessOwnerRef,
   type HarnessResumePayload,
 } from "../harness-session-state";
@@ -140,6 +141,46 @@ describe("claimHarnessSessionState", () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.status).toBe(409);
   });
+});
+
+it("marks an unknown terminal result with request identity, not a receipt shortcut", async () => {
+  let seenUrl = "";
+  let body: Record<string, unknown> = {};
+  mockFetch((url, init) => {
+    seenUrl = url;
+    body = JSON.parse(String(init.body));
+    return Response.json({ ok: true });
+  });
+  const commit = {
+    ownerType: "direct-chat" as const,
+    chatSessionId: "c1",
+    leaseId: "lease-1",
+    expectedStateVersion: 2,
+    harnessId: "claude-code" as const,
+    harnessSessionId: "hs-1",
+    resumeState: {},
+    computerId: "computer-1",
+    runtimeFingerprint: "fp",
+  };
+  await markUncommittedHarnessLaneUnknown({
+    commit,
+    projectId: "p1",
+    requestId: "request-1",
+    bearer: "tok",
+  });
+  expect(seenUrl).toBe(
+    "https://convex.example.com/web/harness/session-state/unknown-result",
+  );
+  expect(body).toMatchObject({
+    projectId: "p1",
+    ownerType: "direct-chat",
+    chatSessionId: "c1",
+    harnessId: "claude-code",
+    leaseId: "lease-1",
+    requestId: "request-1",
+  });
+  expect(body).not.toHaveProperty("turnId");
+  expect(commit).not.toHaveProperty("requestId");
 });
 
 describe("heartbeatHarnessSessionState — tri-state liveness", () => {
