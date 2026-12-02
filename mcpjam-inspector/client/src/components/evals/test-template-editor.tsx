@@ -3153,6 +3153,7 @@ export function TestTemplateEditor({
         testCase: currentTestCase,
         existingRecords: current,
         preferredIteration: routeCompareAnchorIteration ?? null,
+        quickRunCompareAnchorIterationId: routeCompareAnchorIterationId,
         quickRunExecutionSummaries: routeQuickRunState?.executions,
         entryValue: caseEntryValue,
       }),

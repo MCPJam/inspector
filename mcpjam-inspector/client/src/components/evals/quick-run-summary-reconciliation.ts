@@ -15,6 +15,7 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
   existingRecords: Record<string, CompareRunRecord>;
   preserveCompletedIterations: boolean;
   preferredIteration: EvalIteration | null;
+  quickRunCompareAnchorIterationId?: string | null;
   latestIterationByModel: ReadonlyMap<string, EvalIteration>;
   persistedIterations: readonly EvalIteration[];
   executionSummaries: QuickRunExecutionSummaryEntry[];
@@ -37,6 +38,7 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
     existingRecords,
     preserveCompletedIterations,
     preferredIteration,
+    quickRunCompareAnchorIterationId,
     latestIterationByModel,
     persistedIterations,
     executionSummaries,
@@ -44,13 +46,23 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
     resolveModelValue,
     buildRecord,
   } = params;
-  const routeAnchorIterationId = preferredIteration?._id ?? null;
+  const routeAnchorIterationId =
+    quickRunCompareAnchorIterationId ?? preferredIteration?._id ?? null;
   const belongsToCurrentLiveCompare = (record: CompareRunRecord | undefined) =>
-    record?.quickRunCompareRunId != null &&
-    record.quickRunCompareAnchorIterationId === routeAnchorIterationId;
-  const canRetainPreviousExecution = (record: CompareRunRecord | undefined) =>
-    record?.quickRunCompareRunId == null ||
-    record.quickRunCompareAnchorIterationId === routeAnchorIterationId;
+    (record?.attemptId != null &&
+      (routeAnchorIterationId == null ||
+        record.quickRunCompareAnchorIterationId === routeAnchorIterationId)) ||
+    (routeAnchorIterationId != null &&
+      record?.quickRunCompareAnchorIterationId === routeAnchorIterationId &&
+      (record.quickRunCompareRunId != null ||
+        record.quickRunExecutionSummary != null));
+  const canRetainPreviousExecution = (record: CompareRunRecord | undefined) => {
+    if (!record) return true;
+    if (record.quickRunCompareAnchorIterationId != null) {
+      return record.quickRunCompareAnchorIterationId === routeAnchorIterationId;
+    }
+    return record.quickRunCompareRunId == null || routeAnchorIterationId == null;
+  };
   let changed = false;
 
   for (const modelValue of selectedModelValues) {
@@ -66,6 +78,15 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
         persistedIterations,
       );
       changed = true;
+    }
+
+    const current = nextRecords[modelValue] ?? existingRecords[modelValue];
+    if (belongsToCurrentLiveCompare(current)) {
+      if (nextRecords[modelValue] !== current) {
+        nextRecords[modelValue] = current;
+        changed = true;
+      }
+      continue;
     }
 
     if (preserveCompletedIterations && nextRecords[modelValue]?.iteration) {
@@ -111,7 +132,7 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
             quickRunCompareAnchorIterationId:
               previous.quickRunCompareAnchorIterationId,
           }
-        : {}),
+          : {}),
     };
     nextRecords[modelValue] =
       retainPreviousExecution && previous?.quickRunExecutionSummary
@@ -136,7 +157,9 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
 
     const modelLabel = resolveModelOptionLabel(modelValue, modelLabelByValue);
     const previous = nextRecords[modelValue] ?? existingRecords[modelValue];
-    if (belongsToCurrentLiveCompare(previous)) continue;
+    if (belongsToCurrentLiveCompare(previous)) {
+      continue;
+    }
 
     const record = buildRecord({
       modelValue,
@@ -161,6 +184,9 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
             quickRunCompareAnchorIterationId:
               previous.quickRunCompareAnchorIterationId,
           }
+          : {}),
+      ...(routeAnchorIterationId != null
+        ? { quickRunCompareAnchorIterationId: routeAnchorIterationId }
         : {}),
     };
     nextRecords[modelValue] = applyQuickRunExecutionSummary(
@@ -186,7 +212,11 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
       .find((iteration): iteration is EvalIteration => iteration !== undefined);
     const iteration =
       representativeIteration ??
-      (record.attemptId != null ? null : record.iteration);
+      (record.attemptId != null ||
+      (summaryIterations.some(({ iterationId }) => iterationId != null) &&
+        belongsToCurrentLiveCompare(record))
+        ? null
+        : record.iteration);
     if (iteration === record.iteration) continue;
 
     nextRecords[modelValue] = {
@@ -216,11 +246,10 @@ export function quickRunSummaryHistoryKey(
               {
                 modelValue,
                 compareRunId: record.quickRunCompareRunId ?? null,
+                anchorIterationId:
+                  record.quickRunCompareAnchorIterationId ?? null,
                 attemptId: record.attemptId ?? null,
-                iterationIds:
-                  summary.iterations?.map(
-                    ({ iterationId }) => iterationId ?? null,
-                  ) ?? null,
+                summary,
               },
             ]
           : [];

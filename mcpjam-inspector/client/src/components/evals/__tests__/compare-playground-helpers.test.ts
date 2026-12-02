@@ -340,6 +340,132 @@ describe("compare-playground-helpers", () => {
     expect(records["openai/gpt-4"]?.iteration?._id).toBe(retrySibling._id);
   });
 
+  it("keeps live Retry evidence until its exact saved representative loads", () => {
+    const modelValue = "openai/gpt-4";
+    const routeAnchor = makeIteration({
+      id: "iter-suite-anchor",
+      modelValue,
+      createdAt: 100,
+      suiteRunId: "suite-run",
+    });
+    const olderSibling = makeIteration({
+      id: "iter-old-suite-sibling",
+      modelValue,
+      createdAt: 200,
+      suiteRunId: "suite-run",
+    });
+    const savedRepresentative = makeIteration({
+      id: "iter-retry-representative",
+      modelValue,
+      createdAt: 300,
+      compareRunId: "compare-retry",
+    });
+    const summary = {
+      total: 2,
+      completed: 1,
+      failed: 1,
+      inProgress: 0,
+      iterations: [
+        { status: "failed" as const, result: "failed" as const },
+        {
+          iterationId: savedRepresentative._id,
+          status: "completed" as const,
+          result: "passed" as const,
+        },
+      ],
+    };
+    const liveTrace: NonNullable<CompareRunRecord["streamingTrace"]> = {
+      traceVersion: 1,
+      messages: [{ role: "assistant", content: "live answer" }],
+      widgetSnapshots: [
+        {
+          toolCallId: "widget-call",
+          toolName: "show_widget",
+          protocol: "mcp-apps",
+          serverId: "srv-1",
+          resourceUri: "ui://live-widget",
+          toolMetadata: { ui: { resourceUri: "ui://live-widget" } },
+        },
+      ],
+    };
+    const liveBrowserStep: NonNullable<
+      CompareRunRecord["streamingLiveBrowserSteps"]
+    >[number] = {
+      toolCallId: "browser-call",
+      stepIndex: 0,
+      promptIndex: 0,
+      action: "click",
+      screenshotUrl: "https://example.test/live-frame.png",
+      elapsedMs: 20,
+      ts: 1,
+    };
+    const liveRecord: CompareRunRecord = {
+      ...applyQuickRunExecutionSummary(
+        buildCompareRunRecord({
+          modelValue,
+          modelLabel: "GPT-4",
+          iteration: routeAnchor,
+        }),
+        summary,
+      ),
+      quickRunCompareRunId: "compare-retry",
+      quickRunCompareAnchorIterationId: routeAnchor._id,
+      attemptId: "attempt-retry",
+      streamingTrace: liveTrace,
+      streamingDraftMessages: [
+        { role: "assistant", content: "live draft message" },
+      ],
+      streamingLiveBrowserSteps: [liveBrowserStep],
+      streamingLiveBrowserFrameSequence: 4,
+      streamingMetrics: { tokensUsed: 42, toolCallCount: 3 },
+    };
+    const reconcile = (
+      iterations: ReturnType<typeof makeIteration>[],
+      existingRecord: CompareRunRecord,
+    ) =>
+      buildHistoricalCompareRunRecords({
+        selectedModelValues: [modelValue],
+        modelLabelByValue: { [modelValue]: "GPT-4" },
+        iterations,
+        existingRecords: { [modelValue]: existingRecord },
+        preferredIteration: routeAnchor,
+      })[modelValue];
+
+    const whileTraceLoads = reconcile(
+      [routeAnchor, olderSibling],
+      liveRecord,
+    );
+    expect(whileTraceLoads).toMatchObject({
+      status: "failed",
+      result: "failed",
+      iteration: null,
+      attemptId: "attempt-retry",
+      metrics: { durationMs: null, tokensUsed: 0, toolCallCount: 0 },
+      streamingTrace: liveTrace,
+      streamingLiveBrowserSteps: [liveBrowserStep],
+      streamingLiveBrowserFrameSequence: 4,
+      streamingMetrics: { tokensUsed: 42, toolCallCount: 3 },
+    });
+    expect(whileTraceLoads?.streamingDraftMessages).toEqual([
+      { role: "assistant", content: "live draft message" },
+    ]);
+
+    const afterTraceLoads = reconcile(
+      [routeAnchor, olderSibling, savedRepresentative],
+      whileTraceLoads!,
+    );
+    expect(afterTraceLoads).toMatchObject({
+      status: "failed",
+      result: "failed",
+      iteration: { _id: savedRepresentative._id },
+      metrics: { durationMs: 100, tokensUsed: 10, toolCallCount: 0 },
+      streamingTrace: liveTrace,
+      streamingLiveBrowserSteps: [liveBrowserStep],
+      streamingLiveBrowserFrameSequence: 4,
+      streamingMetrics: { tokensUsed: 42, toolCallCount: 3 },
+    });
+  });
+
   it("does not keep a non-anchor model's old suite row when its live summary names different IDs", () => {
     const modelA = "openai/gpt-4";
     const modelB = "anthropic/claude-3-5-sonnet";

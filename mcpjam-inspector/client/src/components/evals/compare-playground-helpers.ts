@@ -557,6 +557,7 @@ export function buildHistoricalCompareRunRecords(params: {
   testCase?: Pick<EvalCase, "models"> | null;
   existingRecords?: Record<string, CompareRunRecord>;
   preferredIteration?: EvalIteration | null;
+  quickRunCompareAnchorIterationId?: string | null;
   quickRunExecutionSummary?: QuickRunExecutionSummary;
   quickRunExecutionMessage?: string;
   quickRunExecutionSummaries?: QuickRunExecutionSummaryEntry[];
@@ -570,6 +571,7 @@ export function buildHistoricalCompareRunRecords(params: {
     testCase,
     existingRecords = {},
     preferredIteration = null,
+    quickRunCompareAnchorIterationId,
     quickRunExecutionSummary,
     quickRunExecutionMessage,
     quickRunExecutionSummaries,
@@ -585,6 +587,16 @@ export function buildHistoricalCompareRunRecords(params: {
     (key) => !selectedSet.has(key),
   );
   const preserveCompletedIterations = preferredIteration == null;
+  const executionSummaries = quickRunExecutionSummaries ??
+    (preferredIteration && quickRunExecutionSummary
+      ? [
+          {
+            iterationId: preferredIteration._id,
+            summary: quickRunExecutionSummary,
+            message: quickRunExecutionMessage,
+          },
+        ]
+      : []);
 
   // Keep only rows for the current compare selection; drop stale model keys.
   const nextRecords: Record<string, CompareRunRecord> = {};
@@ -599,7 +611,11 @@ export function buildHistoricalCompareRunRecords(params: {
     }
   }
 
-  if (iterations.length === 0 && !preferredIteration) {
+  if (
+    iterations.length === 0 &&
+    !preferredIteration &&
+    executionSummaries.length === 0
+  ) {
     return hadKeysNotInSelection ? nextRecords : existingRecords;
   }
 
@@ -648,17 +664,6 @@ export function buildHistoricalCompareRunRecords(params: {
       ? [preferredIteration, ...sortedIterations]
       : sortedIterations;
 
-  const executionSummaries = quickRunExecutionSummaries ??
-    (preferredIteration && quickRunExecutionSummary
-      ? [
-          {
-            iterationId: preferredIteration._id,
-            summary: quickRunExecutionSummary,
-            message: quickRunExecutionMessage,
-          },
-        ]
-      : []);
-
   for (const iteration of sourceIterations) {
     const modelValue = resolveQuickRunIterationModelValue(
       resolveIterationModelValue(iteration, null, entryValue),
@@ -680,6 +685,7 @@ export function buildHistoricalCompareRunRecords(params: {
     existingRecords,
     preserveCompletedIterations,
     preferredIteration,
+    quickRunCompareAnchorIterationId,
     latestIterationByModel,
     persistedIterations,
     executionSummaries,
