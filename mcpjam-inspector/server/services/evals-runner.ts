@@ -348,6 +348,7 @@ import {
   bearerForCleanup,
   bearerNow,
   bearerTurnAuthorization,
+  requiresDetachedDispatchScope,
   isBearerRefusal,
   type RunBearer,
 } from "../utils/run-bearer.js";
@@ -5110,6 +5111,7 @@ const runLocalIteration = async ({
   emit?: StreamEmit;
 }): Promise<EvalIterationOutcome> => {
   const turnAuthorization = bearerTurnAuthorization(convexAuthToken);
+  const detachedDispatch = requiresDetachedDispatchScope(convexAuthToken);
   const resolvedTest = resolveEvalTestCase(test);
   // A stored effort matters only to a case that invokes a model: a pinned-only
   // case never does, so a legacy value on it is inert, not refused.
@@ -5807,7 +5809,21 @@ const runLocalIteration = async ({
       turnTimeoutMs: budgets.turnTimeoutMs,
       turnRetries: budgets.turnRetries,
       ...(turnAuthorization
-        ? { authorizeBeforeExecute: () => turnAuthorization.getAuthorization() }
+        ? {
+            authorizeBeforeExecute: (serverId?: string) => {
+              if (detachedDispatch && (!runId || !iterationId)) {
+                throw new Error("Detached Suite dispatch scope is unavailable.");
+              }
+              const scope = runId && iterationId
+                ? {
+                    runId: String(runId),
+                    iterationId: String(iterationId),
+                    ...(serverId ? { serverId } : {}),
+                  }
+                : undefined;
+              return turnAuthorization.getAuthorization(scope);
+            },
+          }
         : {}),
       browser,
       mcpClientManager,
@@ -5833,12 +5849,23 @@ const runLocalIteration = async ({
       ...(effectiveSettings?.providerOptions
         ? { providerOptions: effectiveSettings.providerOptions }
         : {}),
-      ...(orgLocalUsage
+      ...(orgLocalUsage || turnAuthorization
         ? {
             beforeModelCall: async (workload: {
               tools: ToolSet;
               messages: ModelMessage[];
             }) => {
+              if (turnAuthorization) {
+                if (detachedDispatch && (!runId || !iterationId)) {
+                  throw new Error("Detached Suite dispatch scope is unavailable.");
+                }
+                await turnAuthorization.getAuthorization(
+                  runId && iterationId
+                    ? { runId: String(runId), iterationId: String(iterationId) }
+                    : undefined,
+                );
+              }
+              if (!orgLocalUsage) return llmModel;
               const admitted = await resolveOrgProviderRuntimeForTarget(
                 { projectId: orgLocalUsage.projectId },
                 orgLocalUsage.providerKey,
@@ -5867,8 +5894,9 @@ const runLocalIteration = async ({
                 String(modelDefinition.id),
               );
             },
-            onModelCallSettled: (event: LocalModelCallSettled) =>
-              postEvalOrgLocalUsage({
+            onModelCallSettled: (event: LocalModelCallSettled) => {
+              if (!orgLocalUsage) return;
+              return postEvalOrgLocalUsage({
                 context: orgLocalUsage,
                 event,
                 modelId: String(modelDefinition.id),
@@ -5887,7 +5915,8 @@ const runLocalIteration = async ({
                 runId,
                 convexAuthToken,
                 selectedServers,
-              }),
+              });
+            },
           }
         : {}),
       toolPolicyGate,

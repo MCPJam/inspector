@@ -4,6 +4,11 @@ import { prepareBackgroundRequestAuthorization } from "../chat-turn/persistence-
 import { BEARER_REFUSED_PREFIX, type RenewingBearer, type RunBearer } from "../../utils/run-bearer.js";
 import { HOSTED_MODE } from "../../config.js";
 import { isOrgBoundCredential } from "../../utils/org-bound-credential.js";
+import {
+  authorizeDetachedSuiteRunDispatch,
+  isSessionListUnavailable,
+} from "../../utils/v1-convex-token.js";
+import type { TurnDispatchScope } from "../turn-authorization.js";
 
 const MIN_RENEW_DELAY_MS = 2_000;
 const MIN_RETRY_DELAY_MS = 1_000;
@@ -96,8 +101,22 @@ function refusalOf(error: unknown): string | undefined {
 export async function startRequestRunBearer(
   getAuthorization: () => Promise<string>,
   now: () => number = Date.now,
+  authorizeBeforeDispatch?: (
+    authorization: string,
+    scope: TurnDispatchScope,
+  ) => Promise<void>,
+  initialAuthorizationFallback?: string,
 ): Promise<RequestRunBearer> {
-  let token = tokenFromAuthorization(await getAuthorization());
+  let authorization: string;
+  try {
+    authorization = await getAuthorization();
+  } catch (error) {
+    if (!initialAuthorizationFallback || !isSessionListUnavailable(error)) {
+      throw error;
+    }
+    authorization = initialAuthorizationFallback;
+  }
+  let token = tokenFromAuthorization(authorization);
   let expiresAt = expirationOf(token);
   if (expiresAt <= now()) throw new Error("Background run bearer is already expired.");
 
@@ -193,6 +212,7 @@ export async function startRequestRunBearer(
   scheduleRenewal();
 
   return {
+    requiresDetachedDispatchScope: authorizeBeforeDispatch !== undefined,
     current() {
       if (stopped) throw new Error(`${BEARER_REFUSED_PREFIX}stopped`);
       if (refusal) {
@@ -203,7 +223,7 @@ export async function startRequestRunBearer(
       if (expiresAt <= now()) throw new Error(`${BEARER_REFUSED_PREFIX}expired`);
       return token;
     },
-    async authorizeForDispatch() {
+    async authorizeForDispatch(scope) {
       const errorForRefusal = () => refusalCause === undefined
         ? new Error(`${BEARER_REFUSED_PREFIX}${refusal ?? "stopped"}`)
         : new Error(`${BEARER_REFUSED_PREFIX}${refusal}`, { cause: refusalCause });
@@ -212,6 +232,11 @@ export async function startRequestRunBearer(
       let authorization: string;
       try {
         authorization = await getAuthorization();
+        if (authorizeBeforeDispatch) {
+          if (!scope) throw new Error("Detached Suite dispatch scope is required.");
+          await authorizeBeforeDispatch(authorization, scope);
+          if (stopped || refusal) throw errorForRefusal();
+        }
       } catch (error) {
         if (stopped || refusal) throw errorForRefusal();
         refuse(refusalOf(error) ?? "dispatch_authorization_failed", error);
@@ -282,10 +307,16 @@ export async function prepareEvalRunBearer(
   c: Context,
   projectId: string,
   originalBearer: string,
-  options: { includeNativeApiKey?: boolean } = {},
+  options: {
+    includeNativeApiKey?: boolean;
+    includeDetachedRunOrigin?: boolean;
+    retryWhenSessionListUnavailable?: boolean;
+  } = {},
 ): Promise<RunBearer> {
   const getAuthorization = await prepareBackgroundRequestAuthorization(c, projectId, {
     includeNativeApiKey: options.includeNativeApiKey,
+    includeDetachedRunOrigin: options.includeDetachedRunOrigin,
+    retryWhenSessionListUnavailable: options.retryWhenSessionListUnavailable,
   });
   if (!getAuthorization) {
     const method = c.get("authMethod");
@@ -294,5 +325,15 @@ export async function prepareEvalRunBearer(
     }
     return originalBearer;
   }
-  return startRequestRunBearer(getAuthorization);
+  return startRequestRunBearer(
+    getAuthorization,
+    Date.now,
+    options.includeDetachedRunOrigin
+      ? (authorization, scope) =>
+          authorizeDetachedSuiteRunDispatch(authorization, scope)
+      : undefined,
+    options.retryWhenSessionListUnavailable
+      ? `Bearer ${originalBearer}`
+      : undefined,
+  );
 }

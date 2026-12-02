@@ -19,9 +19,14 @@ export interface TurnAuthorizationOwner {
   sessionId: string;
   organizationId?: string;
 }
+export type TurnDispatchScope = {
+  runId: string;
+  iterationId: string;
+  serverId?: string;
+};
 export interface TurnAuthorization {
   start(turnId: string, writer: { write(chunk: UIMessageChunk): void }): void;
-  getAuthorization(): Promise<string>;
+  getAuthorization(scope?: TurnDispatchScope): Promise<string>;
   /** Terminal cleanup may verify the last token after active renewal was revoked. */
   getCleanupAuthorization(): Promise<string>;
   dispose(): void;

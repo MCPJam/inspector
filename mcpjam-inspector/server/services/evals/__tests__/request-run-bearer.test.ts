@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BEARER_REFUSED_PREFIX, bearerForDispatch, bearerTurnAuthorization, createSwitchableRunBearer } from "../../../utils/run-bearer.js";
 import { startRequestRunBearer } from "../request-run-bearer.js";
+import { ErrorCode, WebRouteError } from "../../../routes/web/errors.js";
 
 function token(expiresAt: number): string {
   const payload = Buffer.from(JSON.stringify({ exp: Math.floor(expiresAt / 1_000) })).toString("base64url");
@@ -35,6 +36,49 @@ describe("request-scoped eval run bearer", () => {
     bearer.stop();
     await vi.advanceTimersByTimeAsync(20_000);
     expect(getAuthorization).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the launch bearer while a stale session list makes setup retryable", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_500_000);
+    const initial = token(Date.now() + 6_000);
+    const renewed = token(Date.now() + 9_000);
+    const unavailable = new WebRouteError(
+      503,
+      ErrorCode.SERVER_UNREACHABLE,
+      "Session check unavailable",
+      { reason: "SESSION_CHECK_UNAVAILABLE" },
+    );
+    const getAuthorization = vi.fn()
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValueOnce(`Bearer ${renewed}`);
+
+    const bearer = await startRequestRunBearer(
+      getAuthorization,
+      Date.now,
+      undefined,
+      `Bearer ${initial}`,
+    );
+
+    expect(bearer.current()).toBe(initial);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(bearer.current()).toBe(renewed);
+    expect(getAuthorization).toHaveBeenCalledTimes(2);
+    bearer.stop();
+  });
+
+  it("does not use the launch bearer for unrelated setup failures", async () => {
+    const failure = new WebRouteError(503, ErrorCode.SERVER_UNREACHABLE, "Other failure");
+    const getAuthorization = vi.fn().mockRejectedValue(failure);
+
+    await expect(
+      startRequestRunBearer(
+        getAuthorization,
+        Date.now,
+        undefined,
+        `Bearer ${token(Date.now() + 6_000)}`,
+      ),
+    ).rejects.toBe(failure);
   });
 
   it("refuses further work after scope renewal is denied but retains the last token for finalization", async () => {

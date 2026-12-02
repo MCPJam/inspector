@@ -714,6 +714,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
 
     expect(mcpClientManager.executeTool).toHaveBeenCalledTimes(1);
     expect(authorizeForDispatch).toHaveBeenCalledTimes(2);
+    expect(authorizeForDispatch.mock.calls).toEqual([[undefined], [undefined]]);
     expect(result?.quickRunIterationOutcomes?.[0].evaluation.passed).toBe(
       false,
     );
@@ -726,6 +727,73 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       status: "failed",
       error: "SESSION_REVOKED",
     });
+  });
+
+  it("records a saved Suite terminal failure after revocation", async () => {
+    const config: Parameters<typeof runEvalSuiteWithAiSdk>[0] =
+      buildQuickRunConfig();
+    config.runId = "saved-suite-run";
+    const recorder: NonNullable<
+      Parameters<typeof runEvalSuiteWithAiSdk>[0]["recorder"]
+    > = {
+      runId: "saved-suite-run",
+      suiteId: "suite-1",
+      startIteration: vi.fn().mockResolvedValue("saved-iteration"),
+      finishIteration: vi.fn().mockResolvedValue(undefined),
+      finalize: vi.fn().mockResolvedValue(undefined),
+    };
+    config.recorder = recorder;
+    config.config.tests[0] = {
+      title: "Two saved pinned calls",
+      query: "",
+      runs: 1,
+      ...LOCAL_EVAL_MODEL,
+      expectedToolCalls: [],
+      steps: ["first", "second"].map((id) => ({
+        id,
+        kind: "toolCall" as const,
+        serverName: "Asana",
+        toolName: "search-products",
+        arguments: { query: id },
+      })),
+      testCaseId: "case-1",
+    };
+    let revoked = false;
+    const authorizeForDispatch = vi.fn(async () => {
+      if (revoked) throw new Error("SESSION_REVOKED");
+      return "dispatch-token";
+    });
+    config.convexAuthToken = {
+      current: () => "launch-token",
+      authorizeForDispatch,
+      requiresDetachedDispatchScope: true,
+      last: () => "launch-token",
+      onRenew: () => {},
+    };
+    mcpClientManager.executeTool.mockImplementationOnce(async () => {
+      revoked = true;
+      return { content: [{ type: "text", text: "Allowed" }] };
+    });
+
+    await runEvalSuiteWithAiSdk(config);
+
+    expect(mcpClientManager.executeTool).toHaveBeenCalledTimes(1);
+    expect(authorizeForDispatch).toHaveBeenCalledTimes(2);
+    expect(authorizeForDispatch.mock.calls[0]?.[0]).toMatchObject({
+      runId: "saved-suite-run",
+      iterationId: "saved-iteration",
+    });
+    expect(authorizeForDispatch.mock.calls[1]?.[0]).toMatchObject({
+      runId: "saved-suite-run",
+      iterationId: "saved-iteration",
+    });
+    expect(recorder.finishIteration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        iterationId: "saved-iteration",
+        status: "failed",
+        error: "SESSION_REVOKED",
+      }),
+    );
   });
 
   it("keeps string-auth pinned-only local callers on their existing dispatch", async () => {

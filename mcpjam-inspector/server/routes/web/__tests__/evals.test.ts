@@ -853,7 +853,12 @@ describe("web routes — evals", () => {
       message: "Eval run started. Results will appear shortly.",
     });
     expect(prepareEvalRunMock).toHaveBeenCalledTimes(1);
-    expect(requestRunBearerMock).toHaveBeenCalledWith(expect.anything(), "project-1", expect.any(String));
+    expect(requestRunBearerMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "project-1",
+      expect.any(String),
+      { includeDetachedRunOrigin: false },
+    );
     expect(prepareEvalRunMock.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({
         ...runSuiteBody,
@@ -1450,12 +1455,15 @@ describe("web routes — evals", () => {
   });
 
   it("allows guests to run full eval suites", async () => {
-    prepareEvalRunMock.mockResolvedValueOnce({
-      suiteId: "guest-suite-1",
-      runId: "guest-run-1",
-      caseUpsert: { committed: [], failed: [] },
-      recorder: { finalize: vi.fn().mockResolvedValue(undefined) },
-      execute: vi.fn().mockResolvedValue(undefined),
+    prepareEvalRunMock.mockImplementationOnce(async (_manager, request) => {
+      await request.createRunBearer?.("guest-project-1");
+      return {
+        suiteId: "guest-suite-1",
+        runId: "guest-run-1",
+        caseUpsert: { committed: [], failed: [] },
+        recorder: { finalize: vi.fn().mockResolvedValue(undefined) },
+        execute: vi.fn().mockResolvedValue(undefined),
+      };
     });
 
     const { app } = createEvalsTestApp();
@@ -1484,6 +1492,12 @@ describe("web routes — evals", () => {
     );
 
     expect(response.status).toBe(202);
+    expect(requestRunBearerMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "guest-project-1",
+      expect.any(String),
+      { includeDetachedRunOrigin: false },
+    );
     expect(prepareEvalRunMock).toHaveBeenCalledTimes(1);
     expect(prepareEvalRunMock.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({

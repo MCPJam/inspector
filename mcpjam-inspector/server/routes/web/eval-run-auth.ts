@@ -52,6 +52,11 @@ export async function prepareWebEvalRunBearer(
   originalBearer: string,
   managerBearer: SwitchableRunBearer,
 ): Promise<SwitchableRunBearer> {
-  managerBearer.switchTo(await prepareEvalRunBearer(c, projectId, originalBearer));
+  const includeDetachedRunOrigin =
+    c.get("authMethod") === "authkit_jwt" && !c.get("guestId");
+  managerBearer.switchTo(await prepareEvalRunBearer(c, projectId, originalBearer, {
+    includeDetachedRunOrigin,
+    retryWhenSessionListUnavailable: !c.get("guestId"),
+  }));
   return managerBearer;
 }
