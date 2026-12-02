@@ -153,6 +153,36 @@ describe("step-executor", () => {
     30_000,
   );
 
+  it.each(["approve", "deny"] as const)(
+    "finishes the iteration when presenting a saved %s fails",
+    async (approval) => {
+      const handlers = makeHandlers();
+      const result = await executeSteps({
+        steps: [
+          {
+            id: "decision",
+            kind: "toolCall",
+            serverName: "viewer",
+            toolName: "create_view",
+            arguments: {},
+            approval,
+          },
+          { id: "next", kind: "prompt", prompt: "Continue" },
+        ],
+        state: createStepExecutionState({
+          toolDeclarations: [{ serverKey: "viewer", name: "create_view" }],
+        }),
+        browser: makeBrowser(),
+        handlers,
+        resolveDeniedToolServer: () => "viewer",
+        onScriptedApproval: vi.fn().mockRejectedValue(new Error("Browser closed")),
+      });
+      expect(result.iterationError).toBe('Could not present the saved approval for "create_view".');
+      expect(handlers.onToolCall).not.toHaveBeenCalled();
+      expect(handlers.onPrompt).not.toHaveBeenCalled();
+    },
+  );
+
   it("fails a saved denial for an undeclared tool without invoking it", async () => {
     const handlers = makeHandlers();
     const result = await executeSteps({
@@ -330,6 +360,31 @@ describe("step-executor", () => {
     // ...so the single "tool was called" check passes even though no model
     // step ever called `checkout`.
     expect(state.assertionResults[0]!.passed).toBe(true);
+    expect(stepsVerdict(state).passed).toBe(true);
+  });
+
+  it("traces an interact click the app made no tool call for, without failing the step", async () => {
+    const click = (id: string): TestStep => ({
+      id,
+      kind: "interact",
+      toolName: "view-cart",
+      action: { kind: "click", target: { role: { role: "button", name: "Checkout" } } },
+    });
+    const note = 'The click on "Checkout" made no app tool call within 2050 ms';
+    const browser = makeBrowser({
+      replayInteractStep: vi.fn()
+        .mockResolvedValueOnce({ ok: true, traceNote: note })
+        .mockResolvedValueOnce({ ok: true, widgetToolCalls: [{ name: "checkout", args: {}, ok: true, elapsedMs: 2 }] }),
+    });
+    const state = createStepExecutionState();
+    const onClientDecision = vi.fn();
+
+    await executeSteps({ steps: [click("quiet"), click("calls")], state, browser, handlers: makeHandlers(), onClientDecision });
+
+    expect(state.spans).toEqual([
+      expect.objectContaining({ name: note, category: "step", authoredStepId: "quiet", toolName: "view-cart", status: "ok" }),
+    ]);
+    expect(onClientDecision).toHaveBeenCalledExactlyOnceWith(state.spans[0]);
     expect(stepsVerdict(state).passed).toBe(true);
   });
 

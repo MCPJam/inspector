@@ -257,6 +257,23 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/directory-submissions/{submissionId}/evals/export":
     "exportDirectorySubmissionTestCases",
 
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs":
+    "getPublishingPack",
+  "post /projects/{projectId}/directory-submissions/{submissionId}/packs/generate":
+    "generatePublishingPack",
+  "patch /projects/{projectId}/directory-submissions/{submissionId}/packs":
+    "updatePublishingPack",
+  "post /projects/{projectId}/directory-submissions/{submissionId}/packs/verify-video":
+    "verifyPublishingPackVideo",
+  "post /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions":
+    "savePublishingPackRevision",
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions":
+    "listPublishingPackRevisions",
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs/compare":
+    "comparePublishingPack",
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions/{number}/download":
+    "downloadPublishingPack",
+
   // Persisted conformance runs
   "post /projects/{projectId}/servers/{serverId}/conformance-runs":
     "startConformanceRun",
@@ -599,6 +616,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
 
   // Agent Playground
   "post /chat-sessions/messages": "sendChatMessage",
+  "get /chat-sessions/turns/{turnId}/approvals": "getChatTurnApprovals",
+  "post /chat-sessions/turns/{turnId}/approvals": "respondToChatTurnApproval",
   "get /chat-sessions/{sessionId}": "getChatSession",
   "get /chat-sessions/{sessionId}/trace": "getChatSessionTrace",
   // Session exports

@@ -71,6 +71,19 @@ export interface UndeclaredProbe {
    * "the probe never got onto the wire".
    */
   reachedWire?: boolean;
+  /** The HTTP status a `-32021` rejection came on, when it came over HTTP. */
+  httpStatus?: number;
+}
+
+/**
+ * A `-32021` over HTTP that did not come on `400 Bad Request`. 2026-07-28
+ * basic/index.mdx:393: "On HTTP, the response status MUST be 400 Bad Request."
+ * Unknown status (stdio) is not judged.
+ */
+export function rejectedOnWrongStatus(probe: {
+  httpStatus?: number;
+}): boolean {
+  return probe.httpStatus !== undefined && probe.httpStatus !== 400;
 }
 
 export function describeUndeclaredProbe(probe: UndeclaredProbe): string {
@@ -92,7 +105,9 @@ export function describeUndeclaredProbe(probe: UndeclaredProbe): string {
     case "unsupported":
       return `${probe.method} is not implemented (-32601)`;
     case "rejected":
-      return `${probe.method} was rejected with -32021`;
+      return rejectedOnWrongStatus(probe)
+        ? `${probe.method} was rejected with -32021 on HTTP ${probe.httpStatus}; on HTTP it must come with 400 Bad Request`
+        : `${probe.method} was rejected with -32021`;
   }
 }
 
@@ -114,23 +129,53 @@ export function findRawResult(
   return undefined;
 }
 
-export function findRawTaskResponse(
-  messages: unknown[]
-): RawTaskResponse | undefined {
-  for (const message of messages) {
-    if (!isRecord(message)) continue;
-    const result = isRecord(message.result) ? message.result : undefined;
-    if (!result) continue;
-    if (typeof result.taskId !== "string" || result.taskId.length === 0) {
-      continue;
-    }
-    return {
-      taskId: result.taskId,
-      resultType: result.resultType,
-      discriminated: result.resultType === "task",
-    };
+/**
+ * A result whose `resultType` names something other than a task. "The
+ * discriminator is the `resultType` field", and only `"task"` marks a
+ * `CreateTaskResult` (tasks.md, Polymorphic Results), so a `"complete"`
+ * result is the request's standard result even when it carries a `taskId`.
+ */
+export function isDeclaredNonTaskResult(result: unknown): boolean {
+  return (
+    isRecord(result) &&
+    typeof result.resultType === "string" &&
+    result.resultType !== "task"
+  );
+}
+
+/** A tool call can refresh tools/list and retry. Grade only its final attempt. */
+export function findToolCallResult(sent: unknown[], received: unknown[]) {
+  for (let index = sent.length - 1; index >= 0; index--) {
+    const request = sent[index];
+    if (!isRecord(request) || request.method !== "tools/call") continue;
+    const id = request.id;
+    if (typeof id !== "string" && typeof id !== "number") return undefined;
+    const response = received.find(
+      (message) => isRecord(message) && message.id === id && "result" in message
+    );
+    return isRecord(response) && isRecord(response.result)
+      ? response.result
+      : undefined;
   }
   return undefined;
+}
+
+export function readRawTaskResponse(
+  result: Record<string, unknown> | undefined
+): RawTaskResponse | undefined {
+  if (
+    !result ||
+    typeof result.taskId !== "string" ||
+    !result.taskId ||
+    isDeclaredNonTaskResult(result)
+  ) {
+    return undefined;
+  }
+  return {
+    taskId: result.taskId,
+    resultType: result.resultType,
+    discriminated: result.resultType === "task",
+  };
 }
 
 export function findRawTaskStates(

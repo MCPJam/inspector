@@ -62,6 +62,8 @@ export type EvalSuiteSettingRow = {
   | { excluded: string; api?: never; op?: never }
 );
 
+export const EVAL_SETUP_CLEANUP_SCRIPTS_LABEL = "Setup and cleanup scripts";
+
 export const EVAL_SUITE_SETTINGS_MANIFEST = [
   {
     key: "name",
@@ -281,7 +283,7 @@ export const EVAL_SUITE_SETTINGS_MANIFEST = [
     // Bash before and after the run and each iteration, keyed as the suite
     // stores it so revision history labels it with this row's name.
     key: "scripts",
-    label: "Setup and cleanup",
+    label: EVAL_SETUP_CLEANUP_SCRIPTS_LABEL,
     api: "settings.scripts",
   },
   {

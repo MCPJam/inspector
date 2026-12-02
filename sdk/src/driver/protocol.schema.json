@@ -269,7 +269,8 @@
                   "cancelled",
                   "timed_out",
                   "setup_failed",
-                  "skipped"
+                  "skipped",
+                  "left_recording"
                 ]
               },
               "metadata": {
@@ -444,7 +445,8 @@
                   "cancelled",
                   "timed_out",
                   "setup_failed",
-                  "skipped"
+                  "skipped",
+                  "left_recording"
                 ]
               },
               "metadata": {
@@ -1221,7 +1223,8 @@
                   "cancelled",
                   "timed_out",
                   "setup_failed",
-                  "skipped"
+                  "skipped",
+                  "left_recording"
                 ]
               },
               "metadata": {
@@ -1481,7 +1484,8 @@
                   "cancelled",
                   "timed_out",
                   "setup_failed",
-                  "skipped"
+                  "skipped",
+                  "left_recording"
                 ]
               },
               "metadata": {
@@ -1656,7 +1660,8 @@
                   "cancelled",
                   "timed_out",
                   "setup_failed",
-                  "skipped"
+                  "skipped",
+                  "left_recording"
                 ]
               },
               "metadata": {
@@ -5081,7 +5086,8 @@
                   "cancelled",
                   "timed_out",
                   "setup_failed",
-                  "skipped"
+                  "skipped",
+                  "left_recording"
                 ]
               },
               "metadata": {
@@ -5493,7 +5499,8 @@
                   "cancelled",
                   "timed_out",
                   "setup_failed",
-                  "skipped"
+                  "skipped",
+                  "left_recording"
                 ]
               },
               "metadata": {
