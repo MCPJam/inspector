@@ -78,6 +78,26 @@ describe("resolveHostTraceContext", () => {
     ).toEqual({ toolCalls: false });
   });
 
+  it.each([
+    ["an empty agentLoop", { agentLoop: "", harness: "claude-code" }],
+    ["a false agentLoop", { agentLoop: false, harness: "claude-code" }],
+  ])(
+    "a harness still never sends beside %s, which is not nullish",
+    (_label, host) => {
+      expect(
+        resolveHostTraceContext(withSetting({ toolCalls: true }, host))
+      ).toEqual({ toolCalls: false });
+    }
+  );
+
+  it("a host with neither field honours its saved setting", () => {
+    expect(
+      resolveHostTraceContext(
+        withSetting({ toolCalls: true }, { agentLoop: null, harness: null })
+      )
+    ).toEqual({ toolCalls: true });
+  });
+
   it("follows the emulated product on the built-in templates", () => {
     const sends = HOST_TEMPLATE_IDS.filter(
       (id) => resolveHostTraceContext(seedHostTemplate(id)).toolCalls

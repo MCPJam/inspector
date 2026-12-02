@@ -85,7 +85,7 @@ export function resolveHostTraceContext(
   host: TraceContextHost | null | undefined
 ): { toolCalls: boolean } {
   if (!host) return { toolCalls: true };
-  if (host.agentLoop ?? host.harness) return { toolCalls: false };
+  if (host.agentLoop || host.harness) return { toolCalls: false };
   const setting = readTraceContextHostSetting(host);
   return { toolCalls: setting.kind === "valid" && setting.toolCalls };
 }
