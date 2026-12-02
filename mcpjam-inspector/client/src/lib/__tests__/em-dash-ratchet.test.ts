@@ -217,7 +217,7 @@ const LEGACY_EM_DASH_COPY = new Map<string, number>([
   ["components/swarms/new-swarm-running-step.tsx", 2],
   ["components/swarms/run-scorecard.tsx", 1],
   ["components/swarms/swarm-run-detail.tsx", 3],
-  ["components/swarms/swarm-target-composer.tsx", 3],
+  ["components/swarms/swarm-target-composer.tsx", 2],
   ["components/swarms/SwarmsTab.tsx", 8],
   ["components/TasksTab.tsx", 4],
   ["components/tracing/HttpExchangeDetails.tsx", 2],

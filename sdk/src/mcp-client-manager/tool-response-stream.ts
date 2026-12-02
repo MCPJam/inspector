@@ -5,6 +5,18 @@ import type {
   TransportSendOptions,
 } from "@modelcontextprotocol/client";
 
+/**
+ * A Streamable HTTP response stream that ended before the call's result. Its
+ * own name, not the client's `CONNECTION_CLOSED`, which the manager's lookups
+ * read as an abort; trace spans classify it as a closed connection.
+ */
+export class ToolResponseStreamEndedError extends Error {
+  constructor() {
+    super("Tool response stream ended before a result");
+    this.name = "ToolResponseStreamEndedError";
+  }
+}
+
 /** The transport owns resumability; a terminal missing response rejects only
  * that request's send promise, which the protocol already observes. */
 export function guardToolResponseStreams(inner: Transport): Transport {
@@ -71,7 +83,7 @@ export function guardToolResponseStreams(inner: Transport): Transport {
             try { options?.onRequestStreamEnd?.(); }
             finally {
               this.settle(id, unfinished
-                ? new Error("Tool response stream ended before a result") : undefined);
+                ? new ToolResponseStreamEndedError() : undefined);
             }
           },
         })]);

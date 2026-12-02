@@ -243,7 +243,6 @@
   "serverCatalogQueries:getProjectCatalogConnections",
   "serverCatalogQueries:searchCatalogServers",
   "serverInspections:diffInspectionRevisions",
-  "serverInspections:getEnvironmentToolInventory",
   "serverInspections:getInspectionRevision",
   "serverInspections:getLatestInspection",
   "serverInspections:listInspectionRevisions",
