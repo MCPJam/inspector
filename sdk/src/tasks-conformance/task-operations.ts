@@ -62,12 +62,17 @@ export class TaskOperations {
     knownTask: boolean,
     sent: unknown[],
     received: unknown[]
-  ): Promise<boolean> {
-    if (knownTask) return true;
+  ): Promise<
+    | { outcome: "task" }
+    | { outcome: "no-task" }
+    | { outcome: "errored"; message: string }
+  > {
+    if (knownTask) return { outcome: "task" };
     this.config.signal?.throwIfAborted();
     const sentBefore = sent.length;
     const receivedBefore = received.length;
     let decoded: unknown;
+    let failure: unknown;
     try {
       decoded = await manager.executeTool(
         serverId,
@@ -75,16 +80,36 @@ export class TaskOperations {
         this.config.toolArguments ?? {},
         { allowTaskResult: true }
       );
-    } catch {
+    } catch (error) {
       // Decoding may refuse a malformed task; the wire below still shows it.
       this.config.signal?.throwIfAborted();
+      failure = error;
     }
-    if (this.extractTaskId("extension", decoded) !== undefined) return true;
     const raw = findToolCallResult(
       sent.slice(sentBefore),
       received.slice(receivedBefore)
     );
-    return raw?.resultType === "task" || readRawTaskResponse(raw) !== undefined;
+    // A standard result ("complete") is not a task, whatever members it
+    // carries, the same rule the creation path applies.
+    const taskId =
+      raw && isDeclaredNonTaskResult(raw)
+        ? undefined
+        : (this.extractTaskId("extension", decoded) ??
+          readRawTaskResponse(raw)?.taskId ??
+          (raw?.resultType === "task" ? "" : undefined));
+    if (taskId !== undefined) {
+      // The probe made a real task only to learn the tool makes one; cancel
+      // it so the run leaves nothing working on the server. Best effort.
+      if (taskId) {
+        await manager.cancelTaskExt(serverId, taskId).catch(() => {
+          this.config.signal?.throwIfAborted();
+        });
+      }
+      return { outcome: "task" };
+    }
+    return failure !== undefined && raw === undefined
+      ? { outcome: "errored", message: errorMessage(failure) }
+      : { outcome: "no-task" };
   }
 
   /**

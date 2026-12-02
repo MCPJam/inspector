@@ -26,6 +26,7 @@ import {
 
 const T4: MCPTasksCheckId = "tasks-undeclared-creation-refused";
 const FAILING_TOOL = "always-fails";
+const COMPLETE_WITH_TASK_ID = "complete-with-task-id";
 
 const opened: ServedExtensionTasksFixture[] = [];
 
@@ -54,6 +55,15 @@ async function run(
         result: {
           content: [{ type: "text", text: "This tool always fails." }],
           isError: true,
+        },
+      },
+      // A standard result (resultType "complete") that carries a taskId
+      // member: not a task (tasks.md, Polymorphic Results).
+      [COMPLETE_WITH_TASK_ID]: {
+        mode: "sync",
+        result: {
+          content: [{ type: "text", text: "plain" }],
+          taskId: "not-a-task",
         },
       },
     },
@@ -85,11 +95,22 @@ describe("T4 with a tool that never makes a task (T4.W1)", () => {
     expect(check.error?.message).toMatch(/never makes a task/);
   });
 
+  it("does not count a declared complete result that carries a taskId as a task", async () => {
+    const { check } = await run(COMPLETE_WITH_TASK_ID, [T4]);
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+    expect(check.error?.message).toMatch(/never makes a task/);
+  });
+
   it("still passes a task tool the server keeps from an undeclared client (alone)", async () => {
     const { check, fixture } = await run(TASK_TOOL_NAME, [T4]);
     expect(check.status).toBe("passed");
-    // The declared call T4 sent to find out made exactly one task.
+    // The declared call T4 sent to find out made exactly one task, and T4
+    // cancelled it: the probe leaves no task running on the server.
     expect(fixture.tasks()).toHaveLength(1);
+    expect(fixture.tasks()[0]?.cancelRequested).toBe(true);
   });
 
   it("still passes a task tool in the full suite", async () => {
