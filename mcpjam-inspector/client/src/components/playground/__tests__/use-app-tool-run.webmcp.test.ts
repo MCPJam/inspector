@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { InMemoryTransport } from "@modelcontextprotocol/client";
+import type { JSONRPCMessage } from "@modelcontextprotocol/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppToolInvocationLog, useAppToolsRegistry } from "@mcpjam/widget-react";
 import { track } from "@/lib/analytics";

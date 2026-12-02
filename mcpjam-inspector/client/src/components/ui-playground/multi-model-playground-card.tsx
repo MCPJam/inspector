@@ -724,8 +724,10 @@ export function MultiModelPlaygroundCard({
   ]);
 
   const appReopenKey = useAppSessionReopenKey(chatSessionId, appSessionScopeId);
-  // Reopening the source starts a fresh workspace at the same persisted address.
+  // Reopening the source starts a fresh workspace at the same persisted address:
+  // the reopen key only makes this a new object.
   const laneScope = useMemo(() => {
+    void appReopenKey;
     const pluginWorkspace = laneWorkspaceForSession(appSessionScopeId);
     return pluginWorkspace && laneIdentity
       ? {

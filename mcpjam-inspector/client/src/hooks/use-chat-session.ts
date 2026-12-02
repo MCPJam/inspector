@@ -3272,6 +3272,7 @@ export function useChatSession(
       setLiveTraceState((current) => applyLiveTraceEvent(current, part.data));
     },
     [
+      appSessionScopeIdRef,
       hostedProjectId,
       hostedHostId,
       hostedPresentationHostId,
@@ -4551,6 +4552,7 @@ export function useChatSession(
         : {}),
     });
   }, [
+    appSessionScopeIdRef,
     savedClientSendGuard,
     options.savedClientConfig,
     selectedModel,
@@ -5523,7 +5525,12 @@ export function useChatSession(
         setChatSessionId(hydration.sessionId, hydration.appSessionScopeId);
       });
     },
-    [clearPendingSessionHydration, baseSetMessages, syncResumedVersion],
+    [
+      clearPendingSessionHydration,
+      baseSetMessages,
+      setChatSessionId,
+      syncResumedVersion,
+    ],
   );
 
   const [traceTranscriptFromUi, setTraceTranscriptFromUi] = useState<
@@ -5762,7 +5769,7 @@ export function useChatSession(
         return nextMessages;
       });
     },
-    [baseSetMessages],
+    [baseSetMessages, setChatSessionId],
   );
 
   useLayoutEffect(() => {
@@ -6166,6 +6173,7 @@ export function useChatSession(
     onResetRef.current?.("reset");
   }, [
     clearPendingSessionHydration,
+    setChatSessionId,
     setMessages,
     syncResumedVersion,
     syncRestoredToolRenderOverrides,
@@ -6621,7 +6629,7 @@ export function useChatSession(
         ? { chatSessionId: forkSessionId }
         : null;
     },
-    [startChatWithMessages],
+    [appSessionScopeIdRef, startChatWithMessages],
   );
 
   const loadChatSession = useCallback(
@@ -6831,6 +6839,7 @@ export function useChatSession(
       }
     },
     [
+      appSessionScopeIdRef,
       queueSessionHydration,
       setSystemPrompt,
       seedReasoningEffort,
@@ -7031,6 +7040,7 @@ export function useChatSession(
     // scope for Phase 2; the target key covers it the moment it lands.)
   }, [
     getAccessToken,
+    setChatSessionId,
     hostedScenarioId,
     hostedEnvironmentId,
     hostedTargetKeyValue,

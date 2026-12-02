@@ -1992,14 +1992,14 @@ export function PlaygroundMain({
   const themePreset = usePreferencesStore((s) => s.themePreset);
   const effectiveThreadTheme = extractHostTheme(hostContext) ?? globalThemeMode;
   const appReopenKey = useAppSessionReopenKey(chatSessionId, appSessionScopeId);
-  // Reopening the source starts a new inline workspace at the same address.
-  const extensionScope = useMemo(
-    () =>
-      extensionIdentity && !multiModelEnabled
-        ? chatOwnerScope(extensionIdentity, appSessionScopeId)
-        : null,
-    [extensionIdentity, appSessionScopeId, multiModelEnabled, appReopenKey],
-  );
+  // Reopening the source starts a new inline workspace at the same address:
+  // the reopen key only makes this a new object.
+  const extensionScope = useMemo(() => {
+    void appReopenKey;
+    return extensionIdentity && !multiModelEnabled
+      ? chatOwnerScope(extensionIdentity, appSessionScopeId)
+      : null;
+  }, [extensionIdentity, appSessionScopeId, multiModelEnabled, appReopenKey]);
   // The servers a hidden environment's plugins add to this chat's turns. Empty
   // unless the chat actually carries them (see `hiddenEnvironmentActive`), so
   // nothing claims a plugin ran on a turn that ran without it.
@@ -4987,7 +4987,9 @@ export function PlaygroundMain({
       );
 
     if (pendingExecution.renderOverride) {
-      injectedAppScopeRef.current = appSessionScopeId;
+      // Read through the ref: a scope change must not re-inject this execution.
+      injectedAppScopeRef.current =
+        currentHistoryTargetRef.current.appSessionScopeId;
       setInjectedToolRenderOverrides((prev) => ({
         ...prev,
         [toolCallId]: pendingExecution.renderOverride!,
