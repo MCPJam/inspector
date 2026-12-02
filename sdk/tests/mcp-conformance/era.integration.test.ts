@@ -25,6 +25,14 @@ import {
  * must be served over an actual port rather than driven in-process.
  */
 
+function isLocalOrigin(origin: string): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
 interface ServedFixture {
   url: string;
   close: () => Promise<void>;
@@ -33,8 +41,19 @@ interface ServedFixture {
 async function serveFixtureOnPort(
   options: BuildFixtureServerOptions = {},
 ): Promise<ServedFixture> {
-  const handler = createFixtureHandler(options);
-  const httpServer = http.createServer(toNodeHandler(handler));
+  const handler = toNodeHandler(createFixtureHandler(options));
+  // Every revision says a server MUST validate Origin and, since 2025-11-25,
+  // answer a foreign one with 403. The fixture does it in front of the
+  // handler, as a local server would, so the Origin check has a conforming
+  // server to grade on both eras.
+  const httpServer = http.createServer((req, res) => {
+    const origin = req.headers.origin;
+    if (origin !== undefined && !isLocalOrigin(origin)) {
+      res.writeHead(403).end();
+      return;
+    }
+    void handler(req, res);
+  });
   await new Promise<void>((resolve) =>
     httpServer.listen(0, "127.0.0.1", resolve)
   );
@@ -63,8 +82,6 @@ const LEGACY_ONLY: MCPCheckId[] = [
   "logging-set-level",
   "server-sse-polling-session",
   "server-sse-streams-functional",
-  "localhost-host-rebinding-rejected",
-  "localhost-host-valid-accepted",
 ];
 
 // Neutral checks that carry real surface on the modern fixture — must pass.
@@ -75,6 +92,8 @@ const MODERN_PASSING: MCPCheckId[] = [
   "prompts-list",
   "resources-list",
   "protocol-invalid-method-error",
+  // 2026-07-28 keeps the Origin MUST, so the modern run grades it too.
+  "localhost-host-rebinding-rejected",
 ];
 
 /**
@@ -181,9 +200,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
     ]);
-    expect(
-      byId(result.checks, "modern-subscription-graceful-close").skipReason,
-    ).toBe("not-applicable");
+    expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
 
     // Legacy-only checks appear (not filtered out) and are era-skipped.
     for (const id of LEGACY_ONLY) {
@@ -245,13 +262,6 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     ] as const) {
       expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
     }
-    const gracefulClose = byId(
-      result.checks,
-      "modern-subscription-graceful-close"
-    );
-    expect(gracefulClose.status).toBe("skipped");
-    expect(gracefulClose.error?.message).toMatch(/stayed open/);
-    expect(gracefulClose.skipReason).toBe("not-applicable");
 
     // §15.4: any readiness advice is reported but never changes the verdict.
     for (const item of result.readiness) {
@@ -316,9 +326,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
     ]);
-    expect(
-      byId(result.checks, "modern-subscription-graceful-close").skipReason,
-    ).toBe("not-applicable");
+    expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
     for (const id of LEGACY_ONLY) {
       const check = byId(result.checks, id);
       expect(check.status).toBe("skipped");

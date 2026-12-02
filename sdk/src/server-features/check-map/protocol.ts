@@ -30,7 +30,6 @@ export const PROTOCOL_CHECK_FEATURES = {
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
-  "localhost-host-valid-accepted": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],
   "notification-post-accepted": ["transport.streamable-http"],
@@ -84,7 +83,6 @@ export const PROTOCOL_CHECK_FEATURES = {
     "subscriptions.acknowledged",
   ],
   "modern-subscription-filter-and-tagging": ["subscriptions.subscription-id"],
-  "modern-subscription-graceful-close": ["subscriptions.stream-end"],
   // Grades every message the run saw against the revision's schema; a failure
   // can come from any method, so it is not evidence for one feature.
   "wire-schema-valid": "excluded",

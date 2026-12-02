@@ -46,6 +46,9 @@ const FAILING_ADVISORY: Predicate = {
  * added when the fixture set grows; a changed row is a bug.
  */
 const PINNED_HOSTED_CRITERION_IDS: Record<string, string> = {
+  "serverAsked — minimal (only required fields)": "serverAsked-c7651ae555c0",
+  "approvalDecided — minimal (only required fields)":
+    "approvalDecided-56f89393c21f",
   "responseCloseTo — exact normalized distance": "responseCloseTo-40b8362cbab4",
   "responseCloseTo — Unicode and normalization": "responseCloseTo-45df32e6c10f",
   "toolCalledWith — minimal (only required fields)":

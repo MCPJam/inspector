@@ -467,6 +467,8 @@ const PREDICATE_PURPOSE: Record<PredicateKind, string> = {
   onlyToolsCalled: "Require that nothing else is called",
   firstToolWas: "Require this tool to be reached first",
   responseContains: "Check what the answer says",
+  serverAsked: "Check the server asks this question",
+  approvalDecided: "Check how this tool call was decided",
   responseCloseTo: "Compare the answer to reference text",
   responseMatches: "Check the answer's shape",
   noToolErrors: "Catch tool failures",

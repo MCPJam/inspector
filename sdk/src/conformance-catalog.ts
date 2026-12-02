@@ -84,14 +84,9 @@ export const PROTOCOL_CHECK_CATALOG = {
       "Server answers an unrecognized method name with the JSON-RPC Method not found error (-32601), and with HTTP 404 on 2026-07-28.",
   },
   "localhost-host-rebinding-rejected": {
-    title: "Reject Evil Host Header",
+    title: "Reject Invalid Origin",
     description:
-      "Local servers reject initialize requests with a non-localhost Host/Origin header.",
-  },
-  "localhost-host-valid-accepted": {
-    title: "Accept Valid Local Host Header",
-    description:
-      "Local servers accept initialize requests with a valid localhost Host/Origin header.",
+      "Checks whether the server rejects an untrusted Origin.",
   },
   "server-sse-polling-session": {
     title: "SSE Polling Session",
@@ -224,11 +219,6 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
   },
-  "modern-subscription-graceful-close": {
-    title: "Subscription Graceful Close",
-    description:
-      "Closing a subscription gracefully returns the subscriptions/listen completion result.",
-  },
   "wire-schema-valid": {
     title: "Wire Schema Valid",
     description:
@@ -238,20 +228,10 @@ export const PROTOCOL_CHECK_CATALOG = {
 
 /** MCP Apps suite. Keys follow `MCP_APPS_CHECK_IDS` order. */
 export const APPS_CHECK_CATALOG = {
-  "ui-tools-present": {
-    title: "UI Tools Present",
-    description:
-      "At least one tool advertises MCP Apps UI metadata through _meta.ui.resourceUri or the deprecated ui/resourceUri field.",
-  },
   "ui-tool-metadata-valid": {
     title: "UI Tool Metadata Valid",
     description:
       "Tools with UI metadata use a ui:// resource URI and valid visibility values.",
-  },
-  "ui-tool-input-schema-valid": {
-    title: "UI Tool Input Schema Valid",
-    description:
-      "UI tools provide a non-null JSON Schema object as their inputSchema.",
   },
   "ui-listed-resources-valid": {
     title: "Listed UI Resources Valid",
@@ -263,10 +243,15 @@ export const APPS_CHECK_CATALOG = {
     description:
       "Every UI resource referenced by a tool or listed by the server can be fetched with resources/read.",
   },
+  "ui-resource-mime-type-valid": {
+    title: "UI Resource MIME Type Valid",
+    description:
+      "The content resources/read returns for a UI resource uses the text/html;profile=mcp-app MIME type.",
+  },
   "ui-resource-contents-valid": {
     title: "UI Resource Contents Valid",
     description:
-      "UI resource contents use the MCP Apps HTML MIME type and provide exactly one HTML payload via text or blob.",
+      "Each UI resource read returns exactly one content entry for its URI, carrying a valid HTML5 document as text or as a base64 blob.",
   },
   "ui-resource-meta-valid": {
     title: "UI Resource Metadata Valid",
@@ -330,7 +315,7 @@ export const TASKS_CHECK_CATALOG = {
   "tasks-ttl-integer-shape": {
     title: "TTL And Poll Interval Are Integers",
     description:
-      "ttlMs and pollIntervalMs are integer milliseconds, as the extension's Task interface states.",
+      "The task's TTL and poll interval are integer milliseconds, as each wire's schema types them: ttl and pollInterval on 2025-11-25, ttlMs and pollIntervalMs on the extension.",
   },
   "tasks-undeclared-capability-names-requirements": {
     title: "Undeclared Capability Error Names What Is Missing",
@@ -384,6 +369,11 @@ export const READINESS_CATALOG = {
     description:
       "A tool called at a log level sends logs at or above that level.",
   },
+  "readiness-subscription-graceful-close": {
+    title: "Subscription Graceful Close",
+    description:
+      "The server should send a final result before it closes a subscription.",
+  },
 } as const satisfies Record<MCPReadinessId, ConformanceCheckInfo>;
 
 /** Tasks suite advice. Keys follow `MCP_TASKS_READINESS_IDS` order. */
@@ -406,6 +396,11 @@ export const APPS_READINESS_CATALOG = {
     title: "Deprecated ui/resourceUri Field",
     description:
       'UI tools point at their resource with _meta.ui.resourceUri, not the deprecated flat _meta["ui/resourceUri"].',
+  },
+  "apps-readiness-listed-ui-mime-type": {
+    title: "Listed UI Resource mimeType",
+    description:
+      "A UI resource in resources/list carries mimeType text/html;profile=mcp-app.",
   },
 } as const satisfies Record<MCPAppsReadinessId, ConformanceCheckInfo>;
 

@@ -587,7 +587,9 @@ export function committedSuiteSettingsValues(
 }
 
 /**
- * The mutation arguments for exactly the keys that changed.
+ * The mutation arguments for dirty keys, plus the v2 policy pair when the
+ * first Code evaluator is added so the backend can initialize a missing
+ * suite rollout mode.
  *
  * NULL SEMANTICS ARE PRESERVED EXACTLY as the per-control writers had them:
  * the backend distinguishes an omitted field (leave it) from `null` (clear
@@ -614,7 +616,8 @@ export function toUpdateArgs(
 ): Record<string, unknown> {
   const args: Record<string, unknown> = { suiteId };
   const normalized = normalizeSuiteSettingsValues(draft.current);
-  for (const key of dirtyKeys(draft)) {
+  const dirty = dirtyKeys(draft);
+  for (const key of dirty) {
     const value = draft.current[key];
     switch (key) {
       case "name":
@@ -705,6 +708,17 @@ export function toUpdateArgs(
         args[key] = normalized[key] ?? null;
         break;
     }
+  }
+  const hadCodeEvaluators = (draft.base.codeEvaluators?.length ?? 0) > 0;
+  if (
+    !hadCodeEvaluators &&
+    dirty.includes("codeEvaluators") &&
+    (normalized.codeEvaluators?.length ?? 0) > 0 &&
+    normalized.verdictPolicyVersion === 2 &&
+    normalized.verdictPolicyDefaults !== undefined
+  ) {
+    args.verdictPolicyVersion = 2;
+    args.verdictPolicyDefaults = normalized.verdictPolicyDefaults;
   }
   return args;
 }

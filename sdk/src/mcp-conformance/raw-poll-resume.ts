@@ -12,6 +12,8 @@ export interface PolledStreamResume {
   gotResponse: boolean;
   /** The probe deadline interrupted a call-back GET. */
   timedOut?: boolean;
+  /** Why the final reconnect attempt failed. */
+  reconnectError?: string;
   /** A resumed body failed while the stream grader was reading it. */
   bodyError?: string;
   /**
@@ -54,14 +56,18 @@ export function pollingOutcome(
   unreadStreams: number[];
   resumedDetail: { resumedStreams?: number[] };
 } {
-  const unread = streams.filter(({ response }) =>
-    unreadPolledAnswerMessage(response.resumed)
-  );
+  const unread = streams.flatMap(({ index, response }) => {
+    const resumed = response.resumed;
+    const message = resumed?.reconnectError !== undefined
+      ? `Could not reconnect to the SSE stream: ${resumed.reconnectError}`
+      : unreadPolledAnswerMessage(resumed);
+    return message === undefined ? [] : [{ index, message }];
+  });
   const resumedStreams = streams
     .filter(({ response }) => response.resumed?.gotResponse)
     .map(({ index }) => index);
   return {
-    unreadMessage: unreadPolledAnswerMessage(unread[0]?.response.resumed),
+    unreadMessage: unread[0]?.message,
     unreadStreams: unread.map(({ index }) => index),
     resumedDetail: resumedStreams.length > 0 ? { resumedStreams } : {},
   };
@@ -138,6 +144,7 @@ function errorText(error: unknown): string {
 }
 
 interface CallBack {
+  requestError?: string;
   status: number | string;
   events: RawSseEvent[];
   text: string;
@@ -228,6 +235,7 @@ async function readCallBack(
     ctx.config.signal?.throwIfAborted();
     return {
       status: `request error: ${errorText(error)}`,
+      requestError: controller.signal.aborted ? undefined : errorText(error),
       events,
       text,
       timedOut: controller.signal.aborted,
@@ -304,6 +312,7 @@ export async function resumePolledStream(
   const attempts: Array<number | string> = [];
   const resumedEvents: RawSseEvent[] = [];
   let timedOut = false;
+  let reconnectError: string | undefined;
   let bodyError: string | undefined;
   let failures = 0;
   let answer: CallBack | undefined;
@@ -354,6 +363,7 @@ export async function resumePolledStream(
       isAnswer,
       options.inspectAllMessages === true
     );
+    reconnectError = callBack.requestError;
     attempts.push(callBack.status);
     resumedEvents.push(...callBack.events);
     bodyError ??= callBack.bodyError;
@@ -382,6 +392,7 @@ export async function resumePolledStream(
       failures = 0;
       continue;
     }
+    if (typeof callBack.status === "number") reconnectError = `HTTP ${callBack.status}`;
     failures += 1;
     if (failures >= RESUME_MAX_FAILED_ATTEMPTS) break;
   }
@@ -413,6 +424,7 @@ export async function resumePolledStream(
       lastEventId,
       gotResponse: answer !== undefined,
       ...(timedOut ? { timedOut } : {}),
+      ...(reconnectError !== undefined ? { reconnectError } : {}),
       ...(bodyError !== undefined ? { bodyError } : {}),
       ...(answer?.sessionId ? { sessionId: answer.sessionId } : {}),
     },
