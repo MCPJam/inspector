@@ -600,6 +600,7 @@ describe("web routes — evals", () => {
     expect(typeof bearer).toBe("object");
     expect(backgroundBearer.lastArgs?.[2]).toMatchObject({
       requireFreshSessionOnUse: true,
+      retryWhenSessionListUnavailable: true,
     });
     await vi.waitFor(() => expect(bearer.current()).toBe("refreshed-jwt"));
     expect(backgroundBearer.refresh).toHaveBeenCalled();
