@@ -30,10 +30,11 @@ export function failedHarnessPersist(
   };
 }
 
-/** A rejected transcript cannot safely advance or resume the harness lane. */
+/** A rejected transcript or unconfirmed required trace cannot advance the run. */
 export async function requirePersistedHarnessTurn(args: {
   outcome: PersistChatOutcome;
   commit: HarnessSessionCommitPayload | undefined;
+  requireTraceReceipt?: boolean;
   projectId: string;
   journeyRunId?: string;
   hostId?: string;
@@ -41,7 +42,7 @@ export async function requirePersistedHarnessTurn(args: {
   turnError?: unknown;
 }): Promise<void> {
   const { commit, outcome } = args;
-  if (!commit || hasConfirmedTraceReceipt(outcome)) {
+  if (hasConfirmedTraceReceipt(outcome) || (!commit && !args.requireTraceReceipt)) {
     return;
   }
   const definitelyUncommitted =
@@ -56,7 +57,7 @@ export async function requirePersistedHarnessTurn(args: {
       outcome.status >= 400 &&
       outcome.status < 500 &&
       ![408, 409, 425, 429].includes(outcome.status));
-  if (definitelyUncommitted) {
+  if (commit && definitelyUncommitted) {
     await releaseUncommittedHarnessLane({
       commit,
       projectId: args.projectId,
@@ -66,6 +67,12 @@ export async function requirePersistedHarnessTurn(args: {
     });
   }
   if (args.turnError) throw args.turnError;
+  if (args.requireTraceReceipt) {
+    throw Object.assign(
+      new Error("The turn trace could not be confirmed. Start a new run to try again."),
+      { details: { reason: "trace_receipt_unconfirmed" } },
+    );
+  }
   throw Object.assign(
     new Error(
       "The conversation could not be saved. Start a new run to try again.",

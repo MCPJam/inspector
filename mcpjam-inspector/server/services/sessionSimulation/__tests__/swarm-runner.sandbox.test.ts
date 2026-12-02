@@ -402,7 +402,26 @@ beforeEach(() => {
   heartbeatJourneyRunMock.mockReset().mockResolvedValue(undefined);
   persistChatSessionToConvexMock
     .mockReset()
-    .mockResolvedValue({ outcome: "saved", version: 1 });
+    .mockImplementation((options: {
+      chatSessionId?: string;
+      requireTraceReceipt?: boolean;
+      turnTrace?: { turnId?: string };
+      turnTraceExpectedPreviousUpdateId?: string | null;
+    }) => Promise.resolve({
+      outcome: "saved",
+      version: 1,
+      ...(options.requireTraceReceipt && options.turnTrace?.turnId
+        ? {
+            turnTraceReceipt: {
+              chatSessionId: options.chatSessionId ?? "test-session",
+              sessionId: "test-session-doc",
+              turnId: options.turnTrace.turnId,
+              updateId: "sandbox-trace-update",
+              previousUpdateId: options.turnTraceExpectedPreviousUpdateId ?? null,
+            },
+          }
+        : {}),
+    }));
   resolveSyntheticModelSourceMock
     .mockReset()
     .mockResolvedValue({ source: "mcpjam" });

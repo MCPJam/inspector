@@ -1185,6 +1185,84 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(1);
   });
 
+  it("stops before an emulated follow-up assistant when its trace receipt is missing", async () => {
+    const events: unknown[] = [];
+    const adapter = baseAdapter({ emit: (event) => events.push(event) });
+    const fake = buildFakeBrowserContext({ computerUse: true });
+    fake.drainFollowUps.mockResolvedValueOnce(["emulated follow-up"]);
+    createBrowserSessionContextMock.mockReturnValue(fake);
+    runAssistantTurnMock.mockResolvedValueOnce({
+      messages: [
+        { role: "user", content: "draw me a box" },
+        { role: "assistant", content: "native reply" },
+      ],
+      assistantMessages: [],
+      toolCalls: [],
+      toolResults: [],
+      turnTrace: { ...TURN_TRACE, turnId: "emulated-follow-up-turn" },
+    });
+    persistChatSessionToConvexMock.mockResolvedValueOnce({
+      outcome: "failed",
+      failureKind: "protocol_error",
+      status: 200,
+      commitDisposition: "committed",
+    });
+
+    const result = await runSyntheticHostSession(
+      adapter as Parameters<typeof runSyntheticHostSession>[0],
+    );
+
+    expect(result.outcome).toBe("failed");
+    expect(result.errorReason).toBe("trace_receipt_unconfirmed");
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+    expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(1);
+    expect(events).not.toContainEqual(
+      expect.objectContaining({ type: "session_complete", status: "succeeded" }),
+    );
+  });
+
+  it("fails instead of reporting success when the terminal trace receipt is missing", async () => {
+    const events: unknown[] = [];
+    const adapter = baseAdapter({ emit: (event) => events.push(event) });
+    createBrowserSessionContextMock.mockReturnValue(
+      buildFakeBrowserContext({ computerUse: true }),
+    );
+    adapter.nextPersonaTurn
+      .mockReset()
+      .mockResolvedValueOnce({ message: "draw me a box", endSession: false })
+      .mockResolvedValueOnce({ message: "", endSession: true });
+    runAssistantTurnMock.mockResolvedValueOnce({
+      messages: [
+        { role: "user", content: "draw me a box" },
+        { role: "assistant", content: "native reply" },
+      ],
+      assistantMessages: [],
+      toolCalls: [],
+      toolResults: [],
+      turnTrace: { ...TURN_TRACE, turnId: "terminal-trace-turn" },
+    });
+    persistChatSessionToConvexMock.mockResolvedValueOnce({
+      outcome: "failed",
+      failureKind: "protocol_error",
+      status: 200,
+      commitDisposition: "committed",
+    });
+
+    const result = await runSyntheticHostSession(
+      adapter as Parameters<typeof runSyntheticHostSession>[0],
+    );
+
+    expect(result.outcome).toBe("failed");
+    expect(result.errorReason).toBe("trace_receipt_unconfirmed");
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+    expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(1);
+    expect(events).not.toContainEqual(
+      expect.objectContaining({ type: "session_complete", status: "succeeded" }),
+    );
+  });
+
   it("waits for a held Computer Use receipt and drives it through the Swarm runner before persistence", async () => {
     const browserSession = await vi.importActual<
       typeof import("../../browser-session-context.js")
@@ -2626,9 +2704,28 @@ describe("runSyntheticHostSession — execution budgets", () => {
   });
 
   it("does not classify a completed turn as timed out when persistence takes longer", async () => {
-    persistChatSessionToConvexMock.mockImplementation(async () => {
+    persistChatSessionToConvexMock.mockImplementation(async (options: {
+      chatSessionId?: string;
+      requireTraceReceipt?: boolean;
+      turnTrace?: { turnId?: string };
+      turnTraceExpectedPreviousUpdateId?: string | null;
+    }) => {
       await new Promise((resolve) => setTimeout(resolve, 40));
-      return { outcome: "saved", version: 1 };
+      return {
+        outcome: "saved",
+        version: 1,
+        ...(options.requireTraceReceipt && options.turnTrace?.turnId
+          ? {
+              turnTraceReceipt: {
+                chatSessionId: options.chatSessionId ?? "test-session",
+                sessionId: "test-session-doc",
+                turnId: options.turnTrace.turnId,
+                updateId: "slow-persist-update",
+                previousUpdateId: options.turnTraceExpectedPreviousUpdateId ?? null,
+              },
+            }
+          : {}),
+      };
     });
     const adapter = baseAdapter();
     adapter.budgets = budgetsWith({ turnTimeoutMs: 20 });

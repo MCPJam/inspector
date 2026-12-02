@@ -900,12 +900,16 @@ export async function runSyntheticHostSession(
       resumeConfig,
     }).catch(failedHarnessPersist(undefined));
     warnIfSimulationPersistNotSaved(outcome, "turn", chatSessionId);
-    if (!hasConfirmedTraceReceipt(outcome)) {
-      throw Object.assign(
-        new Error("The late trace update could not be confirmed."),
-        { details: { reason: "trace_receipt_unconfirmed" } },
-      );
-    }
+    await requirePersistedHarnessTurn({
+      outcome,
+      commit: undefined,
+      requireTraceReceipt: true,
+      projectId,
+      journeyRunId: persist.journeyRunId,
+      hostId: persist.hostId,
+      bearer: authHeader,
+    });
+    if (!hasConfirmedTraceReceipt(outcome)) return;
     lastPersistedTurnTrace = updatedTrace;
     lastPersistedTurnTraceReceipt = outcome.turnTraceReceipt;
   };
@@ -1707,11 +1711,20 @@ export async function runSyntheticHostSession(
               resumeConfig,
             }).catch(failedHarnessPersist(undefined));
             warnIfSimulationPersistNotSaved(outcome, "turn", chatSessionId);
+            anyTurnPersisted = true;
+            await requirePersistedHarnessTurn({
+              outcome,
+              commit: undefined,
+              requireTraceReceipt: true,
+              projectId,
+              journeyRunId: persist.journeyRunId,
+              hostId: persist.hostId,
+              bearer: authHeader,
+            });
             if (hasConfirmedTraceReceipt(outcome)) {
               lastPersistedTurnTrace = latestTurn.turnTrace;
               lastPersistedTurnTraceReceipt = outcome.turnTraceReceipt;
             }
-            anyTurnPersisted = true;
           }
           recursiveFollowUpAdmission = true;
           try {
@@ -1873,6 +1886,7 @@ export async function runSyntheticHostSession(
         turnError: failedTurn,
         outcome: turnPersist,
         commit: harnessSessionCommit,
+        requireTraceReceipt: Boolean(persistTurnTrace),
         projectId,
         journeyRunId: persist.journeyRunId,
         hostId: persist.hostId,

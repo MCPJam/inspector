@@ -238,7 +238,26 @@ beforeEach(() => {
   releaseSandboxMock.mockReset().mockResolvedValue(undefined);
   persistChatSessionToConvexMock
     .mockReset()
-    .mockResolvedValue({ outcome: "saved", version: 1 });
+    .mockImplementation((options: {
+      chatSessionId?: string;
+      requireTraceReceipt?: boolean;
+      turnTrace?: { turnId?: string };
+      turnTraceExpectedPreviousUpdateId?: string | null;
+    }) => Promise.resolve({
+      outcome: "saved",
+      version: 1,
+      ...(options.requireTraceReceipt && options.turnTrace?.turnId
+        ? {
+            turnTraceReceipt: {
+              chatSessionId: options.chatSessionId ?? "test-session",
+              sessionId: "test-session-doc",
+              turnId: options.turnTrace.turnId,
+              updateId: "integration-trace-update",
+              previousUpdateId: options.turnTraceExpectedPreviousUpdateId ?? null,
+            },
+          }
+        : {}),
+    }));
   resolveSyntheticModelSourceMock.mockReset().mockResolvedValue({
     source: "mcpjam",
   });
@@ -627,9 +646,8 @@ describe("swarm harness persistence HTTP boundary", () => {
           expect.anything(),
           expect.objectContaining({
             status: "failed",
-            errorCode: "harness_persistence_failed",
-            errorMessage:
-              "The conversation could not be saved. Start a new run to try again.",
+            errorCode: "trace_receipt_unconfirmed",
+            errorMessage: "The turn trace could not be confirmed. Start a new run to try again.",
           }),
         );
       } else {
@@ -649,7 +667,7 @@ describe("swarm harness persistence HTTP boundary", () => {
 describe("swarm harness persistence failures without a usable receipt", () => {
   const UNSAVED = expect.objectContaining({
     status: "failed",
-    errorCode: "harness_persistence_failed",
+    errorCode: "trace_receipt_unconfirmed",
   });
 
   /** Fake Convex: `/ingest-chat` and the lane release answer as told. */
