@@ -112,7 +112,9 @@ function observedToolCalls(evidence: StepRunEvidence | undefined): unknown[] {
   const requests = evidence?.toolMessages
     .filter((message) => message.label === "Tool request")
     .map((message) => message.value);
-  return requests?.length ? requests : (evidence?.actualToolCalls ?? []);
+  return evidence?.actualToolCalls.length
+    ? evidence.actualToolCalls
+    : (requests ?? []);
 }
 
 export function StepAssertionEvidence({

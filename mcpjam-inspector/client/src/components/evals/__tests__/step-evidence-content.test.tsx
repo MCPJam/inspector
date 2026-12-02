@@ -36,6 +36,40 @@ describe("StepAssertionEvidence", () => {
     expect(container.querySelector("button .lucide-copy")).toBeInTheDocument();
   });
 
+  it("shows stored widget calls alongside transcript requests", () => {
+    const step = {
+      id: "assert-1",
+      kind: "assert",
+      assertion: {
+        type: "toolCalledWith",
+        toolName: "widget-submit",
+        args: { args: {} },
+      },
+    } satisfies AssertStep;
+
+    render(
+      <StepAssertionEvidence
+        step={step}
+        evidence={{
+          expectedToolCalls: [],
+          actualToolCalls: [
+            { toolName: "lookup", arguments: { id: 1 } },
+            { toolName: "widget-submit", arguments: { id: 1 } },
+          ],
+          toolMessages: [
+            {
+              label: "Tool request",
+              value: { toolCallId: "lookup-1", input: { id: 1 } },
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByText('"widget-submit"')).toBeInTheDocument();
+    expect(screen.getByText('"lookup"')).toBeInTheDocument();
+  });
+
   it("keeps unavailable observed evidence as plain text", () => {
     const step = {
       id: "assert-1",
