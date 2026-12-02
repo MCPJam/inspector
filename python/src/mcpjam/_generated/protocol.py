@@ -703,12 +703,12 @@ class HttpServerConfig(_Model):
 
 class MCPAppsConformanceSuiteConfigDefaults(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
-    check_ids: list[Literal["ui-tools-present", "ui-tool-metadata-valid", "ui-tool-input-schema-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
 
 
 class MCPAppsConformanceSuiteConfigRunsItem(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
-    check_ids: list[Literal["ui-tools-present", "ui-tool-metadata-valid", "ui-tool-input-schema-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
     label: str | None = Field(default=None)
 
 
@@ -751,7 +751,7 @@ class MCPAppsConformanceConfigStdio(_Model):
     env: dict[str, str] | None = Field(default=None)
     cwd: str | None = Field(default=None)
     stderr: Literal["inherit", "pipe", "ignore"] | None = Field(default=None)
-    check_ids: list[Literal["ui-tools-present", "ui-tool-metadata-valid", "ui-tool-input-schema-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
 
 
 class MCPAppsConformanceConfigHttpClientInfo(_Model):
@@ -808,7 +808,7 @@ class MCPAppsConformanceConfigHttp(_Model):
     reconnection_options: MCPAppsConformanceConfigHttpReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
     auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
     on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
-    check_ids: list[Literal["ui-tools-present", "ui-tool-metadata-valid", "ui-tool-input-schema-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
 
 
 class RequestOptions(_Model):
@@ -1638,7 +1638,7 @@ class RunConformanceConfigApps(_Model):
     reconnection_options: RunConformanceConfigAppsReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
     auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
     on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
-    check_ids: list[Literal["ui-tools-present", "ui-tool-metadata-valid", "ui-tool-input-schema-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
 
 
 class RunConformanceConfigTasksClientInfo(_Model):
@@ -2737,7 +2737,7 @@ async def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any
 
 
 #: ``MCP_APPS_READINESS_IDS`` from ``@mcpjam/sdk``, as data.
-MCP_APPS_READINESS_IDS: Any = _json.loads("[\"apps-readiness-deprecated-resource-uri\"]")
+MCP_APPS_READINESS_IDS: Any = _json.loads("[\"apps-readiness-deprecated-resource-uri\",\"apps-readiness-listed-ui-mime-type\"]")
 
 
 #: ``STANDARD_CHECKS`` from ``@mcpjam/sdk``, as data.

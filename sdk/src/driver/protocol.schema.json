@@ -6610,11 +6610,10 @@
                     "items": {
                       "type": "string",
                       "enum": [
-                        "ui-tools-present",
                         "ui-tool-metadata-valid",
-                        "ui-tool-input-schema-valid",
                         "ui-listed-resources-valid",
                         "ui-resources-readable",
+                        "ui-resource-mime-type-valid",
                         "ui-resource-contents-valid",
                         "ui-resource-meta-valid"
                       ]
@@ -8913,11 +8912,10 @@
                     "items": {
                       "type": "string",
                       "enum": [
-                        "ui-tools-present",
                         "ui-tool-metadata-valid",
-                        "ui-tool-input-schema-valid",
                         "ui-listed-resources-valid",
                         "ui-resources-readable",
+                        "ui-resource-mime-type-valid",
                         "ui-resource-contents-valid",
                         "ui-resource-meta-valid"
                       ]
@@ -8936,11 +8934,10 @@
                       "items": {
                         "type": "string",
                         "enum": [
-                          "ui-tools-present",
                           "ui-tool-metadata-valid",
-                          "ui-tool-input-schema-valid",
                           "ui-listed-resources-valid",
                           "ui-resources-readable",
+                          "ui-resource-mime-type-valid",
                           "ui-resource-contents-valid",
                           "ui-resource-meta-valid"
                         ]
@@ -9490,11 +9487,10 @@
                 "items": {
                   "type": "string",
                   "enum": [
-                    "ui-tools-present",
                     "ui-tool-metadata-valid",
-                    "ui-tool-input-schema-valid",
                     "ui-listed-resources-valid",
                     "ui-resources-readable",
+                    "ui-resource-mime-type-valid",
                     "ui-resource-contents-valid",
                     "ui-resource-meta-valid"
                   ]
@@ -9666,11 +9662,10 @@
                 "items": {
                   "type": "string",
                   "enum": [
-                    "ui-tools-present",
                     "ui-tool-metadata-valid",
-                    "ui-tool-input-schema-valid",
                     "ui-listed-resources-valid",
                     "ui-resources-readable",
+                    "ui-resource-mime-type-valid",
                     "ui-resource-contents-valid",
                     "ui-resource-meta-valid"
                   ]
@@ -14154,7 +14149,8 @@
   },
   "constants": {
     "MCP_APPS_READINESS_IDS": [
-      "apps-readiness-deprecated-resource-uri"
+      "apps-readiness-deprecated-resource-uri",
+      "apps-readiness-listed-ui-mime-type"
     ],
     "STANDARD_CHECKS": [
       {
