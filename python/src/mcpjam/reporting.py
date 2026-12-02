@@ -9,7 +9,6 @@ and ``MCPJAM_PROJECT_ID`` when the input doesn't name them.
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, cast
 
@@ -20,6 +19,7 @@ from ._generated.protocol import (
     UploadEvalArtifactInput,
 )
 from ._generated.protocol import upload_eval_artifact as _upload_eval_artifact
+from ._runtime.callbacks import is_async
 from ._runtime.driver import Driver
 from ._runtime.remote import Remote, coerce
 
@@ -51,7 +51,7 @@ def _results(value: Any) -> list[dict[str, Any]]:
 
 
 def _wire_parser(parse: Callable[..., Any]) -> Callable[..., Any]:
-    if inspect.iscoroutinefunction(parse):
+    if is_async(parse):
         coroutine = cast(Callable[..., Awaitable[Any]], parse)
 
         async def parse_async(artifact: Any) -> list[dict[str, Any]]:

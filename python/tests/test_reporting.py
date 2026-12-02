@@ -123,6 +123,18 @@ async def test_upload_eval_artifact_wires_a_custom_parser_given_as_a_model(api: 
     assert output["summary"]["total"] == 2
 
 
+async def test_upload_eval_artifact_awaits_a_parser_object_with_an_async_call(api: Api) -> None:
+    class Parser:
+        async def __call__(self, artifact: Any) -> list[dict[str, Any]]:
+            return [{"case_title": line, "passed": True} for line in str(artifact).split()]
+
+    output = await api.call(
+        api.ns.upload_eval_artifact,
+        {"suite_name": "async-call", "artifact": "a b c", "format": "custom", "custom_parser": Parser()},
+    )
+    assert output["summary"]["total"] == 3
+
+
 async def test_an_eval_run_reports_with_mcpjam_config(api: Api, fixtures: dict[str, str]) -> None:
     manager = await connected(api, fixtures)
     runner = await api.new("HostRunner", runner_config(fixtures, await api.call(manager.get_tools), manager))
