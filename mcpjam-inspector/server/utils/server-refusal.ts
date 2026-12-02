@@ -44,7 +44,7 @@ export function describeServerRefusal(input: {
   }
   return {
     reason: "other",
-    message: `${name} couldn't connect: ${input.message.replace(/\.+$/, "")}. Check the server's settings on the Servers page.`,
+    message: `${name} couldn't connect: ${input.message.replace(/\.+$/, "")}. Check the server's settings on the Connect tab.`,
   };
 }
 

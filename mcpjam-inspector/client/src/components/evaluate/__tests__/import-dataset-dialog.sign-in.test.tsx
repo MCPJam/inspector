@@ -73,7 +73,7 @@ describe("ImportDatasetDialog sign-in", () => {
       ),
     ).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: "Reconnect linden-omega" }),
+      screen.getByRole("button", { name: 'Reconnect "linden-omega"' }),
     );
 
     expect(onReconnectServer).toHaveBeenCalledWith("linden-omega");
@@ -114,11 +114,32 @@ describe("ImportDatasetDialog sign-in", () => {
     await failExtract({ oauthRequired: true, serverId: "srv_1" });
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Reconnect linden-omega" }),
+      screen.getByRole("button", { name: 'Reconnect "linden-omega"' }),
     );
 
     expect(await screen.findByText("Server unreachable.")).toBeInTheDocument();
     expect(readImportDialogResume("suite")).toBeNull();
+  });
+
+  it("drops the record when the user cancels while a reconnect is in flight", async () => {
+    let finish: (value: { status: string; error?: string }) => void = () => {};
+    const onReconnectServer = vi.fn(
+      () =>
+        new Promise<{ status: string; error?: string }>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render({ onReconnectServer });
+    await failExtract({ oauthRequired: true, serverId: "srv_1" });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: 'Reconnect "linden-omega"' }),
+    );
+    expect(readImportDialogResume("suite")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    finish({ status: "failed", error: "Server unreachable." });
+
+    await waitFor(() => expect(readImportDialogResume("suite")).toBeNull());
   });
 
   it("asks for the file again once the server is connected after sign-in", async () => {
@@ -154,7 +175,7 @@ describe("ImportDatasetDialog sign-in", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Reconnect linden-omega" }),
+      screen.getByRole("button", { name: 'Reconnect "linden-omega"' }),
     ).toBeInTheDocument();
   });
 

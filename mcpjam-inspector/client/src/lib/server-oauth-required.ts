@@ -20,6 +20,19 @@ type Listener = (event: ServerOAuthRequiredEvent) => void;
 
 const listeners = new Set<Listener>();
 
+/**
+ * The backend's reason, or the same fact from the refresh paths that only set
+ * a flag (a rejected stored or local refresh token).
+ */
+function reasonOf(details: Record<string, unknown>): string | undefined {
+  if (typeof details.oauthUnavailableReason === "string")
+    return details.oauthUnavailableReason;
+  if (details.refreshTokenUnavailable === true)
+    return "refresh_token_unavailable";
+  if (details.refreshTokenInvalid === true) return "refresh_token_invalid";
+  return undefined;
+}
+
 export function reportServerOAuthRequired(input: {
   details: unknown;
   message: string;
@@ -29,13 +42,12 @@ export function reportServerOAuthRequired(input: {
   const details = input.details as Record<string, unknown>;
   if (details.oauthRequired !== true) return;
   if (typeof details.serverId !== "string" || !details.serverId) return;
+  const reason = reasonOf(details);
   const event: ServerOAuthRequiredEvent = {
     serverId: details.serverId,
     message: input.message,
     startedAt: input.startedAt,
-    ...(typeof details.oauthUnavailableReason === "string"
-      ? { reason: details.oauthUnavailableReason }
-      : {}),
+    ...(reason ? { reason } : {}),
   };
   for (const listener of [...listeners]) listener(event);
 }

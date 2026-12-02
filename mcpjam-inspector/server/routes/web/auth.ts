@@ -2285,7 +2285,7 @@ export async function createAuthorizedManager(
             throw new WebRouteError(
               401,
               ErrorCode.UNAUTHORIZED,
-              `The server for "${displayServerName}" rejected MCPJam's saved sign-in. Reconnect "${displayServerName}" to continue.`,
+              `"${displayServerName}" rejected MCPJam's saved sign-in. Reconnect "${displayServerName}" to continue.`,
               { oauthRequired: true, ...errorDetails },
             );
           default:

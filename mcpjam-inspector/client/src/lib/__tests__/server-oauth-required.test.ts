@@ -38,6 +38,24 @@ describe("server OAuth-required reporter", () => {
   });
 
   it.each([
+    ["refreshTokenInvalid", { refreshTokenInvalid: true }, "refresh_token_invalid"],
+    ["refreshTokenUnavailable", { refreshTokenUnavailable: true }, "refresh_token_unavailable"],
+  ])(
+    "reads the reason from %s when the backend sent no reason code",
+    (_label, flags, reason) => {
+      const listener = listen();
+
+      reportServerOAuthRequired({
+        details: { oauthRequired: true, serverId: "srv_1", ...flags },
+        message: "The stored refresh token was rejected. Please reconnect.",
+        startedAt: 1,
+      });
+
+      expect(listener).toHaveBeenCalledWith(expect.objectContaining({ reason }));
+    },
+  );
+
+  it.each([
     ["no details", undefined],
     ["no oauthRequired", { serverId: "srv_1" }],
     ["oauthRequired that is not true", { oauthRequired: "yes", serverId: "srv_1" }],

@@ -117,11 +117,14 @@ export function ImportDatasetDialog({
       generation.current++;
       controller.current?.abort();
     };
-  }, [open, projectId, suiteId]);
+  }, [open, projectId, suiteId, returnedFrom]);
 
   const close = () => {
     generation.current++;
     controller.current?.abort();
+    // Closing drops a pending reopen: a reconnect still in flight would
+    // otherwise leave the record behind and reopen the dialog unasked.
+    clearImportDialogResume();
     onOpenChange(false);
   };
   const selectFile = (files: FileList | null) => {

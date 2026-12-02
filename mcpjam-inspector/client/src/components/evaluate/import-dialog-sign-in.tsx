@@ -58,7 +58,7 @@ export function ImportDialogSignIn({
           : `Reconnecting leaves this page to sign in to "${serverName}". When you return, choose the file again.`}
       </p>
       <Button variant="outline" onClick={onReconnect}>
-        {`Reconnect ${serverName}`}
+        {`Reconnect "${serverName}"`}
       </Button>
     </div>
   );

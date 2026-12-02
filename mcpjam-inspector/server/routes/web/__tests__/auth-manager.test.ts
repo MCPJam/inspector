@@ -557,7 +557,7 @@ describe("web auth manager batching", () => {
     ).rejects.toMatchObject<WebRouteError>({
       status: 404,
       code: "NOT_FOUND",
-      message: '"server-b" couldn\'t connect: server-b failed. Check the server\'s settings on the Servers page.',
+      message: '"server-b" couldn\'t connect: server-b failed. Check the server\'s settings on the Connect tab.',
     });
 
     expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -618,7 +618,7 @@ describe("web auth manager batching", () => {
     expect(result.refusedServers?.["server-a"]).toMatchObject({
       status: 403,
       code: "FORBIDDEN",
-      message: '\"A\" couldn\'t connect: server-a failed. Check the server\'s settings on the Servers page.',
+      message: '\"A\" couldn\'t connect: server-a failed. Check the server\'s settings on the Connect tab.',
       details: { serverId: "server-a", serverName: "A" },
     });
     expect(result.refusedServers?.["server-c"]).toMatchObject({
@@ -700,7 +700,7 @@ describe("web auth manager batching", () => {
     global.fetch = batch(true);
     await expect(run()).rejects.toMatchObject({
       status: 403,
-      message: '"srv-chosen" couldn\'t connect: srv-chosen failed. Check the server\'s settings on the Servers page.',
+      message: '"srv-chosen" couldn\'t connect: srv-chosen failed. Check the server\'s settings on the Connect tab.',
     });
   });
 
@@ -2264,7 +2264,7 @@ describe("web auth manager batching", () => {
     ],
     [
       "refresh_token_invalid",
-      'The server for "Asana" rejected MCPJam\'s saved sign-in. Reconnect "Asana" to continue.',
+      '"Asana" rejected MCPJam\'s saved sign-in. Reconnect "Asana" to continue.',
     ],
     [
       "some_future_reason",

@@ -19,13 +19,13 @@ const MAX_AGE_MS = 15 * 60 * 1000;
 type Stored = ImportDialogResume & { savedAt: number };
 
 /**
- * Runs `use` against this tab's storage. Null when storage is unavailable or
+ * Runs `run` against this tab's storage. Null when storage is unavailable or
  * refuses (privacy mode, a sandboxed frame, a full quota): reopening the
  * dialog is a convenience, so the user then reopens it by hand.
  */
-function withStorage<T>(use: (storage: Storage) => T): T | null {
+function withStorage<T>(run: (storage: Storage) => T): T | null {
   try {
-    return typeof window === "undefined" ? null : use(window.sessionStorage);
+    return typeof window === "undefined" ? null : run(window.sessionStorage);
   } catch {
     return null;
   }
