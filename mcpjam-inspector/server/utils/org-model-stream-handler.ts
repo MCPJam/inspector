@@ -3,6 +3,7 @@ import { streamDirectChatWithLiveTrace } from "../services/chat-turn/direct-stre
 import { buildLocalExecutionRecord, type LocalExecutionAttempt } from "./local-execution-record.js";
 import { inspectorAiRequestHeaders } from "./ai-request-headers.js";
 import type { ModelCallCostEvidence } from "@mcpjam/sdk";
+import { appendCurrentMcpToolResults } from "./harness/forwarding/native-transcript.js";
 import {
   MAX_WRITEBACK_CALLS,
   localUsageCallsBody,
@@ -85,12 +86,12 @@ import {
 import {
   type DirectChatTurnPersistEvent,
 } from "./direct-chat-turn.js";
-import { appendDedupedModelMessages } from "@/shared/eval-trace";
 import {
   formatProviderOverloadError,
   isProviderOverloadError,
 } from "./provider-error-normalization.js";
 import { type LiveChatTraceUsage } from "@/shared/live-chat-trace";
+import type { EventAtTurn } from "@/shared/event-at-turn";
 import {
   type ProgressiveToolPlan,
   type ToolDiscoveryState,
@@ -118,6 +119,8 @@ export interface OrgModelHandlerOptions {
   sourceType?: string;
   messages: ModelMessage[];
   systemPrompt: string;
+  /** See `MCPJamHandlerOptions.serverInstructions`. */
+  serverInstructions?: string;
   temperature?: number;
   /**
    * The reasoning effort for this turn. Sent to `/stream/org` as the top-level
@@ -157,6 +160,8 @@ export interface OrgModelHandlerOptions {
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
   }) => void;
+  /** The MCP event that started this turn, echoed on `turn_start`. */
+  eventAtTurn?: EventAtTurn;
   onLiveTextDelta?: (delta: string) => void;
   /**
    * The end user's Authorization header from the inbound request. Forwarded
@@ -366,6 +371,8 @@ export interface OrgLocalModelHandlerOptions {
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
   }) => void;
+  /** The MCP event that started this turn, echoed on `turn_start`. */
+  eventAtTurn?: EventAtTurn;
   onLiveTextDelta?: (delta: string) => void;
   /**
    * Inbound request abort signal. Passed to streamText so a client
@@ -691,6 +698,7 @@ export function handleLocalOrgChatModel(
     abortSignal: options.abortSignal,
     maxSteps: resolvedMaxSteps,
     onLiveTextDelta,
+    ...(options.eventAtTurn ? { eventAtTurn: options.eventAtTurn } : {}),
     onEngineError: () => { streamErrored = true; },
     ...(historyPresentation ? {
       transformStepMessages: (stepMessages) =>
@@ -809,8 +817,11 @@ function buildLocalOrgOnPersist(params: {
     // Usage is recorded even when a partial transcript cannot be persisted.
     if (isStreamErrored() || !onConversationComplete) return;
 
-    const fullHistory: ModelMessage[] = [...options.messages];
-    appendDedupedModelMessages(fullHistory, event.responseMessages);
+    const fullHistory = appendCurrentMcpToolResults(
+      options.messages,
+      event.responseMessages,
+      event.toolResults,
+    );
     const outcome = await onConversationComplete(
       fullHistory,
       await withLocalUsageCost(event.turnTrace, event.calls, usageCost),
@@ -971,6 +982,9 @@ export async function handleHostedOrgChatModel(
     chatSessionId: options.chatSessionId,
     sourceType: options.sourceType,
     systemPrompt: options.systemPrompt,
+    ...(options.serverInstructions
+      ? { serverInstructions: options.serverInstructions }
+      : {}),
     temperature: options.temperature,
     ...(options.reasoningEffort !== undefined
       ? { reasoningEffort: options.reasoningEffort }
@@ -994,6 +1008,7 @@ export async function handleHostedOrgChatModel(
     onConversationComplete: options.onConversationComplete,
     onStreamComplete: options.onStreamComplete,
     onStreamWriterReady: options.onStreamWriterReady,
+    ...(options.eventAtTurn ? { eventAtTurn: options.eventAtTurn } : {}),
     onLiveTextDelta: options.onLiveTextDelta,
     clientIp: options.clientIp,
     abortSignal: options.abortSignal,

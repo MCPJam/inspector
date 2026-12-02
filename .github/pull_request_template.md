@@ -81,6 +81,10 @@ flowchart LR
 
 ## Checklist
 
+- [ ] If this changes an error path, use [Storybook's error surface guide](https://github.com/MCPJam/inspector/blob/main/mcpjam-inspector/stories/error-patterns/ErrorPatterns.mdx#pick-the-surface)
+  and link a test that exercises a representative failure through the affected screen.
+  Verify the visible message, how the user can recover, and where raw diagnostics
+  appear when present. Mark N/A if no error path changed.
 - [ ] I can explain every line of this diff without the agent that wrote it.
 - [ ] Under 800 changed lines of hand-written source, not counting tests (`npm run slop:size`), or labelled `large-pr` / `mechanical`.
 - [ ] No new `as any`, empty `catch`, `.catch(() => {})` or raw `console` on the server.
