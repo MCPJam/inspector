@@ -31,6 +31,7 @@ export async function persistNativeTurnCheckpoint(args: {
   const { options, sessionMessages, turnTrace, commit } = args;
   const outcome = await persistChatSessionToConvex({
     ...options,
+    requireTraceReceipt: true,
     sessionMessages,
     turnTrace,
     harnessSessionCommit: commit,

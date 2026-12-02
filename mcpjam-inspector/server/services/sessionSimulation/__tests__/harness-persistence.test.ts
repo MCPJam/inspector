@@ -1,5 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { failedHarnessPersist, requirePersistedHarnessTurn } from "../harness-persistence.js";
+import {
+  failedHarnessPersist,
+  hasConfirmedTraceReceipt,
+  requirePersistedHarnessTurn,
+} from "../harness-persistence.js";
 import { releaseUncommittedHarnessLane } from "../../../utils/harness/harness-session-state.js";
 import { logger } from "../../../utils/logger.js";
 
@@ -21,17 +25,45 @@ const commit = {
 };
 beforeEach(() => vi.clearAllMocks());
 
-it("releases an unsaved lane while preserving the original turn refusal", async () => {
+it("requires a receipt before accepting a trace cache update", () => {
+  expect(hasConfirmedTraceReceipt({ outcome: "saved", version: 1 })).toBe(false);
+  expect(hasConfirmedTraceReceipt({
+    outcome: "duplicate",
+    version: 1,
+    turnTraceReceipt: {
+      chatSessionId: "session",
+      sessionId: "doc",
+      turnId: "turn",
+      updateId: "update",
+    },
+  })).toBe(true);
+});
+
+it("retains the lane when the trace receipt is uncertain", async () => {
   const turnError = Object.assign(new Error("rate limit"), {
     errorRefusal: { code: "rate_limit" },
   });
   await expect(requirePersistedHarnessTurn({
-    outcome: { outcome: "failed", failureKind: "exception" },
+    outcome: {
+      outcome: "failed",
+      failureKind: "exception",
+      commitDisposition: "unknown",
+    },
     commit,
     projectId: "project",
     bearer: "test-bearer",
     turnError,
   })).rejects.toBe(turnError);
+  expect(releaseUncommittedHarnessLane).not.toHaveBeenCalled();
+});
+
+it("releases the lane after a definite pre-commit rejection", async () => {
+  await expect(requirePersistedHarnessTurn({
+    outcome: { outcome: "failed", failureKind: "http_error", status: 400 },
+    commit,
+    projectId: "project",
+    bearer: "test-bearer",
+  })).rejects.toThrow();
   expect(releaseUncommittedHarnessLane).toHaveBeenCalledOnce();
 });
 

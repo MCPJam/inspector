@@ -5,13 +5,14 @@ import {
 } from "../../utils/harness/harness-session-state.js";
 import { logger } from "../../utils/logger.js";
 
-/**
- * A turn persist that threw instead of returning an outcome.
- *
- * For a harness turn it becomes a failed outcome, so the lane release in
- * `requirePersistedHarnessTurn` still runs; leaving the throw would skip it and
- * hold the lane until its lease TTL. Any other turn keeps the throw it had.
- */
+export function hasConfirmedTraceReceipt(outcome: PersistChatOutcome): boolean {
+  return (
+    (outcome.outcome === "saved" || outcome.outcome === "duplicate") &&
+    Boolean(outcome.turnTraceReceipt)
+  );
+}
+
+/** A thrown request has an ambiguous commit state, so a harness turn must stop without releasing its lane. */
 export function failedHarnessPersist(
   commit: HarnessSessionCommitPayload | undefined,
 ): (error: unknown) => PersistChatOutcome {
@@ -35,23 +36,28 @@ export async function requirePersistedHarnessTurn(args: {
   turnError?: unknown;
 }): Promise<void> {
   const { commit, outcome } = args;
-  if (
-    !commit ||
-    outcome.outcome === "saved" ||
-    outcome.outcome === "duplicate"
-  ) {
+  if (!commit || hasConfirmedTraceReceipt(outcome)) {
     return;
   }
-  // Release only this turn's claim. Never apply the rejected resume-state
-  // commit. A release that fails is logged by the helper; the session still
-  // fails below, so the run never continues on a lane it could not free.
-  await releaseUncommittedHarnessLane({
-    commit,
-    projectId: args.projectId,
-    bearer: args.bearer,
-    ...(args.journeyRunId ? { journeyRunId: args.journeyRunId } : {}),
-    ...(args.hostId ? { hostId: args.hostId } : {}),
-  });
+  const definitelyUncommitted =
+    outcome.outcome === "skipped" ||
+    outcome.outcome === "conflict" ||
+    outcome.outcome === "not-attempted" ||
+    (outcome.outcome === "failed" &&
+      outcome.commitDisposition === undefined &&
+      outcome.status !== undefined &&
+      outcome.status >= 400 &&
+      outcome.status < 500 &&
+      ![408, 409, 425, 429].includes(outcome.status));
+  if (definitelyUncommitted) {
+    await releaseUncommittedHarnessLane({
+      commit,
+      projectId: args.projectId,
+      bearer: args.bearer,
+      ...(args.journeyRunId ? { journeyRunId: args.journeyRunId } : {}),
+      ...(args.hostId ? { hostId: args.hostId } : {}),
+    });
+  }
   if (args.turnError) throw args.turnError;
   throw Object.assign(
     new Error(

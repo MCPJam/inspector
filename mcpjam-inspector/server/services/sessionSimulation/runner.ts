@@ -164,7 +164,11 @@ import {
 } from "@/shared/widget-snapshot";
 import { resolveWebAuthorizedHarnessStrategy } from "../../utils/harness/harness-proxy-strategy.js";
 import type { HarnessSessionCommitPayload } from "../../utils/harness/harness-session-state.js";
-import { failedHarnessPersist, requirePersistedHarnessTurn } from "./harness-persistence.js";
+import {
+  failedHarnessPersist,
+  hasConfirmedTraceReceipt,
+  requirePersistedHarnessTurn,
+} from "./harness-persistence.js";
 import { persistNativeTurnCheckpoint } from "./native-turn-checkpoint.js";
 import { resolveBrowserSecrets } from "../../utils/secrets/browser-secrets.js";
 import { markRuntimeSecretsDelivered } from "../../utils/harness/runtime-secrets.js";
@@ -884,10 +888,11 @@ export async function runSyntheticHostSession(
       ...(persist.hostId ? { hostId: persist.hostId } : {}),
       ...(persist.targetId ? { targetId: persist.targetId } : {}),
       turnTrace: updatedTrace,
+      requireTraceReceipt: true,
       resumeConfig,
     }).catch(failedHarnessPersist(undefined));
     warnIfSimulationPersistNotSaved(outcome, "turn", chatSessionId);
-    if (outcome.outcome === "saved" || outcome.outcome === "duplicate") {
+    if (hasConfirmedTraceReceipt(outcome)) {
       lastPersistedTurnTrace = updatedTrace;
     }
   };
@@ -1658,7 +1663,9 @@ export async function runSyntheticHostSession(
               bearer: authHeader,
             });
             warnIfSimulationPersistNotSaved(checkpoint, "turn", chatSessionId);
-            lastPersistedTurnTrace = latestTurn.turnTrace;
+            if (hasConfirmedTraceReceipt(checkpoint)) {
+              lastPersistedTurnTrace = latestTurn.turnTrace;
+            }
           } else if (latestTurn.turnTrace) {
             const outcome = await persistChatSessionToConvex({
               chatSessionId,
@@ -1682,10 +1689,13 @@ export async function runSyntheticHostSession(
               ...(persist.personaLabel ? { personaLabel: persist.personaLabel } : {}),
               ...(persist.personaRefId ? { personaRefId: persist.personaRefId } : {}),
               turnTrace: latestTurn.turnTrace,
+              requireTraceReceipt: true,
               resumeConfig,
             }).catch(failedHarnessPersist(undefined));
             warnIfSimulationPersistNotSaved(outcome, "turn", chatSessionId);
-            lastPersistedTurnTrace = latestTurn.turnTrace;
+            if (hasConfirmedTraceReceipt(outcome)) {
+              lastPersistedTurnTrace = latestTurn.turnTrace;
+            }
             anyTurnPersisted = true;
           }
           recursiveFollowUpAdmission = true;
@@ -1793,6 +1803,7 @@ export async function runSyntheticHostSession(
         toolSnapshot = undefined;
       }
 
+      if (persistTurnTrace) lastPersistedTurnTrace = undefined;
       const turnPersist = await persistChatSessionToConvex({
         chatSessionId,
         modelId: String(modelDefinition.id),
@@ -1821,8 +1832,9 @@ export async function runSyntheticHostSession(
         // page tools" is a different fact from "we do not know", and only the
         // second is what an absent field means. The same holds for the skills
         // a pinned target's turn was handed.
-        turnTrace: persistTurnTrace,
-        resumeConfig,
+                turnTrace: persistTurnTrace,
+                ...(persistTurnTrace ? { requireTraceReceipt: true } : {}),
+                resumeConfig,
         ...(toolSnapshot ? { toolSnapshot } : {}),
         // §3: ride this turn's harness resume-state commit into /ingest-chat
         // atomically with the transcript (the caller-persist path — the harness
@@ -1831,9 +1843,11 @@ export async function runSyntheticHostSession(
         // derives the lane's journeyRunId/hostId from the top-level swarm
         // attribution above. Undefined for the emulated engine.
         ...(harnessSessionCommit ? { harnessSessionCommit } : {}),
-      }).catch(failedHarnessPersist(harnessSessionCommit));
+              }).catch(failedHarnessPersist(harnessSessionCommit));
       warnIfSimulationPersistNotSaved(turnPersist, "turn", chatSessionId);
-      if (persistTurnTrace) lastPersistedTurnTrace = persistTurnTrace;
+      if (persistTurnTrace && hasConfirmedTraceReceipt(turnPersist)) {
+        lastPersistedTurnTrace = persistTurnTrace;
+      }
       // Do not retry a rejected turn from the terminal empty-session fallback.
       anyTurnPersisted = true;
       await requirePersistedHarnessTurn({

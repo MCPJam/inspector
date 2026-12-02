@@ -457,7 +457,24 @@ beforeEach(() => {
   resolveSyntheticModelSourceMock.mockReset();
   persistChatSessionToConvexMock
     .mockReset()
-    .mockResolvedValue({ outcome: "saved", version: 1 });
+    .mockImplementation((options: {
+      chatSessionId?: string;
+      requireTraceReceipt?: boolean;
+      turnTrace?: { turnId?: string };
+    }) => Promise.resolve({
+      outcome: "saved",
+      version: 1,
+      ...(options.requireTraceReceipt && options.turnTrace?.turnId
+        ? {
+            turnTraceReceipt: {
+              chatSessionId: options.chatSessionId ?? "test-session",
+              sessionId: "test-session-doc",
+              turnId: options.turnTrace.turnId,
+              updateId: "test-update",
+            },
+          }
+        : {}),
+    }));
   captureMcpAppWidgetSnapshotsMock.mockReset().mockResolvedValue([]);
   prepareChatV2Mock.mockReset().mockResolvedValue({
     allTools: { search: { description: "noop" } },
@@ -903,6 +920,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     const secondCommit = makeCommit(2);
     type CapturedIngestBody = {
       chatSessionId?: string;
+      turnTraceUpdateId?: string;
       harnessSessionCommit?: typeof firstCommit;
       turnTrace?: {
         turnId?: string;
@@ -926,8 +944,27 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       expect(String(input)).toBe("https://convex.cloud/ingest-chat");
       const body = JSON.parse(String(init?.body)) as CapturedIngestBody;
       requestBodies.push(body);
+      const sessionId = "session-doc";
+      const turnTraceReceipt =
+        body.turnTrace?.turnId && body.turnTraceUpdateId
+          ? {
+              chatSessionId: body.chatSessionId ?? "",
+              sessionId,
+              turnId: body.turnTrace.turnId,
+              updateId: body.turnTraceUpdateId,
+            }
+          : undefined;
       const current = body.harnessSessionCommit as typeof firstCommit | undefined;
-      if (!current) return new Response(JSON.stringify({ version: stateVersion }), { status: 200 });
+      if (!current) {
+        return new Response(
+          JSON.stringify({
+            version: stateVersion,
+            sessionId,
+            ...(turnTraceReceipt ? { turnTraceReceipt } : {}),
+          }),
+          { status: 200 },
+        );
+      }
       events.push("commit:" + current.leaseId);
       if (current.ownerType !== "swarm-chat" ||
           current.chatSessionId !== body.chatSessionId ||
@@ -940,7 +977,14 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         await firstResponseGate;
       }
       stateVersion += 1;
-      return new Response(JSON.stringify({ version: stateVersion }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          version: stateVersion,
+          sessionId,
+          ...(turnTraceReceipt ? { turnTraceReceipt } : {}),
+        }),
+        { status: 200 },
+      );
     };
     vi.stubEnv("CONVEX_HTTP_URL", "https://convex.cloud");
     globalThis.fetch = fetchMock;
@@ -2470,7 +2514,7 @@ describe("runSyntheticHostSession — execution budgets", () => {
     expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["reject", "throw"])("settles a rejected harness lane and retains timeout: %s", async (failure) => {
+  it.each(["reject", "throw"])("retains a possibly committed harness lane after timeout: %s", async (failure) => {
     const commit = {
       ownerType: "swarm-chat", chatSessionId: "synth_run-1_p1_0", leaseId: "lease-1",
       expectedStateVersion: 1, harnessId: "claude-code", harnessSessionId: "hs-1",
@@ -2486,8 +2530,7 @@ describe("runSyntheticHostSession — execution budgets", () => {
     adapter.budgets = budgetsWith({ turnTimeoutMs: 20 });
     const result = await runSyntheticHostSession(adapter);
     expect(result.errorReason).toBe("turn_timeout");
-    expect(releaseUncommittedHarnessLaneMock).toHaveBeenCalledTimes(1);
-    expect(releaseUncommittedHarnessLaneMock).toHaveBeenCalledWith(expect.objectContaining({ commit }));
+    expect(releaseUncommittedHarnessLaneMock).not.toHaveBeenCalled();
     expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
   });
 
