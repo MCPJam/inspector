@@ -71,11 +71,16 @@ import {
   generateNegativeEvalTestsWithManager,
   passCriteriaSchema,
   prepareEvalRun,
-  type PreparedEvalRun,
   runEvalTestCaseWithManager,
   streamEvalTestCaseWithManager,
 } from "../shared/evals.js";
-import { createWebEvalLaunchAuth, prepareWebEvalRunBearer, switchableWebRunAuth } from "./eval-run-auth.js";
+import {
+  createWebEvalLaunchAuth,
+  createWebEvalRunLifecycle,
+  prepareWebEvalRunWithLifecycle,
+  prepareWebEvalRunBearer,
+  switchableWebRunAuth,
+} from "./eval-run-auth.js";
 
 const evals = new Hono();
 
@@ -269,30 +274,26 @@ evals.post("/run", async (c) =>
         connection ??= current;
         return current.manager;
       }, personalAccounts) : undefined;
-      const { manager, body, convexAuthToken } = connection ?? await open();
-      const close = () => groups ? groups.close() : manager.disconnectAllServers();
-      let prepared: PreparedEvalRun;
-      try {
-        prepared = await prepareEvalRun(manager, {
+      const { manager, body, convexAuthToken: requestBearer } = connection ?? await open();
+      const runLifecycle = await createWebEvalRunLifecycle(
+        c, body.projectId, requestBearer, managerBearer,
+        () => groups ? groups.close() : manager.disconnectAllServers(),
+      );
+      const prepared = await prepareWebEvalRunWithLifecycle(
+        runLifecycle,
+        async (runAuth) => prepareEvalRun(manager, {
           ...body,
           ...(groups && plan ? {
             evalAccounts: { plan, requested: parsed.runAccounts, managerForCase: groups.forCase },
           } : {}),
           ...((await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
-          convexAuthToken,
-          createRunBearer: (projectId) => prepareWebEvalRunBearer(c, projectId, convexAuthToken, managerBearer),
+          convexAuthToken: runAuth.convexAuthToken,
+          createRunBearer: runAuth.createRunBearer,
           ...(preflightEnvironment
             ? { resolvedEnvironment: preflightEnvironment }
             : {}),
-        });
-      } catch (error) {
-        try {
-          await close();
-        } finally {
-          stopRunBearer(managerBearer);
-        }
-        throw error;
-      }
+        }),
+      );
 
       detachPreparedEvalRun({
         prepared,
@@ -302,7 +303,7 @@ evals.post("/run", async (c) =>
           route: "/api/web/evals/run",
           projectId: body.projectId,
         },
-        cleanup: close,
+        cleanup: runLifecycle.close,
       });
 
       // Server twin of the client's `eval_suite_run_started`.

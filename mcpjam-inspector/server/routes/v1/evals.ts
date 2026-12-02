@@ -4916,7 +4916,8 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
         servers: launched.servers,
         environment: launched.environment,
         // Echoed as a LABEL, never as quota: a caller-supplied group id groups
-        // rows for display and does nothing else. Grouped-launch semantics —
+        // rows for display. Its one other effect only ever narrows: runs that
+        // share it share their suite's maxConcurrentCases (EFTW-105). Grouped-launch semantics —
         // one org slot for a whole fan-out, validate-all-then-launch — live
         // exclusively on POST /eval-run-groups, where the server mints the id
         // itself. Honouring a client id here would let a caller claim group

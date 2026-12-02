@@ -35,6 +35,7 @@ const {
   loadSuiteConnectionIdSetsMock,
   openEvalAccountGroupsMock,
   assertEvalAccountConnectionsMock,
+  backgroundBearer,
 } = vi.hoisted(() => ({
   // Set by a test to stand in for the delegated JWT an `sk_` key exchanges to.
   delegatedBearer: { value: undefined as string | undefined },
@@ -43,6 +44,11 @@ const {
   loadSuiteConnectionIdSetsMock: vi.fn(),
   openEvalAccountGroupsMock: vi.fn(),
   assertEvalAccountConnectionsMock: vi.fn(),
+  // Set by a test to stand in for the token a hosted run refreshes to.
+  backgroundBearer: {
+    refresh: undefined as (() => Promise<string>) | undefined,
+    lastArgs: undefined as unknown[] | undefined,
+  },
   environmentQueryMock: vi.fn(),
   runEvalsWithManagerMock: vi.fn(),
   prepareEvalRunMock: vi.fn(),
@@ -90,6 +96,15 @@ vi.mock("../../../utils/v1-convex-token.js", async () => {
     getConvexBearerForRequest: async (
       ...args: Parameters<typeof actual.getConvexBearerForRequest>
     ) => delegatedBearer.value ?? actual.getConvexBearerForRequest(...args),
+    getBackgroundRunBearerForRequest: async (
+      ...args: Parameters<typeof actual.getBackgroundRunBearerForRequest>
+    ) => {
+      backgroundBearer.lastArgs = args;
+      return (
+        backgroundBearer.refresh ??
+        actual.getBackgroundRunBearerForRequest(...args)
+      );
+    },
   };
 });
 
@@ -261,10 +276,27 @@ async function flushPromises() {
   await Promise.resolve();
 }
 
-function createEvalsTestApp(options?: { bearerToken?: string }) {
+function createEvalsTestApp(options?: {
+  bearerToken?: string;
+  authMethod?: "authkit_jwt" | "workos_api_key";
+}) {
   const app = new Hono();
 
-  app.use("/api/web/evals/*", bearerAuthMiddleware, guestRateLimitMiddleware);
+  app.use(
+    "/api/web/evals/*",
+    bearerAuthMiddleware,
+    async (c, next) => {
+      const authMethod = options?.authMethod ?? "authkit_jwt";
+      c.set("authMethod", authMethod);
+      if (options?.authMethod) c.set("guestId", undefined);
+      if (authMethod === "workos_api_key") {
+        c.set("workosUserId", "workos-user-1");
+        c.set("mcpjamOrganizationId", "org-1");
+      }
+      await next();
+    },
+    guestRateLimitMiddleware,
+  );
   app.route("/api/web/evals", evalsRoutes);
   app.onError((error, c) => {
     const routeError = mapRuntimeError(error);
@@ -406,7 +438,10 @@ describe("web routes — evals", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     delegatedBearer.value = undefined;
+    backgroundBearer.refresh = undefined;
+    backgroundBearer.lastArgs = undefined;
     if (testGuestKeyDir) {
       rmSync(testGuestKeyDir, { recursive: true, force: true });
       testGuestKeyDir = null;
@@ -597,6 +632,78 @@ describe("web routes — evals", () => {
         "io.modelcontextprotocol/enterprise-managed-authorization"
       ],
     ).toBeDefined();
+  });
+
+  it("keeps the non-browser hosted run bearer refreshing until cleanup", async () => {
+    // The browser's access token lives minutes; a run that kept it lost its
+    // heartbeat partway through ("Worker heartbeat lost").
+    backgroundBearer.refresh = vi.fn(async () => "refreshed-jwt");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "service-token");
+    let executed!: () => void;
+    const finished = new Promise<void>((resolve) => {
+      executed = resolve;
+    });
+    prepareEvalRunMock.mockImplementationOnce(async (_manager, request) => {
+      await request.createRunBearer("project-1");
+      return {
+        suiteId: "suite-1",
+        runId: "run-1",
+        caseUpsert: { committed: [], failed: [] },
+        recorder: { finalize: vi.fn() },
+        execute: vi.fn(() => finished),
+      };
+    });
+
+    const { app, token } = createEvalsTestApp({ authMethod: "workos_api_key" });
+    delegatedBearer.value = "api-key-delegated-token";
+    const response = await postJson(app, "/api/web/evals/run", runSuiteBody, token);
+    expect(response.status, await response.clone().text()).toBe(202);
+
+    const bearer = prepareEvalRunMock.mock.calls.at(-1)?.[1]
+      ?.convexAuthToken as { current(): string };
+    expect(typeof bearer).toBe("object");
+    await vi.waitFor(() => expect(bearer.current()).toBe("refreshed-jwt"));
+    expect(backgroundBearer.refresh).toHaveBeenCalled();
+    expect(backgroundBearer.lastArgs?.[2]).toMatchObject({
+      requireFreshSessionOnUse: true,
+      retryWhenSessionListUnavailable: true,
+    });
+    expect(requestRunBearerMock).not.toHaveBeenCalled();
+
+    const stop = vi.spyOn(bearer, "stop");
+    executed();
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  });
+
+  it("carries a frozen run's mode to the run start, and refuses an unknown one", async () => {
+    prepareEvalRunMock.mockResolvedValueOnce({
+      suiteId: "suite-1",
+      runId: "run-1",
+      caseUpsert: { committed: [], failed: [] },
+      recorder: { finalize: vi.fn() },
+      execute: vi.fn().mockResolvedValue(undefined),
+    });
+    const { app, token } = createEvalsTestApp({ authMethod: "authkit_jwt" });
+    const frozen = await postJson(
+      app,
+      "/api/web/evals/run",
+      { ...runSuiteBody, mode: "frozen" },
+      token,
+    );
+    expect(frozen.status).toBe(202);
+    expect(prepareEvalRunMock.mock.calls[0]?.[1]).toMatchObject({
+      mode: "frozen",
+    });
+    await flushPromises();
+
+    const unknown = await postJson(
+      app,
+      "/api/web/evals/run",
+      { ...runSuiteBody, mode: "replay" },
+      token,
+    );
+    expect(unknown.status).toBe(400);
+    expect(prepareEvalRunMock).toHaveBeenCalledTimes(1);
   });
 
   it("launches an environment with zero servers using the same preflight", async () => {
@@ -857,7 +964,10 @@ describe("web routes — evals", () => {
       expect.anything(),
       "project-1",
       expect.any(String),
-      { includeDetachedRunOrigin: false },
+      {
+        includeDetachedRunOrigin: true,
+        retryWhenSessionListUnavailable: true,
+      },
     );
     expect(prepareEvalRunMock.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({
@@ -1492,12 +1602,7 @@ describe("web routes — evals", () => {
     );
 
     expect(response.status).toBe(202);
-    expect(requestRunBearerMock).toHaveBeenCalledWith(
-      expect.anything(),
-      "guest-project-1",
-      expect.any(String),
-      { includeDetachedRunOrigin: false },
-    );
+    expect(requestRunBearerMock).not.toHaveBeenCalled();
     expect(prepareEvalRunMock).toHaveBeenCalledTimes(1);
     expect(prepareEvalRunMock.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({

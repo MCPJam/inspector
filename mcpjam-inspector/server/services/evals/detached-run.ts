@@ -1,9 +1,13 @@
 import { logger } from "../../utils/logger.js";
+import {
+  bearerForCleanup,
+  stopRunBearer,
+  type RunBearer,
+} from "../../utils/run-bearer.js";
 import { createConvexClient } from "./route-helpers.js";
 import { isEvalRunTerminalStatus } from "@mcpjam/sdk/contract";
 import { shouldSkipExecution } from "../../routes/shared/evals.js";
 import { serverDrain } from "../lifecycle/drain.js";
-import { bearerForCleanup, stopRunBearer, type RunBearer } from "../../utils/run-bearer.js";
 
 type DetachableEvalRun = {
   suiteId: string;
@@ -36,11 +40,11 @@ type DetachableEvalRun = {
  * `completedAt` and overwrite the runner's notes.
  */
 async function isRunAlreadyTerminal(
-  convexAuthToken: string,
+  convexAuthToken: RunBearer,
   runId: string,
 ): Promise<boolean> {
   try {
-    const run = await createConvexClient(convexAuthToken).query(
+    const run = await createConvexClient(bearerForCleanup(convexAuthToken)).query(
       "testSuites:getTestSuiteRun" as any,
       { runId },
     );

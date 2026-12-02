@@ -130,6 +130,33 @@ describe("buildHostedStepHandlers — pinned toolCall", () => {
     ]);
   });
 
+  it("authorizes the resolved server before a hosted pinned dispatch", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const order: string[] = [];
+    const executeTool = vi.fn(async () => {
+      order.push("execute");
+      return { content: [], isError: false };
+    });
+    const authorizeBeforeExecute = vi.fn(async (serverId?: string) => {
+      order.push(`authorize:${serverId}`);
+    });
+    const ctx = makeCtx(acc, browser, {
+      authorizeBeforeExecute,
+      mcpClientManager: { executeTool },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(authorizeBeforeExecute).toHaveBeenCalledWith("srv-1");
+    expect(order).toEqual(["authorize:srv-1", "execute"]);
+  });
+
   it("rechecks authority after mint and blocks the regular manager dispatch when revoked", async () => {
     const acc = makeAcc();
     const browser = makeBrowser();

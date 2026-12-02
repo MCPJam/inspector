@@ -23,6 +23,7 @@ describe("prepareWebEvalRunBearer detached-origin opt-in", () => {
     guestId?: string,
   ) {
     const app = new Hono();
+    const managerBearer = createSwitchableRunBearer("original-token");
     app.get("/", async (c) => {
       c.set("authMethod", authMethod);
       if (guestId) c.set("guestId", guestId);
@@ -30,7 +31,7 @@ describe("prepareWebEvalRunBearer detached-origin opt-in", () => {
         c,
         "project-1",
         "original-token",
-        createSwitchableRunBearer("original-token"),
+        managerBearer,
       );
       return c.text("ok");
     });
@@ -38,11 +39,15 @@ describe("prepareWebEvalRunBearer detached-origin opt-in", () => {
       "status",
       200,
     );
-    return prepareEvalRunBearerMock.mock.calls[0];
+    return {
+      call: prepareEvalRunBearerMock.mock.calls[0],
+      current: managerBearer.current(),
+    };
   }
 
   it("opts in only for a verified browser session", async () => {
-    await prepare("authkit_jwt");
+    const { current } = await prepare("authkit_jwt");
+    expect(current).toBe("renewed-token");
     expect(prepareEvalRunBearerMock).toHaveBeenCalledWith(
       expect.anything(),
       "project-1",
@@ -58,15 +63,9 @@ describe("prepareWebEvalRunBearer detached-origin opt-in", () => {
     ["workos_api_key", undefined],
     ["guest", "guest-1"],
   ] as const)("preserves %s callers without detached origin", async (authMethod, guestId) => {
-    await prepare(authMethod, guestId);
-    expect(prepareEvalRunBearerMock).toHaveBeenCalledWith(
-      expect.anything(),
-      "project-1",
-      "original-token",
-      {
-        includeDetachedRunOrigin: false,
-        retryWhenSessionListUnavailable: authMethod !== "guest",
-      },
-    );
+    const { call, current } = await prepare(authMethod, guestId);
+    expect(call).toBeUndefined();
+    expect(current).toBe("original-token");
+    expect(prepareEvalRunBearerMock).not.toHaveBeenCalled();
   });
 });
