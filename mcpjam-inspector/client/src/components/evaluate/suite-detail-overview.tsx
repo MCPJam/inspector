@@ -33,6 +33,7 @@ import { runsUsedSeveralAccounts } from "@/lib/evals/eval-run-accounts";
 import { GenerateCasesDialog } from "./generate-cases-dialog";
 import type { GenerateCasesConfig } from "@/lib/evals/eval-generation-config";
 import { EvalGenerationWorkspace } from "./eval-generation-workspace";
+import { PendingGeneratedBanner } from "./pending-generated-notice";
 import { EvalGeneratedDrafts } from "./eval-generated-drafts";
 import {
   markImportReviewSeen,
@@ -650,11 +651,37 @@ export function SuiteDetailOverview({
     setGenerationConfig(undefined);
     setGenerationOpen(true);
   }, []);
+  // Generated tests the suite never added, reopened without generating.
+  const [reviewingGenerated, setReviewingGenerated] = useState(false);
+  const exitGeneratedReview = useCallback(
+    () => setReviewingGenerated(false),
+    [],
+  );
   useEffect(() => {
-    if (!generating) return;
-    onGeneratingChange?.({ exit: exitGeneration });
+    if (generating) onGeneratingChange?.({ exit: exitGeneration });
+    else if (reviewingGenerated)
+      onGeneratingChange?.({
+        exit: exitGeneratedReview,
+        label: "Generated tests",
+      });
+    else return;
     return () => onGeneratingChange?.(null);
-  }, [generating, exitGeneration, onGeneratingChange]);
+  }, [
+    generating,
+    exitGeneration,
+    reviewingGenerated,
+    exitGeneratedReview,
+    onGeneratingChange,
+  ]);
+  const pendingBanner = (standalone: boolean) =>
+    projectId && !readOnlyConfig && !configLocked ? (
+      <PendingGeneratedBanner
+        projectId={projectId}
+        suiteId={suite._id}
+        standalone={standalone}
+        onReview={() => setReviewingGenerated(true)}
+      />
+    ) : null;
 
   const cancellableIds = cancellableRunIds(runs);
   // Spinner only. The DISABLED state is the wider `cancellingRunId !== null`:
@@ -748,6 +775,18 @@ export function SuiteDetailOverview({
         suiteName={suite.name}
         onChangeSettings={changeGenerationSettings}
         onDone={exitGeneration}
+      />
+    );
+
+  if (reviewingGenerated && projectId)
+    return (
+      <EvalGenerationWorkspace
+        key={`${projectId}:${suite._id}:generated`}
+        mode="review"
+        projectId={projectId}
+        suiteId={suite._id}
+        suiteName={suite.name}
+        onDone={exitGeneratedReview}
       />
     );
 
@@ -1058,6 +1097,7 @@ export function SuiteDetailOverview({
         </section>
       ) : null}
 
+      {!hasCases && pendingBanner(true)}
       {tab && !hasCases && (tab === "test-cases" || !showRunHistory) ? (
         <SuiteEmptyCasesHero
           readOnly={readOnlyConfig || configLocked}
@@ -1151,6 +1191,7 @@ export function SuiteDetailOverview({
               </DropdownMenu>
             ) : null}
           </div>
+          {pendingBanner(false)}
           <ul className="divide-y divide-border/40">
             {testCaseRows.map((row) => (
               <li

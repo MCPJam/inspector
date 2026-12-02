@@ -103,6 +103,8 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
   "swarmJudge:getSwarmSessionJudgeEligibility":
     "Feeds the Inspector session grading controls; the agent interface has no per-session grading UI",
+  "evalAuthoringRecovery:*":
+    "Offers back generated tests a person left unreviewed in the app's generate flow; agents add generated cases directly and leave none waiting",
 };
 
 /**
