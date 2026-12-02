@@ -37,7 +37,8 @@ async function fromWebsite(
       return { label, expiresAt, visitId };
     }
   } catch {
-    /* One host can redirect, be offline or have no eligible visit. */
+    // A failed host contributes no visit to the result.
+    return undefined;
   }
 }
 
@@ -63,7 +64,8 @@ export async function readSignupCampaign(
     )
       return latest;
   } catch {
-    /* Storage and network failures must not interrupt account setup. */
+    // Continue account setup without attribution when storage is unavailable.
+    return undefined;
   }
 }
 
@@ -116,13 +118,15 @@ export function acknowledgeSignupCampaign({ expiresAt }: SignupCampaign) {
   try {
     // The website has already checked expiry against its own clock. Keep the
     // watermark for one full visit window. Newer visits still pass immediately.
-    if (consumedThrough() >= expiresAt) return;
+    if (consumedThrough() >= expiresAt) return true;
     document.cookie =
       receiptName +
       "=" +
       expiresAt +
       "; Path=/; Max-Age=1800; Secure; SameSite=Lax";
+    return consumedThrough() >= expiresAt;
   } catch {
-    /* Receipt storage is best effort. */
+    // A failed receipt write leaves cross-tab deduplication to the backend.
+    return false;
   }
 }
