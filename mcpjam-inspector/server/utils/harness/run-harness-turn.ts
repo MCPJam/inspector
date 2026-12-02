@@ -2248,12 +2248,16 @@ export async function runHarnessTurn(
         };
         const leaseId = crypto.randomUUID();
         // A runtime that binds approvals renumbers them per process: a decision names its call too.
-        decided = isApprovalResume && forwardingRuntime?.boundApprovals ? decidedCalls(messages, approvalContinuations) : undefined;
+        decided = isApprovalResume && (forwardingRuntime?.boundApprovals || options.harnessApiApproval) ? decidedCalls(messages, approvalContinuations) : undefined;
         const claim = await claimHarnessSessionState({
           owner,
           requestId: options.harnessStartupRequestId,
           ...(warmAgentPilot || isApprovalResume ? { approvalIds: approvalContinuations.map(({ approvalId }) => approvalId) } : {}),
           ...(decided ? { approvalCalls: decided } : {}),
+          ...(options.harnessApiApproval?.resuming ? {apiResume: {
+            turnId: options.harnessApiApproval.turnId, executionOwnerToken: options.harnessApiApproval.executionOwnerToken,
+            decisions: (decided ?? []).map(call => ({...call, approved: approvalContinuations.find(c => c.approvalId === call.approvalId)?.approved === true})),
+          }} : {}),
           runtimeFingerprint,
           ...(skillsHash !== undefined ? { skillsHash } : {}),
           leaseId,
@@ -2320,7 +2324,7 @@ export async function runHarnessTurn(
       // proxy: bound to the lane lease for a warm agent, which outlives the
       // turn, and per turn otherwise.
       const perTurnProxyConfig = async () => {
-        if (!warmAgentPilot) return buildNativeProxyConfig();
+        if (!warmAgentPilot && !options.harnessApiApproval) return buildNativeProxyConfig();
         if (!continuity?.laneId) throw new Error("The chat session is unavailable. Send your message again.");
         return buildNativeProxyConfig({ laneId: continuity.laneId, leaseId: continuity.leaseId });
       };
@@ -2363,6 +2367,10 @@ export async function runHarnessTurn(
         harnessKeyToServerId = keyToServerId;
       };
       const sessionGrantMissed = (grantOrigin: string | undefined) => {
+        if (options.harnessApiApproval)
+          throw new HarnessInfraSetupError("The backend session grant must match the public Inspector origin before this API turn can request approval.", {
+            source: "platform_setup", code: "harness_session_grant_unavailable", httpStatus: 503,
+          });
         logger.warn("[harness] session grant origin differs from the MCP proxy; using per-turn tokens", {
           proxyOrigin: sessionGrantOrigin, grantOrigin: grantOrigin ?? null,
         });
@@ -2922,7 +2930,13 @@ export async function runHarnessTurn(
         }
         if (useNativeForwarding) await forwardThrough(broker.forwarding, broker.expiresAt);
         connectionPreparedByBroker = true;
-        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot);
+        // A durable Codex approval keeps the app-server process across two
+        // broker leases. Its next model request needs a fresh connection.
+        const codexApiApproval = harnessAdapter.id === "codex" && options.harnessApiApproval !== undefined;
+        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexApiApproval);
+        if (codexApiApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
+        if (harnessAdapter.id === "opencode" && options.harnessApiApproval !== undefined)
+          auth = { ...auth, MCPJAM_OPENCODE_API_APPROVAL: "1" };
         modelEndpoint = org.brokeredEndpoint;
       }
       await settleMcpConfig();
@@ -3022,7 +3036,7 @@ export async function runHarnessTurn(
           signal: effectiveAbortSignal,
         });
       }
-      approvalPolicyStamp = warmAgentPilot
+      approvalPolicyStamp = warmAgentPilot || options.harnessApiApproval
         ? nativePolicyDigest(harnessToolPolicy, [approvalConfiguration, warmApprovalBindings(mcpClientManager), nativeForwarding?.policyDigest ?? null])
         : nativeForwarding?.policyDigest;
       if (approvalPolicyStamp && nativeMcpDelivery && !nativeForwarding && forwardingRuntime) {
@@ -3475,7 +3489,7 @@ export async function runHarnessTurn(
         if (cleanupSandbox) await forceDestroySessionBridge(session.sessionId, cleanupSandbox);
       };
       if (resumeFromApproval && resumable) {
-        if (warmAgentPilot && approvalPolicyStamp) assertPendingPolicy(resumable.resumeState, approvalPolicyStamp);
+        if ((warmAgentPilot || options.harnessApiApproval) && approvalPolicyStamp) assertPendingPolicy(resumable.resumeState, approvalPolicyStamp);
         // No fresh fallback here: if the paused continuation is stale (computer
         // moved / schema drift) the decision can't be applied — fail closed via
         // the throw so the user retries rather than silently losing the call.
@@ -4828,7 +4842,11 @@ export async function runHarnessTurn(
               computerId,
               runtimeFingerprint,
               awaitingApproval: true,
-              ...(warmAgentPilot ? { guardedApprovalIds: pendingApprovalIds } : {}),
+              ...(warmAgentPilot || options.harnessApiApproval ? { guardedApprovalIds: pendingApprovalIds } : {}),
+              ...(options.harnessApiApproval ? {apiPause: {
+                turnId: options.harnessApiApproval.turnId, executionOwnerToken: options.harnessApiApproval.executionOwnerToken,
+                hostConfigId: options.harnessApiApproval.hostConfigId, resumeRequestJson: options.harnessApiApproval.resumeRequestJson,
+              }} : {}),
               bearer: await currentAuthorization(),
               // Terminal path — bounded. A missed commit means the next request
               // re-claims the lane and starts fresh, which is recoverable;
@@ -4846,6 +4864,7 @@ export async function runHarnessTurn(
               suspendedState = undefined;
               await releaseHarnessLease?.();
             }
+            if (!ok && options.harnessApiApproval) throw new Error("The runtime could not save this approval. Start a new turn.");
             // A runtime whose pending approval lives in its process (Codex
             // app-server) is PARKED rather than torn down: the decision has to
             // reach this exact process. Model traffic is held and the lease
@@ -4935,6 +4954,7 @@ export async function runHarnessTurn(
             }
           }
           if (!localPrepared) await releaseHarnessLease?.();
+          if (options.harnessApiApproval) throw finalizeErr;
         }
         if (credentialCleanupError) throw credentialCleanupError;
       }

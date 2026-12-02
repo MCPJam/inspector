@@ -1375,7 +1375,7 @@ export function NewSwarmRunningStep({
               {chrome === "wizard" ? (
                 <div className="flex items-start gap-2">
                   <h2
-                    className="mb-0 min-w-0 flex-1 text-xl font-semibold tracking-[-0.02em] text-muted-foreground"
+                    className="mb-0 min-w-0 flex-1 text-2xl font-medium tracking-[-0.02em] text-card-foreground"
                     data-testid="new-swarm-running-title"
                   >
                     {startingGoals
