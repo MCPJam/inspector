@@ -798,6 +798,7 @@ export function NewSwarmConfirmStep({
   const [pendingPersona, setPendingPersona] = useState<SelectedPersona | null>(
     null,
   );
+  const personaSwitchTrigger = useRef<HTMLButtonElement | null>(null);
   const [reusedResolved, setReusedResolved] = useState<
     Record<string, ReusedResolved>
   >({});
@@ -1167,12 +1168,13 @@ export function NewSwarmConfirmStep({
     [availablePersonas, reusedPersonas]
   );
 
-  function selectPersona(persona: SelectedPersona) {
+  function selectPersona(persona: SelectedPersona, trigger: HTMLButtonElement) {
     if (selectedReused) {
       if (persona.kind === "reused" && persona.id === selectedReused._id) return;
       const goals = reusedResolved[selectedReused._id]?.goals ?? [];
       const draft = reusedDrafts[selectedReused._id];
       if (diffReusedDraft(draft, selectedReused, goals).dirty) {
+        personaSwitchTrigger.current = trigger;
         setPendingPersona(persona);
         return;
       }
@@ -1411,7 +1413,9 @@ export function NewSwarmConfirmStep({
                       avatarPalette={persona.avatarPalette}
                       active={persona.key === activeProposed?.key}
                       disabled={savingReusedId !== null}
-                      onSelect={() => selectPersona({ kind: "proposed", key: persona.key })}
+                      onSelect={(trigger) =>
+                        selectPersona({ kind: "proposed", key: persona.key }, trigger)
+                      }
                     />
                   ))}
                 </ul>
@@ -1428,7 +1432,9 @@ export function NewSwarmConfirmStep({
                       avatarPalette={persona.avatarPalette}
                       active={persona._id === activeReused?._id}
                       disabled={savingReusedId !== null}
-                      onSelect={() => selectPersona({ kind: "reused", id: persona._id })}
+                      onSelect={(trigger) =>
+                        selectPersona({ kind: "reused", id: persona._id }, trigger)
+                      }
                     />
                   ))}
                 </ul>
@@ -1445,7 +1451,16 @@ export function NewSwarmConfirmStep({
             if (!open) setPendingPersona(null);
           }}
         >
-          <AlertDialogContent>
+          <AlertDialogContent
+            onCloseAutoFocus={(event) => {
+              const trigger = personaSwitchTrigger.current;
+              personaSwitchTrigger.current = null;
+              if (trigger?.isConnected) {
+                event.preventDefault();
+                trigger.focus();
+              }
+            }}
+          >
             <AlertDialogHeader>
               <AlertDialogTitle>Discard persona changes?</AlertDialogTitle>
               <AlertDialogDescription>

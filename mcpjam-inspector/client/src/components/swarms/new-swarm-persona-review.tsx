@@ -24,7 +24,7 @@ export function PersonaReviewChoice({
 }: PersonaIdentity & {
   active: boolean;
   disabled: boolean;
-  onSelect: () => void;
+  onSelect: (trigger: HTMLButtonElement) => void;
 }) {
   return (
     <li>
@@ -36,7 +36,7 @@ export function PersonaReviewChoice({
         )}
         aria-current={active || undefined}
         disabled={disabled}
-        onClick={onSelect}
+        onClick={(event) => onSelect(event.currentTarget)}
         data-testid="new-swarm-persona-compact"
       >
         <PersonaPixelAvatar seed={seed} shapeIndex={avatarShape} paletteIndex={avatarPalette} />

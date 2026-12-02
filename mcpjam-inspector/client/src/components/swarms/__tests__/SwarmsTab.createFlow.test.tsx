@@ -3359,6 +3359,7 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
   });
 
   it("keeps a saved persona draft until the author confirms a switch", async () => {
+    const user = userEvent.setup();
     existingPersonas = [ANA, { ...ANA, _id: "persona-bo", name: "Bo" }];
     personaJourneys = [JOURNEY];
     openDescribe();
@@ -3376,16 +3377,24 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
     expect(role).toHaveValue("Finance ops");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 
-    fireEvent.click(bo);
+    bo.focus();
+    await user.keyboard("{Enter}");
     const dialog = screen.getByRole("alertdialog", {
       name: "Discard persona changes?",
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect(
+      within(dialog).getByRole("button", { name: "Keep editing" }),
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
     expect(role).toHaveValue("Finance ops");
+    await waitFor(() => expect(bo).toHaveFocus());
 
-    fireEvent.click(bo);
-    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    await user.keyboard("{Enter}");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Discard changes" })).toHaveFocus();
+    await user.keyboard("{Enter}");
     expect(bo).toHaveAttribute("aria-current", "true");
+    await waitFor(() => expect(bo).toHaveFocus());
     expect(updatePersonaMock).not.toHaveBeenCalled();
 
     editReviewedPersona(ana);
