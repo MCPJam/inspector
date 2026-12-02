@@ -160,8 +160,20 @@ async function ensureUserWithRetry(
             return;
           }
           const { visitId, expiresAt, label } = eligible;
+          let outcome;
+          try {
+            outcome = await ensureCampaign({
+              ...args,
+              signupCampaign: label,
+              signupVisit: { visitId, expiresAt },
+            });
+          } catch (error) {
+            if (isConvexWriteConflictError(error) && attempt < ENSURE_USER_RETRY_DELAYS_MS.length) throw error;
+            // The campaign endpoint is optional during a rolling backend deploy.
+            // Leave the visit unclaimed and finish with the ordinary mutation.
+            return;
+          }
           submitted = true;
-          const outcome = await ensureCampaign({ ...args, signupCampaign: label, signupVisit: { visitId, expiresAt } });
           if (outcome?.campaignApplied) acknowledgeSignupCampaign(eligible);
         });
         if (submitted) return;

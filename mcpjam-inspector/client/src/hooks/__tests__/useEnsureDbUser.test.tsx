@@ -850,7 +850,7 @@ describe("useEnsureDbUser", () => {
     }
   });
 
-  it.each(["revoked session", "returning user", "opt-out before retry"])("retains the campaign after %s", async (scenario) => {
+  it.each(["revoked session", "returning user", "opt-out before retry", "unavailable mutation"])("retains the campaign after %s", async (scenario) => {
     mockState.auth.user = { id: "workos-user-1" };
     mockState.actorKey = "workos-user-1";
     const capturing = vi.fn(() => true);
@@ -858,7 +858,9 @@ describe("useEnsureDbUser", () => {
     vi.stubGlobal("location", new URL("https://app.mcpjam.com/"));
     websiteVisit(Date.now() + 900_000);
     const cookies = campaignCookieJar();
-    if (scenario === "revoked session") {
+    if (scenario === "unavailable mutation") {
+      mockState.ensureCampaign.mockRejectedValueOnce(new Error("Could not find public function"));
+    } else if (scenario === "revoked session") {
       mockState.ensureCampaign.mockResolvedValueOnce(null);
     } else if (scenario === "returning user") {
       mockState.ensureCampaign.mockResolvedValueOnce({ userId: "existing" });
@@ -872,7 +874,7 @@ describe("useEnsureDbUser", () => {
       const { result } = renderHook(() => useEnsureDbUser());
       await waitFor(() => expect(result.current.isUserReady).toBe(true));
       expect(mockState.ensureCampaign.mock.calls[0][0]).toMatchObject({ signupCampaign: "linkedin/fall_launch" });
-      if (scenario === "opt-out before retry") {
+      if (scenario === "opt-out before retry" || scenario === "unavailable mutation") {
         expect(mockState.ensureUser).toHaveBeenCalledWith({});
         expect(mockState.ensureCampaign).toHaveBeenCalledTimes(1);
       }

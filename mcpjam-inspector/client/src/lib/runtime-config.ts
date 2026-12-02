@@ -67,12 +67,6 @@ export function getRuntimeSandboxOrigin(): string | undefined {
   return getNonEmptyString(getRuntimeConfig()?.sandboxOrigin);
 }
 
-/**
- * The server's `DO_NOT_TRACK`, served with the document so one bundle serves
- * installs that opt out and ones that do not. Set, the browser initializes
- * Sentry disabled and PostHog opted out with no remote loading; feature flags
- * still arrive from the server, which answers them without PostHog.
- */
 export function browserAnalyticsOptedOut(): boolean {
   return getRuntimeDoNotTrack() || (typeof navigator !== "undefined" && (
     navigator.doNotTrack === "1" ||
@@ -80,6 +74,12 @@ export function browserAnalyticsOptedOut(): boolean {
   ));
 }
 
+/**
+ * The server's `DO_NOT_TRACK`, served with the document so one bundle serves
+ * installs that opt out and ones that do not. Set, the browser initializes
+ * Sentry disabled and PostHog opted out with no remote loading; feature flags
+ * still arrive from the server, which answers them without PostHog.
+ */
 export function getRuntimeDoNotTrack(): boolean {
   return getRuntimeConfig()?.doNotTrack === true;
 }
