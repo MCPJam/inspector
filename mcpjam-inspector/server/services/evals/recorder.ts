@@ -532,15 +532,18 @@ export const createSuiteRunRecorder = ({
         const update = (args: Record<string, unknown>) =>
           convexClient.mutation("testSuites:updateTestSuiteRun" as any, args);
         try {
-          // Only present on a credit stop. A backend that predates the field
-          // rejects the whole update, so the run is finalized again without it
-          // and keeps its terminal status and the note.
+          // Only present on a credit stop. A backend that predates the field,
+          // or that rejects a key inside it, refuses the whole update, so the
+          // run is finalized again without it and keeps its terminal status
+          // and the note instead of staying `running`.
           await update(
             creditRecovery ? { ...finalizeArgs, creditRecovery } : finalizeArgs,
           ).catch((error: unknown) => {
+            const message = String(error);
             if (
               !creditRecovery ||
-              !/extra field `?creditRecovery/.test(String(error))
+              !/\bArgumentValidationError\b/.test(message) ||
+              !message.includes("creditRecovery")
             ) {
               throw error;
             }
