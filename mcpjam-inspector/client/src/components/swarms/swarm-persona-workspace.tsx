@@ -91,6 +91,110 @@ export function SwarmPersonaWorkspace({
     setDrafts((current) => ({ ...current, [persona._id]: draft }));
   const position = personas.findIndex((item) => item._id === persona._id) + 1;
 
+  const formId = useId();
+  const [saveError, setSaveError] = useState<{ personaId: string; message: string }>();
+  const draft = drafts[persona._id];
+  const fields = { ...persona, notes: persona.notes ?? "", ...draft };
+  const changed = (["name", "role", "notes"] as const).filter(
+    (field) => fields[field].trim() !== (persona[field] ?? "").trim(),
+  );
+  const setField = (field: keyof SwarmPersonaIdentity, value: string) => {
+    setSaveError(undefined);
+    setDraft({ ...draft, [field]: value });
+  };
+  const resetProfile = (target: HTMLFormElement | null) => {
+    setSaveError(undefined);
+    setDraft({});
+    target?.focus();
+  };
+
+  const profile = (
+    <form
+      key={persona._id}
+      tabIndex={-1}
+      aria-labelledby={`${formId}-profile`}
+      className="space-y-3 rounded-lg border border-border bg-muted/45 p-4"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const submittedForm = event.currentTarget;
+        if (saving || !changed.length || !fields.name.trim()) return;
+        if (changed.includes("role") && !fields.role.trim()) {
+          setSaveError({ personaId: persona._id, message: "Enter a role before saving." });
+          return;
+        }
+        const patch: Partial<SwarmPersonaIdentity> = {};
+        for (const field of changed) patch[field] = fields[field].trim();
+        setSaveError(undefined);
+        setSaving(true);
+        try {
+          await onSave(patch);
+          resetProfile(submittedForm);
+        } catch {
+          setSaveError({ personaId: persona._id, message: "Couldn’t save persona changes. Try again." });
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <h3 id={`${formId}-profile`} className="text-base font-semibold">Persona profile</h3>
+      <fieldset disabled={saving} className="min-w-0 space-y-3">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+          {(["name", "role"] as const).map((field) => (
+            <div className="space-y-1.5" key={field}>
+              <Label htmlFor={`${formId}-${field}`}>
+                {field === "name" ? "Name" : "Role"}
+              </Label>
+              <Input
+                id={`${formId}-${field}`}
+                value={fields[field]}
+                autoFocus={field === "name" && autoEditName}
+                required={field === "name"}
+                onChange={(event) => setField(field, event.target.value)}
+              />
+            </div>
+          ))}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`${formId}-context`}>Use cases &amp; context</Label>
+          <TextareaAutosize
+            id={`${formId}-context`}
+            aria-label="Use cases and context"
+            value={fields.notes}
+            onChange={(event) => setField("notes", event.target.value)}
+            minRows={3}
+            maxRows={10}
+            className="resize-none text-sm leading-relaxed"
+          />
+        </div>
+      </fieldset>
+      {saveError?.personaId === persona._id && (
+        <p role="alert" className="text-sm text-destructive">
+          {saveError.message}
+        </p>
+      )}
+      {changed.length > 0 && (
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={saving}
+            onClick={(event) => resetProfile(event.currentTarget.form)}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={saving || !fields.name.trim()}
+          >
+            {saving ? "Saving…" : "Save changes"}
+          </Button>
+        </div>
+      )}
+    </form>
+  );
+
   return (
     <div className="h-full overflow-y-auto px-4 py-5 sm:px-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -204,16 +308,7 @@ export function SwarmPersonaWorkspace({
           forceMount
           className="space-y-4 pt-5 data-[state=inactive]:hidden"
         >
-          <PersonaConfiguration
-            key={persona._id}
-            persona={persona}
-            autoEditName={autoEditName}
-            draft={drafts[persona._id] ?? {}}
-            setDraft={setDraft}
-            saving={saving}
-            setSaving={setSaving}
-            onSave={onSave}
-          />
+          {profile}
           {goals}
         </TabsContent>
         <TabsContent value="conversations" className="pt-5">
@@ -262,131 +357,5 @@ export function SwarmPersonaWorkspace({
         </AlertDialogContent>
       </AlertDialog>
     </div>
-  );
-}
-
-function PersonaConfiguration({
-  persona,
-  autoEditName,
-  draft,
-  setDraft,
-  saving,
-  setSaving,
-  onSave,
-}: {
-  persona: SwarmPersona;
-  autoEditName: boolean;
-  draft: Partial<SwarmPersonaIdentity>;
-  setDraft: (draft: Partial<SwarmPersonaIdentity>) => void;
-  saving: boolean;
-  setSaving: (saving: boolean) => void;
-  onSave: (patch: Partial<SwarmPersonaIdentity>) => Promise<void>;
-}) {
-  const formId = useId();
-  const [saveError, setSaveError] = useState<string>();
-  const fields = {
-    name: persona.name,
-    role: persona.role,
-    notes: persona.notes ?? "",
-    ...draft,
-  };
-  const changed = (["name", "role", "notes"] as const).filter(
-    (field) => fields[field].trim() !== (persona[field] ?? "").trim(),
-  );
-  const setField = (field: keyof SwarmPersonaIdentity, value: string) => {
-    setSaveError(undefined);
-    setDraft({ ...draft, [field]: value });
-  };
-  const form = useRef<HTMLFormElement>(null);
-  const finish = () => {
-    setSaveError(undefined);
-    setDraft({});
-    form.current?.focus();
-  };
-
-  return (
-    <form
-      ref={form}
-      tabIndex={-1}
-      aria-labelledby={`${formId}-profile`}
-      className="space-y-3 rounded-lg border border-border bg-muted/45 p-4"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (saving || !changed.length || !fields.name.trim()) return;
-        if (changed.includes("role") && !fields.role.trim()) {
-          setSaveError("Enter a role before saving.");
-          return;
-        }
-        const patch: Partial<SwarmPersonaIdentity> = {};
-        for (const field of changed) patch[field] = fields[field].trim();
-        setSaveError(undefined);
-        setSaving(true);
-        try {
-          await onSave(patch);
-          finish();
-        } catch {
-          setSaveError("Couldn’t save persona changes. Try again.");
-        } finally {
-          setSaving(false);
-        }
-      }}
-    >
-      <h3 id={`${formId}-profile`} className="text-base font-semibold">Persona profile</h3>
-      <fieldset disabled={saving} className="min-w-0 space-y-3">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-          {(["name", "role"] as const).map((field) => (
-            <div className="space-y-1.5" key={field}>
-              <Label htmlFor={`${formId}-${field}`}>
-                {field === "name" ? "Name" : "Role"}
-              </Label>
-              <Input
-                id={`${formId}-${field}`}
-                value={fields[field]}
-                autoFocus={field === "name" && autoEditName}
-                required={field === "name"}
-                onChange={(event) => setField(field, event.target.value)}
-              />
-            </div>
-          ))}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor={`${formId}-context`}>Use cases &amp; context</Label>
-          <TextareaAutosize
-            id={`${formId}-context`}
-            aria-label="Use cases and context"
-            value={fields.notes}
-            onChange={(event) => setField("notes", event.target.value)}
-            minRows={3}
-            maxRows={10}
-            className="resize-none text-sm leading-relaxed"
-          />
-        </div>
-      </fieldset>
-      {saveError && (
-        <p role="alert" className="text-sm text-destructive">
-          {saveError}
-        </p>
-      )}
-      {changed.length > 0 && (
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={saving}
-            onClick={finish}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            size="sm"
-            disabled={saving || !fields.name.trim()}
-          >
-            {saving ? "Saving…" : "Save changes"}
-          </Button>
-        </div>
-      )}
-    </form>
   );
 }

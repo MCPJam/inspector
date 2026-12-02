@@ -48,7 +48,10 @@ const {
   sessionRows: { current: [] as Record<string, unknown>[] },
 }));
 
+const convex = { query: vi.fn().mockResolvedValue(null) };
 vi.mock("convex/react", () => ({
+  useConvex: () => convex,
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useQuery: (name: string, args: unknown) => {
     if (args === "skip") return undefined;
     switch (name) {

@@ -90,13 +90,9 @@ function EditGoal({
             event.preventDefault();
             const goal = String(new FormData(event.currentTarget).get("goal") ?? "").trim();
             if (saving || !goal) return;
-            if (goal === journey.goal) {
-              setOpen(false);
-              return;
-            }
             setSaving(true);
             try {
-              await onSave(journey._id, goal);
+              if (goal !== journey.goal) await onSave(journey._id, goal);
               setOpen(false);
             } catch {
               toast.error("Couldn’t save goal changes. Try again.");
