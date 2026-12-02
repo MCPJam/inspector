@@ -1,4 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -111,7 +117,7 @@ describe("SwarmJudgeSection", () => {
       "already_running",
       "A judge is already running for this session.",
     ],
-    ["failed", "Couldn't grade this session."],
+    ["failed", "Couldn't grade this session. Try grading it again."],
   ])("shows plain feedback for manual result %s", async (reason, message) => {
     const user = userEvent.setup();
     requestJudgeMock.mockResolvedValueOnce({ ok: false, reason });
@@ -153,7 +159,9 @@ describe("SwarmJudgeSection", () => {
     );
 
     expect(
-      await screen.findByText("Couldn't grade this session."),
+      await screen.findByText(
+        "Couldn't grade this session. Try grading it again.",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Grading couldn't complete",
@@ -161,6 +169,85 @@ describe("SwarmJudgeSection", () => {
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
     expect(screen.getByText("Previously saved result")).toBeInTheDocument();
     expect(screen.getByText("85%")).toBeInTheDocument();
+  });
+
+  it("blocks a second saved-failure retry click while the first request is pending", async () => {
+    let resolveJudge: ((value: unknown) => void) | undefined;
+    requestJudgeMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveJudge = resolve;
+        }),
+    );
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed" }}
+      />,
+    );
+    const retry = screen.getByRole("button", { name: /^retry$/i });
+
+    act(() => {
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+    });
+
+    expect(requestJudgeMock).toHaveBeenCalledTimes(1);
+    expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
+    expect(retry).toBeDisabled();
+
+    await act(async () => {
+      resolveJudge?.({ ok: true, score: {} });
+      await Promise.resolve();
+    });
+
+    expect(retry).not.toBeDisabled();
+  });
+
+  it("keeps pending manual gates scoped to their session across a switch", async () => {
+    const resolveJudge = new Map<string, (value: unknown) => void>();
+    requestJudgeMock.mockImplementation(
+      ({ sessionId }: { sessionId: string }) =>
+        new Promise((resolve) => resolveJudge.set(sessionId, resolve)),
+    );
+    const { rerender } = render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed" }}
+      />,
+    );
+    const firstRetry = screen.getByRole("button", { name: /^retry$/i });
+    act(() => {
+      fireEvent.click(firstRetry);
+    });
+    expect(firstRetry).toBeDisabled();
+
+    rerender(
+      <SwarmJudgeSection
+        threadId="session-2"
+        goalScore={{ status: "failed" }}
+      />,
+    );
+    const secondRetry = screen.getByRole("button", { name: /^retry$/i });
+    expect(secondRetry).not.toBeDisabled();
+    act(() => {
+      fireEvent.click(secondRetry);
+    });
+
+    expect(requestJudgeMock).toHaveBeenCalledTimes(2);
+    expect(secondRetry).toBeDisabled();
+
+    await act(async () => {
+      resolveJudge.get("session-1")?.({ ok: true, score: {} });
+      await Promise.resolve();
+    });
+    expect(secondRetry).toBeDisabled();
+
+    await act(async () => {
+      resolveJudge.get("session-2")?.({ ok: true, score: {} });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(secondRetry).not.toBeDisabled());
   });
 
   it("an explicit not_gradeable result is a quiet skip", async () => {
@@ -417,7 +504,9 @@ describe("SwarmJudgeSection", () => {
     );
     await user.click(screen.getByRole("button", { name: /retry/i }));
     expect(
-      await screen.findByText("Couldn't grade this session."),
+      await screen.findByText(
+        "Couldn't grade this session. Try grading it again.",
+      ),
     ).toBeInTheDocument();
     expect(toastMock.error).not.toHaveBeenCalled();
   });

@@ -188,7 +188,7 @@ function manualError(reason: unknown): NormalizedError | null {
   }
   return gradingError({
     title: "Grading couldn't complete",
-    oneLine: "Couldn't grade this session.",
+    oneLine: "Couldn't grade this session. Try grading it again.",
     nextStep: "Retry to run grading again.",
   });
 }
@@ -205,8 +205,12 @@ export function useSwarmJudgeRequest({
   const requestJudge = useAction(requestSwarmSessionJudge);
   const requestAutomaticJudge = useAction(requestSwarmSessionAutomaticJudge);
   const [requesting, setRequesting] = useState(false);
+  const [manualPendingSessions, setManualPendingSessions] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
   const [notGradeable, setNotGradeable] = useState(false);
   const [requestError, setRequestError] = useState<NormalizedError | null>(null);
+  const manualPendingSessionsRef = useRef(new Set<string>());
   const autoAttemptedRef = useRef(false);
   const activeThreadRef = useRef(threadId);
   activeThreadRef.current = threadId;
@@ -219,6 +223,17 @@ export function useSwarmJudgeRequest({
       mode = "manual",
     }: { mode?: JudgeRequestMode } = {}) => {
       const requestedFor = threadId;
+      if (activeThreadRef.current !== requestedFor) return;
+      if (
+        mode === "manual" &&
+        manualPendingSessionsRef.current.has(requestedFor)
+      ) {
+        return;
+      }
+      if (mode === "manual") {
+        manualPendingSessionsRef.current.add(requestedFor);
+        setManualPendingSessions(new Set(manualPendingSessionsRef.current));
+      }
       const serial = ++requestSerialRef.current;
       lastRequestModeRef.current = mode;
       autoAttemptedRef.current = true;
@@ -277,6 +292,10 @@ export function useSwarmJudgeRequest({
           mode === "automatic" ? automaticError(undefined) : manualError(undefined),
         );
       } finally {
+        if (mode === "manual") {
+          manualPendingSessionsRef.current.delete(requestedFor);
+          setManualPendingSessions(new Set(manualPendingSessionsRef.current));
+        }
         if (!isStale()) setRequesting(false);
       }
     },
@@ -303,5 +322,12 @@ export function useSwarmJudgeRequest({
     void rerun({ mode: "automatic" });
   }, [automatic, goalScore, rerun, threadId]);
 
-  return { requesting, notGradeable, requestError, rerun, retry };
+  return {
+    requesting,
+    manualRequestPending: manualPendingSessions.has(threadId),
+    notGradeable,
+    requestError,
+    rerun,
+    retry,
+  };
 }

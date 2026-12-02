@@ -92,7 +92,14 @@ export function SwarmJudgeSection({
   goalScore?: SharedChatThread["goalScore"];
   automatic?: boolean;
 }) {
-  const { requesting, notGradeable, requestError, rerun, retry } =
+  const {
+    requesting,
+    manualRequestPending,
+    notGradeable,
+    requestError,
+    rerun,
+    retry,
+  } =
     useSwarmJudgeRequest({ threadId, goalScore, automatic });
 
   const judging = goalScore?.status === "running" || (requesting && !goalScore);
@@ -161,7 +168,7 @@ export function SwarmJudgeSection({
             size="sm"
             className="shrink-0 rounded-xl"
             onClick={() => void rerun()}
-            disabled={requesting}
+            disabled={requesting || manualRequestPending}
             title="Re-run the judge on this session"
           >
             <RotateCcw className="size-3.5" />
@@ -185,6 +192,7 @@ export function SwarmJudgeSection({
             size="sm"
             className="ml-auto shrink-0 rounded-xl"
             onClick={() => void rerun()}
+            disabled={manualRequestPending}
           >
             <RotateCcw className="mr-1.5 size-3.5" />
             Retry
