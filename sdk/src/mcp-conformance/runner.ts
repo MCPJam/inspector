@@ -36,6 +36,7 @@ import {
   MODERN_CHECK_METADATA,
   probeServerDiscover,
   runModernChecks,
+  subscriptionCloseAdvice,
 } from "./checks/modern.js";
 import { runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
@@ -103,7 +104,6 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
 > = [
   ["protocol-invalid-method-error", "protocol"],
   ["localhost-host-rebinding-rejected", "security"],
-  ["localhost-host-valid-accepted", "security"],
   ["server-sse-polling-session", "transport"],
   ["server-sse-streams-functional", "transport"],
   ["notification-post-accepted", "transport"],
@@ -448,6 +448,12 @@ async function runClientChecks(
           listingErrors,
           availableTools: surface.toolNames,
           availablePrompts: surface.promptNames,
+          promptArguments: Object.fromEntries(
+            prompts.map((prompt) => [
+              prompt.name,
+              (prompt.arguments ?? []).map((argument) => argument.name),
+            ])
+          ),
           availableResources: surface.resourceUris,
           availableResourceTemplates,
           unlisted,
@@ -749,6 +755,7 @@ export class MCPConformanceTest {
         ? new Set()
         : selectedCheckIds;
 
+    const modernState = { toolsRelisted: 0 };
     const runSessionAdvice =
       !clientRun.versionRefused &&
       rawContext.config.era === "modern" &&
@@ -765,7 +772,7 @@ export class MCPConformanceTest {
         runProtocolChecks(rawContext, rawSelection),
         runSecurityChecks(rawContext, rawSelection),
         runTransportChecks(rawContext, rawSelection),
-        runModernChecks(rawContext, rawSelection),
+        runModernChecks(rawContext, rawSelection, modernState),
         // No advice about a version the server refused.
         clientRun.versionRefused
           ? Promise.resolve<MCPReadinessOutcome[]>([])
@@ -775,6 +782,19 @@ export class MCPConformanceTest {
       this.config.signal
     );
     this.config.signal?.throwIfAborted();
+
+    if (
+      !clientRun.authorizationRefused &&
+      !clientRun.versionRefused &&
+      rawContext.config.era === "modern" &&
+      adviceSelected(rawContext.config, "readiness-subscription-graceful-close")
+    ) {
+      const advice = await awaitWithSignal(
+        subscriptionCloseAdvice(rawContext, modernState),
+        this.config.signal
+      );
+      if (advice) rawReadiness.push(advice);
+    }
 
     // LAST, and deliberately not inside the `Promise.all` above: its subject is
     // everything the other families made the server say, so it has to run after

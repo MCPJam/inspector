@@ -292,6 +292,8 @@ export async function openLocalEvalRun(
     suiteId?: string;
     /** A quick run names only its case. */
     testCaseId?: string;
+    /** A quick run's unsaved edits to its case. */
+    testCaseOverrides?: unknown;
     caseIds?: string[];
     runAccounts?: EvalAccountSelection[];
     serverIds?: string[];

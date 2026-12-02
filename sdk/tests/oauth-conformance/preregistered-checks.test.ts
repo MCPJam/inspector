@@ -24,12 +24,16 @@ async function runFlow({
   registrationStrategy = "preregistered",
   mode = "headless",
   oauthConformanceChecks = true,
+  invalidClientError = "invalid_client",
+  omitInvalidTokenChallenge = false,
   advertiseRegistration = true,
 }: {
   protocolVersion?: OAuthConformanceConfig["protocolVersion"];
   registrationStrategy?: OAuthConformanceConfig["registrationStrategy"];
   mode?: "headless" | "client_credentials";
   oauthConformanceChecks?: boolean;
+  invalidClientError?: string;
+  omitInvalidTokenChallenge?: boolean;
   advertiseRegistration?: boolean;
 } = {}) {
   const authServerUrl = "https://auth.example.com";
@@ -47,6 +51,9 @@ async function runFlow({
     if (url === serverUrl) {
       if (headers.get("Mcp-Session-Id")) {
         return jsonResponse({ error: "unknown_session" }, 404);
+      }
+      if (omitInvalidTokenChallenge && headers.get("Authorization") === "Bearer invalid-access-token") {
+        return new Response(null, { status: 401 });
       }
       if (headers.get("Authorization") !== "Bearer access-token") {
         return new Response(null, {
@@ -116,7 +123,7 @@ async function runFlow({
     if (url === `${authServerUrl}/token`) {
       const body = new URLSearchParams(String(init?.body));
       if (body.get("client_id") === "invalid-client-id") {
-        return jsonResponse({ error: "invalid_client" }, 401);
+        return jsonResponse({ error: invalidClientError }, 400);
       }
       if (body.get("redirect_uri")?.includes("invalid=1")) {
         return jsonResponse({ error: "invalid_redirect_uri" }, 400);
@@ -150,6 +157,26 @@ async function runFlow({
 
   return { result: await test.run(), registrationRequests };
 }
+
+it("leaves client_credentials incomplete on invalid_grant", async () => {
+  const { result } = await runFlow({
+    mode: "client_credentials",
+    invalidClientError: "invalid_grant",
+  });
+  expect(result.outcome).toBe("incomplete");
+  expect(result.steps.find((step) => step.step === "oauth_invalid_client")).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+  });
+});
+
+it("fails the run when only the invalid-token response lacks a Bearer challenge", async () => {
+  const { result } = await runFlow({ omitInvalidTokenChallenge: true });
+  const failures = result.steps.filter((step) => step.status === "failed");
+  expect(failures.map((step) => step.step)).toEqual(["oauth_invalid_token"]);
+  expect(result.outcome).toBe("failed");
+  expect(scoreFromOAuthResult(result).outcome).toBe("failed");
+});
 
 describe.each(["headless", "client_credentials"] as const)(
   "pre-registered OAuth checks with %s authentication",
