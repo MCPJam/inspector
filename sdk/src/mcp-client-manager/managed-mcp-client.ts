@@ -279,7 +279,7 @@ export interface ManagedMcpClient {
    */
   listen?(
     filter: SubscriptionFilter,
-    options?: RequestOptions
+    options?: RequestOptions & { onWireId?: (id: string | number) => void }
   ): Promise<McpSubscription>;
 
   // ---- Logging (stateless preview is a no-op + warning) ----

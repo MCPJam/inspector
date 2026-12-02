@@ -41,7 +41,7 @@ describe("probes after the capture", () => {
       "ui://needs-input",
     ]);
     expect(apps?.checks).toMatchObject({
-      "apps:ui-tools-present": "passed",
+      "apps:ui-tool-metadata-valid": "passed",
       "apps:ui-resources-readable": "passed",
     });
   });
@@ -79,6 +79,21 @@ describe("probes after the capture", () => {
       "apps:ui-resources-readable": "passed",
       "apps:ui-resource-contents-valid": "passed",
     });
+  });
+
+  it("marks the HTML content not OK when only the MIME type is wrong", async () => {
+    const { summaries } = run({
+      read: async (uri) =>
+        uri.startsWith("skill://")
+          ? skillFile(uri)
+          : { contents: [{ ...HTML, uri, mimeType: "text/html" }] },
+    });
+    const apps = byId(await summaries)["apps-ui-resources"];
+    expect(apps?.checks).toMatchObject({
+      "apps:ui-resource-mime-type-valid": "failed",
+      "apps:ui-resource-contents-valid": "passed",
+    });
+    expect(apps?.values.htmlProfileOk).toBe(false);
   });
 
   it("does not run the Apps probe on incomplete lists, so the last good result stays", async () => {
@@ -155,12 +170,25 @@ describe("read failures", () => {
     const { summaries } = run({
       read: async (uri) => {
         if (uri.startsWith("skill://")) return skillFile(uri);
-        throw new ProtocolError(-32603, "boom");
+        throw new ProtocolError(-32002, "Resource not found");
       },
     });
     const apps = byId(await summaries)["apps-ui-resources"];
     expect(apps?.values).toMatchObject({ readCount: 0, readFailures: 2 });
     expect(apps?.checks).toMatchObject({ "apps:ui-resources-readable": "failed" });
+  });
+
+  it("does not grade a UI read the server failed with an internal error", async () => {
+    // -32603 says nothing about the resource, so readability was not observed.
+    const { summaries } = run({
+      read: async (uri) => {
+        if (uri.startsWith("skill://")) return skillFile(uri);
+        throw new ProtocolError(-32603, "boom");
+      },
+    });
+    const apps = byId(await summaries)["apps-ui-resources"];
+    expect(apps?.values).toMatchObject({ readCount: 0, readFailures: 2 });
+    expect(Object.keys(apps?.checks ?? {})).not.toContain("apps:ui-resources-readable");
   });
 
   it("abandons events/list on a closed connection and fails it on an error answer", async () => {

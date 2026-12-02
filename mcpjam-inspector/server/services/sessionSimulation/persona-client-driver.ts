@@ -209,7 +209,10 @@ export function createPersonaClientDriver(options: {
         if (!parsed) return args.fallback;
         if (options.present && args.toControl) {
           receipt.outcome = "unavailable";
-          await options.present(args.toControl(parsed.value, receipt.id), signal);
+          await Promise.race([
+            options.present(args.toControl(parsed.value, receipt.id), signal),
+            cancelled,
+          ]);
           signal.throwIfAborted();
         }
         receipt.outcome = parsed.outcome;
@@ -296,6 +299,7 @@ export function createPersonaClientDriver(options: {
 
   return {
     withInvocation,
+    answer,
     elicitationCallback,
     taskHandlers,
     collectorFor(serverId: string): MrtrInputCollector {

@@ -3,7 +3,6 @@ import type { groupHostConfigFields, HostComparisonSubject } from "@/lib/host-co
 import { getScenarioHostLogo } from "@/lib/scenario-client-style";
 import {
   CompactClientName,
-  CompactVerifiedDate,
   type CompactMatrixCell,
   type MatrixSummaryColumn,
 } from "./compact-matrix-rows";
@@ -44,7 +43,7 @@ export function StackedMatrixResults({
 
           return (
             <section key={`${section.id}-${label}`}>
-              <h3 className="border-y border-border bg-muted px-3 py-2 text-xs font-semibold text-muted-foreground">
+              <h3 className="border-y border-border bg-muted px-3 py-1.5 text-xs font-semibold text-muted-foreground">
                 {section.label === label ? label : `${section.label} / ${label}`}
               </h3>
               {visibleFields.map((field) => {
@@ -53,7 +52,7 @@ export function StackedMatrixResults({
 
                 return (
                   <article key={field.id} aria-label={field.label} className="border-b border-border last:border-b-0">
-                    <div className="flex items-start justify-between gap-3 px-3 py-3">
+                    <div className="flex items-center justify-between gap-3 px-3 py-2">
                       <div className="min-w-0">
                         <h4 className="text-base font-semibold [overflow-wrap:anywhere]">
                           {summaryColumn.renderFieldLabel?.(field) ?? field.label}
@@ -75,13 +74,12 @@ export function StackedMatrixResults({
                       {clients.map(({ subject, href, logo }) => (
                         <li
                           key={subject.hostId}
-                          className="grid grid-cols-[minmax(0,1fr)_40%] items-center gap-3 border-t border-border px-3 py-2.5"
+                          className="grid min-h-9 grid-cols-[minmax(0,1fr)_40%] items-center gap-2 border-t border-border px-3 py-1.5"
                         >
                           <div className="flex min-w-0 items-center gap-2">
                             <img src={logo} alt="" className="size-5 shrink-0 object-contain" />
                             <div className="min-w-0 [overflow-wrap:anywhere]">
                               <CompactClientName subject={subject} href={href} className="block text-sm font-semibold leading-tight" />
-                              <CompactVerifiedDate subject={subject} className="mt-0.5 max-w-full text-xs" />
                             </div>
                           </div>
                           <div className="min-w-0 text-left leading-tight [overflow-wrap:anywhere] [&>*]:max-w-full [&>.inline-flex]:justify-start [&_[data-support-level]]:text-xs [&_[data-support-level]]:whitespace-normal">
@@ -91,7 +89,7 @@ export function StackedMatrixResults({
                       ))}
                     </ul>
                     {slices && (
-                      <div role="group" aria-label="Adoption by mode" className="grid grid-cols-3 gap-x-1.5 gap-y-2 border-t border-border px-3 py-2.5 tabular-nums">
+                      <div role="group" aria-label="Adoption by mode" className="grid grid-cols-3 gap-x-1.5 gap-y-2 border-t border-border px-3 py-2 tabular-nums">
                         {slices}
                       </div>
                     )}
