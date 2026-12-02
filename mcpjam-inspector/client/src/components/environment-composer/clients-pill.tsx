@@ -51,7 +51,7 @@ export function ClientsPill({
   budget?: TargetBudgetContext;
   /** Table surfaces use the same picker as an explicit add-row action. */
   actionLabel?: string;
-  /** Give each picked client its own visible name and icon in a stacked row. */
+  /** Give each picked client its own visible name and icon. */
   showSelection?: boolean;
   /**
    * Render the popover INLINE rather than portalled, for callers inside a Radix
@@ -129,12 +129,15 @@ export function ClientsPill({
           data-testid={testId}
           aria-label="Clients"
           className={cn(
-            "flex h-8 max-w-[260px] shrink-0 items-center gap-1 rounded-full border px-2 text-foreground",
+            "flex items-center gap-1 border text-foreground",
             "outline-none transition-colors",
-            showSelection && "h-auto min-h-8 py-1 text-left",
-            selected.length === 0
-              ? "border-dashed border-border/60 bg-muted/30 hover:bg-muted/45"
-              : "border-border/60 bg-muted/40 hover:bg-muted/60",
+            showSelection
+              ? "min-h-9 w-full rounded-md border-input bg-transparent px-3 py-1.5 text-left shadow-xs hover:bg-muted/30 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              : "h-8 max-w-[260px] shrink-0 rounded-full px-2",
+            !showSelection &&
+              (selected.length === 0
+                ? "border-dashed border-border/60 bg-muted/30 hover:bg-muted/45"
+                : "border-border/60 bg-muted/40 hover:bg-muted/60"),
             disabled && "cursor-not-allowed opacity-60",
           )}
         >
