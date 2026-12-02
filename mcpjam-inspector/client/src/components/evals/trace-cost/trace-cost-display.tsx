@@ -145,13 +145,18 @@ export function TraceCostHoverBlock({ cost }: { cost: RowCost | undefined }) {
   if (!view) return null;
   return (
     <div data-testid="trace-row-hover-cost" className="space-y-1.5">
-      <div className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/65">
-        Cost
-      </div>
+      <div className="text-xs font-semibold text-popover-foreground">Cost</div>
       <div className="space-y-1 text-xs">
         <HoverRow label={cost?.kind === "rollup" ? "Total" : "Amount"}>
           {view.amountUsd === undefined ? (
-            "Unavailable"
+            <span data-testid="trace-row-hover-cost-unavailable">
+              Unavailable
+              {view.note ? (
+                <span className="block text-[11px] font-normal text-popover-foreground/70">
+                  {view.note}
+                </span>
+              ) : null}
+            </span>
           ) : (
             <CostAmount
               amountUsd={view.amountUsd}
@@ -178,7 +183,7 @@ export function TraceCostHoverBlock({ cost }: { cost: RowCost | undefined }) {
         {view.coverage ? (
           <HoverRow label="Coverage">{view.coverage}</HoverRow>
         ) : null}
-        {view.note ? (
+        {view.note && view.amountUsd !== undefined ? (
           <p className="text-popover-foreground/70">{view.note}</p>
         ) : null}
       </div>

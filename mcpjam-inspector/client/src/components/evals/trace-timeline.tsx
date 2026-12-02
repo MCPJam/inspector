@@ -3128,7 +3128,10 @@ function HoveredRowInspector({
         transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         className="w-[19rem] overflow-hidden rounded-md border border-border/60 bg-popover text-popover-foreground shadow-xl"
       >
-        <div data-testid="trace-row-hover-card" className="space-y-3 p-3">
+        <div
+          data-testid="trace-row-hover-card"
+          className="divide-y divide-border/60 p-3 [&>*+*]:pt-2.5 [&>*:not(:last-child)]:pb-2.5"
+        >
           <div className="flex min-w-0 items-center gap-2">
             <CategoryGlyph category={info.glyphCategory} />
             <span className="min-w-0 flex-1 truncate text-xs font-semibold text-popover-foreground">
@@ -3136,7 +3139,7 @@ function HoveredRowInspector({
             </span>
           </div>
           <div className="space-y-1.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/65">
+            <div className="text-xs font-semibold text-popover-foreground">
               Time
             </div>
             <div className="space-y-1 text-xs">
@@ -3163,7 +3166,7 @@ function HoveredRowInspector({
             </div>
           </div>
           <div className="space-y-1.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/65">
+            <div className="text-xs font-semibold text-popover-foreground">
               Tokens
             </div>
             <div className="space-y-1 text-xs">
