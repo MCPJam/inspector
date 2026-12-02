@@ -112,6 +112,9 @@ export const ANALYTICS_EVENTS = {
    * The SERVER URL IS NEVER SENT — it names somebody's private endpoint, and
    * no launch question needs it.
    */
+  directory_publishing_pack_generated_server: { source: "server" },
+  directory_publishing_pack_rehearsed_server: { source: "server" },
+  directory_publishing_pack_exported_server: { source: "server" },
   directory_readiness_run_started_server: { source: "server" },
   /**
    * A hosted readiness run reached a terminal state. Fired from the detached
