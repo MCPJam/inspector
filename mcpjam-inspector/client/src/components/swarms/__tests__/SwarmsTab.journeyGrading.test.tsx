@@ -145,10 +145,15 @@ beforeEach(() => {
   updateJourneyMutation.mockResolvedValue(undefined);
 });
 
-function openGradingEditor() {
+function openGoalEditor() {
   render(<SwarmsTab projectId="proj-1" isAuthenticated />);
   openPersonasTab();
   fireEvent.click(screen.getAllByText("Persona One")[0]);
+  fireEvent.click(screen.getByRole("button", { name: /^Edit goal:/ }));
+}
+
+function openGradingEditor() {
+  openGoalEditor();
   fireEvent.click(screen.getByTestId("journey-grading-trigger"));
 }
 
@@ -196,9 +201,7 @@ describe("SwarmsTab — journey grading editor", () => {
   });
 
   it("labels the trigger with the journey's current check count", () => {
-    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
-    openPersonasTab();
-    fireEvent.click(screen.getAllByText("Persona One")[0]);
+    openGoalEditor();
 
     expect(screen.getByTestId("journey-grading-trigger")).toHaveTextContent(
       "1 evaluator",
@@ -230,9 +233,7 @@ describe("SwarmsTab — journey grading editor", () => {
 
   it("reads 'Grading' when the journey has no rubric yet", () => {
     journeyRubric = null;
-    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
-    openPersonasTab();
-    fireEvent.click(screen.getAllByText("Persona One")[0]);
+    openGoalEditor();
 
     expect(screen.getByTestId("journey-grading-trigger")).toHaveTextContent(
       "Grading",
