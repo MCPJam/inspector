@@ -213,7 +213,7 @@ async function listToolNames(
 export async function validateImportToolReferences(
   client: PlatformApiClient,
   params: {
-    projectId: string;
+    project: { id: string; name: string };
     resolved: ResolvedEvalSuiteFile;
     knobs?: ImportValidationKnobs;
     signal?: AbortSignal;
@@ -258,7 +258,7 @@ export async function validateImportToolReferences(
     if (cached) return cached;
     const names = await listToolNames(
       client,
-      params.projectId,
+      params.project.id,
       server,
       params.signal
     );
