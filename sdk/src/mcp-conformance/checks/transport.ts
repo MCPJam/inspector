@@ -5,7 +5,11 @@ import type {
 } from "../types.js";
 import { CHECK_ERAS } from "../types.js";
 import { jsonRpcResult } from "../raw-http.js";
-import { concurrentProbe, PING_ANSWERED_AS_JSON } from "./concurrent-probe.js";
+import {
+  concurrentProbe,
+  listingAnsweredAsJson,
+  PING_ANSWERED_AS_JSON,
+} from "./concurrent-probe.js";
 import { inspectSseStreamMessages } from "./sse-stream-messages.js";
 import {
   blockedResult,
@@ -638,22 +642,17 @@ export async function runTransportChecks(
                   `None of the three concurrent requests was accepted (${requestErrors.filter((error) => error !== undefined).length} failed before any HTTP answer), so no stream came back to check.`,
                   { ...acceptance, contentTypes }
                 )
-              : probe.capability === undefined
-                ? notApplicableResult(
-                    TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                    PING_ANSWERED_AS_JSON,
-                    { probeMethod: probe.method, contentTypes }
-                  )
-                : passedResult(
-                    TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                    Date.now() - multiStreamStartedAt,
-                    {
-                      message:
-                        "Concurrent requests returned JSON responses instead of SSE streams",
-                      contentTypes,
-                      ...acceptance,
-                    }
-                  )
+              : // Every answer was JSON, which the spec allows ("either"
+                // text/event-stream or application/json), so nothing failed, but
+                // no stream was opened: the rule this check grades is about
+                // streams, and a pass would claim SSE works unseen (catalog 16.S1).
+                notApplicableResult(
+                  TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
+                  probe.capability === undefined
+                    ? PING_ANSWERED_AS_JSON
+                    : listingAnsweredAsJson(probe.method),
+                  { ...acceptance, contentTypes }
+                )
         );
       } else if (polling.unreadMessage !== undefined) {
         // A polled stream that was never read cannot be judged readable.

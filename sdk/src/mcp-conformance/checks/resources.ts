@@ -10,6 +10,7 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
   {
     id: "resources-list",
     category: "resources",
+    capability: "resources",
     title: "Resources List",
     description: "Server lists resources with uri and name.",
     async run(ctx) {

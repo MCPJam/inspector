@@ -146,7 +146,11 @@ describe("a JSON-RPC error to a declared list call", () => {
       },
       { prompts: {}, resources: {} }
     );
-    expect((await run("2026-07-28", "tools-list")).status).toBe("passed");
+    // Undeclared, so there is nothing to list: not applicable (catalog 6.S1).
+    expect(await run("2026-07-28", "tools-list")).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
   });
 
   it("still fails an HTTP refusal the manager hid as an empty list", async () => {

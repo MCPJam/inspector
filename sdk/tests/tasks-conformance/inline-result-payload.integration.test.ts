@@ -255,6 +255,16 @@ describe("the result and error are checked against the schema (Nacho's review on
     );
   });
 
+  // tasks.md:331: a cancelled task is returned with status "cancelled" and
+  // nothing else; the result and error rules are for completed and failed
+  // tasks (:330, :332). No payload, nothing to grade (catalog T7.S1).
+  it("2026-07-28: is not applicable to a task that ended cancelled", async () => {
+    const check = await runExtension({ status: "cancelled" });
+
+    expect(verdict(check)).toBe("not-applicable");
+    expect(check.error?.message).toContain("cancelled");
+  });
+
   it("2026-07-28: still passes a completed task with a valid result and a failed one with a valid error", async () => {
     expect(
       verdict(

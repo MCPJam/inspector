@@ -486,7 +486,7 @@ describe("seedHostTemplate", () => {
   it("keeps Cursor CSP subtype findings in the SDK seed", () => {
     const config = seedHostTemplate("cursor", { theme: "dark" });
     expect(config.mcpProfile?.apps?.uiInitialize?.hostInfo.version).toBe(
-      "3.29.9"
+      "3.32.24"
     );
     expect(config.mcpProfile?.apps?.mcpAppsOverrides).toMatchObject({
       cspConnectDomains: { fetch: true, xhr: true, websocket: true },
@@ -660,7 +660,7 @@ describe("seedHostTemplate", () => {
     });
     expect(config.hostContext).toMatchObject({
       theme: "dark",
-      availableDisplayModes: ["inline"],
+      availableDisplayModes: ["inline", "fullscreen"],
       containerDimensions: { width: 494, maxHeight: 720 },
       locale: "en-us",
       deviceCapabilities: { touch: false, hover: true },
@@ -686,11 +686,11 @@ describe("seedHostTemplate", () => {
     // what VS Code's own MCP client sends.
     expect(profile?.apps?.uiInitialize?.hostInfo).toEqual({
       name: "Visual Studio Code",
-      version: "1.143.1",
+      version: "1.148.0",
     });
     expect(profile?.apps?.compatRuntime).toEqual({ openaiApps: false });
     expect(profile?.apps?.mcpAppsOverrides).toMatchObject({
-      availableDisplayModes: ["inline"],
+      availableDisplayModes: ["inline", "fullscreen"],
       toolInputPartial: true,
       toolCancelled: true,
       hostContextChanged: true,
