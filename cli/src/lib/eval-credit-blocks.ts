@@ -6,7 +6,6 @@ import {
   parseCreditRecovery,
   readEvalRunCreditRecovery,
   readEvalRunIncompleteCases,
-  resumeSourceOfRun,
   type CreditRecovery,
   type IncompleteEvalCases,
 } from "@mcpjam/sdk";
@@ -179,7 +178,10 @@ export function stoppedRunCreditBlock(
     target: name ? `${name} (run ${run.id})` : `run ${run.id}`,
     runId: run.id,
     recovery: stop.recovery,
-    ...resumeOf(options, { sourceRunId: run.id, ...resumeSourceOfRun(run) }),
+    ...resumeOf(options, {
+      sourceRunId: run.id,
+      ...(run.suiteId ? { suiteId: run.suiteId } : {}),
+    }),
     ...(stop.incompleteCases ? { incompleteCases: stop.incompleteCases } : {}),
   };
 }
