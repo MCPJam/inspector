@@ -148,7 +148,7 @@ describe("ProjectClientConfigSync", () => {
             deviceCapabilities?: unknown;
           }
         ).deviceCapabilities,
-      ).toEqual({ touch: true });
+      ).toEqual({ hover: true, touch: true });
     });
   });
 

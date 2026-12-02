@@ -59,10 +59,10 @@ export function ProjectClientConfigSync({
       // template's own values, or a playground toggle or device preset the
       // user picked. Nothing fills in "hover on, touch off" or four zeros for
       // a host that sends neither.
-      deviceCapabilities:
-        hover && !touch
-          ? hostTemplateDeviceCapabilities(hostStyle, themeMode)
-          : { ...(hover ? {} : { hover }), ...(touch ? { touch } : {}) },
+      deviceCapabilities: mergeDeviceCapabilities(
+        hostTemplateDeviceCapabilities(hostStyle, themeMode),
+        { hover, touch },
+      ),
       // The device presets are a phone simulator — notch, island, gesture bar
       // — and they win as soon as the user picks one. Until then the emulated
       // host says what the real one says: Claude reports 12px on every edge,
@@ -142,6 +142,23 @@ function hostTemplateSafeAreaInsets(
   return hostContext?.safeAreaInsets === undefined
     ? undefined
     : extractHostSafeAreaInsets(hostContext);
+}
+
+/**
+ * The template's touch/hover with each toggle that left the desktop default
+ * laid over it, so turning touch on for Claude keeps the `hover: true` Claude
+ * declares. Undefined when neither supplies a flag.
+ */
+function mergeDeviceCapabilities(
+  template: { hover?: boolean; touch?: boolean } | undefined,
+  toggles: { hover: boolean; touch: boolean },
+) {
+  const merged = {
+    ...template,
+    ...(toggles.hover ? {} : { hover: false }),
+    ...(toggles.touch ? { touch: true } : {}),
+  };
+  return Object.keys(merged).length ? merged : undefined;
 }
 
 /**
