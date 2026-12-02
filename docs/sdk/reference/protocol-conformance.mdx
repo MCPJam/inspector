@@ -166,6 +166,8 @@ Categories:
 
 Check ids:
 
+For `@mcpjam/sdk@12.0.0`, both localhost checks apply only to localhost URLs on unpinned runs or protocol versions `2025-03-26`, `2025-06-18`, and `2025-11-25`. A remote URL or a `2026-07-28` pin reports `skipped` (`not-applicable`).
+
 - `server-initialize`
 - `ping`
 - `logging-set-level` (legacy revisions only)
@@ -179,7 +181,8 @@ Check ids:
 - `prompts-list`
 - `resources-list`
 - `protocol-invalid-method-error`: requires the JSON-RPC error `-32601`; on `2026-07-28` it also requires HTTP 404, and `-32601` on any other status fails
-- `localhost-host-rebinding-rejected`: requires HTTP 403 when the run explicitly pins `protocolVersion` to `2025-11-25` or later; accepts any 4xx on earlier pins or when no version is pinned. On `2026-07-28` the probe is a `server/discover` instead of `initialize`, and it requires HTTP 403. Runs on local and remote servers; a remote server that serves the foreign Origin is reported as could not run, since each server decides which origins it allows. If the same request without Origin also fails, the check is inconclusive
+- `localhost-host-rebinding-rejected`: requires HTTP 403 when explicitly pinned to `2025-11-25`; accepts any 4xx for earlier supported pins or an unpinned run
+- `localhost-host-valid-accepted`: returns `passed` for a 2xx response and `failed` otherwise
 - `server-sse-polling-session`
 - `server-sse-streams-functional`
 - `notification-post-accepted` (2025 revisions only)
