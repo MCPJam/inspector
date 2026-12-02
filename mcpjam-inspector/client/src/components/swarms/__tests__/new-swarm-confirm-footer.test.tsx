@@ -1,23 +1,22 @@
+import { useUnlimitedCredits } from "@/hooks/useCreditBalance";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { NewSwarmConfirmFooter } from "../new-swarm-confirm-footer";
 
 vi.mock("@/hooks/useCreditBalance", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/hooks/useCreditBalance")>(),
+  ...(await importOriginal<typeof import("@/hooks/useCreditBalance")>()),
   useUnlimitedCredits: vi.fn(() => false),
 }));
 
 const base = {
   personaTotal: 1,
-  environmentCount: 1,
-  reusedCount: 0,
   conversationCount: 3,
-  fundingState: { status: "idle" } as const,
-  requestedRuns: 0,
-  pendingGoals: 0,
+  judge: null,
+  sponsoredConversations: 0,
   fundingNotice: null,
   errorMessage: null,
   launching: false,
+  launchBlockedReason: null,
   launchDisabled: false,
   onBack: vi.fn(),
   onContinue: vi.fn(),
@@ -34,8 +33,42 @@ describe("NewSwarmConfirmFooter", () => {
     expect(screen.getByTestId("new-swarm-launch")).toBeDisabled();
   });
 
-  it("enables Continue with no reason and launchDisabled false", () => {
-    render(<NewSwarmConfirmFooter {...base} launchBlockedReason={null} />);
+  it("enables Start swarm with no launch block", () => {
+    render(<NewSwarmConfirmFooter {...base} />);
     expect(screen.getByTestId("new-swarm-launch")).not.toBeDisabled();
+  });
+
+  it("shows the count covered by MCPJam beside the total", () => {
+    render(<NewSwarmConfirmFooter {...base} sponsoredConversations={2} />);
+    const coverage = screen.getByTestId("new-swarm-sponsored-coverage");
+    expect(coverage).toBeVisible();
+    expect(coverage).toHaveTextContent(/^2 Covered by MCPJam$/);
+    expect(coverage.previousElementSibling).toHaveTextContent(/^3 Conversations$/);
+  });
+
+  it("hides funding prompts for an unlimited-credit organization", () => {
+    vi.mocked(useUnlimitedCredits).mockReturnValueOnce(true);
+    render(
+      <NewSwarmConfirmFooter
+        {...base}
+        sponsoredConversations={2}
+        fundingNotice="Review funding before starting."
+      />,
+    );
+    expect(screen.queryByTestId("new-swarm-sponsored-coverage")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the review notice even without a coverage estimate", () => {
+    render(
+      <NewSwarmConfirmFooter
+        {...base}
+        fundingNotice="1 conversation will now use org credits."
+      />,
+    );
+    expect(screen.queryByTestId("new-swarm-sponsored-coverage")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "1 conversation will now use org credits.",
+    );
   });
 });

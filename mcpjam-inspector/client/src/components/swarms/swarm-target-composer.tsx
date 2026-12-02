@@ -4,7 +4,6 @@
  * The pickers come from the shared {@link EnvironmentComposer}; this wrapper
  * owns the section copy, the cloud-execution framing, and empty states.
  */
-import type { ReactNode } from "react";
 import { RequiredMark } from "@/components/shared/required-mark";
 import { CloudRunBadge } from "@/components/computer/CloudRunBadge";
 import type { CloudServerBlockCopy } from "@/lib/cloud-server-readiness";
@@ -38,7 +37,6 @@ export function SwarmTargetComposer({
   disabled = false,
   serverBlock = null,
   required = false,
-  children,
 }: {
   projectId: string;
   environments: ProjectEnvironmentView[];
@@ -55,7 +53,6 @@ export function SwarmTargetComposer({
   serverBlock?: CloudServerBlockCopy | null;
   /** Renders the required marker beside the label. The caller still owns gating. */
   required?: boolean;
-  children?: ReactNode;
 }) {
   const computersEnabled = useComputersEnabled();
   const ephemeralCloudAvailable = useEphemeralCloudAvailable();
@@ -143,7 +140,6 @@ export function SwarmTargetComposer({
             Pick clients above to choose where this swarm runs.
           </p>
         ) : null}
-        {children}
       </div>
     </section>
   );

@@ -56,7 +56,7 @@ export function NewSwarmDescribeStep({
     >
       {header}
       <div className="space-y-1.5">
-        <h2 className="text-2xl font-medium tracking-[-0.02em] text-foreground">
+        <h2 className="text-2xl font-medium tracking-[-0.02em] text-card-foreground">
           Create a swarm
         </h2>
         <p className="text-sm leading-relaxed text-foreground">
@@ -90,7 +90,7 @@ export function NewSwarmDescribeStep({
               <SquarePen aria-hidden className="text-primary" />
               <span className="grid gap-0.5">
                 <span className="font-medium">Write a description</span>
-                <span className="text-sm font-normal text-muted-foreground">
+                <span className="text-sm font-normal text-foreground">
                   Generate personas and goals
                 </span>
               </span>
@@ -117,75 +117,80 @@ export function NewSwarmDescribeStep({
               }}
             />
           </div>
-          <Textarea
-            ref={descriptionInput}
-            id="new-swarm-describe"
-            aria-label="User description"
-            aria-describedby="new-swarm-describe-count"
-            aria-invalid={descriptionTooLong || undefined}
-            data-testid="new-swarm-describe-input"
-            value={description}
-            rows={3}
-            placeholder="e.g. Finance ops reconciling payouts, and devs wiring up subscription billing."
-            onChange={(event) => onDescriptionChange(event.target.value)}
-            onDragOver={(event) => {
-              if (!event.dataTransfer.types.includes("Files")) return;
-              // An unclaimed file drop opens the file in place of the app.
-              event.preventDefault();
-              if (!attachDisabled) setDraggingFile(true);
-            }}
-            onDragLeave={() => setDraggingFile(false)}
-            onDrop={(event) => {
-              if (!event.dataTransfer.types.includes("Files")) return;
-              event.preventDefault();
-              setDraggingFile(false);
-              if (!attachDisabled) void onAttach(event.dataTransfer.files);
-            }}
+          <div
             className={cn(
-              "min-h-21 resize-y bg-muted/30",
+              "overflow-hidden rounded-md border border-input bg-muted/30 shadow-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30",
+              descriptionTooLong && "border-destructive focus-within:border-destructive focus-within:ring-destructive/20",
               draggingFile && "border-dashed border-primary bg-primary/5",
             )}
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <input
-              ref={attachInput}
-              type="file"
-              accept={DESCRIBE_ATTACHMENT_ACCEPT}
-              tabIndex={-1}
-              aria-hidden
-              className="sr-only"
-              data-testid="new-swarm-describe-file-input"
-              onChange={(event) => {
-                void onAttach(event.target.files);
-                event.target.value = "";
+          >
+            <Textarea
+              ref={descriptionInput}
+              id="new-swarm-describe"
+              aria-label="User description"
+              aria-describedby="new-swarm-describe-count"
+              aria-invalid={descriptionTooLong || undefined}
+              data-testid="new-swarm-describe-input"
+              value={description}
+              rows={3}
+              placeholder="e.g. Finance ops reconciling payouts, and devs wiring up subscription billing."
+              onChange={(event) => onDescriptionChange(event.target.value)}
+              onDragOver={(event) => {
+                if (!event.dataTransfer.types.includes("Files")) return;
+                // An unclaimed file drop opens the file in place of the app.
+                event.preventDefault();
+                if (!attachDisabled) setDraggingFile(true);
               }}
+              onDragLeave={() => setDraggingFile(false)}
+              onDrop={(event) => {
+                if (!event.dataTransfer.types.includes("Files")) return;
+                event.preventDefault();
+                setDraggingFile(false);
+                if (!attachDisabled) void onAttach(event.dataTransfer.files);
+              }}
+              className="min-h-21 resize-y rounded-none border-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
             />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              title="Or drop a .txt or .md file on the box"
-              disabled={attachDisabled}
-              onClick={() => attachInput.current?.click()}
-              data-testid="new-swarm-describe-attach"
-            >
-              <Paperclip aria-hidden />
-              Attach .txt or .md
-            </Button>
-            <p
-              id="new-swarm-describe-count"
-              data-testid="new-swarm-describe-count"
-              className={cn(
-                "text-xs tabular-nums",
-                descriptionTooLong
-                  ? "text-destructive"
-                  : "text-muted-foreground",
-              )}
-            >
-              {description.trim().length.toLocaleString()} /{" "}
-              {SWARM_DESCRIPTION_MAX_CHARS.toLocaleString()}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1.5">
+              <input
+                ref={attachInput}
+                type="file"
+                accept={DESCRIBE_ATTACHMENT_ACCEPT}
+                tabIndex={-1}
+                aria-hidden
+                className="sr-only"
+                data-testid="new-swarm-describe-file-input"
+                onChange={(event) => {
+                  void onAttach(event.target.files);
+                  event.target.value = "";
+                }}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-xs font-normal text-muted-foreground"
+                title="Or drop a .txt or .md file on the box"
+                disabled={attachDisabled}
+                onClick={() => attachInput.current?.click()}
+                data-testid="new-swarm-describe-attach"
+              >
+                <Paperclip className="size-3.5" aria-hidden />
+                Attach .txt or .md
+              </Button>
+              <p
+                id="new-swarm-describe-count"
+                data-testid="new-swarm-describe-count"
+                className={cn(
+                  "pr-1 text-xs tabular-nums",
+                  descriptionTooLong
+                    ? "text-destructive"
+                    : "text-muted-foreground",
+                )}
+              >
+                {description.trim().length.toLocaleString()} /{" "}
+                {SWARM_DESCRIPTION_MAX_CHARS.toLocaleString()}
+              </p>
+            </div>
           </div>
           {attachError ? (
             <p
@@ -214,11 +219,11 @@ export function NewSwarmDescribeStep({
                     size="sm"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-foreground">
+                    <p className="truncate text-sm font-medium text-card-foreground">
                       {persona.name}
                     </p>
                     {persona.role ? (
-                      <p className="truncate text-xs text-muted-foreground">
+                      <p className="truncate text-xs text-foreground">
                         {persona.role}
                       </p>
                     ) : null}
