@@ -144,10 +144,12 @@ describe("Inspector production deployment outcome notifications", () => {
     const notification = build(event, ".github/workflows/release.yml", [
       { name: "publish-evals-action", conclusion: "skipped" },
       { name: "publish-packages", conclusion: "skipped" },
+      { name: "docker-release / prepare", conclusion: "skipped" },
       { name: "docker-release / Build amd64", conclusion: "skipped" },
       { name: "docker-release / Build arm64", conclusion: "skipped" },
       { name: "docker-release / publish", conclusion: "skipped" },
-      { name: "docker-publish", conclusion: "skipped" },
+      { name: "docker-publish / prepare", conclusion: "skipped" },
+      { name: "docker-publish / publish", conclusion: "skipped" },
       { name: "build-mac / build-mac", conclusion: "skipped" },
       { name: "build-windows / make-windows", conclusion: "skipped" },
       { name: "finalize", conclusion: "skipped" },
@@ -162,9 +164,11 @@ describe("Inspector production deployment outcome notifications", () => {
   it.each([
     "publish-evals-action",
     "publish-packages",
+    "docker-release / prepare",
     "docker-release / Build amd64",
     "docker-release / Build arm64",
     "docker-release / publish",
+    "docker-publish / prepare",
     "docker-publish / publish",
     "build-mac / build-mac",
     "build-windows / make-windows",
@@ -185,15 +189,15 @@ describe("Inspector production deployment outcome notifications", () => {
       workflowRun("Release"),
       ".github/workflows/release.yml",
       [
-      { name: "deploy-backend-prod", conclusion: "skipped" },
-      { name: "publish-evals-action", conclusion: "skipped" },
-      { name: "deploy-webapp / deploy", conclusion: "skipped" },
-      { name: "deploy-webapp / smoke / smoke", conclusion: "skipped" },
-      { name: "deploy-slack-app / Deploy to Railway", conclusion: "skipped" },
+        { name: "deploy-backend-prod", conclusion: "skipped" },
+        { name: "publish-evals-action", conclusion: "skipped" },
+        { name: "deploy-webapp / deploy", conclusion: "skipped" },
+        { name: "deploy-webapp / smoke / smoke", conclusion: "skipped" },
+        { name: "deploy-slack-app / Deploy to Railway", conclusion: "skipped" },
         { name: "roll-out-hosted-template", conclusion: "skipped" },
         { name: "docker-release / publish", conclusion: "skipped" },
         { name: "publish-packages", conclusion: "skipped" },
-        { name: "docker-publish", conclusion: "skipped" },
+        { name: "docker-publish / publish", conclusion: "skipped" },
         { name: "finalize", conclusion: "skipped" },
         { name: "shipped", conclusion: "failure" },
       ],
@@ -207,6 +211,31 @@ describe("Inspector production deployment outcome notifications", () => {
       "`deploy-webapp / deploy` was skipped",
     );
   });
+
+  it.each(["docker-release / prepare", "docker-publish / prepare"])(
+    "reports a Docker preparation failure exactly once: %s",
+    (jobName) => {
+      const notification = build(
+        workflowRun("Release"),
+        ".github/workflows/release.yml",
+        [
+          { name: jobName, conclusion: "failure" },
+          {
+            name: jobName.replace("prepare", "publish"),
+            conclusion: "skipped",
+          },
+        ],
+      );
+      expect(notification).toMatchObject({ kind: "failed" });
+      expect(notification?.text).toContain(`\`${jobName}\``);
+      expect(
+        notification?.text.match(new RegExp("`" + jobName + "`", "g")),
+      ).toHaveLength(1);
+      expect(notification?.text).not.toContain(
+        `\`${jobName.replace("prepare", "publish")}\` was skipped`,
+      );
+    },
+  );
 
   it("reports Release follow-on skips only after the webapp deployed", () => {
     const event = workflowRun("Release");

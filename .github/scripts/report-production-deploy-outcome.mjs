@@ -13,9 +13,11 @@ const PRODUCTION_WORKFLOWS = new Map([
       jobs: [
         { name: "publish-evals-action", required: false },
         { name: "publish-packages", required: false },
+        { name: "docker-release / prepare", required: false },
         { name: "docker-release / Build amd64", required: false },
         { name: "docker-release / Build arm64", required: false },
         { name: "docker-release / publish", required: false },
+        { name: "docker-publish / prepare", required: false },
         { name: "docker-publish / publish", required: false },
         { name: "build-mac / build-mac", required: false },
         { name: "build-windows / make-windows", required: false },
