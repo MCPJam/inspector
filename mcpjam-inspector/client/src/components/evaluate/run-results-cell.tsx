@@ -10,6 +10,7 @@ const STATUS_WORD: Record<CellStatus, string> = {
   cancelled: "Cancelled",
   running: "Running",
   queued: "Queued",
+  left_recording: "Left the recording",
 };
 
 /**
@@ -27,7 +28,10 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
   const statusTone = queued
     ? "text-muted-foreground"
     : outcomeTextTone(status === "running" ? "pending" : status);
-  const breakdown = `${counts.passed} passed, ${counts.failed} failed, ${counts.pending} ${queued ? "queued" : "in progress"}, ${counts.cancelled} cancelled`;
+  const left = counts.leftRecording
+    ? `, ${counts.leftRecording} left the recording`
+    : "";
+  const breakdown = `${counts.passed} passed, ${counts.failed} failed, ${counts.pending} ${queued ? "queued" : "in progress"}, ${counts.cancelled} cancelled${left}`;
   return (
     <span className="w-full space-y-2">
       <span className="flex items-center justify-between gap-3 tabular-nums">
@@ -64,7 +68,9 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
         title={breakdown}
         className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted"
       >
-        {(["passed", "failed", "pending", "cancelled"] as const).map(
+        {(
+          ["passed", "failed", "leftRecording", "pending", "cancelled"] as const
+        ).map(
           (outcome) =>
             counts[outcome] > 0 &&
             !(queued && outcome === "pending") && (
@@ -76,9 +82,11 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
                     ? "bg-success"
                     : outcome === "failed"
                       ? "bg-destructive"
-                      : outcome === "pending"
-                        ? "bg-pending"
-                        : "bg-muted-foreground/40",
+                      : outcome === "leftRecording"
+                        ? "bg-warning"
+                        : outcome === "pending"
+                          ? "bg-pending"
+                          : "bg-muted-foreground/40",
                 )}
                 style={{
                   width: `${(counts[outcome] / items.length) * 100}%`,

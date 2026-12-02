@@ -23,6 +23,7 @@ from ._generated.protocol import (
     CustomProvider,
     EvalExpectedToolCall,
     EvalMatchOptions,
+    EvalResultInput,
     EvalSuiteConfig,
     EvalSuiteRunOptions,
     EvalTestConfig,
@@ -34,6 +35,7 @@ from ._generated.protocol import (
     HttpServerConfig,
     LatencyBreakdown,
     MCPClientManagerOptions,
+    MCPJamReportingConfig,
     PromptOptions,
     PromptResultData,
     ReportedMeasurement,
@@ -49,6 +51,8 @@ from ._generated.protocol import (
     parse_llm_string,
     reasoning_effort_provider_options,
     release_mcpjam_model_leases,
+    report_eval_results,
+    report_eval_results_safely,
     resolve_match_options,
     supported_reasoning_efforts,
 )
@@ -63,6 +67,7 @@ from ._runtime.errors import (
     DriverProtocolError,
     DriverTimeoutError,
     EngineError,
+    EvalReportingError,
     HandleNotFoundError,
     InvalidParamsError,
     MCPJamError,
@@ -78,6 +83,7 @@ from .auth import OAuthClientProvider
 from .elicitation import select_elicitation_form_schema
 from .evaluators import assertion, evaluator, judge
 from .in_process import InProcessServer, InProcessServerError, serve_in_process, serve_in_process_sync
+from .reporting import EvalRunReporter, create_eval_run_reporter, upload_eval_artifact
 from .results import assert_call_tool_result, is_call_tool_result
 from .validators import (
     match_any_tool_call,
@@ -111,6 +117,9 @@ __all__ = [
     "EvalExecutionContext",
     "EvalExpectedToolCall",
     "EvalMatchOptions",
+    "EvalReportingError",
+    "EvalResultInput",
+    "EvalRunReporter",
     "EvalSuite",
     "EvalSuiteConfig",
     "EvalSuiteRunOptions",
@@ -132,6 +141,7 @@ __all__ = [
     "MCPClientManager",
     "MCPClientManagerOptions",
     "MCPJamError",
+    "MCPJamReportingConfig",
     "MethodNotFoundError",
     "NodeVersionError",
     "NotInitializedError",
@@ -156,6 +166,7 @@ __all__ = [
     "call_timeout",
     "close",
     "create_custom_provider",
+    "create_eval_run_reporter",
     "evaluate_tool_calls",
     "evaluator",
     "has_tool_call",
@@ -173,11 +184,14 @@ __all__ = [
     "parse_llm_string",
     "reasoning_effort_provider_options",
     "release_mcpjam_model_leases",
+    "report_eval_results",
+    "report_eval_results_safely",
     "resolve_match_options",
     "select_elicitation_form_schema",
     "serve_in_process",
     "serve_in_process_sync",
     "step_count_is",
     "supported_reasoning_efforts",
+    "upload_eval_artifact",
     "validators",
 ]

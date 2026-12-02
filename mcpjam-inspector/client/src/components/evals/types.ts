@@ -714,6 +714,8 @@ export type EvalIteration = {
    * an em dash rather than a currency amount.
    */
   usage?: EvalIterationUsage;
+  /** The questions, approvals and clicks the iteration took (KES-1125). */
+  effort?: import("@mcpjam/sdk/contract").IterationEffort;
   /**
    * What this iteration actually ran on (backend `lib/executionRecord.ts`):
    * resolved model, rail and connection, harness runtime, effective settings,
@@ -1739,4 +1741,6 @@ export type CaseRunLaunchOptions = {
   ephemeralEnvironment?: boolean;
   throwOnFailure?: boolean;
   suiteOverride?: EvalSuite;
+  /** Only `frozen` is ever sent; a live run leaves it out. */
+  mode?: "frozen";
 };

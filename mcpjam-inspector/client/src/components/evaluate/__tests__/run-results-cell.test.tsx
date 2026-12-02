@@ -46,6 +46,27 @@ describe("CellResults", () => {
     expect(screen.queryByText("Running")).toBeNull();
   });
 
+  it("says when a case left the recording, and counts it in the breakdown", () => {
+    render(
+      <CellResults
+        items={[
+          iteration("a", { status: "completed", result: "passed", startedAt: 1 }),
+          iteration("b", {
+            status: "left_recording",
+            result: "failed",
+            startedAt: 1,
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Left the recording")).toBeVisible();
+    expect(
+      screen.getByRole("img", {
+        name: "1 passed, 0 failed, 0 in progress, 0 cancelled, 1 left the recording",
+      }),
+    ).toBeVisible();
+  });
+
   it("keeps a started case amber and Running", () => {
     render(
       <CellResults

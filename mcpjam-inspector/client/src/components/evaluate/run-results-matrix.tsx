@@ -70,6 +70,7 @@ const STATUS_LABEL: Record<CellStatus, string> = {
   running: "Running",
   queued: "Queued",
   cancelled: "Cancelled",
+  left_recording: "Left the recording",
 };
 const STATUS_ORDER = [
   "failed",
