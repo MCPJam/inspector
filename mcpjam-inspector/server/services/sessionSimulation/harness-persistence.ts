@@ -1,6 +1,6 @@
 import type { PersistChatOutcome } from "../../utils/chat-ingestion.js";
 import {
-  releaseUncommittedHarnessLane,
+  markUncommittedHarnessLaneUnknown,
   type HarnessSessionCommitPayload,
 } from "../../utils/harness/harness-session-state.js";
 import { logger } from "../../utils/logger.js";
@@ -8,9 +8,8 @@ import { logger } from "../../utils/logger.js";
 /**
  * A turn persist that threw instead of returning an outcome.
  *
- * For a harness turn it becomes a failed outcome, so the lane release in
- * `requirePersistedHarnessTurn` still runs; leaving the throw would skip it and
- * hold the lane until its lease TTL. Any other turn keeps the throw it had.
+ * For a harness turn it becomes a failed outcome so its lease is marked
+ * unknown. Any other turn keeps the throw it had.
  */
 export function failedHarnessPersist(
   commit: HarnessSessionCommitPayload | undefined,
@@ -28,6 +27,7 @@ export function failedHarnessPersist(
 export async function requirePersistedHarnessTurn(args: {
   outcome: PersistChatOutcome;
   commit: HarnessSessionCommitPayload | undefined;
+  requestId?: string;
   projectId: string;
   journeyRunId?: string;
   hostId?: string;
@@ -37,21 +37,21 @@ export async function requirePersistedHarnessTurn(args: {
   const { commit, outcome } = args;
   if (
     !commit ||
-    outcome.outcome === "saved" ||
-    outcome.outcome === "duplicate"
+    outcome.outcome === "saved"
   ) {
     return;
   }
-  // Release only this turn's claim. Never apply the rejected resume-state
-  // commit. A release that fails is logged by the helper; the session still
-  // fails below, so the run never continues on a lane it could not free.
-  await releaseUncommittedHarnessLane({
-    commit,
-    projectId: args.projectId,
-    bearer: args.bearer,
-    ...(args.journeyRunId ? { journeyRunId: args.journeyRunId } : {}),
-    ...(args.hostId ? { hostId: args.hostId } : {}),
-  });
+  if (args.requestId) {
+    await markUncommittedHarnessLaneUnknown({
+      commit,
+      requestId: args.requestId,
+      projectId: args.projectId,
+      bearer: args.bearer,
+      ...(args.journeyRunId ? { journeyRunId: args.journeyRunId } : {}),
+      ...(args.hostId ? { hostId: args.hostId } : {}),
+    });
+  }
+  if (outcome.outcome === "duplicate") return;
   if (args.turnError) throw args.turnError;
   throw Object.assign(
     new Error(
