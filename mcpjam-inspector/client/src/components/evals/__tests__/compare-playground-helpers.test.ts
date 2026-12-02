@@ -340,6 +340,56 @@ describe("compare-playground-helpers", () => {
     expect(records["openai/gpt-4"]?.iteration?._id).toBe(retrySibling._id);
   });
 
+  it("does not keep a non-anchor model's old suite row when its live summary names different IDs", () => {
+    const modelA = "openai/gpt-4";
+    const modelB = "anthropic/claude-3-5-sonnet";
+    const suiteAnchor = makeIteration({
+      id: "iter-suite-anchor-a",
+      modelValue: modelA,
+      createdAt: 100,
+      suiteRunId: "suite-run",
+    });
+    const oldB = makeIteration({
+      id: "iter-suite-sibling-b",
+      modelValue: modelB,
+      createdAt: 200,
+      suiteRunId: "suite-run",
+    });
+    const liveSummary = {
+      total: 1,
+      completed: 0,
+      failed: 0,
+      inProgress: 1,
+      iterations: [{ iterationId: "iter-live-b", status: "in_progress" as const }],
+    };
+    const liveRecord = {
+      ...buildCompareRunRecord({ modelValue: modelB, modelLabel: "Claude", iteration: oldB }),
+      quickRunExecutionSummary: liveSummary,
+      quickRunCompareRunId: "compare-live",
+      quickRunCompareAnchorIterationId: suiteAnchor._id,
+      attemptId: "attempt-b",
+    };
+    const records = buildHistoricalCompareRunRecords({
+      selectedModelValues: [modelA, modelB],
+      modelLabelByValue: { [modelA]: "GPT-4", [modelB]: "Claude" },
+      iterations: [suiteAnchor, oldB],
+      existingRecords: { [modelB]: liveRecord },
+      preferredIteration: suiteAnchor,
+      quickRunExecutionSummaries: [],
+    });
+    expect(records[modelB]).toMatchObject({
+      status: "running",
+      quickRunCompareRunId: "compare-live",
+      attemptId: "attempt-b",
+    });
+    expect(records[modelB]?.iteration).toBeNull();
+    expect(records[modelB]?.metrics).toMatchObject({
+      durationMs: null,
+      toolCallCount: 0,
+      tokensUsed: 0,
+    });
+  });
+
   it("settles exact saved repetitions independently outside the newest compare group", () => {
     const firstRunning = {
       ...makeIteration({

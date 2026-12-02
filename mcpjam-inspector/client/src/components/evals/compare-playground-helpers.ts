@@ -813,16 +813,9 @@ export function buildHistoricalCompareRunRecords(params: {
         ) ?? (record.iteration?._id === iterationId ? record.iteration : undefined);
       })
       .find((iteration): iteration is EvalIteration => iteration !== undefined);
-    const isStaleRouteAnchor =
-      record.attemptId != null &&
-      record.iteration != null &&
-      record.quickRunCompareAnchorIterationId === record.iteration._id &&
-      !summaryIterations.some(
-        ({ iterationId }) => iterationId === record.iteration?._id,
-      );
     const iteration =
       representativeIteration ??
-      (isStaleRouteAnchor ? null : record.iteration);
+      (record.attemptId != null ? null : record.iteration);
     if (iteration === record.iteration) continue;
 
     nextRecords[modelValue] = {
