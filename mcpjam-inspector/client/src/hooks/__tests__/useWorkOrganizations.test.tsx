@@ -49,7 +49,7 @@ vi.mock("@/hooks/useOrganizations", () => ({
 
 import {
   completeCompanyStepRef,
-  personalOrganizationNameOf,
+  personalOrganizationOf,
   resolveSignupCompanyRef,
   shownStepOf,
   useOrganizationJoinRequests,
@@ -114,32 +114,53 @@ describe("shownStepOf", () => {
   });
 });
 
-describe("personalOrganizationNameOf", () => {
-  it("prefers the Personal kind, then the one they created that is not the Work one", () => {
+describe("personalOrganizationOf", () => {
+  const nameOf = (organizations: Organization[]) =>
+    personalOrganizationOf(organizations, "org_acme")?.name ?? null;
+
+  it("prefers their own Personal kind, then one they created with no kind", () => {
     expect(
-      personalOrganizationNameOf(
-        [
-          org({ _id: "org_acme", name: "Acme", isCreator: true }),
-          org({ _id: "org_jo", name: "Jo's Org", kind: "personal" }),
-        ],
-        "org_acme",
-      ),
+      nameOf([
+        org({ _id: "org_acme", name: "Acme", isCreator: true, kind: "work" }),
+        org({
+          _id: "org_jo",
+          name: "Jo's Org",
+          kind: "personal",
+          isCreator: true,
+        }),
+      ]),
     ).toBe("Jo's Org");
     expect(
-      personalOrganizationNameOf(
-        [
-          org({ _id: "org_acme", name: "Acme", isCreator: true }),
-          org({ _id: "org_alex", name: "Alex's Org", isCreator: true }),
-        ],
-        "org_acme",
-      ),
+      nameOf([
+        org({ _id: "org_acme", name: "Acme", isCreator: true }),
+        org({ _id: "org_alex", name: "Alex's Org", isCreator: true }),
+      ]),
     ).toBe("Alex's Org");
     expect(
-      personalOrganizationNameOf(
-        [org({ _id: "org_acme", name: "Acme", isCreator: true })],
-        "org_acme",
-      ),
+      nameOf([org({ _id: "org_acme", name: "Acme", isCreator: true })]),
     ).toBeNull();
+  });
+
+  it("never picks a collaborator's Personal organization or another Work one", () => {
+    expect(
+      nameOf([
+        // Sorted first because it was updated last.
+        org({ _id: "org_sam", name: "Sam's Org", kind: "personal" }),
+        org({ _id: "org_beta", name: "Beta", kind: "work", isCreator: true }),
+        org({
+          _id: "org_jo",
+          name: "Jo's Org",
+          kind: "personal",
+          isCreator: true,
+        }),
+      ]),
+    ).toBe("Jo's Org");
+    expect(
+      nameOf([
+        org({ _id: "org_beta", name: "Beta", kind: "work", isCreator: true }),
+        org({ _id: "org_legacy", name: "Jo's Org", isCreator: true }),
+      ]),
+    ).toBe("Jo's Org");
   });
 });
 
@@ -150,7 +171,12 @@ describe("useSignupCompanyStep", () => {
     convex.stepRequests = [];
     convex.mutations.clear();
     organizations.list = [
-      org({ _id: "org_jo", name: "Jo's Org", kind: "personal" }),
+      org({
+        _id: "org_jo",
+        name: "Jo's Org",
+        kind: "personal",
+        isCreator: true,
+      }),
     ];
     consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -193,6 +219,7 @@ describe("useSignupCompanyStep", () => {
       kind: "show",
       step: JOIN,
       personalOrganizationName: "Jo's Org",
+      personalOrganizationId: "org_jo",
     });
     act(() => result.current.onRoleSaved());
     rerender({ eligible: true, roleGateShown: false });
@@ -266,12 +293,18 @@ describe("useSignupCompanyStep", () => {
     const { result } = renderGate({ eligible: true, roleGateShown: false });
     if (result.current.gate.kind !== "show") throw new Error("step not shown");
 
-    await result.current.gate.actions.ask();
+    expect(await result.current.gate.actions.ask()).toBe(true);
     expect(complete).toHaveBeenCalledTimes(1);
     expect(complete).toHaveBeenCalledWith({ choice: "ask" });
     expect([...convex.mutations.keys()]).not.toContain(
       "projectAccessRequests:requestOrganizationAccess",
     );
+
+    // Another tab closed the step with Continue: no request stands.
+    complete.mockResolvedValueOnce({ ok: true, requested: false });
+    expect(await result.current.gate.actions.ask()).toBe(false);
+    complete.mockResolvedValueOnce({ ok: true, requested: true });
+    expect(await result.current.gate.actions.ask()).toBe(true);
 
     await result.current.gate.actions.continue();
     expect(complete).toHaveBeenLastCalledWith({ choice: "continue" });

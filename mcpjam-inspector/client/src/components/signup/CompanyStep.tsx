@@ -50,18 +50,25 @@ export function CompanyStep({
   const owner = step.step === "owner";
 
   // A failed ask stays here to try again; leaving never waits on the server.
+  // An ask that finds the step already closed by Continue in another tab
+  // leaves too: no request was sent.
   const choose = async (choice: Choice) => {
     setBusy(choice);
     setFailed(false);
+    let leave = choice === "continue";
     try {
-      await actions[choice]();
-      if (choice === "ask") setRequested(true);
+      if (choice === "ask") {
+        if (await actions.ask()) setRequested(true);
+        else leave = true;
+      } else {
+        await actions.continue();
+      }
     } catch (error) {
       console.error(`[signup] Company step choice failed: ${choice}`, error);
       if (choice === "ask") setFailed(true);
     }
     setBusy(null);
-    if (choice === "continue") onDone();
+    if (leave) onDone();
   };
 
   const stepButton = (

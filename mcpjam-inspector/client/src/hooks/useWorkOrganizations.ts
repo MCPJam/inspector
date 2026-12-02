@@ -46,7 +46,8 @@ export const resolveSignupCompanyRef = makeFunctionReference<
 export const completeCompanyStepRef = makeFunctionReference<
   "mutation",
   { choice: CompanyStepChoice },
-  { ok: true }
+  // `requested` is missing from a backend older than it.
+  { ok: true; requested?: boolean }
 >("workOrganizations:completeCompanyStep");
 export const listOrganizationAccessRequestsRef = makeFunctionReference<
   "query",
@@ -61,9 +62,13 @@ export type ShownCompanyStep = {
   domain: string;
 };
 
-/** `ask` is one call: the server creates the request. Both reject on failure. */
+/**
+ * `ask` is one call: the server creates the request. It resolves false when no
+ * request stands, because another tab already closed the step with Continue.
+ * Both reject on failure.
+ */
 export type CompanyStepActions = {
-  ask: () => Promise<void>;
+  ask: () => Promise<boolean>;
   continue: () => Promise<void>;
 };
 
@@ -74,6 +79,8 @@ export type SignupCompanyGate =
       kind: "show";
       step: ShownCompanyStep;
       personalOrganizationName: string | null;
+      /** Selected when they continue there, so Home opens in it. */
+      personalOrganizationId: string | null;
       actions: CompanyStepActions;
       finish: () => void;
     };
@@ -90,17 +97,24 @@ export function shownStepOf(
   return { step: answer.step, organizationId, name, domain };
 }
 
-/** `kind: "personal"`, else the organization they created that is not the Work one. */
-export function personalOrganizationNameOf(
+/**
+ * The caller's own Personal organization: one they created with
+ * `kind: "personal"`, else, for rows from before kinds, one they created with
+ * no kind. A collaborator's Personal organization and any Work organization
+ * never count.
+ */
+export function personalOrganizationOf(
   organizations: readonly Organization[],
   workOrganizationId: string,
-): string | null {
-  const personal =
-    organizations.find((org) => org.kind === "personal") ??
-    organizations.find(
-      (org) => org.isCreator === true && org._id !== workOrganizationId,
-    );
-  return personal?.name ?? null;
+): Organization | null {
+  const own = organizations.filter(
+    (org) => org.isCreator === true && org._id !== workOrganizationId,
+  );
+  return (
+    own.find((org) => org.kind === "personal") ??
+    own.find((org) => org.kind === undefined) ??
+    null
+  );
 }
 
 /**
@@ -165,12 +179,16 @@ export function useSignupCompanyStep({
   // cannot take it away before the person chooses.
   if (shown && !latched) setLatched(shown);
 
-  const actions = useMemo<CompanyStepActions>(() => {
-    const choose = (choice: "ask" | "continue") => async () => {
-      await completeStep({ choice });
-    };
-    return { ask: choose("ask"), continue: choose("continue") };
-  }, [completeStep]);
+  const actions = useMemo<CompanyStepActions>(
+    () => ({
+      ask: async () =>
+        (await completeStep({ choice: "ask" })).requested !== false,
+      continue: async () => {
+        await completeStep({ choice: "continue" });
+      },
+    }),
+    [completeStep],
+  );
   const finish = useCallback(() => setFinished(true), []);
 
   if (!shown) {
@@ -179,7 +197,7 @@ export function useSignupCompanyStep({
       onRoleSaved,
     };
   }
-  const personalOrganizationName = personalOrganizationNameOf(
+  const personal = personalOrganizationOf(
     sortedOrganizations,
     shown.organizationId,
   );
@@ -187,7 +205,8 @@ export function useSignupCompanyStep({
     gate: {
       kind: "show",
       step: shown,
-      personalOrganizationName,
+      personalOrganizationName: personal?.name ?? null,
+      personalOrganizationId: personal?._id ?? null,
       actions,
       finish,
     },

@@ -784,6 +784,7 @@ describe("App hosted OAuth callback handling", () => {
                     _id: "org_jo",
                     name: "Jo's Org",
                     kind: "personal",
+                    isCreator: true,
                     createdBy: "user-1",
                     createdAt: 1,
                     updatedAt: 1,

@@ -6438,7 +6438,13 @@ export default function App() {
         userId={workOsUser?.id ?? null}
         email={workOsUser?.email}
         actions={companyGate.actions}
-        onDone={companyGate.finish}
+        onDone={() => {
+          // Continue lands in the Personal organization the button names.
+          if (companyGate.personalOrganizationId) {
+            setActiveOrganizationId(companyGate.personalOrganizationId);
+          }
+          companyGate.finish();
+        }}
       />
     );
   }

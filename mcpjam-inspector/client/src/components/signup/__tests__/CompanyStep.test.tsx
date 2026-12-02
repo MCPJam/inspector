@@ -11,10 +11,10 @@ const JOIN: ShownCompanyStep = {
 };
 const OWNER: ShownCompanyStep = { ...JOIN, step: "owner" };
 
-function deferred() {
-  let resolve!: () => void;
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
-  const promise = new Promise<void>((res, rej) => {
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
     reject = rej;
   });
@@ -25,7 +25,7 @@ function renderStep(
   overrides: Partial<Parameters<typeof CompanyStep>[0]> = {},
 ) {
   const actions = {
-    ask: vi.fn(() => Promise.resolve()),
+    ask: vi.fn(() => Promise.resolve(true)),
     continue: vi.fn(() => Promise.resolve()),
   };
   const onDone = vi.fn();
@@ -88,7 +88,7 @@ describe("CompanyStep", () => {
 
   it("sends the request, then shows it was sent and focuses Continue", async () => {
     const { actions, onDone } = renderStep();
-    const pending = deferred();
+    const pending = deferred<boolean>();
     actions.ask.mockReturnValue(pending.promise);
 
     fireEvent.click(button("Ask to join"));
@@ -101,7 +101,7 @@ describe("CompanyStep", () => {
     );
     expect(button("Ask to join").querySelector(".animate-spin")).not.toBeNull();
 
-    await act(async () => pending.resolve());
+    await act(async () => pending.resolve(true));
 
     expect(
       screen.getByRole("heading", { name: "Request sent to Acme (Work)" }),
@@ -147,6 +147,19 @@ describe("CompanyStep", () => {
     expect(
       screen.getByRole("heading", { name: "Request sent to Acme (Work)" }),
     ).toBeInTheDocument();
+  });
+
+  it("leaves without claiming a request when another tab already continued", async () => {
+    const { actions, onDone } = renderStep();
+    actions.ask.mockResolvedValueOnce(false);
+
+    await act(async () => fireEvent.click(button("Ask to join")));
+
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("heading", { name: "Request sent to Acme (Work)" }),
+    ).toBeNull();
+    expect(screen.queryByText("Waiting for approval")).toBeNull();
   });
 
   it("continues in Personal after saving the choice", async () => {
