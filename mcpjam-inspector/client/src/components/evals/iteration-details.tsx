@@ -1,5 +1,6 @@
 import { describeEvalIterationError } from "@/lib/eval-iteration-error";
 import { IterationErrorCards } from "./code-grading/script-failure-cards";
+import { IterationRecordingSummary } from "./iteration-recording-summary";
 import { parseCodeEvaluatorLogs } from "./code-grading/code-evaluator-score-logs";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import { useAction, useQuery } from "convex/react";
@@ -49,6 +50,7 @@ import {
 } from "@/lib/client-config-v2";
 import {
   TraceViewModeTabs,
+  type TraceViewModeTabsAppearance,
   type TraceViewMode,
 } from "./trace-view-mode-tabs";
 import { PreviewHeaderSlot } from "./preview/preview-header-slot";
@@ -278,6 +280,7 @@ export function IterationDetails({
   executionEngine,
   onEditScripts,
   codeEvaluators,
+  traceTabAppearance = "segment",
 }: {
   iteration: EvalIteration;
   /** undefined preserves ambient styling for existing chat callers. */
@@ -346,6 +349,7 @@ export function IterationDetails({
   onEditScripts?: () => void;
   /** The run's frozen code evaluators, when the host has the run: logs name each file. */
   codeEvaluators?: ReadonlyArray<{ id: string; fileName: string }>;
+  traceTabAppearance?: Exclude<TraceViewModeTabsAppearance, "default">;
 }) {
   const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   // The Scores list prints the same judge number the review panel hides.
@@ -825,7 +829,7 @@ export function IterationDetails({
           showScorecardTab={Boolean(scorecard)}
           scorecardActive={previewTraceMode === "scorecard"}
           onSelectScorecard={() => setPreviewTraceMode("scorecard")}
-          appearance="segment"
+          appearance={traceTabAppearance}
           className="w-full"
         />
       </PreviewHeaderSlot>
@@ -1322,6 +1326,11 @@ export function IterationDetails({
         iteration={iteration}
         fallback={iterationError}
         onEditScripts={onEditScripts}
+      />
+      <IterationRecordingSummary
+        iteration={iteration}
+        steps={snapshotSteps}
+        className={layoutMode === "full" ? "shrink-0 px-3" : undefined}
       />
 
       {!hasTrace && !scorecard && !isProbe && (

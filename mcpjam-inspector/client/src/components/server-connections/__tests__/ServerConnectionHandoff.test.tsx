@@ -447,7 +447,7 @@ describe("what the page shows", () => {
     expect(
       screen.getByText("https://target.example.com/mcp?key=REDACTED"),
     ).toBeInTheDocument();
-    expect(container.textContent).toContain("query parameters");
+    expect(container.textContent).toContain("Query values are hidden");
     expect(container.textContent).not.toContain("sk-live-99");
   });
 
@@ -506,6 +506,68 @@ describe("what the page shows", () => {
     // an error for an action that worked.
     expect(calls.filter((c) => c.path === "/state")).toHaveLength(1);
   });
+});
+
+it("reviews the account and project, then continues to the provider in one action", async () => {
+  authkit.user = { email: "owner@mcpjam.com" };
+  let selected = false;
+  const calls = mockApi({
+    "/state": () =>
+      stateBody({
+        status: selected ? "awaiting_authorization" : "awaiting_project",
+        projects: selected ? [] : [{ id: "proj_1", name: "Research" }],
+      }),
+    "/select-project": () => {
+      selected = true;
+      return {};
+    },
+    "/authorize": () =>
+      new Response(JSON.stringify({ message: "Try again." }), { status: 503 }),
+  });
+  goTo("/connect/server/request/scr_1");
+  try {
+    render(<ServerConnectionHandoff />);
+    const project = await screen.findByRole("radio", { name: "Research" });
+    const confirm = screen.getByRole("button", {
+      name: "Continue to Target",
+      exact: true,
+    });
+    expect(
+      screen.getByRole("heading", { name: "Choose a project" }),
+    ).toBeInTheDocument();
+    expect(confirm).toBeDisabled();
+    expect(screen.queryByText("owner@mcpjam.com")).not.toBeInTheDocument();
+    expect(screen.queryByText("target.example.com")).not.toBeInTheDocument();
+    expect(screen.getByText(/If authorization is needed/)).toBeVisible();
+    expect(
+      screen.getByText("Connection details").closest("details"),
+    ).not.toHaveAttribute("open");
+    fireEvent.click(project);
+    expect(project).toBeChecked();
+    expect(confirm).toBeEnabled();
+    expect(calls.some((entry) => entry.path === "/select-project")).toBe(false);
+    expect(calls.some((entry) => entry.path === "/authorize")).toBe(false);
+    fireEvent.click(confirm);
+    await screen.findByText("Try again.");
+    expect(screen.getByText("owner@mcpjam.com")).toBeInTheDocument();
+    expect(screen.getByText("Research")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Authorize Target" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Review and approve access on the server/),
+    ).toBeInTheDocument();
+    expect(calls.filter((entry) => entry.path === "/authorize")).toHaveLength(
+      1,
+    );
+    expect(
+      calls.find((entry) => entry.path === "/select-project")?.body,
+    ).toEqual({
+      projectId: "proj_1",
+    });
+  } finally {
+    authkit.user = null;
+  }
 });
 
 describe("polling", () => {
@@ -702,7 +764,7 @@ describe("returning from the authorization server", () => {
 
     // Declining consent leaves the request alive with attempts remaining, so
     // the page comes back offering the button rather than an error.
-    expect(await screen.findByText("Authorize")).toBeInTheDocument();
+    expect(await screen.findByText("Continue to Target")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/authorize/complete")?.body).toEqual({
       state: "st",
       code: undefined,
@@ -845,7 +907,7 @@ describe("a refused claim", () => {
     authkit.user = null;
   });
 
-  it("asks a signed-out visitor to sign in, and says the link survives", async () => {
+  it("offers MCPJam sign-in without exposing server details", async () => {
     refuseClaim({ reason: "sign-in-required" });
     goTo("/connect/server/handoff-token-abc");
 
@@ -856,8 +918,15 @@ describe("a refused claim", () => {
     // old single message, and it is what sent people looking for a problem
     // they did not have.
     expect(screen.queryByText(/different account/i)).toBeNull();
-    expect(screen.getByText(/still valid/i)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByText(/still valid/i)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Sign in to MCPJam" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("img", { name: "MCPJam" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Signing in only verifies your MCPJam account."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Target")).not.toBeInTheDocument();
     // The link survives, but not in the address bar: the page holds it.
     expect(window.location.pathname).toBe("/connect/server");
     expect(window.location.href).not.toContain("handoff-token-abc");
@@ -899,11 +968,14 @@ describe("a refused claim", () => {
     goTo("/connect/server/handoff-token-abc");
 
     render(<ServerConnectionHandoff />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Sign in to MCPJam" }),
+    );
 
     await waitFor(() => expect(authkit.signIn).toHaveBeenCalled());
     const state = authkit.signIn.mock.calls[0]?.[0]?.state as
-      Record<string, unknown> | undefined;
+      | Record<string, unknown>
+      | undefined;
     const nonce = state?.mcpjamHandoffReturn;
     expect(typeof nonce).toBe("string");
     // AuthKit round-trips `state` through WorkOS, into a redirect URL and this
@@ -928,6 +1000,8 @@ describe("a refused claim", () => {
     expect(
       screen.getByText("This link cannot be used right now."),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Sign in to MCPJam" }),
+    ).toBeNull();
   });
 });

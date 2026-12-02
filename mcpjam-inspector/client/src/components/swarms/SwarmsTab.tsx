@@ -927,6 +927,7 @@ export function SwarmsTab({
           />
         </ErrorBoundary>
         <NewSwarmCreateFlow
+          key={projectId}
           organizationId={organizationId}
           projectId={projectId}
           environments={environments}
@@ -1664,6 +1665,7 @@ function RunSessionsView({
                 hostId: detailSession.hostId,
                 threadId: detailSession.id,
               })}`}
+              hideInternalScreenshotCalls
               promote={
                 detailSession.projectId
                   ? {

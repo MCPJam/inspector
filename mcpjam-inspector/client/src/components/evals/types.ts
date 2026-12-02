@@ -1,4 +1,4 @@
-import type { JudgeRubric } from "@mcpjam/sdk/contract";
+import type { InputAnswer, JudgeRubric, ToolApproval } from "@mcpjam/sdk/contract";
 import type {
   ModelCostRollup,
   RequestedModelSelection,
@@ -539,6 +539,10 @@ export type EvalCase = {
    * threshold (see backend `convex/lib/judgeConfig.ts` for rationale).
    */
   judgeConfigOverride?: EvalJudgeConfigOverride;
+  /** What the run answers when a server asks, at whichever step it asks. */
+  inputAnswers?: InputAnswer[];
+  /** How the run decides a tool call that needs approval. */
+  toolApprovals?: ToolApproval[];
   /** Case kind; absent ⇒ prompt case. */
   caseType?: import("@/shared/probe-config").TestCaseType;
   /** Pinned tool call for widget_probe cases. */
@@ -678,7 +682,9 @@ export type EvalIteration = {
    * LIFECYCLE, not verdict: how far the trial got, never how it graded. A
    * trial that ran and graded badly is `completed` with `result: "failed"`.
    * `setup_failed` (the environment never came up) and `skipped` (deliberately
-   * not run) are the two an older deployment cannot emit.
+   * not run) are the two an older deployment cannot emit. `left_recording`
+   * failed after the run met a question or approval its recording didn't
+   * cover; like `setup_failed`, no pass rate counts it.
    */
   status:
     | "pending"
@@ -688,7 +694,8 @@ export type EvalIteration = {
     | "cancelled"
     | "timed_out"
     | "setup_failed"
-    | "skipped";
+    | "skipped"
+    | "left_recording";
   result: "pending" | "passed" | "failed" | "cancelled" | "timed_out";
   actualToolCalls: Array<{
     toolName: string;
@@ -707,6 +714,8 @@ export type EvalIteration = {
    * an em dash rather than a currency amount.
    */
   usage?: EvalIterationUsage;
+  /** The questions, approvals and clicks the iteration took (KES-1125). */
+  effort?: import("@mcpjam/sdk/contract").IterationEffort;
   /**
    * What this iteration actually ran on (backend `lib/executionRecord.ts`):
    * resolved model, rail and connection, harness runtime, effective settings,
@@ -785,6 +794,7 @@ export type CompareRunRecord = {
     | "timed_out"
     | "setup_failed"
     | "skipped"
+    | "left_recording"
     | null;
   metrics: {
     durationMs: number | null;
@@ -894,6 +904,8 @@ export type EvalRunMetrics = {
     unscored: number;
     /** OUR infrastructure failed the trial; counted in no verdict bucket. */
     infraError?: number;
+    /** Failed after leaving its recorded script; counted in no verdict bucket. */
+    leftRecording?: number;
   };
   completedCount: number;
   latencyP50Ms?: number;
@@ -1723,4 +1735,6 @@ export type CaseRunLaunchOptions = {
   ephemeralEnvironment?: boolean;
   throwOnFailure?: boolean;
   suiteOverride?: EvalSuite;
+  /** Only `frozen` is ever sent; a live run leaves it out. */
+  mode?: "frozen";
 };

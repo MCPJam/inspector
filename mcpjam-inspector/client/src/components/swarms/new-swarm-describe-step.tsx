@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { cn } from "@mcpjam/design-system/cn";
-import { Paperclip, Pencil, Users, X } from "lucide-react";
+import { Paperclip, SquarePen, Users, X } from "lucide-react";
 import { RequiredMark } from "@/components/shared/required-mark";
 import { SWARM_DESCRIPTION_MAX_CHARS } from "@/shared/swarm-description";
 import { DESCRIBE_ATTACHMENT_ACCEPT } from "./describe-attachment";
@@ -12,9 +12,14 @@ import {
 } from "./persona-picker-popover";
 import { PersonaPixelAvatar } from "./persona-pixel-avatar";
 
+const SOURCE_BUTTON_CLASS =
+  "h-auto min-h-15 justify-start gap-3 whitespace-normal px-3 py-2.5 text-left text-card-foreground shadow-none dark:border-border dark:bg-muted/40 [&_svg:not([class*='size-'])]:size-5";
+const SELECTED_SOURCE_CLASS =
+  "border-primary/60 bg-primary/5 dark:border-primary/60 dark:bg-primary/10";
+
 export function NewSwarmDescribeStep({
   header,
-  targets,
+  environment,
   children,
   description,
   onDescriptionChange,
@@ -27,7 +32,7 @@ export function NewSwarmDescribeStep({
   onAttach,
 }: {
   header: ReactNode;
-  targets: ReactNode;
+  environment: ReactNode;
   children: ReactNode;
   description: string;
   onDescriptionChange: (description: string) => void;
@@ -46,60 +51,71 @@ export function NewSwarmDescribeStep({
 
   return (
     <div
-      className="@container mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8"
+      className="mx-auto flex max-w-4xl flex-col gap-5 px-4 py-8"
       data-testid="new-swarm-describe-step"
     >
       {header}
       <div className="space-y-1.5">
-        <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+        <h2 className="text-2xl font-medium tracking-[-0.02em] text-foreground">
           Create a swarm
         </h2>
         <p className="text-sm leading-relaxed text-foreground">
-          See how simulated users interact with your server.
+          See how simulated users complete tasks across clients.
         </p>
       </div>
 
-      <div className="grid items-start gap-6 @min-[44rem]:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)]">
+      <div className="space-y-5">
         <section
           aria-labelledby="new-swarm-users-heading"
-          className="min-w-0 space-y-3"
+          className="min-w-0 space-y-2.5"
         >
           <h3
             id="new-swarm-users-heading"
-            className="text-sm font-semibold text-foreground"
+            className="text-lg font-medium leading-tight text-card-foreground"
           >
             How do you want to add users?
             <RequiredMark />
           </h3>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2.5">
             <Button
               type="button"
               variant="outline"
-              className="justify-start"
+              className={cn(
+                SOURCE_BUTTON_CLASS,
+                (description.trim() || selectedPersonas.length === 0) &&
+                  SELECTED_SOURCE_CLASS,
+              )}
               onClick={() => descriptionInput.current?.focus()}
             >
-              <Pencil aria-hidden />
-              Write a description
+              <SquarePen aria-hidden className="text-primary" />
+              <span className="grid gap-0.5">
+                <span className="font-medium">Write a description</span>
+                <span className="text-sm font-normal text-muted-foreground">
+                  Generate personas and goals
+                </span>
+              </span>
             </Button>
-            {personas.length > 0 ? (
-              <PersonaPickerPopover
-                personas={personas}
-                open={personaPickerOpen}
-                onOpenChange={setPersonaPickerOpen}
-                groupLabel="Choose personas"
-                triggerLabel="Use saved personas"
-                triggerVariant="outline"
-                triggerIcon={<Users aria-hidden />}
-                triggerClassName="justify-start"
-                triggerTestId="new-swarm-add-existing-personas"
-                listTestId="new-swarm-existing-personas"
-                mode={{
-                  kind: "toggle",
-                  selectedIds: selectedPersonas.map((persona) => persona._id),
-                  onToggle: onTogglePersona,
-                }}
-              />
-            ) : null}
+            <PersonaPickerPopover
+              personas={personas}
+              open={personaPickerOpen}
+              onOpenChange={setPersonaPickerOpen}
+              groupLabel="Choose personas"
+              triggerLabel="Use saved personas"
+              triggerDescription="Pick from this project"
+              triggerVariant="outline"
+              triggerIcon={<Users aria-hidden className="text-muted-foreground" />}
+              triggerClassName={cn(
+                SOURCE_BUTTON_CLASS,
+                selectedPersonas.length > 0 && SELECTED_SOURCE_CLASS,
+              )}
+              triggerTestId="new-swarm-add-existing-personas"
+              listTestId="new-swarm-existing-personas"
+              mode={{
+                kind: "toggle",
+                selectedIds: selectedPersonas.map((persona) => persona._id),
+                onToggle: onTogglePersona,
+              }}
+            />
           </div>
           <Textarea
             ref={descriptionInput}
@@ -109,7 +125,7 @@ export function NewSwarmDescribeStep({
             aria-invalid={descriptionTooLong || undefined}
             data-testid="new-swarm-describe-input"
             value={description}
-            rows={5}
+            rows={3}
             placeholder="e.g. Finance ops reconciling payouts, and devs wiring up subscription billing."
             onChange={(event) => onDescriptionChange(event.target.value)}
             onDragOver={(event) => {
@@ -126,6 +142,7 @@ export function NewSwarmDescribeStep({
               if (!attachDisabled) void onAttach(event.dataTransfer.files);
             }}
             className={cn(
+              "min-h-21 resize-y bg-muted/30",
               draggingFile && "border-dashed border-primary bg-primary/5",
             )}
           />
@@ -221,9 +238,7 @@ export function NewSwarmDescribeStep({
             </ul>
           ) : null}
         </section>
-        <div className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-4 text-card-foreground">
-          {targets}
-        </div>
+        {environment}
       </div>
       {children}
     </div>

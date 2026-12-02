@@ -1357,7 +1357,7 @@ export function NewSwarmConfirmStep({
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
         {header}
         <div className="space-y-2">
-          <h2 className="text-2xl font-semibold tracking-[-0.02em] text-foreground">
+          <h2 className="text-2xl font-medium tracking-[-0.02em] text-foreground">
             Review your users and what they&rsquo;ll accomplish
           </h2>
           <p className="text-sm leading-relaxed text-foreground">
