@@ -330,6 +330,7 @@ import {
   type SetupPhase,
   type SetupFailureDetail,
 } from "./evals/run-setup-signals.js";
+import { setupSpanFields } from "./evals/tool-span-fields.js";
 import { connectionChallengeFor } from "./connection-failure-context.js";
 import {
   dispatchEvalIterationFinalize,
@@ -357,6 +358,7 @@ import {
   createConcurrencyLimiter,
   MAX_CONCURRENT_RENDER_CHECKS,
 } from "./evals/run-concurrency.js";
+import { joinCaseJob, startRunDeadline } from "./evals/case-jobs.js";
 
 export { createConcurrencyLimiter } from "./evals/run-concurrency.js";
 
@@ -603,6 +605,8 @@ export type RunEvalSuiteOptions = {
    * resolution that happens to take the default rung on every field.
    */
   executionBudgets?: ResolvedExecutionBudgets;
+  /** Every run of one launch shares this; see `case-jobs.ts`. */
+  caseJobKey?: string;
   config: {
     tests: EvalTestCase[];
     environment: {
@@ -4119,6 +4123,7 @@ export const runEvalSuiteWithAiSdk = async ({
   mode,
   gradingMode,
   executionBudgets,
+  caseJobKey,
   suiteId,
   runId,
   committedQuickRunIterationIds,
@@ -4260,6 +4265,7 @@ export const runEvalSuiteWithAiSdk = async ({
     context: (serverId) => ({
       serverLabel: getServerLabelForEvalError(serverId, config.environment),
     }),
+    spanFields: (serverId, seen) => setupSpanFields(mcpClientManager, serverId, seen),
   });
   try {
     // Inside the setup `try`: reading a job token whose renewal was refused
@@ -4413,6 +4419,7 @@ export const runEvalSuiteWithAiSdk = async ({
         context: (serverId) => ({
           serverLabel: getServerLabelForEvalError(serverId, config.environment),
         }),
+        spanFields: (serverId, seen) => setupSpanFields(manager, serverId, seen),
       }),
     );
     const managerSetups = new Map<MCPClientManager, Awaited<ReturnType<typeof prepareManager>>>();
@@ -4449,7 +4456,7 @@ export const runEvalSuiteWithAiSdk = async ({
     }
 
     let stopControls = false;
-    let runTimeoutId: ReturnType<typeof setTimeout> | undefined;
+    let stopRunDeadline: (() => void) | undefined;
 
     // Run tests in parallel, but cap concurrent render checks: each
     // `widget_probe` case launches a headless Chromium, so an all-render-check
@@ -4584,8 +4591,13 @@ export const runEvalSuiteWithAiSdk = async ({
       assertFrozenRunnable(test);
       const base = baseManager(test);
       const setup = managerSetups.get(base);
-      if (!needsReplyConnection(test, base) && setup) return runWithManager(test, base, setup);
-      return replyConnectionLimit(async () => {
+      // The launch slot is taken last, after this run's own gates, so a case
+      // blocked by its own run never holds a slot another run could use.
+      const admit = <T>(work: () => Promise<T>) =>
+        caseLane.admit(work, abortController.signal);
+      if (!needsReplyConnection(test, base) && setup)
+        return admit(() => runWithManager(test, base, setup));
+      return replyConnectionLimit(() => admit(async () => {
         abortController.signal.throwIfAborted();
         let manager: MCPClientManager | undefined;
         try {
@@ -4607,7 +4619,7 @@ export const runEvalSuiteWithAiSdk = async ({
             logger.warn("[evals] Could not close a saved-reply connection", { runId });
           });
         }
-      });
+      }));
     };
     // A web client's account runs one turn per server at a time (a second
     // is refused as turn_running), so its cases take turns. Otherwise cases
@@ -4633,6 +4645,11 @@ export const runEvalSuiteWithAiSdk = async ({
       signal: abortController.signal,
     });
     await runRunSetupOrThrow(runPhases);
+    // `runOne` takes this launch-wide slot inside this run's own gates.
+    const caseLane = joinCaseJob({
+      jobKey: runId === null ? undefined : caseJobKey,
+      limit: budgets.maxConcurrentCases,
+    });
     const testPromises = tests.map((test) =>
       // Cap concurrent headless browsers for every model-free render check
       // (legacy widget_probe OR a unified case whose turns are all pinned),
@@ -4643,9 +4660,9 @@ export const runEvalSuiteWithAiSdk = async ({
         promptTurns: resolveEvalTestCase(test).promptTurns,
         steps: test.steps,
       })
-        ? renderCheckLimit(() => runOne(test))
+        ? renderCheckLimit(() => runOne(test), abortController.signal)
         : caseLimit
-          ? caseLimit(() => runOne(test))
+          ? caseLimit(() => runOne(test), abortController.signal)
           : runOne(test),
     );
 
@@ -4735,13 +4752,14 @@ export const runEvalSuiteWithAiSdk = async ({
     // Hard whole-run timeout: aborts in-flight work and rejects the race.
     // Returns Promise<never> (only ever rejects) so the race result type stays
     // PromiseSettledResult[].
+    // Paused while every remaining case waits behind other runs of the launch.
     const createRunTimeout = (): Promise<never> =>
       new Promise<never>((_, reject) => {
-        runTimeoutId = setTimeout(() => {
+        stopRunDeadline = startRunDeadline(caseLane, budgets.runTimeoutMs, () => {
           const stop = runTimeoutError(budgets.runTimeoutMs);
           abortRun(stop);
           reject(stop);
-        }, budgets.runTimeoutMs);
+        });
       });
 
     // Surface an `EvalRunStoppedError` thrown by ANY iteration immediately
@@ -4810,13 +4828,15 @@ export const runEvalSuiteWithAiSdk = async ({
       }
       throw error;
     } finally {
-      // Before the heartbeat stops: the run stays alive while it cleans up.
-      await runRunCleanupOnce(runPhases, testPromises);
-      stopControls = true;
-      if (runTimeoutId) {
-        clearTimeout(runTimeoutId);
+      try {
+        // Before the heartbeat stops: the run stays alive while it cleans up.
+        await runRunCleanupOnce(runPhases, testPromises);
+      } finally {
+        stopControls = true;
+        stopRunDeadline?.();
+        caseLane.leave();
+        void heartbeatLoop;
       }
-      void heartbeatLoop;
     }
 
     const quickRunOutcomes: EvalIterationOutcome[] = [];
