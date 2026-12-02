@@ -44,6 +44,7 @@ export function EvalInspectHeader({
   title,
   badge,
   description,
+  metadata,
   descriptionSrOnly = false,
   actions,
 }: {
@@ -53,6 +54,7 @@ export function EvalInspectHeader({
   title: ReactNode;
   badge?: ReactNode;
   description?: ReactNode;
+  metadata?: ReactNode;
   descriptionSrOnly?: boolean;
   /** Sits in the header, left of the sheet close control. */
   actions?: ReactNode;
@@ -91,6 +93,7 @@ export function EvalInspectHeader({
               {description}
             </SheetDescription>
           ) : null}
+          {metadata}
         </div>
         {actions ? (
           <div className="flex shrink-0 items-center pt-0.5">{actions}</div>

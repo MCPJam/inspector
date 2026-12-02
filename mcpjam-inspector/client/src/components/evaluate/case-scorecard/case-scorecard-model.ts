@@ -951,6 +951,7 @@ export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
     suiteJudgeRubric: input.suiteJudgeRubric,
     route,
   });
+  const hasRouteEvaluator = route.kind === "tools" || route.kind === "noTool";
 
   const routeRow: ScorecardRow = {
     key: "route",
@@ -958,13 +959,15 @@ export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
     provenance: "route",
     label: routeLabel(route),
     kindLabel: "Route",
-    // The matcher is always required: an advisory route is not a route (see
-    // `isToolCalledWithAssert`), so there is nothing here to lower.
-    role: "required",
+    role: hasRouteEvaluator ? "required" : "advisory",
     roleLock: "route",
     editable: route.kind !== "locked",
     route,
-    tooltip: rowTooltip("Tool-call matching", "required", false),
+    tooltip: rowTooltip(
+      "Tool-call matching",
+      hasRouteEvaluator ? "required" : "advisory",
+      false,
+    ),
     ...(route.kind === "tools" || route.kind === "noTool"
       ? {
           join: {

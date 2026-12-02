@@ -5,12 +5,12 @@ import type {
 import type { ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import type { IterationTab } from "@/lib/eval-route-types";
-import { formatRelativeTime, formatRunId } from "../../evals/helpers";
+import { IterationResultHeader } from "@/components/evals/iteration-result-header";
+import { runClientLogo } from "../../evals/helpers";
 import type { EvalIteration } from "../../evals/types";
 import type { TrialChainDisplay } from "../case-scorecard/trial-chain-state";
 import { IterationReport } from "./iteration-report";
-import { iterationOutcome } from "./outcome";
-import { IterationResultBadge, ResultPageTitle } from "./result-page-parts";
+import { iterationOutcome, outcomeLabel } from "./outcome";
 import type { MatrixTarget } from "./result-page-links";
 
 export function IterationResultsPage({
@@ -46,18 +46,17 @@ export function IterationResultsPage({
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
       data-testid="iteration-results-page"
     >
-      <ResultPageTitle
+      <IterationResultHeader
         title={`Iteration #${iterationNumber}`}
-        badge={<IterationResultBadge result={iterationOutcome(iteration)} />}
-        meta={
-          <>
-            {target.client} · {target.model} ·{" "}
-            {formatRelativeTime(
-              iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt,
-            )}{" "}
-            · {formatRunId(iteration._id)}
-          </>
+        result={iterationOutcome(iteration)}
+        resultLabel={outcomeLabel(iterationOutcome(iteration))}
+        clientName={target.client}
+        clientLogo={runClientLogo(target.run)}
+        model={target.model}
+        timestamp={
+          iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt
         }
+        iterationId={iteration._id}
         actions={
           <>
             {pager}
