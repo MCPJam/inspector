@@ -74,7 +74,7 @@ const PRODUCTION_WORKFLOWS = new Map([
     {
       name: "Deploy Discord app",
       events: ["push", "workflow_dispatch"],
-      jobs: [{ name: "Deploy to Railway" }],
+      jobs: [{ name: "Deploy to Railway", requiredStep: "Deploy" }],
     },
   ],
   [
@@ -196,23 +196,24 @@ export function buildDeploymentNotification(
   for (const expectedJob of candidate.workflow.jobs) {
     const job = jobs.find((item) => item.name === expectedJob.name);
     const expected = isExpectedJob(expectedJob, jobs);
-    if (!job) {
-      if (expected) {
-        problems.push({ name: expectedJob.name, outcome: "was not reported" });
-      }
+    // Discord can finish green when its provisioning guard skips the rollout.
+    const stepName = job?.conclusion === "success" && expectedJob.requiredStep;
+    const outcome = stepName
+      ? job.steps?.find((step) => step.name === stepName)
+      : job;
+    const name = stepName
+      ? `${expectedJob.name} / ${stepName}`
+      : expectedJob.name;
+    if (!outcome) {
+      if (expected) problems.push({ name, outcome: "was not reported" });
       continue;
     }
-    if (job.conclusion === "success") continue;
-    if (job.conclusion === "skipped") {
-      if (expected) {
-        problems.push({ name: expectedJob.name, outcome: "was skipped" });
-      }
+    if (outcome.conclusion === "success") continue;
+    if (outcome.conclusion === "skipped") {
+      if (expected) problems.push({ name, outcome: "was skipped" });
       continue;
     }
-    problems.push({
-      name: expectedJob.name,
-      outcome: "did not complete successfully",
-    });
+    problems.push({ name, outcome: "did not complete successfully" });
   }
 
   if (problems.length === 0) return null;

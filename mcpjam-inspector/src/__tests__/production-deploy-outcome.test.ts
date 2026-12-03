@@ -133,6 +133,27 @@ describe("Inspector production deployment outcome notifications", () => {
     expect(notification?.text).toContain("`deploy` was skipped");
   });
 
+  it.each([
+    { steps: [{ name: "Deploy", conclusion: "success" }], kind: null },
+    { steps: [{ name: "Deploy", conclusion: "skipped" }], kind: "skipped" },
+    { steps: [{ name: "Deploy", conclusion: "failure" }], kind: "failed" },
+    { steps: [{ name: "Checkout", conclusion: "success" }], kind: "failed" },
+  ])(
+    "checks the Discord rollout step inside a green job ($kind)",
+    ({ steps, kind }) => {
+      const result = build(
+        workflowRun("Deploy Discord app", "push"),
+        ".github/workflows/deploy-discord-app.yml",
+        [{ name: "Deploy to Railway", conclusion: "success", steps }],
+      );
+      if (kind === null) expect(result).toBeNull();
+      else {
+        expect(result?.kind).toBe(kind);
+        expect(result?.text).toContain("`Deploy to Railway / Deploy`");
+      }
+    },
+  );
+
   it("does not report expected optional skips in Release runs", () => {
     const event = workflowRun("Release");
     const notification = build(event, ".github/workflows/release.yml", [
