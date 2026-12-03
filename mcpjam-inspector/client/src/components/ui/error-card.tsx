@@ -31,6 +31,20 @@ import { severityStyles } from "./error-card-severity";
 export { severityStyles } from "./error-card-severity";
 
 const DOCS_BASE_URL = "https://docs.mcpjam.com";
+const DOCS_ERROR_CODES_URL = `${DOCS_BASE_URL}/troubleshooting/error-codes`;
+
+function errorDocsHref(anchor: string): string {
+  // The anchor may come from an API response. Keep the link on MCPJam Docs.
+  let url: URL;
+  try {
+    url = new URL(anchor, DOCS_ERROR_CODES_URL);
+  } catch {
+    return DOCS_ERROR_CODES_URL;
+  }
+  return url.protocol === "https:" && url.origin === DOCS_BASE_URL
+    ? `${DOCS_BASE_URL}${url.pathname}${url.hash}`
+    : DOCS_ERROR_CODES_URL;
+}
 
 export type ErrorCardProps = {
   /**
@@ -111,7 +125,7 @@ function resolveNormalized(input: unknown): NormalizedError {
   // before trusting it. `webPost` populates `WebApiError.normalized` from
   // any `typeof === "object"` value in the response body, so a partial
   // payload (older server, future schema drift, proxy mangling) would
-  // otherwise crash the render at `docsAnchor.startsWith` / `severity`.
+  // otherwise leave required fields such as docsAnchor or severity missing.
   if (input instanceof WebApiError && isNormalizedError(input.normalized)) {
     // The request id is read off the response HEADER, so a server-built
     // block never carries it — and for a hosted 5xx it is the only
@@ -368,9 +382,7 @@ export function ErrorCard({
   const { icon: Icon } = severityStyles(normalized.severity);
   const badge = originBadge(normalized);
 
-  const docsHref = normalized.docsAnchor.startsWith("/")
-    ? `${DOCS_BASE_URL}${normalized.docsAnchor}`
-    : normalized.docsAnchor;
+  const docsHref = errorDocsHref(normalized.docsAnchor);
 
   const isUnknown = normalized.slug === UNKNOWN_SLUG;
   const causes = isUnknown ? [] : normalized.likelyCauses;
