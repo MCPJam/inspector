@@ -77,6 +77,12 @@ import {
 } from "@/components/swarms/swarm-session-not-run";
 import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
 import {
+  ProjectLinkRowActions,
+  ProjectLinkShareButton,
+  useProjectLink,
+  type ProjectLinkTarget,
+} from "@/components/sharing/project-link-share";
+import {
   useSwarmJudgeAutomaticPolicy,
   useSwarmJudgeRequest,
 } from "./use-swarm-judge";
@@ -219,13 +225,6 @@ export function SwarmJudgeSection({
     </div>
   );
 }
-
-import {
-  ProjectLinkRowActions,
-  ProjectLinkShareButton,
-  useProjectLink,
-  type ProjectLinkTarget,
-} from "@/components/sharing/project-link-share";
 
 function SessionDetailHeader({
   thread,
@@ -745,12 +744,16 @@ export function ShareUsageThreadDetail({
       <div className="max-w-56">
         Save as test case
         {promoteBlockedReason && (
-          <p className="text-xs text-muted-foreground">{promoteBlockedReason}</p>
+          <p className="text-xs text-muted-foreground">
+            {promoteBlockedReason}
+          </p>
         )}
       </div>
     </DropdownMenuItem>
   );
-  const copyLabel = sessionLink ? "Copy session link" : "Copy session reference";
+  const copyLabel = sessionLink
+    ? "Copy session link"
+    : "Copy session reference";
   const actionMenuPortal = actionMenuContainer
     ? createPortal(
         <>
@@ -760,9 +763,13 @@ export function ShareUsageThreadDetail({
               actionsLabel="Session actions"
               modal={false}
             >
-              {projectLink ? promoteAction : (
+              {projectLink ? (
+                promoteAction
+              ) : (
                 <>
-                  <DropdownMenuItem onSelect={() => void handleCopySessionRef()}>
+                  <DropdownMenuItem
+                    onSelect={() => void handleCopySessionRef()}
+                  >
                     <Copy aria-hidden />
                     {copyLabel}
                   </DropdownMenuItem>
@@ -808,29 +815,30 @@ export function ShareUsageThreadDetail({
     );
   }
 
-  const sessionShare = projectLink && shareTarget ? (
-    <ProjectLinkShareButton
-      target={shareTarget}
-      testId="share-usage-share-session"
-    />
-  ) : (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      className="h-8 rounded-lg px-2.5 text-xs"
-      data-testid="share-usage-share-session"
-      title={copyLabel}
-      onClick={() => void handleCopySessionRef()}
-    >
-      {shareTarget === undefined ? (
-        <Share2 className="mr-1.5 size-3.5" aria-hidden />
-      ) : (
-        <Copy className="mr-1.5 size-3.5" aria-hidden />
-      )}
-      {shareTarget === undefined ? "Share this session" : copyLabel}
-    </Button>
-  );
+  const sessionShare =
+    projectLink && shareTarget ? (
+      <ProjectLinkShareButton
+        target={shareTarget}
+        testId="share-usage-share-session"
+      />
+    ) : (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8 rounded-lg px-2.5 text-xs"
+        data-testid="share-usage-share-session"
+        title={copyLabel}
+        onClick={() => void handleCopySessionRef()}
+      >
+        {shareTarget === undefined ? (
+          <Share2 className="mr-1.5 size-3.5" aria-hidden />
+        ) : (
+          <Copy className="mr-1.5 size-3.5" aria-hidden />
+        )}
+        {shareTarget === undefined ? "Share this session" : copyLabel}
+      </Button>
+    );
 
   if (!adaptedTrace || adaptedTrace.messages.length === 0) {
     // A swarm session with no persisted transcript (a failed or empty attempt)
@@ -839,7 +847,9 @@ export function ShareUsageThreadDetail({
     // judge section instead of a dead-end "No messages" message.
     if (thread.sourceType === "swarm") {
       const header = !hideHeader && shareTarget !== undefined && (
-        <SessionDetailHeader thread={thread}>{sessionShare}</SessionDetailHeader>
+        <SessionDetailHeader thread={thread}>
+          {sessionShare}
+        </SessionDetailHeader>
       );
       // Unless its attempt ended without recording a single message (#5188):
       // then there is nothing to judge or promote, and "may not have run" is a
@@ -904,7 +914,7 @@ export function ShareUsageThreadDetail({
     <div className="flex h-full min-h-0 flex-col">
       {actionMenuPortal}
       {hideHeader ? null : (
-      <SessionDetailHeader thread={thread}>
+        <SessionDetailHeader thread={thread}>
           {thread.sourceType === "direct" && thread.chatSessionId && (
             <Button asChild variant="outline" size="sm">
               <a
@@ -973,7 +983,7 @@ export function ShareUsageThreadDetail({
           ) : null}
           <SessionAnalyzeNowButton thread={thread} />
           {sessionShare}
-      </SessionDetailHeader>
+        </SessionDetailHeader>
       )}
 
       {thread.sourceType === "swarm" &&

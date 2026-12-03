@@ -228,7 +228,8 @@ export function ProjectLinkRowActions({
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const openingShare = useRef(false);
-  if (!children) return link ? <ProjectLinkButton link={link} iconOnly /> : null;
+  if (!children)
+    return link ? <ProjectLinkButton link={link} iconOnly /> : null;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -245,7 +246,10 @@ export function ProjectLinkRowActions({
                 size="icon"
                 variant="ghost"
                 className="size-8"
-                aria-label={actionsLabel ?? (target ? `Actions for ${target.resourceName}` : "Actions")}
+                aria-label={
+                  actionsLabel ??
+                  (target ? `Actions for ${target.resourceName}` : "Actions")
+                }
               >
                 <Ellipsis className="size-4" aria-hidden />
               </Button>
