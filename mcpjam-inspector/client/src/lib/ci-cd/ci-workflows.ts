@@ -133,7 +133,7 @@ export function buildCiAgentPrompt(
   secret: string | null,
 ): string {
   const secretNote = secret
-    ? ` The workflow reads the \`${secret}\` repository secret. Check that it exists with \`gh secret list\`, and if it is missing, tell me to add it in the repository's Settings → Secrets and variables → Actions. Never ask for, print or commit its value.`
+    ? ` The workflow reads the \`${secret}\` GitHub secret. Check that it exists as a repository or organization secret (\`gh secret list\`, then \`gh secret list --org <owner>\`), and if it is in neither, tell me to add it in the repository's Settings → Secrets and variables → Actions. Never ask for, print or commit its value.`
     : "";
   return [
     `Add this GitHub Actions workflow at \`${workflow.path}\`, commit it on a new branch, and open a pull request.${secretNote}`,

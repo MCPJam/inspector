@@ -84,7 +84,7 @@ describe("buildCiAgentPrompt", () => {
     const prompt = buildCiAgentPrompt(workflow, "MCPJAM_API_KEY");
     expect(prompt).toContain(".github/workflows/mcpjam-evals.yml");
     expect(prompt).toContain(workflow.yaml.trimEnd());
-    expect(prompt).toContain("`MCPJAM_API_KEY` repository secret");
+    expect(prompt).toContain("`MCPJAM_API_KEY` GitHub secret");
     expect(prompt).not.toMatch(/ask me for/i);
   });
 });
