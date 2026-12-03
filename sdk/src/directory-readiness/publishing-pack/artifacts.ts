@@ -6,6 +6,7 @@ import { jsonBytes, readDocument, readPublishingArchive, record, textBytes, writ
 import { publishingPackGaps } from "./gaps.js";
 import { claudePublishingForm } from "./claude-form.js";
 import { fillPublishingManifest, unsafePublicFile } from "./manifest.js";
+import { changedPublishingFields } from "./draft.js";
 import type { PublishingPackDraft, PublishingPackGap } from "./types.js";
 
 export interface PublishingPackAssets {
@@ -57,7 +58,8 @@ async function pluginArtifact(draft: PublishingPackDraft, assets: PublishingPack
     }
     files.set(path, { bytes: assets.icon.bytes });
   }
-  if (!draft.plugin || hasBindings || assets.icon || draft.editedFields.some(key => key !== "reviewerInstructions")) {
+  const packageEdit = [...changedPublishingFields(draft)].some(key => key !== "reviewerInstructions");
+  if (!draft.plugin || hasBindings || assets.icon || packageEdit) {
     fillPublishingManifest(files, draft, manifestPath, overlayPath);
   }
   if (draft.listing.iconPath && !files.has(draft.listing.iconPath.replace(/^\.\//, ""))) {
@@ -68,7 +70,7 @@ async function pluginArtifact(draft: PublishingPackDraft, assets: PublishingPack
     gaps.push(badPackage("package.private-content", `The edited file ${sensitive} contains private configuration.`, "Remove private data from the listing and cases."));
     return;
   }
-  const canReuse = draft.plugin && !hasBindings && !assets.icon && !draft.editedFields.some(k => k !== "reviewerInstructions");
+  const canReuse = draft.plugin && !hasBindings && !assets.icon && !packageEdit;
   const bytes = canReuse && assets.sourcePluginZip ? assets.sourcePluginZip : await writeArchive(files);
   // Validate the same archive returned to the caller, including its real central directory.
   const { gaps: archiveGaps } = await readPublishingArchive(bytes);
