@@ -175,10 +175,12 @@ export function CreateApiKeyStep({
   onKeyCreated,
   hasKey,
   projectId,
+  signInReturnPath = routePaths.evaluate,
 }: {
   onKeyCreated: (value: string) => void;
   hasKey: boolean;
   projectId?: string | null;
+  signInReturnPath?: string;
 }) {
   const { isAuthenticated } = useConvexAuth();
   // Guests hold a Convex identity too, so signed-in-ness is the WorkOS user:
@@ -234,9 +236,9 @@ export function CreateApiKeyStep({
     hasKey || keys.some((key) => !isApiKeyExpired(key.expires_at));
 
   const handleSignIn = useCallback(() => {
-    writeApiKeysSignInReturnPath(routePaths.evaluate);
+    writeApiKeysSignInReturnPath(signInReturnPath);
     signIn();
-  }, [signIn]);
+  }, [signIn, signInReturnPath]);
 
   const handleCreate = useCallback(
     async ({

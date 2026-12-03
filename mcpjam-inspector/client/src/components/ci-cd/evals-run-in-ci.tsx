@@ -41,6 +41,7 @@ export function EvalsRunInCi({
           onKeyCreated={setMintedKey}
           hasKey={mintedKey !== null}
           projectId={projectId}
+          signInReturnPath={`${window.location.pathname}${window.location.search}`}
         />
         {mintedKey ? (
           <>
