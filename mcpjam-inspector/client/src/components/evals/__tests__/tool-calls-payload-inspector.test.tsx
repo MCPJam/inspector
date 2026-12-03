@@ -322,6 +322,105 @@ describe("ToolCallsPayloadInspector", () => {
   });
 
   it.each([
+    {
+      label: "an exempt skill call in a negative test",
+      origin: "builtin",
+      comparisonOptions: { isNegativeTest: true },
+      status: "Execution succeeded",
+      color: "bg-success",
+    },
+    {
+      label: "an exempt skill call with no extras allowed",
+      origin: "builtin",
+      comparisonOptions: { maxExtraToolCalls: 0 },
+      status: "Execution succeeded",
+      color: "bg-success",
+    },
+    {
+      label: "an MCP tool named loadSkill",
+      origin: "mcp",
+      comparisonOptions: { maxExtraToolCalls: 0 },
+      status: "The iteration exceeded the allowed number of extra calls.",
+      color: "bg-destructive",
+    },
+    {
+      label: "a tool with no recorded origin",
+      origin: undefined,
+      comparisonOptions: { maxExtraToolCalls: 0 },
+      status: "Execution succeeded",
+      color: "bg-success",
+    },
+  ] as const)(
+    "uses the recorded origin for $label",
+    ({ origin, comparisonOptions, status, color }) => {
+      render(
+        <ToolCallsPayloadInspector
+          expected={[]}
+          actual={[{ toolName: "loadSkill", arguments: {}, toolCallId: "skill" }]}
+          traceMessages={[
+            {
+              role: "tool",
+              content: [
+                { type: "tool-result", toolCallId: "skill", output: { ok: true } },
+              ],
+            },
+          ]}
+          traceSpans={[
+            {
+              id: "skill-span",
+              name: "loadSkill",
+              category: "tool",
+              startMs: 0,
+              endMs: 1,
+              toolCallId: "skill",
+              toolName: "loadSkill",
+              toolOrigin: origin,
+            },
+          ]}
+          comparisonOptions={comparisonOptions}
+        />,
+      );
+
+      const row = screen.getByRole("button", { name: `1 loadSkill ${status}` });
+      expect(row.firstElementChild).toHaveClass(color);
+    },
+  );
+
+  it("compares an explicitly expected skill call after skipping an exempt one", () => {
+    const expectedCalls = [
+      { toolName: "loadSkill", arguments: { name: "pdf" } },
+      { toolName: "echo", arguments: { message: "hello" } },
+    ];
+    render(
+      <ToolCallsPayloadInspector
+        expected={expectedCalls}
+        actual={[{ toolName: "listSkillFiles", arguments: {} }, ...expectedCalls]}
+        traceMessages={[]}
+        traceSpans={[
+          {
+            id: "load-skill",
+            name: "loadSkill",
+            category: "tool",
+            startMs: 0,
+            endMs: 1,
+            toolName: "loadSkill",
+            toolOrigin: "builtin",
+          },
+        ]}
+        comparisonOptions={{ toolCallOrder: "strict", maxExtraToolCalls: 0 }}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "1 listSkillFiles" })).toBeInTheDocument();
+    for (const name of ["2 loadSkill", "3 echo"]) {
+      expect(
+        screen.getByRole("button", { name: `${name} Matched expectation` })
+          .firstElementChild,
+      ).toHaveClass("bg-success");
+    }
+  });
+
+  it.each([
     { mode: "exact" as const, color: "bg-destructive" },
     { mode: "partial" as const, color: "bg-success" },
     { mode: "ignore" as const, color: "bg-success" },

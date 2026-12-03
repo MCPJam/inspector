@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { JsonEditor } from "@/components/ui/json-editor";
 import { cn } from "@/lib/utils";
 import { Button } from "@mcpjam/design-system/button";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
 import {
   resolveToolCallPayloads,
   type ToolCallComparisonOptions,
@@ -112,6 +113,7 @@ export function ToolCallsPayloadInspector({
   expected,
   actual,
   traceMessages,
+  traceSpans,
   excludedCallIds,
   isLoading = false,
   comparisonOptions,
@@ -119,6 +121,7 @@ export function ToolCallsPayloadInspector({
   expected: readonly ToolCallPayloadSource[];
   actual: readonly ToolCallPayloadSource[];
   traceMessages: readonly unknown[];
+  traceSpans?: readonly EvalTraceSpan[];
   excludedCallIds?: readonly string[];
   isLoading?: boolean;
   comparisonOptions?: ToolCallComparisonOptions | null;
@@ -127,6 +130,7 @@ export function ToolCallsPayloadInspector({
     expected,
     actual,
     traceMessages,
+    traceSpans,
     excludedCallIds,
     comparisonOptions: isLoading ? null : comparisonOptions,
   });

@@ -1236,6 +1236,7 @@ export function TraceViewer({
                 expected={expectedToolCalls}
                 actual={gradedActualToolCalls}
                 traceMessages={traceMessages}
+                traceSpans={recordedSpans}
                 excludedCallIds={refusedToolCalls.map(({ toolCallId }) => toolCallId)}
                 isLoading={isLoading}
                 comparisonOptions={toolCallComparisonOptions}

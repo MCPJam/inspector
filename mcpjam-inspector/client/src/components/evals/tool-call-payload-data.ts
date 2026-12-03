@@ -5,6 +5,8 @@ import {
   type EvalMatchOptions,
   type EvalToolCall,
 } from "@mcpjam/sdk/matchers";
+import { isSkillToolName } from "@/shared/eval-matching";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
 
 export type ToolCallComparisonOptions = EvalMatchOptions & {
   isNegativeTest?: boolean;
@@ -118,37 +120,75 @@ function isFailedResult(result: TracePart | undefined): boolean {
   );
 }
 
+function matchableCallIndices(
+  expected: readonly ToolCallPayloadSource[],
+  actual: readonly ToolCallPayloadSource[],
+  traceSpans: readonly EvalTraceSpan[],
+): number[] | null {
+  const expectedNames = new Set(expected.map(({ toolName }) => toolName));
+  const isUnassertedSkill = ({ toolName }: ToolCallPayloadSource) =>
+    isSkillToolName(toolName) && !expectedNames.has(toolName);
+  const allIndices = actual.map((_, index) => index);
+  if (!actual.some(isUnassertedSkill)) return allIndices;
+
+  const externalSkills = new Set<string>();
+  for (const { category, toolName, toolOrigin } of traceSpans) {
+    if (category !== "tool" || !toolName || !isSkillToolName(toolName))
+      continue;
+    if (toolOrigin === "builtin") {
+      return allIndices.filter((index) => !isUnassertedSkill(actual[index]));
+    }
+    if (toolOrigin === "mcp" || toolOrigin === "native") {
+      externalSkills.add(toolName);
+    }
+  }
+  // Some stored traces lack tool origins. A name alone cannot distinguish
+  // an exempt skill call from a tool a server supplied.
+  return actual.some(
+    (call) => isUnassertedSkill(call) && !externalSkills.has(call.toolName),
+  )
+    ? null
+    : allIndices;
+}
+
 function compareCalls(
   expected: readonly ToolCallPayloadSource[],
   actual: readonly ToolCallPayloadSource[],
   options: ToolCallComparisonOptions | null,
+  traceSpans: readonly EvalTraceSpan[],
 ): {
   expectedCall?: ToolCallPayloadSource;
   comparison?: ToolCallPayloadItem["comparison"];
 }[] {
-  if (options === null) {
+  const matchableIndices =
+    options && matchableCallIndices(expected, actual, traceSpans);
+  if (!options || !matchableIndices) {
     return [
       ...actual.map(() => ({})),
       ...expected.map((expectedCall) => ({ expectedCall })),
     ];
   }
+  const rows: ReturnType<typeof compareCalls> = actual.map(() => ({}));
   if (options.isNegativeTest) {
-    return actual.map(() => ({ comparison: "unexpected" }));
+    for (const index of matchableIndices) rows[index].comparison = "unexpected";
+    return rows;
   }
   const toMatcherCall = (call: ToolCallPayloadSource): EvalToolCall => ({
     toolName: call.toolName,
     arguments: asRecord(call.arguments) ?? {},
     failed: call.failed,
   });
-  const actualCalls = actual.map(toMatcherCall);
-  const retries = findToolCallRetries(actualCalls);
+  const matchableCalls = matchableIndices.map((index) =>
+    toMatcherCall(actual[index]),
+  );
+  const retries = findToolCallRetries(matchableCalls);
   const retriedIndices = new Set(retries.map(({ actualIndex }) => actualIndex));
-  const gradedIndices = actualCalls.flatMap((_, index) =>
+  const gradedIndices = matchableCalls.flatMap((_, index) =>
     retriedIndices.has(index) ? [] : [index],
   );
   const { expectedToActual, argumentMismatchExpected } = pairToolCalls(
     expected.map(toMatcherCall),
-    gradedIndices.map((index) => actualCalls[index]),
+    gradedIndices.map((index) => matchableCalls[index]),
     options.toolCallOrder ?? MATCH_OPTIONS_DEFAULTS.toolCallOrder,
     options.argumentMatching ?? MATCH_OPTIONS_DEFAULTS.argumentMatching,
   );
@@ -162,12 +202,13 @@ function compareCalls(
   const overLimit =
     extraLimit !== null &&
     gradedIndices.length - expectedToActual.size > extraLimit;
-  const rows: ReturnType<typeof compareCalls> = actual.map((_, index) => ({
-    comparison:
-      overLimit && !retriedIndices.has(index) ? "extra-limit" : undefined,
-  }));
+  if (overLimit) {
+    for (const index of gradedIndices) {
+      rows[matchableIndices[index]].comparison = "extra-limit";
+    }
+  }
   for (const [expectedIndex, gradedIndex] of expectedToActual) {
-    rows[gradedIndices[gradedIndex]] = {
+    rows[matchableIndices[gradedIndices[gradedIndex]]] = {
       expectedCall: expected[expectedIndex],
       comparison: mismatches.has(expectedIndex)
         ? "argument-mismatch"
@@ -175,7 +216,9 @@ function compareCalls(
     };
   }
   for (const { actualIndex, retriedByIndex } of [...retries].reverse()) {
-    rows[actualIndex] = { expectedCall: rows[retriedByIndex].expectedCall };
+    rows[matchableIndices[actualIndex]] = {
+      expectedCall: rows[matchableIndices[retriedByIndex]].expectedCall,
+    };
   }
   expected.forEach((expectedCall, index) => {
     if (!expectedToActual.has(index))
@@ -188,12 +231,14 @@ export function resolveToolCallPayloads({
   expected,
   actual,
   traceMessages,
+  traceSpans = [],
   excludedCallIds = [],
   comparisonOptions = {},
 }: {
   expected: readonly ToolCallPayloadSource[];
   actual: readonly ToolCallPayloadSource[];
   traceMessages: readonly unknown[];
+  traceSpans?: readonly EvalTraceSpan[];
   excludedCallIds?: readonly string[];
   comparisonOptions?: ToolCallComparisonOptions | null;
 }): ToolCallPayloadItem[] {
@@ -207,7 +252,7 @@ export function resolveToolCallPayloads({
       typeof result.toolCallId !== "string" ||
       !excludedIds.has(result.toolCallId),
   );
-  const rows = compareCalls(expected, actual, comparisonOptions);
+  const rows = compareCalls(expected, actual, comparisonOptions, traceSpans);
   const resultsHaveIds = traceResults.some(
     (result) => typeof result.toolCallId === "string",
   );
