@@ -455,8 +455,10 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   const inputs: HarnessProxyServerInput[] = [];
   let mintedHarnessEvidence: HarnessEvidenceDecision | undefined;
   if (configured.length > 0 && strategy.plane === "web-authorized" && args.session) {
-    inputs.push(...(await sessionProxyInputs({ manager, serverIds: configured, strategy, authHeader, toolPolicy, session: args.session,
-      ...(args.fingerprintedSession ? { fingerprinted: true } : {}) })));
+    const sessionInputs = await sessionProxyInputs({ manager, serverIds: configured, strategy, authHeader, toolPolicy, session: args.session,
+      ...(args.fingerprintedSession ? { fingerprinted: true } : {}) });
+    inputs.push(...sessionInputs.servers);
+    mintedHarnessEvidence = sessionInputs.harnessEvidence;
   } else if (configured.length > 0 && strategy.plane === "web-authorized") {
     // HOSTED plane: servers are persisted Convex rows, and the harness-mcp route
     // rebuilds the connection per-request via acting-as. Convex mints a signed
