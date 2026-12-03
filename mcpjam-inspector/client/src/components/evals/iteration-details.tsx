@@ -836,7 +836,10 @@ export function IterationDetails({
           appearance={traceTabAppearance}
           className={cn(
             "w-full",
-            !traceTabsHoisted && "trace-tabs-flush rounded-none border-x-0",
+            !traceTabsHoisted && "rounded-none border-x-0",
+            !traceTabsHoisted &&
+              previewTraceMode === "timeline" &&
+              "trace-tabs-flush relative z-10",
           )}
         />
       </PreviewHeaderSlot>
