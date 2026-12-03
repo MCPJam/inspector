@@ -17,6 +17,7 @@ import {
   pageToolsSnapshotFrom,
 } from "../browserd/page-tools-peek.js";
 import { webmcpPageToolsMode } from "../../config.js";
+import { consumeWidgetFollowUps, MAX_WIDGET_FOLLOWUP_TURNS } from "../widget-followup-consumer.js";
 import {
   deadlineClockOf,
   withDeadline,
@@ -170,7 +171,13 @@ import {
   assertChatHarnessSessionCommit,
   type HarnessSessionCommitPayload,
 } from "../../utils/harness/harness-session-state.js";
-import { failedHarnessPersist, requirePersistedHarnessTurn } from "./harness-persistence.js";
+import {
+  failedHarnessPersist,
+  hasConfirmedTraceReceipt,
+  requirePersistedHarnessTurn,
+} from "./harness-persistence.js";
+import type { PersistedTurnTraceReceipt } from "../../utils/turn-trace-receipt.js";
+import { persistNativeTurnCheckpoint } from "./native-turn-checkpoint.js";
 import { resolveBrowserSecrets } from "../../utils/secrets/browser-secrets.js";
 import { markRuntimeSecretsDelivered } from "../../utils/harness/runtime-secrets.js";
 import { ranTurnSelection } from "../../utils/session-model-selection";
@@ -733,15 +740,19 @@ export async function runSyntheticHostSession(
       }
     : configuredTasks;
   const admissionBudget = new AdmissionWaitBudget();
+  let recursiveFollowUpAdmission = false;
   const admissionOptions = {
     budget: admissionBudget,
     signal: sessionSignal,
     onWait: () => {
+      const remaining = recursiveFollowUpAdmission
+        ? turnDeadline?.remainingMs() ?? 0
+        : budgets.turnTimeoutMs;
       turnDeadline?.dispose();
       return () => {
         turnDeadline = withDeadline(
           sessionSignal,
-          budgets.turnTimeoutMs,
+          remaining,
           "turn",
         );
       };
@@ -764,6 +775,7 @@ export async function runSyntheticHostSession(
   // with no `chatSessions` row at all — leaving the artifacts it did produce
   // with nothing to attach to.
   let anyTurnPersisted = false;
+  let rejectedNativeTurnWithoutTrace = false;
   let sessionRowEnsured = false;
   let drainedTurnTimedOut = false;
   let selectedServerIds: string[] = [];
@@ -779,6 +791,8 @@ export async function runSyntheticHostSession(
   // The last turn the browser context was stamped with — the fallback bucket for
   // an artifact that somehow arrives without its own promptIndex.
   let lastPromptIndex = 0;
+  let lastPersistedTurnTrace: PersistedTurnTrace | undefined;
+  let lastPersistedTurnTraceReceipt: PersistedTurnTraceReceipt | undefined;
 
   /**
    * Persist the session row when no turn ever did. Idempotent.
@@ -834,7 +848,7 @@ export async function runSyntheticHostSession(
       origin: persist.origin,
       ...(persist.surface ? { surface: persist.surface } : {}),
       ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
-      sessionMessages: messageHistory,
+      sessionMessages: rejectedNativeTurnWithoutTrace ? [] : messageHistory,
       startedAt: sessionStartedAt,
       lastActivityAt: Date.now(),
       synthetic: true,
@@ -852,6 +866,60 @@ export async function runSyntheticHostSession(
       chatSessionId,
     );
     sessionRowEnsured = true;
+  };
+
+  const updateLastPersistedTurnClientActions = async (
+    clientActions: NonNullable<PersistedTurnTrace["clientActions"]>,
+  ): Promise<void> => {
+    if (
+      !lastPersistedTurnTrace ||
+      !lastPersistedTurnTraceReceipt ||
+      clientActions.length === 0
+    ) return;
+    const updatedTrace: PersistedTurnTrace = {
+      ...lastPersistedTurnTrace,
+      clientActions: [...(lastPersistedTurnTrace.clientActions ?? []), ...clientActions],
+    };
+    const outcome = await persistChatSessionToConvex({
+      chatSessionId,
+      modelId: String(modelDefinition.id),
+      modelSelection: sessionModelSelection,
+      modelSource: sessionModelSource ?? "mcpjam",
+      authHeader,
+      projectId,
+      sourceType: persist.sourceType,
+      origin: persist.origin,
+      ...(persist.surface ? { surface: persist.surface } : {}),
+      ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
+      sessionMessages: messageHistory,
+      startedAt: sessionStartedAt,
+      lastActivityAt: Date.now(),
+      synthetic: true,
+      ...(persist.personaId ? { personaId: persist.personaId } : {}),
+      ...(persist.personaLabel ? { personaLabel: persist.personaLabel } : {}),
+      ...(persist.personaRefId ? { personaRefId: persist.personaRefId } : {}),
+      ...(persist.journeyRunId ? { journeyRunId: persist.journeyRunId } : {}),
+      ...(persist.hostId ? { hostId: persist.hostId } : {}),
+      ...(persist.targetId ? { targetId: persist.targetId } : {}),
+      turnTrace: updatedTrace,
+      requireTraceReceipt: true,
+      turnTraceExpectedPreviousUpdateId:
+        lastPersistedTurnTraceReceipt.updateId,
+      resumeConfig,
+    }).catch(failedHarnessPersist(undefined));
+    warnIfSimulationPersistNotSaved(outcome, "turn", chatSessionId);
+    await requirePersistedHarnessTurn({
+      outcome,
+      commit: undefined,
+      requireTraceReceipt: true,
+      projectId,
+      journeyRunId: persist.journeyRunId,
+      hostId: persist.hostId,
+      bearer: authHeader,
+    });
+    if (!hasConfirmedTraceReceipt(outcome)) return;
+    lastPersistedTurnTrace = updatedTrace;
+    lastPersistedTurnTraceReceipt = outcome.turnTraceReceipt;
   };
 
   // Transcript so far — hoisted for `ensureSessionPersisted`, which persists
@@ -1218,7 +1286,75 @@ export async function runSyntheticHostSession(
 
     emit?.({ type: "session_start" });
 
-    for (let turn = 0; turn < maxTurns; turn++) {
+    let assistantTurns = 0;
+    const activeBrowser = browser;
+    const saveClickEvidence = async () => {
+      const actions = clientDriver?.takeReceipts() ?? [];
+      if (!actions.length) return;
+      browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actions);
+      await updateLastPersistedTurnClientActions(actions);
+    };
+    // A click may produce an assistant input before the persona's paired text or end
+    // decision. Resume the same decision after delivery without clicking a second time.
+    async function* personaInputs() {
+      for (;;) {
+        const recentActions: string[] = [];
+        let next: Awaited<ReturnType<typeof nextPersonaTurn>>;
+        for (;;) {
+          turnDeadline!.signal.throwIfAborted();
+          const controls =
+            enablePersonaAppClicks && assistantTurns > 0 && recentActions.length < 5
+              ? await activeBrowser.listPersonaAppControls()
+              : [];
+          const controlLabels = controls.map(({ role, name, scope }) =>
+            `${scope === "host" ? "host " : ""}${role}: ${name}`.slice(0, 200)
+          );
+          next = await withAdmissionRetry(
+            () => {
+              if (recentActions.length) {
+                return nextPersonaTurn(lastTranscript, controlLabels, [...recentActions]);
+              }
+              return controlLabels.length
+                ? nextPersonaTurn(lastTranscript, controlLabels)
+                : nextPersonaTurn(lastTranscript);
+            },
+            admissionOptions,
+          );
+          if (next.clickIndex === undefined) break;
+          if (controls.length === 0) {
+            next = { message: "", endSession: false };
+            break;
+          }
+          turnDeadline!.signal.throwIfAborted();
+          const control = controls[next.clickIndex];
+          const outcome = control && await activeBrowser.clickPersonaAppControl(control);
+          // The browser's visual settle window can end while an MCP call is
+          // still waiting on a persona decision. Finish those calls before a
+          // paired reply or end signal moves on from this click.
+          await Promise.allSettled(pendingWidgetCalls);
+          turnDeadline!.signal.throwIfAborted();
+          recentActions.push(
+            outcome?.ok
+              ? controlLabels[next.clickIndex]!
+              : `Failed to click ${controlLabels[next.clickIndex] ?? "an unavailable control"}`.slice(0, 200),
+          );
+          if (outcome?.ok) {
+            const messages = await activeBrowser.drainFollowUps(turnDeadline!.signal);
+            turnDeadline!.signal.throwIfAborted();
+            if (messages.length) {
+              await saveClickEvidence();
+              yield { kind: "widget" as const, messages };
+            }
+          }
+          if (outcome?.ok && !next.continueControls && (next.endSession || next.message.trim())) break;
+        }
+        if (recentActions.length) await saveClickEvidence();
+        yield { kind: "persona" as const, decision: next };
+      }
+    }
+    const inputs = personaInputs();
+
+    for (let turn = 0; assistantTurns < maxTurns; turn++) {
       if (sessionSignal.aborted) {
         // The session's OWN clock, told apart from a cancel the same way the
         // eval runner does it: `firedClock()` reports only this handle's bound.
@@ -1246,51 +1382,12 @@ export async function runSyntheticHostSession(
       turnDeadline?.dispose();
       turnDeadline = withDeadline(sessionSignal, budgets.turnTimeoutMs, "turn");
 
-      const recentActions: string[] = [];
-      let next: Awaited<ReturnType<typeof nextPersonaTurn>>;
-      for (;;) {
-        turnDeadline.signal.throwIfAborted();
-        const controls =
-          enablePersonaAppClicks && turn > 0 && recentActions.length < 5
-            ? await browser.listPersonaAppControls()
-            : [];
-        const controlLabels = controls.map(({ role, name, scope }) =>
-          `${scope === "host" ? "host " : ""}${role}: ${name}`.slice(0, 200)
-        );
-        next = await withAdmissionRetry(
-          () => {
-            if (recentActions.length) {
-              return nextPersonaTurn(lastTranscript, controlLabels, [...recentActions]);
-            }
-            return controlLabels.length
-              ? nextPersonaTurn(lastTranscript, controlLabels)
-              : nextPersonaTurn(lastTranscript);
-          },
-          admissionOptions,
-        );
-        if (next.clickIndex === undefined) break;
-        if (controls.length === 0) {
-          next = { message: "", endSession: false };
-          break;
-        }
-        turnDeadline.signal.throwIfAborted();
-        const control = controls[next.clickIndex];
-        const outcome = control && await browser.clickPersonaAppControl(control);
-        // The browser's visual settle window can end while an MCP call is
-        // still waiting on a persona decision. Finish those calls before a
-        // paired reply or end signal moves on from this click.
-        await Promise.allSettled(pendingWidgetCalls);
-        turnDeadline.signal.throwIfAborted();
-        recentActions.push(
-          outcome?.ok
-            ? controlLabels[next.clickIndex]!
-            : `Failed to click ${controlLabels[next.clickIndex] ?? "an unavailable control"}`.slice(0, 200),
-        );
-        if (outcome?.ok && !next.continueControls && (next.endSession || next.message.trim())) break;
-      }
-      if (recentActions.length && browserArtifacts?.enqueueClientActions) {
-        browserArtifacts.enqueueClientActions(lastPromptIndex, clientDriver?.takeReceipts() ?? []);
-      }
+      const { value: input, done } = await inputs.next();
+      if (done) break;
+      const clickMessages = input.kind === "widget" ? input.messages : undefined;
+      const next = input.kind === "persona"
+        ? input.decision
+        : { message: input.messages[0]!, endSession: false };
 
       if (next.endSession) {
         if (turn === 0) {
@@ -1324,7 +1421,7 @@ export async function runSyntheticHostSession(
       // (same per-turn hygiene as the eval runners).
       lastPromptIndex = turn;
       browser.setActivePromptIndex(turn);
-      await browser.dismissCarriedWidget();
+      if (!clickMessages) await browser.dismissCarriedWidget();
 
       emit?.({
         type: "turn_start",
@@ -1334,20 +1431,16 @@ export async function runSyntheticHostSession(
 
       let failedTurn: RecordedAssistantTurnError | undefined;
       const internalComputerScreenshotToolCallIds = new Set<string>();
-      const {
-        history: updatedHistory,
-        turnTrace,
-        modelSource: turnModelSource,
-        harnessSessionCommit,
-        harnessRequestId,
-      } = await withAdmissionRetry(
-        () => withNativeMcpApprovalDriver(
+      const runAssistantTurnWithHistory = async (messages: ModelMessage[]) => {
+        try {
+          return await withAdmissionRetry(
+            () => withNativeMcpApprovalDriver(
           harness && presentClientDecisions && clientDriver
             ? ({ serverId, toolName, invocationId, signal, input }) =>
                 clientDriver.approve(toolName, serverId, invocationId, signal, input)
             : undefined,
           () => drainAssistantTurn({
-            messages: messageHistory,
+            messages,
             modelId: String(modelDefinition.id),
             modelDefinition,
             chatSessionId,
@@ -1522,15 +1615,205 @@ export async function runSyntheticHostSession(
               ? { sponsorship: runtime.sponsorship }
               : {}),
           }),
-        ),
-        admissionOptions,
-      ).catch((error: unknown) => {
-        if (!(error instanceof RecordedAssistantTurnError)) throw error;
-        // Like evals, save the failed turn's evidence before terminating the
-        // session. Do not ask the persona to react to an absent reply.
-        failedTurn = error;
-        return error.turn;
+            ),
+            admissionOptions,
+          );
+        } catch (error) {
+          if (!(error instanceof RecordedAssistantTurnError)) throw error;
+          failedTurn = error;
+          return error.turn;
+        }
+      };
+      const runDecoratedAssistantTurn = async (messages: ModelMessage[]) => {
+        turnDeadline!.signal.throwIfAborted();
+        assistantTurns++;
+        const turn = await runAssistantTurnWithHistory(messages);
+        if (turn.harnessSessionCommit && !turn.turnTrace) {
+          rejectedNativeTurnWithoutTrace = true;
+          await requirePersistedHarnessTurn({
+            outcome: { outcome: "failed", failureKind: "protocol_error", commitDisposition: "not-committed" },
+            commit: turn.harnessSessionCommit,
+            requestId: turn.harnessRequestId,
+            projectId,
+            journeyRunId: persist.journeyRunId,
+            hostId: persist.hostId,
+            bearer: authHeader,
+            turnError: failedTurn,
+          });
+        }
+        const screenshotToolCallIds = [...internalComputerScreenshotToolCallIds];
+        internalComputerScreenshotToolCallIds.clear();
+        const clientActions = clientDriver?.takeReceipts();
+        if (clientActions?.length) {
+          browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientActions);
+        }
+        if (!turn.turnTrace) return turn;
+        return {
+          ...turn,
+          turnTrace: {
+            ...turn.turnTrace,
+            ...(screenshotToolCallIds.length > 0
+              ? {
+                  spans: markInternalComputerScreenshotSpans(
+                    turn.turnTrace.spans,
+                    new Set(screenshotToolCallIds),
+                  ),
+                }
+              : {}),
+            ...(clientActions?.length ? { clientActions } : {}),
+            ...(sessionSkills.skillsAtTurn
+              ? { skillsAtTurn: sessionSkills.skillsAtTurn }
+              : {}),
+            ...(pageToolsSnapshot
+              ? {
+                  pageToolsAtTurn: toMintedPageToolRecords(
+                    advertisedPageTools,
+                    pageToolsSnapshot,
+                  ),
+                }
+              : {}),
+          },
+        };
+      };
+      let latestTurn = await runDecoratedAssistantTurn(messageHistory);
+      const { history: updatedHistory } = latestTurn;
+      let turnTrace = latestTurn.turnTrace;
+      let hasAssistantTrace = turnTrace !== undefined;
+      let turnModelSource = latestTurn.modelSource;
+      let harnessSessionCommit = latestTurn.harnessSessionCommit;
+
+      messageHistory = updatedHistory;
+      lastTranscript.push({
+        role: "assistant",
+        content: extractAssistantText(updatedHistory),
       });
+      let pendingClickMessages = clickMessages?.slice(1);
+      const followUpConsumption = await consumeWidgetFollowUps({
+        maxTurns: Math.min(maxTurns - assistantTurns, MAX_WIDGET_FOLLOWUP_TURNS - (clickMessages ? 1 : 0)),
+        drainFollowUps: (signal) => {
+          if (pendingClickMessages?.length) {
+            const pending = pendingClickMessages;
+            pendingClickMessages = undefined;
+            return Promise.resolve(pending);
+          }
+          return browser!.drainFollowUps(signal);
+        },
+        getSignal: () => turnDeadline?.signal,
+        isAborted: () => turnDeadline?.signal.aborted ?? true,
+        onFollowUp: async (text) => {
+          if (failedTurn) return { failed: true, aborted: false };
+
+          messageHistory = [...messageHistory, { role: "user", content: text } as ModelMessage];
+          lastTranscript.push({ role: "user", content: text });
+          if (latestTurn.harnessSessionCommit) {
+            if (!latestTurn.turnTrace) throw new Error("Native harness turn is missing its trace.");
+            anyTurnPersisted = true;
+            const checkpoint = await persistNativeTurnCheckpoint({
+              options: {
+                chatSessionId,
+                modelId: String(modelDefinition.id),
+                modelSelection: sessionModelSelection,
+                modelSource: latestTurn.modelSource ?? sessionModelSource ?? "mcpjam",
+                authHeader,
+                projectId,
+                sourceType: persist.sourceType,
+                origin: persist.origin,
+                ...(persist.surface ? { surface: persist.surface } : {}),
+                ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
+                ...(persist.journeyRunId ? { journeyRunId: persist.journeyRunId } : {}),
+                ...(persist.hostId ? { hostId: persist.hostId } : {}),
+                ...(persist.targetId ? { targetId: persist.targetId } : {}),
+                startedAt: sessionStartedAt,
+                lastActivityAt: Date.now(),
+                synthetic: true,
+                ...(persist.personaId ? { personaId: persist.personaId } : {}),
+                ...(persist.personaLabel ? { personaLabel: persist.personaLabel } : {}),
+                ...(persist.personaRefId ? { personaRefId: persist.personaRefId } : {}),
+                resumeConfig,
+              },
+              sessionMessages: messageHistory,
+              turnTrace: latestTurn.turnTrace,
+              commit: latestTurn.harnessSessionCommit,
+              requestId: latestTurn.harnessRequestId,
+              projectId,
+              journeyRunId: persist.journeyRunId,
+              hostId: persist.hostId,
+              bearer: authHeader,
+            });
+            warnIfSimulationPersistNotSaved(checkpoint, "turn", chatSessionId);
+            if (hasConfirmedTraceReceipt(checkpoint)) {
+              lastPersistedTurnTrace = latestTurn.turnTrace;
+              lastPersistedTurnTraceReceipt = checkpoint.turnTraceReceipt;
+            }
+          } else if (latestTurn.turnTrace) {
+            const outcome = await persistChatSessionToConvex({
+              chatSessionId,
+              modelId: String(modelDefinition.id),
+              modelSelection: sessionModelSelection,
+              modelSource: latestTurn.modelSource ?? sessionModelSource ?? "mcpjam",
+              authHeader,
+              projectId,
+              sourceType: persist.sourceType,
+              origin: persist.origin,
+              ...(persist.surface ? { surface: persist.surface } : {}),
+              ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
+              ...(persist.journeyRunId ? { journeyRunId: persist.journeyRunId } : {}),
+              ...(persist.hostId ? { hostId: persist.hostId } : {}),
+              ...(persist.targetId ? { targetId: persist.targetId } : {}),
+              sessionMessages: messageHistory,
+              startedAt: sessionStartedAt,
+              lastActivityAt: Date.now(),
+              synthetic: true,
+              ...(persist.personaId ? { personaId: persist.personaId } : {}),
+              ...(persist.personaLabel ? { personaLabel: persist.personaLabel } : {}),
+              ...(persist.personaRefId ? { personaRefId: persist.personaRefId } : {}),
+              turnTrace: latestTurn.turnTrace,
+              requireTraceReceipt: true,
+              resumeConfig,
+            }).catch(failedHarnessPersist(undefined));
+            warnIfSimulationPersistNotSaved(outcome, "turn", chatSessionId);
+            anyTurnPersisted = true;
+            await requirePersistedHarnessTurn({
+              outcome,
+              commit: undefined,
+              requireTraceReceipt: true,
+              projectId,
+              journeyRunId: persist.journeyRunId,
+              hostId: persist.hostId,
+              bearer: authHeader,
+            });
+            if (hasConfirmedTraceReceipt(outcome)) {
+              lastPersistedTurnTrace = latestTurn.turnTrace;
+              lastPersistedTurnTraceReceipt = outcome.turnTraceReceipt;
+            }
+          }
+          recursiveFollowUpAdmission = true;
+          try {
+            internalComputerScreenshotToolCallIds.clear();
+            latestTurn = await runDecoratedAssistantTurn(messageHistory);
+          } finally {
+            recursiveFollowUpAdmission = false;
+          }
+          messageHistory = latestTurn.history;
+          turnTrace = latestTurn.turnTrace;
+          hasAssistantTrace ||= turnTrace !== undefined;
+          turnModelSource = latestTurn.modelSource;
+          harnessSessionCommit = latestTurn.harnessSessionCommit;
+          lastTranscript.push({
+            role: "assistant",
+            content: extractAssistantText(messageHistory),
+          });
+          return {
+            failed: failedTurn !== undefined,
+            aborted: turnDeadline!.signal.aborted,
+          };
+        },
+        shouldStop: (outcome) => outcome.failed || outcome.aborted,
+      });
+      const followUpCancelled =
+        followUpConsumption.status === "cancelled" ||
+        (followUpConsumption.status === "terminal" &&
+          followUpConsumption.outcome.aborted);
 
       // Keep a successfully rendered app available for the next persona decision.
       // The start of the next assistant turn still dismisses the carried app.
@@ -1548,12 +1831,11 @@ export async function runSyntheticHostSession(
       if (sessionModelSource === undefined) {
         sessionModelSource = turnModelSource;
       }
-
-      messageHistory = updatedHistory;
-      const assistantText = extractAssistantText(updatedHistory);
-      lastTranscript.push({ role: "assistant", content: assistantText });
-      if (!turnTrace && !drainedTurnTimedOut) {
+      if (!hasAssistantTrace && !drainedTurnTimedOut) {
         if (failedTurn) throw failedTurn;
+        if (followUpCancelled) {
+          throw turnDeadline.signal.reason ?? new Error("aborted");
+        }
         // No-trace turns outside a timeout skip transcript persistence. Their
         // browser artifacts must still leave the context's "new" window now: a
         // later turn's drain would otherwise sweep them up (CodeRabbit,
@@ -1573,7 +1855,17 @@ export async function runSyntheticHostSession(
         continue;
       }
 
-      const clientActions = turnTrace ? clientDriver?.takeReceipts() : undefined;
+      const clientActions = clientDriver?.takeReceipts();
+      if (clientActions?.length) {
+        browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientActions);
+      }
+      const persistTurnTrace = turnTrace && clientActions?.length
+        ? {
+            ...turnTrace,
+            clientActions: [...(turnTrace.clientActions ?? []), ...clientActions],
+          }
+        : turnTrace;
+      if (harnessSessionCommit && !persistTurnTrace) throw new Error("Native harness turn is missing its trace.");
 
       // Mirror chat-v2's per-turn persistence so the Trace tab and the
       // tool-snapshot/serverInspections fan-out work identically for
@@ -1600,6 +1892,10 @@ export async function runSyntheticHostSession(
         toolSnapshot = undefined;
       }
 
+      if (persistTurnTrace) {
+        lastPersistedTurnTrace = undefined;
+        lastPersistedTurnTraceReceipt = undefined;
+      }
       const turnPersist = await persistChatSessionToConvex({
         chatSessionId,
         modelId: String(modelDefinition.id),
@@ -1628,29 +1924,8 @@ export async function runSyntheticHostSession(
         // page tools" is a different fact from "we do not know", and only the
         // second is what an absent field means. The same holds for the skills
         // a pinned target's turn was handed.
-        turnTrace: turnTrace && {
-          ...turnTrace,
-          ...(internalComputerScreenshotToolCallIds.size > 0
-            ? {
-                spans: markInternalComputerScreenshotSpans(
-                  turnTrace.spans,
-                  internalComputerScreenshotToolCallIds,
-                ),
-              }
-            : {}),
-          ...(clientActions?.length ? { clientActions } : {}),
-          ...(sessionSkills.skillsAtTurn
-            ? { skillsAtTurn: sessionSkills.skillsAtTurn }
-            : {}),
-          ...(pageToolsSnapshot
-            ? {
-                pageToolsAtTurn: toMintedPageToolRecords(
-                  advertisedPageTools,
-                  pageToolsSnapshot,
-                ),
-              }
-            : {}),
-        },
+        turnTrace: persistTurnTrace,
+        ...(persistTurnTrace ? { requireTraceReceipt: true } : {}),
         resumeConfig,
         ...(toolSnapshot ? { toolSnapshot } : {}),
         // §3: ride this turn's harness resume-state commit into /ingest-chat
@@ -1662,13 +1937,18 @@ export async function runSyntheticHostSession(
         ...(harnessSessionCommit ? { harnessSessionCommit } : {}),
       }).catch(failedHarnessPersist(harnessSessionCommit));
       warnIfSimulationPersistNotSaved(turnPersist, "turn", chatSessionId);
+      if (persistTurnTrace && hasConfirmedTraceReceipt(turnPersist)) {
+        lastPersistedTurnTrace = persistTurnTrace;
+        lastPersistedTurnTraceReceipt = turnPersist.turnTraceReceipt;
+      }
       // Do not retry a rejected turn from the terminal empty-session fallback.
       anyTurnPersisted = true;
       await requirePersistedHarnessTurn({
         turnError: failedTurn,
         outcome: turnPersist,
         commit: harnessSessionCommit,
-        requestId: harnessRequestId,
+        requireTraceReceipt: Boolean(persistTurnTrace),
+        requestId: latestTurn.harnessRequestId,
         projectId,
         journeyRunId: persist.journeyRunId,
         hostId: persist.hostId,
@@ -1694,6 +1974,8 @@ export async function runSyntheticHostSession(
           errorReason: "turn_timeout",
         };
       }
+      sessionSignal.throwIfAborted();
+      if (followUpCancelled) throw turnDeadline.signal.reason ?? new Error("aborted");
 
       // MCP App widget snapshots so the Sessions viewer renders the actual
       // widget instead of a collapsed tool pill. Best-effort — a failure here
@@ -1746,6 +2028,7 @@ export async function runSyntheticHostSession(
       );
     }
     await ensureSessionPersisted();
+    sessionSignal.throwIfAborted();
 
     emit?.({ type: "session_complete", status: "succeeded" });
     return { outcome: "succeeded" };
