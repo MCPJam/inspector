@@ -122,6 +122,7 @@ test("--api-url A with a key: A gets the key, nothing else is contacted", () =>
       [
         ["/api/v1/me", "Bearer sk_a"],
         ["/api/v1/organizations", "Bearer sk_a"],
+        ["/api/v1/me/features", "Bearer sk_a"],
       ],
     );
     assert.deepEqual(B.requests, []);
@@ -160,7 +161,7 @@ test("a saved login for B with MCPJAM_API_KEY and --api-url A: only the key, onl
     assert.equal(run.exitCode, 0, run.stderr);
     assert.deepEqual(
       A.requests.map((request) => request.headers.authorization),
-      ["Bearer sk_a", "Bearer sk_a"],
+      ["Bearer sk_a", "Bearer sk_a", "Bearer sk_a"],
     );
     assert.deepEqual(B.requests, []);
     assert.deepEqual(await blockedAttempts(sandbox), []);

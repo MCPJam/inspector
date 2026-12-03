@@ -130,6 +130,33 @@ export function platformOptionsOf<T = PlatformOptions>(command: Command): T {
   return merged as T;
 }
 
+/** Platform options supplied to `cloud` before Commander handles help. */
+export function platformOptionsFromArgv(
+  argv: readonly string[],
+): PlatformOptions {
+  const cloudIndex = argv.indexOf("cloud", 2);
+  if (cloudIndex < 0) return {};
+
+  const options: PlatformOptions = {};
+  const args = argv.slice(cloudIndex + 1);
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === "--api-key" || argument === "--api-url") {
+      const value = args[index + 1];
+      if (value !== undefined) {
+        if (argument === "--api-key") options.apiKey = value;
+        else options.apiUrl = value;
+        index += 1;
+      }
+    } else if (argument.startsWith("--api-key=")) {
+      options.apiKey = argument.slice("--api-key=".length);
+    } else if (argument.startsWith("--api-url=")) {
+      options.apiUrl = argument.slice("--api-url=".length);
+    }
+  }
+  return options;
+}
+
 /** The credential flags every platform command accepts. */
 export function addPlatformOptions(command: Command): Command {
   return command
