@@ -112,10 +112,15 @@ describe("local built-in goal completion", () => {
     expect(mocks.generate).not.toHaveBeenCalled();
   });
 
-  it("grades recorded screenshots with Haiku 5.5 without sending temperature", async () => {
+  it.each([
+    "anthropic/claude-haiku-5.5",
+    "anthropic/claude-haiku-5-5",
+    "mcpjam/anthropic/claude-haiku-5.5",
+    "openrouter/anthropic/claude-haiku-5.5",
+  ])("grades screenshots with %s without sending temperature", async (model) => {
     const scorer = goalCompletionScorer({
       ...options,
-      model: "anthropic/claude-haiku-5.5",
+      model,
       modelLimits: {
         contextWindowTokens: 1_000_000,
         outputTokens: 1000,

@@ -583,7 +583,15 @@ export function goalJudgeArtifactTokenUpperBound(
     )
   )
     return undefined;
-  if (modelId === "anthropic/claude-haiku-5.5") return artifacts.length * 4784;
+  if (
+    [
+      "anthropic/claude-haiku-5.5",
+      "anthropic/claude-haiku-5-5",
+      "mcpjam/anthropic/claude-haiku-5.5",
+      "openrouter/anthropic/claude-haiku-5.5",
+    ].includes(modelId)
+  )
+    return artifacts.length * 4784;
   if (
     ["openai/gpt-5.4", "openai/gpt-5.4-mini", "openai/gpt-5.4-nano"].includes(
       modelId
