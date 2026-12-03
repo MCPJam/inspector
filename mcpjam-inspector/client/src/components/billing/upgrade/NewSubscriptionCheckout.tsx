@@ -16,6 +16,7 @@ import {
   readCheckoutSession,
   saveCheckoutSession,
   saveUpgradeReturnTicket,
+  type StoredCheckoutSession,
   type UpgradeReturnTicket,
 } from "./upgrade-storage";
 import { buildStripeAppearance } from "./stripe-appearance";
@@ -47,6 +48,8 @@ export type StripeTotals = {
 
 const REDIRECT_RETRY =
   "Your payment didn't go through. Try again, or choose another payment method.";
+const REDIRECT_UNREADABLE =
+  "We couldn't check your payment with Stripe. If your bank approved it, your plan switches in a few minutes; otherwise, try again.";
 
 function totalsFrom(state: CheckoutSessionState): StripeTotals | null {
   const total = state.total?.total?.amount;
@@ -78,6 +81,8 @@ export function NewSubscriptionCheckout(props: {
    * says how it went: `complete` is still settling, `open` needs a retry.
    */
   resumed?: boolean;
+  /** The session the return ticket recorded at submit. */
+  resumeSession?: StoredCheckoutSession;
   onResumed?: (outcome: "complete" | "retry") => void;
   /** True while a payment is in flight, so the page can lock the interval. */
   onBusyChange: (busy: boolean) => void;
@@ -88,6 +93,7 @@ export function NewSubscriptionCheckout(props: {
   const taxIdRef = useRef<HTMLDivElement>(null);
   const paymentRef = useRef<HTMLDivElement>(null);
   const [checkout, setCheckout] = useState<CheckoutActions | null>(null);
+  const sessionRef = useRef<StoredCheckoutSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmittingState] = useState(false);
   const setSubmitting = (next: boolean) => {
@@ -118,13 +124,9 @@ export function NewSubscriptionCheckout(props: {
       const key = { organizationId, tier, interval, returnUrl };
       // Reuse the open session: the checkout limiter allows 5 a minute, and
       // each interval switch remounts this component.
-      const start = async (fresh: boolean) => {
-        const reused = fresh ? null : readCheckoutSession(key);
-        // Without the stored session there's no way to tell how a redirected
-        // payment went, so keep waiting for the plan rather than charge again.
-        if (latest.current.resumed && !reused) return null;
+      const start = async (stored: StoredCheckoutSession | null) => {
         const session =
-          reused ??
+          stored ??
           (await create({
             organizationId,
             returnUrl,
@@ -132,38 +134,60 @@ export function NewSubscriptionCheckout(props: {
             billingInterval: interval,
             uiMode: "custom",
           }));
-        if (!reused) saveCheckoutSession(key, session);
+        if (!stored) saveCheckoutSession(key, session);
         try {
-          return await initCheckoutElements({
+          const started = await initCheckoutElements({
             ...session,
             appearance: buildStripeAppearance(),
           });
+          sessionRef.current = session;
+          return started;
         } catch (cause) {
           // A stored session may have expired or completed since.
           clearCheckoutSession(key);
-          if (reused && latest.current.resumed) return null;
-          if (reused) return await start(true);
+          if (stored) return await start(null);
           throw cause;
         }
       };
       void (async () => {
         try {
-          const started = await start(false);
-          if (!started) {
-            if (!cancelled) latest.current.onResumed?.("complete");
-            return;
+          let started: Awaited<ReturnType<typeof start>> | null = null;
+          // After a redirect, only a session Stripe reports complete is
+          // settling. An open one, or one that can't be read, gets a form.
+          if (latest.current.resumed) {
+            const stored = latest.current.resumeSession ?? null;
+            let retryMessage = REDIRECT_UNREADABLE;
+            if (stored) {
+              try {
+                started = await initCheckoutElements({
+                  ...stored,
+                  appearance: buildStripeAppearance(),
+                });
+                sessionRef.current = stored;
+                retryMessage = REDIRECT_RETRY;
+              } catch (cause) {
+                latest.current.track("upgrade_payment_failed", {
+                  reason: "redirect_unreadable",
+                  error: cause instanceof Error ? cause.message : String(cause),
+                });
+              }
+            }
+            if (cancelled) return;
+            const status = started?.actions.getSession().status?.type;
+            const complete = status === "complete";
+            latest.current.onResumed?.(complete ? "complete" : "retry");
+            if (complete) return;
+            setError(retryMessage);
+            if (started) {
+              latest.current.track("upgrade_payment_failed", {
+                reason: "redirect_incomplete",
+              });
+            }
+            // An expired session can't take a payment; start a new one.
+            if (status === "expired") started = null;
           }
-          const { checkout: elements, actions } = started;
-          if (latest.current.resumed && !cancelled) {
-            const resumedComplete =
-              actions.getSession().status?.type === "complete";
-            latest.current.onResumed?.(resumedComplete ? "complete" : "retry");
-            if (resumedComplete) return;
-            setError(REDIRECT_RETRY);
-            latest.current.track("upgrade_payment_failed", {
-              reason: "redirect_incomplete",
-            });
-          }
+          const { checkout: elements, actions } =
+            started ?? (await start(readCheckoutSession(key)));
           if (
             cancelled ||
             !addressRef.current ||
@@ -207,6 +231,7 @@ export function NewSubscriptionCheckout(props: {
       fromPlan: props.currentPlan,
       fromInterval: null,
       paid: totalsFrom(checkout.getSession()) ?? undefined,
+      session: sessionRef.current ?? undefined,
     };
     // Only read back if Stripe redirects away; an in-place payment hands the
     // ticket straight to the page.

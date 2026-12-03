@@ -7,6 +7,7 @@ import {
   type MCPCheckId,
   type MCPCheckResult,
 } from "../../src/mcp-conformance/index.js";
+import { parseSseEvents } from "../../src/mcp-conformance/raw-capture.js";
 import {
   createFixtureHandler,
   type BuildFixtureServerOptions,
@@ -24,6 +25,14 @@ import {
  * must be served over an actual port rather than driven in-process.
  */
 
+function isLocalOrigin(origin: string): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
 interface ServedFixture {
   url: string;
   close: () => Promise<void>;
@@ -32,8 +41,19 @@ interface ServedFixture {
 async function serveFixtureOnPort(
   options: BuildFixtureServerOptions = {},
 ): Promise<ServedFixture> {
-  const handler = createFixtureHandler(options);
-  const httpServer = http.createServer(toNodeHandler(handler));
+  const handler = toNodeHandler(createFixtureHandler(options));
+  // Every revision says a server MUST validate Origin and, since 2025-11-25,
+  // answer a foreign one with 403. The fixture does it in front of the
+  // handler, as a local server would, so the Origin check has a conforming
+  // server to grade on both eras.
+  const httpServer = http.createServer((req, res) => {
+    const origin = req.headers.origin;
+    if (origin !== undefined && !isLocalOrigin(origin)) {
+      res.writeHead(403).end();
+      return;
+    }
+    void handler(req, res);
+  });
   await new Promise<void>((resolve) =>
     httpServer.listen(0, "127.0.0.1", resolve)
   );
@@ -62,8 +82,6 @@ const LEGACY_ONLY: MCPCheckId[] = [
   "logging-set-level",
   "server-sse-polling-session",
   "server-sse-streams-functional",
-  "localhost-host-rebinding-rejected",
-  "localhost-host-valid-accepted",
 ];
 
 // Neutral checks that carry real surface on the modern fixture — must pass.
@@ -74,6 +92,8 @@ const MODERN_PASSING: MCPCheckId[] = [
   "prompts-list",
   "resources-list",
   "protocol-invalid-method-error",
+  // 2026-07-28 keeps the Origin MUST, so the modern run grades it too.
+  "localhost-host-rebinding-rejected",
 ];
 
 /**
@@ -165,11 +185,11 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
 
     // Exit gate: no false failures, no crash.
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
-    // Two modern obligations need setup this fixture does not give: the
-    // -32021 path needs an `inputRequiredProbe`, and the logging check needs a
-    // `logProbe` naming a tool that actually logs. Both are gray "Not run" at
-    // no cost. A graceful subscription close is server-initiated and cannot be
-    // induced by a client-side probe, so it has nothing to test here.
+    // These checks need setup this fixture does not give: the -32021 path
+    // needs an `inputRequiredProbe`, and both logging checks need a `logProbe`
+    // naming a tool that actually logs. They are gray "Not run" at no cost. A
+    // graceful subscription close is server-initiated and cannot be induced
+    // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
     expect(
       result.checks
@@ -177,12 +197,11 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .map((c) => c.id)
         .sort(),
     ).toEqual([
+      "logging-capability-declared",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
     ]);
-    expect(
-      byId(result.checks, "modern-subscription-graceful-close").skipReason,
-    ).toBe("not-applicable");
+    expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
 
     // Legacy-only checks appear (not filtered out) and are era-skipped.
     for (const id of LEGACY_ONLY) {
@@ -197,9 +216,12 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     }
 
     // The fixture's tools declare no `x-mcp-header` at all, so the SEP-2243
-    // declaration check passes vacuously — which is the correct verdict.
+    // declaration check has nothing to grade: not applicable (catalog 8.S2).
     for (const id of MODERN_ONLY_UNPREFIXED) {
-      expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
+      expect([id, byId(result.checks, id).skipReason]).toEqual([
+        id,
+        "not-applicable",
+      ]);
     }
 
     // §15.3: the conforming modern fixture passes the modern MUST set.
@@ -244,13 +266,6 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     ] as const) {
       expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
     }
-    const gracefulClose = byId(
-      result.checks,
-      "modern-subscription-graceful-close"
-    );
-    expect(gracefulClose.status).toBe("skipped");
-    expect(gracefulClose.error?.message).toMatch(/stayed open/);
-    expect(gracefulClose.skipReason).toBe("not-applicable");
 
     // §15.4: any readiness advice is reported but never changes the verdict.
     for (const item of result.readiness) {
@@ -300,11 +315,11 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     }).run();
 
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
-    // Two modern obligations need setup this fixture does not give: the
-    // -32021 path needs an `inputRequiredProbe`, and the logging check needs a
-    // `logProbe` naming a tool that actually logs. Both are gray "Not run" at
-    // no cost. A graceful subscription close is server-initiated and cannot be
-    // induced by a client-side probe, so it has nothing to test here.
+    // These checks need setup this fixture does not give: the -32021 path
+    // needs an `inputRequiredProbe`, and both logging checks need a `logProbe`
+    // naming a tool that actually logs. They are gray "Not run" at no cost. A
+    // graceful subscription close is server-initiated and cannot be induced
+    // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
     expect(
       result.checks
@@ -312,12 +327,11 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .map((c) => c.id)
         .sort(),
     ).toEqual([
+      "logging-capability-declared",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
     ]);
-    expect(
-      byId(result.checks, "modern-subscription-graceful-close").skipReason,
-    ).toBe("not-applicable");
+    expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
     for (const id of LEGACY_ONLY) {
       const check = byId(result.checks, id);
       expect(check.status).toBe("skipped");
@@ -378,6 +392,88 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     for (const id of MODERN_PASSING) {
       expect(byId(pinned.checks, id).status).toBe("passed");
     }
+  });
+});
+
+describe("Tool Input Schemas Valid", () => {
+  const checkId = "tools-input-schemas-valid";
+  const invalid = { type: "object", properties: { name: { type: 42 } } };
+  const draft07 = {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    type: "object",
+    properties: { pair: { type: "array", items: [{ type: "string" }] } },
+  };
+  const externalRef = {
+    type: "object",
+    properties: { name: { $ref: "https://example.com/schemas/name.json" } },
+  };
+  const embeddedRef = {
+    ...externalRef,
+    $defs: {
+      name: { $id: "https://example.com/schemas/name.json", type: "string" },
+    },
+  };
+  const brokenLocalRef = { type: "object", $ref: "#/$defs/missing" };
+  const externalDynamicRef = {
+    type: "object",
+    $dynamicRef: "https://example.com/schemas/name.json#name",
+  };
+  const mixed = [invalid, externalRef];
+
+  it.each([
+    ["2025-03-26", invalid, "passed"],
+    ["2025-06-18", invalid, "passed"],
+    ["2025-11-25", invalid, "failed"],
+    ["2026-07-28", invalid, "failed"],
+    [undefined, invalid, "failed"],
+    ["2025-11-25", undefined, "passed"],
+    ["2026-07-28", undefined, "passed"],
+    ["2026-07-28", draft07, "passed"],
+    ["2026-07-28", { ...draft07, $schema: "https://json-schema.org/draft/2019-09/schema" }, "skipped"],
+    ["2025-06-18", externalRef, "passed"],
+    ["2025-11-25", externalRef, "skipped"],
+    ["2026-07-28", externalRef, "skipped"],
+    ["2026-07-28", embeddedRef, "passed"],
+    ["2026-07-28", brokenLocalRef, "failed"],
+    ["2026-07-28", externalDynamicRef, "skipped"],
+    ["2026-07-28", mixed, "failed"],
+  ] as const)("on %s with schema %j returns %s", async (protocolVersion, inputSchema, status) => {
+    const handler = createFixtureHandler();
+    const result = await new MCPConformanceTest({
+      serverUrl: "http://localhost/mcp",
+      protocolVersion,
+      checkIds: [checkId],
+      readinessIds: [],
+      fetchFn: async (input, init) => {
+        const request = new Request(input, init);
+        const method = request.method === "POST" ? (await request.clone().json()).method : undefined;
+        const response = await handler.fetch(request);
+        if (method !== "tools/list" || !inputSchema) return response;
+
+        const isSse = response.headers.get("content-type")?.includes("text/event-stream");
+        const body = isSse
+          ? JSON.parse(parseSseEvents(await response.text()).find(({ data }) => data)?.data ?? "")
+          : await response.json();
+        if (inputSchema === mixed) {
+          body.result.tools[0].inputSchema = invalid;
+          body.result.tools.push({ name: "unsupported", inputSchema: externalRef });
+        } else {
+          body.result.tools[0].inputSchema = inputSchema;
+        }
+        if (isSse) {
+          return new Response(`event: message\ndata: ${JSON.stringify(body)}\n\n`, response);
+        }
+        return Response.json(body, { headers: response.headers });
+      },
+    }).run();
+    const check = byId(result.checks, checkId);
+    expect(check.status, check.error?.message).toBe(status);
+    if (status === "failed" && (inputSchema === invalid || inputSchema === mixed)) {
+      expect(check.error?.message).toContain("inputSchema/properties/name/type");
+    }
+    if (inputSchema === brokenLocalRef) expect(check.error?.message).toContain("no target schema in the local document");
+    if (inputSchema === mixed) expect(check.details?.unsupported).toMatchObject([{ tool: "unsupported" }]);
+    if (status === "skipped") expect(check.skipReason).toBe("could-not-run");
   });
 });
 

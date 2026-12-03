@@ -1,10 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
+import type { HostedElicitationRequestEvent } from "@/shared/hosted-elicitation";
 import type { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import {
   inputAnswerResult,
   matchInputAnswer,
+  UNNAMED_SECRET,
   type InputAnswer,
 } from "@mcpjam/sdk/contract";
 import type {
@@ -19,6 +22,10 @@ import {
   type HarnessEvidenceTransport,
 } from "../../utils/harness/harness-evidence-client.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
+import { createSecretScrubber, type SecretScrubber } from "@/shared/secret-scrubber";
+import { substituteSecrets } from "../../utils/secrets/secret-placeholders.js";
+import { activeAgentStepDecider, type AgentStepDecider } from "./agent-step/decisions.js";
+import { currentClientDecisionLog, type ClientDecisionLog } from "./client-decisions.js";
 
 /**
  * What an eval answers when a server asks a question: one pure resolver over a
@@ -34,10 +41,53 @@ export interface ToolCallScope {
   serverId?: string;
   orderedAnswers?: boolean;
   record?: (exchange: InputExchange) => void;
+  /** Its result as returned, for a pinned call, which grades it and scrubs what it shows. */
+  raw?: true;
 }
 
 const toolCallScope = new AsyncLocalStorage<ToolCallScope>();
+type PresentQuestion = (request: HostedElicitationRequestEvent, reply: Reply) => Promise<void>;
+
+const questionPresenterScope = new AsyncLocalStorage<PresentQuestion | undefined>();
+
+export function withQuestionPresenter<T>(present: PresentQuestion | undefined, run: () => T): T {
+  return questionPresenterScope.run(present, run);
+}
+
 const resolverScope = new AsyncLocalStorage<InputAnswerResolver | undefined>();
+
+type SecretValues = ReadonlyMap<string, string>;
+const replySecretsScope = new AsyncLocalStorage<SecretValues | undefined>();
+
+/** The project secrets a case's replies name, read before it ran, for the questions asked while `run` runs. */
+export function withReplySecrets<T>(values: SecretValues | undefined, run: () => T): T {
+  return replySecretsScope.run(values, run);
+}
+
+const scrubbers = new WeakMap<SecretValues, SecretScrubber | null>();
+
+/** `value` with `values` in `{{secret:NAME}}` form, as a run records them. */
+function scrubSecretValues<T>(values: SecretValues | undefined, value: T): T {
+  if (!values?.size) return value;
+  let scrubber = scrubbers.get(values);
+  if (scrubber === undefined) {
+    scrubber = createSecretScrubber(
+      [...values].map(([name, secret]) => ({ name, value: secret })),
+      { replacement: (name) => `{{secret:${name}}}` },
+    );
+    scrubbers.set(values, scrubber);
+  }
+  return scrubber ? scrubber.scrubDeep(value) : value;
+}
+
+/**
+ * `value` as the run shows and records it, without the values of the
+ * project secrets the case's replies and typing name: a server sent one can
+ * echo it in what it returns.
+ */
+export function scrubCaseSecrets<T>(value: T): T {
+  return scrubSecretValues(replySecretsScope.getStore(), value);
+}
 
 export function withInputAnswerResolverScope<T>(
   resolver: InputAnswerResolver | undefined,
@@ -48,7 +98,11 @@ export function withInputAnswerResolverScope<T>(
 
 export function withToolCallScope<T>(scope: ToolCallScope, run: () => T | Promise<T>): Promise<T> {
   const resolver = resolverScope.getStore();
-  return toolCallScope.run(scope, async () => resolver ? resolver.withToolCall(scope, run) : run());
+  // A server sent a saved reply's secret can echo it, so the model and the trace get its placeholder.
+  return toolCallScope.run(scope, async () => {
+    const result = await (resolver ? resolver.withToolCall(scope, run) : run());
+    return scope.raw ? result : scrubCaseSecrets(result);
+  });
 }
 
 export interface InputAnswerResolver {
@@ -75,28 +129,65 @@ export interface InputAnswerResolverOptions {
 
 type Reply = ReturnType<typeof inputAnswerResult>;
 
+/**
+ * A saved reply with its `{{secret:NAME}}` values filled in, or `undefined`
+ * when one can't be: unnamed, or not read for this run. A reply that names
+ * none is returned as it is.
+ */
+function withReplySecretValues(reply: Reply, values: SecretValues | undefined): Reply | undefined {
+  const content = reply.content;
+  if (!content || !JSON.stringify(content).includes("{{secret:")) return reply;
+  let unfilled = false;
+  const fill = (text: string) => {
+    const filled = text.includes(UNNAMED_SECRET) ? null : substituteSecrets(text, values ?? new Map());
+    if (filled === null) unfilled = true;
+    return filled ?? text;
+  };
+  const filled = Object.fromEntries(Object.entries(content).map(([field, value]) =>
+    [field, typeof value === "string" ? fill(value) : Array.isArray(value) ? value.map(fill) : value]));
+  return unfilled ? undefined : { ...reply, content: filled };
+}
+
 export function createInputAnswerResolver(
   options: InputAnswerResolverOptions,
 ): InputAnswerResolver {
   const exchanges: InputExchange[] = [];
   let names: Record<string, string> = {};
-  const activeCalls = new Set<ToolCallScope>();
+  const activeCalls = new Map<
+    ToolCallScope,
+    {
+      present?: PresentQuestion;
+      decisions?: ClientDecisionLog;
+      secrets?: SecretValues;
+      agent?: AgentStepDecider;
+    }
+  >();
   const nextAnswerIndex = new WeakMap<ToolCallScope, number>();
+  const seenSecrets = new Set<SecretValues | undefined>();
 
   function activeCallFor(serverId: string | undefined): ToolCallScope | undefined {
     // A persistent transport can deliver a legacy request outside the call's
     // async chain. Only attribute it if the connection identifies one caller.
-    const matching = [...activeCalls].filter((call) => call.serverId === serverId);
+    const matching = [...activeCalls.keys()].filter((call) => call.serverId === serverId);
     return matching.length === 1 ? matching[0] : undefined;
   }
 
-  function answer(question: {
+  async function answer(question: {
     serverId?: string;
     message: string;
     mode?: "form" | "url";
     tool?: string;
-  }): Reply {
+    schema?: unknown;
+  }): Promise<Reply> {
     const scope = toolCallScope.getStore() ?? activeCallFor(question.serverId);
+    // Held with the call when the question arrived outside its async chain.
+    const call = scope ? activeCalls.get(scope) : undefined;
+    const secrets = call?.secrets ?? replySecretsScope.getStore();
+    // A server can echo a value a saved reply sent it in its next question,
+    // so what is shown, decided on or recorded is scrubbed, of every call's
+    // secrets, as the question may be tied to none; matching reads it as asked.
+    const shown = [...seenSecrets, replySecretsScope.getStore()].reduce((seen, values) => scrubSecretValues(values, seen),
+      { message: question.message, schema: question.schema });
     const server =
       question.serverId !== undefined
         ? (names[question.serverId] ??
@@ -112,24 +203,59 @@ export function createInputAnswerResolver(
     });
     const matched = match && { answer: match.answer, index: start + match.index };
     if (matched && scope?.orderedAnswers) nextAnswerIndex.set(scope, matched.index + 1);
-    const reply = inputAnswerResult(matched?.answer);
+    // A question no saved reply fits goes to the agent step running now, if any.
+    const agent = matched || question.mode === "url" ? undefined : activeAgentStepDecider() ?? call?.agent;
+    const askedAt = Date.now();
+    // What the run records and shows keeps a secret's placeholder; only the
+    // server is sent its value, and never a placeholder in its place.
+    const saved = inputAnswerResult(matched?.answer);
+    const filled = agent ? undefined : withReplySecretValues(saved, secrets);
+    const unfilled = !agent && !filled;
+    const shownReply = agent
+      ? await agent.answer({
+          ...(question.serverId !== undefined && { serverId: question.serverId }),
+          ...(tool !== undefined && { toolName: tool }),
+          message: shown.message,
+          schema: shown.schema,
+        })
+      : unfilled ? inputAnswerResult(undefined) : saved;
+    const reply = filled ?? shownReply;
+    const present = scope ? call?.present : questionPresenterScope.getStore();
+    if (present && question.mode !== "url" && question.serverId) {
+      await present({
+        kind: "request",
+        rendezvousId: randomUUID(),
+        serverId: question.serverId,
+        serverName: server,
+        mode: "form",
+        message: shown.message,
+        requestedSchema: shown.schema,
+        expiresAt: Date.now() + 30_000,
+      }, shownReply);
+    }
     const exchange: InputExchange = {
       kind: "question",
       ...(server !== undefined && { server }),
       ...(tool !== undefined && { tool }),
-      message: question.message,
+      message: shown.message,
       mode: question.mode ?? "form",
-      action: reply.action,
-      ...(reply.content !== undefined && { content: reply.content }),
+      action: shownReply.action,
+      ...(shownReply.content !== undefined && { content: shownReply.content }),
       ...(matched && { replyIndex: matched.index }),
+      ...(agent && { byAgent: true }),
+      ...(unfilled && { note: "declined, its saved reply has a secret this run can't fill in" }),
       ...(!matched && {
         note: question.mode === "url"
           ? "declined, URL questions are unsupported in evals"
-          : "declined, no reply was set for this question",
+          : agent
+            ? "no reply was set, so the agent step decided"
+            : "declined, no reply was set for this question",
       }),
     };
     exchanges.push(exchange);
     scope?.record?.(exchange);
+    // The iteration's decisions channel.
+    (call?.decisions ?? currentClientDecisionLog())?.question(exchange, Date.now() - askedAt);
     return reply;
   }
 
@@ -140,6 +266,7 @@ export function createInputAnswerResolver(
       serverId: request.serverId,
       message: request.message,
       mode: request.mode ?? "form",
+      schema: request.schema,
     });
 
   return {
@@ -147,7 +274,13 @@ export function createInputAnswerResolver(
     exchanges,
     elicitationCallback,
     async withToolCall(scope, run) {
-      activeCalls.add(scope);
+      seenSecrets.add(replySecretsScope.getStore());
+      activeCalls.set(scope, {
+        present: questionPresenterScope.getStore(),
+        decisions: currentClientDecisionLog(),
+        secrets: replySecretsScope.getStore(),
+        agent: activeAgentStepDecider(),
+      });
       try {
         return await run();
       } finally {
@@ -165,10 +298,11 @@ export function createInputAnswerResolver(
         const responses: Record<string, Reply> = {};
         for (const [key, request] of Object.entries(inputRequests)) {
           const params = (request.params ?? {}) as Record<string, unknown>;
-          responses[key] = answer({
+          responses[key] = await answer({
             serverId,
             message: typeof params.message === "string" ? params.message : "",
             mode: params.mode === "url" ? "url" : "form",
+          schema: params.requestedSchema,
             tool,
           });
         }
@@ -183,6 +317,7 @@ export function createInputAnswerResolver(
           serverId: ctx.serverId,
           message: typeof params.message === "string" ? params.message : "",
           mode: params.mode === "url" ? "url" : "form",
+          schema: params.requestedSchema,
         }),
     },
   };
@@ -207,17 +342,18 @@ export function inputAnswerResolverOf(
 const getCase = makeFunctionReference<
   "query",
   { testCaseId: string },
-  { inputAnswers?: InputAnswer[] } | null
+  { inputAnswers?: InputAnswer[]; steps?: unknown } | null
 >("testSuites:getTestCase");
-export async function loadInputAnswers(
+
+async function loadCase(
   convex: Pick<ConvexHttpClient, "query">,
   target: { suiteId?: unknown; testCaseId?: unknown },
-): Promise<readonly InputAnswer[]> {
-  if (typeof target.testCaseId !== "string" || !target.testCaseId) return [];
+): Promise<{ inputAnswers?: InputAnswer[]; steps?: unknown } | null> {
+  if (typeof target.testCaseId !== "string" || !target.testCaseId) return null;
   try {
-    return (await convex.query(getCase, { testCaseId: target.testCaseId }))?.inputAnswers ?? [];
+    return await convex.query(getCase, { testCaseId: target.testCaseId });
   } catch (error) {
-    if (/Could not find public function/i.test(String(error))) return [];
+    if (/Could not find public function/i.test(String(error))) return null;
     throw new WebRouteError(
       503,
       ErrorCode.INTERNAL_ERROR,
@@ -226,12 +362,33 @@ export async function loadInputAnswers(
   }
 }
 
-export async function inputAnswerResolverFor(
+export async function loadInputAnswers(
   convex: Pick<ConvexHttpClient, "query">,
   target: { suiteId?: unknown; testCaseId?: unknown },
+): Promise<readonly InputAnswer[]> {
+  return (await loadCase(convex, target))?.inputAnswers ?? [];
+}
+
+const stepsOf = (value: unknown): unknown[] | undefined =>
+  value && typeof value === "object" && "steps" in value && Array.isArray(value.steps) && value.steps.length
+    ? value.steps
+    : undefined;
+
+/**
+ * The resolver a directly launched case connects with: one for its saved
+ * replies, and one with none for a case with an agent step, which answers
+ * the questions no reply fits, as a suite run does. A quick run's unsaved
+ * steps (`testCaseOverrides`) are read in place of the saved case's.
+ */
+export async function inputAnswerResolverFor(
+  convex: Pick<ConvexHttpClient, "query">,
+  target: { suiteId?: unknown; testCaseId?: unknown; testCaseOverrides?: unknown },
 ): Promise<InputAnswerResolver | undefined> {
-  const answers = await loadInputAnswers(convex, target);
-  return answers.length ? createInputAnswerResolver({ answers }) : undefined;
+  const saved = await loadCase(convex, target);
+  const answers = saved?.inputAnswers ?? [];
+  const steps = stepsOf(target.testCaseOverrides) ?? stepsOf(saved);
+  const agentStep = steps?.some((step) => step && typeof step === "object" && "kind" in step && step.kind === "agent");
+  return answers.length || agentStep ? createInputAnswerResolver({ answers }) : undefined;
 }
 
 const caseConnections = new WeakMap<

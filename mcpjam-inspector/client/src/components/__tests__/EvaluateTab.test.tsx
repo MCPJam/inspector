@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   handleGenerateTests: vi.fn(),
   handleRerun: vi.fn(),
   handleCancelRun: vi.fn(),
+  handleRunTestCase: vi.fn(),
   useEvalHandlers: vi.fn(),
   confirmDelete: vi.fn(async () => true),
   setSuiteToDelete: vi.fn(),
@@ -266,7 +267,7 @@ vi.mock("../evals/use-eval-handlers", () => ({
       handleDeleteRun: vi.fn(),
       directDeleteRun: vi.fn().mockResolvedValue(undefined),
       directDeleteTestCase: vi.fn().mockResolvedValue(undefined),
-      handleRunTestCase: vi.fn().mockResolvedValue(undefined),
+      handleRunTestCase: mocks.handleRunTestCase,
       confirmDelete: mocks.confirmDelete,
       confirmDeleteRun: vi.fn(),
       confirmDeleteTestCase: vi.fn(),
@@ -279,6 +280,11 @@ vi.mock("../evals/use-eval-queries", () => ({
 }));
 
 import { EvaluateTab } from "../EvaluateTab";
+import {
+  invokeQuickRun,
+  makeQuickRunNavigationFixture,
+  type OnRunQuickCase,
+} from "../evals/__tests__/quick-run-navigation-test-helper";
 
 function makeSuiteEntry(
   serverNames: string[],
@@ -422,6 +428,7 @@ function withMixedEnvironmentSuiteA() {
 describe("EvaluateTab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.handleRunTestCase.mockReset().mockResolvedValue(undefined);
     mocks.isDirectGuest = false;
     mocks.isAuthenticated = true;
     // Default OFF, matching `useFeatureFlagEnabled`'s own "still loading"
@@ -500,6 +507,25 @@ describe("EvaluateTab", () => {
       ]),
     });
   });
+
+  it.each(["root-summary-id", "run-summary-id", "later-model", "multi-model-saved-siblings", "environment-key"] as const)(
+    "opens Quick Compare from a %s saved row",
+    async (scenario) => {
+      const fixture = makeQuickRunNavigationFixture(scenario);
+      mocks.handleRunTestCase.mockResolvedValue(fixture.data);
+      render(<EvaluateTab projectId="ws-1" />);
+      const props = mocks.suiteIterationsView.mock.calls.at(-1)?.[0] as {
+        onRunTestCase: OnRunQuickCase;
+      };
+      await invokeQuickRun(props.onRunTestCase, () => mocks.toTestEdit.mock.calls.length === 1);
+      expect(fixture.data.iteration).toBeNull();
+      expect(mocks.toTestEdit).toHaveBeenCalledWith(
+        "suite-a",
+        "case-1",
+        expect.objectContaining(fixture.expected),
+      );
+    },
+  );
 
   it.each([false, true])("leaves grading of launched case runs to the backend (skipJudge: %s)", async (skipJudge) => {
     mocks.handleRerun.mockResolvedValueOnce({

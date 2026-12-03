@@ -1064,6 +1064,24 @@ describe("eval export", () => {
     });
   });
 
+  test("keeps a case's approval rules, so a re-sync does not clear them", async () => {
+    await withTempDir(async () => {
+      const rules = [{ tool: "cancel_booking", action: "deny" }];
+      const run = await runExport(
+        { cases: [{ toolApprovals: rules }] },
+        "--suite",
+        "Billing smoke"
+      );
+      assert.equal(run.exitCode, 0, run.stderr);
+      const loaded = loadEvalSuiteFile(
+        await readFile(JSON.parse(run.stdout).path, "utf8")
+      );
+      assert.equal(loaded.ok, true);
+      if (!loaded.ok) return;
+      assert.deepEqual(loaded.authored.cases[0].toolApprovals, rules);
+    });
+  });
+
   test("exports execution config, hosts, and one resolved environment", async () => {
     await withTempDir(async () => {
       const run = await runExport(
@@ -2648,6 +2666,35 @@ describe("eval run --file", () => {
     }
   });
 
+  test("--mode frozen launches the file's run frozen", async () => {
+    const fixture = await startFileRunFixture();
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(file, VALID_SUITE_FILE, "utf8");
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(
+              fixture.baseUrl,
+              "--file",
+              file,
+              "--project",
+              "Alpha",
+              "--mode",
+              "frozen"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        const launched = fixture.runBodies[0] as Record<string, unknown>;
+        assert.equal(launched.mode, "frozen");
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("sends authored execution config and launches attached hosts", async () => {
     const fixture = await startFileRunFixture();
     try {
@@ -3788,6 +3835,40 @@ describe("file-owned case bodies and idempotency", () => {
     assert.equal("inputAnswers" in fileCaseToUpdateBody(dropped), false);
     assert.equal(
       fileCaseToUpdateBody(dropped, undefined, 1, replies).inputAnswers,
+      null
+    );
+  });
+
+  test("a case's approval rules reach the create and update bodies, and an update clears ones the file dropped", () => {
+    const rules = [
+      { server: "billing", tool: "refund", action: "approve", times: 1 },
+      { tool: "cancel_booking", action: "deny" },
+    ];
+    const withRules = loadEvalSuiteFile(
+      VALID_SUITE_FILE.replace(
+        "        prompt: Refund the duplicate charge on invoice 4471.\n",
+        "        prompt: Refund the duplicate charge on invoice 4471.\n" +
+          "    toolApprovals:\n" +
+          "      - server: billing\n        tool: refund\n        action: approve\n        times: 1\n" +
+          "      - tool: cancel_booking\n        action: deny\n"
+      )
+    );
+    assert.equal(withRules.ok, true);
+    if (!withRules.ok) return;
+    const testCase = withRules.resolved.enabledCases[0];
+    assert.deepEqual(testCase.toolApprovals, rules);
+    assert.deepEqual(fileCaseToCreateBody(testCase).toolApprovals, rules);
+    assert.deepEqual(fileCaseToUpdateBody(testCase).toolApprovals, rules);
+
+    const plain = loadEvalSuiteFile(VALID_SUITE_FILE);
+    assert.equal(plain.ok, true);
+    if (!plain.ok) return;
+    const dropped = plain.resolved.enabledCases[0];
+    assert.equal("toolApprovals" in fileCaseToCreateBody(dropped), false);
+    assert.equal("toolApprovals" in fileCaseToUpdateBody(dropped), false);
+    // A hosted case that kept a deny rule loses it with the file's.
+    assert.equal(
+      fileCaseToUpdateBody(dropped, undefined, 1, undefined, rules).toolApprovals,
       null
     );
   });

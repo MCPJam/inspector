@@ -103,9 +103,24 @@ export function ProcessingPayment(props: { action: React.ReactNode }) {
       <Button className="w-full" size="lg" disabled>
         <ProcessingLabel />
       </Button>
-      <p className="text-xs text-foreground/80">
-        This usually takes a few seconds. Bank payments can take a few days.
-      </p>
+      {/* The second note replaces the first after 30 s, without a timer. */}
+      <div className="grid text-xs text-foreground/80 [&>p]:[grid-area:1/1]">
+        <p
+          className="animate-out fade-out fill-mode-forwards"
+          style={{ animationDelay: "30s" }}
+        >
+          This usually takes a few seconds. Bank payments can take a few days.
+        </p>
+        <p
+          className="animate-in fade-in fill-mode-both"
+          style={{ animationDelay: "30s" }}
+          data-testid="upgrade-processing-slow"
+        >
+          Stripe hasn't confirmed your payment yet. You can leave this page;
+          your plan switches once it's confirmed. If it hasn't in a few days,
+          email support@mcpjam.com.
+        </p>
+      </div>
       {props.action}
     </section>
   );

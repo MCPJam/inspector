@@ -1,4 +1,5 @@
 import { guardEvalViewTools } from "./view-tool-policy.js";
+import { bindEvalModelToolApprovals } from "./model-tool-approvals";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
 import { cloneTraceValue } from "../../utils/live-chat-trace-stream";
 import { buildResolvedModelRequestPayload } from "../../utils/model-request-payload";
@@ -360,7 +361,7 @@ export async function driveLocalEvalTurn(
 
   const promptInputLength = acc.activePromptInputMessages.length;
   const mergedTools = {
-    ...prepared.allTools,
+    ...bindEvalModelToolApprovals(prepared.allTools, promptIndex),
     ...browser.computerWidgetTools,
     ...guardEvalViewTools(browser.viewTools ?? {}, toolPolicyGate),
   } as ToolSet;

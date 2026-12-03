@@ -205,9 +205,7 @@ describe("SidebarUpgradePrompt", () => {
     renderPrompt({ isGuest: false, organizationId: "org-1" });
 
     const card = screen.getByTestId("sidebar-prompt-pro_upgrade");
-    expect(card).toHaveTextContent(
-      "No daily credit limit, add more credits anytime",
-    );
+    expect(card).toHaveTextContent("Keep testing with more credits");
     fireEvent.click(card);
 
     expect(mocks.track).toHaveBeenCalledWith(

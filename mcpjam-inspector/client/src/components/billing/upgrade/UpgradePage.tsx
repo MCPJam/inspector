@@ -381,6 +381,7 @@ export function UpgradePage() {
         source={source}
         dueToday={dueToday}
         resumed={resumed && redirectOutcome === "checking"}
+        resumeSession={ticket?.session}
         onResumed={(outcome) => {
           setRedirectOutcome(outcome);
           if (outcome === "complete") return;
