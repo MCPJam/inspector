@@ -125,6 +125,6 @@ export function acknowledgeSignupCampaign({ expiresAt }: SignupCampaign): void {
       expiresAt +
       "; Path=/; Max-Age=1800; Secure; SameSite=Lax";
   } catch {
-    // A failed receipt write leaves cross-tab deduplication to the backend.
+    console.warn("[auth] signup campaign receipt unavailable, relying on backend deduplication");
   }
 }

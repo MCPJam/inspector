@@ -170,7 +170,6 @@ async function ensureUserWithRetry(
           } catch (error) {
             if (isConvexWriteConflictError(error) && attempt < ENSURE_USER_RETRY_DELAYS_MS.length) throw error;
             // Mutation errors may include arguments such as guestProofJwt.
-            // eslint-disable-next-line no-console
             console.error("[auth] users:ensureUserWithOutcome failed, falling back to ensureUser", error instanceof Error ? error.name : "UnknownError");
             // The campaign endpoint is optional during a rolling backend deploy.
             // Leave the visit unclaimed and finish with the ordinary mutation.
