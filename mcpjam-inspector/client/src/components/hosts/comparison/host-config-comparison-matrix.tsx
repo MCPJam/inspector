@@ -708,12 +708,19 @@ function FieldCell({
         typeof value === "object"
           ? Object.keys(value as Record<string, unknown>)
           : [];
+      // The catalog's interactive-CLI fact is not a wire capability, so its
+      // caveat line describes it instead of the raw value.
+      const catalogOnly =
+        field.id === "capabilities.skillsExtension" &&
+        keys.includes("interactiveSince");
       return (
         <span className="inline-flex items-center justify-center gap-2">
           <SupportChip level={level} label={compact && level === "partial" ? "Partial" : "Supported"} />
           <CapabilityInfoTooltip
             caveats={caveats}
-            value={!compact && keys.length > 0 ? value : undefined}
+            value={
+              !compact && keys.length > 0 && !catalogOnly ? value : undefined
+            }
           />
         </span>
       );

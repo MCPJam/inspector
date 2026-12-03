@@ -110,7 +110,7 @@ export function ClientMap({
                 const caveats = caveatField
                   ? getCapabilityCaveats(caveatField, client.config)
                   : [];
-                const details = caveats.length > 0 ? caveats : [date];
+                const details = [...caveats, date];
                 return (
                   <li key={client.hostId}>
                     <Tooltip

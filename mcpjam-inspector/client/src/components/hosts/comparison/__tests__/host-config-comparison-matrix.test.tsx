@@ -347,6 +347,28 @@ describe("HostConfigComparisonMatrix", () => {
     );
   });
 
+  it("describes catalog-only Skills support without printing it as a wire capability", async () => {
+    const subject = makeSubject("h_a", "A");
+    render(
+      <HostConfigComparisonMatrix
+        subjects={[
+          {
+            ...subject,
+            config: { ...subject.config, mcpSkillsInteractiveSince: "2.1.331" },
+          },
+        ]}
+      />,
+    );
+    await userEvent.hover(
+      screen.getByRole("button", { name: "Capability details" }),
+    );
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent(
+      "Beta in interactive terminal sessions on v2.1.331 and later with supported models.",
+    );
+    expect(tooltip).not.toHaveTextContent("interactiveSince");
+  });
+
   it("shows a per-row coverage stat for capability rows", () => {
     render(
       <HostConfigComparisonMatrix

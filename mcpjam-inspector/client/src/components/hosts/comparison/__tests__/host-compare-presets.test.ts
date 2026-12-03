@@ -5,6 +5,7 @@ import {
   getCatalogTemplate,
   type HostCompatCatalog,
 } from "@mcpjam/sdk/host-compat";
+import { MCP_SKILLS_EXTENSION_ID } from "@mcpjam/sdk/browser";
 import {
   PRESET_HOST_ID_PREFIX,
   buildPresetCompareEntries,
@@ -42,6 +43,23 @@ describe("host-compare-presets", () => {
     expect(getCatalogTemplate(catalog, "claude-code")).not.toHaveProperty(
       "mcpSkillsInteractiveSince",
     );
+  });
+
+  it("reads the wire Skills extension ahead of the catalog's interactive CLI fact", () => {
+    const capability = getCaniuseCapabilityBySlug("skills-extension");
+    if (!capability) throw new Error("Missing Skills over MCP capability");
+    const config = buildPresetCompareEntries(bundledHostCompatCatalog())
+      .subjects[`${PRESET_HOST_ID_PREFIX}claude-code`].config;
+    const wire = { digest: "sha256" };
+    expect(
+      capability.field.read({
+        ...config,
+        clientCapabilities: {
+          ...config.clientCapabilities,
+          extensions: { [MCP_SKILLS_EXTENSION_ID]: wire },
+        },
+      }),
+    ).toBe(wire);
   });
 
   it("builds one preset host + subject per catalog host, in catalog order", () => {

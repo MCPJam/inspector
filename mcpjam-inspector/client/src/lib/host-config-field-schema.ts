@@ -1230,17 +1230,19 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
       "Server-served Agent Skills (skills/list, skills/get) with mandatory digest verification.",
     kind: { kind: "capability" },
     read: (cfg) => {
+      const wire = (
+        cfg.clientCapabilities?.extensions as
+          | Record<string, unknown>
+          | undefined
+      )?.[MCP_SKILLS_EXTENSION_ID];
+      if (wire !== undefined) return wire;
       if (
         "mcpSkillsInteractiveSince" in cfg &&
         typeof cfg.mcpSkillsInteractiveSince === "string"
       ) {
         return { interactiveSince: cfg.mcpSkillsInteractiveSince };
       }
-      return (
-        cfg.clientCapabilities?.extensions as
-          | Record<string, unknown>
-          | undefined
-      )?.[MCP_SKILLS_EXTENSION_ID];
+      return undefined;
     },
   },
 
