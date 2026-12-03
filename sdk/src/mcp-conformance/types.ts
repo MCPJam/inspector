@@ -31,6 +31,7 @@ export const MCP_CHECK_IDS = [
   "logging-set-level",
   "logging-capability-declared",
   "completion-complete",
+  "completions-capability-declared",
   "capabilities-consistent",
   "tools-list",
   "tools-input-schemas-valid",
@@ -172,7 +173,8 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
  *     and consistency/health probes (`capabilities-consistent`, `ping`) whose
  *     modern equivalents are Phase 7 work.
  *   - Both-era checks either self-skip on an unadvertised capability
- *     (`completion-complete`) or assert primitive
+ *     (`completion-complete`), probe without that gate to apply per-response
+ *     grading (`completions-capability-declared`), or assert primitive
  *     surface / generic JSON-RPC behavior that is era-agnostic
  *     (`tools-list`, `tools-input-schemas-valid`, `prompts-list`,
  *     `resources-list`, `protocol-invalid-method-error`).
@@ -233,6 +235,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "logging-set-level": ["legacy"],
   "logging-capability-declared": ["legacy", "modern"],
   "completion-complete": ["legacy", "modern"],
+  "completions-capability-declared": ["legacy", "modern"],
   "protocol-invalid-method-error": ["legacy", "modern"],
   "modern-client-handshake": ["modern"],
   "modern-server-discover": ["modern"],

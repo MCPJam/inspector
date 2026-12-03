@@ -73,6 +73,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "logging-capability-declared": "side-effecting",
   // The spec does not promise completion/complete is free of side effects.
   "completion-complete": "side-effecting",
+  "completions-capability-declared": "side-effecting",
   "capabilities-consistent": "read-only",
   "tools-list": "read-only",
   "tools-input-schemas-valid": "read-only",
