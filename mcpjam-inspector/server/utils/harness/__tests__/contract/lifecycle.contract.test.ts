@@ -127,8 +127,8 @@ describe.each(CASES)("$id lifecycle", ({ id, adapter }) => {
     const manager = {
       listTools: vi.fn(async () => ({ tools: tools.list })),
     };
-    const configuration = (turnId: string) =>
-      sessionProxyInputs({
+    const configuration = async (turnId: string) =>
+      (await sessionProxyInputs({
         manager: manager as never,
         serverIds: ["orders"],
         strategy: {
@@ -143,7 +143,7 @@ describe.each(CASES)("$id lifecycle", ({ id, adapter }) => {
           turnId,
         },
         ...(adapter.fingerprintsMcpConfig ? { fingerprinted: true } : {}),
-      });
+      })).servers;
     const first = await configuration("turn-1");
     expect(await configuration("turn-2")).toEqual(first);
     tools.list = [

@@ -176,6 +176,65 @@ describe("/api/web/harness-mcp", () => {
       else process.env.INSPECTOR_SERVICE_TOKEN = oldServiceToken;
     }
   });
++  it.each([
+    {
+      label: "capture-on without an authorized Eval scope",
+      harnessEvidence: { captureEnabled: true, gradingSource: "evidence" } as const,
+      turn: { turnId: "turn-1" },
+    },
+    {
+      label: "capture-off with an Eval scope",
+      harnessEvidence: { captureEnabled: false, gradingSource: "narration" } as const,
+      turn: { turnId: "turn-1", runId: "run-1", iterationId: "iteration-1" },
+    },
+  ])("rejects $label", async ({ harnessEvidence, turn }) => {
+    const oldFetch = globalThis.fetch;
+    const oldConvexUrl = process.env.CONVEX_HTTP_URL;
+    const oldServiceToken = process.env.INSPECTOR_SERVICE_TOKEN;
+    const policy = { mode: "default" as const, denied: {}, known: ["echo"], unknownTool: "allow" as const };
+    const profile = { clientCapabilities: {}, timeout: 30_000 };
+    const policyDigest = sessionPolicyDigest("srv-a", policy, profile);
+    const handle = sealHarnessSessionEnvelope({
+      handle: sessionHandle("srv-a"),
+      serverId: "srv-a",
+      policy,
+      profile,
+      harnessEvidence,
+    });
+    process.env.CONVEX_HTTP_URL = "https://convex.example";
+    process.env.INSPECTOR_SERVICE_TOKEN = "inspector-service-token-for-tests";
+    evidenceScopes.values.length = 0;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (new URL(String(input)).pathname !== "/internal/harness/session-turn")
+        return Response.json({});
+      return Response.json({ ...turn, policyDigest });
+    });
+    try {
+      const response = await app.request("/api/web/harness-mcp/srv-a", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-MCPJam-Proxy-Token": handle,
+          [SESSION_GRANT_HEADER]: "grant-1",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "echo", arguments: {} },
+        }),
+      });
+      expect(response.status).toBe(401);
+      expect(evidenceScopes.values).toEqual([]);
+    } finally {
+      globalThis.fetch = oldFetch;
+      if (oldConvexUrl === undefined) delete process.env.CONVEX_HTTP_URL;
+      else process.env.CONVEX_HTTP_URL = oldConvexUrl;
+      if (oldServiceToken === undefined) delete process.env.INSPECTOR_SERVICE_TOKEN;
+      else process.env.INSPECTOR_SERVICE_TOKEN = oldServiceToken;
+    }
+  });
+
   it("routes a configured 403 by its sealed originating turn and keeps Claude's vendor id separate from the RPC id", async () => {
     const source = crypto.randomUUID();
     const other = crypto.randomUUID();
