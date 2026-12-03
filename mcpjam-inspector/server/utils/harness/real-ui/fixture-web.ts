@@ -20,6 +20,9 @@ import { list, readVendorJson, record, text } from "./vendor-json.js";
 
 export const FIXTURE_PAGE_MODULE_VERSION = "fixture-1";
 
+/** The fixture's chat page shows nothing of its account, so nothing is hidden. */
+const FIXTURE_ACCOUNT_CHROME: readonly string[] = [];
+
 /** Text as a page renders it: trimmed, with each run of whitespace as one space. */
 const collapse = (value: string) => value.replace(/\s+/g, " ").trim();
 
@@ -52,13 +55,14 @@ export function createFixtureWebPageModule(baseUrl: string): RealUiPageModule {
       return { email: text(me.email), workspace: text(me.workspace) };
     },
 
-    async captureSafe(driver) {
+    async captureSafe(driver, picture) {
       return captureSafeOn(driver, {
         origin,
         newChatPaths: ["/new"],
         chatPath: /^\/chat\/[^/]+$/,
         blocker: (page) => this.blocker(page),
-      });
+        accountChrome: FIXTURE_ACCOUNT_CHROME,
+      }, picture);
     },
 
     async blocker(driver) {

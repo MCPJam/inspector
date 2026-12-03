@@ -300,7 +300,7 @@ export async function createPlaywrightDriver(
     },
     recordScreen(options) {
       // Never a frame of a page off the vendor's sites, whatever the caller allows.
-      return startScreenRecording(page, { ...options, keepFrame: async () => !leftFor && (await options.keepFrame()) });
+      return startScreenRecording(page, { ...options, keepFrame: async (takenAt) => !leftFor && (await options.keepFrame(takenAt)) });
     },
   };
 }

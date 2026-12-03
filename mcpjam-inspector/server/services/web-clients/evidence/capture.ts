@@ -31,7 +31,8 @@ export type WebTurnEvidence = {
 const COPY = {
   noCamera: "This browser can't capture the vendor's page, so the reply has no picture.",
   stopped: "The run was stopped before the vendor's page was captured.",
-  unsafe: "The vendor's page showed a sign-in, a check or a dialog after the reply, so it wasn't captured.",
+  unsafe:
+    "The vendor's page showed a sign-in, a check or a dialog after the reply, or the account's own chats couldn't be hidden, so it wasn't captured.",
   failed: "The vendor's page couldn't be captured after the reply.",
 } as const;
 

@@ -509,13 +509,16 @@ export async function runWebClientTurn(
     }
   }
 
-  /** From the send, keeping only frames the module lets be captured. */
+  /**
+   * From the send, keeping only frames the module lets be captured: drawn
+   * after the account's chrome was hidden, which the first check does.
+   */
   function startVideo(driver: PageDriver) {
     if (!driver.recordScreen) {
       input.onVideo?.({ ok: false, reason: "This browser can't record the vendor's page." });
       return;
     }
-    recording = driver.recordScreen({ keepFrame: () => module.captureSafe(driver) });
+    recording = driver.recordScreen({ keepFrame: (takenAt) => module.captureSafe(driver, { takenAt }) });
   }
 
   /** Ends the video before the browser closes, and hands it over. Never throws. */

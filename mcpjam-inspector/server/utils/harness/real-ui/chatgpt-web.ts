@@ -56,6 +56,11 @@ const STOP = 'button[aria-label="Stop generating"], [data-testid="stop-button"]'
 const USER_MESSAGE = '[data-message-author-role="user"]';
 const ASSISTANT = '[data-message-author-role="assistant"]';
 const CHAT_PATH = /^\/c\/([0-9a-f-]{36})$/;
+/**
+ * The account's own chrome, hidden from evidence: the history sidebar and
+ * the profile button with the account's name.
+ */
+const ACCOUNT_CHROME = ["nav", "#stage-slideover-sidebar", '[data-testid="accounts-profile-button"]'] as const;
 
 const PLAN_LIMIT =
   /you(?:'|’)ve (?:reached|hit) (?:the|your) .*(?:limit|cap)|usage cap/i;
@@ -129,13 +134,14 @@ export const chatgptWebPageModule: RealUiPageModule = {
     };
   },
 
-  async captureSafe(driver) {
+  async captureSafe(driver, picture) {
     return captureSafeOn(driver, {
       origin: ORIGIN,
       newChatPaths: ["/"],
       chatPath: CHAT_PATH,
       blocker: (page) => this.blocker(page),
-    });
+      accountChrome: ACCOUNT_CHROME,
+    }, picture);
   },
 
   async blocker(driver) {

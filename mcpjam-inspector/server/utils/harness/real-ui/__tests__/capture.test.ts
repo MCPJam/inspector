@@ -1,12 +1,13 @@
 /**
- * What evidence capture may touch: the pages a module lets be captured, the
- * hosted browser's pointer commands, and the Playwright driver's picture and
- * pointer on a real page.
+ * What evidence capture may touch: the pages a module lets be captured, with
+ * the account's own chrome hidden first, the hosted browser's pointer
+ * commands, and the Playwright driver's picture and pointer on a real page.
  *
  * Evidence: fixture (canned pages and the fixture vendor), not a live vendor.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { chromium, type Browser } from "playwright";
+import sharp from "sharp";
 import type { BrowserAgentCommand, BrowserAgentResult } from "@/shared/browser-agent-contract";
 import { WEB_CLIENT_SITES } from "@/shared/web-clients";
 import { isChromiumInstalled } from "../../../browser-rendering-setup";
@@ -15,19 +16,23 @@ import { chatgptWebPageModule } from "../chatgpt-web";
 import { claudeWebPageModule } from "../claude-web";
 import { createHostedPageDriver } from "../hosted-driver";
 import { pollUntil, type PageDriver } from "../page-driver";
+import type { AccountChromeCheck } from "../account-chrome";
 import { createPlaywrightDriver } from "../playwright-driver";
 
-/** A page that answers `readText` from a map. */
-function page(url: string, texts: Record<string, string> = {}): PageDriver {
+const HIDDEN: AccountChromeCheck = { hidden: true, since: 1_000 };
+
+/**
+ * A page that answers `readText` from a map, and the account-chrome check
+ * from `chrome`.
+ */
+function page(url: string, texts: Record<string, string> = {}, chrome: AccountChromeCheck = HIDDEN): PageDriver {
   return {
     kind: "playwright",
-    canEvaluate: false,
+    canEvaluate: true,
     playwrightSelectors: true,
     navigate: vi.fn(async () => undefined),
     url: async () => url,
-    evaluate: async () => {
-      throw new Error("no script");
-    },
+    evaluate: vi.fn(async () => chrome) as PageDriver["evaluate"],
     waitFor: pollUntil,
     click: vi.fn(async () => undefined),
     type: vi.fn(async () => undefined),
@@ -66,6 +71,46 @@ describe("captureSafe", () => {
     expect(
       await chatgptWebPageModule.captureSafe(page("https://chatgpt.com/", { ...CHATGPT_COMPOSER, 'input[autocomplete="one-time-code"]': "" })),
     ).toBe(false);
+  });
+
+  it("hides the account's chrome on the page before it lets a capture through", async () => {
+    const claude = page(`https://claude.ai/chat/${CHAT}`, CLAUDE_COMPOSER);
+    expect(await claudeWebPageModule.captureSafe(claude)).toBe(true);
+    expect(claude.evaluate).toHaveBeenCalledWith(expect.any(Function), {
+      sidebar: "nav",
+      all: expect.stringContaining('[data-testid="user-menu-button"]'),
+    });
+    const chatgpt = page(`https://chatgpt.com/c/${CHAT}`, CHATGPT_COMPOSER);
+    expect(await chatgptWebPageModule.captureSafe(chatgpt)).toBe(true);
+    expect(chatgpt.evaluate).toHaveBeenCalledWith(expect.any(Function), {
+      sidebar: "nav",
+      all: expect.stringContaining('[data-testid="accounts-profile-button"]'),
+    });
+  });
+
+  it("refuses a capture when the account's chrome can't be confirmed hidden", async () => {
+    const shown = page("https://claude.ai/new", CLAUDE_COMPOSER, { hidden: false, why: "The account's sidebar isn't on the page." });
+    expect(await claudeWebPageModule.captureSafe(shown)).toBe(false);
+    const noScript = { ...page("https://claude.ai/new", CLAUDE_COMPOSER), canEvaluate: false };
+    expect(await claudeWebPageModule.captureSafe(noScript)).toBe(false);
+    const failing = {
+      ...page("https://claude.ai/new", CLAUDE_COMPOSER),
+      evaluate: async () => Promise.reject(new Error("Execution context was destroyed")),
+    };
+    expect(await claudeWebPageModule.captureSafe(failing)).toBe(false);
+  });
+
+  it("refuses a picture drawn before the chrome was hidden, and keeps one drawn after", async () => {
+    const driver = page(`https://claude.ai/chat/${CHAT}`, CLAUDE_COMPOSER);
+    expect(await claudeWebPageModule.captureSafe(driver, { takenAt: HIDDEN.since - 50 })).toBe(false);
+    expect(await claudeWebPageModule.captureSafe(driver, { takenAt: HIDDEN.since + 50 })).toBe(false);
+    expect(await claudeWebPageModule.captureSafe(driver, { takenAt: HIDDEN.since + 1_000 })).toBe(true);
+  });
+
+  it("leaves the hosted browser's test seats as they were", async () => {
+    const hosted = { ...page(`https://chatgpt.com/c/${CHAT}`, CHATGPT_COMPOSER), kind: "hosted" as const, canEvaluate: false };
+    expect(await chatgptWebPageModule.captureSafe(hosted)).toBe(true);
+    expect(hosted.evaluate).not.toHaveBeenCalled();
   });
 
   it("refuses a page it can't read", async () => {
@@ -130,6 +175,49 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("the Playwright driver's picture and pointe
     await driver.pointer!({ verb: "click", target: { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 } });
     expect(await tab.evaluate(() => document.activeElement?.getAttribute("data-testid"))).toBe("composer");
     await expect(driver.pointer!({ verb: "click", target: { ref: "e1]" } })).rejects.toMatchObject({ code: "not_found" });
+    await context.close();
+  });
+
+  it("hides claude.ai's sidebar from a picture, and leaves the App's frame alone", async () => {
+    const context = await browser.newContext({ viewport: { width: 800, height: 400 } });
+    const tab = await context.newPage();
+    const app = `<nav id="app-nav" style="background:#00f;color:#fff">The App's own nav</nav>`;
+    await tab.route("https://claude.ai/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<body style="margin:0;background:#fff">
+          <nav style="position:fixed;left:0;top:0;bottom:0;width:240px;background:#f00;color:#fff;font:32px sans-serif">
+            Recents: Secret chat title<button data-testid="user-menu-button">Account Name</button>
+          </nav>
+          <main style="margin-left:260px"><p>The reply</p>
+            <iframe srcdoc="${app.replace(/"/g, "&quot;")}" width="300" height="100"></iframe>
+            <div data-testid="chat-input" contenteditable="true">Reply</div></main></body>`,
+      }),
+    );
+    await tab.goto(`https://claude.ai/chat/${CHAT}`);
+    const driver = await createPlaywrightDriver(tab, { sites: WEB_CLIENT_SITES.claude });
+    const sidebar = async () => {
+      const shot = await driver.screenshot!();
+      // `stats` reads its input, so the sidebar is cut out first.
+      return sharp(await sharp(shot.data).extract({ left: 0, top: 0, width: 240, height: 400 }).toBuffer()).stats();
+    };
+    // Red with white text before: the account's chats show.
+    expect((await sidebar()).channels[1]!.mean).toBeLessThan(100);
+
+    expect(await claudeWebPageModule.captureSafe(driver)).toBe(true);
+    // Plain page background after: no red, and no text drawn on it.
+    const hidden = await sidebar();
+    for (const channel of hidden.channels.slice(0, 3)) {
+      expect(channel.mean).toBeGreaterThan(250);
+      expect(channel.stdev).toBeLessThan(2);
+    }
+    const frame = tab.frames().find((each) => each.url() === "about:srcdoc")!;
+    expect(await frame.evaluate(() => getComputedStyle(document.getElementById("app-nav")!).opacity)).toBe("1");
+    expect(await tab.evaluate(() => getComputedStyle(document.querySelector("main")!).opacity)).toBe("1");
+
+    // A page the site replaced without the sidebar can't be confirmed, so it isn't captured.
+    await tab.evaluate(() => document.querySelector("nav")!.remove());
+    expect(await claudeWebPageModule.captureSafe(driver)).toBe(false);
     await context.close();
   });
 });

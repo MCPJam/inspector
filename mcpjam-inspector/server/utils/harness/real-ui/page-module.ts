@@ -17,6 +17,7 @@ import type {
   SignInReason,
 } from "../../../services/web-clients/recovery/backend.js";
 import { logger } from "../../logger.js";
+import { ACCOUNT_CHROME_SETTLE_MS, hideAccountChrome } from "./account-chrome.js";
 import type { PageDriver } from "./page-driver.js";
 
 export type RealUiStep =
@@ -174,9 +175,11 @@ export interface RealUiPageModule {
   ): Promise<SavedConversation>;
   /**
    * Whether the page now may be captured as evidence: the site's new-chat or
-   * chat page, with nothing of the account's sign-in or setup on it.
+   * chat page, with nothing of the account's sign-in or setup on it, and the
+   * account's own chrome (its chat list, name and avatar) hidden. Hides that
+   * chrome first when it isn't yet.
    */
-  captureSafe(driver: PageDriver): Promise<boolean>;
+  captureSafe(driver: PageDriver, picture?: CapturedPicture): Promise<boolean>;
   /**
    * The MCP Apps the vendor drew on the page, oldest first, read from its
    * accessibility tree. Absent where eval steps can't run on this vendor's
@@ -188,12 +191,25 @@ export interface RealUiPageModule {
 /** One App on the vendor's page: its frame's tree, and the tool that drew it. */
 export type VendorApp = { toolName?: string; root: A11yNode };
 
+/** A picture already taken, such as a video frame, checked after the fact. */
+export type CapturedPicture = {
+  /** When the browser drew it, ms since epoch. */
+  takenAt: number;
+};
+
 /** The pages a module may capture, and the checks a capture must pass. */
 export type CapturablePages = {
   origin: string;
   newChatPaths: readonly string[];
   chatPath: RegExp;
   blocker: (driver: PageDriver) => Promise<RealUiFailure | undefined>;
+  /**
+   * The account's own elements, hidden before any capture
+   * (`account-chrome.ts`): the sidebar with its chat list first, which must
+   * be on the page, then any account control outside it. Empty for a site
+   * with no account data on its chat page.
+   */
+  accountChrome: readonly string[];
 };
 
 /** Anything on a page that belongs to the account rather than the chat. */
@@ -207,9 +223,15 @@ const ACCOUNT_ELEMENTS = [
 /**
  * True only on the site's new-chat or chat page with no human check,
  * sign-in, code, consent or dialog (a connector's setup, an approval) on it,
- * and never on `/plugins/*`. A page that can't be read is not captured.
+ * never on `/plugins/*`, and with the account's chrome hidden: for a
+ * `picture` already taken, hidden since before it was drawn. A page that
+ * can't be read, or whose chrome can't be confirmed hidden, is not captured.
  */
-export async function captureSafeOn(driver: PageDriver, pages: CapturablePages): Promise<boolean> {
+export async function captureSafeOn(
+  driver: PageDriver,
+  pages: CapturablePages,
+  picture?: CapturedPicture,
+): Promise<boolean> {
   try {
     const url = new URL(await driver.url());
     if (url.origin !== new URL(pages.origin).origin) return false;
@@ -219,7 +241,7 @@ export async function captureSafeOn(driver: PageDriver, pages: CapturablePages):
     for (const selector of ACCOUNT_ELEMENTS) {
       if ((await driver.readText(selector)) !== undefined) return false;
     }
-    return true;
+    return await accountChromeHidden(driver, pages.accountChrome, picture);
   } catch (error) {
     // Not knowing what the page shows is a reason not to capture it.
     logger.debug("[web-clients] a page could not be checked before capture", {
@@ -227,6 +249,24 @@ export async function captureSafeOn(driver: PageDriver, pages: CapturablePages):
     });
     return false;
   }
+}
+
+/**
+ * The hosted browser runs on MCPJam's own test seats, whose chats are the
+ * runs', and can't add a stylesheet; every other browser hides the chrome.
+ */
+async function accountChromeHidden(
+  driver: PageDriver,
+  selectors: readonly string[],
+  picture: CapturedPicture | undefined,
+): Promise<boolean> {
+  if (driver.kind === "hosted") return true;
+  const check = await hideAccountChrome(driver, selectors);
+  if (!check.hidden) {
+    logger.debug("[web-clients] the account's chrome isn't hidden, so the page isn't captured", { why: check.why });
+    return false;
+  }
+  return !picture || picture.takenAt >= check.since + ACCOUNT_CHROME_SETTLE_MS;
 }
 
 const HUMAN_CHECK_TEXT =

@@ -8,8 +8,9 @@
  * matched inside that frame only, and the browser acts on the node's ref. A
  * CSS or test-id locator can't cross the vendor's frames, so it fails with a
  * reason rather than guessing. Each action and assertion is recorded as a
- * scripted browser step with a picture of the page after it; the picture
- * before the first step is the reply's own capture (`evidence/capture.ts`).
+ * scripted browser step with a picture of the page after it, when the page
+ * may be captured (the module's `captureSafe`); the picture before the
+ * first step is the reply's own capture (`evidence/capture.ts`).
  * Calls MCPJam forwarded while a step ran are the step's widget tool calls.
  */
 import type {
@@ -42,7 +43,7 @@ const APP_WAIT_MS = 20_000;
 
 export type VendorPageStepsInput = {
   driver: PageDriver;
-  module: Pick<RealUiPageModule, "appFrames">;
+  module: Pick<RealUiPageModule, "appFrames" | "captureSafe">;
   turnId: string;
   promptIndex: number;
   /** Calls MCPJam forwarded for this turn between two times. */
@@ -88,7 +89,10 @@ export function createVendorPageSteps(input: VendorPageStepsInput) {
 
   const picture = async (): Promise<string | undefined> => {
     try {
-      const shot = await driver.screenshot?.();
+      if (!driver.screenshot) return undefined;
+      // As the reply's own capture: only the chat page, with the account's chrome hidden.
+      if (!(await module.captureSafe(driver))) return undefined;
+      const shot = await driver.screenshot();
       return shot ? Buffer.from(shot.data).toString("base64") : undefined;
     } catch (error) {
       // A step without its picture still has its verdict.

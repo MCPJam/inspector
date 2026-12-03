@@ -1,7 +1,8 @@
 /**
  * An eval's steps on the vendor's App: matched inside the App's frame only,
- * acted on by ref, recorded with a picture, and failed with a reason when the
- * locator or the App can't be used. The last block drives a real Chromium
+ * acted on by ref, recorded with a picture only when the page may be
+ * captured, and failed with a reason when the locator or the App can't be
+ * used. The last block drives a real Chromium
  * page shaped like claude.ai's (a card, a proxy frame on another origin, the
  * App's own frame), with a vendor "Edit" button outside the App.
  *
@@ -39,11 +40,17 @@ function fakeDriver(tree = CLAUDE_APP_TREE) {
   return driver;
 }
 
-function steps(driver: PageDriver, calls: EvalTraceWidgetToolCall[] = []) {
+/** claude.ai's App frames, on a page the test says may or may not be captured. */
+const claudeApps = (capturable = true) => ({
+  appFrames: claudeWebPageModule.appFrames,
+  captureSafe: vi.fn(async () => capturable),
+});
+
+function steps(driver: PageDriver, calls: EvalTraceWidgetToolCall[] = [], capturable = true) {
   const recorded: RunnerBrowserInteractionStep[] = [];
   const runner = createVendorPageSteps({
     driver,
-    module: claudeWebPageModule,
+    module: claudeApps(capturable),
     turnId: "turn-1",
     promptIndex: 0,
     settleMs: 0,
@@ -57,6 +64,15 @@ function steps(driver: PageDriver, calls: EvalTraceWidgetToolCall[] = []) {
 const EDIT = { role: { role: "button", name: "Edit" } };
 
 describe("vendor page steps", () => {
+  it("records a step without a picture when the page may not be captured", async () => {
+    const driver = fakeDriver();
+    const { runner, recorded } = steps(driver, [], false);
+    expect(await runner.replayInteractStep("create_view", { kind: "click", target: EDIT })).toEqual({ ok: true });
+    expect(recorded).toEqual([expect.objectContaining({ action: "left_click", ok: true })]);
+    expect(recorded[0]!.screenshotBase64).toBeUndefined();
+    expect(driver.screenshot).not.toHaveBeenCalled();
+  });
+
   it("clicks the App's own button, never the vendor's of the same name, and records it", async () => {
     const driver = fakeDriver();
     const { runner, recorded } = steps(driver);
@@ -110,7 +126,7 @@ describe("vendor page steps", () => {
     driver.accessibilityTree.mockResolvedValueOnce(loading).mockResolvedValueOnce(loading);
     const runner = createVendorPageSteps({
       driver,
-      module: claudeWebPageModule,
+      module: claudeApps(),
       turnId: "turn-1",
       promptIndex: 0,
       settleMs: 0,
@@ -133,7 +149,7 @@ describe("vendor page steps", () => {
     const recorded: RunnerBrowserInteractionStep[] = [];
     const runner = createVendorPageSteps({
       driver: fakeDriver(),
-      module: {},
+      module: { captureSafe: async () => true },
       turnId: "turn-1",
       promptIndex: 0,
       record: (step) => recorded.push(step),
@@ -192,7 +208,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("vendor page steps on a real page", { timeo
     const driver = await createPlaywrightDriver(tab, { sites: ["https://vendor.test"] });
     await tab.frameLocator("iframe").frameLocator("iframe").getByText("Client").waitFor();
     const recorded: RunnerBrowserInteractionStep[] = [];
-    const runner = createVendorPageSteps({ driver, module: claudeWebPageModule, turnId: "t", promptIndex: 0, settleMs: 0, record: (step) => recorded.push(step) });
+    const runner = createVendorPageSteps({ driver, module: claudeApps(), turnId: "t", promptIndex: 0, settleMs: 0, record: (step) => recorded.push(step) });
 
     expect(await runner.replayInteractStep("create_view", { kind: "click", target: EDIT })).toEqual({ ok: true });
     const inner = tab.frames().find((frame) => frame.url() === "about:srcdoc")!;

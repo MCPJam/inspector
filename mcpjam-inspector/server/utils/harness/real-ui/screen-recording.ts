@@ -11,7 +11,9 @@
  * Frames are checked one at a time: the browser sends the next only after the
  * last is acknowledged, so a slow check slows the frame rate rather than
  * queueing frames it hasn't checked. A frame whose page navigated while it
- * was checked is dropped. The recording stops itself at a duration and a size
+ * was checked is dropped, and so is one the browser sent without the time it
+ * was drawn: a check can only clear a frame drawn after the page was safe
+ * (the account's chrome hidden before it, `account-chrome.ts`). The recording stops itself at a duration and a size
  * cap and says so (`truncated`); a failure ends in a reason, never a throw.
  */
 import { execFile } from "node:child_process";
@@ -48,8 +50,8 @@ export type ScreenRecordingResult =
   { ok: true; video: ScreenVideo } | { ok: false; reason: string };
 
 export type ScreenRecordingOptions = {
-  /** Whether the page may be captured now. */
-  keepFrame: () => Promise<boolean>;
+  /** Whether a frame the browser drew at `takenAt` (ms since epoch) may be kept. */
+  keepFrame: (takenAt: number) => Promise<boolean>;
   maxDurationMs?: number;
   maxFrameBytes?: number;
   tailMs?: number;
@@ -114,7 +116,9 @@ export function startScreenRecording(
           truncated = true;
           return;
         }
-        if (!(await options.keepFrame()) || seen !== epoch) return;
+        const drawnAt = event.metadata.timestamp;
+        if (drawnAt === undefined) return;
+        if (!(await options.keepFrame(drawnAt * 1000)) || seen !== epoch) return;
         const bytes = Buffer.from(event.data, "base64");
         if (frameBytes + bytes.length > maxFrameBytes) {
           recording = false;
