@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import type { HostComparisonSubject } from "@/lib/host-config-field-schema";
@@ -347,7 +347,7 @@ describe("HostConfigComparisonMatrix", () => {
     );
   });
 
-  it("describes catalog-only Skills support without printing it as a wire capability", async () => {
+  it("shows catalog-only Skills support as partial with a caveat", async () => {
     const subject = makeSubject("h_a", "A");
     render(
       <HostConfigComparisonMatrix
@@ -359,8 +359,11 @@ describe("HostConfigComparisonMatrix", () => {
         ]}
       />,
     );
+    const skillsRow = screen.getByRole("row", { name: /Skills over MCP/ });
+    const chip = within(skillsRow).getByText("Partial");
+    expect(chip).toHaveAttribute("data-support-level", "partial");
     await userEvent.hover(
-      screen.getByRole("button", { name: "Capability details" }),
+      within(skillsRow).getByRole("button", { name: "Capability details" }),
     );
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip).toHaveTextContent(

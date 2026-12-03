@@ -713,9 +713,11 @@ function FieldCell({
       const catalogOnly =
         field.id === "capabilities.skillsExtension" &&
         keys.includes("interactiveSince");
+      const label =
+        level === "partial" && (compact || catalogOnly) ? "Partial" : "Supported";
       return (
         <span className="inline-flex items-center justify-center gap-2">
-          <SupportChip level={level} label={compact && level === "partial" ? "Partial" : "Supported"} />
+          <SupportChip level={level} label={label} />
           <CapabilityInfoTooltip
             caveats={caveats}
             value={
