@@ -1,9 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import {
-  InsufficientScopeField,
-  type ProbeTools,
-} from "../ConformanceProbeField";
+import type { ProbeTools } from "../ConformanceProbeField";
+import { InsufficientScopeField } from "../InsufficientScopeField";
 
 const tools: ProbeTools = {
   status: "ready",

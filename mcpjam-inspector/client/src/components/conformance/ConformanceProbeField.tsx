@@ -17,7 +17,6 @@ import {
 } from "react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
-import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import {
@@ -44,14 +43,13 @@ import {
   type ConformanceProbe,
   type ConformanceProbeKey,
   type ConformanceProbes,
-  type InsufficientScopeProbe,
 } from "@/hooks/use-conformance-probes";
 
 const NONE = "__none__";
 /** What the SDK asks for when the operator picks no level. */
 const DEFAULT_LOG_LEVEL: MCPLogLevel = "warning";
 
-interface ProbeCopy {
+export interface ProbeCopy {
   label: string;
   hint: string;
   unsetHint?: string;
@@ -77,16 +75,6 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
       "Without a tool, these checks could not run on a server that uses the Tasks extension.",
   },
 };
-
-/** The props allow exactly one of the two. */
-function fieldCopy(
-  probeKey: ConformanceProbeKey | undefined,
-  copy: ProbeCopy | undefined,
-): ProbeCopy {
-  if (copy) return copy;
-  if (probeKey) return PROBE_COPY[probeKey];
-  throw new Error("ConformanceProbeField needs a probeKey or its own copy");
-}
 
 interface ToolOption {
   name: string;
@@ -164,7 +152,7 @@ export function useProbeTools(server: ServerWithName | null): ProbeTools {
   return { ...taskTools, status, truncated: Boolean(data?.nextCursor) };
 }
 
-const FIELD_BOX =
+export const FIELD_BOX =
   "space-y-2 rounded-md border border-border/60 bg-muted/20 p-3";
 
 /**
@@ -358,7 +346,8 @@ export function ConformanceProbeField({
   forCheck?: string;
 }) {
   const id = useId();
-  const copy = fieldCopy(probeKey, copyOverride);
+  // The props require one of the two.
+  const copy = copyOverride ?? PROBE_COPY[probeKey!];
   // A tool with no output schema gives the output check nothing to grade.
   const options =
     probeKey === "toolCallProbe"
@@ -728,79 +717,5 @@ export function ProbeCheckExtra({
       onInheritedChange={setProbe}
       onValidChange={(valid) => onValidChange?.(LOG_LEVEL_ADVICE, valid)}
     />
-  );
-}
-
-/** What `oauth_insufficient_scope_403` reads from its row. */
-export const INSUFFICIENT_SCOPE_CHECK = "oauth_insufficient_scope_403";
-
-const INSUFFICIENT_SCOPE_COPY: ProbeCopy = {
-  label: "Tool that needs the scope",
-  hint: "Called once with a token that lacks the scope below. Pick a tool that needs that scope.",
-  unsetHint: "Pick a tool and a scope to leave out to run this check.",
-};
-
-/**
- * The OAuth insufficient-scope check's own row: the tool to call, and the
- * scope the check leaves out of the token first. Without both, the check is
- * skipped.
- */
-export function InsufficientScopeField({
-  tools,
-  probe,
-  checkTitle,
-  onChange,
-}: {
-  tools: ProbeTools;
-  probe: InsufficientScopeProbe | undefined;
-  checkTitle?: string;
-  onChange: (probe: InsufficientScopeProbe | undefined) => void;
-}) {
-  const scopeId = useId();
-  const scope = probe?.scope ?? "";
-  // A picked tool or a typed scope alone is kept, so neither is lost while
-  // the other is still empty.
-  const change = (next: InsufficientScopeProbe) =>
-    onChange(next.toolName || next.scope ? next : undefined);
-  return (
-    <div className="space-y-2">
-      <ConformanceProbeField
-        copy={INSUFFICIENT_SCOPE_COPY}
-        tools={tools}
-        probe={probe?.toolName ? probe : undefined}
-        onChange={(next) =>
-          change({
-            toolName: next?.toolName ?? "",
-            ...(next?.arguments ? { arguments: next.arguments } : {}),
-            ...(scope ? { scope } : {}),
-          })
-        }
-        forCheck={checkTitle}
-      />
-      <div className={FIELD_BOX}>
-        <Label htmlFor={scopeId} className="text-xs">
-          Scope to leave out
-        </Label>
-        <p id={`${scopeId}-hint`} className="text-xs text-muted-foreground">
-          The token is refreshed without this scope before the call.
-        </p>
-        <Input
-          id={scopeId}
-          value={scope}
-          onChange={(event) =>
-            change({
-              toolName: probe?.toolName ?? "",
-              ...(probe?.arguments ? { arguments: probe.arguments } : {}),
-              ...(event.target.value.trim()
-                ? { scope: event.target.value.trim() }
-                : {}),
-            })
-          }
-          placeholder="orders:write"
-          className="h-8 text-xs"
-          aria-describedby={`${scopeId}-hint`}
-        />
-      </div>
-    </div>
   );
 }

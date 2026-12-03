@@ -19,12 +19,11 @@ import {
   type ConformanceProbes,
 } from "@/hooks/use-conformance-probes";
 import { ConformanceCheckPicker } from "./ConformanceCheckPicker";
+import { ProbeCheckExtra, useProbeTools } from "./ConformanceProbeField";
 import {
   INSUFFICIENT_SCOPE_CHECK,
   InsufficientScopeField,
-  ProbeCheckExtra,
-  useProbeTools,
-} from "./ConformanceProbeField";
+} from "./InsufficientScopeField";
 import { OAUTH_CATALOG } from "./conformance-catalogs";
 
 const OAUTH_CHECK_TITLE = OAUTH_CATALOG.find(
