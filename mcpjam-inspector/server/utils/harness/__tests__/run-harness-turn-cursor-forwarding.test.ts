@@ -20,6 +20,7 @@ const harnessState = vi.hoisted(() => ({
   ) => Array<Record<string, unknown>>,
   session: {
     sessionId: "session-1",
+    detach: vi.fn(async () => ({ type: "resume-session", harnessId: "cursor", specificationVersion: "harness-v1", data: {} })),
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
   },

@@ -4,7 +4,10 @@ import { appendPluginModelContext } from "../../../shared/plugin-model-context.j
 import { createConvexEvidenceReadTransport } from "../../utils/harness/harness-evidence-reader.js";
 import { expandPersistedRequestPayloads } from "@/shared/live-chat-trace";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
-import { getHostedTurnFailure } from "../../utils/hosted-turn-failure.js";
+import {
+  getHostedTurnFailure,
+  requiresNativeHarnessTurnResult,
+} from "../../utils/hosted-turn-failure.js";
 import type { TimeoutMetadata } from "../../utils/run-supervisor/deadline.js";
 /**
  * drive-hosted-eval-turn.ts — the shared per-turn body of the two hosted eval
@@ -465,11 +468,7 @@ export function collectEvidenceResults(
 const truncateError = (message: string): string =>
   message.length > 500 ? message.substring(0, 497) + "..." : message;
 
-/** Cap on widget `ui/message` follow-up turns driven **per authored step** (the
- *  step-executor resets this budget for each step's `drainAndDriveFollowUps`
- *  loop). Bounds a widget that re-sends a message on every render from looping
- *  forever. Consumed by the executor (R3); this module only exports the value. */
-export const MAX_WIDGET_FOLLOWUP_TURNS = 3;
+export { MAX_WIDGET_FOLLOWUP_TURNS } from "../widget-followup-consumer.js";
 
 /**
  * Which layer failed, from what the engine REPORTED rather than from where
@@ -1193,6 +1192,8 @@ export async function driveHostedEvalTurn(
   const turnFailure = getHostedTurnFailure({
     turnTrace: turnResult.turnTrace,
     newMessageCount: newMessages.length,
+    turnResult: turnResult.turnResult,
+    requireTurnResult: requiresNativeHarnessTurnResult(params.harness),
   });
   if (turnFailure) {
     return failTurn(

@@ -60,6 +60,18 @@ describe("hosted harness approval Stop", () => {
     expect(result.current.messages[0].parts[1]).toMatchObject({ state: "output-denied" });
     expect(db.mutation).not.toHaveBeenCalled();
   });
+
+  it("does not recheck cancelled approvals when unrelated messages change", async () => {
+    const { rerender } = renderHook(({ messages }: { messages: UIMessage[] }) => {
+      const dispatchBlocked = useRef(false);
+      const [, setMessages] = useState<UIMessage[]>(pending);
+      return useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked });
+    }, { initialProps: { messages: pending } });
+    await waitFor(() => expect(db.query).toHaveBeenCalledTimes(1));
+
+    rerender({ messages: [{ ...pending[0], parts: [...pending[0].parts, { type: "text", text: "unrelated" }] }] });
+    await waitFor(() => expect(db.query).toHaveBeenCalledTimes(1));
+  });
 });
 
 describe("active harness Stop", () => {

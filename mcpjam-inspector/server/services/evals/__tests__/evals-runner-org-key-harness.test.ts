@@ -274,6 +274,7 @@ describe("a harness eval case's routing records", () => {
           spans: [],
           ...(harnessMcpAtTurn ? { harnessMcpAtTurn } : {}),
         },
+        turnResult: { state: "finished", dispatch: "not-started" },
         usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
       };
     });

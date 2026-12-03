@@ -8,8 +8,14 @@
  * with ids like `suite_1` and `run_1` and a summary counted from the results
  * it was sent.
  *
+ * It also serves what MCPJam-hosted inference and `EvalSuite.runWithClient`
+ * need: `model-leases` (mint) and `model-leases/revoke`, whose leases point
+ * at `modelProxyUrl` (the scripted LLM; without one a mint is unserved), and
+ * `GET clients/{name or id}`, which answers one of `savedClients`
+ * ({@link FAKE_MCPJAM_SAVED_CLIENT} by default).
+ *
  * Point the SDK at it with `MCPJAM_BASE_URL` (or `baseUrl`) and an `sk_` key
- * in `MCPJAM_API_KEY`; a reporting request without one gets a 401.
+ * in `MCPJAM_API_KEY`; a reporting or client request without one gets a 401.
  * `GET /__calls` returns `calls`, and `POST /__fail-next` with
  * `{"status": 500, "times": 1}` does what `failNext` does, for a caller in
  * another process.
@@ -43,6 +49,47 @@ const REPORTING_PATHS = new Set([
   "runs/evaluations",
   "artifacts",
 ]);
+
+/**
+ * The saved client `GET clients/{client}` answers by default: a
+ * `PlatformClientDetail` at version 3 whose hosted GPT-5 model the scripted
+ * LLM serves through a lease.
+ */
+export const FAKE_MCPJAM_SAVED_CLIENT = {
+  id: "client_1",
+  name: "My client",
+  configId: "config_1",
+  versionId: "version_3",
+  versionNumber: 3,
+  ownerScope: null,
+  config: {
+    hostStyle: "chatgpt",
+    modelId: "openai/gpt-5-mini",
+    systemPrompt: "You are the fixture client.",
+    temperature: 1,
+    requireToolApproval: false,
+    respectToolVisibility: true,
+    serverIds: ["saved-server"],
+    clientCapabilities: {},
+    hostContext: {},
+    connectionDefaults: {},
+  },
+};
+
+export type FakeMcpjamSavedClient = typeof FAKE_MCPJAM_SAVED_CLIENT;
+
+export type FakeMcpjamOptions = {
+  /**
+   * The proxy base every minted lease names, e.g. the scripted LLM's
+   * `…/v1`. The SDK appends the vendor path (`/v1/responses`).
+   */
+  modelProxyUrl?: string;
+  /** What `GET clients/{client}` can answer, matched by id or name. */
+  savedClients?: FakeMcpjamSavedClient[];
+};
+
+/** How long a minted lease lives, so the SDK never renews one mid-test. */
+const LEASE_LIFETIME_MS = 30 * 60_000;
 
 /** The backend's default suite-wide threshold, in percent, for a run sent no `passCriteria`. */
 const DEFAULT_MINIMUM_PASS_RATE = 70;
@@ -189,13 +236,92 @@ function createReportingLedger() {
   };
 }
 
-export async function startFakeMcpjam() {
+/**
+ * The hosted-inference and saved-client routes: lease mint and revoke, and
+ * the client read. `undefined` for any other request.
+ */
+function createPlatformRoutes(
+  options: FakeMcpjamOptions,
+  calls: {
+    leases: Array<{ project: string; model: string; lease: string }>;
+    revokes: string[];
+    clientReads: Array<{ project: string; client: string }>;
+  }
+) {
+  const savedClients = options.savedClients ?? [FAKE_MCPJAM_SAVED_CLIENT];
+  const refuse = (status: number, code: string, message: string): Answer => ({
+    status,
+    body: { code, message },
+  });
+  return (
+    method: string,
+    path: string,
+    project: string,
+    authorization: string,
+    body: Record<string, unknown>
+  ): Answer | undefined => {
+    const signedIn = /^Bearer sk_/.test(authorization);
+    const projectPath = /^\/api\/v1\/projects\/[^/]+\/(.+)$/.exec(path)?.[1];
+    if (method === "POST" && projectPath === "model-leases") {
+      if (!options.modelProxyUrl) return undefined;
+      if (!signedIn)
+        return refuse(401, "UNAUTHORIZED", "Expected an sk_ API key");
+      const model = typeof body.model === "string" ? body.model : "";
+      const protocol = model.split("/")[0];
+      if (protocol !== "openai" && protocol !== "anthropic")
+        return refuse(400, "VALIDATION_ERROR", `Cannot lease "${model}"`);
+      const lease = `lease_${calls.leases.length + 1}`;
+      calls.leases.push({ project, model, lease });
+      return {
+        status: 200,
+        body: {
+          lease,
+          protocol,
+          proxyBaseUrl: options.modelProxyUrl,
+          expiresAt: Date.now() + LEASE_LIFETIME_MS,
+          runId: `${lease}_run`,
+        },
+      };
+    }
+    if (method === "POST" && projectPath === "model-leases/revoke") {
+      if (!signedIn)
+        return refuse(401, "UNAUTHORIZED", "Expected an sk_ API key");
+      calls.revokes.push(String(body.runId));
+      return ok({ revoked: true });
+    }
+    const requested = /^clients\/([^/]+)$/.exec(projectPath ?? "")?.[1];
+    if (method === "GET" && requested !== undefined) {
+      if (!signedIn)
+        return refuse(401, "UNAUTHORIZED", "Expected an sk_ API key");
+      const client = decodeURIComponent(requested);
+      calls.clientReads.push({ project, client });
+      const saved = savedClients.find(
+        (entry) => entry.id === client || entry.name === client
+      );
+      return saved
+        ? { status: 200, body: structuredClone(saved) }
+        : refuse(404, "NOT_FOUND", `No client named "${client}"`);
+    }
+    return undefined;
+  };
+}
+
+export async function startFakeMcpjam(options: FakeMcpjamOptions = {}) {
   const calls = {
     startRuns: 0,
     payments: 0,
     other: [] as string[],
     reports: [] as FakeMcpjamReport[],
+    /** Each eval start: the project it named and what it sent. */
+    runStarts: [] as Array<{ project: string; body: unknown }>,
+    /** Each lease minted: the project, the model and the lease handed out. */
+    leases: [] as Array<{ project: string; model: string; lease: string }>,
+    /** The `runId` of each lease revoked. */
+    revokes: [] as string[],
+    /** Each saved-client read, by the name or id it asked for. */
+    clientReads: [] as Array<{ project: string; client: string }>,
   };
+  const answerPlatform = createPlatformRoutes(options, calls);
   const failures: number[] = [];
   /** Answer the next `times` reporting requests with `status` and an error body. */
   const failNext = (status: number, times = 1) => {
@@ -219,9 +345,18 @@ export async function startFakeMcpjam() {
     const project = decodeURIComponent(
       /\/projects\/([^/]+)\//.exec(url)?.[1] ?? "default"
     );
+    const platform = answerPlatform(
+      req.method ?? "GET",
+      new URL(url, "http://fixture").pathname,
+      project,
+      req.headers.authorization ?? "",
+      parsed
+    );
+    if (platform) return platform;
     const suffix = /\/eval-ingest\/([^?]+)/.exec(url)?.[1];
     if (suffix === "start-run") {
       calls.startRuns += 1;
+      calls.runStarts.push({ project, body });
       return ok({
         runStartId: parsed.runStartId,
         organizationId: "fixture-org",

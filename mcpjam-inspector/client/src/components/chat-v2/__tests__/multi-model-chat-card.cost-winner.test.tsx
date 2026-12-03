@@ -211,7 +211,7 @@ function Harness({
   );
 }
 
-const winnerLabels = () => screen.queryAllByText(/^Lowest/);
+const winnerLabels = () => screen.queryAllByText(/^Cheapest turn$/);
 
 function startStreaming(modelId: string) {
   Object.assign(sessions[modelId], { isStreaming: true, status: "streaming" });
@@ -248,7 +248,7 @@ describe("MultiModelChatCard cost winner", () => {
 
     expect(screen.getByTestId("statuses")).toHaveTextContent("ready,ready");
     expect(
-      within(screen.getByTestId(`card-${cheap}`)).getByText("Lowest cost"),
+      within(screen.getByTestId(`card-${cheap}`)).getByText("Cheapest turn"),
     ).toBeInTheDocument();
     expect(winnerLabels()).toHaveLength(1);
   });
@@ -293,7 +293,7 @@ describe("MultiModelChatCard cost winner", () => {
     finish(cheap);
     finish(dear);
     expect(
-      within(screen.getByTestId(`card-${dear}`)).getByText("Lowest cost"),
+      within(screen.getByTestId(`card-${dear}`)).getByText("Cheapest turn"),
     ).toBeInTheDocument();
     expect(winnerLabels()).toHaveLength(1);
   });

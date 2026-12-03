@@ -218,6 +218,7 @@
 .:MCPEventsWireError	deferred PS-1
 .:MCPJAM_EVENTS_EXTENSION_ID	not-applicable undocumented
 .:MCPJAM_TASKS_POLICY_EXTENSION_ID	not-applicable undocumented
+.:MCPJAM_TRACE_CONTEXT_EXTENSION_ID	app-internal
 .:MCPSkillsWireError	not-applicable undocumented
 .:MCPTasksConformanceTest	deferred PS-1
 .:MCPTasksWireError	not-applicable undocumented
@@ -404,7 +405,7 @@
 .:SkillsExtListMethod	not-applicable undocumented
 .:SubscriptionCoordinator	app-internal
 .:SubscriptionsAcknowledgedNotificationMethod	not-applicable undocumented
-.:SuiteFileRunError	deferred PS-1
+.:SuiteFileRunError	python
 .:TASKS_CHECK_INTRUSIVENESS	not-applicable undocumented
 .:TASKS_CHECK_SOURCES	not-applicable undocumented
 .:TASKS_DECLARATION_REQUIRED_ERROR_CODE	not-applicable undocumented
@@ -449,8 +450,8 @@
 .:aiCatalogCardEntries	not-applicable undocumented
 .:aiRefusalClass	app-internal
 .:aiRequestHeaders	app-internal
-.:allGatingEvaluatorsPassed	not-applicable undocumented
-.:allGatingScorersPassed	deferred PS-1
+.:allGatingEvaluatorsPassed	python
+.:allGatingScorersPassed	not-applicable legacy scorer spelling; Python exposes allGatingEvaluatorsPassed
 .:annotatedToolNames	not-applicable undocumented
 .:anthropicNativeModelId	not-applicable undocumented
 .:applyGateWaiver	app-internal
@@ -735,7 +736,7 @@
 .:formatGateReport	app-internal
 .:formatGateWaiverLine	app-internal
 .:formatJWTTimestamp	not-applicable undocumented
-.:formatLocalEvalRunSummary	deferred PS-1
+.:formatLocalEvalRunSummary	python
 .:formatMuseClassificationSheet	deferred PS-1
 .:formatOAuthConformanceHuman	app-internal
 .:formatOAuthConformanceSuiteHuman	app-internal
@@ -808,7 +809,7 @@
 .:isAuthorizationRequiredCheck	not-applicable undocumented
 .:isBackgroundSafeCheck	app-internal
 .:isCallToolResult	python
-.:isCallToolResultError	deferred PS-1
+.:isCallToolResultError	python
 .:isChatGPTAppTool	app-internal
 .:isConformanceCheckRef	app-internal
 .:isConformanceReportingConfigured	app-internal
@@ -1059,9 +1060,9 @@
 .:renderConformanceReportJson	deferred PS-1
 .:renderConformanceRunJUnitXml	not-applicable undocumented
 .:renderDirectoryExportMarkdown	app-internal
-.:renderStructuredRunHtml	deferred PS-1
-.:renderStructuredRunJUnitXml	deferred PS-1
-.:renderStructuredRunJson	deferred PS-1
+.:renderStructuredRunHtml	python
+.:renderStructuredRunJUnitXml	python
+.:renderStructuredRunJson	python
 .:reportConformanceRun	app-internal
 .:reportConformanceRunSafely	app-internal
 .:reportEvalResults	python
@@ -1081,6 +1082,7 @@
 .:resolveExecutionBudgets	app-internal
 .:resolveExecutionBudgetsForSurface	not-applicable undocumented
 .:resolveHostEventDeliveryModes	not-applicable undocumented
+.:resolveHostTraceContext	app-internal
 .:resolveKnownServerIds	not-applicable undocumented
 .:resolveLazyAuthProbeMode	not-applicable undocumented
 .:resolveModelVisibleMcpToolResults	app-internal
@@ -1140,7 +1142,7 @@
 .:runOpenAISubmissionChecks	not-applicable undocumented
 .:runScorers	not-applicable undocumented
 .:runServerDoctor	app-internal
-.:runSuiteFile	deferred PS-1
+.:runSuiteFile	python
 .:runToolTaskSeam	app-internal
 .:runVariants	app-internal
 .:runXaaFlow	app-internal
@@ -1229,12 +1231,13 @@
 .:toModelCallCostEvidence	app-internal
 .:toScoreRawOutcome	not-applicable undocumented
 .:toTaskLifecycleSnapshot	not-applicable undocumented
+.:toolCallMetadataOf	app-internal
 .:toolNamesFromPathKey	not-applicable undocumented
 .:toolTaskSeamOptionsFor	app-internal
 .:totalInputTokens	not-applicable undocumented
 .:traceConnectorRedirects	not-applicable undocumented
 .:traceIndicatesToolExecutionFailure	deferred PS-1
-.:traceMessagePartIndicatesToolFailure	deferred PS-1
+.:traceMessagePartIndicatesToolFailure	python
 .:traceOpenAIEndpoint	not-applicable undocumented
 .:unconfirmedDeclarations	not-applicable undocumented
 .:unreachableTargetFailure	app-internal
@@ -1274,6 +1277,7 @@
 .:withInputRequired	not-applicable undocumented
 .:withProviderSafeToolNames	app-internal
 .:withSkillsExtensionCapability	app-internal
+.:withToolCallMetadata	app-internal
 .:withUniqueToolCallIds	app-internal
 .:withXaaEnterprisePolicy	not-applicable undocumented
 .:withoutStructuredContentRule	app-internal
@@ -2196,7 +2200,7 @@ contract:STAGE_REASON_REMEDIES	app-internal
 contract:STAGE_STATES	app-internal
 contract:STAGE_STATE_LABELS	app-internal
 contract:STAGE_TALLIES_PER_SLICE	not-applicable undocumented
-contract:STANDARD_CHECKS	deferred PS-1
+contract:STANDARD_CHECKS	python
 contract:STANDARD_CHECK_ASSERTION_KINDS	not-applicable undocumented
 contract:STANDARD_CHECK_NAME_BY_KIND	app-internal
 contract:SUITE_FILE_DEFAULT_COVERAGE	not-applicable undocumented
@@ -2527,7 +2531,7 @@ contract:meanValueOf	not-applicable undocumented
 contract:measuredPassRate	app-internal
 contract:measurementCoverageRate	app-internal
 contract:measurementUnitLabel	app-internal
-contract:mintCaseId	deferred PS-1
+contract:mintCaseId	python
 contract:mintSuiteId	not-applicable undocumented
 contract:mismatchFacts	not-applicable undocumented
 contract:normalizeFrictionResult	not-applicable undocumented
