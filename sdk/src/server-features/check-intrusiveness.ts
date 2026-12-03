@@ -70,6 +70,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   ping: "read-only",
   // Changes the session's log level on the server.
   "logging-set-level": "side-effecting",
+  "logging-capability-declared": "side-effecting",
   // The spec does not promise completion/complete is free of side effects.
   "completion-complete": "side-effecting",
   "capabilities-consistent": "read-only",

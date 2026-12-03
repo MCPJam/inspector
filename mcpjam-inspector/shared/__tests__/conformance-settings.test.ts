@@ -205,6 +205,24 @@ describe("conformanceSuiteConfigs", () => {
     expect(protocol).toEqual({ checkIds: ["tools-list"], logProbe: echo });
   });
 
+  it.each([
+    "2025-03-26",
+    "2025-06-18",
+    "2025-11-25",
+    "2026-07-28",
+  ] as const)("sends the log tool for S005 on %s", (pin) => {
+    const picked: MCPCheckId[] = ["logging-capability-declared"];
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: picked, protocolAdvice: [] }, probes },
+      pin,
+    );
+    expect(protocol).toEqual({
+      checkIds: inCatalogOrder(picked),
+      readinessIds: [],
+      logProbe: echo,
+    });
+  });
+
   it("drops checks outside a legacy pin's era and calls no tool there", () => {
     const { protocol } = conformanceSuiteConfigs(
       {

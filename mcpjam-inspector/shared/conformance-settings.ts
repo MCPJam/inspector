@@ -47,8 +47,8 @@ export interface ConformanceProbe {
   toolName: string;
   arguments?: Record<string, unknown>;
   /**
-   * `logProbe` and `logLevelOverride` only: the log level the log level
-   * filtering advice asks for. Absent means the SDK's default, `warning`.
+   * Used by the log level filtering advice when it receives `logProbe` or
+   * `logLevelOverride`. Absent means the SDK's default, `warning`.
    */
   level?: MCPLogLevel;
   /**
@@ -60,8 +60,8 @@ export interface ConformanceProbe {
 }
 
 /**
- * The tools the checks that must call one may use: `logProbe` for the logging
- * check and the log level filtering advice, `inputRequiredProbe` for the
+ * The tools the checks that must call one may use: `logProbe` for logging
+ * checks and the log level filtering advice, `inputRequiredProbe` for the
  * undeclared-capability check, `toolCallProbe` for the output-schema check,
  * `tasksProbe` for the Tasks checks that need a created task.
  */
@@ -175,7 +175,11 @@ const PROTOCOL_PROBE_CHECKS: Record<
   ProtocolProbeKey,
   readonly (MCPCheckId | MCPReadinessId)[]
 > = {
-  logProbe: ["modern-logs-require-log-level", "readiness-log-level-filtering"],
+  logProbe: [
+    "logging-capability-declared",
+    "modern-logs-require-log-level",
+    "readiness-log-level-filtering",
+  ],
   inputRequiredProbe: ["modern-undeclared-capability-error"],
   toolCallProbe: ["modern-tool-output-schema-conformant"],
 };
