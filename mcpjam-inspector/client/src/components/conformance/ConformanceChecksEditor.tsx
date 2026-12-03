@@ -67,7 +67,7 @@ export function ConformanceChecksEditor({
       ),
     [probes, probeTools.tools],
   );
-  // The advice's own log tool counts only while the logging check is picked.
+  // The advice's own log tool counts only while a logging check is picked.
   const usedProbes = protocolProbesFor(probes, selection.protocol);
   const overrideFor = (checkId: string) =>
     isTasksToolCheck(checkId)

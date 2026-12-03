@@ -231,6 +231,7 @@ export const LOG_LEVEL_ADVICE: MCPReadinessId = "readiness-log-level-filtering";
 
 /** The logging check whose tool the log level filtering advice inherits. */
 export const LOGS_CHECK: MCPCheckId = "modern-logs-require-log-level";
+const LOGGING_CAPABILITY_CHECK: MCPCheckId = "logging-capability-declared";
 
 function isAdvice(id: string): id is MCPReadinessId {
   return Object.hasOwn(READINESS_ERAS, id);
@@ -257,7 +258,7 @@ function runsOnPin(
 }
 
 /**
- * Whether the advice's own log tool counts: only while the logging check is
+ * Whether the advice's own log tool counts: only while a logging check is
  * picked too. Alone, the advice row sets the shared log tool itself, so that
  * is the one it calls. `protocolCheckIds` absent means every check.
  */
@@ -265,7 +266,9 @@ export function logLevelOverrideApplies(
   protocolCheckIds?: readonly string[],
 ): boolean {
   return (
-    protocolCheckIds === undefined || protocolCheckIds.includes(LOGS_CHECK)
+    protocolCheckIds === undefined ||
+    protocolCheckIds.includes(LOGS_CHECK) ||
+    protocolCheckIds.includes(LOGGING_CAPABILITY_CHECK)
   );
 }
 
@@ -291,8 +294,8 @@ export function probeKeyFor(checkId: string): ConformanceProbeKey | undefined {
  * Whether a protocol probe's tool is called on a run with this pin: one of
  * its checks or advice runs on the pin's version (and, with `checkIds` /
  * `readinessIds`, is picked). On "auto" an unpinned client does not offer
- * 2026-07-28, so the run stays in the legacy era: only a check that also runs
- * there calls its tool, which today is the output schema check.
+ * 2026-07-28, so the run stays in the legacy era: checks that run there call
+ * their tools, including the logging declaration and output schema checks.
  */
 function probeRuns(
   key: ProtocolProbeKey,

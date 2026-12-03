@@ -223,6 +223,27 @@ describe("conformanceSuiteConfigs", () => {
     });
   });
 
+  it("keeps the advice's separate log tool when S005 is selected", () => {
+    const logLevelOverride = { toolName: "advice-log", level: "error" as const };
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: {
+          protocol: ["logging-capability-declared"],
+          protocolAdvice: ["readiness-log-level-filtering"],
+        },
+        probes: { ...probes, logLevelOverride },
+      },
+      "2026-07-28",
+    );
+
+    expect(protocol).toMatchObject({
+      checkIds: ["logging-capability-declared"],
+      readinessIds: ["readiness-log-level-filtering"],
+      logProbe: echo,
+      logLevelFilteringProbe: logLevelOverride,
+    });
+  });
+
   it("drops checks outside a legacy pin's era and calls no tool there", () => {
     const { protocol } = conformanceSuiteConfigs(
       {

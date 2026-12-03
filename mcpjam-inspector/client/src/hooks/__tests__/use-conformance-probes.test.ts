@@ -32,12 +32,13 @@ describe("probesForRun", () => {
     ).toEqual({ logProbe, inputRequiredProbe });
   });
 
-  it("sends no 2026-07-28 tool on a run those checks do not apply to", () => {
-    // Auto never reaches 2026-07-28, and a legacy pin skips its checks.
+  it("sends the logging tool but not modern-only tools on legacy runs", () => {
+    // Auto never reaches 2026-07-28. S005 runs in both eras; the input check
+    // does not.
     for (const pin of ["auto", "2025-03-26", "2025-11-25"] as const) {
       expect(
         probesForRun({ logProbe, inputRequiredProbe }, undefined, pin),
-      ).toEqual({});
+      ).toEqual({ logProbe });
     }
   });
 
@@ -47,14 +48,16 @@ describe("probesForRun", () => {
     for (const pin of ["auto", "2025-06-18", "2025-11-25", "2026-07-28"] as const) {
       expect(probesApply(pin)).toBe(true);
       expect(probesForRun({ logProbe, toolCallProbe }, undefined, pin)).toEqual(
-        pin === "2026-07-28" ? { logProbe, toolCallProbe } : { toolCallProbe },
+        { logProbe, toolCallProbe },
       );
     }
   });
 
-  it("asks for no tool on 2025-03-26, which has no outputSchema", () => {
-    expect(probesApply("2025-03-26")).toBe(false);
-    expect(probesForRun({ toolCallProbe }, undefined, "2025-03-26")).toEqual({});
+  it("asks for no output tool on 2025-03-26, which has no outputSchema", () => {
+    expect(probesApply("2025-03-26")).toBe(true);
+    expect(
+      probesForRun({ logProbe, toolCallProbe }, undefined, "2025-03-26"),
+    ).toEqual({ logProbe });
   });
 
   it("drops a probe whose checks are all left out", () => {
@@ -79,6 +82,7 @@ describe("probesForRun", () => {
   });
 
   it("maps each check to the tool it calls", () => {
+    expect(probeKeyFor("logging-capability-declared")).toBe("logProbe");
     expect(probeKeyFor("modern-logs-require-log-level")).toBe("logProbe");
     expect(probeKeyFor("readiness-log-level-filtering")).toBe("logProbe");
     expect(probeKeyFor("modern-undeclared-capability-error")).toBe(
