@@ -7069,6 +7069,7 @@ export function PlaygroundMain({
                 ? [globalOwnerWorkspace(extensionIdentity).workspaceId]
                 : []
             }
+            hostProfile={pluginExtensionProfileForHost(previewedHost?.config)}
           />
           {showPinnedConversationTargetNotice ? (
             <div
@@ -7579,6 +7580,9 @@ export function PlaygroundMain({
                         retainWhileLoading
                         projectId={globalFormScope.projectId}
                         workspaceId={globalFormScope.pluginWorkspace.workspaceId}
+                        hostProfile={pluginExtensionProfileForHost(
+                          previewedHost?.config,
+                        )}
                       />
                     </WorkspaceFileActionsProvider>
                   </ChatDeepLinkProvider>
@@ -8344,7 +8348,9 @@ export function PlaygroundMain({
       {/* Hosted MRTR (§12.5): a suspended `input_required` round. Durable, so
           it outlives its turn — answering it re-drives the chat turn. */}
       <MrtrElicitationHost />
-      <HostedMrtrHost />
+      <HostedMrtrHost
+        hostProfile={pluginExtensionProfileForHost(previewedHost?.config)}
+      />
     </WidgetSurfaceProvider>
   );
 

@@ -18,6 +18,7 @@ const mockState = vi.hoisted(() => ({
   prepareAnswer: vi.fn(async (_value: unknown) => "blob-1"),
   uiFulfillment: null as (() => Promise<boolean>) | null,
   chatOnData: null as ((part: unknown) => void) | null,
+  chatOnError: null as ((error: Error) => void) | null,
   chatBody: null as (() => Record<string, unknown>) | null,
   chatOnFinish: null as ((data: { isAbort: boolean; message: { id: string }; finishReason: string }) => void) | null,
   chatStatus: "ready" as string,
@@ -218,8 +219,9 @@ vi.mock("convex/react", async () =>
 }));
 
 vi.mock("@ai-sdk/react", () => ({
-  useChat: vi.fn((options: { onData?: (part: unknown) => void; onFinish?: typeof mockState.chatOnFinish }) => {
+  useChat: vi.fn((options: { onData?: (part: unknown) => void; onError?: (error: Error) => void; onFinish?: typeof mockState.chatOnFinish }) => {
     mockState.chatOnData = options.onData ?? null;
+    mockState.chatOnError = options.onError ?? null;
     mockState.chatOnFinish = options.onFinish ?? null;
     return {
       messages: mockState.messages,
@@ -402,6 +404,99 @@ describe("useChatSession hosted MRTR", () => {
     });
     expect(mockState.sendMessage).toHaveBeenLastCalledWith(undefined, {
       body: { mrtrResume: expect.objectContaining({ round: 1 }) },
+    });
+  });
+
+  describe("owned plugin form answer", () => {
+    const owned = {
+      pluginModelOperation: {
+        instanceToken: "a".repeat(43),
+        toolCallId: "call-1",
+        toolName: "create_issue",
+      },
+      pluginFormProfile: {
+        origin: "server",
+        fileResources: false,
+        userResources: false,
+        previews: false,
+      },
+    };
+    async function answerOwnedRound() {
+      await renderChatSession();
+      act(() => {
+        mockState.chatOnData?.(mrtrPart(inputRequired(owned)));
+      });
+      expect(useHostedMrtrStore.getState().rounds[0]?.hostProfile).toBe(
+        "chatgpt",
+      );
+      let sent: unknown;
+      await act(async () => {
+        sent = await useHostedMrtrStore
+          .getState()
+          .submit(activeRoundKey(), answers);
+      });
+      expect(mockState.sendMessage).toHaveBeenCalledOnce();
+      expect(useHostedMrtrStore.getState().rounds).toHaveLength(0);
+      // Wrapped: an async function would wait for the promise it returns.
+      return { applied: (sent as { applied: Promise<unknown> }).applied };
+    }
+    const settledState = (applied: Promise<unknown>) => {
+      const state = { value: "pending" };
+      void applied.then(() => (state.value = "settled"));
+      return state;
+    };
+
+    it("is applied only when the resumed turn resolves the tool call", async () => {
+      let finishTurn!: () => void;
+      mockState.sendMessage.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishTurn = resolve;
+          }) as never,
+      );
+      const { applied } = await answerOwnedRound();
+      const state = settledState(applied);
+      await act(async () => {});
+      expect(state.value).toBe("pending");
+      act(() => {
+        mockState.chatOnData?.(
+          mrtrPart({
+            kind: "resolved",
+            version: 1,
+            continuationId: "cont-1",
+            outcome: "completed",
+            pluginModelOperation: owned.pluginModelOperation,
+          }),
+        );
+      });
+      await expect(applied).resolves.toBeUndefined();
+      await act(async () => finishTurn());
+    });
+
+    it("is applied when the resumed turn asks for the call's next round", async () => {
+      mockState.sendMessage.mockImplementationOnce(
+        () => new Promise<void>(() => {}) as never,
+      );
+      const { applied } = await answerOwnedRound();
+      act(() => {
+        mockState.chatOnData?.(mrtrPart(inputRequired({ ...owned, round: 1 })));
+      });
+      await expect(applied).resolves.toBeUndefined();
+    });
+
+    it("fails with the stream's error code when the resumed turn fails", async () => {
+      mockState.sendMessage.mockImplementationOnce((async () => {
+        mockState.chatOnError?.(new Error("CONTINUATION_DENIED"));
+      }) as never);
+      const { applied } = await answerOwnedRound();
+      await expect(applied).resolves.toMatchObject({
+        code: "CONTINUATION_DENIED",
+      });
+    });
+
+    it("is withdrawn, not failed, when the resumed turn is stopped", async () => {
+      const { applied } = await answerOwnedRound();
+      await expect(applied).resolves.toMatchObject({ name: "AbortError" });
     });
   });
 

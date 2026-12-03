@@ -21,7 +21,10 @@
  */
 
 import type { UIMessage } from "@ai-sdk/react";
-import type { MrtrElicitationResponse } from "@/shared/mrtr-continuation";
+import type {
+  MrtrContinuationOutcome,
+  MrtrElicitationResponse,
+} from "@/shared/mrtr-continuation";
 
 /**
  * Tool part states that mean "this call has NOT been answered yet". The AI SDK
@@ -143,6 +146,64 @@ export function buildOwnedMrtrChatResumeBody(args: {
       round: args.round,
       pluginModelOperation: args.operation,
       responsesBlobId: args.responsesBlobId,
+    },
+  };
+}
+
+/** A coded error whose code the feature-health catalog can keep. */
+function codedError(code: string): Error {
+  return Object.assign(new Error(code), { code });
+}
+
+/**
+ * When an owned resume's answer is applied. `submitMrtrResume` sends the
+ * resume turn without waiting for it, so the answer's outcome waits here:
+ * applied once the turn resolves the tool call or asks for its next round,
+ * failed with the turn's stream error, and withdrawn (AbortError, never
+ * recorded) when the turn ends with neither, as when the person stops it.
+ * `track` settles with nothing when applied, else with that error; it never
+ * rejects, so an answer nobody observes leaves no unhandled rejection.
+ */
+export function createMrtrResumeOutcomes() {
+  const pending = new Map<string, (error?: unknown) => void>();
+  let turnError: unknown;
+  /** The tool call resolved (`outcome`), or asked for its next round. */
+  const settle = (toolCallId: string, outcome?: MrtrContinuationOutcome) =>
+    pending.get(toolCallId)?.(
+      !outcome || outcome === "completed"
+        ? undefined
+        : codedError(`CONTINUATION_${outcome.toUpperCase()}`),
+    );
+  return {
+    settle,
+    /** The running turn's stream error, from `useChat`'s `onError`. */
+    fail(error: unknown) {
+      turnError = error;
+    },
+    track(toolCallId: string, turn: () => Promise<unknown>): Promise<unknown> {
+      turnError = undefined;
+      const applied = new Promise<unknown>((resolve) =>
+        pending.set(toolCallId, (error) => {
+          pending.delete(toolCallId);
+          resolve(error);
+        }),
+      );
+      const failed = (error: unknown) =>
+        pending.get(toolCallId)?.(
+          // A failed resume streams its error code as the error's text.
+          error instanceof Error && /^[A-Z][A-Z0-9_]+$/.test(error.message)
+            ? codedError(error.message)
+            : error,
+        );
+      void turn().then(
+        () =>
+          failed(
+            turnError ??
+              new DOMException("The resume turn ended early", "AbortError"),
+          ),
+        failed,
+      );
+      return applied;
     },
   };
 }

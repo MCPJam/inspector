@@ -144,6 +144,7 @@ describe("strict PostHog reconstruction", () => {
         outcome: "failure",
         failure_stage: "execution",
         deployment,
+        environment: "staging",
         source: "client",
         operationId: secret,
         serverId: secret,
@@ -167,6 +168,7 @@ describe("strict PostHog reconstruction", () => {
         outcome: "failure",
         failure_stage: "execution",
         deployment,
+        environment: "staging",
         source: "client",
       },
     });

@@ -60,8 +60,14 @@ describe("owned form response outcome", () => {
     __resetComposerFormStore();
   });
 
-  async function answer(button: string) {
-    render(<OwnedPluginFormHost projectId="project" workspaceId="workspace" />);
+  async function answer(button: string, profile?: "chatgpt" | "codex") {
+    render(
+      <OwnedPluginFormHost
+        projectId="project"
+        workspaceId="workspace"
+        hostProfile={profile}
+      />,
+    );
     fireEvent.change(await screen.findByLabelText(/note/i), {
       target: { value: "PRIVATE_ANSWER" },
     });
@@ -81,6 +87,13 @@ describe("owned form response outcome", () => {
       },
     ]);
     expect(JSON.stringify(state.track.mock.calls)).not.toContain("PRIVATE");
+  });
+
+  it("records the client's runtime profile", async () => {
+    await answer("Accept", "codex");
+    expect(outcomes()).toEqual([
+      expect.objectContaining({ host_profile: "codex", outcome: "success" }),
+    ]);
   });
 
   it("records a decline as declined, not a failure", async () => {

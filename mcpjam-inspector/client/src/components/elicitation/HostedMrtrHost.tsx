@@ -19,6 +19,7 @@ import { ComposerFormCard, type ComposerFormAction } from "./ComposerFormCard";
 import {
   formChoice,
   observeExtensionOperation,
+  type ExtensionOperationProfile,
 } from "@/lib/extension-operation-health";
 import {
   compileComposerForm,
@@ -135,7 +136,14 @@ function asSchemaObject(value: unknown): Record<string, unknown> | undefined {
  * cancel are RESPONSES (an `ElicitResult`), not withdrawals: they are collected
  * like any other answer and sent back so the server can drive the next leg.
  */
-export function HostedMrtrHost() {
+export function HostedMrtrHost({
+  hostProfile,
+}: {
+  /** The client profile for a round that names none (an App or Settings
+   * operation). ponytail: a compare lane's App round takes the host's; stamp
+   * it at enqueue if lanes mix runtimes. */
+  hostProfile?: ExtensionOperationProfile;
+} = {}) {
   const isPrimary = useIsPrimaryHostedMrtrHost();
   const rounds = useHostedMrtrStore((s) => s.rounds);
   const responding = useHostedMrtrStore((s) => s.responding);
@@ -177,7 +185,11 @@ export function HostedMrtrHost() {
 
   if (!isPrimary) return null;
   const cards = composerRounds.map((round) => (
-    <ComposerMrtrRound key={round.key} round={round} />
+    <ComposerMrtrRound
+      key={round.key}
+      round={round}
+      hostProfile={hostProfile}
+    />
   ));
   if (!activeRound || !current) return cards.length ? <>{cards}</> : null;
 
@@ -200,10 +212,7 @@ export function HostedMrtrHost() {
     // rejection themselves; ordinary dialogs keep their existing error path.
     try {
       await (activeRound.pluginFormProfile
-        ? observeExtensionOperation(
-            { operation: "form_response", choice: formChoice(answer.action) },
-            () => submit(activeRound.key, next),
-          )
+        ? answerPluginRound(activeRound, next, answer.action, hostProfile)
         : submit(activeRound.key, next));
     } catch (err) {
       if (activeRound.pluginFormProfile) throw err;
@@ -347,6 +356,27 @@ export function HostedMrtrHost() {
   );
 }
 
+/**
+ * Sends a plugin form round's answers. The person waits only for the send;
+ * its outcome is recorded once the server applied the answer.
+ */
+function answerPluginRound(
+  round: HostedMrtrRound,
+  responses: Record<string, MrtrElicitationResponse>,
+  action: "accept" | "decline" | "cancel",
+  hostProfile: ExtensionOperationProfile | undefined,
+) {
+  return observeExtensionOperation(
+    {
+      operation: "form_response",
+      profile: round.hostProfile ?? hostProfile,
+      choice: formChoice(action),
+      applied: (sent) => sent?.applied,
+    },
+    () => useHostedMrtrStore.getState().submit(round.key, responses),
+  );
+}
+
 /** Owned plugin rounds the composer can present: forms with a chat scope. */
 function isComposerPluginRound(round: HostedMrtrRound) {
   return (
@@ -362,7 +392,13 @@ function isComposerPluginRound(round: HostedMrtrRound) {
  * collected one card at a time and submitted together; × answers `cancel` for
  * the rest of the round.
  */
-function ComposerMrtrRound({ round }: { round: HostedMrtrRound }) {
+function ComposerMrtrRound({
+  round,
+  hostProfile,
+}: {
+  round: HostedMrtrRound;
+  hostProfile?: ExtensionOperationProfile;
+}) {
   const scope = round.pluginFormServiceScope!;
   const serverName = round.serverName?.trim() || round.serverId;
   const [index, setIndex] = useState(0);
@@ -408,10 +444,7 @@ function ComposerMrtrRound({ round }: { round: HostedMrtrRound }) {
       }
     }
     // A rejected submit keeps the round (and the card) for a retry.
-    await observeExtensionOperation(
-      { operation: "form_response", choice: formChoice(action) },
-      () => useHostedMrtrStore.getState().submit(round.key, next),
-    );
+    await answerPluginRound(round, next, action, hostProfile);
   };
   const profile: PluginFormProfile = {
     ...round.pluginFormProfile!,

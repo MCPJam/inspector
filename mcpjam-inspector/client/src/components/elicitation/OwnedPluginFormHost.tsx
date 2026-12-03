@@ -44,6 +44,7 @@ import { pluginDiagnostic } from "@/shared/plugin-diagnostics";
 import {
   formChoice,
   observeExtensionOperation,
+  type ExtensionOperationProfile,
 } from "@/lib/extension-operation-health";
 import {
   PluginDescribedError,
@@ -78,11 +79,13 @@ export function ChatPluginFormHosts({
   current,
   exclude = [],
   presentServices,
+  hostProfile,
 }: {
   current: { projectId: string; workspaceId: string } | null;
   /** Workspaces another host already serves (the global owner's). */
   exclude?: readonly string[];
   presentServices?: OwnedPluginFormPresenter;
+  hostProfile?: ExtensionOperationProfile;
 }) {
   const projects = useRef(new Map<string, string>());
   if (current) projects.current.set(current.workspaceId, current.projectId);
@@ -116,6 +119,7 @@ export function ChatPluginFormHosts({
           workspaceId={workspaceId}
           active={workspaceId === current?.workspaceId}
           presentServices={presentServices}
+          hostProfile={hostProfile}
         />
       ))}
     </>
@@ -129,8 +133,11 @@ export function OwnedPluginFormHost({
   active = true,
   presentServices,
   retainWhileLoading = false,
+  hostProfile,
 }: {
   projectId: string;
+  /** The client's runtime profile, for the answer's recorded outcome. */
+  hostProfile?: ExtensionOperationProfile;
   /** The matched global owner already bounds identity refresh retention. */
   retainWhileLoading?: boolean;
   workspaceId: string;
@@ -211,6 +218,7 @@ export function OwnedPluginFormHost({
             focusOwner.current.scopeKey === scopeKey
           }
           presentServices={presentServices}
+          hostProfile={hostProfile}
           request={{ ...request, kind: "request" }}
         />
       ))}
@@ -225,9 +233,11 @@ function OwnedRequest({
   active,
   canRestoreFocus,
   presentServices,
+  hostProfile,
 }: {
   canRestoreFocus: () => boolean;
   presentServices?: OwnedPluginFormPresenter;
+  hostProfile?: ExtensionOperationProfile;
   request: HostedElicitationRequestEvent;
   projectId: string;
   workspaceId: string;
@@ -352,7 +362,11 @@ function OwnedRequest({
     if (pendingAnswer.current) return pendingAnswer.current;
     setSubmitting(true);
     const pending = observeExtensionOperation(
-      { operation: "form_response", choice: formChoice(answer.action) },
+      {
+        operation: "form_response",
+        profile: hostProfile,
+        choice: formChoice(answer.action),
+      },
       () => sendResponse(answer),
     );
     pendingAnswer.current = pending;
