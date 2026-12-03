@@ -102,11 +102,15 @@ export function ProcessingPayment(props: { action: React.ReactNode }) {
       </Button>
       {/* The second note replaces the first after 30 s, without a timer. */}
       <div className="grid text-xs text-foreground/80 [&>p]:[grid-area:1/1]">
-        <p className="animate-out fade-out fill-mode-forwards delay-[30s]">
+        <p
+          className="animate-out fade-out fill-mode-forwards"
+          style={{ animationDelay: "30s" }}
+        >
           This usually takes a few seconds. Bank payments can take a few days.
         </p>
         <p
-          className="animate-in fade-in fill-mode-both delay-[30s]"
+          className="animate-in fade-in fill-mode-both"
+          style={{ animationDelay: "30s" }}
           data-testid="upgrade-processing-slow"
         >
           Stripe hasn't confirmed your payment yet. You can leave this page;

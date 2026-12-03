@@ -7,6 +7,7 @@ describe("ProcessingPayment", () => {
     render(<ProcessingPayment action={null} />);
     const slow = screen.getByTestId("upgrade-processing-slow");
     expect(slow).toHaveTextContent("Stripe hasn't confirmed your payment yet.");
-    expect(slow).toHaveClass("fill-mode-both", "delay-[30s]");
+    expect(slow).toHaveClass("fill-mode-both");
+    expect(slow).toHaveStyle({ animationDelay: "30s" });
   });
 });
