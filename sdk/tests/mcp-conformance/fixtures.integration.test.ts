@@ -46,6 +46,8 @@ interface FixtureServerOptions {
   cityResult?: Record<string, unknown>;
   /** What `tools/call` returns for `region` (2019-09 output schema). */
   regionResult?: Record<string, unknown>;
+  /** What `prompts/get` returns for the prompt fixture. */
+  promptGetResult?: Record<string, unknown>;
   /** Record every method the server was asked for. */
   calls?: string[];
   /** List only `plain`, so no tool declares an `outputSchema`. */
@@ -115,7 +117,7 @@ async function serveFixtureServer(options: FixtureServerOptions) {
         case "prompts/list":
           return ok({ prompts: [{ name: "welcome" }] });
         case "prompts/get":
-          return ok({
+          return ok(options.promptGetResult ?? {
             messages: [
               { role: "user", content: { type: "text", text: "welcome" } },
             ],
@@ -198,6 +200,34 @@ function byId(checks: MCPCheckResult[], id: MCPCheckId): MCPCheckResult {
 }
 
 const ID: MCPCheckId = "modern-tool-output-schema-conformant";
+
+describe("prompt embedded resource URI check uses the normal client", () => {
+  const CHECK: MCPCheckId = "prompt-embedded-resource-uri-valid";
+
+  it("fails a GetPromptResult with an embedded resource missing its URI", async () => {
+    const calls: string[] = [];
+    const result = await run(
+      {
+        calls,
+        promptGetResult: {
+          messages: [
+            {
+              role: "user",
+              content: { type: "resource", resource: { text: "embedded" } },
+            },
+          ],
+        },
+      },
+      { promptGets: [{ promptName: "welcome" }] },
+      [CHECK],
+    );
+
+    const check = byId(result.checks, CHECK);
+    expect(calls).toContain("prompts/get:welcome");
+    expect(check.status).toBe("failed");
+    expect(check.skipReason).toBeUndefined();
+  });
+});
 
 describe("nothing is executed without a fixture", () => {
   it("could not run, and never calls a tool, when a tool declares a schema but no fixture is configured", async () => {

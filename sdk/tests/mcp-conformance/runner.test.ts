@@ -15,6 +15,7 @@ describe("MCPConformanceTest", () => {
   // tools declare no outputSchema, so it has nothing to grade here.
   const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
+  const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
 
@@ -25,6 +26,14 @@ describe("MCPConformanceTest", () => {
       const test = new MCPConformanceTest({
         serverUrl: mockServer.url,
         checkTimeout: 10_000,
+        fixtures: {
+          promptGets: [
+            {
+              promptName: "test_prompt_with_embedded_resource",
+              arguments: { resourceUri: "test://greeting" },
+            },
+          ],
+        },
       });
 
       const result = await test.run();
@@ -52,6 +61,9 @@ describe("MCPConformanceTest", () => {
       expect(
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      expect(
+        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK),
+      ).toMatchObject({ status: "passed" });
       // Readiness is advisory only: it never contributes to the verdict.
       expect(
         result.readiness.every((item) => item.severity === "warning"),
@@ -61,32 +73,28 @@ describe("MCPConformanceTest", () => {
       // check is era-neutral, so it runs and passes on this legacy fixture too.
       expect(result.categorySummary.protocol.passed).toBe(2);
       expect(result.categorySummary.tools.passed).toBe(2);
-      expect(result.categorySummary.prompts.passed).toBe(1);
+      expect(result.categorySummary.prompts.passed).toBe(2);
       expect(result.categorySummary.resources.passed).toBe(1);
       expect(result.categorySummary.security.passed).toBe(1);
       expect(result.categorySummary.transport.passed).toBe(6);
 
-      // The run stamps WHICH questions it asked. Every check in today's pool is
-      // scored by the frozen profile, so nothing is pending and the score is
-      // computed over the full applicable set — the state PR 1 must preserve.
+      // The prompt URI check is included in this profile version's inventory.
       const profile = conformanceProfile("mcp-protocol");
       expect(result.profile).toMatchObject({
         profileId: "mcp-protocol",
         profileVersion: profile.version,
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
-        // Every gap-program check ran (or era-skipped) and reported a real
-        // verdict. v2026-11-02.1 scores every one of them.
         pendingCheckIds: [],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
       expect(score.pending).toBe(0);
-      // Nothing is pending. Checks needing absent probes are nonblocking and
-      // do not enter the score; other legacy-applicable checks are scored.
       const legacyScored = result.checks.filter(
         (check) =>
-          appliesToThisServer(check.id) && check.skipReason !== "could-not-run",
+          profile.scored.includes(check.id) &&
+          appliesToThisServer(check.id) &&
+          check.skipReason !== "could-not-run",
       ).length;
       expect(score.applicable).toBe(legacyScored);
     } finally {

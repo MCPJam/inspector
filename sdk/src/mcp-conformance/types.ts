@@ -41,6 +41,7 @@ export const MCP_CHECK_IDS = [
   // 2026-07-28: flagging it on a 2025 run would invent a requirement.
   "tools-x-mcp-header-declarations-valid",
   "prompts-list",
+  "prompt-embedded-resource-uri-valid",
   "resources-list",
   "protocol-invalid-method-error",
   "localhost-host-rebinding-rejected",
@@ -227,6 +228,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "tools-input-schemas-valid": ["legacy", "modern"],
   "tools-x-mcp-header-declarations-valid": ["modern"],
   "prompts-list": ["legacy", "modern"],
+  "prompt-embedded-resource-uri-valid": ["legacy", "modern"],
   "resources-list": ["legacy", "modern"],
   // logging/setLevel was removed in 2026-07-28; advertising logging does not
   // make this legacy method applicable to a modern server.
