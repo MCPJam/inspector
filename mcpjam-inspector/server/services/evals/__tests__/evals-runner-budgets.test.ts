@@ -156,6 +156,7 @@ const boxSpies = vi.hoisted(() => ({
   buildEvalBashTool: vi.fn(),
   peekPageTools: vi.fn(async () => undefined),
   buildHostedStepHandlers: vi.fn(),
+  buildLocalStepHandlers: vi.fn(),
 }));
 vi.mock("../step-handlers", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../step-handlers")>();
@@ -166,6 +167,12 @@ vi.mock("../step-handlers", async (importOriginal) => {
     ) => {
       boxSpies.buildHostedStepHandlers(...args);
       return actual.buildHostedStepHandlers(...args);
+    },
+    buildLocalStepHandlers: (
+      ...args: Parameters<typeof actual.buildLocalStepHandlers>
+    ) => {
+      boxSpies.buildLocalStepHandlers(...args);
+      return actual.buildLocalStepHandlers(...args);
     },
   };
 });
@@ -231,6 +238,7 @@ import { defaultEvalExecutionBudgets } from "../../evals-runner.js";
 import { EVAL_SANDBOX_CAPACITY_POLICY } from "../../../utils/run-supervisor/capacity-retry.js";
 import { PLAYGROUND_CAPACITY_POLICY } from "../../../utils/run-supervisor/capacity-retry.js";
 import { provisionEvalSandbox } from "../../../utils/computers/control-plane-client.js";
+import { evalIterationChatSessionId } from "../../../utils/snapshot-upload-target.js";
 
 /**
  * The eval runner's end of the execution-budget contract.
@@ -687,6 +695,41 @@ describe.each(["local", "hosted"] as const)(
       await pending;
       return { rows, recorder, convexClient };
     }
+
+    // Each iteration's plan, keyed by its own row, reaches the handlers that
+    // drive its turns; with the switch off there is none. Here a prompted case
+    // runs on the hosted runner whatever its model, and a case with no prompt
+    // on the local one.
+    it.each([true, false])(
+      "hands each iteration's trace context plan to its step handlers (switch on: %s)",
+      async (enabled) => {
+        if (enabled) vi.stubEnv("MCPJAM_TRACE_CONTEXT_ENABLED", "1");
+        await startRun({ modelFree: runner === "local" });
+        const build =
+          runner === "local"
+            ? boxSpies.buildLocalStepHandlers
+            : boxSpies.buildHostedStepHandlers;
+        // Iterations run concurrently, so compare in a stable order.
+        const sorted = (plans: unknown[]) =>
+          plans.map((plan) => JSON.stringify(plan ?? null)).sort();
+        const plans = build.mock.calls.map(
+          ([options]) =>
+            (options as { toolTraceContext?: unknown }).toolTraceContext,
+        );
+        expect(sorted(plans)).toEqual(
+          sorted(
+            ["iter-1", "iter-2", "iter-3"].map((id) =>
+              enabled
+                ? {
+                    chatSessionId: evalIterationChatSessionId(id),
+                    scheme: "position",
+                  }
+                : undefined,
+            ),
+          ),
+        );
+      },
+    );
 
     it("persists the turn clock before the iteration budget expires", async () => {
       const { rows } = await startRun({ turnTimeout: true });
