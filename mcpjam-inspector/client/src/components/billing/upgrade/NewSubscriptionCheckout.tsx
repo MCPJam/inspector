@@ -72,10 +72,7 @@ export function NewSubscriptionCheckout(props: {
   onTotals: (totals: StripeTotals | null) => void;
   /** Stripe took the payment without leaving the page. */
   onPaid: (ticket: UpgradeReturnTicket) => void;
-  /**
-   * Set when Stripe redirected back after a bank payment. The open session
-   * says how it went: `complete` is still settling, `open` needs a retry.
-   */
+  /** Set after a bank redirect: `complete` is settling, `open` needs a retry. */
   resumed?: boolean;
   resumeSession?: StoredCheckoutSession;
   onResumed?: (outcome: "complete" | "retry") => void;
@@ -99,9 +96,7 @@ export function NewSubscriptionCheckout(props: {
   const latest = useRef(props);
   latest.current = props;
 
-  // Stripe can't swap prices on a live session, so the parent keys this
-  // component by interval. Child refs attach before this one, so every
-  // mount target exists here.
+  // Stripe can't swap prices on a live session; the parent keys this by interval.
   const startCheckout = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node) return;
