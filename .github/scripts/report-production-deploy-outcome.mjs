@@ -154,13 +154,21 @@ async function getGitHubJson(path, { apiUrl, token, fetchImpl }) {
   if (!baseUrl || typeof token !== "string" || token.length === 0) {
     throw new Error("GitHub Actions API configuration is required");
   }
-  const response = await fetchImpl(new URL(path, baseUrl), {
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${token}`,
-      "x-github-api-version": "2022-11-28",
-    },
-  });
+  const read = () =>
+    fetchImpl(new URL(path, baseUrl), {
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Bearer ${token}`,
+        "x-github-api-version": "2022-11-28",
+      },
+    });
+  let response = await read();
+  if ([502, 503, 504].includes(response.status)) {
+    // Retry only this read. A retry of the Slack POST could duplicate a page.
+    await response.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    response = await read();
+  }
   if (!response.ok) {
     throw new Error(
       `GitHub Actions API request failed with HTTP ${response.status}`,
@@ -270,7 +278,7 @@ export async function fetchDeploymentNotification(
     let totalCount = 0;
     do {
       const jobPage = await getGitHubJson(
-        `${prefix}/runs/${run.id}/attempts/${attempt}/jobs?per_page=100&page=${page}`,
+        `${prefix}/runs/${run.id}/attempts/${attempt}/jobs?per_page=30&page=${page}`,
         { apiUrl, token, fetchImpl },
       );
       if (
@@ -282,15 +290,15 @@ export async function fetchDeploymentNotification(
         );
       }
       totalCount = jobPage.total_count;
+      if (jobPage.jobs.length === 0 && jobs.length < totalCount) {
+        throw new Error(
+          "GitHub Actions returned an incomplete deployment job list",
+        );
+      }
       jobs.push(...jobPage.jobs);
       page += 1;
     } while (jobs.length < totalCount);
 
-    if (jobs.length < totalCount) {
-      throw new Error(
-        "GitHub Actions returned an incomplete deployment job list",
-      );
-    }
     for (const job of jobs) {
       if (!jobsByName.has(job.name)) {
         jobsByName.set(job.name, job);
