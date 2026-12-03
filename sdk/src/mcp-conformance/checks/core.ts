@@ -1,3 +1,4 @@
+import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
 import { ResourceNotFoundError } from "@modelcontextprotocol/client";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";
@@ -514,4 +515,5 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       return passedResult(this, Date.now() - startedAt, details);
     },
   },
+  DECLARED_LIST_ANSWERED_CHECK,
 ];

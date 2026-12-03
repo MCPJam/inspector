@@ -46,6 +46,11 @@ export const PROTOCOL_CHECK_FEATURES = {
     "lifecycle.server-discover",
     "lifecycle.supported-versions",
   ],
+  "modern-declared-list-answered": [
+    "tools.list",
+    "prompts.list",
+    "resources.list",
+  ],
   "modern-result-type-present": ["tool-results.result-type"],
   "modern-cacheable-result-hints": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-coverage": ["caching.ttl-ms", "caching.cache-scope"],

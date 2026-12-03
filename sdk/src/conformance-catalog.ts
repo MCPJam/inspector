@@ -131,6 +131,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "server/discover returns the supported protocol versions, capabilities, and server identity.",
   },
+  "modern-declared-list-answered": {
+    title: "Declared Lists Answered",
+    description:
+      "A server that declares tools, prompts or resources answers that list call with the list.",
+  },
   "modern-result-type-present": {
     title: "Modern Result Type",
     description:
