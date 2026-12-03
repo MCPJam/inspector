@@ -173,7 +173,7 @@ describe("harnessTurnHasUncommittedAction", () => {
     ).toBe(false);
   });
 
-  it("retains the lease after a settled action even when the SDK turn ended", () => {
+  it("retains a settled call without a successful result even when the SDK turn ended", () => {
     expect(
       harnessTurnHasUncommittedAction({
         ...baseEvidence,
@@ -408,7 +408,8 @@ describe("HarnessTurnEvidenceCollector", () => {
       input,
     );
     expect(afterExecution.notDispatchedToolCallIds).not.toContain("call-1");
-    expect(harnessTurnHasUncommittedAction(afterExecution)).toBe(true);
+    expect(harnessTurnHasUncommittedAction(afterExecution)).toBe(false);
+    expect(harnessTurnHasUncommittedAction(afterExecution, [], true)).toBe(true);
   });
 
   it("keeps current-turn successes separate from denials, errors, and pending calls", () => {

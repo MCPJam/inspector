@@ -88,20 +88,22 @@ export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchB
   useLayoutEffect(() => { currentOwner.current = ownerKey; stopGeneration.current++; dispatchBlocked.current = false; setStopping(false); setStopFailed(false); }, [ownerKey, dispatchBlocked]);
   const inFlight = useRef(false);
   const approvalIds = useMemo(() => owner ? pendingHarnessApprovalIds(messages) : [], [messages, owner]);
+  const approvalIdsKey = JSON.stringify(approvalIds);
 
   // Rehydrating a saved transcript must not restore an ended approval card.
   useEffect(() => {
-    if (!owner || !approvalIds.length) return;
+    if (!owner || approvalIdsKey === "[]") return;
     let active = true;
     void convex.query(cancelledQuery, owner).then((ids) => {
-      if (active && ids?.some((id) => approvalIds.includes(id))) {
-        setMessages((current) => closeCancelledHarnessApprovals(current, ids));
+      if (active && ids?.length) {
+        setMessages((current) => pendingHarnessApprovalIds(current).some((id) => ids.includes(id))
+          ? closeCancelledHarnessApprovals(current, ids) : current);
       }
     }).catch((error: unknown) => {
       reportCaught(error, { source: "harness_cancelled_approvals" });
     });
     return () => { active = false; };
-  }, [convex, owner, approvalIds, setMessages]);
+  }, [convex, owner, approvalIdsKey, setMessages]);
 
   const stopApproval = useCallback(async () => {
     if (!owner || !approvalIds.length || inFlight.current) return;

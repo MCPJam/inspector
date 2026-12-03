@@ -1336,6 +1336,7 @@ export async function runSyntheticHostSession(
         turnTrace,
         modelSource: turnModelSource,
         harnessSessionCommit,
+        harnessRequestId,
       } = await withAdmissionRetry(
         () => withNativeMcpApprovalDriver(
           harness && presentClientDecisions && clientDriver
@@ -1664,6 +1665,7 @@ export async function runSyntheticHostSession(
         turnError: failedTurn,
         outcome: turnPersist,
         commit: harnessSessionCommit,
+        requestId: harnessRequestId,
         projectId,
         journeyRunId: persist.journeyRunId,
         hostId: persist.hostId,
@@ -2166,6 +2168,7 @@ class RecordedAssistantTurnError extends Error {
       history: ModelMessage[];
       turnTrace: PersistedTurnTrace | undefined;
       modelSource: SyntheticModelSource;
+      harnessRequestId?: string;
       harnessSessionCommit?: HarnessSessionCommitPayload;
     },
   ) {
@@ -2247,6 +2250,7 @@ export async function drainAssistantTurn(
   history: ModelMessage[];
   turnTrace: PersistedTurnTrace | undefined;
   modelSource: SyntheticModelSource;
+  harnessRequestId?: string;
   /**
    * §3 harness resume-state commit from a successful harness turn. The caller
    * (a synthetic/swarm session) forwards it into its own
@@ -2637,6 +2641,9 @@ export async function drainAssistantTurn(
         history: result.messages,
         turnTrace: result.turnTrace,
         modelSource: rt.modelSource,
+        ...(result.harnessRequestId
+          ? { harnessRequestId: result.harnessRequestId }
+          : {}),
         ...(result.harnessSessionCommit
           ? { harnessSessionCommit: result.harnessSessionCommit }
           : {}),
@@ -2678,6 +2685,9 @@ export async function drainAssistantTurn(
     history: result.messages,
     turnTrace: result.turnTrace,
     modelSource: rt.modelSource,
+    ...(result.harnessRequestId
+      ? { harnessRequestId: result.harnessRequestId }
+      : {}),
     // Surfaced from the harness turn (undefined for the emulated engine) so the
     // caller can ride it into its transcript persist.
     ...(result.harnessSessionCommit

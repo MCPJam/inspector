@@ -32,11 +32,11 @@ const prepareChatV2Mock = vi.fn();
 const convexMutationMock = vi.fn();
 const createBrowserSessionContextMock = vi.fn();
 const listCloudRuntimeSkillsMock = vi.fn();
-const releaseUncommittedHarnessLaneMock = vi.fn();
+const markUncommittedHarnessLaneUnknownMock = vi.fn();
 
 vi.mock("../../../utils/harness/harness-session-state.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../utils/harness/harness-session-state.js")>()),
-  releaseUncommittedHarnessLane: (...args: unknown[]) => releaseUncommittedHarnessLaneMock(...args),
+  markUncommittedHarnessLaneUnknown: (...args: unknown[]) => markUncommittedHarnessLaneUnknownMock(...args),
 }));
 
 // The project catalog is the one skills dependency the runner reaches out to
@@ -683,12 +683,32 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         },
       ],
     };
+    const commit = {
+      ownerType: "swarm-chat" as const,
+      chatSessionId: "synth_run-1_p1_0",
+      leaseId: "lease-1",
+      expectedStateVersion: 1,
+      harnessId: "claude-code" as const,
+      harnessSessionId: "hs-1",
+      resumeState: {},
+      computerId: "computer-1",
+      runtimeFingerprint: "fp-1",
+    };
     runAssistantTurnMock.mockImplementation(async (opts: any) => {
       opts.onEngineError?.({
         message: "Invalid model configuration",
         rawText: "{}",
       });
-      return { messages: opts.messages, turnTrace: failedTrace };
+      return {
+        messages: opts.messages,
+        turnTrace: failedTrace,
+        harnessSessionCommit: commit,
+        harnessRequestId: "request-1",
+      };
+    });
+    persistChatSessionToConvexMock.mockResolvedValueOnce({
+      outcome: "failed",
+      failureKind: "http",
     });
     const args = baseAdapter();
     const result = await runSyntheticHostSession(args as never);
@@ -702,6 +722,9 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         turnTrace: failedTrace,
         sessionMessages: [{ role: "user", content: "draw me a box" }],
       }),
+    );
+    expect(markUncommittedHarnessLaneUnknownMock).toHaveBeenCalledWith(
+      expect.objectContaining({ commit, requestId: "request-1" }),
     );
   });
 
@@ -1585,7 +1608,7 @@ describe("runSyntheticHostSession — execution budgets", () => {
     };
     const partial = partialOnAbort(true);
     runAssistantTurnMock.mockImplementation(async (opts: Parameters<typeof partial>[0]) => ({
-      ...await partial(opts), harnessSessionCommit: commit,
+      ...await partial(opts), harnessSessionCommit: commit, harnessRequestId: "request-1",
     }));
     if (failure === "throw") persistChatSessionToConvexMock.mockRejectedValue(new Error("fixture unavailable"));
     else persistChatSessionToConvexMock.mockResolvedValue({ outcome: "failed", failureKind: "http" });
@@ -1593,8 +1616,8 @@ describe("runSyntheticHostSession — execution budgets", () => {
     adapter.budgets = budgetsWith({ turnTimeoutMs: 20 });
     const result = await runSyntheticHostSession(adapter);
     expect(result.errorReason).toBe("turn_timeout");
-    expect(releaseUncommittedHarnessLaneMock).toHaveBeenCalledTimes(1);
-    expect(releaseUncommittedHarnessLaneMock).toHaveBeenCalledWith(expect.objectContaining({ commit }));
+    expect(markUncommittedHarnessLaneUnknownMock).toHaveBeenCalledTimes(1);
+    expect(markUncommittedHarnessLaneUnknownMock).toHaveBeenCalledWith(expect.objectContaining({ commit, requestId: "request-1" }));
     expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
   });
 
