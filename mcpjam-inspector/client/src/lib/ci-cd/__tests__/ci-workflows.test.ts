@@ -23,7 +23,7 @@ describe("buildConformanceWorkflow", () => {
     const { yaml } = buildConformanceWorkflow({
       url: "https://mcp.example.com/mcp",
       suites: ["protocol", "apps"],
-      needsToken: false,
+      tokenHeader: null,
     });
     expect(yaml).toContain('MCP_SERVER_URL: "https://mcp.example.com/mcp"');
     expect(yaml).toContain("--suite protocol --suite apps");
@@ -35,11 +35,39 @@ describe("buildConformanceWorkflow", () => {
       url: "https://mcp.example.com/mcp",
       suites: ["protocol"],
       protocolVersion: "2025-06-18",
-      needsToken: true,
+      tokenHeader: "Authorization",
     });
     expect(yaml).toContain("MCP_SERVER_TOKEN: ${{ secrets.MCP_SERVER_TOKEN }}");
     expect(yaml).toContain('--access-token "$MCP_SERVER_TOKEN"');
     expect(yaml).toContain("--protocol-version 2025-06-18");
+  });
+});
+
+describe("pull request guard", () => {
+  it("skips fork and Dependabot pull requests, which get no secrets", () => {
+    for (const { yaml } of [
+      buildEvalsWorkflow({ projectId: "p", suiteId: "s" }),
+      buildConformanceWorkflow({
+        url: "https://mcp.example.com/mcp",
+        suites: ["protocol"],
+        tokenHeader: null,
+      }),
+    ]) {
+      expect(yaml).toContain(
+        "github.event.pull_request.head.repo.full_name == github.repository",
+      );
+      expect(yaml).toContain("github.actor != 'dependabot[bot]'");
+    }
+  });
+
+  it("sends an API key or cookie credential in its own header", () => {
+    const { yaml } = buildConformanceWorkflow({
+      url: "https://mcp.example.com/mcp",
+      suites: ["protocol"],
+      tokenHeader: "X-API-Key",
+    });
+    expect(yaml).toContain('--header "X-API-Key: $MCP_SERVER_TOKEN"');
+    expect(yaml).not.toContain("--access-token");
   });
 });
 

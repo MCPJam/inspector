@@ -4,6 +4,7 @@ import {
   buildConformanceWorkflow,
   ciConformanceSuites,
   SERVER_TOKEN_SECRET,
+  type ServerTokenHeader,
 } from "@/lib/ci-cd/ci-workflows";
 import {
   CiStep,
@@ -17,8 +18,8 @@ export type ConformanceCiTarget = {
   url: string;
   suites: string[];
   protocolVersion?: string;
-  /** The server needs a bearer token, which CI reads from a GitHub secret. */
-  needsToken: boolean;
+  /** The header carrying the server's credential, which CI reads from a GitHub secret. */
+  tokenHeader: ServerTokenHeader | null;
 };
 
 export function ConformanceRunInCi({
@@ -33,7 +34,7 @@ export function ConformanceRunInCi({
       testId="conformance-run-in-ci"
       description="Check this server on every pull request with GitHub Actions."
     >
-      {target.needsToken ? (
+      {target.tokenHeader ? (
         <>
           <CiStep number={1} title="Add your server token to GitHub">
             <p className="text-sm text-muted-foreground">
@@ -54,13 +55,49 @@ export function ConformanceRunInCi({
   );
 }
 
-const AUTH_HEADERS = ["authorization", "x-api-key", "cookie"];
+const TOKEN_HEADERS: Record<string, ServerTokenHeader> = {
+  authorization: "Authorization",
+  "x-api-key": "X-API-Key",
+  cookie: "Cookie",
+};
 
-function hasCredentialHeader(headers: HeadersInit | undefined): boolean {
-  if (!headers) return false;
-  return [...new Headers(headers).keys()].some((name) =>
-    AUTH_HEADERS.includes(name.toLowerCase()),
-  );
+function credentialHeader(
+  headers: HeadersInit | undefined,
+): ServerTokenHeader | null {
+  if (!headers) return null;
+  for (const name of new Headers(headers).keys()) {
+    const header = TOKEN_HEADERS[name.toLowerCase()];
+    if (header) return header;
+  }
+  return null;
+}
+
+/**
+ * A URL the workflow file can carry: public, with no credential in it, and
+ * nothing GitHub would evaluate as an expression.
+ */
+function ciServerUrl(raw: string): string | null {
+  if (raw.includes("${{")) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.username || url.password || url.search) return null;
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host === "::1" ||
+    host === "0.0.0.0" ||
+    /^127\./.test(host)
+  ) {
+    return null;
+  }
+  return url.toString();
 }
 
 /** What CI needs to repeat a saved run, or null when it cannot run there. */
@@ -71,12 +108,13 @@ export function conformanceCiTarget(
 ): ConformanceCiTarget | null {
   const config = server?.config;
   if (!config || !("url" in config) || !config.url) return null;
+  const url = ciServerUrl(String(config.url));
+  if (!url) return null;
   const suites = ciConformanceSuites(suiteKinds);
   if (suites.length === 0) return null;
-  const needsToken =
-    Boolean(server.oauthTokens) ||
-    Boolean(config.accessToken) ||
-    Boolean(config.refreshToken) ||
-    hasCredentialHeader(config.requestInit?.headers);
-  return { url: String(config.url), suites, protocolVersion, needsToken };
+  const tokenHeader =
+    server.oauthTokens || config.accessToken || config.refreshToken
+      ? "Authorization"
+      : credentialHeader(config.requestInit?.headers);
+  return { url, suites, protocolVersion, tokenHeader };
 }

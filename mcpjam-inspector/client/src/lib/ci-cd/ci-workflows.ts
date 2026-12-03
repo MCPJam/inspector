@@ -7,6 +7,9 @@ export const CI_DOCS_URL = "https://docs.mcpjam.com/run-tests-in-ci-cd";
 export const EVALS_API_KEY_SECRET = "MCPJAM_API_KEY";
 export const SERVER_TOKEN_SECRET = "MCP_SERVER_TOKEN";
 
+/** Where the server reads its credential. Authorization takes a bearer token. */
+export type ServerTokenHeader = "Authorization" | "X-API-Key" | "Cookie";
+
 export type CiWorkflow = { path: string; fileName: string; yaml: string };
 
 /** Quotes a value for YAML so names with `:` or `#` stay one string. */
@@ -29,7 +32,9 @@ export function buildEvalsWorkflow({
     "",
     "jobs:",
     "  mcp-evals:",
-    "    if: github.event.pull_request.head.repo.full_name == github.repository",
+    "    if: >-",
+    "      github.event.pull_request.head.repo.full_name == github.repository &&",
+    "      github.actor != 'dependabot[bot]'",
     "    runs-on: ubuntu-latest",
     "    timeout-minutes: 60",
     "    steps:",
@@ -58,18 +63,24 @@ export function buildConformanceWorkflow({
   url,
   suites,
   protocolVersion,
-  needsToken,
+  tokenHeader,
 }: {
   url: string;
   suites: readonly string[];
   protocolVersion?: string;
-  needsToken: boolean;
+  tokenHeader: ServerTokenHeader | null;
 }): CiWorkflow {
+  const tokenArgs =
+    tokenHeader === "Authorization"
+      ? [`--access-token "$${SERVER_TOKEN_SECRET}"`]
+      : tokenHeader
+        ? [`--header "${tokenHeader}: $${SERVER_TOKEN_SECRET}"`]
+        : [];
   const args = [
     'npx -y @mcpjam/cli@latest conformance run --url "$MCP_SERVER_URL"',
     ...suites.map((suite) => `--suite ${suite}`),
     ...(protocolVersion ? [`--protocol-version ${protocolVersion}`] : []),
-    ...(needsToken ? [`--access-token "$${SERVER_TOKEN_SECRET}"`] : []),
+    ...tokenArgs,
     "--format human",
   ];
   const yaml = [
@@ -79,6 +90,9 @@ export function buildConformanceWorkflow({
     "",
     "jobs:",
     "  mcp-conformance:",
+    "    if: >-",
+    "      github.event.pull_request.head.repo.full_name == github.repository &&",
+    "      github.actor != 'dependabot[bot]'",
     "    runs-on: ubuntu-latest",
     "    steps:",
     "      - uses: actions/setup-node@v4",
@@ -87,7 +101,7 @@ export function buildConformanceWorkflow({
     "      - name: Run MCPJam conformance",
     "        env:",
     `          MCP_SERVER_URL: ${yamlString(url)}`,
-    ...(needsToken
+    ...(tokenHeader
       ? [
           `          ${SERVER_TOKEN_SECRET}: \${{ secrets.${SERVER_TOKEN_SECRET} }}`,
         ]

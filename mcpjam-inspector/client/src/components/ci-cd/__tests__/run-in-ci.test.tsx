@@ -35,7 +35,7 @@ describe("ConformanceRunInCi", () => {
       server({ url: "https://mcp.example.com/mcp" }),
       ["protocol", "oauth"],
     );
-    expect(target).toMatchObject({ suites: ["protocol"], needsToken: false });
+    expect(target).toMatchObject({ suites: ["protocol"], tokenHeader: null });
     render(<ConformanceRunInCi target={target!} />);
     fireEvent.click(screen.getByRole("button", { name: "Run in CI/CD" }));
     expect(
@@ -59,6 +59,16 @@ describe("ConformanceRunInCi", () => {
     expect(
       screen.getByRole("button", { name: "Copy MCP_SERVER_TOKEN" }),
     ).toBeTruthy();
+  });
+
+  it.each([
+    "http://localhost:3000/mcp",
+    "http://127.0.0.1:3000/mcp",
+    "https://user:pass@mcp.example.com/mcp",
+    "https://mcp.example.com/mcp?token=abc",
+    "https://mcp.example.com/${{ secrets.X }}",
+  ])("is unavailable for a URL CI cannot use safely: %s", (url) => {
+    expect(conformanceCiTarget(server({ url }), ["protocol"])).toBe(null);
   });
 
   it("is unavailable for a stdio server", () => {
