@@ -2,8 +2,8 @@ import { useMemo } from "react";
 import type { ConformanceProbes } from "./use-conformance-probes";
 
 /**
- * Protocol inputs are shared; local Tasks settings, the log level filtering
- * advice's own tool and the OAuth insufficient-scope tool take precedence.
+ * Protocol inputs are shared; local Tasks settings and the log level
+ * filtering advice's own tool take precedence.
  */
 export function mergeConformanceInputs(
   shared: ConformanceProbes,
@@ -15,9 +15,6 @@ export function mergeConformanceInputs(
     ...(local.tasksOverrides ? { tasksOverrides: local.tasksOverrides } : {}),
     ...(local.logLevelOverride
       ? { logLevelOverride: local.logLevelOverride }
-      : {}),
-    ...(local.insufficientScopeProbe
-      ? { insufficientScopeProbe: local.insufficientScopeProbe }
       : {}),
   };
 }
