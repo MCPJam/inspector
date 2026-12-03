@@ -7,6 +7,7 @@ import * as errorReporting from "@/lib/error-reporting";
 import userEvent from "@testing-library/user-event";
 import { executeInspectorCommand } from "@/lib/inspector-command-handlers";
 import { readSurfaceSnapshot } from "@/lib/webmcp/surface-snapshot-registry";
+import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
 import type {
   InspectorCommand,
   InspectorCommandResponse,
@@ -1198,7 +1199,7 @@ describe("EvaluateTab", () => {
     expect(mocks.handleRerun).not.toHaveBeenCalled();
   });
 
-  it("passes eval iteration limit disabled state into the suite view", () => {
+  it("offers upgrade options while the eval iteration limit blocks launches", async () => {
     mocks.evalIterationQuota = {
       used: 25,
       allowed: 25,
@@ -1208,12 +1209,34 @@ describe("EvaluateTab", () => {
 
     render(<EvaluateTab projectId="ws-1" />);
 
-    expect(screen.queryByText(/eval iterations/i)).not.toBeInTheDocument();
     expect(mocks.suiteIterationsView.mock.calls.at(-1)?.[0]).toMatchObject({
       evalRunsDisabledReason: expect.stringMatching(
         /^Eval iteration limit reached\. Resets /,
       ),
     });
+    await userEvent.click(
+      screen.getByRole("button", { name: "See upgrade options" }),
+    );
+    expect(usePlanLimitDialogStore.getState().limit).toMatchObject({
+      kind: "evalIterations",
+      organizationId: "org-1",
+      origin: "evals",
+      ...mocks.evalIterationQuota,
+    });
+    expect(mocks.handleRerun).not.toHaveBeenCalled();
+    usePlanLimitDialogStore.getState().close();
+  });
+
+  it("hides upgrade options while eval iterations are available", () => {
+    mocks.evalIterationQuota = {
+      used: 24,
+      allowed: 25,
+      resetsAt: Date.UTC(2026, 5, 2),
+      windowKind: "day",
+    };
+    render(<EvaluateTab projectId="ws-1" />);
+
+    expect(screen.queryByRole("button", { name: "See upgrade options" })).toBeNull();
   });
 
   it("fetches eval iteration quota for guest org sessions", () => {
