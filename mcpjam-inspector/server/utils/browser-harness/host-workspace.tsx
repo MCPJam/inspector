@@ -56,6 +56,9 @@ export function mountHarnessWorkspace(
                   typeof message.text === "string")),
           )
       : [];
+    const hasConversationText = messages.some(
+      (message) => message.role !== "app" && message.text.trim().length > 0,
+    );
     container.classList.toggle("dark", presentation.theme === "dark");
     const transcript = (
       <div className="run-conversation">
@@ -165,7 +168,12 @@ export function mountHarnessWorkspace(
                 {transcript}
               </ClientWorkspace>
             ) : (
-              <RunHostWorkspace transcript={transcript} appPanel={appPanel} appOpen={appOpen && !controlsOnly} />
+              <RunHostWorkspace
+                transcript={transcript}
+                appPanel={appPanel}
+                appOpen={appOpen && !controlsOnly}
+                hasConversationText={hasConversationText}
+              />
             )}
           </HostStyledShell>
         </PreferencesStoreProvider>
