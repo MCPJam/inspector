@@ -30,13 +30,18 @@ class EngineError(DriverError):
 
     code = -32000
 
-
-class EvalReportingError(EngineError):
-    """Saving results to MCPJam failed. Mirrors ``EvalReportingError``."""
+    @property
+    def engine_code(self) -> str | int | None:
+        """The engine error's own ``code`` (``code`` is the driver protocol's)."""
+        return self.data.get("code")
 
     def _field(self, name: str) -> Any:
         fields = self.data.get("fields")
         return cast(dict[str, Any], fields).get(name) if isinstance(fields, dict) else None
+
+
+class EvalReportingError(EngineError):
+    """Saving results to MCPJam failed. Mirrors ``EvalReportingError``."""
 
     @property
     def status_code(self) -> int | None:
@@ -59,8 +64,33 @@ class EvalReportingError(EngineError):
         return self._field("isReportingBackendIncompatible") is True
 
 
+class SuiteFileRunError(EngineError):
+    """A suite file couldn't run. Mirrors ``SuiteFileRunError``: ``engine_code``
+    is its stable code, ``phase`` and ``category`` say where and why."""
+
+    @property
+    def phase(self) -> str | None:
+        return self._field("phase")
+
+    @property
+    def category(self) -> str | None:
+        return self._field("category")
+
+    @property
+    def details(self) -> dict[str, Any] | None:
+        return self._field("details")
+
+    @property
+    def partial_result(self) -> dict[str, Any] | None:
+        """The evidence gathered before the run stopped, when there is any."""
+        return self._field("partialResult")
+
+
 #: Engine errors that get their own class, by their JavaScript name.
-_ENGINE_ERRORS: dict[str, type[EngineError]] = {"EvalReportingError": EvalReportingError}
+_ENGINE_ERRORS: dict[str, type[EngineError]] = {
+    "EvalReportingError": EvalReportingError,
+    "SuiteFileRunError": SuiteFileRunError,
+}
 
 
 class ProtocolMismatchError(DriverError):
@@ -156,6 +186,11 @@ class DriverProtocolError(DriverExitedError):
 
 class DriverNotFoundError(MCPJamError):
     """No driver bundle or Node runtime could be found."""
+
+
+class NodeStartError(DriverNotFoundError):
+    """The bundled Node couldn't start because this system is older than the
+    oldest one it runs on (glibc 2.28, macOS 13.5)."""
 
 
 class NodeVersionError(MCPJamError):

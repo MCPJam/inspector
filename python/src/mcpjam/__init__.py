@@ -20,6 +20,7 @@ from ._api import (
     step_count_is,
 )
 from ._generated.protocol import (
+    STANDARD_CHECKS,
     CustomProvider,
     EvalExpectedToolCall,
     EvalMatchOptions,
@@ -42,10 +43,12 @@ from ._generated.protocol import (
     RequestOptions,
     RetryPolicy,
     RunEvaluator,
+    RunSuiteFileOptions,
     StdioServerConfig,
     StopCondition,
     TokenUsage,
     ToolCall,
+    all_gating_evaluators_passed,
     create_custom_provider,
     evaluate_tool_calls,
     parse_llm_string,
@@ -55,6 +58,7 @@ from ._generated.protocol import (
     report_eval_results_safely,
     resolve_match_options,
     supported_reasoning_efforts,
+    trace_message_part_indicates_tool_failure,
 )
 from ._runtime.driver import Driver
 from ._runtime.errors import (
@@ -72,11 +76,14 @@ from ._runtime.errors import (
     InvalidParamsError,
     MCPJamError,
     MethodNotFoundError,
+    NodeStartError,
     NodeVersionError,
     NotInitializedError,
     ProtocolMismatchError,
+    SuiteFileRunError,
     SyncCallInLoopError,
 )
+from ._runtime.locate import engine_version as _engine_version
 from ._runtime.remote import call_timeout
 from ._runtime.remote import close_default_driver as close
 from .auth import OAuthClientProvider
@@ -85,6 +92,16 @@ from .evaluators import assertion, evaluator, judge
 from .in_process import InProcessServer, InProcessServerError, serve_in_process, serve_in_process_sync
 from .reporting import EvalRunReporter, create_eval_run_reporter, upload_eval_artifact
 from .results import assert_call_tool_result, is_call_tool_result
+from .suite_files import (
+    StructuredRunReport,
+    format_local_eval_run_summary,
+    is_call_tool_result_error,
+    mint_case_id,
+    render_structured_run_html,
+    render_structured_run_json,
+    render_structured_run_junit_xml,
+    run_suite_file,
+)
 from .validators import (
     match_any_tool_call,
     match_no_tool_calls,
@@ -101,6 +118,9 @@ try:
     __version__ = _metadata.version("mcpjam")
 except _metadata.PackageNotFoundError:
     __version__ = "0.0.0"
+
+#: The ``@mcpjam/sdk`` engine this package's driver was built from.
+__engine_version__ = _engine_version()
 
 __all__ = [
     "CallbackFailedError",
@@ -143,6 +163,7 @@ __all__ = [
     "MCPJamError",
     "MCPJamReportingConfig",
     "MethodNotFoundError",
+    "NodeStartError",
     "NodeVersionError",
     "NotInitializedError",
     "OAuthClientProvider",
@@ -154,13 +175,19 @@ __all__ = [
     "RequestOptions",
     "RetryPolicy",
     "RunEvaluator",
+    "RunSuiteFileOptions",
+    "STANDARD_CHECKS",
     "StdioServerConfig",
     "StopCondition",
+    "StructuredRunReport",
+    "SuiteFileRunError",
     "SyncCallInLoopError",
     "TokenUsage",
     "ToolCall",
     "ToolList",
+    "__engine_version__",
     "__version__",
+    "all_gating_evaluators_passed",
     "assert_call_tool_result",
     "assertion",
     "call_timeout",
@@ -169,8 +196,10 @@ __all__ = [
     "create_eval_run_reporter",
     "evaluate_tool_calls",
     "evaluator",
+    "format_local_eval_run_summary",
     "has_tool_call",
     "is_call_tool_result",
+    "is_call_tool_result_error",
     "judge",
     "match_any_tool_call",
     "match_no_tool_calls",
@@ -181,17 +210,23 @@ __all__ = [
     "match_tool_call_with_partial_args",
     "match_tool_calls",
     "match_tool_calls_subset",
+    "mint_case_id",
     "parse_llm_string",
     "reasoning_effort_provider_options",
     "release_mcpjam_model_leases",
+    "render_structured_run_html",
+    "render_structured_run_json",
+    "render_structured_run_junit_xml",
     "report_eval_results",
     "report_eval_results_safely",
     "resolve_match_options",
+    "run_suite_file",
     "select_elicitation_form_schema",
     "serve_in_process",
     "serve_in_process_sync",
     "step_count_is",
     "supported_reasoning_efforts",
+    "trace_message_part_indicates_tool_failure",
     "upload_eval_artifact",
     "validators",
 ]

@@ -67,16 +67,28 @@ const STATUS_REASON: Partial<Record<AttemptStatus, string>> = {
 };
 
 /**
- * True when the attempt row says something a reader can use. A bare unknown
- * code with no message humanizes to "failed for an unknown reason", which is
- * worse than the status sentence.
+ * Use the recorded message or a code with its own diagnosis. A bare unknown
+ * code adds nothing to the attempt's status.
  */
-export function hasRecordedReason(
+function describeRecordedReason(
   errorCode: string | null | undefined,
   errorMessage: string | null | undefined,
-): boolean {
-  if (errorMessage?.trim()) return true;
-  return humanizeSwarmAttemptError(null, errorCode).code !== undefined;
+  modelId?: string,
+) {
+  if (!errorCode && !errorMessage?.trim()) return undefined;
+  const error = describeSwarmAttemptFailure(
+    errorMessage,
+    errorCode,
+    providerLabelForModelId(modelId),
+  );
+  if (
+    errorMessage?.trim() ||
+    error.slug !== "swarm/attempt_failed" ||
+    humanizeSwarmAttemptError(null, errorCode).code !== undefined
+  ) {
+    return error;
+  }
+  return undefined;
 }
 
 /**
@@ -95,6 +107,7 @@ export function SwarmSessionNotRun({
   errorMessage?: string | null;
   modelId?: string;
 }) {
+  const error = describeRecordedReason(errorCode, errorMessage, modelId);
   return (
     <div
       role="status"
@@ -110,18 +123,12 @@ export function SwarmSessionNotRun({
           server was tested.
         </p>
       </div>
-      {hasRecordedReason(errorCode, errorMessage) ? (
+      {error ? (
         <div
           className="w-full text-left"
           data-testid="swarm-session-not-run-reason"
         >
-          <ErrorCard
-            error={describeSwarmAttemptFailure(
-              errorMessage,
-              errorCode,
-              providerLabelForModelId(modelId),
-            )}
-          />
+          <ErrorCard error={error} />
         </div>
       ) : (
         <p
@@ -163,8 +170,8 @@ export function SwarmSessionAttemptFailure({
 /**
  * Why a wave's sessions never ran, in one sentence, for the Findings summary.
  *
- * Reasons merge across runs by (code, message), so a refusal that hit every
- * goal reads once, and the most common one is named. When it does not cover
+ * Reasons merge across runs by the sentence they render, so a refusal that hit
+ * every goal reads once, and the most common one is named. When it does not cover
  * every session that never ran, the sentence says how many it does. `null`
  * when nothing was refused, or when no attempt recorded a usable reason: the
  * summary above already counts those sessions, and "unknown" adds nothing.
@@ -174,27 +181,25 @@ export function describeLaunchFailures(
 ): string | null {
   if (!failures?.length) return null;
   let notRun = 0;
-  const merged = new Map<string, RunLaunchFailures["reasons"][number]>();
+  const merged = new Map<string, number>();
   for (const run of failures) {
     notRun += run.sessionsNotRun;
     for (const reason of run.reasons) {
-      if (!hasRecordedReason(reason.errorCode, reason.errorMessage)) continue;
-      const key = JSON.stringify([reason.errorCode, reason.errorMessage]);
-      const seen = merged.get(key);
-      if (seen) seen.count += reason.count;
-      else merged.set(key, { ...reason });
+      const error = describeRecordedReason(
+        reason.errorCode,
+        reason.errorMessage,
+      );
+      if (!error) continue;
+      const sentence = error.oneLine;
+      merged.set(sentence, (merged.get(sentence) ?? 0) + reason.count);
     }
   }
-  const top = [...merged.values()].sort((a, b) => b.count - a.count)[0];
+  const top = [...merged].sort((a, b) => b[1] - a[1])[0];
   if (!top || notRun === 0) return null;
-  const sentence = describeSwarmAttemptFailure(
-    top.errorMessage,
-    top.errorCode,
-    providerLabelForModelId(undefined),
-  ).oneLine;
-  return top.count >= notRun
+  const [sentence, count] = top;
+  return count >= notRun
     ? sentence
-    : `${sentence} (${top.count} of the ${notRun} sessions that didn't run)`;
+    : `${sentence} (${count} of the ${notRun} sessions that didn't run)`;
 }
 
 /** The list-row mark for a session that never ran, in place of a preview. */

@@ -10,6 +10,7 @@ import {
   type TestStep,
 } from "@/shared/steps";
 import { computeIterationResult } from "./pass-criteria";
+import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
 import {
   comparisonKey,
   selectionConfigKey,
@@ -24,6 +25,11 @@ import type {
 } from "./types";
 import type { TraceEnvelope } from "./trace-viewer-adapter";
 import { modelTarget, modelTargetKey } from "@/lib/model-target";
+import {
+  resolveQuickRunIterationModelValue,
+  type QuickRunExecutionSummaryEntry,
+} from "./quick-run-summary";
+import { reconcileQuickRunSummaryHistoryRecords } from "./quick-run-summary-reconciliation";
 
 /**
  * The provider names a trace's snapshot may legitimately carry.
@@ -300,6 +306,11 @@ function areCompareRunRecordsEquivalent(
       existing.model !== next.model ||
       existing.status !== next.status ||
       existing.error !== next.error ||
+      existing.quickRunExecutionSummary !== next.quickRunExecutionSummary ||
+      existing.quickRunCompareRunId !== next.quickRunCompareRunId ||
+      existing.quickRunCompareAnchorIterationId !==
+        next.quickRunCompareAnchorIterationId ||
+      existing.attemptId !== next.attemptId ||
       existing.startedAt !== next.startedAt ||
       existing.completedAt !== next.completedAt ||
       existing.result !== next.result ||
@@ -546,6 +557,11 @@ export function buildHistoricalCompareRunRecords(params: {
   testCase?: Pick<EvalCase, "models"> | null;
   existingRecords?: Record<string, CompareRunRecord>;
   preferredIteration?: EvalIteration | null;
+  quickRunCompareAnchorIterationId?: string | null;
+  activeQuickRunCompareRunId?: string | null;
+  quickRunExecutionSummary?: QuickRunExecutionSummary;
+  quickRunExecutionMessage?: string;
+  quickRunExecutionSummaries?: QuickRunExecutionSummaryEntry[];
   /** The picker value a saved entry reads back as (default `provider/model`). */
   entryValue?: (entry: CompareCaseModelEntry) => string;
 }) {
@@ -556,6 +572,11 @@ export function buildHistoricalCompareRunRecords(params: {
     testCase,
     existingRecords = {},
     preferredIteration = null,
+    quickRunCompareAnchorIterationId,
+    activeQuickRunCompareRunId,
+    quickRunExecutionSummary,
+    quickRunExecutionMessage,
+    quickRunExecutionSummaries,
     entryValue = defaultCaseEntryValue,
   } = params;
 
@@ -568,17 +589,35 @@ export function buildHistoricalCompareRunRecords(params: {
     (key) => !selectedSet.has(key),
   );
   const preserveCompletedIterations = preferredIteration == null;
+  const executionSummaries = quickRunExecutionSummaries ??
+    (preferredIteration && quickRunExecutionSummary
+      ? [
+          {
+            iterationId: preferredIteration._id,
+            summary: quickRunExecutionSummary,
+            message: quickRunExecutionMessage,
+          },
+        ]
+      : []);
 
   // Keep only rows for the current compare selection; drop stale model keys.
   const nextRecords: Record<string, CompareRunRecord> = {};
   for (const modelValue of selectedModelValues) {
     const existing = existingRecords[modelValue];
-    if (existing && (preserveCompletedIterations || !existing.iteration)) {
+    if (
+      existing &&
+      (preserveCompletedIterations || !existing.iteration ||
+        existing.quickRunExecutionSummary)
+    ) {
       nextRecords[modelValue] = existing;
     }
   }
 
-  if (iterations.length === 0) {
+  if (
+    iterations.length === 0 &&
+    !preferredIteration &&
+    executionSummaries.length === 0
+  ) {
     return hadKeysNotInSelection ? nextRecords : existingRecords;
   }
 
@@ -621,12 +660,18 @@ export function buildHistoricalCompareRunRecords(params: {
       : quickRunIterations.length > 0
         ? quickRunIterations
         : sortedIterations;
+  const persistedIterations =
+    preferredIteration &&
+    !sortedIterations.some((iteration) => iteration._id === preferredIteration._id)
+      ? [preferredIteration, ...sortedIterations]
+      : sortedIterations;
 
   for (const iteration of sourceIterations) {
-    const modelValue = resolveIterationModelValue(
-      iteration,
-      testCase,
-      entryValue,
+    const modelValue = resolveQuickRunIterationModelValue(
+      resolveIterationModelValue(iteration, null, entryValue),
+      executionSummaries.find((execution) => execution.iterationId === iteration._id)
+        ?.modelValue,
+      resolveIterationModelValue(iteration, testCase, entryValue),
     );
     if (!modelValue || latestIterationByModel.has(modelValue)) {
       continue;
@@ -634,34 +679,28 @@ export function buildHistoricalCompareRunRecords(params: {
     latestIterationByModel.set(modelValue, iteration);
   }
 
-  let changed = false;
-
-  for (const modelValue of selectedModelValues) {
-    if (preserveCompletedIterations && nextRecords[modelValue]?.iteration) {
-      continue;
-    }
-
-    // In-flight or user-stopped compare rows have no `iteration` yet; do not
-    // backfill from `recentIterations` or we show the wrong run's trace/latency.
-    if (
-      nextRecords[modelValue]?.status === "running" ||
-      nextRecords[modelValue]?.status === "cancelled"
-    ) {
-      continue;
-    }
-
-    const iteration = latestIterationByModel.get(modelValue);
-    if (!iteration) {
-      continue;
-    }
-
-    nextRecords[modelValue] = buildCompareRunRecord({
-      modelValue,
-      modelLabel: resolveModelOptionLabel(modelValue, modelLabelByValue),
-      iteration,
-    });
-    changed = true;
-  }
+  const changed = reconcileQuickRunSummaryHistoryRecords({
+    selectedModelValues,
+    modelLabelByValue,
+    resolveModelOptionLabel,
+    nextRecords,
+    existingRecords,
+    preserveCompletedIterations,
+    preferredIteration,
+    quickRunCompareAnchorIterationId,
+    activeQuickRunCompareRunId,
+    latestIterationByModel,
+    persistedIterations,
+    executionSummaries,
+    quickRunExecutionMessage,
+    resolveModelValue: (iteration, executionModelValue) =>
+      resolveQuickRunIterationModelValue(
+        resolveIterationModelValue(iteration, null, entryValue),
+        executionModelValue,
+        resolveIterationModelValue(iteration, testCase, entryValue),
+      ) ?? null,
+    buildRecord: buildCompareRunRecord,
+  });
 
   return changed || hadKeysNotInSelection
     ? areCompareRunRecordsEquivalent(existingRecords, nextRecords)
@@ -817,7 +856,8 @@ export function buildCompareRunRecord(params: {
     modelLabel,
     provider,
     model,
-    status: result === "pending" ? "running" : "completed",
+    status: iteration.status === "pending" ? "running"
+      : iteration.status === "left_recording" ? "failed" : iteration.status,
     iteration,
     error,
     startedAt: startedAt ?? iteration.startedAt ?? iteration.createdAt,

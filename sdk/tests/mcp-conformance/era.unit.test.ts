@@ -114,6 +114,7 @@ describe("CHECK_ERAS map", () => {
     ];
     const bothEras: MCPCheckId[] = [
       "capabilities-consistent",
+      "logging-capability-declared",
       // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.
       "localhost-host-rebinding-rejected",
       "post-response-content-type",
@@ -188,10 +189,12 @@ describe("modern checks on a legacy run", () => {
 
     const config = normalize({ fetchFn });
     // The output-schema check is left out: it runs on the 2025 revisions.
+    // The handshake and declared-list checks are client-backed, not raw.
     const modernIds = MCP_CHECK_IDS.filter(
       (id): id is MCPCheckId =>
         id.startsWith("modern-") &&
         id !== "modern-client-handshake" &&
+        id !== "modern-declared-list-answered" &&
         CHECK_ERAS[id].length === 1
     );
     const results = await runModernChecks(

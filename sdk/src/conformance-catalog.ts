@@ -47,6 +47,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Logging Set Level",
     description: "Server accepts logging/setLevel requests.",
   },
+  "logging-capability-declared": {
+    title: "Logging capability declared",
+    description:
+      "Servers that send log messages must declare the logging capability.",
+  },
   "completion-complete": {
     title: "Completion Complete",
     description: "Server responds to completion/complete requests.",
@@ -54,7 +59,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "capabilities-consistent": {
     title: "Capabilities Consistent",
     description:
-      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing, and on 2026-07-28 a declared listing answers.",
+      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
   },
   "tools-list": {
     title: "Tools List",
@@ -126,9 +131,15 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "server/discover returns the supported protocol versions, capabilities, and server identity.",
   },
+  "modern-declared-list-answered": {
+    title: "Declared Lists Answered",
+    description:
+      "A server that declares tools, prompts or resources answers that list call with the list.",
+  },
   "modern-result-type-present": {
     title: "Modern Result Type",
-    description: "Every modern result carries the wire member resultType.",
+    description:
+      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",
