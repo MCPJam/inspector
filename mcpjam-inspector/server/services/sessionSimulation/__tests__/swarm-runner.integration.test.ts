@@ -714,10 +714,12 @@ describe("swarm harness persistence failures without a usable receipt", () => {
 
     await startJourneyRun(persistenceHarnessOptions());
 
-    const turnPersistAttempts = posted("/ingest-chat").filter(([, init]) =>
-      JSON.parse(String(init?.body)).harnessSessionCommit,
-    );
-    expect(turnPersistAttempts).toHaveLength(3);
+    const ingests = posted("/ingest-chat").map(([, init]) => JSON.parse(String(init?.body)));
+    expect(ingests.filter((body) => body.harnessSessionCommit)).toHaveLength(3);
+    for (const body of ingests.filter((body) => !body.harnessSessionCommit)) {
+      expect(body.sessionMessages).toEqual([]);
+      expect(body.turnTrace).toBeUndefined();
+    }
     expect(posted("/session-state/unknown-result")).toHaveLength(1);
     expect(posted("/session-state/release")).toHaveLength(0);
     expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(1);

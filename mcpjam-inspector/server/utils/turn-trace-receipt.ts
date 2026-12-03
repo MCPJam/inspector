@@ -54,7 +54,7 @@ export function matchingTurnTraceReceipt(
   const receipt = parsed.turnTraceReceipt as Record<string, unknown> | undefined;
   if (
     typeof receipt?.chatSessionId === "string" &&
-    typeof receipt.sessionId === "string" &&
+    typeof receipt.sessionId === "string" && receipt.sessionId.trim().length > 0 &&
     typeof receipt.turnId === "string" &&
     typeof receipt.updateId === "string" &&
     (receipt.previousUpdateId === null ||
@@ -76,34 +76,30 @@ export function matchingTurnTraceReceipt(
   return undefined;
 }
 
-export function confirmsTranscriptCommit(body: unknown): boolean {
+interface IngestSuccess {
+  version: number;
+  skipped?: boolean;
+  duplicateTurn?: boolean;
+  sessionId?: unknown;
+}
+
+function isIngestSuccess(body: unknown): body is IngestSuccess {
   if (!body || typeof body !== "object") return false;
-  const parsed = body as {
-    version?: unknown;
-    skipped?: unknown;
-    duplicateTurn?: unknown;
-  };
-  return (
-    typeof parsed.version === "number" &&
-    (parsed.skipped !== true || parsed.duplicateTurn === true)
-  );
+  const value = body as Record<string, unknown>;
+  return typeof value.version === "number" &&
+    (value.skipped === undefined || typeof value.skipped === "boolean") &&
+    (value.duplicateTurn === undefined || typeof value.duplicateTurn === "boolean");
+}
+
+export function confirmsTranscriptCommit(body: unknown): boolean {
+  return isIngestSuccess(body) && (!body.skipped || body.duplicateTurn === true);
 }
 
 export function classifySuccessBody(
-  body: unknown,
+  parsed: unknown,
   turnTraceReceipt?: PersistedTurnTraceReceipt,
 ): PersistChatOutcome {
-  const parsed = body as
-    | {
-        skipped?: boolean;
-        duplicateTurn?: boolean;
-        version?: number;
-        sessionId?: unknown;
-      }
-    | null
-    | undefined;
-
-  if (!parsed || typeof parsed.version !== "number") {
+  if (!isIngestSuccess(parsed)) {
     return { outcome: "failed", failureKind: "protocol_error", status: 200 };
   }
   const sessionDocId =

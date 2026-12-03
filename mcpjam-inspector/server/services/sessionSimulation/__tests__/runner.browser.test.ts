@@ -597,6 +597,48 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(context.dismissCarriedWidget).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, false])("delivers the clicked widget's messages before the paired persona decision (end=%s)", async (endSession) => {
+    const browser = buildFakeBrowserContext({ computerUse: true });
+    const userInputs: string[] = [];
+    const ordinaryAssistant = runAssistantTurnMock.getMockImplementation()!;
+    runAssistantTurnMock.mockImplementation((options) => {
+      userInputs.push(options.messages.at(-1).content);
+      return ordinaryAssistant(options);
+    });
+    const click = vi.fn(async () => {
+      browser.drainFollowUps.mockResolvedValueOnce(["widget one", "widget two"]);
+      return { ok: true };
+    });
+    createBrowserSessionContextMock.mockReturnValue({
+      ...browser,
+      listPersonaAppControls: vi.fn().mockResolvedValue([{ role: "button", name: "Send" }]),
+      clickPersonaAppControl: click,
+    });
+    const adapter = baseAdapter();
+    adapter.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "open the app", endSession: false })
+      .mockResolvedValueOnce({ message: "paired text", clickIndex: 0, endSession })
+      .mockResolvedValue({ message: "", endSession: true });
+    const result = await runSyntheticHostSession({ ...adapter, maxTurns: 5, enablePersonaAppClicks: true });
+    expect(result.outcome).toBe("succeeded");
+    expect(userInputs)
+      .toEqual(["open the app", "widget one", "widget two", ...(endSession ? [] : ["paired text"])]);
+    expect(click).toHaveBeenCalledOnce();
+    expect(browser.dismissCarriedWidget).toHaveBeenCalledTimes(endSession ? 1 : 2);
+  });
+
+  it.each([undefined, "claude-code"])("counts widget follow-ups against the session assistant budget (%s)", async (harness) => {
+    const browser = buildFakeBrowserContext({ computerUse: true });
+    browser.drainFollowUps.mockResolvedValueOnce(["second", "over budget"]);
+    createBrowserSessionContextMock.mockReturnValue(browser);
+    const adapter = baseAdapter({ runtime: { harness } });
+    const result = await runSyntheticHostSession({ ...adapter, maxTurns: 2 });
+    expect(result.outcome).toBe("succeeded");
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+    expect(adapter.nextPersonaTurn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(persistChatSessionToConvexMock.mock.calls)).not.toContain("over budget");
+  });
+
   it("discovers each new view across turns without replaying a stale action", async () => {
     const listViewTools = vi.fn()
       .mockResolvedValueOnce({ viewId: "view-b", tools: [{ name: "open" }] })
@@ -1105,7 +1147,9 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     let result: Awaited<ReturnType<typeof runSyntheticHostSession>>;
     const run = runSyntheticHostSession(adapter as Parameters<typeof runSyntheticHostSession>[0]);
     try {
-      await firstRequestStarted;
+      await Promise.race([firstRequestStarted, run.then((result) => {
+        throw new Error(`Runner ended before first checkpoint: ${result.outcome}`);
+      })]);
       expect(events).toEqual(["claim:1", "commit:lease-1"]);
       expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
       expect(requestBodies[0]?.harnessSessionCommit).toEqual(firstCommit);
@@ -1114,7 +1158,8 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       releaseFirstResponse();
       result = await run;
     } finally {
-      globalThis.fetch = originalFetch;
+      releaseFirstResponse();
+      try { await run; } finally { globalThis.fetch = originalFetch; }
     }
     const persisted = persistChatSessionToConvexMock.mock.calls
       .map(([options]) => options)
@@ -1201,13 +1246,17 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       messages: [], assistantMessages: [], toolCalls: [], toolResults: [],
       harnessSessionCommit: commit, harnessRequestId: "request-without-trace",
     });
-    const result = await runSyntheticHostSession(adapter as Parameters<typeof runSyntheticHostSession>[0]);
+    const result = await runSyntheticHostSession({ ...adapter, browserArtifacts: buildFakeOutbox() });
     expect(result.outcome).toBe("failed");
     expect(markUncommittedHarnessLaneUnknownMock).toHaveBeenCalledWith(
       expect.objectContaining({ commit, requestId: "request-without-trace" }),
     );
     expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
-    expect(persistChatSessionToConvexMock).not.toHaveBeenCalled();
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(1);
+    const [row] = persistChatSessionToConvexMock.mock.calls[0]!;
+    expect(row.sessionMessages).toEqual([]);
+    expect(row.turnTrace).toBeUndefined();
+    expect(row.harnessSessionCommit).toBeUndefined();
   });
 
   it("stops before an emulated follow-up assistant when its trace receipt is missing", async () => {
@@ -1503,22 +1552,31 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     });
 
     const run = runSyntheticHostSession(adapter);
-    const receipt = await Promise.race([
-      receiptReceived,
-      run.then((result) => {
-        throw new Error(`Runner ended before host receipt: ${result.outcome}`);
-      }),
+    const beforeRunnerEnds = <T>(milestone: Promise<T>, name: string) => Promise.race([
+      milestone, run.then((result) => { throw new Error(`Runner ended before ${name}: ${result.outcome}`); }),
     ]);
-    await drainWaitStarted;
-    await Promise.resolve();
-    await Promise.resolve();
-    const originDrainBlockedAtForwardingBoundary = drainWaitCount === 1 && !drainWaitCompleted;
-    const assistantCallsBeforeRelease = runAssistantTurnMock.mock.calls.length;
-    const personaCallsBeforeRelease = personaTurn.mock.calls.length;
-    const persistsBeforeRelease = persistChatSessionToConvexMock.mock.calls.length;
-    releaseReceipt();
-    const admitted = await messageAdmitted;
-    await drainWaitFinished;
+    const observations = await (async () => {
+      try {
+        const receipt = await beforeRunnerEnds(receiptReceived, "host receipt");
+        await beforeRunnerEnds(drainWaitStarted, "receipt drain");
+        await Promise.resolve();
+        await Promise.resolve();
+        const originDrainBlockedAtForwardingBoundary = drainWaitCount === 1 && !drainWaitCompleted;
+        const assistantCallsBeforeRelease = runAssistantTurnMock.mock.calls.length;
+        const personaCallsBeforeRelease = personaTurn.mock.calls.length;
+        const persistsBeforeRelease = persistChatSessionToConvexMock.mock.calls.length;
+        releaseReceipt();
+        const admitted = await beforeRunnerEnds(messageAdmitted, "message admission");
+        await beforeRunnerEnds(drainWaitFinished, "drain completion");
+        return { receipt, admitted, originDrainBlockedAtForwardingBoundary, assistantCallsBeforeRelease,
+          personaCallsBeforeRelease, persistsBeforeRelease };
+      } finally {
+        releaseReceipt();
+        await run;
+      }
+    })();
+    const { receipt, admitted, originDrainBlockedAtForwardingBoundary, assistantCallsBeforeRelease,
+      personaCallsBeforeRelease, persistsBeforeRelease } = observations;
     const result = await run;
 
     expect(/^[0-9a-f]{48}$/.test(receipt)).toBe(true);
@@ -2563,6 +2621,42 @@ describe("runSyntheticHostSession — execution budgets", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps the confirmed checkpoint and skips runtime resolution after the turn deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const browser = buildFakeBrowserContext({ computerUse: true });
+      browser.drainFollowUps.mockResolvedValueOnce(["expired follow-up"]);
+      createBrowserSessionContextMock.mockReturnValue(browser);
+      const adapter = baseAdapter();
+      adapter.budgets = budgetsWith({ turnTimeoutMs: 100 });
+      const save = persistChatSessionToConvexMock.getMockImplementation()!;
+      persistChatSessionToConvexMock.mockImplementationOnce(async (options) => {
+        await vi.advanceTimersByTimeAsync(101);
+        return save(options);
+      });
+      const result = await runSyntheticHostSession(adapter);
+      expect(result).toMatchObject({ outcome: "failed", errorReason: "turn_timeout" });
+      expect(resolveSyntheticModelSourceMock).toHaveBeenCalledTimes(1);
+      expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+      expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("retains the final receipt and reports cancellation during the save", async () => {
+    const controller = new AbortController();
+    const emit = vi.fn();
+    const adapter = baseAdapter({ emit });
+    const save = persistChatSessionToConvexMock.getMockImplementation()!;
+    persistChatSessionToConvexMock.mockImplementationOnce(async (options) => {
+      controller.abort(new Error("stopped during save"));
+      return save(options);
+    });
+    const result = await runSyntheticHostSession({ ...adapter, maxTurns: 1, abortSignal: controller.signal });
+    expect(result).toMatchObject({ outcome: "failed", errorMessage: "stopped during save" });
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(1);
+    expect(emit).not.toHaveBeenCalledWith({ type: "session_complete", status: "succeeded" });
   });
 
   it("uses the retried recursive deadline to cancel a held follow-up drain", async () => {

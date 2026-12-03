@@ -825,7 +825,7 @@ describe("chat-ingestion", () => {
       expect(bodies[0]).toBe(bodies[1]);
     });
 
-    it.each(["chatSessionId", "sessionId", "turnId", "updateId", "previousUpdateId"] as const)(
+    it.each(["chatSessionId", "sessionId", "turnId", "updateId", "previousUpdateId", "emptyDocumentId"] as const)(
       "does not accept a mismatched %s trace receipt",
       async (field) => {
         vi.useFakeTimers();
@@ -834,18 +834,19 @@ describe("chat-ingestion", () => {
           const body = String(init?.body);
           bodies.push(body);
           const request = JSON.parse(body);
+          const sessionId = field === "emptyDocumentId" ? "" : "session-doc";
           return jsonResponse({
             ok: true,
             version: 12,
-            sessionId: "session-doc",
+            sessionId,
             turnTraceReceipt: {
               chatSessionId: request.chatSessionId,
-              sessionId: "session-doc",
+              sessionId,
               turnId: request.turnId,
               updateId: request.turnTraceUpdateId,
               previousUpdateId:
                 request.turnTraceExpectedPreviousUpdateId,
-              [field]: "mismatched",
+              ...(field === "emptyDocumentId" ? {} : { [field]: "mismatched" }),
             },
           });
         }) as typeof fetch;
@@ -872,6 +873,21 @@ describe("chat-ingestion", () => {
         expect(new Set(bodies).size).toBe(1);
       },
     );
+
+    it.each(["skipped", "duplicateTurn"])("rejects a non-Boolean %s without claiming a commit", async (field) => {
+      vi.useFakeTimers();
+      global.fetch = vi.fn(async () => jsonResponse({ version: 12, [field]: "true" }));
+      expect(await persist()).toMatchObject({ outcome: "failed", failureKind: "protocol_error" });
+      const required = persistChatSessionToConvex({
+        chatSessionId: "receipt-session", modelId: "m", modelSource: "mcpjam",
+        authHeader: "Bearer t", origin: "playground", startedAt: 1,
+        turnTrace: receiptTrace("turn-1"), requireTraceReceipt: true,
+      });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await required).toMatchObject({
+        outcome: "failed", failureKind: "protocol_error", commitDisposition: "unknown",
+      });
+    });
 
     it("keeps legacy trace callers independent of receipt fields", async () => {
       global.fetch = vi

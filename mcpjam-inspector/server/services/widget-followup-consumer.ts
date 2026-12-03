@@ -7,6 +7,7 @@ export type WidgetFollowUpConsumption<T> =
 
 export async function consumeWidgetFollowUps<T>(options: {
   drainFollowUps: (signal?: AbortSignal) => Promise<string[]>;
+  maxTurns?: number;
   signal?: AbortSignal;
   getSignal?: () => AbortSignal | undefined;
   isAborted?: () => boolean;
@@ -15,7 +16,7 @@ export async function consumeWidgetFollowUps<T>(options: {
   onDrained?: (count: number) => void;
   onBudgetExhausted?: () => void;
 }): Promise<WidgetFollowUpConsumption<T>> {
-  let remaining = MAX_WIDGET_FOLLOWUP_TURNS;
+  let remaining = Math.min(options.maxTurns ?? MAX_WIDGET_FOLLOWUP_TURNS, MAX_WIDGET_FOLLOWUP_TURNS);
   let delivered = 0;
   const activeSignal = () => options.getSignal?.() ?? options.signal;
 

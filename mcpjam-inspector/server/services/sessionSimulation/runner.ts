@@ -17,7 +17,7 @@ import {
   pageToolsSnapshotFrom,
 } from "../browserd/page-tools-peek.js";
 import { webmcpPageToolsMode } from "../../config.js";
-import { consumeWidgetFollowUps } from "../widget-followup-consumer.js";
+import { consumeWidgetFollowUps, MAX_WIDGET_FOLLOWUP_TURNS } from "../widget-followup-consumer.js";
 import {
   deadlineClockOf,
   withDeadline,
@@ -768,6 +768,7 @@ export async function runSyntheticHostSession(
   // with no `chatSessions` row at all — leaving the artifacts it did produce
   // with nothing to attach to.
   let anyTurnPersisted = false;
+  let rejectedNativeTurnWithoutTrace = false;
   let sessionRowEnsured = false;
   let drainedTurnTimedOut = false;
   let selectedServerIds: string[] = [];
@@ -840,7 +841,7 @@ export async function runSyntheticHostSession(
       origin: persist.origin,
       ...(persist.surface ? { surface: persist.surface } : {}),
       ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
-      sessionMessages: messageHistory,
+      sessionMessages: rejectedNativeTurnWithoutTrace ? [] : messageHistory,
       startedAt: sessionStartedAt,
       lastActivityAt: Date.now(),
       synthetic: true,
@@ -1278,7 +1279,75 @@ export async function runSyntheticHostSession(
 
     emit?.({ type: "session_start" });
 
-    for (let turn = 0; turn < maxTurns; turn++) {
+    let assistantTurns = 0;
+    const activeBrowser = browser;
+    const saveClickEvidence = async () => {
+      const actions = clientDriver?.takeReceipts() ?? [];
+      if (!actions.length) return;
+      browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actions);
+      await updateLastPersistedTurnClientActions(actions);
+    };
+    // A click may produce an assistant input before the persona's paired text or end
+    // decision. Resume the same decision after delivery without clicking a second time.
+    async function* personaInputs() {
+      for (;;) {
+        const recentActions: string[] = [];
+        let next: Awaited<ReturnType<typeof nextPersonaTurn>>;
+        for (;;) {
+          turnDeadline!.signal.throwIfAborted();
+          const controls =
+            enablePersonaAppClicks && assistantTurns > 0 && recentActions.length < 5
+              ? await activeBrowser.listPersonaAppControls()
+              : [];
+          const controlLabels = controls.map(({ role, name, scope }) =>
+            `${scope === "host" ? "host " : ""}${role}: ${name}`.slice(0, 200)
+          );
+          next = await withAdmissionRetry(
+            () => {
+              if (recentActions.length) {
+                return nextPersonaTurn(lastTranscript, controlLabels, [...recentActions]);
+              }
+              return controlLabels.length
+                ? nextPersonaTurn(lastTranscript, controlLabels)
+                : nextPersonaTurn(lastTranscript);
+            },
+            admissionOptions,
+          );
+          if (next.clickIndex === undefined) break;
+          if (controls.length === 0) {
+            next = { message: "", endSession: false };
+            break;
+          }
+          turnDeadline!.signal.throwIfAborted();
+          const control = controls[next.clickIndex];
+          const outcome = control && await activeBrowser.clickPersonaAppControl(control);
+          // The browser's visual settle window can end while an MCP call is
+          // still waiting on a persona decision. Finish those calls before a
+          // paired reply or end signal moves on from this click.
+          await Promise.allSettled(pendingWidgetCalls);
+          turnDeadline!.signal.throwIfAborted();
+          recentActions.push(
+            outcome?.ok
+              ? controlLabels[next.clickIndex]!
+              : `Failed to click ${controlLabels[next.clickIndex] ?? "an unavailable control"}`.slice(0, 200),
+          );
+          if (outcome?.ok) {
+            const messages = await activeBrowser.drainFollowUps(turnDeadline!.signal);
+            turnDeadline!.signal.throwIfAborted();
+            if (messages.length) {
+              await saveClickEvidence();
+              yield { kind: "widget" as const, messages };
+            }
+          }
+          if (outcome?.ok && !next.continueControls && (next.endSession || next.message.trim())) break;
+        }
+        if (recentActions.length) await saveClickEvidence();
+        yield { kind: "persona" as const, decision: next };
+      }
+    }
+    const inputs = personaInputs();
+
+    for (let turn = 0; assistantTurns < maxTurns; turn++) {
       if (sessionSignal.aborted) {
         // The session's OWN clock, told apart from a cancel the same way the
         // eval runner does it: `firedClock()` reports only this handle's bound.
@@ -1306,53 +1375,12 @@ export async function runSyntheticHostSession(
       turnDeadline?.dispose();
       turnDeadline = withDeadline(sessionSignal, budgets.turnTimeoutMs, "turn");
 
-      const recentActions: string[] = [];
-      let next: Awaited<ReturnType<typeof nextPersonaTurn>>;
-      for (;;) {
-        turnDeadline.signal.throwIfAborted();
-        const controls =
-          enablePersonaAppClicks && turn > 0 && recentActions.length < 5
-            ? await browser.listPersonaAppControls()
-            : [];
-        const controlLabels = controls.map(({ role, name, scope }) =>
-          `${scope === "host" ? "host " : ""}${role}: ${name}`.slice(0, 200)
-        );
-        next = await withAdmissionRetry(
-          () => {
-            if (recentActions.length) {
-              return nextPersonaTurn(lastTranscript, controlLabels, [...recentActions]);
-            }
-            return controlLabels.length
-              ? nextPersonaTurn(lastTranscript, controlLabels)
-              : nextPersonaTurn(lastTranscript);
-          },
-          admissionOptions,
-        );
-        if (next.clickIndex === undefined) break;
-        if (controls.length === 0) {
-          next = { message: "", endSession: false };
-          break;
-        }
-        turnDeadline.signal.throwIfAborted();
-        const control = controls[next.clickIndex];
-        const outcome = control && await browser.clickPersonaAppControl(control);
-        // The browser's visual settle window can end while an MCP call is
-        // still waiting on a persona decision. Finish those calls before a
-        // paired reply or end signal moves on from this click.
-        await Promise.allSettled(pendingWidgetCalls);
-        turnDeadline.signal.throwIfAborted();
-        recentActions.push(
-          outcome?.ok
-            ? controlLabels[next.clickIndex]!
-            : `Failed to click ${controlLabels[next.clickIndex] ?? "an unavailable control"}`.slice(0, 200),
-        );
-        if (outcome?.ok && !next.continueControls && (next.endSession || next.message.trim())) break;
-      }
-      if (recentActions.length) {
-        const clientActions = clientDriver?.takeReceipts() ?? [];
-        browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientActions);
-        await updateLastPersistedTurnClientActions(clientActions);
-      }
+      const { value: input, done } = await inputs.next();
+      if (done) break;
+      const clickMessages = input.kind === "widget" ? input.messages : undefined;
+      const next = input.kind === "persona"
+        ? input.decision
+        : { message: input.messages[0]!, endSession: false };
 
       if (next.endSession) {
         if (turn === 0) {
@@ -1386,7 +1414,7 @@ export async function runSyntheticHostSession(
       // (same per-turn hygiene as the eval runners).
       lastPromptIndex = turn;
       browser.setActivePromptIndex(turn);
-      await browser.dismissCarriedWidget();
+      if (!clickMessages) await browser.dismissCarriedWidget();
 
       emit?.({
         type: "turn_start",
@@ -1590,9 +1618,11 @@ export async function runSyntheticHostSession(
         }
       };
       const runDecoratedAssistantTurn = async (messages: ModelMessage[]) => {
+        turnDeadline!.signal.throwIfAborted();
+        assistantTurns++;
         const turn = await runAssistantTurnWithHistory(messages);
         if (turn.harnessSessionCommit && !turn.turnTrace) {
-          anyTurnPersisted = true;
+          rejectedNativeTurnWithoutTrace = true;
           await requirePersistedHarnessTurn({
             outcome: { outcome: "failed", failureKind: "protocol_error", commitDisposition: "not-committed" },
             commit: turn.harnessSessionCommit,
@@ -1650,8 +1680,17 @@ export async function runSyntheticHostSession(
         role: "assistant",
         content: extractAssistantText(updatedHistory),
       });
+      let pendingClickMessages = clickMessages?.slice(1);
       const followUpConsumption = await consumeWidgetFollowUps({
-        drainFollowUps: (signal) => browser!.drainFollowUps(signal),
+        maxTurns: Math.min(maxTurns - assistantTurns, MAX_WIDGET_FOLLOWUP_TURNS - (clickMessages ? 1 : 0)),
+        drainFollowUps: (signal) => {
+          if (pendingClickMessages?.length) {
+            const pending = pendingClickMessages;
+            pendingClickMessages = undefined;
+            return Promise.resolve(pending);
+          }
+          return browser!.drainFollowUps(signal);
+        },
         getSignal: () => turnDeadline?.signal,
         isAborted: () => turnDeadline?.signal.aborted ?? true,
         onFollowUp: async (text) => {
@@ -1928,6 +1967,7 @@ export async function runSyntheticHostSession(
           errorReason: "turn_timeout",
         };
       }
+      sessionSignal.throwIfAborted();
       if (followUpCancelled) throw turnDeadline.signal.reason ?? new Error("aborted");
 
       // MCP App widget snapshots so the Sessions viewer renders the actual
@@ -1981,6 +2021,7 @@ export async function runSyntheticHostSession(
       );
     }
     await ensureSessionPersisted();
+    sessionSignal.throwIfAborted();
 
     emit?.({ type: "session_complete", status: "succeeded" });
     return { outcome: "succeeded" };
