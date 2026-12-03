@@ -44,6 +44,36 @@ describe("readAppScreenText", () => {
     }
   });
 
+  it("drops a field's value that the snapshot prints on a line of its own", async () => {
+    // As Playwright 1.63 prints a field with a placeholder: the value is a `text` child.
+    const tree = [
+      '- textbox "PIN":',
+      "  - /placeholder: Enter PIN",
+      "  - text: hunter2-value",
+      '- textbox "Notes":',
+      "  - /placeholder: Type notes",
+      '  - text: "line one: secret"',
+      '- paragraph: "Order total: 49 USD"',
+      "- list:",
+      "  - listitem:",
+      "    - text: LA2045 · $412",
+    ].join("\n");
+
+    const text = await readAppScreenText(harnessShowing(tree), "tc-1");
+
+    expect(text).toBe([
+      '- textbox "PIN"',
+      "  - /placeholder: Enter PIN",
+      '- textbox "Notes"',
+      "  - /placeholder: Type notes",
+      '- paragraph: "Order total: 49 USD"',
+      "- list:",
+      "  - listitem:",
+      "    - text: LA2045 · $412",
+    ].join("\n"));
+    for (const value of ["hunter2-value", "line one"]) expect(text).not.toContain(value);
+  });
+
   it("cuts long text and says so", async () => {
     const text = await readAppScreenText(harnessShowing(`- text: ${"a".repeat(MAX_APP_TEXT_CHARS * 2)}`), "tc-1");
     expect(text.length).toBeLessThan(MAX_APP_TEXT_CHARS + 20);

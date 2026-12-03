@@ -49,6 +49,28 @@ export const MAX_APP_TEXT_CHARS = 4_000;
 const FIELD_LINE =
   /^(\s*- (?:textbox|searchbox|spinbutton|combobox|slider)(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])*):.*$/;
 
+const FIELD_HEAD = /^\s*- (?:textbox|searchbox|spinbutton|combobox|slider)\b/;
+const TEXT_LINE = /^\s*- text(?::|$)/;
+
+/**
+ * `tree` without any field's value. The snapshot prints a value after the
+ * field's name, except for a field with a placeholder: its value is then a
+ * `text` child on a line of its own, so the lines under a field lose their
+ * `text` too. The placeholder and any other child stay.
+ */
+function withoutFieldValues(tree: string): string {
+  const kept: string[] = [];
+  let fieldIndent = -1;
+  for (const line of tree.split("\n")) {
+    const indent = line.length - line.trimStart().length;
+    if (fieldIndent >= 0 && indent <= fieldIndent) fieldIndent = -1;
+    if (fieldIndent >= 0 && TEXT_LINE.test(line)) continue;
+    kept.push(line.replace(FIELD_LINE, "$1"));
+    if (FIELD_HEAD.test(line)) fieldIndent = indent;
+  }
+  return kept.join("\n");
+}
+
 /**
  * The mounted app's text as its accessibility snapshot reads it, for an agent
  * step that has to read the screen, such as a price. A field's value is left
@@ -62,10 +84,6 @@ export async function readAppScreenText(
   scrub: (text: string) => string = (text) => text,
 ): Promise<string> {
   const { tree } = await harness.captureSnapshot(toolCallId);
-  const text = scrub(tree
-    .split("\n")
-    .map((line) => line.replace(FIELD_LINE, "$1"))
-    .join("\n"))
-    .trim();
+  const text = scrub(withoutFieldValues(tree)).trim();
   return text.length > MAX_APP_TEXT_CHARS ? `${text.slice(0, MAX_APP_TEXT_CHARS)}\n… [cut]` : text;
 }
