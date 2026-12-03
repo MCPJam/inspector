@@ -227,45 +227,20 @@ export function classifyHarnessTurnResult(input: TurnLifecycle & {
     new Set(pendingApprovalBindings).size === pendingApprovalBindings.length &&
     approvalBindings.every((binding) => pendingApprovalBindings.includes(binding));
   const dispatch: TurnDispatchState = unconfirmedAction ? "unknown" : completedIds.size ? "confirmed" : "not-started";
-  const scopeStepUpHasOtherPendingWork =
-    unconfirmedAction ||
-    evidence.pendingToolResultCount > 0 ||
-    evidence.pendingApprovals.length > 0;
-  const awaiting = input.pausedForScopeStepUp && evidence.suspendedScopeToolCallId
-    ? {
-        reason: "scope-step-up" as const,
-        resumable:
-          input.scopeStepUpResumable &&
-          evidence.scopeStepUpContinuationPersisted &&
-          evidence.scopeStepUpDispatch === "not-started" &&
-          !scopeStepUpHasOtherPendingWork,
-        dispatch: scopeStepUpHasOtherPendingWork
-          ? ("unknown" as const)
-          : evidence.scopeStepUpDispatch,
-      }
-    : evidence.pendingToolResultCount > 0
-      ? {
-          reason: "tool-result" as const,
-          resumable: false,
-          dispatch: "unknown" as const,
-        }
-      : evidence.pendingApprovals.length > 0
-        ? {
-            reason: "approval" as const,
-            resumable:
-              evidence.localStateCommitted &&
-              approvalSnapshotMatches &&
-              !unconfirmedAction,
-            dispatch,
-          }
-        : evidence.sdkHasUnfinishedTurn || unresolvedAction
-          ? {
-              reason: "suspended" as const,
-              resumable: false,
-              dispatch: "unknown" as const,
-            }
-          : undefined;
-  return buildTurnResult({ ...input, dispatch: awaiting?.dispatch ?? dispatch, awaiting });
+  const waiting = (reason: TurnAwaitingReason, resumable: boolean, dispatch: TurnDispatchState) =>
+    buildTurnResult({ ...input, dispatch, awaiting: { reason, resumable } });
+  if (input.pausedForScopeStepUp && evidence.suspendedScopeToolCallId) {
+    const otherWork = unconfirmedAction || evidence.pendingToolResultCount > 0 || evidence.pendingApprovals.length > 0;
+    const resumable = input.scopeStepUpResumable && evidence.scopeStepUpContinuationPersisted &&
+      evidence.scopeStepUpDispatch === "not-started" && !otherWork;
+    return waiting("scope-step-up", resumable, otherWork ? "unknown" : evidence.scopeStepUpDispatch);
+  }
+  if (evidence.pendingToolResultCount > 0) return waiting("tool-result", false, "unknown");
+  if (evidence.pendingApprovals.length > 0) {
+    return waiting("approval", evidence.localStateCommitted && approvalSnapshotMatches && !unconfirmedAction, dispatch);
+  }
+  if (evidence.sdkHasUnfinishedTurn || unresolvedAction) return waiting("suspended", false, "unknown");
+  return buildTurnResult({ ...input, dispatch });
 }
 
 export function classifyFinalizedHarnessTurn(

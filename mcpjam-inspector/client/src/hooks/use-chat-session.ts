@@ -6266,6 +6266,13 @@ export function useChatSession(
       // `rewindToMessage`, so a caller can confirm ITS OWN id — not some
       // superseding session change — is the one that actually went live.
       // Existing callers that ignore the return value are unaffected.
+      // An approval belongs to its original session; copied history cannot authorize a tool.
+      const seed = messages.flatMap((message) => {
+        const parts = message.parts.filter((part) => !(isToolUIPart(part) &&
+          part.state === "approval-responded" && part.approval.approved));
+        if (parts.length === message.parts.length) return [message];
+        return parts.length ? [{ ...message, parts }] : [];
+      });
       const nextSessionId = generateId();
       const previousSessionHadBrowser =
         useActiveChatSessionStore.getState().browserSessionId ===
@@ -6283,9 +6290,9 @@ export function useChatSession(
               ],
               metadata: { source: "browser-fork-note" },
             },
-            ...messages,
+            ...seed,
           ]
-        : messages;
+        : seed;
       const hydrationPromise = queueSessionHydration({
         sessionId: nextSessionId,
         messages: branchMessages,
@@ -6382,6 +6389,7 @@ export function useChatSession(
       /** Restored Apps data for tool calls the branch copies. */
       toolRenderOverrides?: Record<string, ToolRenderOverride>,
     ): Promise<{ previousChatSessionId: string } | null> => {
+      if (stoppedTurnBlockRef.current) return null;
       const previousChatSessionId = chatSessionIdRef.current;
 
       // Past every refusal that leaves the thread untouched — safe to detach.
@@ -6449,7 +6457,7 @@ export function useChatSession(
 
       return { previousChatSessionId };
     },
-    [startChatWithMessages, waitForOwner],
+    [startChatWithMessages, stoppedTurnBlockRef, waitForOwner],
   );
 
   const rewindToMessage = useCallback(
@@ -6586,6 +6594,7 @@ export function useChatSession(
         toolRenderOverrides?: Record<string, ToolRenderOverride>;
       },
     ): Promise<{ chatSessionId: string } | null> => {
+      if (stoppedTurnBlockRef.current) return null;
       const forkSessionId = await startChatWithMessages(messages, {
         resetReason: "fork",
         toolRenderOverrides: options?.toolRenderOverrides,
@@ -6597,7 +6606,7 @@ export function useChatSession(
         ? { chatSessionId: forkSessionId }
         : null;
     },
-    [startChatWithMessages],
+    [startChatWithMessages, stoppedTurnBlockRef],
   );
 
   const loadChatSession = useCallback(

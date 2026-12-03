@@ -7157,15 +7157,17 @@ describe("PlaygroundMain", () => {
       mockUIPlaygroundStore.deviceType = "mobile";
     });
 
-    it("keeps the saved thread visible beside the warning for a stopped action", () => {
+    it("keeps the saved thread beside the warning and starts a separate empty chat", async () => {
       mockUseChatSession.messages = [{ id: "m1", role: "assistant", parts: [{ type: "text", text: "Saved response" }] }];
-      const warning = "MCPJam couldn't confirm whether the last action completed. Check its result before running it again in a new chat.";
+      const warning = "MCPJam couldn't confirm whether the last action completed. Check its result on the server before trying again.";
       mockUseChatSession.stoppedTurnSendBlock = warning;
       mockUseChatSession.submitBlocked = true;
       render(<PlaygroundMain {...defaultProps} />);
       expect(screen.getByText(warning)).toBeInTheDocument();
       expect(mockThread.mock.calls.at(-1)![0].messages).toEqual(mockUseChatSession.messages);
       expect(mockChatInputProps.mock.calls.at(-1)![0].submitDisabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Start a new chat" }));
+      await waitFor(() => expect(mockUseChatSession.resetChat).toHaveBeenCalledOnce());
     });
 
     it.each([null, { browserSessionId: "logical", state: "active" }])("makes API history view-only and describes available control: %j", async (browser) => {
