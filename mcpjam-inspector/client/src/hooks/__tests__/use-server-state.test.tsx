@@ -4352,8 +4352,18 @@ describe("useServerState auth mode regressions", () => {
     });
     const siblingPrompt = useAutoOAuthAuthorizationStore.getState().queue[1];
 
+    const publish = vi.spyOn(BroadcastChannel.prototype, "postMessage");
     await act(async () => {
       await tabB.result.current.handleDisconnect("demo-server");
+    });
+    const localDisconnectMessages = publish.mock.calls.length;
+    publish.mockRestore();
+    expect(localDisconnectMessages).toBe(0);
+
+    await act(async () => {
+      await tabB.result.current.handleDisconnect("demo-server", {
+        notifyOtherTabs: true,
+      });
     });
 
     await waitFor(() => {
@@ -4367,7 +4377,7 @@ describe("useServerState auth mode regressions", () => {
       name: "demo-server",
     });
     expect(initiateOAuthMock).not.toHaveBeenCalled();
-    expect(deleteServer).toHaveBeenCalledTimes(1);
+    expect(deleteServer).toHaveBeenCalledTimes(2);
   });
 
   it("does not ask for Auto authorization when a probe finishes after unmount", async () => {

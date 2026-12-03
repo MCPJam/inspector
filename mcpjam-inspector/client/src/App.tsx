@@ -3695,7 +3695,7 @@ export default function App() {
     selectedServerEntry,
     isSelectedServerSyncing,
     handleConnect,
-    handleDisconnect,
+    handleDisconnect: disconnectRuntimeServer,
     handleRuntimeDisconnect,
     clearAutoOAuthEscalation,
     handleReconnect,
@@ -3733,7 +3733,6 @@ export default function App() {
     // Connect-screen inspector commands (`ui_add_server` & co) delegate to
     // these — the same handles the Connect screen's own buttons use.
     connectServerWithResult,
-    handleDisconnect: handleDisconnectAction,
     handleRemoveServer: handleRemoveServerAction,
     activeMcpProfile,
     activeHost,
@@ -3757,6 +3756,10 @@ export default function App() {
       void signIn();
     },
   });
+  const handleDisconnect = useCallback(
+    (name: string) => disconnectRuntimeServer(name, { notifyOtherTabs: true }),
+    [disconnectRuntimeServer],
+  );
   const activeProject = projects[activeProjectId];
   const convexProjectId = activeProject?.sharedProjectId ?? null;
   const { serversById } = useProjectServers({
@@ -3783,9 +3786,7 @@ export default function App() {
     const serverNames = Object.keys(appState.servers);
     const cleanupPromise = Promise.allSettled([
       Promise.allSettled(
-        serverNames.map((serverName) =>
-          handleDisconnect(serverName, { localOnly: true }),
-        ),
+        serverNames.map((serverName) => disconnectRuntimeServer(serverName)),
       ),
       disconnectAllRuntimeServers(),
     ]);
@@ -3804,7 +3805,7 @@ export default function App() {
         window.clearTimeout(timeoutId);
       }
     }
-  }, [appState.servers, handleDisconnect]);
+  }, [appState.servers, disconnectRuntimeServer]);
   useAuthExitCleanup(disconnectRuntimeServersForAuthExit);
   const handleInspectorScopeStepUp = useCallback(
     (event: {
@@ -3910,8 +3911,8 @@ export default function App() {
   // down and re-register on every render these identities change.
   const connectServerWithResultRef = useRef(connectServerWithResult);
   connectServerWithResultRef.current = connectServerWithResult;
-  const handleDisconnectRef = useRef(handleDisconnectAction);
-  handleDisconnectRef.current = handleDisconnectAction;
+  const handleDisconnectRef = useRef(handleDisconnect);
+  handleDisconnectRef.current = handleDisconnect;
   const handleRemoveServerRef = useRef(handleRemoveServerAction);
   handleRemoveServerRef.current = handleRemoveServerAction;
   const getInspectorServerState = useCallback((serverName: string) => {

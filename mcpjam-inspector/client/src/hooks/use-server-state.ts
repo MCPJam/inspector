@@ -5463,13 +5463,13 @@ export function useServerState({
   );
 
   const handleDisconnect = useCallback(
-    async (serverName: string, options?: { localOnly?: boolean }) => {
+    async (serverName: string, options?: { notifyOtherTabs?: boolean }) => {
       checkWasConnectedRef.current.delete(serverName);
       const queuedScope = tryResolveProjectServer(serverName);
       if (queuedScope)
         serverCheckQueue.cancelServer(queuedScope.projectId, serverName);
       nextOpToken(serverName);
-      if (!options?.localOnly) publishDisconnect(serverName);
+      if (options?.notifyOtherTabs) publishDisconnect(serverName);
       // The op token bump makes an in-flight Auto connect return without
       // clearing its marker; clear it here so the next connect re-prompts.
       clearAutoOAuthEscalation(serverName);
@@ -5547,7 +5547,7 @@ export function useServerState({
           getOpToken(serverName),
         );
       }
-      await handleDisconnect(serverName, { localOnly: true });
+      await handleDisconnect(serverName);
       if (options?.removeFromCloud === false) {
         cleanupServerLocalArtifacts(serverName);
         dispatch({ type: "REMOVE_SERVER", name: serverName });
@@ -6892,7 +6892,7 @@ export function useServerState({
             removeFromCloud: false,
           });
         } else if (isRename) {
-          await handleDisconnect(originalServerName, { localOnly: true });
+          await handleDisconnect(originalServerName);
         }
 
         const updatedServer: ServerWithName = {
@@ -7060,7 +7060,7 @@ export function useServerState({
       if (isRename && !renameTarget) {
         await handleRemoveServer(originalServerName, { removeFromCloud: false });
       } else {
-        await handleDisconnect(originalServerName, { localOnly: true });
+        await handleDisconnect(originalServerName);
       }
       let configSaved = false;
       await handleConnect(formData, {
