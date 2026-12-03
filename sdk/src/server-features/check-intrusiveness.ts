@@ -70,6 +70,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   ping: "read-only",
   // Changes the session's log level on the server.
   "logging-set-level": "side-effecting",
+  "logging-capability-declared": "side-effecting",
   // The spec does not promise completion/complete is free of side effects.
   "completion-complete": "side-effecting",
   "capabilities-consistent": "read-only",
@@ -93,7 +94,9 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "post-response-content-type": "side-effecting",
   "modern-client-handshake": "read-only",
   "modern-server-discover": "read-only",
-  "modern-result-type-present": "read-only",
+  // Sends the operator's tool fixtures with the tasks extension declared
+  // (catalog 23.F2), so it may change server state.
+  "modern-result-type-present": "side-effecting",
   "modern-cacheable-result-hints": "read-only",
   // These two read the first listed resource, whatever it is, through the
   // conformance harness; no background run sends that read.

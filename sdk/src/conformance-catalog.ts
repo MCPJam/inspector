@@ -47,6 +47,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Logging Set Level",
     description: "Server accepts logging/setLevel requests.",
   },
+  "logging-capability-declared": {
+    title: "Logging capability declared",
+    description:
+      "Servers that send log messages must declare the logging capability.",
+  },
   "completion-complete": {
     title: "Completion Complete",
     description: "Server responds to completion/complete requests.",
@@ -128,7 +133,8 @@ export const PROTOCOL_CHECK_CATALOG = {
   },
   "modern-result-type-present": {
     title: "Modern Result Type",
-    description: "Every modern result carries the wire member resultType.",
+    description:
+      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",

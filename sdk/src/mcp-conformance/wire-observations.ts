@@ -29,6 +29,8 @@
  * it.
  */
 
+import { CLIENT_CAPABILITIES_META_KEY } from "@modelcontextprotocol/client";
+import { MCP_TASKS_EXTENSION_ID } from "../mcp-client-manager/tasks-dispatch.js";
 import type { RawExchange } from "./raw-capture.js";
 
 /** A JSON-RPC id as it appeared on the wire — including illegal values. */
@@ -69,6 +71,20 @@ export interface ObservedWireMessage {
    * pairing cannot silently absorb a real defect.
    */
   idEchoMismatch?: { sent: string | number; echoed: string | number };
+  /**
+   * Set when the request this message answers declared the tasks extension in
+   * its `_meta` client capabilities. On 2026-07-28 only such a `tools/call`
+   * may be answered with `resultType: "task"` (tasks.md:61).
+   */
+  requestDeclaresTasks?: true;
+  /**
+   * Set when the message carries a non-null id that is not the id of the
+   * request it came back to, including an id on the answer to a frame that
+   * had none (a notification). Such a response cannot be tied to the request
+   * it answers. A `null` id is left alone: JSON-RPC answers with it when the
+   * request id could not be detected.
+   */
+  unmatchedId?: true;
   /** Human-readable provenance, e.g. `POST tools/list`. Never a verdict. */
   origin: string;
 }
@@ -77,6 +93,13 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+/** Whether a request's `_meta` client capabilities declare the tasks extension. */
+function declaresTasks(request: Record<string, unknown> | undefined): boolean {
+  const meta = asRecord(asRecord(request?.params)?._meta);
+  const extensions = asRecord(asRecord(meta?.[CLIENT_CAPABILITIES_META_KEY])?.extensions);
+  return extensions !== undefined && MCP_TASKS_EXTENSION_ID in extensions;
 }
 
 /**
@@ -188,7 +211,19 @@ export class WireObservationRecorder {
         requestMethod !== undefined
           ? { requestMethod }
           : {}),
+        ...(record !== undefined &&
+        "id" in record &&
+        sameId(id, requestId) &&
+        declaresTasks(request)
+          ? { requestDeclaresTasks: true as const }
+          : {}),
         ...(record !== undefined && "id" in record ? { id } : {}),
+        ...(record !== undefined &&
+        "id" in record &&
+        id !== null &&
+        !sameId(id, requestId)
+          ? { unmatchedId: true as const }
+          : {}),
         ...(record !== undefined && "id" in record && sameId(id, requestId)
           ? (() => {
               const mismatch = idEchoMismatchOf(requestId, id);
@@ -225,6 +260,12 @@ export class WireObservationRecorder {
           ? { requestMethod: options.requestMethod }
           : {}),
         ...(record !== undefined && "id" in record ? { id } : {}),
+        ...(record !== undefined &&
+        "id" in record &&
+        id !== null &&
+        !sameId(id, options.requestId)
+          ? { unmatchedId: true as const }
+          : {}),
         ...(record !== undefined &&
         "id" in record &&
         sameId(id, options.requestId)

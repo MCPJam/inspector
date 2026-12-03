@@ -1,5 +1,7 @@
 import { asSchema, jsonSchema, type Tool, type ToolSet } from "ai";
 import type { OpenAIProfile } from "../openai-profile/profile.js";
+import { markClientRefusal } from "./mcp-call-fields.js";
+import type { McpCallFactsReader } from "./mcp-call-target.js";
 export interface McpToolConnection {
   serverId: string;
   connectionId: string;
@@ -24,6 +26,7 @@ export interface ConnectionToolMetadata {
   _connectionId?: string;
   _connectionForInput?: (input: unknown) => McpToolConnection | undefined;
   _connectionForCall?: (toolCallId: string) => McpToolConnection | undefined;
+  _mcpCallFacts?: McpCallFactsReader;
 }
 function canonical(value: any): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -136,15 +139,17 @@ const SELECTOR_GUIDANCE = [
     " account to use before calling this tool.",
 ].join("\n");
 
-const invalidAccount = () => ({
-  isError: true,
-  content: [
-    {
-      type: "text" as const,
-      text: "The selected account is unavailable for this tool. Select a connected account.",
-    },
-  ],
-});
+// Marked so a trace records MCPJam's refusal, not a tool error.
+const invalidAccount = () =>
+  markClientRefusal({
+    isError: true,
+    content: [
+      {
+        type: "text" as const,
+        text: "The selected account is unavailable for this tool. Select a connected account.",
+      },
+    ],
+  });
 
 /** Snapshot-owned closures preserve both credential directions for each call. */
 export function mergeConnectionToolsets(
@@ -306,6 +311,12 @@ export function mergeConnectionToolsets(
         _connectionForInput: (input: any) =>
           choices.find((c) => c.connectionId === input?.link_id),
         _connectionForCall: (id: string) => selected.get(id)?.connection,
+        // The facts of the connection this call was routed to, if any.
+        _mcpCallFacts: (id: string | undefined, startedAt: number) => {
+          const route = id === undefined ? undefined : selected.get(id);
+          const tool = route?.tool as ConnectionToolMetadata | undefined;
+          return tool?._mcpCallFacts?.(id, startedAt);
+        },
         _serverId: serverId,
         _mcpToolName: name,
         _connectionIds: choices.map((c) => c.connectionId),
