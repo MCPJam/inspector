@@ -3,6 +3,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@mcpjam/design-system/alert";
+import { TriangleAlert } from "lucide-react";
 import type { SwarmMcpTrafficServer } from "@/shared/swarm-launch";
 import { useSwarmClock } from "./use-swarm-clock";
 
@@ -41,7 +42,8 @@ export function SwarmMcpTrafficNotice({
         </Alert>
       ))}
       {refused.map(({ serverId, serverName }) => (
-        <Alert key={serverId} variant="destructive">
+        <Alert key={serverId} variant="warning">
+          <TriangleAlert aria-hidden="true" />
           <AlertTitle>{serverName} returned HTTP 402</AlertTitle>
           <AlertDescription>
             Check the MCP server account’s billing or quota.
