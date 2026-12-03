@@ -155,9 +155,12 @@ describe("hosted conformance — vaulted headers", () => {
 
     await post("/protocol", { projectId: "p1", serverId: "s1" });
 
-    expect(runProtocolConformanceMock.mock.calls[0][0].customHeaders).toEqual({
+    const input = runProtocolConformanceMock.mock.calls[0][0];
+    expect(input.customHeaders).toEqual({
       Authorization: "Bearer saved-token",
     });
+    // The login is not the vaulted credential, so it is not held to its origins.
+    expect(input.credentialBinding.headerNames).toEqual([]);
   });
 
   it("headers sent inline are used without a reveal", async () => {

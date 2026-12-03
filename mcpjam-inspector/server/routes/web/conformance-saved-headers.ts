@@ -1,9 +1,6 @@
 import type { ClientSafeAuthorizeResponse } from "./auth.js";
 import { fetchRuntimeServerSecrets } from "../../utils/server-secrets.js";
-import {
-  bindingForAuthorizedHeaders,
-  type CredentialHeaderBinding,
-} from "../../utils/credential-header-binding.js";
+import type { CredentialHeaderBinding } from "../../utils/credential-header-binding.js";
 
 export type SavedHeaderRevealScope = {
   bearerToken: string;
@@ -12,6 +9,11 @@ export type SavedHeaderRevealScope = {
   accessScope?: "project_member" | "chat_v2";
   scenarioId?: string;
   accessVersion?: number;
+};
+
+export type SavedConformanceHeaders = {
+  headers: Record<string, string>;
+  binding?: CredentialHeaderBinding;
 };
 
 function hasStringValue(headers: Record<string, string> | undefined): boolean {
@@ -29,14 +31,12 @@ function hasStringValue(headers: Record<string, string> | undefined): boolean {
 export async function savedHeadersForConformance(
   auth: ClientSafeAuthorizeResponse,
   scope: SavedHeaderRevealScope,
-): Promise<{
-  headers: Record<string, string>;
-  binding?: CredentialHeaderBinding;
-}> {
+): Promise<SavedConformanceHeaders> {
   const inline = auth.serverConfig.headers ?? undefined;
+  // Inline headers were never vaulted and carry no bound origins; send them
+  // as before.
   if (auth.serverConfig.hasHeaders !== true || hasStringValue(inline)) {
-    const binding = bindingForAuthorizedHeaders(auth.serverConfig);
-    return { headers: { ...(inline ?? {}) }, ...(binding ? { binding } : {}) };
+    return { headers: { ...(inline ?? {}) } };
   }
   const revealed = await fetchRuntimeServerSecrets({
     ...scope,
@@ -49,6 +49,30 @@ export async function savedHeadersForConformance(
       headerNames:
         revealed.credentialHeaderNames ?? Object.keys(revealed.headers),
       boundOrigins: revealed.boundOrigins,
+    },
+  };
+}
+
+/**
+ * Drop a saved `Authorization` in any case, so the user's login can replace it
+ * without the two being joined or the login held to the old header's origins.
+ */
+export function withoutSavedAuthorization(
+  saved: SavedConformanceHeaders,
+): SavedConformanceHeaders {
+  const isAuthorization = (name: string) =>
+    name.toLowerCase() === "authorization";
+  const headers = Object.fromEntries(
+    Object.entries(saved.headers).filter(([name]) => !isAuthorization(name)),
+  );
+  if (!saved.binding) return { headers };
+  return {
+    headers,
+    binding: {
+      ...saved.binding,
+      headerNames: saved.binding.headerNames.filter(
+        (name) => !isAuthorization(name),
+      ),
     },
   };
 }

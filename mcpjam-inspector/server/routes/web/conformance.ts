@@ -43,7 +43,10 @@ import {
   conformanceProbeFields,
 } from "../shared/conformance-probes";
 import { authorizeServer, toHttpConfig } from "./auth.js";
-import { savedHeadersForConformance } from "./conformance-saved-headers.js";
+import {
+  savedHeadersForConformance,
+  withoutSavedAuthorization,
+} from "./conformance-saved-headers.js";
 import type { CredentialHeaderBinding } from "../../utils/credential-header-binding.js";
 import { mockTransportOf } from "../../utils/mock-servers.js";
 import { WEB_CALL_TIMEOUT_MS } from "../../config.js";
@@ -184,7 +187,7 @@ async function resolveHostedHttpConfig(
     : undefined;
   // The OAuth suite can be pointed at a caller-chosen URL, so it never gets
   // the vaulted credential.
-  const saved = options.withLogin
+  const revealed = options.withLogin
     ? await savedHeadersForConformance(auth, {
         bearerToken,
         projectId: wsBody.projectId,
@@ -194,15 +197,9 @@ async function resolveHostedHttpConfig(
         accessVersion: wsBody.accessVersion,
       })
     : { headers: { ...(auth.serverConfig.headers ?? {}) } };
+  const saved = oauthToken ? withoutSavedAuthorization(revealed) : revealed;
   const headers = saved.headers;
-  if (oauthToken) {
-    // Replace a saved header in any case, or the request would carry two
-    // Authorization values and the server would see them joined.
-    for (const key of Object.keys(headers)) {
-      if (key.toLowerCase() === "authorization") delete headers[key];
-    }
-    headers["Authorization"] = `Bearer ${oauthToken}`;
-  }
+  if (oauthToken) headers["Authorization"] = `Bearer ${oauthToken}`;
 
   await assertConformanceTarget(auth.serverConfig.url, "Server URL");
 
@@ -233,7 +230,7 @@ async function resolveHostedServerConfig(
     }
   );
 
-  const saved =
+  const revealed =
     auth.serverConfig.transportType === "http" && !auth.serverConfig.mock
       ? await savedHeadersForConformance(auth, {
           bearerToken,
@@ -244,13 +241,11 @@ async function resolveHostedServerConfig(
           accessVersion: wsBody.accessVersion,
         })
       : undefined;
-  if (saved && auth.oauthAccessToken) {
-    // toHttpConfig adds the login as `Authorization`; a saved one in another
-    // case would be sent alongside it.
-    for (const key of Object.keys(saved.headers)) {
-      if (key.toLowerCase() === "authorization") delete saved.headers[key];
-    }
-  }
+  // toHttpConfig adds the saved login as `Authorization`.
+  const saved =
+    revealed && auth.oauthAccessToken
+      ? withoutSavedAuthorization(revealed)
+      : revealed;
   // Saved login only — see `resolveHostedHttpConfig`.
   const httpConfig = toHttpConfig(
     saved
