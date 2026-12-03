@@ -1,10 +1,12 @@
+import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
 import { ResourceNotFoundError } from "@modelcontextprotocol/client";
+import { needsSetupDetails } from "../../conformance-input.js";
+import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";
 import type {
   MCPClientCheckContext,
   MCPClientCheckDefinition,
 } from "../types.js";
 import {
-  gradeDeclaredListings,
   askUndeclaredListings,
   firstUnanswered,
 } from "./capability-listings.js";
@@ -13,10 +15,13 @@ import {
   couldNotRunResult,
   errorMessage,
   failedResult,
+  notApplicableResult,
   passedResult,
 } from "./helpers.js";
 
 const INVALID_PARAMS = -32602;
+const LOGGING_CAPABILITY_COULD_NOT_RUN =
+  "Could not verify the logging capability. Select a tool that sends logs and check the server connection, then try again.";
 
 /**
  * The variable names in an RFC 6570 URI template, in order: `{id}` gives `id`,
@@ -191,6 +196,107 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     },
   },
   {
+    id: "logging-capability-declared",
+    category: "core",
+    title: "Logging capability declared",
+    description:
+      "Servers that send log messages must declare the logging capability.",
+    async run(ctx) {
+      const startedAt = Date.now();
+      const probe = ctx.config.loggingCapabilityProbe ?? ctx.config.logProbe;
+      if (!probe) {
+        return couldNotRunResult(
+          this,
+          LOGGING_CAPABILITY_COULD_NOT_RUN,
+          needsSetupDetails("logProbe", LOGGING_CAPABILITY_COULD_NOT_RUN)
+        );
+      }
+
+      const capabilityDeclared = Boolean(
+        ctx.initializationInfo?.serverCapabilities?.logging
+      );
+      let logMessageCount = 0;
+      let logLevelSetupFailed = false;
+      const onLogMessage = () => {
+        logMessageCount += 1;
+      };
+      const details = () => ({
+        probedTool: probe.toolName,
+        logMessageCount,
+      });
+      const resultForObservedLogs = () =>
+        capabilityDeclared
+          ? passedResult(this, Date.now() - startedAt, details())
+          : failedResult(
+              this,
+              Date.now() - startedAt,
+              "The server sent a log message without declaring the logging capability. Declare the capability and try again.",
+              details()
+            );
+
+      ctx.manager.onLogMessage(ctx.serverId, onLogMessage);
+      if (ctx.config.era === "modern") {
+        ctx.manager.setPerRequestLogLevel(ctx.serverId, "debug");
+      }
+
+      try {
+        if (ctx.config.era === "legacy" && capabilityDeclared) {
+          try {
+            await ctx.client.setLoggingLevel("debug", {
+              signal: ctx.config.signal,
+            });
+          } catch {
+            logLevelSetupFailed = true;
+            ctx.config.signal?.throwIfAborted();
+          }
+        }
+
+        const result = await ctx.client.callTool(
+          {
+            name: probe.toolName,
+            arguments: probe.arguments ?? {},
+          },
+          { signal: ctx.config.signal }
+        );
+
+        if (logMessageCount > 0) {
+          return resultForObservedLogs();
+        }
+        if (result.isError || logLevelSetupFailed) {
+          return couldNotRunResult(
+            this,
+            LOGGING_CAPABILITY_COULD_NOT_RUN,
+            details()
+          );
+        }
+        return notApplicableResult(
+          this,
+          "The server sent no log messages.",
+          details()
+        );
+      } catch {
+        ctx.config.signal?.throwIfAborted();
+        if (logMessageCount > 0) {
+          return resultForObservedLogs();
+        }
+        return couldNotRunResult(
+          this,
+          LOGGING_CAPABILITY_COULD_NOT_RUN,
+          details()
+        );
+      } finally {
+        ctx.manager.removeNotificationHandler(
+          ctx.serverId,
+          LoggingMessageNotificationMethod,
+          onLogMessage
+        );
+        if (ctx.config.era === "modern") {
+          ctx.manager.setPerRequestLogLevel(ctx.serverId, undefined);
+        }
+      }
+    },
+  },
+  {
     id: "completion-complete",
     category: "core",
     title: "Completion Complete",
@@ -357,7 +463,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     category: "core",
     title: "Capabilities Consistent",
     description:
-      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing, and on 2026-07-28 a declared listing answers.",
+      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
     async run(ctx) {
       const startedAt = Date.now();
       const caps = ctx.initializationInfo?.serverCapabilities;
@@ -373,14 +479,11 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       checkCapabilityConsistency(caps, ctx, mismatches);
       const undeclared = await askUndeclaredListings(ctx, caps);
       mismatches.push(...undeclared.mismatches);
-      const declared = gradeDeclaredListings(ctx, caps);
-      mismatches.push(...declared.mismatches);
+      // Whether a DECLARED listing answers is S007's rule
+      // (`modern-declared-list-answered`), graded there only.
       const details = {
         advertisedCapabilities: Object.keys(caps),
         undeclaredListings: undeclared.answers,
-        ...(Object.keys(declared.answers).length > 0
-          ? { declaredListings: declared.answers }
-          : {}),
       };
 
       if (mismatches.length > 0) {
@@ -393,10 +496,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       }
 
       // Without a usable list, a declaration alone cannot establish a pass.
-      const unanswered = firstUnanswered({
-        ...undeclared.answers,
-        ...declared.answers,
-      });
+      const unanswered = firstUnanswered(undeclared.answers);
       if (unanswered) {
         return couldNotRunResult(
           this,
@@ -408,4 +508,5 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       return passedResult(this, Date.now() - startedAt, details);
     },
   },
+  DECLARED_LIST_ANSWERED_CHECK,
 ];

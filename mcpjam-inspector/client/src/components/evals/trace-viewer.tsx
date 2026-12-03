@@ -755,15 +755,18 @@ export function TraceViewer({
   }, [hasSteps]);
 
   useEffect(() => {
+    // Parent-controlled views cannot switch to Timeline on Escape.
+    if (forcedViewMode) return;
     if (effectiveViewMode !== "raw" && effectiveViewMode !== "chat") return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
       setViewMode("timeline");
     };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [effectiveViewMode]);
+    // Let an open dialog or popover handle Escape first.
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [effectiveViewMode, forcedViewMode]);
 
   function handleRevealInTranscript(selection: TraceRevealSelection) {
     const highlightedIds = new Set<string>();

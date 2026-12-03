@@ -77,3 +77,58 @@ export function bearerTurnAuthorization(
     dispose: () => {},
   };
 }
+
+/** How often a refreshing bearer asks for a fresh token. */
+export const REFRESH_BEARER_EVERY_MS = 60_000;
+
+/**
+ * A bearer for detached work that outlives the request it started in. It
+ * begins with the request's own token and swaps in `refresh()`'s answer at
+ * once and then every minute. A hosted browser's access token lives a few
+ * minutes, so a run that kept it would lose its heartbeat and writes partway
+ * through ("Worker heartbeat lost"). A failed refresh keeps the current token
+ * and tries again next time. Call `stop()` when the work is over.
+ */
+export function startRefreshingBearer(options: {
+  initial: string;
+  refresh: () => Promise<string>;
+  everyMs?: number;
+  onError?: (error: unknown) => void;
+}): RenewingBearer & { stop(): void } {
+  const everyMs = options.everyMs ?? REFRESH_BEARER_EVERY_MS;
+  let token = options.initial;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const listeners: Array<(token: string) => void> = [];
+
+  const schedule = (delayMs: number) => {
+    if (stopped) return;
+    timer = setTimeout(() => void refreshNow(), delayMs);
+    timer.unref?.();
+  };
+  const refreshNow = async () => {
+    try {
+      const next = await options.refresh();
+      if (!stopped && next && next !== token) {
+        token = next;
+        for (const listener of listeners) listener(token);
+      }
+    } catch (error) {
+      if (!stopped) options.onError?.(error);
+    }
+    schedule(everyMs);
+  };
+
+  schedule(0);
+  return {
+    current: () => token,
+    last: () => token,
+    onRenew(listener) {
+      listeners.push(listener);
+    },
+    stop() {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    },
+  };
+}
