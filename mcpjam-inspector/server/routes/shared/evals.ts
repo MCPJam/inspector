@@ -4,10 +4,19 @@ import type {
   QuickRunAccounts,
 } from "../../services/evals/suite-account-choices.js";
 import { makeFunctionReference } from "convex/server";
+import {
+  quickRunUnavailableIteration,
+  quickRunResponse,
+  quickRunPrimaryIteration,
+  summarizeQuickRunIterations,
+} from "./quick-run-response.js";
 import { localHarnessIdOf, shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { freezeEvalRunWebAccounts } from "../../services/web-clients/web-client-run.js";
 import { localHarnessCapabilities } from "../../services/evals/runner-capabilities.js";
+import { caseJobKey } from "../../services/evals/case-jobs.js";
 import { casesAssertingWidgetRender, failRunBeforeExecution } from "../../services/evals/harness-admission.js";
+import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
+import { CODE_EVALUATORS_UNAVAILABLE } from "@/shared/local-eval-venue";
 import { singleCaseHarnessBoxRefusal } from "../../services/evals/needs-ephemeral-sandbox.js";
 import { hostedBrowserAdvertisable } from "../../utils/computers/runtime-config.js";
 import { listBaseServers, managerAccountsAtRun } from "../../utils/mcp-connections.js";
@@ -18,7 +27,12 @@ import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@
 import { readTasksPolicy } from "@mcpjam/sdk";
 import {
   caseIntentSchema,
+  evalRunModeSchema,
   evalSuiteFileToolPolicySchema,
+  inputAnswersSchema,
+  toolApprovalsSchema,
+  type InputAnswer,
+  type ToolApproval,
 } from "@mcpjam/sdk/contract";
 import { resolveToolTaskSeam } from "../../utils/task-seam.js";
 import { mcpToolOptionsFor } from "../../utils/mcp-tool-options.js";
@@ -29,7 +43,10 @@ import {
   convertToEvalTestCases,
   generateNegativeTestCases,
 } from "../../services/negative-test-agent";
-import { resolveFrozenRunGradingMode } from "../../services/evals/grading-mode.js";
+import {
+  QUICK_RUN_GRADING_MODE,
+  resolveFrozenRunGradingMode,
+} from "../../services/evals/grading-mode.js";
 import {
   startSuiteRunWithRecorder,
   type EvalRunProvenance,
@@ -89,6 +106,11 @@ import {
 } from "./eval-case-batch.js";
 import { logger } from "../../utils/logger";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
+import {
+  loadSuiteCodeGrading,
+  quickRunCodeGrading,
+  quickRunCodeGradingRefusal,
+} from "../../services/evals/sandbox-phases/quick-run.js";
 import { convexReadFetch } from "../v1/convex-read-errors.js";
 import {
   resolveOrgModelConfig,
@@ -355,6 +377,8 @@ export const RunEvalsRequestSchema = z.object({
     z
       .object({
         title: z.string(),
+        inputAnswers: inputAnswersSchema.optional(),
+        toolApprovals: toolApprovalsSchema.optional(),
         query: z.string(),
         runs: z.number().int().positive().max(10),
         model: z.string(),
@@ -615,6 +639,13 @@ export const RunEvalsRequestSchema = z.object({
    */
   rerunOfRunId: z.string().min(1).optional(),
   rerunScope: z.literal("failed_cases").optional(),
+  /**
+   * `frozen` replays each prompt's recorded tool calls with no model; `live`
+   * asks the model. Stored on the run. Absent is live, except on a snapshot
+   * replay, which keeps its source run's mode; the run executes in the mode
+   * the backend returns.
+   */
+  mode: evalRunModeSchema.optional(),
   /**
    * Per-run approval of `approximated` imported cases, by HOSTED test-case id.
    *
@@ -1623,6 +1654,8 @@ function toCaseBatchItem(
     expectedOutput?: string;
     intent?: string;
     steps?: TestStep[];
+    inputAnswers?: InputAnswer[];
+    toolApprovals?: ToolApproval[];
     advancedConfig?: any;
     matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
     predicates?: import("@/shared/eval-matching").CasePredicates;
@@ -1645,6 +1678,12 @@ function toCaseBatchItem(
       ? { intent: testCaseData.intent }
       : {}),
     steps: sanitizeForConvexTransport(testCaseData.steps),
+    ...(testCaseData.inputAnswers !== undefined
+      ? { inputAnswers: testCaseData.inputAnswers }
+      : {}),
+    ...(testCaseData.toolApprovals !== undefined
+      ? { toolApprovals: testCaseData.toolApprovals }
+      : {}),
     advancedConfig: sanitizeForConvexTransport(testCaseData.advancedConfig),
     matchOptions: testCaseData.matchOptions,
     predicates: testCaseData.predicates,
@@ -1983,6 +2022,8 @@ export async function authorEvalSuite(args: {
       expectedOutput?: string;
       intent?: string;
       steps?: TestStep[];
+      inputAnswers?: InputAnswer[];
+      toolApprovals?: ToolApproval[];
       judgeRequirement?: string;
       advancedConfig?: any;
       matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
@@ -2006,6 +2047,8 @@ export async function authorEvalSuite(args: {
         expectedOutput: test.expectedOutput,
         intent: test.intent,
         steps: authoringSteps,
+        inputAnswers: test.inputAnswers,
+        toolApprovals: test.toolApprovals,
         advancedConfig: test.advancedConfig,
         matchOptions: test.matchOptions,
         predicates: test.predicates,
@@ -2187,6 +2230,12 @@ export async function authorEvalSuite(args: {
               advancedConfigChanged ||
               matchOptionsChanged ||
               predicatesChanged ||
+              (testCaseData.inputAnswers !== undefined &&
+                JSON.stringify(normalizeForComparison(testCaseData.inputAnswers)) !==
+                  JSON.stringify(normalizeForComparison(existingTestCase.inputAnswers))) ||
+              (testCaseData.toolApprovals !== undefined &&
+                JSON.stringify(normalizeForComparison(testCaseData.toolApprovals)) !==
+                  JSON.stringify(normalizeForComparison(existingTestCase.toolApprovals))) ||
               (testCaseData.suppressedSuiteStandardCheckIds !== undefined &&
                 JSON.stringify(testCaseData.suppressedSuiteStandardCheckIds) !==
                   JSON.stringify(
@@ -2208,6 +2257,12 @@ export async function authorEvalSuite(args: {
                   ? { intent: testCaseData.intent }
                   : {}),
                 steps: sanitizeForConvexTransport(testCaseData.steps),
+                ...(testCaseData.inputAnswers !== undefined
+                  ? { inputAnswers: testCaseData.inputAnswers }
+                  : {}),
+                ...(testCaseData.toolApprovals !== undefined
+                  ? { toolApprovals: testCaseData.toolApprovals }
+                  : {}),
                 advancedConfig: sanitizeForConvexTransport(
                   testCaseData.advancedConfig,
                 ),
@@ -2521,6 +2576,7 @@ export async function prepareEvalRun(
     useCurrentSuiteConfig,
     rerunOfRunId,
     rerunScope,
+    mode,
     ephemeralEnvironment,
     toolPolicy,
     importApprovals,
@@ -2814,6 +2870,9 @@ export async function prepareEvalRun(
     pluginVersions: runEnvironmentPluginVersions = [],
     gradingEngine: runGradingEngine,
     toolDescriptionOverride: runToolDescriptionOverride,
+    // What the run row records, which a mode-less replay inherits from its
+    // source: execute this, not the request's `mode`.
+    mode: runMode,
   } = await startSuiteRunWithRecorder({
     convexClient,
     suiteId: resolvedSuiteId,
@@ -2855,6 +2914,9 @@ export async function prepareEvalRun(
     ...(useCurrentSuiteConfig !== undefined ? { useCurrentSuiteConfig } : {}),
     ...(rerunOfRunId ? { rerunOfRunId } : {}),
     ...(rerunScope ? { rerunScope } : {}),
+    // A replay that names no mode keeps its source run's, so a named `live`
+    // must reach the backend there. Elsewhere absent already means live.
+    ...(mode === "frozen" || (mode && replayedFromRunId) ? { mode } : {}),
     ...(ephemeralEnvironment === true ? { ephemeralEnvironment: true } : {}),
     // Named explicitly, like every other field in this call: `startSuiteRun-
     // WithRecorder` reconstructs the mutation args from its own parameters,
@@ -3066,13 +3128,15 @@ export async function prepareEvalRun(
     // always provisioning, not by demanding an image.
   });
   if (!harnessAdmission.ok) {
-    await failRunBeforeExecution(convexClient, recorder, runId, {
-      reason: harnessAdmission.reason,
+    // On a local Inspector, why this machine couldn't run it, and the fix.
+    const reason = await explainEvalHarnessRefusal({
+      admission: harnessAdmission, bearer: bearerNow(convexAuthToken), projectId: venueProjectId,
     });
+    await failRunBeforeExecution(convexClient, recorder, runId, { reason });
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
-      harnessAdmission.reason,
+      reason,
       { reason: "HARNESS_UNAVAILABLE", harness: harnessAdmission.harness },
     );
   }
@@ -3296,10 +3360,18 @@ export async function prepareEvalRun(
     await runEvalSuiteWithAiSdk({
       suiteId: resolvedSuiteId,
       runId,
+      ...(runMode === "frozen" ? { mode: runMode } : {}),
       // The budgets the LAUNCH froze. Omitted when the backend predates the
       // field, which the runner reads as "resolve the platform defaults" —
       // same code path, differing only in which rung each field came from.
       ...(runExecutionBudgets ? { executionBudgets: runExecutionBudgets } : {}),
+      caseJobKey: caseJobKey({
+        // Resolved, so a request that omits the project shares its launch's line.
+        projectId: venueProjectId ? String(venueProjectId) : undefined,
+        suiteId: resolvedSuiteId,
+        runGroupId,
+        runId,
+      }),
       config: executionConfig,
       modelApiKeys: resolvedModelApiKeys ?? undefined,
       orgModelConfig: resolvedOrgModelConfig,
@@ -3312,21 +3384,10 @@ export async function prepareEvalRun(
       recorder,
       suiteInjectOpenAiCompat,
       hostExecutionPolicy: suiteHostPolicy,
-      // B3b: the run's FROZEN grading-engine position, resolved once by the
-      // backend at run creation and combined here with this process's env
-      // ceiling. Threading it makes a per-suite `off` authoritative on the
-      // FIRST pass — before, only the judge second pass (which reads the run
-      // row) could see it — and is what lets a run reach `enforce` at all.
-      //
-      // AN ABSENT STAMP IS A DECISION, NOT A MISSING OPINION. The backend
-      // writes no `gradingEngine` key at all when it resolved `off` — so the
-      // snapshot of an `off` run stays byte-identical to a pre-B3b one — and
-      // this resolver treats a position with no opinion as UNCONSTRAINED,
-      // falling back to the env ceiling. Passing the absence straight through
-      // would therefore promote every `off` run to whatever the process env
-      // says the moment that var is raised, which is exactly backwards: the
-      // suite ceiling, the org flag and the legacy clamp all live upstream of
-      // that stamp, and an absent stamp is their combined answer.
+      // The run's FROZEN grading-engine position, resolved once by the backend
+      // at run creation. It reaches every iteration's first pass, so a
+      // per-suite `off` holds there as well as in the judge second pass, which
+      // reads the run row. An absent stamp is the backend's `off`.
       gradingMode: resolveFrozenRunGradingMode(runGradingEngine),
       // PR 4d: thread the raw suite hostConfig record into the runner so
       // it can resolve CONFIG fields (`systemPrompt` / `temperature` /
@@ -3424,6 +3485,7 @@ function buildSingleCaseRuntimeTest(args: {
   >;
   matchOptionsOverride: RunTestCaseRequest["matchOptionsOverride"];
   hostConfigOverride: Record<string, unknown> | undefined;
+  codeGradingNotRun?: ReturnType<typeof quickRunCodeGrading>;
 }) {
   const { testCase, testCaseOverrides } = args;
   const caseModelSelection = storedSelectionForCaseModel(
@@ -3469,6 +3531,10 @@ function buildSingleCaseRuntimeTest(args: {
       ),
     advancedConfig:
       testCaseOverrides?.advancedConfig ?? testCase.advancedConfig,
+    // The saved approval rules; the approval driver validates them.
+    ...(testCase.toolApprovals !== undefined
+      ? { toolApprovals: testCase.toolApprovals as unknown }
+      : {}),
     matchOptions: resolveMatchOptions(
       args.suiteDefaultMatchOptions,
       (testCaseOverrides?.matchOptions ?? testCase.matchOptions) as
@@ -3500,6 +3566,9 @@ function buildSingleCaseRuntimeTest(args: {
     }),
     hostConfigOverride: args.hostConfigOverride,
     testCaseId: testCase._id,
+    ...(args.codeGradingNotRun
+      ? { codeGradingNotRun: args.codeGradingNotRun }
+      : {}),
   };
 }
 
@@ -3696,23 +3765,6 @@ export async function prepareSingleCaseExecution(
     : (hostConfigOverride as Record<string, unknown> | undefined);
   const effectiveHostConfig = legacyHostConfigOverride ?? liveHostConfig;
   const harnessRuntimeVenue = await shouldUseLocalHarness(harnessOfHostConfig(effectiveHostConfig), convexAuthToken, testCase.projectId ?? projectId ?? undefined, { scope: "unattended" }) ? "local" : "hosted";
-  // Enforced at the MCP proxy for NATIVE-delivery harness runs (see the suite
-  // path); refused only where this deployment cannot seal the policy into the
-  // proxy token. Host-executed delivery enforces in-process and mints no token.
-  const harnessPolicyRefusal = harnessToolPolicyLaunchRefusal({
-    localExecution: harnessRuntimeVenue === "local",
-    hasToolPolicy: Boolean(toolPolicy),
-    harness: harnessOfHostConfig(effectiveHostConfig),
-  });
-  if (harnessPolicyRefusal) {
-    throw new WebRouteError(
-      400,
-      ErrorCode.VALIDATION_ERROR,
-      harnessPolicyRefusal,
-      { reason: "TOOL_POLICY_UNSUPPORTED" },
-    );
-  }
-
   // The same honesty gate the suite path applies, with the surface named: a
   // single-case run passes `runId: null` and boots a box only for a HARNESS
   // (keyed to the iteration). A non-harness host granting a computer-backed
@@ -3731,6 +3783,20 @@ export async function prepareSingleCaseExecution(
       ErrorCode.VALIDATION_ERROR,
       singleCaseAdmission.reason,
       { reason: "EVAL_EXECUTION_UNAVAILABLE" },
+    );
+  }
+  // EFTW-90: no suite run, so no box for iteration scripts or grading.
+  const codeGrading = await loadSuiteCodeGrading(
+    convexClient,
+    testCase.evalTestSuiteId,
+  );
+  const codeGradingRefusal = quickRunCodeGradingRefusal(codeGrading);
+  if (codeGradingRefusal) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      codeGradingRefusal,
+      { reason: CODE_EVALUATORS_UNAVAILABLE },
     );
   }
 
@@ -3757,6 +3823,7 @@ export async function prepareSingleCaseExecution(
     suiteDefaultPredicates,
     matchOptionsOverride,
     hostConfigOverride: legacyHostConfigOverride,
+    codeGradingNotRun: quickRunCodeGrading(codeGrading),
   });
 
   // A HOSTED harness single-case run boots its own disposable box now, so it
@@ -3779,7 +3846,11 @@ export async function prepareSingleCaseExecution(
       throw new WebRouteError(
         400,
         ErrorCode.VALIDATION_ERROR,
-        harnessAdmission.reason,
+        await explainEvalHarnessRefusal({
+          admission: harnessAdmission,
+          bearer: convexAuthToken,
+          projectId: testCase.projectId ?? projectId ?? null,
+        }),
         { reason: "HARNESS_UNAVAILABLE", harness: harnessAdmission.harness },
       );
     }
@@ -3806,6 +3877,25 @@ export async function prepareSingleCaseExecution(
         reason: "EVAL_EXECUTION_UNAVAILABLE",
       });
     }
+  }
+
+  // Enforced at the MCP proxy for NATIVE-delivery harness runs (see the suite
+  // path); refused only where this deployment cannot seal the policy into the
+  // proxy token. Host-executed delivery enforces in-process and mints no token.
+  // After harness admission, as on the suite path: a harness that can't run
+  // here says why, rather than which secret this deployment lacks.
+  const harnessPolicyRefusal = harnessToolPolicyLaunchRefusal({
+    localExecution: harnessRuntimeVenue === "local",
+    hasToolPolicy: Boolean(toolPolicy),
+    harness: harnessOfHostConfig(effectiveHostConfig),
+  });
+  if (harnessPolicyRefusal) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      harnessPolicyRefusal,
+      { reason: "TOOL_POLICY_UNSUPPORTED" },
+    );
   }
 
   const orgModelConfigTarget =
@@ -3986,7 +4076,8 @@ function isTerminalIteration(iteration: unknown): boolean {
     status === "cancelled" ||
     status === "timed_out" ||
     status === "setup_failed" ||
-    status === "skipped"
+    status === "skipped" ||
+    status === "left_recording"
   );
 }
 
@@ -3997,9 +4088,13 @@ function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
   pinnedSkillSource?: PinnedSkillSource;
 } {
   const environment = prepared.environment;
-  if (!environment) return prepared.accountCommit ? {
-    committedQuickRunIterationIds: prepared.accountCommit.iterationIds,
-  } : {};
+  if (!environment) {
+    return {
+      ...(prepared.accountCommit
+        ? { committedQuickRunIterationIds: prepared.accountCommit.iterationIds }
+        : {}),
+    };
+  }
   return {
     committedQuickRunIterationIds: environment.committed.iterationIds,
     projectEnvironmentId: environment.resolved.environmentRef.environmentId,
@@ -4016,13 +4111,20 @@ function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
  */
 async function replayedQuickRunIteration(
   prepared: PreparedSingleCaseExecution,
-): Promise<{ iterationId: string; iteration: unknown }> {
-  const iterationId = (prepared.environment?.committed ?? prepared.accountCommit)!.iterationIds[0]!;
-  const iteration = await prepared.convexClient.query(
-    "testSuites:getTestIteration" as any,
-    { iterationId },
+): Promise<{ iterationId: string; iteration: unknown; repetitions: unknown[] }> {
+  const iterationIds = (prepared.environment?.committed ?? prepared.accountCommit)!.iterationIds;
+  const repetitions = await Promise.all(
+    iterationIds.map((iterationId) =>
+      prepared.convexClient.query("testSuites:getTestIteration" as any, {
+        iterationId,
+      }),
+    ),
   );
-  return { iterationId, iteration };
+  return {
+    iterationId: iterationIds[0]!,
+    iteration: repetitions[0],
+    repetitions,
+  };
 }
 
 export async function runEvalTestCaseWithManager(
@@ -4044,14 +4146,7 @@ export async function runEvalTestCaseWithManager(
   const committed = prepared.environment?.committed ?? prepared.accountCommit;
   if (committed?.replayed) {
     const replay = await replayedQuickRunIteration(prepared);
-    return {
-      success: true,
-      replayed: true,
-      message: isTerminalIteration(replay.iteration)
-        ? "This quick run already completed."
-        : "This quick run is already running in another request.",
-      iteration: replay.iteration,
-    };
+    return quickRunResponse(replay.iteration, true, replay.repetitions);
   }
 
   let quickResult: Awaited<ReturnType<typeof runEvalSuiteWithAiSdk>>;
@@ -4075,6 +4170,8 @@ export async function runEvalTestCaseWithManager(
       compareRunId,
       suiteInjectOpenAiCompat: prepared.suiteInjectOpenAiCompat,
       hostExecutionPolicy: prepared.suiteHostPolicy,
+      // No suite run, so no frozen position to read.
+      gradingMode: QUICK_RUN_GRADING_MODE,
       // PR 4d: see comment on the suite-run wire-up site above.
       suiteHostConfig: prepared.suiteHostConfig,
       harnessRuntimeVenue: prepared.harnessRuntimeVenue,
@@ -4099,22 +4196,30 @@ export async function runEvalTestCaseWithManager(
   // An environment run answers with ITS committed row, never "the latest
   // iteration of this case" — which could be another run's, and would report
   // a rejected or crashed execution as this one's success.
-  const expectedIterationId = committed?.iterationIds[0] ?? quickResult?.quickRunIterationOutcomes?.[0]?.iterationId;
-
-  let latestIteration: unknown = null;
-  if (expectedIterationId) {
-    latestIteration = await convexClient.query(
-      "testSuites:getTestIteration" as any,
-      { iterationId: expectedIterationId },
-    );
-  }
-  if (!latestIteration && !committed) {
-    const recentIterations = await convexClient.query(
-      "testSuites:listTestIterations" as any,
-      { testCaseId },
-    );
-    latestIteration = recentIterations?.[0] || null;
-  }
+  const outcomes = quickResult?.quickRunIterationOutcomes ?? [];
+  const expectedIterations = committed
+    ? [
+        ...committed.iterationIds.map((iterationId, index) => ({
+          iterationId,
+          outcome: outcomes[index],
+        })),
+        ...outcomes.slice(committed.iterationIds.length).map((outcome) => ({
+          iterationId: undefined,
+          outcome,
+        })),
+      ]
+    : outcomes.map((outcome) => ({ iterationId: outcome.iterationId, outcome }));
+  const latestIterations = await Promise.all(
+    expectedIterations.map(async ({ iterationId, outcome }) => {
+      if (!iterationId) return quickRunUnavailableIteration(outcome);
+      const iteration = await convexClient.query(
+        "testSuites:getTestIteration" as any,
+        { iterationId },
+      );
+      return iteration ?? quickRunUnavailableIteration(outcome);
+    }),
+  );
+  const latestIteration = quickRunPrimaryIteration(latestIterations);
 
   if (
     !options?.skipLastMessageRunUpdate &&
@@ -4127,11 +4232,7 @@ export async function runEvalTestCaseWithManager(
     });
   }
 
-  return {
-    success: true,
-    message: "Test case completed successfully",
-    iteration: latestIteration,
-  };
+  return quickRunResponse(latestIteration, false, latestIterations);
 }
 
 // Map each manager key back to the runtime display name the inspector client
@@ -4422,25 +4523,23 @@ export async function streamEvalTestCaseWithManager(
     // An earlier request with this idempotency key owns these iterations.
     // Report where they stand; never execute them a second time.
     const replay = await replayedQuickRunIteration(prepared);
+    const replayIterationId =
+      replay.iteration &&
+      typeof replay.iteration === "object" &&
+      "_id" in replay.iteration &&
+      typeof replay.iteration._id === "string"
+        ? replay.iteration._id
+        : undefined;
     return new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(
           sseEncode(
-            isTerminalIteration(replay.iteration)
-              ? {
-                  type: "complete",
-                  iterationId: replay.iterationId,
-                  iteration: replay.iteration,
-                }
-              : {
-                  type: "error",
-                  message:
-                    "This quick run is already running in another request.",
-                  details: JSON.stringify({
-                    reason: "QUICK_RUN_ALREADY_STARTED",
-                    iterationId: replay.iterationId,
-                  }),
-                },
+            {
+              type: "complete",
+              ...(replayIterationId ? { iterationId: replayIterationId } : {}),
+              iteration: replay.iteration ?? null,
+              executionSummary: summarizeQuickRunIterations(replay.repetitions),
+            },
           ),
         );
         controller.close();
@@ -4566,6 +4665,8 @@ export async function streamEvalTestCaseWithManager(
           testCaseId,
           suiteId: testCase.evalTestSuiteId,
           runId: null,
+          // No suite run, so no frozen position to read.
+          gradingMode: QUICK_RUN_GRADING_MODE,
           // Previously unwired here: without it, a cancelled stream kept the
           // iteration loop (and any awaited task) running to completion.
           abortSignal: streamAbortController.signal,
@@ -4603,74 +4704,43 @@ export async function streamEvalTestCaseWithManager(
           },
         });
 
-        // Retrieve the finalized iteration to attach to the `complete` event.
-        // The iteration is pre-created as `running` and finalized to a terminal
-        // status (`completed`/`failed`/`cancelled`) by `finalizeEvalIteration`
-        // right before the stream loop returns. An immediate read can race that
-        // write and return either `null` (write not yet visible) or the still
-        // `running` row (mid-finalize). Both are toxic to the client: a `null`
-        // or non-terminal `iteration` on `complete` makes a fully-graded run
-        // look like a failure — the Preview row vanishes and the user sees
-        // "Compare run failed for all selected models" (telemetry: rare
-        // `result=unknown` / `pending` compare_model_completed events). Poll
-        // briefly for the terminal row before emitting.
-        // An environment run reports ITS committed row — never another run's.
-        const expectedIterationId =
-          committed?.iterationIds[0] ??
-          outcomes[0]?.iterationId;
-        let latestIteration: unknown = null;
-        if (expectedIterationId) {
-          for (let attempt = 0; attempt < 6; attempt++) {
-            latestIteration = await convexClient.query(
-              "testSuites:getTestIteration" as any,
-              { iterationId: expectedIterationId },
-            );
-            if (isTerminalIteration(latestIteration)) break;
-            // Backoff ~150ms between reads; total budget ~0.75s before we fall
-            // back. Don't keep the last (possibly non-terminal) read on the
-            // final attempt — let the fallback try a fresh listing instead.
-            if (attempt < 5) {
-              await new Promise((resolve) => setTimeout(resolve, 150));
-            } else {
-              latestIteration = null;
+        // Finalization may race the first read. Wait briefly for this attempt's
+        // terminal row, then report its actual status when the stream closes.
+        const expectedIterations = committed
+          ? [
+              ...committed.iterationIds.map((iterationId, index) => ({
+                iterationId,
+                outcome: outcomes[index],
+              })),
+              ...outcomes.slice(committed.iterationIds.length).map((outcome) => ({
+                iterationId: undefined,
+                outcome,
+              })),
+            ]
+          : outcomes.map((outcome) => ({
+              iterationId: outcome.iterationId,
+              outcome,
+            }));
+        const latestIterations = await Promise.all(
+          expectedIterations.map(async ({ iterationId, outcome }) => {
+            if (!iterationId) return quickRunUnavailableIteration(outcome);
+            let latestIteration: unknown = null;
+            for (let attempt = 0; attempt < 6; attempt++) {
+              latestIteration = await convexClient.query(
+                "testSuites:getTestIteration" as any,
+                { iterationId },
+              );
+              if (isTerminalIteration(latestIteration)) break;
+              if (attempt < 5) {
+                await new Promise((resolve) => setTimeout(resolve, 150));
+              }
             }
-          }
-        }
-        if (
-          committed &&
-          expectedIterationId &&
-          !isTerminalIteration(latestIteration)
-        ) {
-          // Still finalizing: report the committed row as it stands. Never
-          // the listing fallback below, which can pick another run's row.
-          latestIteration = await convexClient.query(
-            "testSuites:getTestIteration" as any,
-            { iterationId: expectedIterationId },
-          );
-        } else if (!isTerminalIteration(latestIteration)) {
-          const recentIterations = await convexClient.query(
-            "testSuites:listTestIterations" as any,
-            { testCaseId },
-          );
-          // Prefer a TERMINAL row so we never emit a `running` iteration on
-          // `complete` (the client reads that as a failed run). Order: our own
-          // created row if terminal → most recent terminal row → then the
-          // non-terminal fallbacks only as a last resort.
-          const byId = expectedIterationId
-            ? recentIterations?.find(
-                (iter: any) => iter?._id === expectedIterationId,
-              )
-            : undefined;
-          const terminalById = isTerminalIteration(byId) ? byId : undefined;
-          const terminalRecent = recentIterations?.find((iter: any) =>
-            isTerminalIteration(iter),
-          );
-          latestIteration =
-            terminalById ??
-            terminalRecent ??
-            byId ??
-            recentIterations?.[0] ??
-            latestIteration;
+            return latestIteration ?? quickRunUnavailableIteration(outcome);
+          }),
+        );
+        const latestIteration = quickRunPrimaryIteration(latestIterations);
+        if (latestIterations.length === 0) {
+          throw new Error(quickRunResponse(null).message);
         }
 
         // Update lastMessageRun
@@ -4690,8 +4760,9 @@ export async function streamEvalTestCaseWithManager(
           controller.enqueue(
             sseEncode({
               type: "complete",
-              iterationId: expectedIterationId,
+              iterationId: latestIteration?._id,
               iteration: latestIteration,
+              executionSummary: summarizeQuickRunIterations(latestIterations),
             }),
           );
         } catch {

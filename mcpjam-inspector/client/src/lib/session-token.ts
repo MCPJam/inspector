@@ -10,7 +10,6 @@
  * - Get auth headers for fetch requests
  * - Add token to URLs for SSE/EventSource (which can't use headers)
  */
-
 import { HOSTED_MODE } from "@/lib/config";
 import {
   getApiAuthorizationHeader,
@@ -25,7 +24,6 @@ import {
   isSessionRevokedResponse,
   notifySessionRevoked,
 } from "@/lib/auth/session-revoked";
-
 import {
   ACCESS_REQUIRED_EVENT,
   readAccessToken,
@@ -33,6 +31,7 @@ import {
   isAccessToken,
 } from "./access-link";
 import { readAccessAnswer } from "./access-answer";
+import { HOSTED_FEATURE_AUTH_PATH_PATTERNS } from "./hosted-feature-paths";
 
 let cachedToken: string | null = null;
 let initPromise: Promise<string> | null = null;
@@ -503,14 +502,12 @@ const HOSTED_AUTH_PATH_PATTERNS = [
   // check's under its id), export, events and snapshots.
   /^\/api\/v1\/directory-flows(\/[^/]+)?$/,
   /^\/api\/v1\/projects\/[^/]+\/directory-submissions(\/[^/]+(\/(runs|results|handoff|export|events|snapshots|findings(\/[^/]+)?))?)?$/,
+  // Publishing pack drafts, saved revisions, comparisons, and verified downloads.
+  /^\/api\/v1\/projects\/[^/]+\/directory-submissions\/[^/]+\/packs(\/(generate|verify-video|compare|revisions(\/\d+\/download)?))?$/,
   // The /readiness page's test plan: the saved plan, a draft, and what a
   // run's calls showed.
   /^\/api\/v1\/projects\/[^/]+\/directory-submissions\/[^/]+\/(test-plan(\/draft)?|tool-tests)$/,
-  // The pre-run eval disclosure (G4b). Deliberate, anchored bearer-scope
-  // change: without this entry the UI's hint would silently 401, since
-  // `/api/v1/projects/` is not a prefix this list grants wholesale — see the
-  // module header on why a pattern, not a prefix, is what keeps the grant as
-  // narrow as the id segments in the middle.
+  // Pre-run eval disclosures share the narrow project-scoped bearer grant.
   /^\/api\/v1\/projects\/[^/]+\/eval-suites\/[^/]+\/run-disclosure$/,
   // The Evaluate (New) chain reads: D9's decision summary and D5c's stage
   // analytics, suite-paged and run-scoped. Same anchored bearer-scope grant as
@@ -547,6 +544,7 @@ const HOSTED_AUTH_PATH_PATTERNS = [
   // route answers "Bearer token required" — which reaches the user as a failed
   // cancel on a run that is still burning model spend.
   /^\/api\/v1\/projects\/[^/]+\/eval-runs\/[^/]+\/cancel$/,
+  ...HOSTED_FEATURE_AUTH_PATH_PATTERNS,
 ];
 
 function pathMatchesHostedPrefix(pathname: string): boolean {

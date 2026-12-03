@@ -83,6 +83,8 @@ export interface RunAssistantTurnOptions
 
   modelDefinition: ModelDefinition;
   systemPrompt: string;
+  /** See `MCPJamHandlerOptions.serverInstructions`. */
+  serverInstructions?: string;
   temperature?: number;
   /**
    * The reasoning effort this turn asked for (else the one on the selection in
@@ -280,7 +282,7 @@ export interface RunAssistantTurnOptions
   /** The turn's skill plan. Pass-through to `runHarnessTurn`, which carries it
    *  out. */
   skillPlan?: MCPJamHandlerOptions["skillPlan"];
-
+  harnessApiApproval?: MCPJamHandlerOptions["harnessApiApproval"];
 
   /**
    * The disposable box this session already owns (B-isolation phase 6).
@@ -378,6 +380,7 @@ export interface RunAssistantTurnResult {
    * the harness lease is never committed/released and the next turn 409s.
    */
   harnessSessionCommit?: HarnessSessionCommitPayload;
+  harnessRequestId?: string;
   /**
    * A harness turn whose wait for Claude Code background agents was ended by
    * a Stop or the caller's deadline AFTER its answer was delivered. The turn
@@ -385,7 +388,6 @@ export interface RunAssistantTurnResult {
    */
   backgroundDrainEnded?: true;
 }
-
 function extractAssistantMessages(
   messages: ModelMessage[],
 ): AssistantModelMessage[] {
@@ -496,6 +498,9 @@ function buildHandlerOptions(
     modelId: String(opts.modelDefinition.id),
     provider: opts.modelDefinition.provider,
     systemPrompt: opts.systemPrompt,
+    ...(opts.serverInstructions
+      ? { serverInstructions: opts.serverInstructions }
+      : {}),
     tools: opts.tools,
     mcpClientManager: opts.mcpClientManager,
     unavailableServerIds: opts.unavailableServerIds,
@@ -545,8 +550,8 @@ function buildHandlerOptions(
     ...(opts.hostId ? { hostId: opts.hostId } : {}),
     ...harnessSkillOptions(opts),
     ...(opts.webClientRun ? { webClientRun: opts.webClientRun } : {}),
-    // The attempt's own disposable box. Absent ⇒ the harness reserves the
-    // personal computer, exactly as before.
+    // A bound box belongs to this attempt.
+    ...(opts.harnessApiApproval ? { harnessApiApproval: opts.harnessApiApproval } : {}),
     ...(opts.harnessSandboxBinding
       ? { harnessSandboxBinding: opts.harnessSandboxBinding }
       : {}),
@@ -760,7 +765,6 @@ export async function runAssistantTurn(
   // resolved). For streamSink: "ui" the trace populates the wrapped
   // onConversationComplete callback after the response body is drained.
   const turnTrace = capturedTrace ?? engineResult.turnTrace;
-
   const result: RunAssistantTurnResult = {
     messages,
     assistantMessages,
@@ -777,6 +781,7 @@ export async function runAssistantTurn(
     ...(capturedHarnessCommit
       ? { harnessSessionCommit: capturedHarnessCommit }
       : {}),
+    ...(engineResult.harnessRequestId ? { harnessRequestId: engineResult.harnessRequestId } : {}),
     ...(engineResult.backgroundDrainEnded
       ? { backgroundDrainEnded: true as const }
       : {}),

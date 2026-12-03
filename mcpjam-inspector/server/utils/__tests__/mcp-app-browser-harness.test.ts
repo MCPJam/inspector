@@ -1,7 +1,10 @@
+import { compileRecordedAppCase } from "@mcpjam/sdk/contract";
+import { interactActionToScriptedStep, widgetAssertionToStepAssertion } from "../../services/browser-session-context";
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { build } from "esbuild";
 import {
   McpAppBrowserHarness,
+  DEFAULT_VIEWPORT,
   ChromiumNotInstalledError,
   cspSourceMatchesUrl,
   injectCspMeta,
@@ -36,8 +39,8 @@ function guestHtml(js: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"></head><body><script>${js}</script></body></html>`;
 }
 
-// A guest that completes the handshake and renders a clickable button whose
-// center sits at the workspace app-panel center (960,420). Clicking it calls a server tool.
+// The full-width App centers this guest button at (640,420).
+const BUTTON_GUEST_CLICK: [number, number] = [640, 420];
 const BUTTON_GUEST_SRC = `
 import { App } from "@modelcontextprotocol/ext-apps";
 const app = new App({ name: "fixture-button", version: "1.0.0" });
@@ -367,10 +370,10 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("McpAppBrowserHarness — render classifica
     expect(await page.locator("[data-host-workspace-app-panel] iframe").count()).toBe(1);
     expect(await page.locator("iframe").count()).toBe(1);
     expect(await page.locator("[data-widget-placeholder]").count()).toBe(1);
+    expect(await page.locator("[data-widget-placeholder]").isVisible()).toBe(false);
     expect(await page.locator("h1, ol").count()).toBe(0);
     const panelBox = await page.locator("[data-host-workspace-app-panel]").boundingBox();
-    expect(panelBox?.x).toBeGreaterThan(600);
-    expect(panelBox?.width).toBeLessThan(650);
+    expect(panelBox).toMatchObject({ x: 0, width: DEFAULT_VIEWPORT.width });
 
   }, 30_000);
 
@@ -415,7 +418,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("McpAppBrowserHarness — interaction", () 
 
     const result = await h.executeAction({
       toolCallId: "tc-int",
-      action: { action: "left_click", coordinate: [960, 420] },
+      action: { action: "left_click", coordinate: BUTTON_GUEST_CLICK },
     });
 
     expect(result.widgetToolCalls.length).toBe(1);
@@ -466,13 +469,13 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("McpAppBrowserHarness — interaction", () 
     // The page shows only kept-2 now; acting on kept-1 must NOT drive it.
     const stale = await h.executeAction({
       toolCallId: "kept-1",
-      action: { action: "left_click", coordinate: [960, 420] },
+      action: { action: "left_click", coordinate: BUTTON_GUEST_CLICK },
     });
     expect(stale.note).toBe("no_rendered_widget");
     // kept-2 is the live widget.
     const live = await h.executeAction({
       toolCallId: "kept-2",
-      action: { action: "left_click", coordinate: [960, 420] },
+      action: { action: "left_click", coordinate: BUTTON_GUEST_CLICK },
     });
     expect(live.widgetToolCalls.map((c) => c.name)).toEqual(["reserve"]);
   }, 30_000);
@@ -499,7 +502,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("McpAppBrowserHarness — interaction", () 
     // First action consumes the only allowed step.
     const first = await h.executeAction({
       toolCallId: "cap-1",
-      action: { action: "left_click", coordinate: [960, 420] },
+      action: { action: "left_click", coordinate: BUTTON_GUEST_CLICK },
     });
     expect(first.note).toBeUndefined();
 
@@ -889,6 +892,77 @@ describe("pushBoundedDiagnostic", () => {
 describe.skipIf(!CHROMIUM_AVAILABLE)(
   "McpAppBrowserHarness — scripted interaction steps",
   () => {
+    it("keeps two Apps in separate origins and restores the first App's state", async () => {
+      const h = makeHarness({ getWorkspacePresentation: () => ({ sharedWorkspace: { id: "workspace" } }) });
+      const first = { toolCallId: "first", toolName: "first_form", serverId: "first-server", html: scriptedHtml, keepMounted: true };
+      const second = { ...first, toolCallId: "second", toolName: "second_form", serverId: "second-server" };
+      expect(await h.renderWidget(first)).toMatchObject({ status: "rendered" });
+      expect(await h.runScriptedStep({ toolCallId: "first", step: { kind: "type", target: { testId: "name" }, text: "Ada" } })).toMatchObject({ ok: true });
+      expect(await h.renderWidget(second)).toMatchObject({ status: "rendered" });
+      expect(h.getMountedWidgetId()).toBe("second");
+      const page = h["page"]!;
+      const frames = page.frames();
+      expect(
+        await page.locator("[data-host-workspace-app-panel]").boundingBox(),
+      ).toMatchObject({ x: 0, width: DEFAULT_VIEWPORT.width });
+      const origins = frames.map((frame) => new URL(frame.url()).origin);
+      expect(origins).toHaveLength(3);
+      expect(new Set(origins).size).toBe(3);
+      await expect(frames[1].evaluate(() => window.parent.document.body.textContent)).rejects.toThrow(/cross-origin/);
+      await page.getByRole("tab", { name: "first_form" }).click();
+      await expect.poll(() => h.getMountedWidgetId()).toBe("first");
+      expect(await h.runScriptedStep({
+        toolCallId: "first",
+        step: { kind: "assert", assertion: { type: "inputValue", target: { testId: "name" }, equals: "Ada" } },
+      })).toMatchObject({ ok: true });
+      expect(h.getMountedWidgetId()).toBe("first");
+      await page.getByRole("button", { name: "Close first_form" }).click();
+      await expect.poll(() => h.getMountedWidgetId()).toBe("second");
+      expect(h.isWidgetMounted("first")).toBe(false);
+    }, 20_000);
+
+    it("keeps a launcher failure visible while an App takes over the empty transcript", async () => {
+      const h = makeHarness({
+        getWorkspacePresentation: () => ({
+          sharedWorkspace: { id: "workspace" },
+          messages: [{ role: "assistant", text: " ".repeat(8192) + "hidden text" }],
+          appCatalog: {
+            servers: [{ serverId: "offline", name: "Offline", failed: true, entries: [] }],
+          },
+        }),
+        onWorkspaceIntent: vi.fn().mockRejectedValue(new Error("Offline")),
+      });
+      expect(await h.renderWidget({
+        toolCallId: "app", toolName: "Shipping form", serverId: "shipping", html: scriptedHtml, keepMounted: true,
+      })).toMatchObject({ status: "rendered" });
+      const page = h["page"]!;
+      expect(await page.locator(".run-transcript").isVisible()).toBe(false);
+      await page.getByRole("button", { name: /^Retry/ }).first().click();
+      const status = page.locator(".run-app-panel").getByRole("status");
+      await status.waitFor({ state: "visible" });
+      expect(await status.textContent()).toBe("Couldn’t reload Apps.");
+    }, 20_000);
+
+    it("renders a saved approval in the same workspace as the retained App", async () => {
+      const h = makeHarness({ getWorkspacePresentation: () => ({ sharedWorkspace: { id: "workspace" } }) });
+      expect(await h.renderWidget({
+        toolCallId: "app", toolName: "Shipping form", serverId: "shipping", html: scriptedHtml, keepMounted: true,
+      })).toMatchObject({ status: "rendered" });
+      const page = h["page"]!;
+      const frame = page.frames()[1];
+      const input = frame.getByTestId("name");
+      await input.fill("Lima");
+      await h.performClientAction({
+        control: { kind: "approval", requestId: "different-request", toolName: "Save quote", input: {} },
+        expected: false,
+      });
+      expect(await page.getByRole("region", { name: "Pending client action" }).count()).toBe(1);
+      expect(page.frames()[1]).toBe(frame);
+      expect(await input.inputValue()).toBe("Lima");
+      expect(await page.getByRole("tab", { name: "Shipping form" }).isVisible()).toBe(true);
+      expect(h.calls).toHaveLength(0);
+    }, 20_000);
+
     it("types by testId, clicks by role+name, and asserts widget state", async () => {
       const h = makeHarness();
       const render = await h.renderWidget({
@@ -941,6 +1015,76 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
         priorWidgetToolCalls: clicked.widgetToolCalls,
       });
       expect(calledOk.ok).toBe(true);
+    }, 30_000);
+
+    it("replays a compiled persona click after a layout shift and catches a changed result", async () => {
+      const fixtureCase = compileRecordedAppCase({
+        id: "case_test",
+        title: "Save form",
+        openingCall: { toolCallId: "recorded-call", serverName: "Forms", toolName: "show_form", arguments: {} },
+        actions: [{
+          toolCallId: "recorded-call",
+          stepIndex: 0,
+          action: "left_click",
+          actor: "persona",
+          ok: true,
+          target: { role: "button", name: "Save" },
+        }],
+        assertions: [{ kind: "textVisible", toolName: "show_form", text: "Saved!" }],
+      });
+      const [opening, click, check] = fixtureCase.steps;
+      if (opening?.kind !== "toolCall" || click?.kind !== "interact" ||
+          check?.kind !== "assert" || !("kind" in check.assertion)) {
+        throw new Error("Expected an opening call, click, and widget assertion");
+      }
+
+      const layouts = [
+        scriptedHtml,
+        scriptedHtml.replace("padding:10px;margin:20px", "padding:10px;margin:120px"),
+        scriptedHtml.replace("Saved!", "Failed to save"),
+      ];
+      const h = makeHarness();
+      for (const [index, html] of layouts.entries()) {
+        const toolCallId = `replay-${index}`;
+        const render = await h.renderWidget({
+          toolCallId, toolName: opening.toolName, serverId: "forms", html, keepMounted: true,
+        });
+        expect(render.status).toBe("rendered");
+        expect(await h.runScriptedStep({
+          toolCallId, step: interactActionToScriptedStep(click.action),
+        })).toMatchObject({ ok: true });
+        expect(await h.runScriptedStep({
+          toolCallId, step: { kind: "assert", assertion: widgetAssertionToStepAssertion(check.assertion) },
+        })).toMatchObject({ ok: index < 2 });
+      }
+    }, 45_000);
+
+    it("replays scoped host controls to leave and reopen the same app", async () => {
+      const h = makeHarness();
+      const toolCallId = "host-app";
+      const render = await h.renderWidget({
+        toolCallId, toolName: "show_form", serverId: "forms", html: scriptedHtml, keepMounted: true,
+      });
+      expect(render.status).toBe("rendered");
+      expect(await h.visibleHostAppControl()).toBe("Back to chat");
+
+      const hostTarget = (name: string) => ({
+        scope: "host" as const, role: { role: "button", name, exact: true },
+      });
+      expect(await h.runScriptedStep({
+        toolCallId, step: { kind: "click", target: hostTarget("Back to chat") },
+      })).toMatchObject({ ok: true });
+      expect(await h.runScriptedStep({
+        toolCallId,
+        step: { kind: "assert", assertion: { type: "elementVisible", target: hostTarget("Show app") } },
+      })).toMatchObject({ ok: true });
+      expect(await h.runScriptedStep({
+        toolCallId, step: { kind: "click", target: hostTarget("Show app") },
+      })).toMatchObject({ ok: true });
+      expect(await h.runScriptedStep({
+        toolCallId,
+        step: { kind: "assert", assertion: { type: "elementVisible", target: { role: { role: "button", name: "Save", exact: true } } } },
+      })).toMatchObject({ ok: true });
     }, 30_000);
 
     it("fails an assertion on a missing element with a reason", async () => {
@@ -1069,6 +1213,9 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
       await expect(
         page.locator(".run-transcript").textContent(),
       ).resolves.toContain("Disposable request");
+      const panel = page.locator("[data-host-workspace-app-panel]");
+      expect(await panel.boundingBox()).toMatchObject({ x: 640, width: 640 });
+      expect(await page.locator(".run-transcript").isVisible()).toBe(true);
       await page.evaluate(() => {
         const frame = document.querySelector(".run-app-content iframe");
         (window as any).__originalWorkspaceFrame = frame;

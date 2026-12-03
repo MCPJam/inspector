@@ -1,4 +1,6 @@
 import { isLoopbackOAuthUrl } from "@mcpjam/sdk/browser";
+import { detectInAppBrowser } from "@/shared/in-app-browser";
+import { useInAppBrowserSignInStore } from "@/stores/in-app-browser-sign-in-store";
 import { useWorkosAuthUnavailableStore } from "@/stores/workos-auth-unavailable-store";
 import {
   trackSignInFailedBeforeRedirect,
@@ -20,6 +22,7 @@ export async function startWorkosAuth(
   start: () => void | Promise<void>,
   attempt: SignInAttempt,
   origin = globalThis.location.origin,
+  userAgent = globalThis.navigator?.userAgent ?? "",
 ): Promise<WorkosAuthStartResult> {
   const attemptId = trackSignInStarted(attempt);
   // WorkOS production callbacks require HTTPS outside loopback, even if a
@@ -27,6 +30,13 @@ export async function startWorkosAuth(
   if (isUnsupportedWorkosAuthOrigin(origin)) {
     trackSignInFailedBeforeRedirect(attemptId, attempt, "insecure_origin");
     useWorkosAuthUnavailableStore.getState().show();
+    return "blocked";
+  }
+  const inAppBrowser = detectInAppBrowser(userAgent);
+  if (
+    inAppBrowser &&
+    !(await useInAppBrowserSignInStore.getState().ask(inAppBrowser))
+  ) {
     return "blocked";
   }
   try {

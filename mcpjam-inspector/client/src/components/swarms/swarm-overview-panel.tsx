@@ -1,5 +1,5 @@
 /**
- * Shared Swarm wave grouping, presentation, and rubric findings.
+ * Shared Swarm wave presentation and rubric findings.
  *
  * Two honesty rules run through the whole panel:
  *
@@ -29,14 +29,7 @@ import {
   isKnownPredicateKind,
 } from "@/shared/predicate-kinds";
 import { targetKeySuffix } from "@/lib/eval-target-key";
-
-/**
- * Journey-runs launched within this gap of each other (newest-first walk) are
- * treated as one Swarm Run. New swarm create fans out with bounded concurrency,
- * so a 10-journey launch can span a few seconds — two minutes covers that
- * without gluing unrelated solo re-runs together.
- */
-const SWARM_WAVE_GAP_MS = 2 * 60 * 1000;
+import type { SwarmRunState } from "@/lib/swarm-run-view";
 
 /**
  * Author label, else the predicate kind's label, else the raw criterion id.
@@ -82,49 +75,13 @@ export function findingSessionLabel(finding: SwarmOverviewFinding): string {
 
 /**
  * One wave's state as the UI must SAY it, shared by the list row and the run
- * page so the two can never disagree.
- *
- * `running` wins over every terminal status: a wave whose first goal failed
- * while three others are still fanning out is running, and calling it failed
- * sends the viewer away from a run that is still producing results.
- *
- * Durable cancellation fields distinguish a Stop request from execution
- * failures and survive refresh. Pending cleanup takes precedence; after it
- * settles, any remaining live sibling keeps the wave running.
+ * page so the two can never disagree. The server works it out
+ * (`swarmRuns:getSwarmRun` and the Overview's `swarmRuns`): `running` wins
+ * over every terminal status, durable cancellation fields tell a Stop request
+ * from an execution failure and survive refresh, and a launch still starting
+ * goals is `launching`.
  */
-export type SwarmWaveRunState =
-  | "running"
-  | "complete"
-  | "issues"
-  | "stopping"
-  | "stopped";
-
-export function waveRunState(
-  runs: readonly SwarmOverviewRun[]
-): SwarmWaveRunState {
-  if (runs.some((run) => run.cleanupPending)) return "stopping";
-  const statuses = new Set(runs.map((r) => r.status));
-  if (statuses.has("running") || statuses.has("pending")) return "running";
-  const uncanceledStatuses = new Set(
-    runs.filter((run) => !run.cancelRequested).map((run) => run.status),
-  );
-  // `failed`/`stale` and `partial`/`rate_limited` are ONE bucket on purpose.
-  // The split never survived contact with a viewer: a `stale` run is only one
-  // the sweeper gave up on, and `partial`/`rate_limited` runs produced sessions
-  // too, so "Failed" read as "nothing ran" about waves that had plenty of
-  // output. The one thing the row can honestly say about all four is that the
-  // wave did not finish cleanly.
-  if (
-    uncanceledStatuses.has("failed") ||
-    uncanceledStatuses.has("stale") ||
-    uncanceledStatuses.has("partial") ||
-    uncanceledStatuses.has("rate_limited")
-  ) {
-    return "issues";
-  }
-  if (runs.some((run) => run.cancelRequested)) return "stopped";
-  return "complete";
-}
+export type SwarmWaveRunState = SwarmRunState;
 
 /**
  * Chip treatment per wave state. `running` gets the run's own accent rather
@@ -135,6 +92,7 @@ export function waveRunState(
  */
 export function swarmWaveRunStateChipClass(state: SwarmWaveRunState): string {
   switch (state) {
+    case "launching":
     case "running":
       return "bg-primary/15 text-primary";
     case "stopping":
@@ -149,6 +107,7 @@ export function swarmWaveRunStateChipClass(state: SwarmWaveRunState): string {
 /** Short label for a wave state — list row pill and run-page header. */
 export function swarmWaveRunStateLabel(state: SwarmWaveRunState): string {
   switch (state) {
+    case "launching":
     case "running":
       return "Running";
     case "stopping":
@@ -163,143 +122,26 @@ export function swarmWaveRunStateLabel(state: SwarmWaveRunState): string {
 }
 
 export type SwarmWave = {
-  /** Anchor id for keys — the newest journey-run in the wave. */
+  /** The swarm run's id: its route, and the key of its row. */
   waveId: string;
+  state: SwarmWaveRunState;
+  settled: boolean;
   /**
-   * The run `waveId` names. Every per-wave field a member could disagree on is
-   * read off this one run, so the id and the title can never come from
-   * different members.
+   * The swarm it was launched for, by name. Absent for a swarm run with none
+   * to name, which falls back to the name its runs carry.
    */
-  anchor: SwarmOverviewRun;
+  swarmName?: string;
+  /**
+   * The newest run of the wave the overview holds, absent while a launch has
+   * started none. Every per-wave field a member could disagree on is read off
+   * this one run, so the id and the title can never come from different
+   * members.
+   */
+  anchor?: SwarmOverviewRun;
   createdAt: number;
+  /** The overview's runs of this swarm run, newest first. */
   runs: SwarmOverviewRun[];
 };
-
-/**
- * URL identity for a wave: durable `swarmRunGroupId` when the launching client
- * stamped one, else the newest journey-run id (`waveId`).
- */
-export function swarmWaveRouteId(wave: SwarmWave): string {
-  return wave.anchor.swarmRunGroupId ?? wave.waveId;
-}
-
-/** Find a wave by route id (`swarmRunGroupId` or any member `runId`). */
-export function resolveSwarmWave(
-  waves: readonly SwarmWave[],
-  swarmId: string
-): SwarmWave | null {
-  const byRoute = waves.find((w) => swarmWaveRouteId(w) === swarmId);
-  if (byRoute) return byRoute;
-  return (
-    waves.find(
-      (w) =>
-        w.waveId === swarmId ||
-        w.runs.some(
-          (r) => r.runId === swarmId || r.swarmRunGroupId === swarmId
-        )
-    ) ?? null
-  );
-}
-
-/**
- * Cluster newest-first journey-runs into Swarm Run waves.
- *
- * Runs carrying a `swarmRunGroupId` are grouped by it — a durable identity the
- * launching client stamped, so two people launching at once stay separate and
- * a slow launch (or a partial-failure retry) stays together.
- *
- * Runs WITHOUT one are legacy (or came from a client/backend that predates the
- * field) and keep the original heuristic: within {@link SWARM_WAVE_GAP_MS} of
- * the running wave's newest member. That comparison is deliberately made only
- * against other UNGROUPED runs — letting a grouped run anchor a time window
- * would pull unrelated legacy rows into an explicit wave.
- *
- * Two passes, because grouped runs need not be adjacent in the input: a legacy
- * run can sit between two members of one wave. The first pass buckets; the
- * second re-establishes the ordering invariants the rest of this panel depends
- * on — waves newest-first, each wave's `createdAt` its newest member, and
- * `waveId` that member's runId (used for React keys, `data-wave-id`, and
- * expansion state).
- */
-export function groupRunsIntoSwarmWaves(
-  runs: readonly SwarmOverviewRun[]
-): SwarmWave[] {
-  const byGroupId = new Map<string, SwarmOverviewRun[]>();
-  const ungroupedWaves: SwarmOverviewRun[][] = [];
-  let lastUngroupedAt: number | null = null;
-
-  for (const run of runs) {
-    const groupId = run.swarmRunGroupId;
-    if (groupId) {
-      const bucket = byGroupId.get(groupId);
-      if (bucket) bucket.push(run);
-      else byGroupId.set(groupId, [run]);
-      continue;
-    }
-    const current = ungroupedWaves[ungroupedWaves.length - 1];
-    if (
-      current &&
-      lastUngroupedAt !== null &&
-      lastUngroupedAt - run.createdAt <= SWARM_WAVE_GAP_MS
-    ) {
-      current.push(run);
-      continue;
-    }
-    ungroupedWaves.push([run]);
-    lastUngroupedAt = run.createdAt;
-  }
-
-  const waves: SwarmWave[] = [...byGroupId.values(), ...ungroupedWaves].map(
-    (members) => {
-      // Newest member anchors the wave. The input is already newest-first, so
-      // this is members[0] — computed explicitly rather than assumed, since a
-      // bucket's order is whatever the input handed it.
-      const anchor = members.reduce((newest, run) =>
-        run.createdAt > newest.createdAt ? run : newest
-      );
-      return {
-        waveId: anchor.runId,
-        anchor,
-        createdAt: anchor.createdAt,
-        runs: members,
-      };
-    }
-  );
-
-  // Bucket insertion order is first-encounter, which is NOT recency once
-  // grouped and ungrouped waves are interleaved. Everything downstream reads
-  // `waves[0]` as the latest and treats a higher index as strictly older
-  // (the score-delta baseline in particular), so sort before returning.
-  return waves.sort((a, b) => b.createdAt - a.createdAt);
-}
-
-/**
- * Progress of a wave that is STILL GOING, or `null` once every member reached a
- * terminal.
- *
- * `done` counts every terminal attempt — succeeded, failed and rate-limited —
- * because this answers "how far along is the run", which is a different
- * question from {@link waveSessionTotals}' "how much of it worked". A wave whose
- * runs are all terminal returns `null` rather than a full bar: there is no live
- * run to point at, and a 100% progress bar on a finished swarm is noise.
- */
-export function waveLiveProgress(runs: readonly SwarmOverviewRun[]): {
-  done: number;
-  total: number;
-  liveRuns: number;
-} | null {
-  let done = 0;
-  let total = 0;
-  let liveRuns = 0;
-  for (const run of runs) {
-    if (run.status === "running" || run.status === "pending") liveRuns += 1;
-    done +=
-      run.summary.succeeded + run.summary.failed + run.summary.rateLimited;
-    total += run.summary.total;
-  }
-  if (liveRuns === 0) return null;
-  return { done, total, liveRuns };
-}
 
 export function waveSessionTotals(runs: readonly SwarmOverviewRun[]): {
   succeeded: number;

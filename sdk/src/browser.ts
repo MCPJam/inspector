@@ -111,6 +111,7 @@ export * from "./directory-readiness/test-plan/index.js";
 /** The handoff summary and export pack builders: pure, over the same flows. */
 export * from "./directory-readiness/handoff.js";
 export * from "./directory-readiness/handoff-markdown.js";
+export * from "./directory-readiness/publishing-pack/index.js";
 
 export {
   CLAUDE_OBSERVATION_IDS,
@@ -429,6 +430,7 @@ export {
   RETRYABLE_NODE_ERROR_CODES,
   summarizeBearerChallenge,
   bodyKindFromContentType,
+  contextLengthCounts,
 } from "./error-describer/index.js";
 export type {
   BearerChallengeSummary,
@@ -584,6 +586,7 @@ export {
   OAuthRedactedCredentialError,
 } from "./oauth/state-machines/factory.js";
 export type {
+  ProbeDiscoverInfo,
   ProbeHttpAttempt,
   ProbeInitializeInfo,
   ProbeMcpServerConfig,
@@ -702,6 +705,11 @@ export {
   type ToolSecuritySchemeSource,
   type UnauthorizedChallengeTrigger,
 } from "./mcp-client-manager/auth-challenge.js";
+export type { McpCallSpanFields } from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  McpCallFacts,
+  McpCallTarget,
+} from "./mcp-client-manager/mcp-call-target.js";
 // The unauthenticated probe's acceptance gate. Exported so the debugger UI
 // decides "is this exchange an expected challenge?" from the same rule the flow
 // advances on, rather than re-testing `status === 401` and painting an accepted
@@ -888,6 +896,8 @@ export type {
 // narrow the protocol list to the era a pinned version actually exercises.
 export {
   CHECK_ERAS,
+  CHECK_FIRST_PROTOCOL_VERSION,
+  checkRunsOnVersion,
   MCP_CHECK_CATEGORIES,
   MCP_CHECK_IDS,
   MCP_LOG_LEVELS,

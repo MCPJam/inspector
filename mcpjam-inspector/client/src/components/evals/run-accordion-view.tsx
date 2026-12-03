@@ -40,7 +40,8 @@ interface RunTestCase {
     | "cancelled"
     | "timed_out"
     | "setup_failed"
-    | "skipped";
+    | "skipped"
+    | "left_recording";
   duration: number;
   model?: string;
 }
@@ -114,6 +115,7 @@ export function RunAccordionView({
           // passes but below real failures, which are what needs triage.
           setup_failed: 2,
           skipped: 2,
+          left_recording: 2,
           passed: 3,
         };
         return (order[a.result] ?? 4) - (order[b.result] ?? 4);

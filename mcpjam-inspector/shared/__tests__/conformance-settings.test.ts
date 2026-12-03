@@ -139,6 +139,18 @@ describe("stored probes", () => {
     expect(decodeStoredProbes(stored)).toEqual(probes);
   });
 
+  it("round-trips the independent logging capability probe", () => {
+    const probes: ConformanceProbes = {
+      loggingCapabilityProbe: { toolName: "hello-typed", arguments: { count: 1 } },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.loggingCapabilityProbe).toEqual({
+      toolName: "hello-typed",
+      arguments: '{"count":1}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
   it("refuses stored arguments that are not a JSON object", () => {
     expect(
       decodeStoredProbes({
@@ -205,6 +217,45 @@ describe("conformanceSuiteConfigs", () => {
     expect(protocol).toEqual({ checkIds: ["tools-list"], logProbe: echo });
   });
 
+  it.each([
+    "2025-03-26",
+    "2025-06-18",
+    "2025-11-25",
+    "2026-07-28",
+  ] as const)("sends the log tool for S005 on %s", (pin) => {
+    const picked: MCPCheckId[] = ["logging-capability-declared"];
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: picked, protocolAdvice: [] }, probes },
+      pin,
+    );
+    expect(protocol).toEqual({
+      checkIds: inCatalogOrder(picked),
+      readinessIds: [],
+      logProbe: echo,
+    });
+  });
+
+  it("keeps the advice's separate log tool when S005 is selected", () => {
+    const logLevelOverride = { toolName: "advice-log", level: "error" as const };
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: {
+          protocol: ["logging-capability-declared"],
+          protocolAdvice: ["readiness-log-level-filtering"],
+        },
+        probes: { ...probes, logLevelOverride },
+      },
+      "2026-07-28",
+    );
+
+    expect(protocol).toMatchObject({
+      checkIds: ["logging-capability-declared"],
+      readinessIds: ["readiness-log-level-filtering"],
+      logProbe: echo,
+      logLevelFilteringProbe: logLevelOverride,
+    });
+  });
+
   it("drops checks outside a legacy pin's era and calls no tool there", () => {
     const { protocol } = conformanceSuiteConfigs(
       {
@@ -212,7 +263,7 @@ describe("conformanceSuiteConfigs", () => {
           protocol: [
             "server-initialize",
             "tools-list",
-            "modern-tool-output-schema-conformant",
+            "modern-logs-require-log-level",
           ],
         },
         probes,
@@ -222,6 +273,41 @@ describe("conformanceSuiteConfigs", () => {
     expect(protocol).toEqual({
       checkIds: inCatalogOrder(["server-initialize", "tools-list"]),
     });
+  });
+
+  // The output schema rule is in 2025-06-18 and 2025-11-25 too, so the check
+  // runs there and its tool is called.
+  it.each(["2025-06-18", "2025-11-25"] as const)(
+    "keeps the output schema check on %s and sends its tool",
+    (pin) => {
+      const picked: MCPCheckId[] = [
+        "tools-list",
+        "modern-tool-output-schema-conformant",
+      ];
+      const { protocol } = conformanceSuiteConfigs(
+        { selection: { protocol: picked, protocolAdvice: [] }, probes },
+        pin,
+      );
+      expect(protocol).toEqual({
+        checkIds: inCatalogOrder(picked),
+        readinessIds: [],
+        fixtures: { toolCalls: [echo] },
+      });
+    },
+  );
+
+  it("drops the output schema check on 2025-03-26, which has no outputSchema", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: {
+          protocol: ["tools-list", "modern-tool-output-schema-conformant"],
+          protocolAdvice: [],
+        },
+        probes,
+      },
+      "2025-03-26",
+    );
+    expect(protocol).toEqual({ checkIds: ["tools-list"], readinessIds: [] });
   });
 
   it("runs every check but the update check, and calls no tool, for a server with no saved settings", () => {
@@ -261,5 +347,25 @@ describe("conformanceSuiteConfigs", () => {
       toolName: "create_task",
       toolArguments: { n: 1 },
     });
+  });
+});
+
+describe("the logging capability check's own tool", () => {
+  it("routes its probe separately from the shared logging probe", () => {
+    const logProbe = { toolName: "modern-log" };
+    const loggingCapabilityProbe = { toolName: "capability-log" };
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: {
+          protocol: [
+            "logging-capability-declared",
+            "modern-logs-require-log-level",
+          ],
+        },
+        probes: { logProbe, loggingCapabilityProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ logProbe, loggingCapabilityProbe });
   });
 });

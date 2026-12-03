@@ -35,6 +35,7 @@ import type {
   EvalTraceSpanCategory,
 } from "@/shared/eval-trace";
 import { mcpErrorCodeLabel } from "@/shared/eval-trace";
+import { mockAnswerOf } from "@/shared/mock-answer-span";
 import {
   BrowserStepDetail,
   browserStepLabel,
@@ -1462,7 +1463,7 @@ function PayloadPreview({ value }: { value: unknown }) {
     const body =
       format === "markdown" ? (
         <div className="max-h-44 overflow-auto rounded-md border border-border/60 bg-muted/10 p-3 text-xs leading-relaxed text-foreground">
-          <MemoizedMarkdown content={value} />
+          <MemoizedMarkdown content={value} hideFromReplay />
         </div>
       ) : (
         <pre className="max-h-44 overflow-auto rounded-md border border-border/60 bg-muted/20 p-3 text-xs whitespace-pre-wrap break-words">
@@ -1774,6 +1775,16 @@ function TimelineDetailPane({
                       ? spanThroughputPerSec(span.outputTokens, durationMs)
                       : null;
                   const items: Array<{ label: string; value: string }> = [];
+                  // Who answered a call a mock handled; the model never sees this.
+                  const mockAnswer =
+                    span.category === "tool"
+                      ? mockAnswerOf(span, recordedSpans)
+                      : undefined;
+                  if (mockAnswer)
+                    items.push({
+                      label: "Answered by",
+                      value: `the mock: ${mockAnswer}`,
+                    });
                   if (span.provider)
                     items.push({ label: "Provider", value: span.provider });
                   if (span.finishReason)
@@ -2470,13 +2481,15 @@ export function TraceTimeline({
 
   // Shown in every timing mode: an iteration with no recorded spans still has
   // its stored total, and a harness's calls are listed as unmatched.
-  const costSummary = (
+  const costSummary = (overlapsTimeline = false) => (
     <>
       {traceCost.loader}
       <TraceCostSummary
         spans={costSpans}
         iteration={iterationCost}
         unmatched={traceCost.unmatched}
+        // Its bottom divider is the timeline's top border, not a second line.
+        className={overlapsTimeline ? "-mb-px" : undefined}
       />
     </>
   );
@@ -2484,7 +2497,7 @@ export function TraceTimeline({
   if (mode === "none") {
     return (
       <>
-        {costSummary}
+        {costSummary()}
         <div className="text-xs text-muted-foreground">
           No timing data recorded for this iteration.
         </div>
@@ -2495,7 +2508,7 @@ export function TraceTimeline({
   if (mode === "estimated") {
     return (
       <div className="space-y-3">
-        {costSummary}
+        {costSummary()}
         <div className="flex items-center gap-2">
           <Badge className="border-warning/50 bg-warning/50 text-foreground">
             Estimated total only
@@ -2604,7 +2617,7 @@ export function TraceTimeline({
           </div>
         </div>
       ) : null}
-      {costSummary}
+      {costSummary(true)}
 
       <div
         ref={containerRef}
@@ -2617,7 +2630,7 @@ export function TraceTimeline({
           key={direction}
           direction={direction}
           className={cn(
-            "rounded-lg border border-border/50 bg-background",
+            "border-y border-border/50 bg-background",
             fillContent
               ? "min-h-0 flex-1 overflow-hidden"
               : "min-h-[min(25rem,calc(100dvh-8rem))]",
@@ -3117,7 +3130,10 @@ function HoveredRowInspector({
         transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         className="w-[19rem] overflow-hidden rounded-md border border-border/60 bg-popover text-popover-foreground shadow-xl"
       >
-        <div data-testid="trace-row-hover-card" className="space-y-3 p-3">
+        <div
+          data-testid="trace-row-hover-card"
+          className="divide-y divide-border/60 p-3 [&>*+*]:pt-2.5 [&>*:not(:last-child)]:pb-2.5"
+        >
           <div className="flex min-w-0 items-center gap-2">
             <CategoryGlyph category={info.glyphCategory} />
             <span className="min-w-0 flex-1 truncate text-xs font-semibold text-popover-foreground">
@@ -3125,7 +3141,7 @@ function HoveredRowInspector({
             </span>
           </div>
           <div className="space-y-1.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/65">
+            <div className="text-xs font-semibold text-popover-foreground">
               Time
             </div>
             <div className="space-y-1 text-xs">
@@ -3152,7 +3168,7 @@ function HoveredRowInspector({
             </div>
           </div>
           <div className="space-y-1.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/65">
+            <div className="text-xs font-semibold text-popover-foreground">
               Tokens
             </div>
             <div className="space-y-1 text-xs">

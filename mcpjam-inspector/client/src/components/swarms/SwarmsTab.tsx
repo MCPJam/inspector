@@ -36,42 +36,42 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation } from "convex/react";
-import { Loader2, Plus, Sparkles, Trash2, Users, X } from "lucide-react";
+import { makeFunctionReference } from "convex/server";
+import { Plus, Sparkles } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import { Input } from "@mcpjam/design-system/input";
+import { Sheet, SheetContent, SheetTitle } from "@mcpjam/design-system/sheet";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { toast } from "@/lib/toast";
 import { isNamedEnvironment } from "@/lib/environment-label";
 import { cn } from "@/lib/utils";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
-import { TextareaAutosize } from "@/components/ui/textarea-autosize";
-import { PersonaPixelAvatar } from "@/components/swarms/persona-pixel-avatar";
 import { useSwarmDefaultTarget } from "@/components/swarms/use-swarm-default-target";
 import {
   inheritedGoalTarget,
   type GoalWithTarget,
 } from "@/components/swarms/inherited-goal-target";
 import { newGoalErrorMessage } from "./new-goal-server-setup";
-import { PersonaAvatarLookPicker } from "@/components/swarms/persona-avatar-look-picker";
-import { SectionLabel } from "@/components/shared/section-label";
-import { JourneyNetworkBackdrop } from "@/components/swarms/journey-network-backdrop";
-import { SwarmsEmptyHero } from "@/components/swarms/swarms-empty-hero";
+import { SwarmPersonaWorkspace, type SwarmPersona as Persona } from "./swarm-persona-workspace";
+import { SwarmPersonaGoals } from "./swarm-persona-goals";
+import { SwarmPersonaConversations } from "./swarm-persona-conversations";
 import {
   launchJourneyRun,
   LaunchJourneyRunError,
+  launchSwarmRun,
+  LaunchSwarmRunError,
   SWARM_QUERIES,
   DEFAULT_PAGE_SIZE,
   type JourneyRun,
   type GoalScoreRollup,
   type JourneySessionRow,
   type PersonaTrackRecord,
+  type SwarmLaunchReply,
 } from "@/lib/swarm-api";
 import {
   useCreateProjectEnvironment,
   type ProjectEnvironmentView,
 } from "@/hooks/useProjectEnvironments";
-import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
 import { shouldQueryProjectId } from "@/hooks/useProjects";
 // The badge + wide-shape guard live in the shared session-quality module so
 // surfaces rendered inside this subtree can use them without an import cycle.
@@ -95,17 +95,16 @@ import { getShareableAppOrigin } from "@/lib/scenario-session";
 import { SwarmsSessionsPanel } from "@/components/swarms/SwarmsSessionsPanel";
 import { SwarmOverviewPanel } from "@/components/swarms/swarm-overview-workspace";
 import { RepairableSwarmRunDetail } from "./swarm-rerun-repair";
-import { SwarmLiveStreamPane } from "@/components/swarms/journey-run-results";
+import type { SwarmRerunRequest } from "./swarm-run-detail";
+import {
+  SwarmLiveStreamPane,
+  SwarmSessionsMatrix,
+} from "@/components/swarms/journey-run-results";
 import { findAttemptForSelection } from "@/components/swarms/swarm-targets";
 import {
   RunSessionsProvider,
   useRunSessionsContext,
 } from "@/components/swarms/run-sessions-context";
-import {
-  JourneyList,
-  type JourneyListJourney,
-  type JourneyRunSelection,
-} from "@/components/swarms/journey-list";
 import { GenerateSwarmDialog } from "@/components/swarms/GenerateSwarmDialog";
 import { NewSwarmCreateFlow } from "@/components/swarms/new-swarm-create-flow";
 import {
@@ -114,11 +113,6 @@ import {
   runStatusChipClass,
   runSummaryLine,
 } from "@/components/swarms/journey-run-format";
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@/components/ui/resizable";
 // Re-exported for the goal-score unit test, which imports from `../SwarmsTab`.
 export { goalScoreAvgLabel } from "@/components/swarms/journey-run-format";
 import {
@@ -138,12 +132,7 @@ import type {
 // pathological case.
 const AGENT_SNAPSHOT_MAX_PERSONAS = 30;
 
-/** Above this, the library is long enough that scanning it needs a filter. */
-const SEARCHABLE_PERSONA_COUNT = 5;
 const AGENT_SNAPSHOT_MAX_JOURNEYS = 30;
-const PERSONA_SIDEBAR_DEFAULT_WIDTH = 288;
-const PERSONA_SIDEBAR_MIN_WIDTH = 224;
-const PERSONA_SIDEBAR_MAX_WIDTH = 480;
 
 const SWARM_VIEW_OPTIONS = [
   { value: "overview" as const, label: "Overview" },
@@ -151,16 +140,14 @@ const SWARM_VIEW_OPTIONS = [
   { value: "sessions" as const, label: "Sessions" },
 ] as const;
 
-type Persona = {
-  _id: string;
-  personaId: string;
-  name: string;
-  role: string;
-  notes: string;
-  /** Optional 8-bit look (Inspector PersonaPixelAvatar). */
-  avatarShape?: number;
-  avatarPalette?: number;
-};
+const linkedRunQuery = makeFunctionReference<"query", { runId: string }, (JourneyRun & { journeyRefId: string }) | null>(
+  SWARM_QUERIES.getJourneyRun,
+);
+const linkedGoalQuery = makeFunctionReference<
+  "query", { projectId: string; journeyRefId: string },
+  Journey | null
+>(SWARM_QUERIES.getJourney);
+
 type Journey = {
   _id: string;
   personaRefId: string;
@@ -296,15 +283,8 @@ export function SwarmsTab({
   const swarmId = swarmIdProp?.trim() ? swarmIdProp : null;
   const personas = usePersonas(effectiveProjectId);
   const hosts = useProjectHosts(effectiveProjectId);
-  const environmentsEnabled = useProjectEnvironmentsEnabled();
   const environments = useProjectEnvironmentsList(effectiveProjectId);
   const [runningPersonaIds, setRunningPersonaIds] = useState<string[]>([]);
-  const [personaSidebarWidth, setPersonaSidebarWidth] = useState(
-    PERSONA_SIDEBAR_DEFAULT_WIDTH,
-  );
-  const [isResizingPersonaSidebar, setIsResizingPersonaSidebar] =
-    useState(false);
-  const personaSidebarRef = useRef<HTMLElement>(null);
   const runningSet = useMemo(
     () => new Set(runningPersonaIds),
     [runningPersonaIds],
@@ -339,7 +319,7 @@ export function SwarmsTab({
   // still restore their persona filter.
   const [sessionsPersonaFilter, setSessionsPersonaFilter] = useState<
     string | null
-  >(() => (deepLink.threadId ? deepLink.personaRefId ?? null : null));
+  >(() => (deepLink.threadId ? (deepLink.personaRefId ?? null) : null));
   const handleOpenSwarm = useCallback(
     (id: string) => {
       navigate(buildSwarmPath(id));
@@ -372,9 +352,7 @@ export function SwarmsTab({
   );
 
   // AI generation ("Generate persona" / "Generate journeys"). Both write real
-  // rows through the mutations above; running them stays a separate click.
-  // New swarm has its own route; this dialog remains for Personas sidebar
-  // Generate and "Generate journeys".
+  // The New Swarm flow has its own route. This dialog generates personas or goals.
   const [generateMode, setGenerateMode] = useState<
     "persona" | "journeys" | null
   >(null);
@@ -402,48 +380,10 @@ export function SwarmsTab({
     [updatePersona],
   );
 
-  const handleDeletePersona = useCallback(
-    async (persona: Persona) => {
-      if (
-        !window.confirm(
-          `Delete persona "${persona.name}"? Its goals are hidden but historical runs are kept.`,
-        )
-      ) {
-        return;
-      }
-      try {
-        await deletePersona({ personaRefId: persona._id } as any);
-        setSelectedPersonaId(null);
-      } catch (error) {
-        toast.error(
-          error instanceof Error ? error.message : "Failed to delete persona",
-        );
-      }
-    },
-    [deletePersona],
-  );
-
   const selectedPersona = useMemo(
     () => personas?.find((p) => p._id === selectedPersonaId) ?? null,
     [personas, selectedPersonaId],
   );
-
-  /**
-   * Personas library search (BB-123). Filters the rail only — the selection
-   * survives a search that hides it, so typing never silently swaps which
-   * persona the editor (or the agent bridge) is pointed at.
-   */
-  const [personaSearch, setPersonaSearch] = useState("");
-  const personaList = useMemo(() => personas ?? [], [personas]);
-  const visiblePersonas = useMemo(() => {
-    const query = personaSearch.trim().toLowerCase();
-    if (!query) return personaList;
-    return personaList.filter(
-      (persona) =>
-        persona.name.toLowerCase().includes(query) ||
-        persona.role.toLowerCase().includes(query),
-    );
-  }, [personaList, personaSearch]);
 
   // Always land on someone — pick the first list entry when none is selected or
   // the current id no longer exists (deleted / stale deep link).
@@ -451,7 +391,7 @@ export function SwarmsTab({
   // Deliberately NOT gated on `viewMode`. It used to be, back when Personas was
   // the landing tab and the gate was a no-op; with Overview landing instead, a
   // gate would leave `selectedPersonaId` null on a fresh visit — and the agent
-  // bridge's `ui_launch_swarm_run` resolves journeys through `selectedPersona`,
+  // bridge's `ui_launch_goal_run` resolves journeys through `selectedPersona`,
   // so it would answer "Select a persona first" for journeys the user can see
   // listed in front of them. The Sessions tab is unaffected either way: its
   // persona filter is separate state (`sessionsPersonaFilter`) precisely so
@@ -477,6 +417,7 @@ export function SwarmsTab({
   // prefill-over-commit posture — a journey targets hosts + sets fan-out
   // config, so the human finishes and submits it).
   const [journeyFormOpen, setJourneyFormOpen] = useState(false);
+  const [personaTab, setPersonaTab] = useState("configuration");
   const [journeyGoalSeed, setJourneyGoalSeed] = useState("");
   const [creatingPersona, setCreatingPersona] = useState(false);
   const [personaAutoEditId, setPersonaAutoEditId] = useState<string | null>(
@@ -493,6 +434,7 @@ export function SwarmsTab({
         role: "Role",
       } as any);
       setPersonaAutoEditId(row._id);
+      setPersonaTab("configuration");
       setSelectedPersonaId(row._id);
     } catch (error) {
       toast.error(
@@ -503,44 +445,19 @@ export function SwarmsTab({
     }
   }, [projectId, creatingPersona, createPersona]);
 
-  // Run detail opened in the right-hand panel. `runSnapshot` seeds the panel
-  // until its own `listJourneyRuns` subscription resolves the run (identical
-  // query args as the journey block, so Convex dedupes the subscription).
-  const [runDetail, setRunDetail] = useState<
-    (JourneyRunSelection & { runSnapshot: JourneyRun }) | null
-  >(null);
-  const openRunDetail = useCallback(
-    (
-      journey: JourneyListJourney,
-      run: JourneyRun,
-      targetKey: string | null,
-    ) => {
-      setRunDetail({
-        journeyId: journey._id,
-        runId: run._id,
-        targetKey,
-        runSnapshot: run,
-      });
-    },
-    [],
+  const [runLinkId, setRunLinkId] = useState(deepLink.threadId ? undefined : deepLink.runId);
+  const linkedRun = useQuery(
+    linkedRunQuery,
+    effectiveProjectId && viewMode === "journeys" && runLinkId
+      ? { runId: runLinkId }
+      : "skip",
   );
-  const closeRunDetail = useCallback(() => setRunDetail(null), []);
-  // Close the panel when the persona changes or its journey disappears.
-  useEffect(() => {
-    setRunDetail(null);
-  }, [selectedPersonaId]);
-  useEffect(() => {
-    if (
-      runDetail &&
-      journeys !== undefined &&
-      !journeys.some((j) => j._id === runDetail.journeyId)
-    ) {
-      setRunDetail(null);
-    }
-  }, [journeys, runDetail]);
-  const detailJourney = runDetail
-    ? journeys?.find((j) => j._id === runDetail.journeyId) ?? null
-    : null;
+  const detailJourney = useQuery(
+    linkedGoalQuery,
+    effectiveProjectId && linkedRun
+      ? { projectId: effectiveProjectId, journeyRefId: linkedRun.journeyRefId }
+      : "skip",
+  );
 
   // ── Agent bridge ──────────────────────────────────────────────────────────
   // The swarms tool group + this screen's command handlers and snapshot. Lives
@@ -562,49 +479,16 @@ export function SwarmsTab({
   // One idempotency key per (journey) launch, retained verbatim after ANY
   // unsuccessful response and reused on retry so a network retry can't spawn a
   // duplicate run (the backend dedupes the reused key). Cleared only after a
-  // confirmed 2xx — mirrors the Run button's `launchKeyRef` semantics.
-  //
-  // The wave id is retained ALONGSIDE the key, not separately: a replayed
-  // launchKey returns the run the backend already created, carrying the wave it
-  // was first stamped with. Minting a fresh wave id on retry would therefore
-  // claim a grouping the stored run does not have.
-  const launchKeysRef = useRef<
-    Map<string, { launchKey: string; swarmRunGroupId?: string }>
-  >(new Map());
+  // confirmed 2xx. Each launch is a wave of one, so the backend gives its run
+  // a swarm run id.
+  const launchKeysRef = useRef<Map<string, string>>(new Map());
   const launchingRef = useRef<Set<string>>(new Set());
 
-  // SINGLE per-journey launch coordinator, shared by BOTH the Run button
-  // (JourneyCard) and the agent's ui_launch_swarm_run. Sharing launchKeysRef +
-  // launchingRef is what lets the backend dedupe a concurrent button-click and
-  // agent-launch of the same journey into ONE paid run — two independent key
-  // stores would each mint a key and spawn two runs. Throws LaunchJourneyRunError
-  // (incl. 402) so each caller can shape its own error; the key is retained on
-  // ANY failure and dropped only after a confirmed 2xx.
   const launchJourney = useCallback(
     async (
       journeyId: string,
-      /**
-       * `swarmRunGroupId` groups this launch with its siblings. The create
-       * flow mints ONE per wave and passes it for every journey; solo callers
-       * (Run, Run again, `ui_launch_swarm_run`) pass nothing and get a fresh
-       * id — each of those launches exactly one journey, so a wave of one is
-       * the correct grouping, and it retires the time heuristic for them too.
-       */
-      opts?: {
-        swarmRunGroupId?: string;
-        environmentIds?: string[];
-        /** Iterations for THIS run; leaves the journey's own config alone. */
-        sessionsPerTarget?: number;
-        /**
-         * Sponsored conversations the person was shown for THIS run. Not cached
-         * with the launch key: a replay returns the run the backend already
-         * created and never re-checks it.
-         */
-        expectedSponsored?: number;
-      },
     ): Promise<
-      | { status: "launched"; runId?: string; swarmRunGroupId?: string }
-      | { status: "already_launching" }
+      { status: "launched"; runId?: string } | { status: "already_launching" }
     > => {
       if (!projectId) {
         throw new LaunchJourneyRunError(0, "No project is selected.");
@@ -612,102 +496,81 @@ export function SwarmsTab({
       if (launchingRef.current.has(journeyId)) {
         return { status: "already_launching" };
       }
-      let pending = launchKeysRef.current.get(journeyId);
-      if (!pending) {
-        pending = {
-          launchKey: crypto.randomUUID(),
-          swarmRunGroupId: opts?.swarmRunGroupId ?? crypto.randomUUID(),
-        };
-        launchKeysRef.current.set(journeyId, pending);
-      }
+      const launchKey =
+        launchKeysRef.current.get(journeyId) ?? crypto.randomUUID();
+      launchKeysRef.current.set(journeyId, launchKey);
       launchingRef.current.add(journeyId);
       try {
         const result = await launchJourneyRun({
           journeyId,
           projectId,
-          launchKey: pending.launchKey,
-          ...(pending.swarmRunGroupId
-            ? { swarmRunGroupId: pending.swarmRunGroupId }
-            : {}),
-          // Per-launch fan-out. NOT cached with the launch key: unlike the
-          // wave id, this isn't an identity the backend already committed —
-          // a replayed launchKey returns the existing run and ignores it.
-          ...(opts?.environmentIds?.length
-            ? { environmentIds: opts.environmentIds }
-            : {}),
-          ...(opts?.sessionsPerTarget !== undefined
-            ? { sessionsPerTarget: opts.sessionsPerTarget }
-            : {}),
-          ...(opts?.expectedSponsored !== undefined
-            ? { expectedSponsored: opts.expectedSponsored }
-            : {}),
+          launchKey,
         });
         launchKeysRef.current.delete(journeyId); // confirmed 2xx
-        // The wave this run ACTUALLY landed under, which is not always the one
-        // the caller asked for: a retry after a failed launch reuses the cached
-        // `pending` and its id. Reported so a caller offering a link into the
-        // new wave can tell whether the wave it minted exists.
-        return {
-          status: "launched",
-          runId: result.runId,
-          swarmRunGroupId: pending.swarmRunGroupId,
-        };
+        return { status: "launched", runId: result.runId };
       } finally {
-        // Retain the key (and its wave) on failure (handled by the thrown error
-        // reaching the caller); only clear the in-flight marker.
+        // Retain the key on failure (handled by the thrown error reaching the
+        // caller); only clear the in-flight marker.
         launchingRef.current.delete(journeyId);
       }
     },
     [projectId],
   );
 
+  // One key per Run again request, kept after any failure and reused on the
+  // next click, so a retry replays the launch the server recorded rather than
+  // starting a second one. Keyed by what is relaunched, so another swarm run's
+  // Run again never inherits it.
+  const runAgainKeysRef = useRef<Map<string, string>>(new Map());
+
+  // Run again is one call: the server launches every goal of the swarm run,
+  // replies once the first has started and launches the rest itself.
   const handleRunAgainFromDetail = useCallback(
-    async (journeyRefIds: string[]) => {
-      const swarmRunGroupId = crypto.randomUUID();
-      const errors: string[] = [];
-      let landedUnderNewWave = false;
-      for (const journeyId of journeyRefIds) {
-        try {
-          const result = await launchJourney(journeyId, { swarmRunGroupId });
-          if (result.status === "already_launching") continue;
-          if (result.swarmRunGroupId === swarmRunGroupId) {
-            landedUnderNewWave = true;
-          }
-        } catch (err) {
-          // The limit dialog owns this failure and carries its own copy. Skip
-          // it HERE: the throw below re-wraps into a plain `Error`, so the
-          // flag is gone by the time the detail page toasts the message.
-          if (err instanceof LaunchJourneyRunError && err.limitDialogRaised) {
-            continue;
-          }
-          errors.push(
-            err instanceof LaunchJourneyRunError
-              ? err.message
-              : err instanceof Error
-              ? err.message
-              : "Launch failed",
-          );
+    async ({ swarmRunId, journeyRefIds }: SwarmRerunRequest) => {
+      if (!projectId) throw new Error("Choose a project before running again.");
+      const keyId = swarmRunId ?? journeyRefIds.join(" ");
+      const idempotencyKey =
+        runAgainKeysRef.current.get(keyId) ?? crypto.randomUUID();
+      runAgainKeysRef.current.set(keyId, idempotencyKey);
+      let reply: SwarmLaunchReply;
+      try {
+        reply = await launchSwarmRun({
+          projectId,
+          idempotencyKey,
+          // A swarm run from before swarm run ids has none to name, so its
+          // goals are sent instead.
+          ...(swarmRunId
+            ? { swarmRun: swarmRunId }
+            : { goals: journeyRefIds.map((goalId) => ({ goalId })) }),
+        });
+      } catch (err) {
+        // A launch that ended with nothing started has nothing to replay.
+        if (
+          err instanceof LaunchSwarmRunError &&
+          err.launch?.state === "failed"
+        ) {
+          runAgainKeysRef.current.delete(keyId);
         }
+        // The limit dialog owns this failure and carries its own copy.
+        if (err instanceof LaunchJourneyRunError && err.limitDialogRaised) {
+          return { cancelled: true };
+        }
+        throw err;
       }
-      if (errors.length > 0) {
-        throw new Error(errors[0]!);
+      runAgainKeysRef.current.delete(keyId);
+      // A replay of a launch that started nothing answers with that launch.
+      if (reply.launch.state === "failed") {
+        throw new Error(
+          reply.launch.goals.find((goal) => goal.error)?.error?.message ??
+            "None of this swarm run's goals could start. Check the goals, then run again.",
+        );
       }
-      // The group id minted above IS the new wave's route id
-      // (`swarmWaveRouteId`), so the detail page can offer a way into the run
-      // it just started instead of leaving the viewer on the one they
-      // relaunched from.
-      //
-      // Only when a run actually landed under it, though. Two paths mint it and
-      // don't use it: a retry after a failed launch reuses the cached wave from
-      // `launchKeysRef`, and an `already_launching` goal is skipped without an
-      // error. Returning the id regardless offered "View run" into a wave no
-      // run carries — a link to "Swarm run not found." A confirmation with no
-      // link is the honest answer, and the caller already treats the field as
-      // optional.
-      if (!landedUnderNewWave) return {};
-      return { swarmRunGroupId };
+      return {
+        swarmRunGroupId: reply.swarmRunId,
+        goals: reply.launch.goals.length,
+      };
     },
-    [launchJourney],
+    [projectId],
   );
   // Exact (case-insensitive) resolution against the loaded lists — unknown or
   // ambiguous → invalid_request, never a fuzzy guess.
@@ -849,6 +712,7 @@ export function SwarmsTab({
         const goal =
           typeof payload?.goal === "string" ? payload.goal.trim() : "";
         setJourneyGoalSeed(goal);
+        setPersonaTab("configuration");
         setJourneyFormOpen(true);
         return {
           status: "form_opened",
@@ -871,7 +735,6 @@ export function SwarmsTab({
         const jid = journey._id;
         void pid; // presence already validated above
         try {
-          // ONE coordinator shared with the Run button — see launchJourney.
           const result = await launchJourney(jid);
           if (result.status === "already_launching") {
             throw createInspectorCommandClientError(
@@ -970,6 +833,7 @@ export function SwarmsTab({
           />
         </ErrorBoundary>
         <NewSwarmCreateFlow
+          key={projectId}
           organizationId={organizationId}
           projectId={projectId}
           environments={environments}
@@ -1003,7 +867,6 @@ export function SwarmsTab({
             // judgeConfig would wipe the journey's own judge.
             await updateJourney({ journeyRefId, ...patch } as any);
           }}
-          launchJourney={launchJourney}
           onCancel={() => navigate(routePaths.swarms)}
           onDone={(runLabels, swarmRunGroupId) => {
             // Labels are component state and `/swarms/new` → `/swarms/:id`
@@ -1089,7 +952,10 @@ export function SwarmsTab({
         projectId={effectiveProjectId}
         viewMode={viewMode}
         viewOptions={SWARM_VIEW_OPTIONS}
-        onViewModeChange={setViewMode}
+        onViewModeChange={(mode) => {
+          setViewMode(mode);
+          if (mode === "journeys") setPersonaTab("configuration");
+        }}
         creatingSwarm={creatingPersona}
         // Same condition the body uses to choose the empty hero, so the header
         // and the body can never disagree about whether this project has
@@ -1111,368 +977,130 @@ export function SwarmsTab({
             />
           </main>
         ) : viewMode === "journeys" ? (
-          <>
-            {/* Personas sidebar — Personas tab only */}
-            <aside
-              ref={personaSidebarRef}
-              className="flex shrink-0 flex-col border-r"
-              style={{ width: personaSidebarWidth }}
-              data-testid="swarm-persona-sidebar"
-            >
-              <div className="flex items-center justify-between border-b px-4 py-3">
-                <h2 className="text-sm font-semibold">Personas</h2>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    aria-label="Generate persona with AI"
-                    onClick={() => setGenerateMode("persona")}
-                  >
-                    <Sparkles className="mr-1 size-3" />
-                    Generate
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={creatingPersona}
-                    onClick={() => void handleCreatePersona()}
-                  >
-                    {creatingPersona ? (
-                      <Loader2 className="mr-1 size-3 animate-spin" />
-                    ) : (
-                      <Plus className="mr-1 size-3" />
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {personas === undefined || (personas.length > 0 && !selectedPersona) ? (
+              <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading personas…</div>
+            ) : selectedPersona ? (
+              <SwarmPersonaWorkspace
+                persona={selectedPersona}
+                personas={personas}
+                running={runningSet.has(selectedPersona._id)}
+                autoEditName={personaAutoEditId === selectedPersona._id}
+                creating={creatingPersona}
+                tab={personaTab}
+                onTabChange={setPersonaTab}
+                onSelect={(id) => {
+                  setSelectedPersonaId(id);
+                  setJourneyFormOpen(false);
+                  setJourneyGoalSeed("");
+                }}
+                onCreate={() => void handleCreatePersona()}
+                onGenerate={() => setGenerateMode("persona")}
+                onSave={(patch) => updatePersona({ personaRefId: selectedPersona._id, ...patch })}
+                onSaveLook={(patch) => savePersonaField(selectedPersona._id, patch)}
+                onDelete={async () => {
+                  const index = personas.indexOf(selectedPersona);
+                  const next = personas[index + 1] ?? personas[index - 1];
+                  await deletePersona({ personaRefId: selectedPersona._id });
+                  setSelectedPersonaId((id) => id === selectedPersona._id ? (next?._id ?? null) : id);
+                }}
+                goals={
+                  <section className="rounded-lg border border-border bg-background p-4 dark:bg-muted/45">
+                  <div
+                    className={cn(
+                      "mb-3",
+                      journeyFormOpen
+                        ? "space-y-2"
+                        : "flex items-center justify-between",
                     )}
-                    New
-                  </Button>
-                </div>
-              </div>
-              {/* Only once the list is long enough to hunt through — a search
-                  box over three rows is furniture, not a tool. Kept while a
-                  query is active regardless: deleting a persona can drop the
-                  list under the threshold, and hiding the input then would
-                  leave the filter applied with nothing to clear it. */}
-              {personaList.length > SEARCHABLE_PERSONA_COUNT ||
-              personaSearch.trim().length > 0 ? (
-                <div className="border-b px-3 py-2">
-                  <Input
-                    value={personaSearch}
-                    onChange={(event) => setPersonaSearch(event.target.value)}
-                    placeholder="Search personas…"
-                    aria-label="Search personas"
-                    className="h-8"
-                    data-testid="swarm-persona-search"
-                  />
-                </div>
-              ) : null}
-              <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
-                {personas === undefined ? (
-                  <div className="p-4 text-sm text-muted-foreground">
-                    Loading…
-                  </div>
-                ) : personas.length === 0 ? (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-16 text-center">
-                    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/20">
-                      <Users className="h-7 w-7 text-primary" />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold text-foreground">
-                        No saved personas yet
-                      </p>
-                      <p className="max-w-xs text-xs text-muted-foreground">
-                        Personas you save here are the ones you send into
-                        swarms.
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="font-semibold shadow-sm"
-                      disabled={creatingPersona}
-                      onClick={() => void handleCreatePersona()}
-                    >
-                      {creatingPersona ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Plus className="h-3.5 w-3.5" />
-                      )}
-                      Create a persona
-                    </Button>
-                  </div>
-                ) : visiblePersonas.length === 0 ? (
-                  <p
-                    className="p-4 text-sm text-muted-foreground"
-                    data-testid="swarm-persona-search-empty"
                   >
-                    No personas match &ldquo;{personaSearch.trim()}&rdquo;.
-                  </p>
-                ) : (
-                  visiblePersonas.map((p) => {
-                    const selected = p._id === selectedPersonaId;
-                    return (
-                      <div
-                        key={p._id}
-                        className={cn(
-                          "group flex w-full items-center border-b",
-                          selected && "bg-muted",
-                        )}
+                    <h3 className="text-base font-semibold">Goals</h3>
+                    {journeyFormOpen ? null : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="ml-auto mr-1.5"
+                        aria-label="Generate goals with AI"
+                        onClick={() => setGenerateMode("journeys")}
                       >
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPersonaId(p._id)}
-                          /* Room for a two-line name on every card. */
-                          className="flex min-h-[82px] min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left hover:bg-muted/50"
-                        >
-                          <PersonaPixelAvatar
-                            seed={p._id}
-                            shapeIndex={p.avatarShape}
-                            paletteIndex={p.avatarPalette}
-                            size="md"
-                            state={runningSet.has(p._id) ? "running" : "idle"}
-                          />
-                          {/* Stretch, not items-start: the lines need the column's
-                              width for the clamp to wrap against. */}
-                          <span className="flex min-w-0 flex-col gap-0.5">
-                            <span
-                              className="line-clamp-2 w-full min-w-0 break-words text-sm font-medium"
-                              title={p.name}
-                            >
-                              {p.name}
-                            </span>
-                            <span
-                              className="w-full min-w-0 truncate text-xs text-muted-foreground"
-                              title={p.role}
-                            >
-                              {p.role}
-                            </span>
-                          </span>
-                        </button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Delete ${p.name}`}
-                          title="Delete persona"
-                          className={cn(
-                            "mr-2 size-8 shrink-0 p-0 text-muted-foreground hover:text-destructive",
-                            selected
-                              ? "opacity-100"
-                              : "opacity-0 group-hover:opacity-100",
-                          )}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleDeletePersona(p);
-                          }}
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </aside>
-            <div
-              role="separator"
-              aria-label="Resize personas sidebar"
-              aria-orientation="vertical"
-              aria-valuemin={PERSONA_SIDEBAR_MIN_WIDTH}
-              aria-valuemax={PERSONA_SIDEBAR_MAX_WIDTH}
-              aria-valuenow={personaSidebarWidth}
-              tabIndex={0}
-              className={cn(
-                "relative z-10 -ml-px w-1 shrink-0 cursor-col-resize touch-none select-none border-r border-transparent transition-colors hover:border-primary/40",
-                isResizingPersonaSidebar && "border-primary/60",
-              )}
-              onPointerDown={(event) => {
-                event.currentTarget.setPointerCapture(event.pointerId);
-                setIsResizingPersonaSidebar(true);
-              }}
-              onPointerMove={(event) => {
-                if (!isResizingPersonaSidebar) return;
-                const left =
-                  personaSidebarRef.current?.getBoundingClientRect().left ?? 0;
-                setPersonaSidebarWidth(
-                  Math.min(
-                    PERSONA_SIDEBAR_MAX_WIDTH,
-                    Math.max(PERSONA_SIDEBAR_MIN_WIDTH, event.clientX - left),
-                  ),
-                );
-              }}
-              onPointerUp={(event) => {
-                event.currentTarget.releasePointerCapture(event.pointerId);
-                setIsResizingPersonaSidebar(false);
-              }}
-              onPointerCancel={() => setIsResizingPersonaSidebar(false)}
-              onKeyDown={(event) => {
-                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
-                  return;
-                }
-                event.preventDefault();
-                const delta = event.key === "ArrowLeft" ? -16 : 16;
-                setPersonaSidebarWidth((width) =>
-                  Math.min(
-                    PERSONA_SIDEBAR_MAX_WIDTH,
-                    Math.max(PERSONA_SIDEBAR_MIN_WIDTH, width + delta),
-                  ),
-                );
-              }}
-              data-testid="persona-sidebar-resizer"
-            />
-
-            {/* Persona detail + journey blocks; run detail opens on the right */}
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-              {personas === undefined ? (
-                <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-                  Loading…
-                </div>
-              ) : personas.length === 0 ? (
-                <SwarmsEmptyHero
-                  onNewSwarm={() => navigate(swarmsCreatePath)}
-                />
-              ) : !selectedPersona ? (
-                <JourneyNetworkBackdrop />
-              ) : (
-                (() => {
-                  const personaDetail = (
-                    <>
-                      <PersonaDetailHeader
-                        persona={selectedPersona}
-                        running={runningSet.has(selectedPersona._id)}
-                        autoEditName={personaAutoEditId === selectedPersona._id}
-                        onSave={(patch) =>
-                          savePersonaField(selectedPersona._id, patch)
-                        }
-                        onDelete={() => handleDeletePersona(selectedPersona)}
-                      />
-
-                      <div
-                        className={cn(
-                          "mb-3",
-                          journeyFormOpen
-                            ? "space-y-2"
-                            : "flex items-center justify-between",
-                        )}
-                      >
-                        <SectionLabel>Goals</SectionLabel>
-                        {journeyFormOpen ? null : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="ml-auto mr-1.5"
-                            aria-label="Generate goals with AI"
-                            onClick={() => setGenerateMode("journeys")}
-                          >
-                            <Sparkles className="mr-1 size-3" />
-                            Generate
-                          </Button>
-                        )}
-                        <NewJourneyButton
-                          projectId={projectId}
-                          environments={environments}
-                          hosts={hosts ?? []}
-                          siblingGoals={journeys}
-                          open={journeyFormOpen}
-                          onOpenChange={(o) => {
-                            setJourneyFormOpen(o);
-                            // Drop the agent prefill on close so a later manual
-                            // open starts blank.
-                            if (!o) setJourneyGoalSeed("");
-                          }}
-                          goalSeed={journeyGoalSeed}
-                          onCreate={async (draft) => {
-                            const { environmentIds, ...target } = draft;
-                            await createJourney({
-                              projectId,
-                              personaRefId: selectedPersona._id,
-                              ...target,
-                              ...(environmentIds.length
-                                ? { environmentIds }
-                                : {}),
-                            } as any);
-                          }}
-                        />
-                      </div>
-
-                      {journeys === undefined ? (
-                        <div className="text-sm text-muted-foreground">
-                          Loading…
-                        </div>
-                      ) : journeys.length === 0 ? (
-                        <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                          No goals yet. A goal is what this persona pursues
-                          across one or more hosts.
-                        </div>
-                      ) : (
-                        <JourneyList
-                          journeys={journeys}
-                          hosts={hosts ?? []}
-                          isAuthenticated={isAuthenticated}
-                          projectId={projectId}
-                          onLaunch={launchJourney}
-                          initialRunId={deepLink.runId}
-                          selection={runDetail}
-                          onOpenRun={openRunDetail}
-                          onCloseRun={closeRunDetail}
-                          environments={environments}
-                          environmentsEnabled={environmentsEnabled}
-                        />
-                      )}
-                    </>
-                  );
-
-                  if (!runDetail || !detailJourney) {
-                    return (
-                      <div className="h-full overflow-y-auto">
-                        <div className="mx-auto max-w-3xl px-8 py-6">
-                          {personaDetail}
-                        </div>
-                      </div>
-                    );
-                  }
-                  return (
-                    <RunSessionsProvider
-                      runId={runDetail.runId}
-                      runSnapshot={runDetail.runSnapshot}
-                      journeyRefId={runDetail.journeyId}
-                      organizationId={organizationId}
+                        <Sparkles className="mr-1 size-3" />
+                        Generate
+                      </Button>
+                    )}
+                    <NewJourneyButton
+                      projectId={projectId}
+                      environments={environments}
                       hosts={hosts ?? []}
-                      sessionsPerTarget={detailJourney.config.sessionsPerTarget}
-                      initialTargetKey={runDetail.targetKey}
-                      initialThreadId={
-                        deepLink.runId === runDetail.runId
-                          ? deepLink.threadId
-                          : undefined
-                      }
-                    >
-                      <ResizablePanelGroup
-                        direction="horizontal"
-                        className="h-full"
-                      >
-                        <ResizablePanel defaultSize={38} minSize={26}>
-                          <div className="h-full overflow-y-auto px-6 py-6">
-                            {personaDetail}
-                          </div>
-                        </ResizablePanel>
-                        <ResizableHandle withHandle />
-                        <ResizablePanel defaultSize={62} minSize={35}>
-                          <RunDetailPanel
-                            key={`${runDetail.runId}:${
-                              runDetail.targetKey ?? ""
-                            }`}
-                            journey={detailJourney}
-                            onClose={closeRunDetail}
-                          />
-                        </ResizablePanel>
-                      </ResizablePanelGroup>
-                    </RunSessionsProvider>
-                  );
-                })()
-              )}
-            </main>
-          </>
+                      siblingGoals={journeys}
+                      open={journeyFormOpen}
+                      onOpenChange={(o) => {
+                        setJourneyFormOpen(o);
+                        // Drop the agent prefill on close so a later manual
+                        // open starts blank.
+                        if (!o) setJourneyGoalSeed("");
+                      }}
+                      goalSeed={journeyGoalSeed}
+                      onCreate={async (draft) => {
+                        const { environmentIds, ...target } = draft;
+                        await createJourney({
+                          projectId,
+                          personaRefId: selectedPersona._id,
+                          ...target,
+                          ...(environmentIds.length
+                            ? { environmentIds }
+                            : {}),
+                        } as any);
+                      }}
+                    />
+                  </div>
+                    {journeys ? (
+                      <SwarmPersonaGoals
+                        journeys={journeys}
+                        onSave={(journeyRefId, goal) => updateJourney({ journeyRefId, goal })}
+                      />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">Loading goals…</p>
+                    )}
+                  </section>
+                }
+                conversations={
+                  <SwarmPersonaConversations
+                    key={selectedPersona._id}
+                    personaRefId={selectedPersona._id}
+                    personaName={selectedPersona.name}
+                    journeys={journeys ?? []}
+                    hosts={hosts ?? []}
+                  />
+                }
+              />
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3">
+                <h2 className="text-sm font-semibold">No saved personas yet</h2>
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => setGenerateMode("persona")}><Sparkles /> Generate persona</Button>
+                  <Button disabled={creatingPersona} onClick={() => void handleCreatePersona()}><Plus /> New persona</Button>
+                </div>
+              </div>
+            )}
+            {linkedRun && detailJourney && (
+              <Sheet open onOpenChange={(open) => { if (!open) setRunLinkId(undefined); }}>
+                <SheetContent className="gap-0 p-0 sm:max-w-3xl" aria-describedby={undefined}>
+                  <SheetTitle className="sr-only">{detailJourney.goal}</SheetTitle>
+                  <RunSessionsProvider
+                    runId={linkedRun._id}
+                    runSnapshot={linkedRun}
+                    journeyRefId={linkedRun.journeyRefId}
+                    organizationId={organizationId}
+                    hosts={hosts ?? []}
+                    sessionsPerTarget={detailJourney.config.sessionsPerTarget}
+                  >
+                    <RunDetailPanel journey={detailJourney} />
+                  </RunSessionsProvider>
+                </SheetContent>
+              </Sheet>
+            )}
+          </main>
         ) : (
           <main className="min-w-0 flex-1 overflow-hidden">
             <SwarmsSessionsPanel
@@ -1533,10 +1161,8 @@ export function SwarmsTab({
 // ── run detail (right panel): header + sessions matrix + live stream ─────────
 function RunDetailPanel({
   journey,
-  onClose,
 }: {
   journey: Journey;
-  onClose: () => void;
 }) {
   const runSessions = useRunSessionsContext();
   if (!runSessions) {
@@ -1552,7 +1178,7 @@ function RunDetailPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border/40 px-4 py-3">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border/40 px-4 py-3 pr-12">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium">
             <span>{runSessions.runLabel}</span>
@@ -1580,16 +1206,8 @@ function RunDetailPanel({
             <span>launched {formatJourneyRelativeTime(run.createdAt)}</span>
           </p>
         </div>
-        <button
-          type="button"
-          aria-label="Close run detail"
-          className="rounded-md p-1 text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={onClose}
-        >
-          <X className="size-4" />
-        </button>
       </div>
-      <div className="min-h-0 flex-1">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         <RunSessionsView
           personaRefId={journey.personaRefId}
           runId={run._id}
@@ -1600,7 +1218,6 @@ function RunDetailPanel({
   );
 }
 
-// ── live stream + session detail (per run; matrix lives in JourneyBlock) ────
 function RunSessionsView({
   personaRefId,
   runId: scorecardRunId,
@@ -1647,7 +1264,7 @@ function RunSessionsView({
   }, [matrixSelection?.chatSessionId]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4">
+    <div className="flex flex-col gap-3 p-4">
       {stream.connected || stream.error || sessionsStatus === "CanLoadMore" ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
           <p className="text-[10px] text-muted-foreground">
@@ -1669,6 +1286,18 @@ function RunSessionsView({
       <RunScorecardSection
         runId={scorecardRunId}
         goalScoreSummary={goalScoreSummary}
+      />
+
+      <SwarmSessionsMatrix
+        runId={runId}
+        targets={runSessions.targets}
+        sessionsPerTarget={runSessions.sessionsPerTarget}
+        sessions={runSessions.sessions}
+        hostSummaries={runSessions.hostSummaries}
+        stream={stream}
+        runStatus={String(runStatus)}
+        selection={matrixSelection}
+        onSelect={runSessions.onMatrixSelect}
       />
 
       <div className="flex min-h-[24rem] flex-1 flex-col">
@@ -1708,6 +1337,7 @@ function RunSessionsView({
                 hostId: detailSession.hostId,
                 threadId: detailSession.id,
               })}`}
+              hideInternalScreenshotCalls
               promote={
                 detailSession.projectId
                   ? {
@@ -1725,174 +1355,6 @@ function RunSessionsView({
   );
 }
 
-// ── persona detail (evals-style editable header) ─────────────────────────────
-
-/**
- * Persona identity + context editor for the Personas library.
- *
- * Mirrors the field groups Confirm personas uses — identity, Persona, Use cases
- * & context — so a persona reads the same in the library as it does mid-flow
- * (BB-123). Goals follow below, owned by the caller.
- *
- * No Save button: every field commits on blur, which is what "direct fields"
- * means here and matches how notes already behaved. A field that failed to
- * save rolls back to the stored value rather than showing a phantom edit.
- * `Delete persona` is the only button, since it is the one action that is not
- * an edit.
- */
-function PersonaDetailHeader({
-  persona,
-  running,
-  autoEditName = false,
-  onSave,
-  onDelete,
-}: {
-  persona: Persona;
-  running: boolean;
-  autoEditName?: boolean;
-  onSave: (patch: {
-    name?: string;
-    role?: string;
-    notes?: string;
-    avatarShape?: number;
-    avatarPalette?: number;
-  }) => Promise<void>;
-  onDelete: () => Promise<void>;
-}) {
-  const [name, setName] = useState(persona.name);
-  const [role, setRole] = useState(persona.role);
-  const [notes, setNotes] = useState(persona.notes ?? "");
-
-  // Re-seed when the selection changes, or when the stored row moves under us
-  // (another tab, or the AI generator writing into this persona).
-  useEffect(() => {
-    setName(persona.name);
-  }, [persona._id, persona.name]);
-  useEffect(() => {
-    setRole(persona.role);
-  }, [persona._id, persona.role]);
-  useEffect(() => {
-    setNotes(persona.notes ?? "");
-  }, [persona._id, persona.notes]);
-
-  /**
-   * Commit one field on blur. Compares trimmed values so whitespace-only
-   * churn never writes, and rolls the local value back if the write throws —
-   * leaving the edit on screen would claim a save that did not happen.
-   *
-   * The rollback is guarded by a per-field sequence number. Blur, edit again,
-   * blur again before the first write settles, and a late failure from the
-   * FIRST would otherwise reset the field to the stale stored value and throw
-   * away the newer edit — the exact loss the rollback exists to prevent.
-   */
-  const commitSeqRef = useRef<Record<string, number>>({});
-  const commit = async (
-    field: "name" | "role" | "notes",
-    next: string,
-    stored: string,
-    reset: (value: string) => void,
-  ) => {
-    const trimmed = next.trim();
-    if (trimmed === stored.trim()) return;
-    // A persona needs a name; an emptied field is a slip, not an intent.
-    if (field === "name" && trimmed.length === 0) {
-      reset(stored);
-      return;
-    }
-    const seq = (commitSeqRef.current[field] ?? 0) + 1;
-    commitSeqRef.current[field] = seq;
-    try {
-      await onSave({ [field]: trimmed });
-    } catch {
-      // Stale failure: a newer commit for this field has already started, and
-      // its value is what is on screen.
-      if (commitSeqRef.current[field] !== seq) return;
-      reset(stored);
-    }
-  };
-
-  return (
-    <div className="mb-5 space-y-5">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
-          <PersonaAvatarLookPicker
-            seed={persona._id}
-            avatarShape={persona.avatarShape}
-            avatarPalette={persona.avatarPalette}
-            state={running ? "running" : "idle"}
-            onSave={(look) => onSave(look)}
-          />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xl font-semibold tracking-tight text-foreground">
-              {persona.name}
-            </p>
-            {persona.role ? (
-              <p className="truncate text-sm text-muted-foreground">
-                {persona.role}
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="shrink-0 text-destructive hover:text-destructive"
-          onClick={() => void onDelete()}
-        >
-          Delete persona
-        </Button>
-      </div>
-
-      <div className="space-y-1.5">
-        <SectionLabel>Persona</SectionLabel>
-        <div className="space-y-2.5">
-          <div className="space-y-1">
-            <Label htmlFor="persona-name" className="text-xs">
-              Name
-            </Label>
-            <Input
-              id="persona-name"
-              value={name}
-              autoFocus={autoEditName}
-              placeholder="Persona name"
-              onChange={(event) => setName(event.target.value)}
-              onBlur={() => void commit("name", name, persona.name, setName)}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="persona-role" className="text-xs">
-              Role
-            </Label>
-            <Input
-              id="persona-role"
-              value={role}
-              placeholder="Role"
-              onChange={(event) => setRole(event.target.value)}
-              onBlur={() => void commit("role", role, persona.role, setRole)}
-            />
-          </div>
-        </div>
-      </div>
-
-      <div className="space-y-1.5">
-        <SectionLabel>Use cases &amp; context</SectionLabel>
-        <TextareaAutosize
-          aria-label="Use cases and context"
-          value={notes}
-          onChange={(event) => setNotes(event.target.value)}
-          onBlur={() =>
-            void commit("notes", notes, persona.notes ?? "", setNotes)
-          }
-          minRows={3}
-          maxRows={10}
-          placeholder="Who they are and how they show up…"
-          className="resize-none text-sm leading-relaxed"
-        />
-      </div>
-    </div>
-  );
-}
 
 function NewJourneyButton({
   projectId,

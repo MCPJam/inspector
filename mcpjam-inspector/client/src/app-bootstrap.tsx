@@ -23,6 +23,7 @@ import { AuthKitProvider } from "@workos-inc/authkit-react";
 import { WorkosAuthUnavailableDialog } from "./components/auth/WorkosAuthUnavailableDialog";
 import { SignInAttemptSettler } from "./components/auth/SignInAttemptSettler";
 import { settleSignInOnLoad } from "./lib/auth/signin-tracking";
+import { InAppBrowserSignInDialog } from "./components/auth/InAppBrowserSignInDialog";
 import { ConvexReactClient, ConvexProviderWithAuth } from "convex/react";
 import { installConvexAuthRecovery } from "./lib/convex-auth-recovery";
 import { AuthRecoveryBoundary } from "./components/AuthRecoveryBoundary";
@@ -256,6 +257,7 @@ if (isInIframe) {
       >
         <ServerConnectionHandoff />
         <WorkosAuthUnavailableDialog />
+        <InAppBrowserSignInDialog />
       </AuthKitProvider>
     </StrictMode>,
   );
@@ -498,6 +500,7 @@ if (isInIframe) {
       </HostedAuthEntry>
       <WorkosAuthUnavailableDialog />
       <SignInAttemptSettler redirectUri={workosRedirectUri} />
+      <InAppBrowserSignInDialog />
     </AuthKitProvider>
   );
 

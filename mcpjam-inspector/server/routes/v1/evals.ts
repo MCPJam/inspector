@@ -18,6 +18,9 @@ import {
   suiteJudgeSettingsSchema,
   caseJudgeSettingsSchema,
   judgeRubricSchema,
+  codeEvaluatorsSchema,
+  suiteGradingSchema,
+  suiteScriptsSchema,
   suppressedSuiteStandardCheckIdsSchema,
 } from "@mcpjam/sdk/contract";
 /**
@@ -52,6 +55,7 @@ import {
   toSuspectedConditionProjection,
 } from "./eval-friction-projection.js";
 import { toExecutionProjection } from "./eval-execution-projection.js";
+import { toCodeGradingProjection } from "./eval-code-grading-projection.js";
 import {
   accountSelectionsForRead,
   accountSelectionsForStorage,
@@ -145,7 +149,10 @@ import {
   evalStageAnalyticsSchema,
   evalSuiteFileCaseImportSchema,
   evalExecutionBudgetsSchema,
+  evalRunModeSchema,
   IMPORT_MAPPING_STATUSES,
+  inputAnswersSchema,
+  toolApprovalsSchema,
   isEvalVerdictPolicyV2,
   opaqueIdSchema,
   parseSuiteGatePolicyForAuthoring,
@@ -160,7 +167,9 @@ import type {
   SuiteGatePolicyV1,
   SuiteGateReportV1,
 } from "@mcpjam/sdk/contract";
-import { checkEvalHarnessStaticAdmission } from "../../services/evals/harness-admission.js";
+import { checkEvalHarnessStaticAdmission, harnessOfHostConfig } from "../../services/evals/harness-admission.js";
+import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
+import { shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
 import { rerunPreviewRefusal } from "../../services/evals/rerun-refusal.js";
 import {
@@ -451,6 +460,7 @@ function withImplicitRenderAssertForSingleToolCall(
     return normalized;
   }
   const call = normalized[0]!;
+  if (call.approval === "deny") return normalized;
   return [
     call,
     {
@@ -799,6 +809,8 @@ const createEvalSuiteSchema = z.strictObject({
           // query; `toolCalledWith` asserts are the expected tool calls; a
           // single model-free `toolCall` step is a render-check.
           steps: stepsSchema.min(1),
+          inputAnswers: inputAnswersSchema.optional(),
+          toolApprovals: toolApprovalsSchema.optional(),
           runs: z.number().int().min(1).max(10).optional(),
           model: z.string().optional(),
           provider: z.string().optional(),
@@ -859,6 +871,10 @@ const syncFileOwnedSuiteSchema = z
       .safeExtend({ model: judgeModelIdSchema.optional() })
       .nullable()
       .optional(),
+    // EFTW-90: `null` clears, as for `judge`.
+    codeEvaluators: codeEvaluatorsSchema.nullable().optional(),
+    scripts: suiteScriptsSchema.nullable().optional(),
+    grading: suiteGradingSchema.nullable().optional(),
     declaredSuiteId: opaqueIdSchema,
     name: z.string().trim().min(1).max(200),
     description: z.string().optional(),
@@ -970,6 +986,8 @@ function normalizeCreateTestsToRunTests(
       runs,
       model,
       provider,
+      ...(test.inputAnswers !== undefined ? { inputAnswers: test.inputAnswers } : {}),
+      ...(test.toolApprovals !== undefined ? { toolApprovals: test.toolApprovals } : {}),
       expectedToolCalls: derived.expectedToolCalls ?? [],
       ...(test.expectedOutput !== undefined
         ? { expectedOutput: test.expectedOutput }
@@ -2141,6 +2159,7 @@ function toIterationDto(
     // the contract crosses this boundary. OMITTED on rows written before the
     // record existed (and on a malformed one) — "not recorded", never a guess.
     ...toExecutionProjection(iteration.execution),
+    ...toCodeGradingProjection(iteration.metadata),
   };
 }
 
@@ -2408,6 +2427,12 @@ function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
       : {}),
     ...(testCase.source ? { source: testCase.source } : {}),
     ...(importClaim ? { import: importClaim } : {}),
+    ...(Array.isArray(testCase.inputAnswers)
+      ? { inputAnswers: testCase.inputAnswers }
+      : {}),
+    ...(Array.isArray(testCase.toolApprovals)
+      ? { toolApprovals: testCase.toolApprovals }
+      : {}),
     createdAt: testCase.createdAt ?? null,
     updatedAt: testCase.updatedAt ?? null,
   };
@@ -2659,6 +2684,10 @@ function toSuiteDetailDto(
       // Live quality-gate policy. `null` when the suite has none — that is
       // `not_configured` at evaluate time, not an absent feature.
       qualityGate: toQualityGateDto(suite.gatePolicy),
+      // EFTW-90, as stored (the platform normalized them on write).
+      codeEvaluators: suite.codeEvaluators ?? [],
+      scripts: suite.scripts ?? null,
+      grading: suite.grading ?? null,
     },
     schedule: {
       enabled: suite.schedule?.enabled === true,
@@ -3075,6 +3104,14 @@ const publicCaseBodyShape = {
     })
     .nullable()
     .optional(),
+  /**
+   * What the run answers when a server asks a question mid-run. The SDK's own
+   * schema, so a suite file and this route accept the same replies. `null`
+   * clears them on PATCH; omitted leaves them; create ignores `null`.
+   */
+  inputAnswers: inputAnswersSchema.nullable().optional(),
+  /** What the run decides when the model calls a tool that needs approval. Same null rules as `inputAnswers`. */
+  toolApprovals: toolApprovalsSchema.nullable().optional(),
 } as const;
 
 /**
@@ -3398,6 +3435,10 @@ const suiteSettingsShape = {
   // capability advertises it. See the top-level refine for the required
   // revision precondition and reason.
   qualityGate: z.union([suiteGatePolicySchema, z.null()]).optional(),
+  // EFTW-90. `null` clears; an omitted field is left alone.
+  codeEvaluators: codeEvaluatorsSchema.nullable().optional(),
+  scripts: suiteScriptsSchema.nullable().optional(),
+  grading: suiteGradingSchema.nullable().optional(),
 } as const;
 
 /**
@@ -3913,6 +3954,17 @@ function buildCaseMutationArgs(
           : mergeMatchOptions(opts.existingMatchOptions, body.matchOptions);
   if (body.suppressedSuiteStandardCheckIds !== undefined)
     args.suppressedSuiteStandardCheckIds = body.suppressedSuiteStandardCheckIds;
+  // The backend's create item takes the list or nothing; only update clears.
+  if (
+    body.inputAnswers !== undefined &&
+    !(opts.forCreate && body.inputAnswers === null)
+  )
+    args.inputAnswers = body.inputAnswers;
+  if (
+    body.toolApprovals !== undefined &&
+    !(opts.forCreate && body.toolApprovals === null)
+  )
+    args.toolApprovals = body.toolApprovals;
   if (body.checks !== undefined && !(opts.forCreate && body.checks === null))
     args.predicates =
       body.checks === null
@@ -4845,7 +4897,8 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
         servers: launched.servers,
         environment: launched.environment,
         // Echoed as a LABEL, never as quota: a caller-supplied group id groups
-        // rows for display and does nothing else. Grouped-launch semantics —
+        // rows for display. Its one other effect only ever narrows: runs that
+        // share it share their suite's maxConcurrentCases (EFTW-105). Grouped-launch semantics —
         // one org slot for a whole fan-out, validate-all-then-launch — live
         // exclusively on POST /eval-run-groups, where the server mints the id
         // itself. Honouring a client id here would let a caller claim group
@@ -4903,6 +4956,8 @@ const createEvalRunGroupSchema = z
     passCriteria: passCriteriaSchema.optional(),
     idempotencyKey: z.string().min(1).max(256).optional(),
     ephemeralEnvironment: z.boolean().optional(),
+    /** Every target runs in this mode; see `POST /eval-runs`. */
+    mode: evalRunModeSchema.optional(),
     /**
      * Per-run approval of `approximated` imported cases, by hosted case id.
      *
@@ -5109,6 +5164,8 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     servers: Awaited<ReturnType<typeof resolveLaunchServers>>;
     hostConfig: Record<string, unknown>;
   }> = [];
+  // Whether each distinct harness runs on this machine, asked once per group.
+  const localVenues = new Map<string, Promise<boolean>>();
   for (const target of targets) {
     const servers = await resolveLaunchServers({
       convexAuthToken,
@@ -5144,17 +5201,25 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     // (and refuse one whose override fixes a host the harness can't run).
     const environmentModelOverride =
       servers.environmentLaunch?.modelId?.trim() || undefined;
+    // Judged in the venue this target's own launch will pick, so a harness
+    // that runs on this machine isn't refused as if it needed the cloud.
+    const harness = harnessOfHostConfig(hostConfig);
+    if (harness && !localVenues.has(harness)) {
+      localVenues.set(harness, shouldUseLocalHarness(harness, convexAuthToken, projectId, { scope: "unattended" }));
+    }
     const admission = checkEvalHarnessStaticAdmission({
       hostConfig: environmentModelOverride
         ? { ...hostConfig, modelId: environmentModelOverride }
         : hostConfig,
       serverIds: servers.serverIds,
+      localExecution: harness ? await localVenues.get(harness) : false,
     });
     if (!admission.ok) {
+      const reason = await explainEvalHarnessRefusal({ admission, bearer: convexAuthToken, projectId });
       throw new WebRouteError(
         400,
         ErrorCode.VALIDATION_ERROR,
-        `${describeRunGroupTarget(target)}: ${admission.reason}`,
+        `${describeRunGroupTarget(target)}: ${reason}`,
         { reason: "HARNESS_UNAVAILABLE", harness: admission.harness },
       );
     }
@@ -5235,6 +5300,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
           ...(body.importApprovals
             ? { importApprovals: body.importApprovals }
             : {}),
+          ...(body.mode ? { mode: body.mode } : {}),
           // PER-TARGET run key derived from the group key. This is what makes a
           // replay after a crash mid-launch safe: each target dedupes at the
           // RUN level against the run the first attempt created, instead of
@@ -5524,6 +5590,11 @@ evals.post("/projects/:projectId/eval-suites/from-file", async (c) => {
       {
         projectId,
         ...(body.judge !== undefined ? { judge: body.judge } : {}),
+        ...(body.codeEvaluators !== undefined
+          ? { codeEvaluators: body.codeEvaluators }
+          : {}),
+        ...(body.scripts !== undefined ? { scripts: body.scripts } : {}),
+        ...(body.grading !== undefined ? { grading: body.grading } : {}),
         declaredSuiteId: body.declaredSuiteId,
         name: body.name,
         ...(body.description !== undefined
@@ -8907,6 +8978,9 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId", async (c) => {
       updateArgs,
       countFieldNames(vocabularyOf(c)),
     );
+    for (const key of ["codeEvaluators", "scripts", "grading"] as const) {
+      if (s[key] !== undefined) updateArgs[key] = s[key];
+    }
   }
 
   // ONE revision group for the whole request.

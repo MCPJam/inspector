@@ -10,6 +10,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { track } from "@/lib/analytics";
+import { confirmAutoOAuthEscalation } from "@/lib/oauth/auto-oauth-escalation";
+import { AutoOAuthAuthorizationDialog } from "@/components/connection/AutoOAuthAuthorizationDialog";
 import type { ServerFormData } from "@/shared/types";
 import { PlaygroundLeftRail } from "../PlaygroundLeftRail";
 import { useComparePaneStore } from "@/stores/compare-pane-store";
@@ -47,11 +49,13 @@ vi.mock("../panes/EnvironmentToolsPane", () => ({
 vi.mock("../panes/MultiServerToolsPane", () => ({
   MultiServerToolsPaneInner: ({
     activeServerNames,
+    serverConnectionControl,
   }: {
     activeServerNames: string[];
+    serverConnectionControl?: ReactNode;
   }) => {
     playgroundState.paneServers(activeServerNames);
-    return <div data-testid="multi-server-pane" />;
+    return <div data-testid="multi-server-pane">{serverConnectionControl}</div>;
   },
 }));
 
@@ -373,6 +377,46 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     ).toBeEnabled();
   });
 
+  it("keeps the server search, focus, and connection result when OAuth is declined", async () => {
+    const user = userEvent.setup();
+    withSavedServer();
+    playgroundState.ensureServersReady.mockImplementationOnce(async () => {
+      await confirmAutoOAuthEscalation("stateless-mcp");
+      return {
+        readyServerNames: [],
+        failedServerNames: ["stateless-mcp"],
+        missingServerNames: [],
+        reauthServerNames: [],
+      };
+    });
+    render(
+      <>
+        <PlaygroundLeftRail />
+        <AutoOAuthAuthorizationDialog />
+      </>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Connect a server" }));
+    await user.type(screen.getByRole("searchbox"), "stateless");
+    await user.click(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    );
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      'Authorize "stateless-mcp"?',
+    );
+    await user.click(screen.getByRole("button", { name: "Not now" }));
+
+    const search = screen.getByRole("searchbox");
+    expect(search).toHaveValue("stateless");
+    await waitFor(() => expect(search).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not connect to stateless-mcp.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    ).toBeEnabled();
+  });
+
   it("shows details for each comparison pane without expanding the trigger", async () => {
     const user = userEvent.setup();
     useComparePaneStore.getState().publishPanes([
@@ -632,5 +676,91 @@ describe("PlaygroundLeftRail — Compare panes", () => {
     expect(screen.getByLabelText("Pane")).toHaveTextContent("Codex");
     expect(playgroundState.builtinHostId).toHaveBeenLastCalledWith("codex");
     expect(playgroundState.paneServers).toHaveBeenLastCalledWith(["Docs"]);
+  });
+
+  it("offers reconnect after an assigned server disconnects, preserving the pane selection", async () => {
+    const onServerChosen = vi.fn();
+    playgroundState.ensureServersReady.mockReset();
+    playgroundState.ensureServersReady.mockResolvedValue({
+      readyServerNames: ["GitHub"],
+      missingServerNames: [],
+      reauthServerNames: [],
+      failedServerNames: [],
+    });
+    playgroundState.servers = {
+      ...playgroundState.servers,
+      GitHub: createServer({ name: "GitHub", connectionStatus: "connecting" }),
+    };
+    useComparePaneStore.getState().publishPanes([
+      {
+        paneId: "a",
+        label: "Claude",
+        hostId: "claude",
+        environmentId: null,
+        serverNames: ["GitHub", "Docs"],
+        onServerChosen,
+      },
+    ]);
+
+    const { rerender } = render(<PlaygroundLeftRail />);
+    expect(screen.getByText(/GitHub.*Finishing setup/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reconnect a server" }),
+    ).toBeNull();
+
+    playgroundState.servers.GitHub = createServer({
+      name: "GitHub",
+      connectionStatus: "disconnected",
+    });
+    rerender(<PlaygroundLeftRail />);
+    expect(playgroundState.paneServers).toHaveBeenLastCalledWith(["Docs"]);
+    expect(screen.getByText(/GitHub.*Disconnected/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect a server" }));
+    expect(screen.queryByRole("button", { name: /Connect Docs/ })).toBeNull();
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" })),
+    );
+    expect(playgroundState.ensureServersReady).toHaveBeenCalledWith(["GitHub"], {
+      allowInteractiveOAuthFlow: true,
+    });
+    expect(onServerChosen).not.toHaveBeenCalled();
+
+    playgroundState.servers.GitHub = createServer({
+      name: "GitHub",
+      connectionStatus: "connected",
+    });
+    rerender(<PlaygroundLeftRail />);
+    expect(playgroundState.paneServers).toHaveBeenLastCalledWith([
+      "GitHub",
+      "Docs",
+    ]);
+    expect(
+      screen.queryByRole("button", { name: "Reconnect a server" }),
+    ).toBeNull();
+  });
+
+  it("offers no reconnect while an assigned server is authorizing in the browser", () => {
+    playgroundState.servers = {
+      ...playgroundState.servers,
+      GitHub: createServer({ name: "GitHub", connectionStatus: "oauth-flow" }),
+    };
+    useComparePaneStore.getState().publishPanes([
+      {
+        paneId: "a",
+        label: "Claude",
+        hostId: "claude",
+        environmentId: null,
+        serverNames: ["GitHub", "Docs"],
+        onServerChosen: vi.fn(),
+      },
+    ]);
+
+    render(<PlaygroundLeftRail />);
+    expect(
+      screen.getByText(/GitHub.*Authorizing in browser/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reconnect a server" }),
+    ).toBeNull();
   });
 });
