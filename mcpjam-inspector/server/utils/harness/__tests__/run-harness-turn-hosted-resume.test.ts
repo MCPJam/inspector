@@ -25,13 +25,14 @@ const harnessState = vi.hoisted(() => ({
   claimedState: null as unknown,
   approvalContinuations: [] as unknown[],
   streamCalls: [] as unknown[],
+  detach: vi.fn(async () => ({})),
   createSession: vi.fn(async (_opts?: unknown) => ({
     sessionId: "harness-session-0",
     hasUnfinishedTurn: () => harnessState.unfinished,
     suspendTurn: vi.fn(async () => ({ type: "continue-turn", data: {} })),
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
-    detach: vi.fn(async () => ({})),
+    detach: harnessState.detach,
   })),
 }));
 
@@ -712,6 +713,36 @@ describe("runHarnessTurn hosted resume", () => {
         data: { claudeSessionId: "claude-1" },
       },
     });
+  });
+
+  it.each([true, false])("reports a failed checkpoint even when the transcript saves (wrote=%s)", async (wrote) => {
+    harnessState.detach.mockRejectedValueOnce(new Error("Could not save the native checkpoint"));
+    harnessState.streamParts = [
+      ...(wrote ? [
+        { type: "tool-call", toolCallId: "write-1", toolName: "write", input: {} },
+        { type: "tool-result", toolCallId: "write-1", toolName: "write", output: "committed" },
+      ] : []),
+      { type: "text-delta", delta: "Done" },
+      { type: "finish", finishReason: "stop" },
+    ];
+    const save = vi.fn<HarnessTurnCompletion>(async () => ({ outcome: "saved", version: 1 }));
+    const onEngineError = vi.fn();
+    const result = await runHarnessTurn(hostedTurnOptions({ onConversationComplete: save, onEngineError }), "none");
+    expect(onEngineError).toHaveBeenCalledOnce();
+    expect(result.turnResult).toEqual({ state: "failed", dispatch: wrote ? "confirmed" : "not-started" });
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Array), expect.objectContaining({ finishReason: "error" }), undefined, result.turnResult,
+    );
+    const claim = firstHarnessClaim();
+    if (wrote) {
+      expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        owner: claim.owner, leaseId: claim.leaseId, requestId: claim.requestId,
+      }));
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+    } else {
+      expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
+      expect(releaseHarnessSessionState).toHaveBeenCalledOnce();
+    }
   });
 
   it("retains the lease when a settled write result cannot be checkpointed", async () => {

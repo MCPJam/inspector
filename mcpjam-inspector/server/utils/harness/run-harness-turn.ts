@@ -5111,7 +5111,8 @@ export async function runHarnessTurn(
           if (!localPrepared && !mustRetainHarnessLease(true)) {
             await releaseHarnessLease?.();
           }
-          if (options.harnessApiApproval) throw finalizeErr;
+          if (runSucceeded) turnErrored = true; // The model finished, but its native checkpoint failed.
+          if (turnErrored || options.harnessApiApproval) throw finalizeErr;
         }
         if (credentialCleanupError) throw credentialCleanupError;
         if (managedHandoffUncommitted && !aborted) throw new Error(
@@ -5312,11 +5313,14 @@ export async function runHarnessTurn(
     const markUnknown = () => markClaimedTurnUnknown?.() ?? Promise.resolve();
     const reportMarkError = (error: unknown) =>
       logger.warn("[harness] could not record uncertain turn before lease expiry", { error });
-    if ((aborted && hasUnsettledAction) || (turnErrored && mustRetainHarnessLease(true))) {
+    const interruptedSavePending = interruptedRequestId && aborted && !turnErrored && onConversationComplete;
+    const fenceBeforeSave = hasUnsettledAction || (!interruptedSavePending && mustRetainHarnessLease(true));
+    if ((aborted || turnErrored) && fenceBeforeSave) {
+      finalPersistFailureRetainsHarnessLease = true;
       await markUnknown().catch(reportMarkError);
     }
     const fenceFailedSave = async (outcome: PersistChatOutcome | void) => {
-      if (!mustRetainHarnessLease(true)) return;
+      if (finalPersistFailureRetainsHarnessLease || !mustRetainHarnessLease(true)) return;
       finalPersistFailureRetainsHarnessLease = true;
       await markRetainedTurnUnknownAfterPersistFailure(outcome, markUnknown, reportMarkError);
     };
@@ -5376,6 +5380,7 @@ export async function runHarnessTurn(
       // with the live ones — see traceBaseMs.
       const trace: PersistedTurnTrace = {
         ...driver.buildPersistedTrace(),
+        ...(turnErrored ? { finishReason: "error" as const } : {}),
         ...inspectorDiscoveryRunMetadata(undefined, true),
       };
       capturedTurnTrace = trace;
