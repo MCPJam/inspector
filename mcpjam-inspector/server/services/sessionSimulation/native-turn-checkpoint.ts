@@ -23,6 +23,7 @@ export async function persistNativeTurnCheckpoint(args: {
   sessionMessages: SessionMessages;
   turnTrace: PersistedTurnTrace;
   commit: HarnessSessionCommitPayload;
+  requestId?: string;
   projectId: string;
   journeyRunId?: string;
   hostId?: string;
@@ -39,6 +40,8 @@ export async function persistNativeTurnCheckpoint(args: {
   await requirePersistedHarnessTurn({
     outcome,
     commit,
+    requestId: args.requestId,
+    requireTraceReceipt: true,
     projectId: args.projectId,
     ...(args.journeyRunId ? { journeyRunId: args.journeyRunId } : {}),
     ...(args.hostId ? { hostId: args.hostId } : {}),

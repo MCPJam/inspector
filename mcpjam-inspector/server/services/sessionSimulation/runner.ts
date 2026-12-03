@@ -1589,7 +1589,21 @@ export async function runSyntheticHostSession(
           return error.turn;
         }
       };
-      const decorateAssistantTurn = (turn: Awaited<ReturnType<typeof runAssistantTurnWithHistory>>) => {
+      const runDecoratedAssistantTurn = async (messages: ModelMessage[]) => {
+        const turn = await runAssistantTurnWithHistory(messages);
+        if (turn.harnessSessionCommit && !turn.turnTrace) {
+          anyTurnPersisted = true;
+          await requirePersistedHarnessTurn({
+            outcome: { outcome: "failed", failureKind: "protocol_error", commitDisposition: "not-committed" },
+            commit: turn.harnessSessionCommit,
+            requestId: turn.harnessRequestId,
+            projectId,
+            journeyRunId: persist.journeyRunId,
+            hostId: persist.hostId,
+            bearer: authHeader,
+            turnError: failedTurn,
+          });
+        }
         const screenshotToolCallIds = [...internalComputerScreenshotToolCallIds];
         internalComputerScreenshotToolCallIds.clear();
         const clientActions = clientDriver?.takeReceipts();
@@ -1624,7 +1638,7 @@ export async function runSyntheticHostSession(
           },
         };
       };
-      let latestTurn = decorateAssistantTurn(await runAssistantTurnWithHistory(messageHistory));
+      let latestTurn = await runDecoratedAssistantTurn(messageHistory);
       const { history: updatedHistory } = latestTurn;
       let turnTrace = latestTurn.turnTrace;
       let hasAssistantTrace = turnTrace !== undefined;
@@ -1674,6 +1688,7 @@ export async function runSyntheticHostSession(
               sessionMessages: messageHistory,
               turnTrace: latestTurn.turnTrace,
               commit: latestTurn.harnessSessionCommit,
+              requestId: latestTurn.harnessRequestId,
               projectId,
               journeyRunId: persist.journeyRunId,
               hostId: persist.hostId,
@@ -1729,7 +1744,7 @@ export async function runSyntheticHostSession(
           recursiveFollowUpAdmission = true;
           try {
             internalComputerScreenshotToolCallIds.clear();
-            latestTurn = decorateAssistantTurn(await runAssistantTurnWithHistory(messageHistory));
+            latestTurn = await runDecoratedAssistantTurn(messageHistory);
           } finally {
             recursiveFollowUpAdmission = false;
           }
@@ -1887,6 +1902,7 @@ export async function runSyntheticHostSession(
         outcome: turnPersist,
         commit: harnessSessionCommit,
         requireTraceReceipt: Boolean(persistTurnTrace),
+        requestId: latestTurn.harnessRequestId,
         projectId,
         journeyRunId: persist.journeyRunId,
         hostId: persist.hostId,
@@ -2390,6 +2406,7 @@ class RecordedAssistantTurnError extends Error {
       history: ModelMessage[];
       turnTrace: PersistedTurnTrace | undefined;
       modelSource: SyntheticModelSource;
+      harnessRequestId?: string;
       harnessSessionCommit?: HarnessSessionCommitPayload;
     },
   ) {
@@ -2471,6 +2488,7 @@ export async function drainAssistantTurn(
   history: ModelMessage[];
   turnTrace: PersistedTurnTrace | undefined;
   modelSource: SyntheticModelSource;
+  harnessRequestId?: string;
   /**
    * §3 harness resume-state commit from a successful harness turn. The caller
    * (a synthetic/swarm session) forwards it into its own
@@ -2843,6 +2861,9 @@ export async function drainAssistantTurn(
         history: result.messages,
         turnTrace: result.turnTrace,
         modelSource: rt.modelSource,
+        ...(result.harnessRequestId
+          ? { harnessRequestId: result.harnessRequestId }
+          : {}),
         ...(result.harnessSessionCommit
           ? { harnessSessionCommit: result.harnessSessionCommit }
           : {}),
@@ -2884,6 +2905,9 @@ export async function drainAssistantTurn(
     history: result.messages,
     turnTrace: result.turnTrace,
     modelSource: rt.modelSource,
+    ...(result.harnessRequestId
+      ? { harnessRequestId: result.harnessRequestId }
+      : {}),
     // Surfaced from the harness turn (undefined for the emulated engine) so the
     // caller can ride it into its transcript persist.
     ...(result.harnessSessionCommit
