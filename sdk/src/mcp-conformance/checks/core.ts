@@ -7,7 +7,6 @@ import type {
   MCPClientCheckDefinition,
 } from "../types.js";
 import {
-  gradeDeclaredListings,
   askUndeclaredListings,
   firstUnanswered,
 } from "./capability-listings.js";
@@ -464,7 +463,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     category: "core",
     title: "Capabilities Consistent",
     description:
-      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing, and on 2026-07-28 a declared listing answers.",
+      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
     async run(ctx) {
       const startedAt = Date.now();
       const caps = ctx.initializationInfo?.serverCapabilities;
@@ -480,14 +479,11 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       checkCapabilityConsistency(caps, ctx, mismatches);
       const undeclared = await askUndeclaredListings(ctx, caps);
       mismatches.push(...undeclared.mismatches);
-      const declared = gradeDeclaredListings(ctx, caps);
-      mismatches.push(...declared.mismatches);
+      // Whether a DECLARED listing answers is S007's rule
+      // (`modern-declared-list-answered`), graded there only.
       const details = {
         advertisedCapabilities: Object.keys(caps),
         undeclaredListings: undeclared.answers,
-        ...(Object.keys(declared.answers).length > 0
-          ? { declaredListings: declared.answers }
-          : {}),
       };
 
       if (mismatches.length > 0) {
@@ -500,10 +496,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       }
 
       // Without a usable list, a declaration alone cannot establish a pass.
-      const unanswered = firstUnanswered({
-        ...undeclared.answers,
-        ...declared.answers,
-      });
+      const unanswered = firstUnanswered(undeclared.answers);
       if (unanswered) {
         return couldNotRunResult(
           this,

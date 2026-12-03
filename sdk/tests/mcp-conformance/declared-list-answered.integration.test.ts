@@ -29,7 +29,10 @@ interface ServeOptions {
   /** Capabilities discovery leaves out. */
   undeclare?: Capability[];
   /** Methods answered with this JSON-RPC error instead of the list. */
-  refuse?: Record<string, { code: number; message: string; httpStatus?: number }>;
+  refuse?: Record<
+    string,
+    { code: number; message: string; httpStatus?: number }
+  >;
   /** Methods answered with a result that is not a list. */
   malformed?: string[];
 }
@@ -52,12 +55,20 @@ async function run(options: ServeOptions = {}, protocolVersion = "2026-07-28") {
         const { id } = (await request.clone().json()) as { id: unknown };
         if (refusal) {
           const { httpStatus = 200, ...error } = refusal;
-          return Response.json({ jsonrpc: "2.0", id, error }, { status: httpStatus });
+          return Response.json(
+            { jsonrpc: "2.0", id, error },
+            { status: httpStatus }
+          );
         }
         return Response.json({
           jsonrpc: "2.0",
           id,
-          result: { resultType: "complete", tools: "none", prompts: "none", resources: "none" },
+          result: {
+            resultType: "complete",
+            tools: "none",
+            prompts: "none",
+            resources: "none",
+          },
         });
       }
       const response = await handler.fetch(request);
@@ -109,7 +120,11 @@ describe("S007: a declared capability's list call is answered (2026-07-28)", () 
     // client raises it as an HTTP error, not as a JSON-RPC one.
     const { check } = await run({
       refuse: {
-        "tools/list": { code: -32601, message: "Method not found", httpStatus: 404 },
+        "tools/list": {
+          code: -32601,
+          message: "Method not found",
+          httpStatus: 404,
+        },
       },
     });
 
@@ -130,15 +145,30 @@ describe("S007: a declared capability's list call is answered (2026-07-28)", () 
     );
   });
 
-  it("could not run on -32602, which a list may send for a bad cursor", async () => {
-    // Pagination is graded elsewhere; Invalid params is not a refusal to list.
+  it("fails -32602 like any other JSON-RPC error", async () => {
+    // One answer for one rule: Capabilities Consistent failed this when it
+    // graded declared lists, and S007 keeps that answer.
     const { check } = await run({
       refuse: { "tools/list": { code: -32602, message: "Invalid cursor" } },
     });
 
+    expect(verdict(check)).toBe("failed");
+    expect(check.error?.message).toContain(
+      "answered tools/list with JSON-RPC error -32602"
+    );
+  });
+
+  it("could not run when something in front of the server answered 502", async () => {
+    // A 5xx may come from a gateway, so it says nothing about the server.
+    const { check } = await run({
+      refuse: {
+        "tools/list": { code: -32603, message: "Bad gateway", httpStatus: 502 },
+      },
+    });
+
     expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toContain(
-      "answered tools/list with JSON-RPC error -32602 (Invalid cursor)"
+      "The run got no answer to tools/list"
     );
   });
 
@@ -182,12 +212,13 @@ describe("S007: a declared capability's list call is answered (2026-07-28)", () 
     expect(methods).not.toContain("tools/list");
   });
 
-  it("could not run when a declared list came back unreadable", async () => {
-    // The server answered, but not with a list; Tools List grades the shape.
+  it("fails a declared list answered with a result that is not a list", async () => {
     const { check } = await run({ malformed: ["tools/list"] });
 
-    expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain("tools/list");
+    expect(verdict(check)).toBe("failed");
+    expect(check.error?.message).toContain(
+      "The server declares tools but answered tools/list with a result that is not a list"
+    );
   });
 
   it("sends no request of its own", async () => {
