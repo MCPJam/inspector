@@ -49,7 +49,11 @@ import {
   peekPageToolsForChatTurn,
   pageToolsSnapshotFrom,
 } from "./browserd/page-tools-peek.js";
-import { webmcpPageToolsMode } from "../config.js";
+import { traceContextEnabled, webmcpPageToolsMode } from "../config.js";
+import {
+  planEvalToolTraceContext,
+  type ToolTraceContextPlan,
+} from "./trace-context/tool-trace-context.js";
 import { BROWSER_BUILT_IN_TOOL_ID } from "@/shared/client-fulfilled-tools";
 import { appliedToolApproval } from "@/shared/tool-approval";
 import { type ModelMessage } from "ai";
@@ -5100,6 +5104,22 @@ export function annotateStepsWithAttachments(
   return annotated;
 }
 
+/**
+ * The iteration's trace context plan, as both step-handler builders take it.
+ * An iteration without an id is saved nowhere, so it plans nothing.
+ */
+function evalToolTraceContextOption(
+  host: Record<string, unknown> | null | undefined,
+  iterationId: string | null | undefined,
+): { toolTraceContext?: ToolTraceContextPlan } {
+  const toolTraceContext = planEvalToolTraceContext({
+    enabled: traceContextEnabled(),
+    host,
+    iterationId: iterationId || undefined,
+  });
+  return toolTraceContext ? { toolTraceContext } : {};
+}
+
 // PR6: the single local (BYOK) iteration runner for BOTH quick-run modes.
 // `emit` present ⇒ streaming (SSE sinks built per turn); absent ⇒ batch (no
 // sinks → driveLocalEvalTurn runs headless via a no-op terminal). Replaces the
@@ -5843,6 +5863,7 @@ const runLocalIteration = async ({
     );
     const stepHandlers = buildLocalStepHandlers({
       acc,
+      ...evalToolTraceContextOption(suiteHostConfig, iterationId),
       // One turn's slice of the run's frozen budget. Nested under the
       // iteration clock the runner already armed, so a wedged provider call
       // costs one turn rather than the iteration's whole allowance.
@@ -7700,6 +7721,7 @@ const runHostedIterationWithBrowser = async (
         }
       : extraBodyFields;
   const hostedHandlers = buildHostedStepHandlers({
+    ...evalToolTraceContextOption(suiteHostConfig, iterationId),
     // See the local path: one turn's slice of the run's frozen budget.
     turnTimeoutMs: budgets.turnTimeoutMs,
     iterationDeadlineAt,

@@ -267,6 +267,8 @@ export interface DriveHostedEvalTurnParams {
    * and for the emulated engine, which records firsthand results already.
    */
   evalIterationId?: RunAssistantTurnOptions["evalIterationId"];
+  /** Send `traceparent` from the engine's tool spans; the inner wrapper sends none (K13). */
+  toolTraceContext?: RunAssistantTurnOptions["toolTraceContext"];
   /** Reports what the run FROZE about evidence, as the mint saw it. */
   onHarnessEvidenceDecision?: RunAssistantTurnOptions["onHarnessEvidenceDecision"];
   /** A web client's run: its owner to act as and the accounts it froze. */
@@ -843,6 +845,7 @@ export async function driveHostedEvalTurn(
       // payload, so override here so backend wallet/quota lookup keys match
       // what live chat sends.
       modelDefinition: { ...params.modelDefinition, id: params.modelId },
+      toolTraceContext: params.toolTraceContext,
       // PR2 (flagged): append recorded model-visible widget interactions to the
       // system prompt so the model reasons over them (system prompt only — no
       // transcript/matcher/persistence impact; mirrors the local path).
