@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CORE_CHECKS } from "../../src/mcp-conformance/checks/core.js";
+import { isMissingInputCheck } from "../../src/conformance-input.js";
+import { decideConformanceOutcome } from "../../src/conformance-outcome.js";
 import type { MCPClientCheckContext } from "../../src/mcp-conformance/types.js";
 
 const CHECK = CORE_CHECKS.find(
@@ -129,6 +131,12 @@ describe("logging-capability-declared", () => {
     expect(result.error?.message).toBe(
       "Could not verify the logging capability. Select a tool that sends logs and check the server connection, then try again."
     );
+    const outcome = decideConformanceOutcome([
+      { id: "ping", status: "passed" },
+      result,
+    ]);
+    expect(outcome.outcome).toBe("passed");
+    expect(isMissingInputCheck(result)).toBe(true);
     expect(test.calls).toEqual([]);
   });
 

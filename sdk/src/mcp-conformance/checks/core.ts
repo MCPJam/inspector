@@ -1,4 +1,5 @@
 import { ResourceNotFoundError } from "@modelcontextprotocol/client";
+import { needsSetupDetails } from "../../conformance-input.js";
 import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";
 import type {
   MCPClientCheckContext,
@@ -204,7 +205,11 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       const startedAt = Date.now();
       const probe = ctx.config.logProbe;
       if (!probe) {
-        return couldNotRunResult(this, LOGGING_CAPABILITY_COULD_NOT_RUN);
+        return couldNotRunResult(
+          this,
+          LOGGING_CAPABILITY_COULD_NOT_RUN,
+          needsSetupDetails("logProbe", LOGGING_CAPABILITY_COULD_NOT_RUN)
+        );
       }
 
       const capabilityDeclared = Boolean(
