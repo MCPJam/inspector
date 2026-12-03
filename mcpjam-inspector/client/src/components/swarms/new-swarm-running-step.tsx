@@ -60,7 +60,10 @@ import {
   isHeldCreditsRefusal,
 } from "@/shared/swarm-attempt-error";
 import { isSponsoredStopCode } from "@/shared/swarm-sponsorship";
-import { providerLabelForModelId } from "./session-rate-limit";
+import {
+  describeSwarmAttemptFailure,
+  providerLabelForModelId,
+} from "./session-rate-limit";
 import { SwarmMcpTrafficNotice } from "./swarm-mcp-traffic-notice";
 import type { SwarmMcpTrafficServer } from "@/shared/swarm-launch";
 import {
@@ -1090,6 +1093,7 @@ export function NewSwarmRunningStep({
         kind: string;
         code: string | null | undefined;
         info: ReturnType<typeof humanizeSwarmAttemptError>;
+        summary: string;
         count: number;
       }
     >();
@@ -1099,11 +1103,27 @@ export function NewSwarmRunningStep({
           continue;
         }
         if (!attempt.errorMessage && !attempt.errorCode) continue;
+        // The sponsored callout owns these. Dropped before grouping because a
+        // sponsored stop can read the same sentence as an ordinary failure,
+        // and a merged group would carry only one of their codes.
+        if (
+          attempt.status === "failed" &&
+          isSponsoredStopCode(attempt.errorCode)
+        )
+          continue;
         const info = humanizeSwarmAttemptError(
           attempt.errorMessage,
           attempt.errorCode,
         );
-        const key = attempt.errorCode || `${attempt.status}:${info.message}`;
+        const error = describeSwarmAttemptFailure(
+          attempt.errorMessage,
+          attempt.errorCode,
+          providerLabelForModelId(undefined),
+        );
+        const summary = error.oneLine;
+        // Keyed by what the banner prints, so two codes that read the same
+        // sentence count as one line.
+        const key = JSON.stringify([attempt.status, summary]);
         const group = groups.get(key);
         if (group) group.count++;
         else
@@ -1111,6 +1131,7 @@ export function NewSwarmRunningStep({
             kind: attempt.status,
             code: attempt.errorCode,
             info,
+            summary,
             count: 1,
           });
       }
@@ -1297,8 +1318,6 @@ export function NewSwarmRunningStep({
   const bannerFailure = useMemo(() => {
     if (!runFailure) return null;
     const causes = runFailure.causes.filter((cause) => {
-      if (cause.kind === "failed" && isSponsoredStopCode(cause.code))
-        return false;
       const code = cause.code ?? cause.info.code;
       if (
         heldCredits &&
@@ -1627,7 +1646,7 @@ export function NewSwarmRunningStep({
                   {bannerFailure.causes.map((cause, index) => (
                     <p className="mt-0.5" key={index}>
                       {cause.count} {cause.count === 1 ? "session" : "sessions"}
-                      : {cause.info.message}
+                      : {cause.summary}
                     </p>
                   ))}
                   {bannerFailure.causes.some((cause) => cause.info.canTopUp) ? (
