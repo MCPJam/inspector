@@ -5,8 +5,10 @@ import {
   listErrorResult,
   passedResult,
 } from "./helpers.js";
+import { RESOURCE_CUSTOM_URI_SCHEME_CHECK } from "./resource-custom-uri-scheme.js";
 
 export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
+  RESOURCE_CUSTOM_URI_SCHEME_CHECK,
   {
     id: "resources-list",
     category: "resources",

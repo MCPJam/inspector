@@ -67,7 +67,10 @@ import type {
   NormalizedMCPConformanceConfig,
   RawHttpCheckContext,
 } from "./types.js";
-import { MCP_CHECK_CATEGORIES } from "./types.js";
+import {
+  CHECK_FIRST_PROTOCOL_VERSION,
+  MCP_CHECK_CATEGORIES,
+} from "./types.js";
 import {
   modernPinRefusal,
   pinRefusalChecks,
@@ -99,6 +102,21 @@ const CLIENT_CHECKS = [
   ...PROMPT_CHECKS,
   ...RESOURCE_CHECKS,
 ] as const;
+
+function singleAudit36SelectionPrecedesFirstVersion(
+  checks: readonly MCPClientCheckDefinition[],
+  protocolVersion: string | undefined,
+): boolean {
+  const firstVersion =
+    CHECK_FIRST_PROTOCOL_VERSION["resource-custom-uri-scheme-rfc3986"];
+  return (
+    checks.length === 1 &&
+    checks[0].id === "resource-custom-uri-scheme-rfc3986" &&
+    firstVersion !== undefined &&
+    protocolVersion !== undefined &&
+    protocolVersion < firstVersion
+  );
+}
 
 const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
   readonly [MCPCheckId, MCPCheckCategory]
@@ -496,11 +514,15 @@ async function runClientChecks(
       }
       negotiationProbes.settle(config.era);
       const handshake = selectedClientChecks.find(check => check.id === "modern-client-handshake");
-      // If every client check is era-skipped, one must still carry the
-      // discovery error or the report can say "passed" without connecting.
+      const onlyAudit36BeforeFirstVersion = singleAudit36SelectionPrecedesFirstVersion(
+        selectedClientChecks,
+        config.protocolVersion,
+      );
+      // If every selected check is skipped only by era, one carries the
+      // discovery error. A pinned pre-rule selection has nothing to grade.
       const discoveryBlocker = selectedClientChecks.some(
         check => !eraGate(check, config.era, config.protocolVersion),
-      ) ? undefined : selectedClientChecks[0];
+      ) || onlyAudit36BeforeFirstVersion ? undefined : selectedClientChecks[0];
       return {
         config,
         readiness: [],
@@ -581,13 +603,17 @@ async function runClientChecks(
       (check) => !eraGate(check, config.era, config.protocolVersion),
     );
 
-    // Refused for credentials on a PINNED run: the era is the pin, so era
+    // Refused for credentials on a PINNED run: the pin is known, so version
     // gating still holds, and every applicable client check could not run —
     // `incomplete` rather than `failed`. The raw probes run as usual and any
     // 401 they see is reclassified the same way. The degenerate
-    // all-era-skipped selection still anchors one result on the first check,
-    // so the refusal can never vanish into a `passed` run.
+    // all-era-skipped selection still anchors one result on the first check.
+    // If every selected check starts after the pin, preserve those skips.
     if (isAuthorizationRefusal(error)) {
+      const onlyAudit36BeforeFirstVersion = singleAudit36SelectionPrecedesFirstVersion(
+        selectedClientChecks,
+        config.protocolVersion,
+      );
       const refused = (check: MCPClientCheckDefinition) =>
         couldNotRunResult(
           check,
@@ -596,7 +622,7 @@ async function runClientChecks(
         );
       return {
         checks: selectedClientChecks.map((check, index) =>
-          !firstApplicableCheck && index === 0
+          !firstApplicableCheck && !onlyAudit36BeforeFirstVersion && index === 0
             ? refused(check)
             : (eraGate(check, config.era, config.protocolVersion) ??
               refused(check)),

@@ -122,6 +122,7 @@ describe("CHECK_ERAS map", () => {
       "tools-input-schemas-valid",
       "prompts-list",
       "resources-list",
+      "resource-custom-uri-scheme-rfc3986",
       "completion-complete",
       "protocol-invalid-method-error",
       // Every revision publishes its own JSON Schema, so the requirement reads
