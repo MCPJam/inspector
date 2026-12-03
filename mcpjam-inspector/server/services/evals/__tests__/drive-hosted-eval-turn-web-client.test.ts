@@ -211,6 +211,25 @@ describe("a web client eval turn", () => {
     ]);
   });
 
+  it("closes the last prompt's page before the turn runs, and hands this turn's page to the case's steps", async () => {
+    const order: string[] = [];
+    const webTurnSteps = {
+      release: vi.fn(async () => void order.push("release")),
+      hold: vi.fn(() => void order.push("hold")),
+    };
+    runAssistantTurnMock.mockImplementationOnce(
+      async (options: { messages: unknown[]; onWebTurnHeld: (held: unknown) => void }) => {
+        order.push("turn");
+        options.onWebTurnHeld({ turnId: "turn-1", promptIndex: 0 });
+        return { messages: options.messages, usage: {}, turnTrace: { spans: [] } };
+      },
+    );
+    const browser = browserWithoutWidgets();
+    await driveHostedEvalTurn(params({ harness: "claude-web", browser, webTurnSteps: webTurnSteps as never }));
+    expect(order).toEqual(["release", "turn", "hold"]);
+    expect(webTurnSteps.hold).toHaveBeenCalledWith({ turnId: "turn-1", promptIndex: 0 }, browser);
+  });
+
   it("still renders for a harness that has no page of its own", async () => {
     const { browser } = await runTurn("claude-code");
     expect(browser.noteToolCallInput).toHaveBeenCalledTimes(1);

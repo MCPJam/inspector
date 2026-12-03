@@ -132,6 +132,39 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     expect(call?.params).toMatchObject({ name: "echo", arguments: { message: "say hello" } });
   });
 
+  it("holds its browser and window open for an eval's steps until released, once", async () => {
+    const close = vi.fn();
+    const env = environment();
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        async openBrowser(args) {
+          const opened = await env.openBrowser(args);
+          return { driver: opened.driver, close: () => (close(), opened.close()) };
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      holdForSteps: true,
+    });
+    if (!result.ok || !result.held) throw new Error("expected a held turn");
+    expect(result.held.turnId).toBe(result.turnId);
+    expect(windows.active("conn-orders")?.turnId).toBe(result.turnId);
+    expect(close).not.toHaveBeenCalled();
+    expect(await result.held.driver.url()).toContain(vendor.url);
+    await Promise.all([result.held.release(), result.held.release()]);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(windows.active("conn-orders")).toBeUndefined();
+  });
+
   it("waits for another run's turn on the same connector, then runs", async () => {
     // Two compared runs, or two Playground panes, on one account and server.
     windows.open({ connectorId: "conn-orders", runId: "run-0", turnId: "other-turn", approve: async () => ({ allow: true }) });
