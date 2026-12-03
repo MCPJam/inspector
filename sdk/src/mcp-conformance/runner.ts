@@ -55,6 +55,7 @@ import { awaitWithSignal } from "../abort-signal.js";
 import { eraGate, runSelectedClientChecks } from "./client-check-runner.js";
 import type {
   MCPCheckCategory,
+  MCPCheckEra,
   MCPCheckId,
   MCPCheckResult,
   MCPClientCheckContext,
@@ -68,6 +69,7 @@ import type {
   RawHttpCheckContext,
 } from "./types.js";
 import {
+  CHECK_ERAS,
   CHECK_FIRST_PROTOCOL_VERSION,
   MCP_CHECK_CATEGORIES,
 } from "./types.js";
@@ -103,18 +105,22 @@ const CLIENT_CHECKS = [
   ...RESOURCE_CHECKS,
 ] as const;
 
-function singleAudit36SelectionPrecedesFirstVersion(
+function allSelectedChecksPrecedeFirstVersion(
   checks: readonly MCPClientCheckDefinition[],
   protocolVersion: string | undefined,
+  era: MCPCheckEra,
 ): boolean {
-  const firstVersion =
-    CHECK_FIRST_PROTOCOL_VERSION["resource-custom-uri-scheme-rfc3986"];
   return (
-    checks.length === 1 &&
-    checks[0].id === "resource-custom-uri-scheme-rfc3986" &&
-    firstVersion !== undefined &&
+    checks.length > 0 &&
     protocolVersion !== undefined &&
-    protocolVersion < firstVersion
+    checks.every((check) => {
+      const firstVersion = CHECK_FIRST_PROTOCOL_VERSION[check.id];
+      return (
+        firstVersion !== undefined &&
+        CHECK_ERAS[check.id].includes(era) &&
+        protocolVersion < firstVersion
+      );
+    })
   );
 }
 
@@ -514,15 +520,16 @@ async function runClientChecks(
       }
       negotiationProbes.settle(config.era);
       const handshake = selectedClientChecks.find(check => check.id === "modern-client-handshake");
-      const onlyAudit36BeforeFirstVersion = singleAudit36SelectionPrecedesFirstVersion(
+      const allChecksBeforeFirstVersion = allSelectedChecksPrecedeFirstVersion(
         selectedClientChecks,
         config.protocolVersion,
+        config.era,
       );
       // If every selected check is skipped only by era, one carries the
       // discovery error. A pinned pre-rule selection has nothing to grade.
       const discoveryBlocker = selectedClientChecks.some(
         check => !eraGate(check, config.era, config.protocolVersion),
-      ) || onlyAudit36BeforeFirstVersion ? undefined : selectedClientChecks[0];
+      ) || allChecksBeforeFirstVersion ? undefined : selectedClientChecks[0];
       return {
         config,
         readiness: [],
@@ -610,9 +617,10 @@ async function runClientChecks(
     // all-era-skipped selection still anchors one result on the first check.
     // If every selected check starts after the pin, preserve those skips.
     if (isAuthorizationRefusal(error)) {
-      const onlyAudit36BeforeFirstVersion = singleAudit36SelectionPrecedesFirstVersion(
+      const allChecksBeforeFirstVersion = allSelectedChecksPrecedeFirstVersion(
         selectedClientChecks,
         config.protocolVersion,
+        config.era,
       );
       const refused = (check: MCPClientCheckDefinition) =>
         couldNotRunResult(
@@ -622,7 +630,7 @@ async function runClientChecks(
         );
       return {
         checks: selectedClientChecks.map((check, index) =>
-          !firstApplicableCheck && !onlyAudit36BeforeFirstVersion && index === 0
+          !firstApplicableCheck && !allChecksBeforeFirstVersion && index === 0
             ? refused(check)
             : (eraGate(check, config.era, config.protocolVersion) ??
               refused(check)),

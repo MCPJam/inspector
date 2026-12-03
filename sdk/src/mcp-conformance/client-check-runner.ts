@@ -8,6 +8,7 @@ import type {
 import {
   CHECK_ERAS,
   CHECK_FIRST_PROTOCOL_VERSION,
+  checkRunsOnVersion,
 } from "./types.js";
 import {
   blockedByDetails,
@@ -30,27 +31,22 @@ import {
 } from "../conformance-timeout.js";
 
 /**
- * Era gate for client-backed checks, with the audit-36 minimum version applied
- * when a protocol version is pinned.
+ * Version metadata refines the era gate when the run has a known version.
  */
 export function eraGate(
   check: MCPClientCheckDefinition,
   era: MCPCheckEra,
   protocolVersion: MCPClientCheckContext["config"]["protocolVersion"]
 ): MCPCheckResult | undefined {
-  const firstVersion =
-    check.id === "resource-custom-uri-scheme-rfc3986"
-      ? CHECK_FIRST_PROTOCOL_VERSION[check.id]
-      : undefined;
-  if (
-    CHECK_ERAS[check.id].includes(era) &&
-    (firstVersion === undefined ||
-      protocolVersion === undefined ||
-      protocolVersion >= firstVersion)
-  ) {
+  const eraApplies = CHECK_ERAS[check.id].includes(era);
+  const applies = protocolVersion
+    ? checkRunsOnVersion(check.id, protocolVersion)
+    : eraApplies;
+  if (applies) {
     return undefined;
   }
-  if (firstVersion && protocolVersion && protocolVersion < firstVersion) {
+  const firstVersion = CHECK_FIRST_PROTOCOL_VERSION[check.id];
+  if (eraApplies && firstVersion && protocolVersion && protocolVersion < firstVersion) {
     return notApplicableResult(
       check,
       `This check applies from protocol version ${firstVersion} onward.`,

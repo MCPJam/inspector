@@ -246,8 +246,43 @@ describe("resource custom URI scheme RFC 3986", () => {
     expect(result.outcome).toBe(version === "2025-03-26" ? "passed" : "incomplete");
   });
 
-  it("does not apply the pre-rule auth exception to other checks", async () => {
-    const otherCheck: MCPCheckId = "resources-list";
+  it("uses the negotiated version when an auto run selects audit-36", async () => {
+    const serverUrl = await serveLegacy("2025-03-26", {});
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      checkIds: [CHECK],
+      readinessIds: [],
+      checkTimeout: 5_000,
+      __suppressTelemetry: true,
+    }).run();
+    expect(result.protocolVersion).toBe("2025-03-26");
+    expect(byId(result.checks)).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
+  });
+
+  it("preserves auth results for other checks in a mixed selection", async () => {
+    const result = await new MCPConformanceTest({
+      serverUrl: "http://127.0.0.1:1234/mcp",
+      protocolVersion: "2025-03-26",
+      fetchFn: async () => new Response("Authentication required", { status: 401 }),
+      checkIds: [CHECK, "resources-list"],
+      readinessIds: [],
+      __suppressTelemetry: true,
+    }).run();
+    expect(byId(result.checks)).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
+    expect(result.checks.find((check) => check.id === "resources-list")).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+  });
+
+  it("keeps the existing output-schema minimum-version gate", async () => {
+    const otherCheck: MCPCheckId = "modern-tool-output-schema-conformant";
     const result = await new MCPConformanceTest({
       serverUrl: "http://127.0.0.1:1234/mcp",
       protocolVersion: "2025-03-26",
@@ -258,7 +293,7 @@ describe("resource custom URI scheme RFC 3986", () => {
     }).run();
     expect(result.checks.find((check) => check.id === otherCheck)).toMatchObject({
       status: "skipped",
-      skipReason: "could-not-run",
+      skipReason: "not-applicable",
     });
   });
 });
