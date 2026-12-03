@@ -899,7 +899,7 @@ describe("v1 eval-edit routes", () => {
     const body = (await res.json()) as any;
     expect(body.settings.judge).toEqual({
       enabled: true,
-      model: "openai/gpt-5.4-mini",
+      model: "anthropic/claude-haiku-5.5",
       threshold: 0.7,
       rubric: null,
     });

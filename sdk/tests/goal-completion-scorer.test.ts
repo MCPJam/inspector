@@ -111,6 +111,40 @@ describe("local built-in goal completion", () => {
     });
     expect(mocks.generate).not.toHaveBeenCalled();
   });
+
+  it("grades recorded screenshots with Haiku 5.5 without sending temperature", async () => {
+    const scorer = goalCompletionScorer({
+      ...options,
+      model: "anthropic/claude-haiku-5.5",
+      modelLimits: {
+        contextWindowTokens: 1_000_000,
+        outputTokens: 1000,
+        supportedModalities: ["image"],
+      },
+      evidence: (ctx) => ({
+        version: 1,
+        trace: ctx.trace,
+        artifacts: [
+          {
+            sourceId: "screenshot",
+            modality: "image",
+            mediaType: "image/png",
+            data: "aGVsbG8=",
+          },
+        ],
+      }),
+    });
+    await expect(scorer.score(context)).resolves.toMatchObject({
+      kind: "scored",
+    });
+    const request = mocks.generate.mock.lastCall?.[0];
+    expect(request).not.toHaveProperty("temperature");
+    expect(request.messages[0].content).toContainEqual({
+      type: "image",
+      image: "data:image/png;base64,aGVsbG8=",
+      mediaType: "image/png",
+    });
+  });
 });
 
 it("uses automatically captured tool catalogs without an evidence callback", async () => {
