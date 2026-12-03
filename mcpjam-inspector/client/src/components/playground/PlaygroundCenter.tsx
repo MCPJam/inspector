@@ -64,18 +64,28 @@ export function PlaygroundCenter({
   // rather than typing one prompt and then swapping it for another.
   const wantsFirstRunPrompt = firstRunPrompt || state.firstRunComposerSeed;
   const toolList = useMemo(() => Object.values(state.tools), [state.tools]);
-  // Chosen once: a prompt that changed with the tool list would restart the
-  // typewriter over whatever the composer holds.
-  const [firstRunPromptText, setFirstRunPromptText] = useState<string>();
+  // Chosen once per server: a prompt that changed with the tool list would
+  // restart the typewriter over whatever the composer holds, but one chosen
+  // for another server can name its tools or call destructive ones here. The
+  // old text stays until the new server's tools are listed, so the composer
+  // never sees `undefined` and keeps any text the user typed.
+  const [firstRunPromptChoice, setFirstRunPromptChoice] = useState<{
+    server: string | undefined;
+    text: string;
+  }>();
   if (
-    firstRunPromptText === undefined &&
     wantsFirstRunPrompt &&
-    state.toolsListed
+    state.toolsListed &&
+    (firstRunPromptChoice === undefined ||
+      firstRunPromptChoice.server !== serverName)
   ) {
-    setFirstRunPromptText(chooseFirstRunPrompt(toolList));
+    setFirstRunPromptChoice({
+      server: serverName,
+      text: chooseFirstRunPrompt(toolList),
+    });
   }
   const initialComposerPrompt = wantsFirstRunPrompt
-    ? firstRunPromptText
+    ? firstRunPromptChoice?.text
     : undefined;
   const shouldGuideFirstPrompt = Boolean(initialComposerPrompt);
   const firstToolName = toolList[0]?.name;

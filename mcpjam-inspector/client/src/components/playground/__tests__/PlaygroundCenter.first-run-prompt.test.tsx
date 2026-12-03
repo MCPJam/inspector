@@ -133,14 +133,16 @@ describe("PlaygroundCenter first-run prompt handoff", () => {
     );
   });
 
-  it("keeps the first prompt when the tool list changes before the first send", () => {
+  it("keeps the first prompt when the same server's tool list changes before the first send", () => {
     playgroundState.toolsListed = false;
     const { rerender } = render(
-      <PlaygroundCenter enableMultiModelChat firstRunPrompt />,
+      <PlaygroundCenter serverName="a" enableMultiModelChat firstRunPrompt />,
     );
 
     playgroundState.toolsListed = true;
-    rerender(<PlaygroundCenter enableMultiModelChat firstRunPrompt />);
+    rerender(
+      <PlaygroundCenter serverName="a" enableMultiModelChat firstRunPrompt />,
+    );
     expect(mockPlaygroundMain).toHaveBeenLastCalledWith(
       expect.objectContaining({
         initialInput:
@@ -149,13 +151,56 @@ describe("PlaygroundCenter first-run prompt handoff", () => {
     );
 
     playgroundState.tools = { wipe: tool("wipe", true) };
-    rerender(<PlaygroundCenter enableMultiModelChat firstRunPrompt />);
+    rerender(
+      <PlaygroundCenter serverName="a" enableMultiModelChat firstRunPrompt />,
+    );
     expect(mockPlaygroundMain).toHaveBeenLastCalledWith(
       expect.objectContaining({
         initialInput:
           "Call each of your tools once and summarize what they returned.",
       }),
     );
+  });
+
+  it("chooses the prompt again for a server switched to before the first send", () => {
+    const { rerender } = render(
+      <PlaygroundCenter serverName="a" enableMultiModelChat firstRunPrompt />,
+    );
+    expect(mockPlaygroundMain).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        initialInput:
+          "Call each of your tools once and summarize what they returned.",
+      }),
+    );
+
+    // Server A's prompt stays until B's tools are listed, so the composer
+    // never sees `undefined` in between.
+    playgroundState.toolsListed = false;
+    rerender(
+      <PlaygroundCenter serverName="b" enableMultiModelChat firstRunPrompt />,
+    );
+    expect(mockPlaygroundMain).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        initialInput:
+          "Call each of your tools once and summarize what they returned.",
+      }),
+    );
+
+    playgroundState.tools = { wipe: tool("wipe", true) };
+    playgroundState.toolsListed = true;
+    rerender(
+      <PlaygroundCenter serverName="b" enableMultiModelChat firstRunPrompt />,
+    );
+    expect(mockPlaygroundMain).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        initialInput: "List the resources and prompts this server exposes.",
+      }),
+    );
+    expect(
+      mockPlaygroundMain.mock.calls.every(([props]) =>
+        Boolean(props.initialInput),
+      ),
+    ).toBe(true);
   });
 
   it("asks about resources and prompts when every tool is destructive", () => {
