@@ -28,12 +28,13 @@ it("keeps merged inputs stable and retains local Tasks choices after shared inpu
   expect(result.current("constructor")).toBe(local);
 });
 
-it("restores the S005 tool override from the run snapshot when defaults load", () => {
+it("uses shared S005 defaults over local run snapshots, including clearing", () => {
   const logProbe = { toolName: "hello-log" };
-  const loggingCapabilityProbe = { toolName: "hello-typed" };
+  const localCapabilityProbe = { toolName: "old-hello-tool" };
+  const sharedCapabilityProbe = { toolName: "hello-typed" };
   const saved = probesAfterRun(
     { logProbe },
-    { logProbe, loggingCapabilityProbe },
+    { logProbe, loggingCapabilityProbe: localCapabilityProbe },
     {
       protocol: [
         "logging-capability-declared",
@@ -43,9 +44,33 @@ it("restores the S005 tool override from the run snapshot when defaults load", (
     "2026-07-28",
   );
 
-  expect(saved.loggingCapabilityProbe).toEqual(loggingCapabilityProbe);
-  expect(mergeConformanceInputs({ logProbe }, saved)).toEqual({
-    logProbe,
-    loggingCapabilityProbe,
+  expect(saved.loggingCapabilityProbe).toEqual(localCapabilityProbe);
+  expect(
+    mergeConformanceInputs(
+      { logProbe, loggingCapabilityProbe: sharedCapabilityProbe },
+      saved,
+    ),
+  ).toEqual({ logProbe, loggingCapabilityProbe: sharedCapabilityProbe });
+  expect(mergeConformanceInputs({ logProbe }, saved)).toEqual({ logProbe });
+
+  const localFor = () => saved;
+  const { result, rerender } = renderHook(
+    ({ shared }: { shared?: Record<string, ConformanceProbes> }) =>
+      useConformanceInputs(shared, localFor),
+    { initialProps: {} },
+  );
+  expect(result.current("alpha")).toBe(saved);
+  rerender({
+    shared: {
+      alpha: { logProbe, loggingCapabilityProbe: sharedCapabilityProbe },
+    },
   });
+  expect(result.current("alpha")).toEqual({
+    logProbe,
+    loggingCapabilityProbe: sharedCapabilityProbe,
+  });
+  rerender({ shared: { alpha: { logProbe } } });
+  expect(result.current("alpha")).toEqual({ logProbe });
+  rerender({ shared: {} });
+  expect(result.current("alpha")).toBe(saved);
 });
