@@ -6,6 +6,7 @@ import {
   buildPersistReceiptData,
   persistChatSessionToConvex,
   stampSenderUserIdsOnSessionMessages,
+  type PersistedTurnTrace,
   writePersistReceipt,
 } from "../chat-ingestion";
 import { PERSIST_RECEIPT_PART_TYPE } from "../../../shared/persist-receipt";
@@ -15,6 +16,17 @@ const mockLogger = vi.hoisted(() => ({
   warn: vi.fn(),
   event: vi.fn(),
 }));
+
+function receiptTrace(turnId: string): PersistedTurnTrace {
+  return {
+    turnId,
+    promptIndex: 0,
+    startedAt: 1,
+    endedAt: 2,
+    spans: [],
+    modelId: "openai/gpt-5-mini",
+  };
+}
 
 vi.mock("../logger", () => ({
   logger: mockLogger,
@@ -753,6 +765,147 @@ describe("chat-ingestion", () => {
       ) as typeof fetch;
 
       expect(await persist()).toEqual({ outcome: "duplicate", version: 12 });
+    });
+
+    it("retries a missing trace receipt with the identical update identity", async () => {
+      vi.useFakeTimers();
+      const bodies: string[] = [];
+      global.fetch = vi.fn().mockImplementation(async (_url, init?: RequestInit) => {
+        const body = String(init?.body);
+        bodies.push(body);
+        const request = JSON.parse(body);
+        return jsonResponse({
+          ok: true,
+          version: 12,
+          sessionId: "session-doc",
+          ...(bodies.length > 1
+            ? {
+                turnTraceReceipt: {
+                  chatSessionId: request.chatSessionId,
+                  sessionId: "session-doc",
+                  turnId: request.turnId,
+                  updateId: request.turnTraceUpdateId,
+                  previousUpdateId:
+                    request.turnTraceExpectedPreviousUpdateId,
+                },
+              }
+            : {}),
+        });
+      }) as typeof fetch;
+
+      const persistPromise = persistChatSessionToConvex({
+        chatSessionId: "receipt-session",
+        modelId: "openai/gpt-5-mini",
+        modelSource: "mcpjam",
+        authHeader: "Bearer bearer-token",
+        origin: "playground",
+        startedAt: 1,
+        turnTrace: receiptTrace("turn-1"),
+        requireTraceReceipt: true,
+      });
+      await vi.advanceTimersByTimeAsync(5_000);
+      const outcome = await persistPromise;
+      const request = JSON.parse(bodies[0]!);
+
+      expect(outcome).toEqual({
+        outcome: "saved",
+        version: 12,
+        sessionDocId: "session-doc",
+        turnTraceReceipt: {
+          chatSessionId: "receipt-session",
+          sessionId: "session-doc",
+          turnId: "turn-1",
+          updateId: request.turnTraceUpdateId,
+          previousUpdateId: null,
+        },
+      });
+      expect(request.turnTraceUpdateId).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(request.turnTraceExpectedPreviousUpdateId).toBeNull();
+      expect(bodies).toHaveLength(2);
+      expect(bodies[0]).toBe(bodies[1]);
+    });
+
+    it.each(["chatSessionId", "sessionId", "turnId", "updateId", "previousUpdateId", "emptyDocumentId"] as const)(
+      "does not accept a mismatched %s trace receipt",
+      async (field) => {
+        vi.useFakeTimers();
+        const bodies: string[] = [];
+        global.fetch = vi.fn().mockImplementation(async (_url, init?: RequestInit) => {
+          const body = String(init?.body);
+          bodies.push(body);
+          const request = JSON.parse(body);
+          const sessionId = field === "emptyDocumentId" ? "" : "session-doc";
+          return jsonResponse({
+            ok: true,
+            version: 12,
+            sessionId,
+            turnTraceReceipt: {
+              chatSessionId: request.chatSessionId,
+              sessionId,
+              turnId: request.turnId,
+              updateId: request.turnTraceUpdateId,
+              previousUpdateId:
+                request.turnTraceExpectedPreviousUpdateId,
+              ...(field === "emptyDocumentId" ? {} : { [field]: "mismatched" }),
+            },
+          });
+        }) as typeof fetch;
+
+        const persistPromise = persistChatSessionToConvex({
+          chatSessionId: "receipt-session",
+          modelId: "openai/gpt-5-mini",
+          modelSource: "mcpjam",
+          authHeader: "Bearer bearer-token",
+          origin: "playground",
+          startedAt: 1,
+          turnTrace: receiptTrace("turn-1"),
+          requireTraceReceipt: true,
+        });
+        await vi.advanceTimersByTimeAsync(20_000);
+
+        expect(await persistPromise).toEqual({
+          outcome: "failed",
+          failureKind: "protocol_error",
+          status: 200,
+          commitDisposition: "committed",
+        });
+        expect(bodies.length).toBeGreaterThan(1);
+        expect(new Set(bodies).size).toBe(1);
+      },
+    );
+
+    it.each(["skipped", "duplicateTurn"])("rejects a non-Boolean %s without claiming a commit", async (field) => {
+      vi.useFakeTimers();
+      global.fetch = vi.fn(async () => jsonResponse({ version: 12, [field]: "true" }));
+      expect(await persist()).toMatchObject({ outcome: "failed", failureKind: "protocol_error" });
+      const required = persistChatSessionToConvex({
+        chatSessionId: "receipt-session", modelId: "m", modelSource: "mcpjam",
+        authHeader: "Bearer t", origin: "playground", startedAt: 1,
+        turnTrace: receiptTrace("turn-1"), requireTraceReceipt: true,
+      });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await required).toMatchObject({
+        outcome: "failed", failureKind: "protocol_error", commitDisposition: "unknown",
+      });
+    });
+
+    it("keeps legacy trace callers independent of receipt fields", async () => {
+      global.fetch = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ ok: true, version: 12 })) as typeof fetch;
+      const outcome = await persistChatSessionToConvex({
+        chatSessionId: "legacy-trace-session",
+        modelId: "openai/gpt-5-mini",
+        modelSource: "mcpjam",
+        authHeader: "Bearer bearer-token",
+        origin: "playground",
+        startedAt: 1,
+        turnTrace: receiptTrace("legacy-turn"),
+      });
+      const request = vi.mocked(global.fetch).mock.calls[0]?.[1];
+      const body = JSON.parse(String(request?.body));
+      expect(outcome).toEqual({ outcome: "saved", version: 12 });
+      expect(body.turnTraceUpdateId).toBeUndefined();
     });
 
     it("maps a bare skip to skipped — a possible lost turn", async () => {

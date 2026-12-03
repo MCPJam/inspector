@@ -169,6 +169,7 @@ function fakeBrowserContext() {
     handleEngineToolResult: vi.fn(),
     handleDirectToolResultChunk: vi.fn(),
     drainNewArtifacts: vi.fn(() => ({ observations: [], steps: [] })),
+    drainFollowUps: vi.fn(async () => []),
     // Terminal-artifact hook the shared core calls before teardown.
     collectVideo: vi.fn(async () => null),
     dismissCarriedWidget: vi.fn(async () => {}),
@@ -237,7 +238,26 @@ beforeEach(() => {
   releaseSandboxMock.mockReset().mockResolvedValue(undefined);
   persistChatSessionToConvexMock
     .mockReset()
-    .mockResolvedValue({ outcome: "saved", version: 1 });
+    .mockImplementation((options: {
+      chatSessionId?: string;
+      requireTraceReceipt?: boolean;
+      turnTrace?: { turnId?: string };
+      turnTraceExpectedPreviousUpdateId?: string | null;
+    }) => Promise.resolve({
+      outcome: "saved",
+      version: 1,
+      ...(options.requireTraceReceipt && options.turnTrace?.turnId
+        ? {
+            turnTraceReceipt: {
+              chatSessionId: options.chatSessionId ?? "test-session",
+              sessionId: "test-session-doc",
+              turnId: options.turnTrace.turnId,
+              updateId: "integration-trace-update",
+              previousUpdateId: options.turnTraceExpectedPreviousUpdateId ?? null,
+            },
+          }
+        : {}),
+    }));
   resolveSyntheticModelSourceMock.mockReset().mockResolvedValue({
     source: "mcpjam",
   });
@@ -580,10 +600,30 @@ describe("swarm harness persistence HTTP boundary", () => {
     async ({ response, status, failed, unknown = false }) => {
       useRealPersistence = true;
       const fetchMock = vi.fn(
-        async (input: string | URL | Request, _init?: RequestInit) =>
-          String(input).endsWith("/ingest-chat")
-            ? Response.json(response, { status })
-            : Response.json({ ok: true }),
+        async (input: string | URL | Request, init?: RequestInit) => {
+          if (!String(input).endsWith("/ingest-chat")) {
+            return Response.json({ ok: true });
+          }
+          const request = JSON.parse(String(init?.body));
+          const turnTraceReceipt = request.turnTraceUpdateId
+            ? {
+                chatSessionId: request.chatSessionId,
+                sessionId: "session-doc",
+                turnId: request.turnId,
+                updateId: request.turnTraceUpdateId,
+                previousUpdateId:
+                  request.turnTraceExpectedPreviousUpdateId ?? null,
+              }
+            : undefined;
+          return Response.json(
+            {
+              ...response,
+              sessionId: "session-doc",
+              ...(turnTraceReceipt ? { turnTraceReceipt } : {}),
+            },
+            { status },
+          );
+        },
       );
       vi.stubGlobal("fetch", fetchMock);
       await startJourneyRun(persistenceHarnessOptions());
@@ -678,7 +718,12 @@ describe("swarm harness persistence failures without a usable receipt", () => {
 
     await startJourneyRun(persistenceHarnessOptions());
 
-    expect(posted("/ingest-chat")).toHaveLength(3);
+    const ingests = posted("/ingest-chat").map(([, init]) => JSON.parse(String(init?.body)));
+    expect(ingests.filter((body) => body.harnessSessionCommit)).toHaveLength(3);
+    for (const body of ingests.filter((body) => !body.harnessSessionCommit)) {
+      expect(body.sessionMessages).toEqual([]);
+      expect(body.turnTrace).toBeUndefined();
+    }
     expect(posted("/session-state/unknown-result")).toHaveLength(1);
     expect(posted("/session-state/release")).toHaveLength(0);
     expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(1);
