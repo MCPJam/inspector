@@ -12,6 +12,10 @@ import { type Harness } from "@mcpjam/sdk/host-config/internal";
 import type { ExecutionScope } from "../execution-scope.js";
 import { logger } from "../logger.js";
 import type { HarnessResetReason } from "@/shared/harness-session";
+import {
+  readHarnessEvidenceDecision,
+  type HarnessEvidenceDecision,
+} from "./harness-proxy-token-client.js";
 
 export type HarnessOwnerType =
   | "direct-chat"
@@ -34,6 +38,8 @@ export type HarnessOwnerRef = {
   harnessId: Harness;
   ownerType: HarnessOwnerType;
   chatSessionId?: string;
+  evalIterationId?: string;
+  evalRunId?: string;
   scenarioId?: string;
   /** Swarm (`swarm-chat`) owner key dimensions: the journey run + pinned host.
    *  REQUIRED alongside `chatSessionId` when `ownerType === "swarm-chat"` — the
@@ -372,7 +378,11 @@ export async function bindHarnessSessionTurn(args: {
   bearer: string;
   signal?: AbortSignal;
 }): Promise<
-  | { ok: true; handles: Record<string, string> }
+  | {
+      ok: true;
+      handles: Record<string, string>;
+      harnessEvidence?: HarnessEvidenceDecision;
+    }
   | { ok: false; status: number; error: string }
 > {
   const res = await postSessionState(
@@ -408,7 +418,20 @@ export async function bindHarnessSessionTurn(args: {
       };
     handles[serverId] = handle;
   }
-  return { ok: true, handles };
+  const harnessEvidence = args.owner.ownerType === "eval-case"
+    ? readHarnessEvidenceDecision(res.payload?.harnessEvidence)
+    : undefined;
+  if (args.owner.ownerType === "eval-case" && args.owner.evalRunId && !harnessEvidence)
+    return {
+      ok: false,
+      status: 502,
+      error: "The session binding returned no frozen Eval evidence decision.",
+    };
+  return {
+    ok: true,
+    handles,
+    ...(harnessEvidence ? { harnessEvidence } : {}),
+  };
 }
 
 /** Bounded: the caller awaits this on its terminal path. */
