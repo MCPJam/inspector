@@ -74,6 +74,7 @@ import type { ModelVisibleMcpToolResults } from "@mcpjam/sdk/host-config/interna
 import { runHarnessTurn } from "./harness/run-harness-turn.js";
 import type { TrustedHarnessSandboxBinding } from "./harness/resolve-sandbox.js";
 import type { HarnessSessionCommitPayload } from "./harness/harness-session-state.js";
+import { classifyStreamTurnResult, type TurnDispatchState, type TurnResult } from "./turn-result";
 import type { ExecutionScope } from "./execution-scope.js";
 import {
   httpStatusOrUndefined,
@@ -105,7 +106,7 @@ import {
   executeToolCallsFromMessages,
 } from "@/shared/http-tool-calls";
 import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
-import { isScopeStepUpSuspendSignal } from "./scope-step-up-continuation.js";
+import { AuthChallengeSuspendSignal, ScopeStepUpSuspendSignal, isScopeStepUpSuspendSignal } from "./scope-step-up-continuation.js";
 import {
   approvalStartedResumedCall,
   approvalWaitsForItsOwnResume,
@@ -1366,6 +1367,7 @@ export interface MCPJamHandlerOptions {
     toolName: string;
     toolInput: unknown;
   }) => ScopeStepUpRequiredEvent | Promise<ScopeStepUpRequiredEvent>;
+  managedScopeStepUp?: boolean;
   /**
    * Persist tap. May return the ingest's outcome so the engine can stream a
    * `data-persist-receipt` before the stream closes — the client then KNOWS
@@ -1378,8 +1380,9 @@ export interface MCPJamHandlerOptions {
     // §3: present only for chat-backed harness turns — the resume-state commit
     // to apply atomically with the transcript via /ingest-chat.
     harnessSessionCommit?: HarnessSessionCommitPayload,
+    turnResult?: TurnResult,
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
-  onStreamComplete?: () => Promise<void> | void;
+  onStreamComplete?: (turnResult?: TurnResult) => Promise<void> | void;
   /** Starts log delivery only after the harness's MCP route and owner scopes are fixed. */
   onHarnessMcpReady?: (scopeIds?: Record<string, string>) => void;
   onHarnessElicitation?: HarnessElicitationHandler;
@@ -1956,7 +1959,7 @@ function writeStepLimitNote(
 function createClientFinishChunk(
   finishChunk: UIMessageChunk | null,
   traceTurn: LiveTraceTurnContext | null,
-  fallbackReason: "length" | "stop",
+  fallbackReason: "length" | "stop" | "error",
 ): UIMessageChunk {
   type FinishUIMessageChunk = Extract<UIMessageChunk, { type: "finish" }>;
   const source = finishChunk as Partial<FinishUIMessageChunk> | null;
@@ -3924,6 +3927,9 @@ async function settleUnapprovedHistoryToolCalls(args: {
 async function processOneStep(ctx: StepContext): Promise<{
   shouldContinue: boolean;
   didEmitFinish: boolean;
+  failed?: true;
+  scopePause?: { toolCallId?: string };
+  approvalToolCallIds?: string[];
   /** The model's own finish reason, on a step that ended the turn with a reply. */
   modelFinishReason?: string;
 }> {
@@ -4428,7 +4434,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       // no flag needed to know it.
       phase: "stream",
     });
-    return { shouldContinue: false, didEmitFinish: false };
+    return { shouldContinue: false, didEmitFinish: false, failed: true };
   }
 
   // Process the stream
@@ -4751,7 +4757,11 @@ async function processOneStep(ctx: StepContext): Promise<{
       if (finishChunk) {
         writer.write(createClientFinishChunk(finishChunk, traceTurn, "stop"));
       }
-      return { shouldContinue: false, didEmitFinish: !!finishChunk };
+      return {
+        shouldContinue: false,
+        didEmitFinish: !!finishChunk,
+        approvalToolCallIds: [...stepCallsNeedingApproval],
+      };
     }
 
     // Emit inherited tool calls that need execution
@@ -4928,7 +4938,17 @@ async function processOneStep(ctx: StepContext): Promise<{
         if (finishChunk) {
           writer.write(createClientFinishChunk(finishChunk, traceTurn, "stop"));
         }
-        return { shouldContinue: false, didEmitFinish: !!finishChunk };
+        const scopePause = isScopeStepUpSuspendSignal(error);
+        const refusal = error instanceof ScopeStepUpSuspendSignal ||
+          (error instanceof AuthChallengeSuspendSignal && error.event.source === "http_401")
+          ? error.event : undefined;
+        const savedCallId = refusal?.continuationId && refusal.expiresAt > Date.now() &&
+          hasUnresolvedToolCall(messageHistory, refusal.toolCallId) ? refusal.toolCallId : undefined;
+        return {
+          shouldContinue: false,
+          didEmitFinish: !!finishChunk,
+          ...(scopePause ? { scopePause: { toolCallId: savedCallId } } : {}),
+        };
       }
       const failAbs = Date.now();
       // A failure after this step's spans were recorded replaces them, so the
@@ -5040,7 +5060,7 @@ async function processOneStep(ctx: StepContext): Promise<{
         // land here.
         phase: "stream",
       });
-      return { shouldContinue: false, didEmitFinish: false };
+      return { shouldContinue: false, didEmitFinish: false, failed: true };
     }
 
     return { shouldContinue: true, didEmitFinish: false };
@@ -5244,7 +5264,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       // `setup` — the model leg unambiguously ran.
       phase: "stream",
     });
-    return { shouldContinue: false, didEmitFinish: false };
+    return { shouldContinue: false, didEmitFinish: false, failed: true };
   }
 
   pushBackendStepSuccessSpans(
@@ -5307,6 +5327,8 @@ export interface ChatEngineLoopResult {
   response?: Response;
   messageHistory: ModelMessage[];
   turnTrace?: PersistedTurnTrace;
+  /** Headless result; streamed sinks deliver it to `onStreamComplete`. */
+  turnResult?: TurnResult;
   aborted: boolean;
   harnessRequestId?: string;
   /**
@@ -5374,7 +5396,7 @@ export async function runChatEngineLoop(
     onLiveTextDelta,
     // PR 5b-pre callbacks.
     onToolCall,
-    onToolResult,
+    onToolResult: forwardedOnToolResult,
     onStepFinish,
     // PR 5b-followup-2 callback.
     onEngineError,
@@ -5389,6 +5411,12 @@ export async function runChatEngineLoop(
     progressivePlan,
     discoveryState,
   } = options;
+  const operationResume = scopeStepUpResume ?? mrtrResume;
+  let currentTurnHasToolResult = false;
+  const onToolResult = (event: MCPJamToolResultEvent) => {
+    currentTurnHasToolResult ||= !event.isError;
+    return forwardedOnToolResult?.(event);
+  };
   // Typed settings and origin are authoritative on every step.
   const extraBodyFields = {
     ...callerExtraBodyFields,
@@ -5483,13 +5511,20 @@ export async function runChatEngineLoop(
     traceTurn.promptMessageStartIndex,
   );
   let steps = 0;
-  let runSucceeded = false;
+  let loopSettled = false;
   let aborted = false;
+  let stepFailed = false;
+  let initialScopeToolCallId: string | undefined;
+  let approvalToolCallIds: string[] = [];
+  let awaitingScopeStepUp = false;
+  let scopeStepUpResumable = false;
+  let scopeStepUpDispatch: TurnDispatchState = "unknown";
+  let capturedTurnResult: TurnResult | undefined;
 
   // Engine `execute` closure. Factored so it can be invoked either via
   // `createUIMessageStream` (streamSink: "ui") or directly with a no-op
   // writer (streamSink: "none"). Captures the engine's shared state
-  // (`messageHistory`, `traceTurn`, `steps`, `runSucceeded`, `aborted`)
+  // (`messageHistory`, `traceTurn`, `steps`, `loopSettled`, `aborted`)
   // via closure exactly as before.
   const executeEngine = async ({
     writer,
@@ -5683,7 +5718,6 @@ export async function runChatEngineLoop(
         });
       }
       let resumedStep: ReturnType<typeof planDiscoveryStep> | undefined;
-      const operationResume = scopeStepUpResume ?? mrtrResume;
       // Approved calls that paused here (one asked the user something, or
       // needs a sign-in). The turn pauses with them; their resume finishes
       // them, so nothing below answers them.
@@ -5781,6 +5815,9 @@ export async function runChatEngineLoop(
           { toolCallId: operationResume.toolCallId },
         );
         mrtrPaused = true;
+        awaitingScopeStepUp = true;
+        scopeStepUpResumable = false;
+        scopeStepUpDispatch = "unknown";
       } else if (operationResume && !aborted) {
         const resolution = await operationResume.resolve((chunk) =>
           safeWriter.write(chunk),
@@ -5810,6 +5847,9 @@ export async function runChatEngineLoop(
             // the remaining continuation(s) on subsequent resume requests.
             if (hasUnresolvedToolCalls(messageHistory)) {
               mrtrPaused = true;
+              awaitingScopeStepUp = true;
+              scopeStepUpResumable = true;
+              scopeStepUpDispatch = "confirmed";
             }
             // Otherwise fall through to the loop: the model now sees the
             // resolved tool result and produces the final assistant message.
@@ -5822,6 +5862,9 @@ export async function runChatEngineLoop(
               { toolCallId: operationResume.toolCallId },
             );
             mrtrPaused = true;
+            awaitingScopeStepUp = true;
+            scopeStepUpResumable = false;
+            scopeStepUpDispatch = "unknown";
           }
         } else {
           // suspended (another round) or halted (indeterminate / cancelled /
@@ -5829,6 +5872,10 @@ export async function runChatEngineLoop(
           // leg. Pause without a model call — the epilogue emits finish and
           // persists the (still-unresolved) tool-call.
           mrtrPaused = true;
+          awaitingScopeStepUp = true;
+          scopeStepUpResumable = resolution.kind === "suspended";
+          scopeStepUpDispatch =
+            resolution.kind === "suspended" ? "not-started" : "unknown";
         }
       }
 
@@ -5845,8 +5892,7 @@ export async function runChatEngineLoop(
           messages: messageHistory,
           step: effectiveSteps(),
         });
-        const { shouldContinue, didEmitFinish, modelFinishReason } =
-          await processOneStep({
+        const stepResult = await processOneStep({
             admissionBudget,
             durableCheckpoint: options.durableCheckpoint,
             writer: safeWriter,
@@ -5902,6 +5948,15 @@ export async function runChatEngineLoop(
             abortSignal,
             remainingTurnMs: options.remainingTurnMs,
           });
+        approvalToolCallIds = stepResult.approvalToolCallIds ?? [];
+        stepFailed = stepResult.failed === true;
+        if (stepResult.scopePause) {
+          awaitingScopeStepUp = true;
+          initialScopeToolCallId = stepResult.scopePause.toolCallId;
+          scopeStepUpResumable = !!initialScopeToolCallId;
+          scopeStepUpDispatch = initialScopeToolCallId ? "not-started" : "unknown";
+        }
+        const { shouldContinue, didEmitFinish, modelFinishReason } = stepResult;
 
         steps++;
         await options.durableCheckpoint?.({
@@ -5928,7 +5983,7 @@ export async function runChatEngineLoop(
         driver.usage = traceTurn.turnUsage;
         driver.fireStepFinish(
           effectiveSteps() - 1,
-          !didEmitFinish && !shouldContinue,
+          stepFailed,
         );
 
         if (!shouldContinue) {
@@ -5974,7 +6029,7 @@ export async function runChatEngineLoop(
       // Silent cancellation gate: an abort that fired between steps
       // exits the loop above via `if (aborted) break`, but the rest of
       // the success epilogue (high-step log, synthetic finish,
-      // turn_finish, runSucceeded=true) would still run. Bail here so
+      // turn_finish, loopSettled=true) would still run. Bail here so
       // the writer sees no terminal chunk and `onFinish` keeps the
       // turn out of persistence. `onStreamComplete` still runs via the
       // `finally` below.
@@ -6010,13 +6065,14 @@ export async function runChatEngineLoop(
         (hitStepCap() && !stepEndedTurn) ||
         endingModelFinishReason === "length";
 
+      const finishReason = stepFailed ? "error" : turnEndedByLength ? "length" : "stop";
       // Safety: ensure we always emit a finish event
       if (!finishEmitted) {
         safeWriter.write(
           createClientFinishChunk(
             null,
             traceTurn,
-            turnEndedByLength ? "length" : "stop",
+            finishReason,
           ),
         );
         finishEmitted = true;
@@ -6025,10 +6081,10 @@ export async function runChatEngineLoop(
       // Shared ritual: turn_finish + success flag (finish chunk already
       // emitted by the step or the safety block above).
       driver.usage = traceTurn.turnUsage;
-      driver.finishReason = turnEndedByLength ? "length" : "stop";
+      driver.finishReason = finishReason;
       driver.finishTurn(safeWriter, { alreadyEmittedFinish: true });
 
-      runSucceeded = true;
+      loopSettled = true;
     } catch (error) {
       // Abort is the cooperative cancellation signal — silent path:
       // no error chunk, no synthetic finish, no turn_finish, no
@@ -6037,6 +6093,7 @@ export async function runChatEngineLoop(
       if (isAbortError(error) || abortSignal?.aborted) {
         aborted = true;
       } else {
+        stepFailed = true;
         const failAbs = Date.now();
         const errorText =
           error instanceof Error ? error.message : String(error);
@@ -6145,10 +6202,23 @@ export async function runChatEngineLoop(
     write: (chunk: UIMessageChunk) => void;
   }) => {
     try {
-      // Persist only successful, non-aborted turns. An aborted turn is
-      // partial by definition — recording it as a completed conversation
-      // would corrupt history and reverse the cost-safety win.
-      if (runSucceeded && !aborted) {
+      const scopeToolCallId = initialScopeToolCallId ?? operationResume?.toolCallId;
+      const unresolvedToolCalls = hasUnresolvedToolCalls(messageHistory,
+        new Set([...approvalToolCallIds, ...(scopeStepUpResumable && scopeToolCallId ? [scopeToolCallId] : [])]));
+      capturedTurnResult = classifyStreamTurnResult({
+        completed: loopSettled && !stepFailed,
+        failed: stepFailed,
+        cancelled: aborted,
+        awaitingApproval: approvalToolCallIds.length > 0,
+        awaitingScopeStepUp,
+        scopeStepUpResumable,
+        scopeStepUpDispatch,
+        unresolvedToolCalls,
+        hasToolResult: currentTurnHasToolResult,
+      });
+      // A handled failure has a settled trace and a failed disposition. An
+      // aborted stream has partial history and follows its cancellation path.
+      if (loopSettled && !aborted) {
         const trace: PersistedTurnTrace = {
           ...driver.buildPersistedTrace(),
           ...inspectorDiscoveryRunMetadata(progressivePlan?.runUnloadedToolCalls),
@@ -6161,6 +6231,8 @@ export async function runChatEngineLoop(
           let persistOutcome = await onConversationComplete?.(
             [...messageHistory],
             trace,
+            undefined,
+            capturedTurnResult,
           );
           if (chatSessionId) persistOutcome = await finishPendingPersist(persistOutcome, receiptWriter, { chatSessionId, turnId: trace.turnId }, abortSignal);
           // Costs no latency: `onConversationComplete` already awaited the
@@ -6195,7 +6267,7 @@ export async function runChatEngineLoop(
       }
     } finally {
       try {
-        await onStreamComplete?.();
+        await onStreamComplete?.(capturedTurnResult);
       } catch (cleanupError) {
         logger.error(
           "[mcpjam-stream-handler] Error while running stream cleanup",
@@ -6273,6 +6345,7 @@ export async function runChatEngineLoop(
   return {
     messageHistory,
     aborted,
+    ...(capturedTurnResult ? { turnResult: capturedTurnResult } : {}),
     ...(capturedTurnTrace ? { turnTrace: capturedTurnTrace } : {}),
   };
 }
