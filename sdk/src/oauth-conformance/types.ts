@@ -146,7 +146,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_insufficient_scope_403: {
     title: "OAuth Check: Insufficient Scope Returns 403",
     summary:
-      "Refresh the token with one scope left out, call a tool that needs that scope, and confirm the server answers HTTP 403.",
+      "The server answers 403 Forbidden, not 401, when a valid token lacks the scope a tool needs.",
     teachableMoments: [
       "MCP servers must answer 403 Forbidden when a valid token's scopes do not cover the request. A 401 tells the client its token is invalid, so it signs in again instead of asking for the missing scope.",
     ],
