@@ -425,7 +425,12 @@ export function SwarmsTab({
   const activeJourneyForm =
     journeyForm?.personaId === selectedPersona?._id ? journeyForm : undefined;
   const openJourneyForm = (personaId: string, goalSeed = "") => {
-    setJourneyForm({ id: ++journeyFormId.current, personaId, goalSeed });
+    const next = { id: ++journeyFormId.current, personaId, goalSeed };
+    setJourneyForm((current) =>
+      current?.personaId === personaId && current.goalSeed === goalSeed
+        ? current
+        : next,
+    );
   };
   const [personaTab, setPersonaTab] = useState("configuration");
   const [creatingPersona, setCreatingPersona] = useState(false);
