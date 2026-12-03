@@ -472,8 +472,7 @@ export function useConformanceRun({
       currentServer: ServerWithName,
       protocolVersion: McpProtocolVersion,
       readinessIds?: MCPOAuthReadinessId[],
-      // The run's snapshot, as the other suites get: a Settings change made
-      // while the run is pending does not reach it.
+      // Taken at run start, like the other suites: later Settings edits miss it.
       scopeProbe?: ConformanceProbes["insufficientScopeProbe"],
     ) => {
       if (!isHttpServer(currentServer) || !isRunActive(runToken, currentServer.name)) return;

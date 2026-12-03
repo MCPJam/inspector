@@ -110,7 +110,11 @@ function configFor(
   server: LazyAuthServer,
   probe: OAuthInsufficientScopeProbe | undefined,
   protocolVersion: "2025-11-25" | "2026-07-28" = "2025-11-25",
-  overrides: { fetchFn?: typeof fetch; stepTimeout?: number } = {}
+  overrides: {
+    fetchFn?: typeof fetch;
+    stepTimeout?: number;
+    signal?: AbortSignal;
+  } = {}
 ) {
   return normalizeOAuthConformanceConfig({
     serverUrl: server.url,
@@ -302,6 +306,26 @@ describe("runInsufficientScopeCheck", () => {
       );
     }
   );
+
+  it("stops at once when the run is cancelled during the token request", async () => {
+    const server = await start();
+    const { state, grantedScope } = await signIn(server);
+    const run = new AbortController();
+    const started = Date.now();
+    const check = runInsufficientScopeCheck({
+      config: configFor(server, CANCEL, "2025-11-25", {
+        // Ignores its signal, as a caller's own fetch may.
+        fetchFn: withTokenAnswer(() => new Promise<Response>(() => {})),
+        stepTimeout: 10_000,
+        signal: run.signal,
+      }),
+      state,
+      grantedScope,
+    });
+    setTimeout(() => run.abort(), 20);
+    await expect(check).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
 
   it("could not run when the token endpoint never answers", async () => {
     const server = await start();

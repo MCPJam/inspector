@@ -118,7 +118,7 @@ export async function runInsufficientScopeCheck(
   }
 
   // The step's own deadline: the request and its body read stop there even
-  // when the run's fetch ignores the signal.
+  // when the run's fetch ignores its signal.
   const deadline = AbortSignal.timeout(config.stepTimeout);
   let tokenResponse: unknown;
   try {
@@ -148,7 +148,8 @@ export async function runInsufficientScopeCheck(
         }),
         fetchFn: withCustomHeaders(config, deadline),
       }),
-      deadline
+      // A cancelled run stops waiting at once, not at the deadline.
+      config.signal ? AbortSignal.any([deadline, config.signal]) : deadline
     );
   } catch (error) {
     config.signal?.throwIfAborted();
