@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   withDataRouter,
 } from "./settings-sheet-harness";
-import { StrictMode } from "react";
-import { render, screen } from "@testing-library/react";
+import { StrictMode, useState } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { saveImportDialogResume } from "@/lib/import-dialog-resume";
 import { SuiteIterationsView } from "../suite-iterations-view";
 import type { EvalSuite } from "../types";
@@ -122,12 +122,10 @@ const baseSuite: EvalSuite = {
   source: "ui",
 };
 
-function renderSuite() {
-  return render(
-    <StrictMode>
-      {withDataRouter(
+function suiteView(suite: EvalSuite) {
+  return (
     <SuiteIterationsView
-      suite={baseSuite}
+      suite={suite}
       cases={[]}
       iterations={[]}
       allIterations={[]}
@@ -148,10 +146,26 @@ function renderSuite() {
       availableModels={[]}
       organizationId="org-1"
       projectId="project-1"
-      route={{ type: "suite-overview", suiteId: "suite-1" }}
+      route={{ type: "suite-overview", suiteId: suite._id }}
       navigation={noopNav}
-    />)}
-    </StrictMode>,
+    />
+  );
+}
+
+function renderSuite() {
+  return render(<StrictMode>{withDataRouter(suiteView(baseSuite))}</StrictMode>);
+}
+
+/** Keeps one mounted view and switches its suite, as a route change does. */
+function SuiteSwitcher() {
+  const [suite, setSuite] = useState(baseSuite);
+  return (
+    <>
+      <button type="button" onClick={() => setSuite({ ...baseSuite, _id: "suite-2" })}>
+        switch suite
+      </button>
+      {suiteView(suite)}
+    </>
   );
 }
 
@@ -185,6 +199,20 @@ describe("SuiteIterationsView import reopen", () => {
     renderSuite();
 
     expect(screen.getByTestId("import-dialog")).toHaveTextContent("cases.md");
+  });
+
+  it("drops the record when the view moves to another suite", () => {
+    saveImportDialogResume({
+      suiteId: "suite-1",
+      serverId: "srv_1",
+      fileName: "cases.md",
+    });
+    render(<StrictMode>{withDataRouter(<SuiteSwitcher />)}</StrictMode>);
+    expect(screen.getByTestId("import-dialog")).toHaveTextContent("cases.md");
+
+    fireEvent.click(screen.getByRole("button", { name: "switch suite" }));
+
+    expect(screen.queryByTestId("import-dialog")).not.toBeInTheDocument();
   });
 
   it("stays closed without a record for this suite", () => {

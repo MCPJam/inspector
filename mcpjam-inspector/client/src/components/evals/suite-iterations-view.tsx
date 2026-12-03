@@ -759,6 +759,12 @@ export function SuiteIterationsView({
     readImportDialogResume(suite._id),
   );
   const [importOpen, setImportOpen] = useState(() => importReturn !== null);
+  // This view stays mounted when the route moves to another suite, so a record
+  // read for one suite must not reopen the dialog on the next.
+  if (importReturn && importReturn.suiteId !== suite._id) {
+    setImportReturn(null);
+    setImportOpen(false);
+  }
   const routeContext = useAppRouteContext() as
     | ReturnType<typeof useAppRouteContext>
     | undefined;
