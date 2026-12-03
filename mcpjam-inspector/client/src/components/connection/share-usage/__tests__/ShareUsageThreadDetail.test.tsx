@@ -969,7 +969,10 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
   };
   const drawerShareUrl = `${window.location.origin}/p/${drawerShareTarget.projectId}${drawerShareTarget.path}`;
 
-  function renderSwarmDrawer(header: HTMLElement) {
+  function renderSwarmDrawer(
+    header: HTMLElement,
+    shareTarget: typeof drawerShareTarget | null = drawerShareTarget,
+  ) {
     render(
       <AppRouteReactContext.Provider
         value={{
@@ -980,7 +983,7 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
       >
         <ShareUsageThreadDetail
           threadId="thread-1"
-          shareTarget={drawerShareTarget}
+          shareTarget={shareTarget}
           promote={PROMOTE}
           hideHeader
           actionMenuContainer={header}
@@ -1040,6 +1043,58 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
       mockThreadState.messagesBlobUrl = previousBlobUrl;
       header.remove();
     }
+  });
+
+  it.each([
+    [null, true],
+    [{ ...drawerShareTarget, projectId: "otherproject1234" }, false],
+  ] as const)(
+    "copies the session reference from the drawer for target %j",
+    async (shareTarget, hasTranscript) => {
+      mockThreadState.sourceType = "swarm";
+      mockThreadState.runAttemptStatus = "succeeded";
+      if (!hasTranscript) {
+        mockAdaptTraceToUiMessages.mockReturnValue({
+          messages: [],
+          toolRenderOverrides: {},
+        });
+      }
+      const user = userEvent.setup();
+      const header = document.createElement("header");
+      document.body.appendChild(header);
+      try {
+        renderSwarmDrawer(header, shareTarget);
+        if (hasTranscript) {
+          await user.click(
+            await within(header).findByRole("button", { name: "Session actions" }),
+          );
+          await user.click(
+            await screen.findByRole("menuitem", { name: "Copy session reference" }),
+          );
+        } else {
+          await user.click(
+            await within(header).findByRole("button", { name: "Copy session reference" }),
+          );
+        }
+        expect(mockCopyToClipboard).toHaveBeenCalledWith("wire-uuid");
+      } finally {
+        header.remove();
+      }
+    },
+  );
+
+  it("copies the session reference from the session header outside a shareable project", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.runAttemptStatus = "succeeded";
+    render(
+      <ShareUsageThreadDetail threadId="thread-1" shareTarget={drawerShareTarget} />,
+    );
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Copy session reference" }),
+    );
+    expect(mockCopyToClipboard).toHaveBeenCalledWith("wire-uuid");
+    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
   });
 
   it("keeps Share available in the supplied header when transcript loading fails", async () => {

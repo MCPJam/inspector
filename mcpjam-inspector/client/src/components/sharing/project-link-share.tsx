@@ -48,7 +48,7 @@ export function useCanShareProject(projectId: ProjectLinkTarget["projectId"]) {
   return useShareableProject(projectId) !== null;
 }
 
-function useProjectLink(target: ProjectLinkTarget | null) {
+export function useProjectLink(target: ProjectLinkTarget | null) {
   const project = useShareableProject(target?.projectId);
   if (!project || !target) return null;
   const { projectId, path, resourceName } = target;

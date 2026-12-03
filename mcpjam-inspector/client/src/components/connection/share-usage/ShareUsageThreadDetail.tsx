@@ -12,7 +12,15 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AlertTriangle, Gavel, Loader2, RotateCcw, Share2, TestTube } from "lucide-react";
+import {
+  AlertTriangle,
+  Copy,
+  Gavel,
+  Loader2,
+  RotateCcw,
+  Share2,
+  TestTube,
+} from "lucide-react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
@@ -213,7 +221,7 @@ export function SwarmJudgeSection({
 import {
   ProjectLinkRowActions,
   ProjectLinkShareButton,
-  useCanShareProject,
+  useProjectLink,
   type ProjectLinkTarget,
 } from "@/components/sharing/project-link-share";
 
@@ -332,7 +340,7 @@ export function ShareUsageThreadDetail({
   hideInternalScreenshotCalls = false,
   fallbackHostStyle,
 }: ShareUsageThreadDetailProps) {
-  const canShareProject = useCanShareProject(shareTarget?.projectId);
+  const projectLink = useProjectLink(shareTarget ?? null);
   const savedHost = useHostSnapshotForSession(threadId);
   const fallbackHost = savedHost.status === "unavailable" ? hostSnapshotFromStyle(fallbackHostStyle) : null;
   const host = fallbackHost ? { status: "ready" as const, snapshot: fallbackHost } : savedHost;
@@ -720,15 +728,38 @@ export function ShareUsageThreadDetail({
       </div>
     </DropdownMenuItem>
   );
+  const copyLabel = sessionLink ? "Copy session link" : "Copy session reference";
   const actionMenuPortal = actionMenuContainer
     ? createPortal(
-        <ProjectLinkRowActions
-          target={shareTarget ?? null}
-          actionsLabel="Session actions"
-          modal={false}
-        >
-          {promoteAction}
-        </ProjectLinkRowActions>,
+        projectLink || promoteAction ? (
+          <ProjectLinkRowActions
+            target={shareTarget ?? null}
+            actionsLabel="Session actions"
+            modal={false}
+          >
+            {projectLink ? promoteAction : (
+              <>
+                <DropdownMenuItem onSelect={() => void handleCopySessionRef()}>
+                  <Copy aria-hidden />
+                  {copyLabel}
+                </DropdownMenuItem>
+                {promoteAction}
+              </>
+            )}
+          </ProjectLinkRowActions>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            aria-label={copyLabel}
+            title={copyLabel}
+            onClick={() => void handleCopySessionRef()}
+          >
+            <Copy className="size-3.5" aria-hidden />
+          </Button>
+        ),
         actionMenuContainer,
       )
     : null;
@@ -742,11 +773,28 @@ export function ShareUsageThreadDetail({
     );
   }
 
-  const projectShare = shareTarget && (
+  const sessionShare = projectLink && shareTarget ? (
     <ProjectLinkShareButton
       target={shareTarget}
       testId="share-usage-share-session"
     />
+  ) : (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-8 rounded-lg px-2.5 text-xs"
+      data-testid="share-usage-share-session"
+      title={copyLabel}
+      onClick={() => void handleCopySessionRef()}
+    >
+      {shareTarget === undefined ? (
+        <Share2 className="mr-1.5 size-3.5" aria-hidden />
+      ) : (
+        <Copy className="mr-1.5 size-3.5" aria-hidden />
+      )}
+      {shareTarget === undefined ? "Share this session" : copyLabel}
+    </Button>
   );
 
   if (!adaptedTrace || adaptedTrace.messages.length === 0) {
@@ -755,8 +803,8 @@ export function ShareUsageThreadDetail({
     // the journey goal, not the transcript. Render a minimal shell with the
     // judge section instead of a dead-end "No messages" message.
     if (thread.sourceType === "swarm") {
-      const header = !hideHeader && canShareProject && (
-        <SessionDetailHeader thread={thread}>{projectShare}</SessionDetailHeader>
+      const header = !hideHeader && shareTarget !== undefined && (
+        <SessionDetailHeader thread={thread}>{sessionShare}</SessionDetailHeader>
       );
       // Unless its attempt ended without recording a single message (#5188):
       // then there is nothing to judge or promote, and "may not have run" is a
@@ -889,24 +937,7 @@ export function ShareUsageThreadDetail({
             )
           ) : null}
           <SessionAnalyzeNowButton thread={thread} />
-          {shareTarget === undefined ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 rounded-lg px-2.5 text-xs"
-              data-testid="share-usage-share-session"
-              title={
-                sessionLink
-                  ? "Copy a link to this session"
-                  : "Copy this session's reference"
-              }
-              onClick={() => void handleCopySessionRef()}
-            >
-              <Share2 className="mr-1.5 size-3.5" />
-              Share this session
-            </Button>
-          ) : projectShare}
+          {sessionShare}
       </SessionDetailHeader>
       )}
 
