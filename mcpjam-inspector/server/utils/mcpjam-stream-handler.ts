@@ -357,6 +357,11 @@ import {
   wrapBackendToolsForTrace,
 } from "../services/evals/eval-trace-capture";
 import {
+  bindToolTraceContext,
+  type ToolTraceContextPlan,
+  type TraceparentFor,
+} from "../services/trace-context/tool-trace-context.js";
+import {
   capRequestPayloadsForPersist,
   cloneTraceValue,
   emitRequestPayload,
@@ -1238,6 +1243,8 @@ export interface MCPJamHandlerOptions {
    * nothing.
    */
   evalIterationId?: string;
+  /** Send `traceparent` on this turn's MCP tool calls. Absent: none sent. */
+  toolTraceContext?: ToolTraceContextPlan;
   evalExecutionAttemptId?: string;
   evalRunId?: string;
   evalHostConfigId?: string;
@@ -1665,6 +1672,8 @@ function chunkProviderOptions(chunk: {
 interface LiveTraceTurnContext {
   recordedRequestPayloads: LiveChatTraceRequestPayloadEntry[];
   turnId: string;
+  /** This run's `traceparent` per tool call, when the turn sends one. */
+  traceparentFor?: TraceparentFor;
   promptIndex: number;
   promptMessageStartIndex: number;
   turnStartedAt: number;
@@ -4540,6 +4549,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       promptIndex: traceTurn.promptIndex,
       stepIndex,
       spans: traceTurn.turnSpans,
+      traceparentFor: traceTurn.traceparentFor,
     });
     return gateToolsToAdvertisedSubset(tracedTools, () => callable);
   };
@@ -5498,6 +5508,10 @@ export async function runChatEngineLoop(
     turnStartedAt: Date.now(),
     turnSpans: [],
   };
+  traceTurn.traceparentFor = bindToolTraceContext(
+    options.toolTraceContext,
+    traceTurn,
+  );
   // Shared per-turn ritual (turn_start / onStepFinish / turn_finish /
   // PersistedTurnTrace), sharing `traceTurn`'s span array + clock so the live
   // snapshots (still emitted against `traceTurn`) and the driver stay in lockstep.

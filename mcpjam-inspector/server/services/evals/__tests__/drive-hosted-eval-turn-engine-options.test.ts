@@ -314,6 +314,16 @@ describe("hosted eval turn engine options", () => {
     });
   });
 
+  it("the iteration's trace context plan rides to the engine, whose wrapper sends", async () => {
+    const plan = { chatSessionId: "eval_it_1", scheme: "position" as const };
+    expect(await engineOptions({ toolTraceContext: plan })).toEqual({
+      ...COMMON,
+      endpointPath: "/stream",
+      extraBodyFields: { maxOutputTokens: HOSTED_STEP_MAX_OUTPUT_TOKENS },
+      toolTraceContext: plan,
+    });
+  });
+
   it("emulated /stream/org: headers by reference, and no harness selection", async () => {
     const extraHeaders = { "x-mcpjam-benchmark-grant": "grant-1" };
     const options = await engineOptions({

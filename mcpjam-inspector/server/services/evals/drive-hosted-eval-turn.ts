@@ -277,6 +277,8 @@ export interface DriveHostedEvalTurnParams {
    * and for the emulated engine, which records firsthand results already.
    */
   evalIterationId?: RunAssistantTurnOptions["evalIterationId"];
+  /** Send `traceparent` from the engine's tool spans; the inner wrapper sends none (K13). */
+  toolTraceContext?: RunAssistantTurnOptions["toolTraceContext"];
   evalExecutionAttemptId?: RunAssistantTurnOptions["evalExecutionAttemptId"];
   evalRunId?: RunAssistantTurnOptions["evalRunId"];
   evalHostConfigId?: RunAssistantTurnOptions["evalHostConfigId"];
@@ -913,6 +915,7 @@ export async function driveHostedEvalTurn(
       // payload, so override here so backend wallet/quota lookup keys match
       // what live chat sends.
       modelDefinition: { ...params.modelDefinition, id: params.modelId },
+      toolTraceContext: params.toolTraceContext,
       // PR2 (flagged): append recorded model-visible widget interactions to the
       // system prompt so the model reasons over them (system prompt only — no
       // transcript/matcher/persistence impact; mirrors the local path).

@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import {
   buildDirectHostConfig,
   buildPersistReceiptData,
+  chatSaveTarget,
   persistChatSessionToConvex,
   stampSenderUserIdsOnSessionMessages,
   type PersistedTurnTrace,
@@ -1072,6 +1073,41 @@ describe("chat-ingestion", () => {
           authHeader: "Bearer t",
         })
       ).toEqual({ outcome: "not-attempted", reason: "no-convex-url" });
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    // The predicate a turn reads before it runs, to decide whether to send
+    // trace context: it must name exactly the saves that are not attempted.
+    it("chatSaveTarget matches the not-attempted cases", async () => {
+      const base = {
+        modelId: "openai/gpt-oss-120b",
+        modelSource: "mcpjam" as const,
+        origin: "playground" as const,
+        startedAt: 1,
+      };
+      const cases = [
+        { chatSessionId: "", authHeader: "Bearer t" },
+        { chatSessionId: "s" },
+        { chatSessionId: "s", authHeader: "Bearer t" },
+      ];
+      for (const convexUrl of ["https://convex.example", undefined]) {
+        if (convexUrl) process.env.CONVEX_HTTP_URL = convexUrl;
+        else delete process.env.CONVEX_HTTP_URL;
+        for (const input of cases) {
+          const target = chatSaveTarget({
+            chatSessionId: input.chatSessionId,
+            authorized: Boolean(input.authHeader),
+          });
+          if (!("skipReason" in target)) continue;
+          expect(
+            await persistChatSessionToConvex({ ...base, ...input }),
+          ).toEqual({ outcome: "not-attempted", reason: target.skipReason });
+        }
+      }
+      process.env.CONVEX_HTTP_URL = "https://convex.example";
+      expect(chatSaveTarget({ chatSessionId: "s", authorized: true })).toEqual({
+        convexUrl: "https://convex.example",
+      });
       expect(global.fetch).not.toHaveBeenCalled();
     });
   });

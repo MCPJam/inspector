@@ -80,7 +80,7 @@ export type RunAssistantTurnStreamSink = "ui" | "none";
 export type RunAssistantTurnPersistMode = "handler" | "caller";
 
 export interface RunAssistantTurnOptions
-  extends Pick<MCPJamHandlerOptions, "turnTiming">,
+  extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext">,
     EvalHarnessTurnOptions {
   messages: ModelMessage[];
   projectId?: string;
@@ -278,7 +278,6 @@ export interface RunAssistantTurnOptions
    */
   journeyRunId?: MCPJamHandlerOptions["journeyRunId"];
   hostId?: MCPJamHandlerOptions["hostId"];
-
   /** The turn's skill plan. Pass-through to `runHarnessTurn`, which carries it
    *  out. */
   skillPlan?: MCPJamHandlerOptions["skillPlan"];
@@ -536,6 +535,7 @@ function buildHandlerOptions(
     // (b) claim the correct owner lane (`swarm-chat` for swarm).
     ...(opts.harnessMcpProxy ? { harnessMcpProxy: opts.harnessMcpProxy } : {}),
     ...evalHarnessTurnOptionsFrom(opts),
+    toolTraceContext: opts.toolTraceContext,
     ...(opts.onHarnessEvidenceDecision
       ? { onHarnessEvidenceDecision: opts.onHarnessEvidenceDecision }
       : {}),

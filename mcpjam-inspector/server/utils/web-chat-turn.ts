@@ -2,7 +2,7 @@ import { isWebClientRuntimeId } from "../../shared/web-clients.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import type { TurnTiming } from "./turn-timing.js";
 import { takeEarly, type EarlyStart } from "./early-start.js";
-import { HOSTED_MODE } from "../config.js";
+import { HOSTED_MODE, traceContextEnabled } from "../config.js";
 import { assertNativeDiscovery } from "./harness/native-discovery.js";
 import { buildLocalScopeStepUpResume, buildLocalScopeStepUpCancellation, readProtectedResourceUrl } from "../services/chat-turn/local-interactions.js";
 import { createLocalScopeStepUpContinuation } from "./scope-step-up-continuation.js";
@@ -101,6 +101,7 @@ import {
   type WidgetModelContextEntry,
 } from "./chat-v2-orchestration.js";
 import {
+  chatSaveTarget,
   persistChatSessionToConvex,
   pickEnrichmentHeaders,
   stampSenderUserIdsOnSessionMessages,
@@ -108,6 +109,7 @@ import {
   type DirectHostConfig,
   type PersistedTurnTrace,
 } from "./chat-ingestion.js";
+import { planToolTraceContext } from "../services/trace-context/tool-trace-context.js";
 import {
   fetchRuntimeSecrets,
   resolveTurnRuntimeSecrets,
@@ -501,6 +503,12 @@ export interface WebChatTurnPrepareInputs {
    * must still be sent so it overrides the connection's stale value.
    */
   toolCallCancellation?: { legacy?: boolean; modern?: boolean };
+  /**
+   * Whether the client sends trace context on tool calls, resolved from the
+   * server-side host config. Only `true` sends; the MCPJam agent route sets
+   * nothing, so its turns send nothing.
+   */
+  traceContextHostSends?: boolean;
   customProviders?: CustomProviderConfig[];
   /** UI messages from the inbound request, converted to ModelMessages by helper. */
   uiMessages: UIMessage[] | unknown[];
@@ -1248,6 +1256,24 @@ export async function streamChatTurn(
     : effectiveEnhancedSystemPrompt;
 
   const hostedChatSessionId = persist.chatSessionId;
+  // Trace context on MCP tool calls, only on a turn MCPJam means to save. The
+  // save's header is resolved after the turn, so a save can still fail. Every
+  // save here, a scenario's included, goes to `/ingest-chat` under the run's
+  // fresh `turnId`, and the backend marks that new row `turn`.
+  const toolTraceContext = planToolTraceContext({
+    enabled: traceContextEnabled(),
+    hostSends: prepare.traceContextHostSends,
+    savedAs:
+      hostedChatSessionId &&
+      "convexUrl" in
+        chatSaveTarget({
+          chatSessionId: hostedChatSessionId,
+          authorized: Boolean(persist.getAuthorization ?? runtime.authHeader),
+        })
+        ? { chatSessionId: hostedChatSessionId, scheme: "turn" }
+        : undefined,
+  });
+  const traceContextOption = toolTraceContext ? { toolTraceContext } : {};
   if (runtime.executionBinding) await takeEarly(runtime.executionBinding);
   else await assertConversationExecution(conversationExecutionArgs({
     manager, scope: persist, authHeader: runtime.authHeader, signal: runtime.abortSignal,
@@ -1694,6 +1720,7 @@ export async function streamChatTurn(
     // suspended inserts its answer here, and the saved history must carry it.
     const directHistory = scrubMessages(modelMessages);
     return streamDirectChatWithLiveTrace({
+      ...traceContextOption,
       turnAuthorization: runtime.turnAuthorization,
       llmModel: provider.model,
       provider: prepare.modelDefinition.provider,
@@ -1862,6 +1889,7 @@ export async function streamChatTurn(
         );
       }
       return handleLocalOrgChatModel({
+        ...traceContextOption,
         turnAuthorization: runtime.turnAuthorization,
         maxSteps: orgMaxSteps,
         provider: orgRuntime.provider,
@@ -1918,6 +1946,7 @@ export async function streamChatTurn(
     }
 
     return handleHostedOrgChatModel({
+      ...traceContextOption,
       turnAuthorization: runtime.turnAuthorization,
       maxSteps: orgMaxSteps,
       projectId: persist.projectId,
@@ -2024,6 +2053,7 @@ export async function streamChatTurn(
   let stopCrossInstanceRpcLogPoll: (() => void) | undefined;
 
   return handleMCPJamFreeChatModel({
+    ...traceContextOption,
     messages: modelMessages,
     failureReporter,
     ...(persist.harness && plannedSkills && skillsSurface
