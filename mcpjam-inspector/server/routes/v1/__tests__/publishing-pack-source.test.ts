@@ -48,12 +48,20 @@ const c = {
 const store = {
   convex: { query: async () => ({ url: "https://storage.example.com/zip" }) },
 } as unknown as PublishingPackStore;
-const savedName = (value: string) =>
-  ({
-    directory: "openai",
-    pluginVersionId: "version-1",
-    answers: [{ key: "listing.displayName", value, origin: "set" }],
-  }) as unknown as PlatformDirectorySubmission;
+// Imported from an earlier graded package whose name differs from the one
+// selected for this pack.
+const submission = {
+  directory: "openai",
+  pluginVersionId: "version-1",
+  answers: [
+    { key: "listing.displayName", value: "Older name", origin: "imported" },
+    {
+      key: "reviewer.signInSteps",
+      value: "Use the review account.",
+      origin: "set",
+    },
+  ],
+} as unknown as PlatformDirectorySubmission;
 
 async function exported(draft: PublishingPackDraft) {
   const { pluginZip, packZip } = await buildPublishingArtifacts(draft, {
@@ -69,10 +77,8 @@ async function exported(draft: PublishingPackDraft) {
   );
   return {
     pluginName: manifest.extensions["com.openai"].interface.displayName,
-    pluginVersion: manifest.version,
     reportName: report.listing.displayName,
-    reportVersion: report.listing.version,
-    reused: Buffer.from(pluginZip!).equals(Buffer.from(sourceZip.bytes)),
+    reviewerInstructions: report.listing.reviewerInstructions,
   };
 }
 
@@ -97,55 +103,12 @@ describe("discoverPublishingDraft with an imported OpenAI plugin", () => {
           listing: { description: "An edited description." },
         }),
     ],
-  ])(
-    "exports a saved listing name in plugin.zip under a new version %s",
-    async (_case, edit) => {
-      const draft = await discoverPublishingDraft(
-        c,
-        store,
-        savedName("Saved new name"),
-        null,
-      );
-      expect(await exported(edit(draft))).toMatchObject({
-        pluginName: "Saved new name",
-        pluginVersion: "1.0.1",
-        reportName: "Saved new name",
-        reportVersion: "1.0.1",
-        reused: false,
-      });
-    },
-  );
-
-  it("keeps the original ZIP when the saved answers match the manifest", async () => {
-    const draft = await discoverPublishingDraft(
-      c,
-      store,
-      savedName("Sample Notes"),
-      null,
-    );
-    expect(await exported(draft)).toMatchObject({
-      reportVersion: "1.0.0",
-      reused: true,
-    });
-  });
-
-  it("applies a changed saved answer on regenerate without bumping again", async () => {
-    const first = await discoverPublishingDraft(
-      c,
-      store,
-      savedName("Saved new name"),
-      null,
-    );
-    const next = await discoverPublishingDraft(
-      c,
-      store,
-      savedName("Renamed again"),
-      first,
-    );
-    expect(await exported(next)).toMatchObject({
-      pluginName: "Renamed again",
-      pluginVersion: "1.0.1",
-      reportName: "Renamed again",
+  ])("reports the listing that plugin.zip carries, %s", async (_case, edit) => {
+    const draft = await discoverPublishingDraft(c, store, submission, null);
+    expect(await exported(edit(draft))).toEqual({
+      pluginName: "Sample Notes",
+      reportName: "Sample Notes",
+      reviewerInstructions: "Use the review account.",
     });
   });
 });

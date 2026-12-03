@@ -3,7 +3,6 @@ import { makeFunctionReference } from "convex/server";
 import {
   generatePublishingDraft,
   inspectPublishingPlugin,
-  proposedPublishingVersion,
   type PublishingPackDraft,
   type PublishingPackPlugin,
   type PublishingPackTool,
@@ -88,30 +87,16 @@ function fillSavedAnswers(
     demoUrl: ["reviewer.demoRecordingUrl"],
     reviewerInstructions: ["reviewer.signInSteps", "testLaunch.instructions"],
   };
-  let packageChanged = false;
   for (const [field, keys] of Object.entries(fields)) {
     if (draft.editedFields.includes(field)) continue;
+    // An imported plugin's manifest owns its listing. Saved answers for those
+    // fields were read from whichever package was graded, maybe another version.
+    if (draft.plugin && field !== "reviewerInstructions") continue;
     const value = keys
       .map((k) => row.answers.find((a) => a.key === k)?.value)
       .find((v) => typeof v === "string" && v.trim());
-    if (
-      typeof value === "string" &&
-      value !== draft.listing[field as keyof PublishingPackListing]
-    ) {
+    if (typeof value === "string")
       Object.assign(draft.listing, { [field]: value });
-      packageChanged ||= field !== "reviewerInstructions";
-    }
-  }
-  // Saved answers change the uploaded package, so they get a new version the
-  // same way an explicit edit does.
-  if (
-    draft.plugin &&
-    packageChanged &&
-    !draft.editedFields.includes("version") &&
-    draft.listing.version === draft.plugin.version
-  ) {
-    const bumped = proposedPublishingVersion(draft.plugin.version);
-    if (bumped) draft.listing.version = bumped;
   }
 }
 

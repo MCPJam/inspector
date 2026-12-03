@@ -1,6 +1,5 @@
 ---
-"@mcpjam/sdk": patch
 "@mcpjam/inspector": patch
 ---
 
-Write saved ChatGPT listing answers into the exported plugin.zip. Before, an imported plugin kept its original listing values in plugin.zip while the publishing report showed the saved answers. A saved answer that changes the package now also bumps its version, the same way an explicit edit does.
+Keep an imported ChatGPT plugin's listing in the publishing report. Saved answers graded from another package version no longer replace the selected package's name, descriptions and links, so the report matches the exported plugin.zip.

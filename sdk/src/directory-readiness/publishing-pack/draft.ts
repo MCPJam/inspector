@@ -50,19 +50,6 @@ function initialListing(source: PublishingPackSource): PublishingPackListing {
   };
 }
 
-/**
- * Listing keys whose value no longer matches what the source alone proposes:
- * explicit edits, plus values filled from saved directory answers.
- */
-export function changedPublishingFields(draft: PublishingPackDraft): Set<string> {
-  const proposed = initialListing(draft);
-  const keys = new Set(draft.editedFields);
-  for (const key of Object.keys(draft.listing) as Array<keyof PublishingPackListing>) {
-    if (stableStringifyJson(draft.listing[key]) !== stableStringifyJson(proposed[key])) keys.add(key);
-  }
-  return keys;
-}
-
 function withCurrentProof(
   before: PublishingPackDraft, next: PublishingPackDraft, currentChecks: ReadonlySet<string> = new Set(),
 ): PublishingPackDraft {

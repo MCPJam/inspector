@@ -1,7 +1,7 @@
 import { PLUGIN_MANIFEST_SCHEMAS } from "../../plugin-bundle/manifest.js";
 import { PLUGIN_MCP_SCHEMAS } from "../../plugin-bundle/mcp-config.js";
 import { jsonBytes, readDocument, readPublishingArchive, record, type PackFiles } from "./archive.js";
-import { changedPublishingFields, publishingHttpsUrl } from "./draft.js";
+import { publishingHttpsUrl } from "./draft.js";
 import type { PublishingPackCase, PublishingPackDraft, PublishingPackListing, PublishingPackPlugin } from "./types.js";
 
 const listingFields = {
@@ -104,8 +104,7 @@ export function fillPublishingManifest(files: PackFiles, draft: PublishingPackDr
   const target = overlayPath ? readDocument(files, overlayPath) : doc;
   const ext = openai(target);
   const l = draft.listing;
-  const changed = changedPublishingFields(draft);
-  const change = (key: string) => fresh || changed.has(key);
+  const change = (key: string) => fresh || draft.editedFields.includes(key);
   const ui = record(portable && !overlayPath ? ext.interface : target.interface);
   if (change("version")) doc.version = l.version;
   if (change("description")) doc.description = l.description;
