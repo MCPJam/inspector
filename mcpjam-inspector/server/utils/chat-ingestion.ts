@@ -1,4 +1,12 @@
 import { completedTurnPersistence, type CompletedTurnOwner } from "../services/completed-turn-persistence.js";
+import {
+  classifySuccessBody,
+  confirmsTranscriptCommit,
+  createTurnTraceUpdateId,
+  expectedTurnTraceReceipt,
+  matchingTurnTraceReceipt,
+  type PersistedTurnTraceReceipt,
+} from "./turn-trace-receipt.js";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { SetupAtTurn } from "../services/chat-turn/setup-manifest.js";
 import type { PersistedRequestPayloadEntry } from "@/shared/live-chat-trace";
@@ -66,9 +74,9 @@ export type PersistChatFailureKind =
  * user, client, or log — being told.
  */
 export type PersistChatOutcome =
-  | { outcome: "saved"; version: number; sessionDocId?: string }
+  | { outcome: "saved"; version: number; sessionDocId?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
   /** The backend recognized this exact turnId as already applied. As good as saved. */
-  | { outcome: "duplicate"; version: number; sessionDocId?: string }
+  | { outcome: "duplicate"; version: number; sessionDocId?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
   /** Legacy count-based replay skip (old backend, or a payload with no turnId). */
   | { outcome: "skipped"; version?: number; sessionDocId?: string }
   | { outcome: "conflict"; currentVersion?: number }
@@ -76,6 +84,7 @@ export type PersistChatOutcome =
       outcome: "failed";
       failureKind: PersistChatFailureKind;
       status?: number;
+      commitDisposition?: "committed" | "unknown" | "not-committed";
       retryHandle?: string;
       retryProjectId?: string;
     }
@@ -401,6 +410,8 @@ interface PersistChatSessionOptions {
   startedAt: number;
   lastActivityAt?: number;
   timeoutMs?: number;
+  requireTraceReceipt?: boolean;
+  turnTraceExpectedPreviousUpdateId?: string | null;
   resumeConfig?: ResumeConfig;
   expectedVersion?: number;
   rewind?: ChatRewind;
@@ -603,7 +614,10 @@ async function readResponsePreview(response: Response): Promise<string> {
  * attempt must post byte-identical bytes so `turnId` dedupe can recognize a
  * retry as the same turn.
  */
-function buildIngestBody(options: PersistChatSessionOptions): string {
+function buildIngestBody(
+  options: PersistChatSessionOptions,
+  turnTraceUpdateId?: string,
+): string {
   const body = JSON.stringify({
     chatSessionId: options.chatSessionId,
     modelId: options.modelId,
@@ -654,6 +668,13 @@ function buildIngestBody(options: PersistChatSessionOptions): string {
     // turnTrace, so no call site changes; traceless callers (headless replays)
     // stay on the legacy path.
     ...(options.turnTrace?.turnId ? { turnId: options.turnTrace.turnId } : {}),
+    ...(turnTraceUpdateId
+      ? {
+          turnTraceUpdateId,
+          turnTraceExpectedPreviousUpdateId:
+            options.turnTraceExpectedPreviousUpdateId ?? null,
+        }
+      : {}),
     ...(options.rewind ? { rewind: options.rewind } : {}),
     ...(options.multiModel ? { multiModel: options.multiModel } : {}),
     ...(options.turnTrace ? { turnTrace: options.turnTrace } : {}),
@@ -707,53 +728,10 @@ type IngestAttemptResult =
       kind: "transient";
       failureKind: PersistChatFailureKind;
       status?: number;
+      commitDisposition?: "committed" | "unknown";
       preview?: string;
       error?: Error;
     };
-
-/**
- * Map a 2xx ingest body onto an outcome.
- *
- * A 2xx we cannot read, or one carrying no `version`, is a `protocol_error` —
- * never a fabricated `saved`. The client syncs its optimistic-concurrency
- * baseline from this version, so inventing one would hand it a baseline that
- * 409s on the very next send.
- */
-function classifySuccessBody(body: unknown): PersistChatOutcome {
-  const parsed = body as
-    | {
-        skipped?: boolean;
-        duplicateTurn?: boolean;
-        version?: number;
-        sessionId?: unknown;
-      }
-    | null
-    | undefined;
-
-  if (!parsed || typeof parsed.version !== "number") {
-    return { outcome: "failed", failureKind: "protocol_error", status: 200 };
-  }
-  // The `chatSessions` DOCUMENT id, which every ingest branch returns and the
-  // route surfaces as the ONE public `sessionId`. Optional rather than
-  // required: the field is not part of the contract the older success-body
-  // fixtures assert, and a persist that saved but did not name the row is
-  // still a save — the caller reports the id it could not learn as absent
-  // rather than failing a committed turn.
-  const sessionDocId =
-    typeof parsed.sessionId === "string" && parsed.sessionId.length > 0
-      ? { sessionDocId: parsed.sessionId }
-      : {};
-  if (parsed.skipped) {
-    // `duplicateTurn` means the backend recognized this exact turn as already
-    // applied — a success. A bare `skipped` is the legacy count heuristic
-    // deciding the transcript looked like a replay, which may have discarded a
-    // real turn; the caller must treat it as a possible loss, not a save.
-    return parsed.duplicateTurn
-      ? { outcome: "duplicate", version: parsed.version, ...sessionDocId }
-      : { outcome: "skipped", version: parsed.version, ...sessionDocId };
-  }
-  return { outcome: "saved", version: parsed.version, ...sessionDocId };
-}
 
 export async function attemptChatIngest(
   url: string,
@@ -762,6 +740,7 @@ export async function attemptChatIngest(
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<IngestAttemptResult> {
+  const expectedReceipt = expectedTurnTraceReceipt(body);
   // A fresh controller per attempt. Reusing one across retries would poison
   // every later attempt: once aborted, an AbortSignal stays aborted, so retry 1
   // would fail instantly with the timeout that killed retry 0.
@@ -790,7 +769,21 @@ export async function attemptChatIngest(
         }
         parsed = undefined;
       }
-      return { kind: "settled", outcome: classifySuccessBody(parsed) };
+      const turnTraceReceipt = matchingTurnTraceReceipt(parsed, expectedReceipt);
+      if (expectedReceipt && !turnTraceReceipt) {
+        return {
+          kind: "transient",
+          failureKind: "protocol_error",
+          status: 200,
+          commitDisposition: confirmsTranscriptCommit(parsed)
+            ? "committed"
+            : "unknown",
+        };
+      }
+      return {
+        kind: "settled",
+        outcome: classifySuccessBody(parsed, turnTraceReceipt),
+      };
     }
 
     if (response.status === 409) {
@@ -874,17 +867,41 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+type SaveSkipReason = Extract<
+  PersistChatOutcome,
+  { outcome: "not-attempted" }
+>["reason"];
+
+/**
+ * Where a chat turn's save goes, or why it would not be attempted, from what
+ * is known before the turn runs; `persistChatSessionToConvex` answers
+ * `not-attempted` for exactly these reasons. `authorized` is whether the turn
+ * has an authorization source: the header itself is resolved after the turn,
+ * so a save this clears can still fail.
+ */
+export function chatSaveTarget(input: {
+  chatSessionId?: string;
+  authorized: boolean;
+}): { convexUrl: string } | { skipReason: SaveSkipReason } {
+  const convexUrl = process.env.CONVEX_HTTP_URL;
+  if (!convexUrl) return { skipReason: "no-convex-url" };
+  if (!input.chatSessionId) return { skipReason: "no-session-id" };
+  return input.authorized ? { convexUrl } : { skipReason: "no-auth" };
+}
+
 export async function persistChatSessionToConvex(
   options: PersistChatSessionOptions,
   c?: Context,
 ): Promise<PersistChatOutcome> {
-  const convexUrl = process.env.CONVEX_HTTP_URL;
-  if (!convexUrl) {
-    return { outcome: "not-attempted", reason: "no-convex-url" };
+  const target = chatSaveTarget({
+    chatSessionId: options.chatSessionId,
+    // A failed authorization is a failed save, reported below.
+    authorized: Boolean(options.authHeader || options.authorizationFailure),
+  });
+  if ("skipReason" in target) {
+    return { outcome: "not-attempted", reason: target.skipReason };
   }
-  if (!options.chatSessionId) {
-    return { outcome: "not-attempted", reason: "no-session-id" };
-  }
+  const { convexUrl } = target;
 
   const perAttemptTimeoutMs = options.timeoutMs ?? DEFAULT_INGEST_TIMEOUT_MS;
   const deadline =
@@ -894,7 +911,20 @@ export async function persistChatSessionToConvex(
     ...(options.authHeader ? { authorization: options.authHeader } : {}),
     ...options.forwardHeaders,
   };
-  const body = buildIngestBody(options);
+  const turnTraceUpdateId =
+    options.requireTraceReceipt && options.turnTrace
+      ? createTurnTraceUpdateId()
+      : undefined;
+  let body: string;
+  try {
+    body = buildIngestBody(options, turnTraceUpdateId);
+  } catch {
+    return {
+      outcome: "failed",
+      failureKind: "exception",
+      commitDisposition: "not-committed",
+    };
+  }
   const retain = (outcome: PersistChatOutcome): PersistChatOutcome => {
     if (outcome.outcome !== "failed" || !options.retryOwner || !options.turnTrace?.turnId) return outcome;
     const status = outcome.status;
@@ -905,7 +935,6 @@ export async function persistChatSessionToConvex(
   };
 
   if (options.authorizationFailure) return retain({ outcome: "failed", failureKind: "http_error", status: options.authorizationFailure.status });
-  if (!options.authHeader) return { outcome: "not-attempted", reason: "no-auth" };
 
   const logFailure = (detail: {
     failureKind: PersistChatFailureKind | "version_conflict";
@@ -962,6 +991,7 @@ export async function persistChatSessionToConvex(
     preview?: string;
     error?: Error;
   } = { failureKind: "exception" };
+  let commitDisposition: "committed" | "unknown" | undefined;
 
   for (let attempt = 0; ; attempt += 1) {
     const remainingMs = deadline - Date.now();
@@ -1009,7 +1039,35 @@ export async function persistChatSessionToConvex(
           );
         }
       }
+      if (
+        commitDisposition &&
+        outcome.outcome !== "saved" &&
+        outcome.outcome !== "duplicate"
+      ) {
+        return retain({
+          outcome: "failed",
+          failureKind:
+            outcome.outcome === "failed"
+              ? outcome.failureKind
+              : outcome.outcome === "conflict"
+                ? "http_error"
+                : "protocol_error",
+          ...(outcome.outcome === "failed" && outcome.status !== undefined
+            ? { status: outcome.status }
+            : outcome.outcome === "conflict"
+              ? { status: 409 }
+              : { status: 200 }),
+          commitDisposition,
+        });
+      }
       return retain(outcome);
+    }
+
+    if (options.requireTraceReceipt || options.harnessSessionCommit) {
+      commitDisposition =
+        result.commitDisposition === "committed"
+          ? "committed"
+          : commitDisposition ?? "unknown";
     }
 
     // Keep the first attempt's diagnostics when a later one has none — a
@@ -1037,6 +1095,7 @@ export async function persistChatSessionToConvex(
     outcome: "failed",
     failureKind: lastFailure.failureKind,
     ...(lastFailure.status !== undefined ? { status: lastFailure.status } : {}),
+    ...(commitDisposition ? { commitDisposition } : {}),
   });
 }
 

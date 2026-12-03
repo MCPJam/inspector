@@ -195,9 +195,13 @@ const MODEL = "anthropic/claude-sonnet-5";
 const HOST = "host_claude_code";
 const ENVIRONMENT = "env_1";
 
-function turn(body: Record<string, unknown>) {
+function turn(body: Record<string, unknown>, apiKey = false) {
   const app = new Hono();
   app.onError(v1OnError);
+  if (apiKey) app.use(async (c, next) => {
+    c.set("authMethod", "workos_api_key");
+    await next();
+  });
   app.route("/api/v1", chatSessions);
   return app.request("/api/v1/chat-sessions/messages", {
     method: "POST",
@@ -335,6 +339,14 @@ afterEach(() => {
 });
 
 describe("host targeting dispatches the real harness", () => {
+  it("refuses a new durable approval on a private relay before starting the vendor", async () => {
+    process.env.MCPJAM_INSPECTOR_PUBLIC_URL = "http://localhost:6274";
+    const response = await turn(firstTurn({ hostId: HOST, interactionMode: "durable" }), true);
+    expect((await response.json()).details.reason).toBe("DURABLE_APPROVAL_PROXY_UNAVAILABLE");
+    expect(acquirePlaygroundHarnessBoxMock).not.toHaveBeenCalled();
+    expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
+  });
+
   it("refuses required discovery on this unqualified API route before provisioning", async () => {
     resolveEnvironmentForRuntimeMock.mockResolvedValue(environmentSpec({ harness: "claude-code", modelId: MODEL, requireNativeToolDiscovery: true }));
     const response = await turn(firstTurn({ environmentId: ENVIRONMENT }));

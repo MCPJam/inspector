@@ -212,6 +212,7 @@ describe("runHarnessTurn on the organization's own key", () => {
       { type: "finish", finishReason: "stop" },
     ];
     harnessState.finalText = "Hi.";
+    harnessState.approvalContinuations = [];
     harnessState.createSession.mockClear();
     harnessState.createHarness.mockClear();
     harnessState.toNativeModel.mockClear();
@@ -223,6 +224,7 @@ describe("runHarnessTurn on the organization's own key", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     harnessState.claimedState = null;
+    harnessState.approvalContinuations = [];
     harnessState.leaseRevision = "rev_a";
     harnessState.streamError = undefined;
     harnessState.recordedRefusal = undefined;
@@ -463,7 +465,7 @@ describe("runHarnessTurn on the organization's own key", () => {
     });
   });
 
-  it("a renamed connection (same key) resumes the session", async () => {
+  it("a normal second turn resumes the stamped state on the same org key", async () => {
     claimStampedWith("rev_a");
     const result = await runHarnessTurn(options(), "ui");
     await result.response!.text();
@@ -474,7 +476,7 @@ describe("runHarnessTurn on the organization's own key", () => {
     });
   });
 
-  it("a replaced key starts a fresh runtime session", async () => {
+  it("a replaced key starts fresh instead of resuming the stamped state", async () => {
     claimStampedWith("rev_a");
     harnessState.leaseRevision = "rev_b";
     const result = await runHarnessTurn(options(), "ui");
@@ -483,6 +485,33 @@ describe("runHarnessTurn on the organization's own key", () => {
       Record<string, unknown> | undefined;
     expect(opts?.resumeFrom).toBeUndefined();
     expect(opts?.continueFrom).toBeUndefined();
+  });
+
+  it("continues a parked approval from the stamped state on the same org key", async () => {
+    const paused = {
+      type: "continue-turn",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: { claudeSessionId: "claude-1" },
+      pendingToolApprovals: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+    };
+    harnessState.claimedState = {
+      harnessSessionId: "harness-session-0",
+      computerId: "computer-1",
+      awaitingApproval: true,
+      resumeState: stampOrgCredentialRevision(paused, "rev_a"),
+    };
+    harnessState.approvalContinuations = [
+      { approvalId: "approval-1", toolCallId: "call-1", approved: true },
+    ];
+
+    const result = await runHarnessTurn(options(), "ui");
+    await result.response!.text();
+
+    expect(harnessState.createSession).toHaveBeenCalledWith({
+      sessionId: "harness-session-0",
+      continueFrom: paused,
+    });
   });
 
   it("commits the session state stamped with the lease's credential revision", async () => {

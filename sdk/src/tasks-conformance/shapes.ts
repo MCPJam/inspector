@@ -270,16 +270,31 @@ export function validateTaskTtlIntegerShape(
         ] as const);
 
   for (const [name, value] of fields) {
-    if (value === undefined || value === null) continue;
-    // The era-native TYPE is `tasks-ttl-shape`'s subject, not this check's.
-    if (typeof value !== "number") continue;
+    if (value === undefined) continue;
+    // Only the TTL may be null ("unlimited"); the poll interval is a plain
+    // integer on both wires.
+    if (value === null) {
+      if (name === "pollIntervalMs" || name === "pollInterval") {
+        violations.push(`${name} is null, which is not an integer`);
+      }
+      continue;
+    }
+    // Both wires' schema.json type these fields as integers (2025-11-25:
+    // `Task.ttl` integer or null, `Task.pollInterval` integer).
+    if (typeof value !== "number") {
+      violations.push(
+        `${name} is ${JSON.stringify(value)}, a ${Array.isArray(value) ? "array" : typeof value}, which is not an integer`
+      );
+      continue;
+    }
     if (!Number.isInteger(value)) {
       violations.push(`${name} is ${value}, which is not an integer`);
       continue;
     }
-    // schema.json bounds both fields to ±9007199254740991, the safe-integer
-    // range, so a larger whole number is out of schema too.
-    if (!Number.isSafeInteger(value)) {
+    // The extension's schema.json bounds both fields to ±9007199254740991,
+    // the safe-integer range, so a larger whole number is out of schema too.
+    // 2025-11-25 states no such bound.
+    if (wire === "extension" && !Number.isSafeInteger(value)) {
       violations.push(
         `${name} is ${value}, which is outside the schema's integer range`
       );

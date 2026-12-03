@@ -1,4 +1,4 @@
-import type { Dispatch, MutableRefObject } from "react";
+import type { Dispatch, RefObject } from "react";
 import { describeAsSlug } from "@mcpjam/sdk/browser";
 import type { AppAction, ServerWithName } from "@/state/app-types";
 import {
@@ -63,8 +63,8 @@ export function subscribeLostSignInSync({
   remoteServersRef,
 }: {
   dispatch: Dispatch<AppAction>;
-  serversRef: MutableRefObject<Record<string, ServerWithName>>;
-  remoteServersRef: MutableRefObject<readonly RemoteServerRef[] | undefined>;
+  serversRef: RefObject<Record<string, ServerWithName>>;
+  remoteServersRef: RefObject<readonly RemoteServerRef[] | undefined>;
 }): () => void {
   return subscribeServerOAuthRequired((event) => {
     const action = lostSignInFailure(

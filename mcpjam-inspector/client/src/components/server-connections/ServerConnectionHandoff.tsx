@@ -22,6 +22,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@mcpjam/design-system/button";
+import { RadioGroup, RadioGroupItem } from "@mcpjam/design-system/radio-group";
+import { ArrowRight, ArrowUpRight, Folder } from "lucide-react";
 import {
   callbackMatchesPending,
   clearPendingAuthorization,
@@ -54,6 +57,8 @@ import {
 } from "@/shared/server-connection-claim-refusal";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { ClaimRefusal } from "./ClaimRefusal";
+import { ConnectionDetails, ConnectionIdentity } from "./ConnectionIdentity";
+import { HandoffPrimaryButton } from "./HandoffPrimaryButton";
 import {
   bestEffortAccessToken,
   call,
@@ -69,6 +74,15 @@ import { Shell, Spinner } from "./HandoffShell";
  * else — the page stops on every status the user must act on. */
 const POLL_INTERVAL_MS = 2_000;
 
+async function openAuthorization(requestId: string) {
+  const { authorizationUrl } = await call<{ authorizationUrl: string }>(
+    "/authorize",
+    {},
+  );
+  rememberPendingAuthorization(requestId, authorizationUrl);
+  window.location.assign(authorizationUrl);
+}
+
 export function ServerConnectionHandoff() {
   const {
     getAccessToken,
@@ -82,6 +96,16 @@ export function ServerConnectionHandoff() {
   const [usedLink, setUsedLink] = useState(false);
   const [refusal, setRefusal] = useState<ClaimRefusalDetails | null>(null);
   const [busy, setBusy] = useState(false);
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [selectedProjectName, setSelectedProjectName] = useState<string | null>(
+    null,
+  );
+  // Only an explicit Continue arms the handoff across asynchronous discovery.
+  // Memory-only: reopening a link must ask again before leaving MCPJam.
+  const continuation = useRef<{
+    requestId: string;
+    phase: "discovering" | "redirecting";
+  } | null>(null);
   // A completion that failed, kept for an in-page retry. The authorization
   // answer lives in memory only (`oauth-callback-inbox.ts`), so a reload
   // cannot retry it; this button can.
@@ -105,8 +129,24 @@ export function ServerConnectionHandoff() {
 
   const refresh = useCallback(async () => {
     try {
-      setState(await call<HandoffState>("/state"));
+      const next = await call<HandoffState>("/state");
+      setState(next);
+      if (
+        continuation.current?.requestId === next.requestId &&
+        continuation.current.phase === "discovering" &&
+        next.status === "awaiting_authorization"
+      ) {
+        // Claim the intent before awaiting to prevent overlapping polls from
+        // starting authorization twice. The provider still owns consent.
+        continuation.current.phase = "redirecting";
+        setBusy(true);
+        await openAuthorization(next.requestId);
+      } else if (isTerminalHandoffStatus(next.status)) {
+        continuation.current = null;
+      }
     } catch (cause) {
+      continuation.current = null;
+      setBusy(false);
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, []);
@@ -334,9 +374,10 @@ export function ServerConnectionHandoff() {
         await work();
         await refresh();
       } catch (cause) {
+        continuation.current = null;
         setError(cause instanceof Error ? cause.message : String(cause));
       } finally {
-        setBusy(false);
+        if (continuation.current?.phase !== "redirecting") setBusy(false);
       }
     },
     [refresh],
@@ -352,6 +393,7 @@ export function ServerConnectionHandoff() {
    * carries the new status; using it is both correct and one fewer round trip.
    */
   const cancel = useCallback(async () => {
+    continuation.current = null;
     setBusy(true);
     setError(null);
     try {
@@ -370,16 +412,7 @@ export function ServerConnectionHandoff() {
     setBusy(true);
     setError(null);
     try {
-      const { authorizationUrl } = await call<{ authorizationUrl: string }>(
-        "/authorize",
-        {},
-      );
-      // Written before navigating, because after `assign` nothing here runs
-      // again. The request id is all it holds; the authority to finish is the
-      // cookie, which the browser sends on its own.
-      if (state)
-        rememberPendingAuthorization(state.requestId, authorizationUrl);
-      window.location.assign(authorizationUrl);
+      if (state) await openAuthorization(state.requestId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
       setBusy(false);
@@ -482,7 +515,7 @@ export function ServerConnectionHandoff() {
               : "This link cannot be used"}
         </h1>
         {usedLink ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-foreground/80">
             Connection links only work in the browser that first opened them.
             Create a new link from the CLI to connect again.
           </p>
@@ -511,7 +544,7 @@ export function ServerConnectionHandoff() {
       <Shell>
         <div className="flex items-center gap-3">
           <Spinner />
-          <span className="text-sm text-muted-foreground">
+          <span className="text-sm text-foreground/80">
             Opening this connection request…
           </span>
         </div>
@@ -519,22 +552,33 @@ export function ServerConnectionHandoff() {
     );
   }
 
+  const selectedProject = state.projects.find(
+    (project) => project.id === selectedProjectId,
+  );
+  const continuing = continuation.current?.phase === "redirecting";
+  const serverName = state.requestedName ?? state.serverName ?? "the server";
+  const CreateProjectButton = state.projects.length
+    ? Button
+    : HandoffPrimaryButton;
+  const cancelButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      disabled={busy}
+      className="min-h-11 w-full text-destructive brightness-75 hover:bg-transparent hover:text-destructive focus-visible:ring-destructive dark:brightness-125"
+      onClick={() => void cancel()}
+    >
+      Cancel this request
+    </Button>
+  );
+
   return (
     <Shell>
-      <div className="space-y-1">
-        <h1 className="text-lg font-semibold">
-          {state.requestedName ?? state.serverName ?? "Connect an MCP server"}
-        </h1>
-        <p className="break-all font-mono text-xs text-muted-foreground">
-          {state.displayUrl}
-        </p>
-        {state.hasQuery && (
-          <p className="text-xs text-muted-foreground">
-            This URL carries query parameters. Their values are hidden here
-            because they may themselves be a credential.
-          </p>
-        )}
-      </div>
+      <ConnectionIdentity
+        state={state}
+        email={user?.email ?? null}
+        continuing={continuing}
+      />
 
       {error && (
         <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
@@ -542,67 +586,141 @@ export function ServerConnectionHandoff() {
         </p>
       )}
 
-      {isWaitingHandoffStatus(state.status) && (
+      {(isWaitingHandoffStatus(state.status) || continuing) && (
         <div className="flex items-center gap-3">
           <Spinner />
-          <span className="text-sm text-muted-foreground">
-            {state.status === "discovering"
-              ? "Checking what this server requires…"
-              : state.status === "authorizing"
-                ? "Waiting for authorization to finish…"
-                : "Verifying the connection…"}
+          <span className="text-sm text-foreground/80">
+            {continuing
+              ? `Opening ${serverName}…`
+              : state.status === "discovering"
+                ? "Checking what this server requires…"
+                : state.status === "authorizing"
+                  ? "Waiting for authorization to finish…"
+                  : "Verifying the connection…"}
           </span>
         </div>
       )}
 
       {state.status === "awaiting_project" && (
-        <div className="space-y-3">
-          <p className="text-sm">Choose where this server should live.</p>
-          <ul className="space-y-2">
-            {state.projects.map((project) => (
-              <li key={project.id}>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="w-full rounded-md border px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-50"
-                  onClick={() =>
-                    void act(() =>
-                      call("/select-project", { projectId: project.id }),
-                    )
-                  }
-                >
-                  {project.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            disabled={busy}
-            className="text-sm underline disabled:opacity-50"
-            onClick={() => void act(() => call("/create-project", {}))}
+        <div className="flex flex-col gap-3">
+          {state.projects.length ? (
+            <>
+              <RadioGroup
+                aria-label="MCPJam project"
+                value={selectedProjectId}
+                onValueChange={setSelectedProjectId}
+                disabled={busy}
+              >
+                {state.projects.map((project) => (
+                  <label
+                    key={project.id}
+                    className="flex cursor-pointer items-center gap-3 rounded-lg border p-4 has-[[data-state=checked]]:border-foreground has-[[data-state=checked]]:bg-primary/5"
+                  >
+                    <RadioGroupItem
+                      value={project.id}
+                      className="border-foreground text-foreground [&_svg]:fill-foreground"
+                    />
+                    <Folder className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 break-words text-sm font-medium">
+                      {project.name}
+                    </span>
+                  </label>
+                ))}
+              </RadioGroup>
+              <HandoffPrimaryButton
+                type="button"
+                disabled={busy || !selectedProject}
+                onClick={() => {
+                  if (!selectedProject) return;
+                  continuation.current = {
+                    requestId: state.requestId,
+                    phase: "discovering",
+                  };
+                  void act(async () => {
+                    await call("/select-project", {
+                      projectId: selectedProject.id,
+                    });
+                    setSelectedProjectName(selectedProject.name);
+                  });
+                }}
+              >
+                <span className="min-w-0 break-words">
+                  {busy ? "Saving…" : `Continue to ${serverName}`}
+                </span>
+                <ArrowRight aria-hidden="true" />
+              </HandoffPrimaryButton>
+            </>
+          ) : (
+            <p className="text-sm text-foreground/80">
+              Create a project to continue.
+            </p>
+          )}
+          {/* Group text actions so label gaps match the space below the filled CTA. */}
+          <div
+            className={
+              state.projects.length ? "flex flex-col" : "flex flex-col gap-3"
+            }
           >
-            {state.projects.length
-              ? "Create a new personal project instead"
-              : "Create a personal project and continue"}
-          </button>
+            <CreateProjectButton
+              type="button"
+              variant={state.projects.length ? "ghost" : "default"}
+              disabled={busy}
+              className={
+                state.projects.length
+                  ? "h-auto min-h-11 w-full whitespace-normal"
+                  : undefined
+              }
+              onClick={() => {
+                continuation.current = {
+                  requestId: state.requestId,
+                  phase: "discovering",
+                };
+                void act(() => call("/create-project", {}));
+              }}
+            >
+              {state.projects.length
+                ? "Create a personal project and continue instead"
+                : "Create a personal project and continue"}
+            </CreateProjectButton>
+            {cancelButton}
+          </div>
         </div>
       )}
 
-      {state.status === "awaiting_authorization" && (
-        <div className="space-y-3">
-          <p className="text-sm">
-            This server needs your permission before MCPJam can use it. You will
-            be sent to the server's own sign-in page.
+      {state.status === "awaiting_authorization" && !continuing && (
+        <div className="space-y-4">
+          {selectedProjectName && (
+            <div className="flex items-start gap-2 text-sm">
+              <Folder
+                className="mt-0.5 shrink-0"
+                size={16}
+                aria-hidden="true"
+              />
+              <p className="min-w-0 break-words">
+                Save to{" "}
+                <span className="font-medium">{selectedProjectName}</span>
+              </p>
+            </div>
+          )}
+          <p className="text-sm text-foreground/80">
+            Review and approve access on the server’s authorization page. You’ll
+            return to MCPJam when you finish.
           </p>
-          <button
+          <HandoffPrimaryButton
             type="button"
             disabled={busy}
-            className="w-full rounded-md bg-foreground px-3 py-2 text-sm text-background disabled:opacity-50"
+            className="break-words"
             onClick={() => void authorize()}
           >
-            {busy ? "Preparing…" : "Authorize"}
-          </button>
+            <span className="min-w-0 break-words">
+              {busy
+                ? "Preparing…"
+                : state.requestedName || state.serverName
+                  ? `Continue to ${state.requestedName ?? state.serverName}`
+                  : "Continue to authorization"}
+            </span>
+            <ArrowUpRight className="shrink-0" aria-hidden="true" />
+          </HandoffPrimaryButton>
         </div>
       )}
 
@@ -624,22 +742,19 @@ export function ServerConnectionHandoff() {
               status: offering "try again" for a refusal that will never clear
               is worse than offering nothing. */}
           {state.errorRetryable === true && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-foreground/80">
               Starting a new request from where you began may work.
             </p>
           )}
         </div>
       )}
 
-      {!isTerminalHandoffStatus(state.status) && (
-        <button
-          type="button"
-          disabled={busy}
-          className="text-xs text-muted-foreground underline disabled:opacity-50"
-          onClick={() => void cancel()}
-        >
-          Cancel this request
-        </button>
+      {!isTerminalHandoffStatus(state.status) &&
+        state.status !== "awaiting_project" &&
+        cancelButton}
+      {(state.status === "awaiting_project" ||
+        (state.status === "awaiting_authorization" && !continuing)) && (
+        <ConnectionDetails state={state} />
       )}
     </Shell>
   );

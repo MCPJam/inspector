@@ -42,6 +42,7 @@ import { runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
+import { withRecordedToolCallResultTypes } from "./checks/result-type.js";
 import { TOOL_CHECKS } from "./checks/tools.js";
 import { PROMPT_CHECKS } from "./checks/prompts.js";
 import {
@@ -104,7 +105,6 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
 > = [
   ["protocol-invalid-method-error", "protocol"],
   ["localhost-host-rebinding-rejected", "security"],
-  ["localhost-host-valid-accepted", "security"],
   ["server-sse-polling-session", "transport"],
   ["server-sse-streams-functional", "transport"],
   ["notification-post-accepted", "transport"],
@@ -449,6 +449,12 @@ async function runClientChecks(
           listingErrors,
           availableTools: surface.toolNames,
           availablePrompts: surface.promptNames,
+          promptArguments: Object.fromEntries(
+            prompts.map((prompt) => [
+              prompt.name,
+              (prompt.arguments ?? []).map((argument) => argument.name),
+            ])
+          ),
           availableResources: surface.resourceUris,
           availableResourceTemplates,
           unlisted,
@@ -809,7 +815,8 @@ export class MCPConformanceTest {
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,
-      ...modernChecks,
+      // Check 23 also grades the tool results the other checks got.
+      ...withRecordedToolCallResultTypes(modernChecks, recorder.observations),
       ...wireSchema.results,
     ].map((check) =>
       reclassifyUnauthorizedProbe(check, protocolCredentials(this.config)),

@@ -217,10 +217,11 @@ describe("Evaluate history rows", () => {
     // The column has no visible title, only a screen-reader label.
     expect(screen.getByText("Actions")).toHaveClass("sr-only");
 
-    const button = screen.getByRole("button", { name: "Delete run #3" });
+    const button = screen.getByRole("button", { name: /Actions for .*Run #3/ });
     await userEvent.click(button);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete run" }));
     button.focus();
-    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{Enter}{Enter}");
     expect(onDelete).toHaveBeenCalledTimes(2);
     expect(onOpen).not.toHaveBeenCalled();
   });
