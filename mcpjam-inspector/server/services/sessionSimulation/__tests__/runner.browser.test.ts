@@ -24,6 +24,7 @@ import type {
 } from "../../../utils/assistant-turn.js";
 import type { PersonaClientDriver } from "../persona-client-driver.js";
 import type { ModelMessage } from "ai";
+import type { Page } from "playwright";
 
 const FOLLOWUP_GUEST_SOURCE = `
 import { App } from "@modelcontextprotocol/ext-apps";
@@ -73,6 +74,7 @@ let interceptFollowUpReceipt:
 let interceptFollowUpBinding:
   | ((text: string, forward: () => Promise<void>) => Promise<void>)
   | undefined;
+let observeFixturePage: ((page: Page) => void) | undefined;
 let notifyFollowUpDrainWait: (() => void) | undefined;
 let notifyFollowUpDrainComplete: (() => void) | undefined;
 
@@ -113,6 +115,7 @@ vi.mock("../../../utils/mcp-app-browser-harness.js", async (importOriginal) => {
               const newPage = context.newPage.bind(context);
               vi.spyOn(context, "newPage").mockImplementation(async (...pageArgs) => {
                 const page = await newPage(...pageArgs);
+                observeFixturePage?.(page);
                 const exposeBinding = page.exposeBinding.bind(page);
                 vi.spyOn(page, "exposeBinding").mockImplementation(async (name, callback, options) => {
                   const intercept = interceptFollowUpBinding;
@@ -450,6 +453,7 @@ beforeEach(() => {
   turnPersistedCalls = [];
   interceptFollowUpReceipt = undefined;
   interceptFollowUpBinding = undefined;
+  observeFixturePage = undefined;
   notifyFollowUpDrainWait = undefined;
   notifyFollowUpDrainComplete = undefined;
   vi.stubEnv("CONVEX_URL", "https://convex.cloud");
@@ -519,6 +523,7 @@ beforeEach(() => {
 afterEach(() => {
   interceptFollowUpReceipt = undefined;
   interceptFollowUpBinding = undefined;
+  observeFixturePage = undefined;
   notifyFollowUpDrainWait = undefined;
   notifyFollowUpDrainComplete = undefined;
   vi.unstubAllEnvs();
@@ -1025,9 +1030,10 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
 
   it("commits native assistant checkpoints before the next claim and keeps per-turn traces", async () => {
     const fake = buildFakeBrowserContext({ computerUse: true });
-    fake.drainFollowUps.mockResolvedValueOnce(["native follow-up"]);
+    fake.drainFollowUps.mockResolvedValueOnce(["native follow-up", "past the native turn budget"]);
     createBrowserSessionContextMock.mockReturnValue(fake);
     const adapter = baseAdapter({ runtime: { harness: "claude-code" } });
+    adapter.maxTurns = 2;
     const chatSessionId = adapter.chatSessionId;
     const makeCommit = (version: number) => ({
       ownerType: "swarm-chat" as const,
@@ -1167,6 +1173,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(result.outcome).toBe("succeeded");
     expect(events).toEqual(["claim:1", "commit:lease-1", "claim:2", "commit:lease-2"]);
     expect(persisted).toHaveLength(2);
+    expect(JSON.stringify(requestBodies)).not.toContain("past the native turn budget");
     expect(persisted.map((options) => options.harnessSessionCommit)).toEqual([firstCommit, secondCommit]);
     expect(persisted[0]?.turnTrace).toMatchObject({
       turnId: "native-turn-1",
@@ -1391,6 +1398,8 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     const messageAdmitted = new Promise<string>((resolve) => { resolveAdmission = resolve; });
     const drainWaitStarted = new Promise<void>((resolve) => { resolveDrainWait = resolve; });
     const drainWaitFinished = new Promise<void>((resolve) => { resolveDrainComplete = resolve; });
+    let fixturePage: Page | undefined;
+    observeFixturePage = (page) => { fixturePage = page; };
     const hostReceipts: string[] = [];
     const admittedMessages: string[] = [];
     let bAccepted = false;
@@ -1466,7 +1475,16 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         const computer = options.tools.computer as {
           execute: (input: unknown, execution: unknown) => Promise<unknown>;
         };
-        await computer.execute({ action: "left_click", coordinate: [960, 420] }, {});
+        if (!fixturePage) throw new Error("The fixture browser did not open");
+        const button = fixturePage.frameLocator("#mcpjam-widget-root iframe:not([hidden])")
+          .getByRole("button", { name: "Send follow-up" });
+        await button.waitFor({ state: "visible", timeout: 5_000 });
+        const bounds = await button.boundingBox();
+        if (!bounds) throw new Error("The fixture button has no visible bounds");
+        await computer.execute({
+          action: "left_click",
+          coordinate: [Math.round(bounds.x + bounds.width / 2), Math.round(bounds.y + bounds.height / 2)],
+        }, {});
       } else {
         followUpModelInput = options.messages;
         followUpTools = options.tools;
@@ -1553,7 +1571,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
 
     const run = runSyntheticHostSession(adapter);
     const beforeRunnerEnds = <T>(milestone: Promise<T>, name: string) => Promise.race([
-      milestone, run.then((result) => { throw new Error(`Runner ended before ${name}: ${result.outcome}`); }),
+      milestone, run.then((result) => { throw new Error(`Runner ended before ${name}: ${result.errorMessage ?? result.outcome}`); }),
     ]);
     const observations = await (async () => {
       try {
