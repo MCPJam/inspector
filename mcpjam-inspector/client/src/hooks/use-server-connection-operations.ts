@@ -1,13 +1,26 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type Dispatch } from "react";
+import { tryResolveProjectServer } from "@/lib/apis/web/context";
 import { confirmAutoOAuthEscalation } from "@/lib/oauth/auto-oauth-escalation";
 import { indexProjectServersByName } from "@/lib/project-servers-by-name";
+import { serverCheckQueue } from "@/lib/server-check-queue";
+import type { AppAction } from "@/state/app-types";
 import type { RemoteServer } from "./useProjects";
+
+interface SavedServerDisconnect {
+  projectId: string;
+  serverId: string;
+}
 
 export function useServerConnectionOperations(
   projectId: string,
   servers: RemoteServer[] | undefined,
-  onCrossTabDisconnect: (name: string) => void,
+  previewedHostId: string | null | undefined,
+  dispatch: Dispatch<AppAction>,
 ) {
+  const checkWasConnectedRef = useRef(new Map<string, boolean>());
+  const queueScope = useRef<{ projectId: string; hostId: typeof previewedHostId }>(
+    null,
+  );
   const tokens = useRef(new Map<string, number>());
   const prompts = useRef(
     new Map<
@@ -41,12 +54,57 @@ export function useServerConnectionOperations(
 
   useEffect(() => {
     const serverTokens = tokens.current;
+    const unsubscribe = serverCheckQueue.onCancel((cancelledProjectId, name) => {
+      nextOpToken(name);
+      if (tryResolveProjectServer(name)?.projectId === cancelledProjectId) {
+        dispatch({
+          type: "CONNECT_CANCELLED",
+          name,
+          wasConnected: checkWasConnectedRef.current.get(name) ?? false,
+        });
+      }
+    });
+    // Disconnect only updates runtime state, so there's no Convex update.
+    const channel =
+      typeof BroadcastChannel === "undefined"
+        ? null
+        : new BroadcastChannel("mcpjam:server-disconnect");
+    disconnectChannel.current = channel;
+    if (channel) {
+      channel.onmessage = ({ data }: MessageEvent<SavedServerDisconnect>) => {
+        if (
+          typeof data?.serverId !== "string" ||
+          data.projectId !== queueScope.current?.projectId
+        ) {
+          return;
+        }
+        for (const [name, prompt] of prompts.current) {
+          if (
+            prompt.projectId !== data.projectId ||
+            prompt.serverId !== data.serverId ||
+            prompt.controller.signal.aborted
+          ) {
+            continue;
+          }
+          nextOpToken(name);
+          dispatch({ type: "DISCONNECT", name });
+        }
+      };
+    }
     return () => {
+      unsubscribe();
+      disconnectChannel.current = null;
+      channel?.close();
       for (const name of serverTokens.keys()) nextOpToken(name);
     };
-  }, [nextOpToken]);
+  }, [dispatch, nextOpToken]);
 
   useEffect(() => {
+    const scope = queueScope.current;
+    if (scope?.projectId !== projectId || scope.hostId !== previewedHostId) {
+      queueScope.current = { projectId, hostId: previewedHostId };
+      if (projectId) serverCheckQueue.keepProject(projectId);
+    }
     if (!servers) return;
     const previous = previousCatalog.current;
     previousCatalog.current = { projectId, servers };
@@ -64,34 +122,7 @@ export function useServerConnectionOperations(
         nextOpToken(name);
       }
     }
-  }, [nextOpToken, projectId, servers]);
-
-  useEffect(() => {
-    if (typeof BroadcastChannel === "undefined") return;
-    // Disconnect only updates runtime state, so there's no Convex update.
-    const channel = new BroadcastChannel(
-      `mcpjam:server-disconnect:${projectId}`,
-    );
-    disconnectChannel.current = channel;
-    channel.onmessage = ({ data }) => {
-      if (typeof data !== "string") return;
-      for (const [name, prompt] of prompts.current) {
-        if (
-          prompt.projectId !== projectId ||
-          prompt.serverId !== data ||
-          prompt.controller.signal.aborted
-        ) {
-          continue;
-        }
-        nextOpToken(name);
-        onCrossTabDisconnect(name);
-      }
-    };
-    return () => {
-      disconnectChannel.current = null;
-      channel.close();
-    };
-  }, [nextOpToken, onCrossTabDisconnect, projectId]);
+  }, [nextOpToken, previewedHostId, projectId, servers]);
 
   const getSavedServerId = useCallback(
     (name: string) => {
@@ -105,9 +136,11 @@ export function useServerConnectionOperations(
   const publishDisconnect = useCallback(
     (name: string) => {
       const serverId = getSavedServerId(name);
-      if (serverId) disconnectChannel.current?.postMessage(serverId);
+      if (serverId) {
+        disconnectChannel.current?.postMessage({ projectId, serverId });
+      }
     },
-    [getSavedServerId],
+    [getSavedServerId, projectId],
   );
 
   const requestAutoOAuthAuthorization = useCallback(
@@ -128,6 +161,7 @@ export function useServerConnectionOperations(
   );
 
   return {
+    checkWasConnectedRef,
     getOpToken,
     nextOpToken,
     isStaleOp,

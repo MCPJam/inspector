@@ -1018,11 +1018,8 @@ export function useServerState({
   }
 
   const oauthCallbackHandledRef = useRef(new Set<string>());
-  const onCrossTabDisconnect = useCallback(
-    (name: string) => dispatch({ type: "DISCONNECT", name }),
-    [dispatch],
-  );
   const {
+    checkWasConnectedRef,
     getOpToken,
     nextOpToken,
     isStaleOp,
@@ -1032,27 +1029,13 @@ export function useServerState({
     effectiveProjects[effectiveActiveProjectId]?.sharedProjectId ??
       effectiveActiveProjectId,
     activeProjectServersFlat,
-    onCrossTabDisconnect,
+    previewedHostIdForToast,
+    dispatch,
   );
   // The op token each project's server was removed at. A connect holding that
   // token deletes the row its in-flight save creates, which the removal missed.
   // A later connect for it clears that: both saves land on one row.
   const removedAtOpTokenRef = useRef(new Map<string, number>());
-  const checkWasConnectedRef = useRef(new Map<string, boolean>());
-  useEffect(
-    () =>
-      serverCheckQueue.onCancel((_projectId, name) => {
-        nextOpToken(name);
-        const currentScope = tryResolveProjectServer(name);
-        if (currentScope?.projectId === _projectId)
-          dispatch({
-            type: "CONNECT_CANCELLED",
-            name,
-            wasConnected: checkWasConnectedRef.current.get(name) ?? false,
-          });
-      }),
-    [dispatch, nextOpToken],
-  );
 
   const failPendingOAuthConnection = useCallback(
     (errorMessage: string, oauthTrace?: OAuthTrace) => {
@@ -5453,17 +5436,6 @@ export function useServerState({
     },
     [appState.servers],
   );
-
-  useEffect(() => {
-    const projectId =
-      activeProject?.sharedProjectId ?? effectiveActiveProjectId;
-    if (!projectId) return;
-    serverCheckQueue.keepProject(projectId);
-  }, [
-    activeProject?.sharedProjectId,
-    effectiveActiveProjectId,
-    previewedHostIdForToast,
-  ]);
 
   // Markers are written under this hook's identity, so App-side cleanup must
   // go through here instead of rebuilding the key from its own ids.
