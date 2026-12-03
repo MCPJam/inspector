@@ -32,6 +32,7 @@ import {
   runAppsConformance,
   runProtocolConformance,
   runTasksConformance,
+  createConformanceFetch,
   MOCK_HAS_NO_OAUTH,
   startOAuthConformance,
   submitOAuthConformanceCode,
@@ -181,14 +182,18 @@ async function resolveHostedHttpConfig(
   const oauthToken = options.withLogin
     ? (auth.oauthAccessToken ?? undefined)
     : undefined;
-  const saved = await savedHeadersForConformance(auth, {
-    bearerToken,
-    projectId: wsBody.projectId,
-    serverId: wsBody.serverId,
-    accessScope: wsBody.accessScope,
-    scenarioId: wsBody.scenarioId,
-    accessVersion: wsBody.accessVersion,
-  });
+  // The OAuth suite can be pointed at a caller-chosen URL, so it never gets
+  // the vaulted credential.
+  const saved = options.withLogin
+    ? await savedHeadersForConformance(auth, {
+        bearerToken,
+        projectId: wsBody.projectId,
+        serverId: wsBody.serverId,
+        accessScope: wsBody.accessScope,
+        scenarioId: wsBody.scenarioId,
+        accessVersion: wsBody.accessVersion,
+      })
+    : { headers: { ...(auth.serverConfig.headers ?? {}) } };
   const headers = saved.headers;
   if (oauthToken) {
     // Replace a saved header in any case, or the request would carry two
@@ -239,10 +244,20 @@ async function resolveHostedServerConfig(
           accessVersion: wsBody.accessVersion,
         })
       : undefined;
+  if (saved && auth.oauthAccessToken) {
+    // toHttpConfig adds the login as `Authorization`; a saved one in another
+    // case would be sent alongside it.
+    for (const key of Object.keys(saved.headers)) {
+      if (key.toLowerCase() === "authorization") delete saved.headers[key];
+    }
+  }
   // Saved login only — see `resolveHostedHttpConfig`.
   const httpConfig = toHttpConfig(
     saved
-      ? { ...auth, serverConfig: { ...auth.serverConfig, headers: saved.headers } }
+      ? {
+          ...auth,
+          serverConfig: { ...auth.serverConfig, headers: saved.headers },
+        }
       : auth,
     WEB_CALL_TIMEOUT_MS,
     auth.oauthAccessToken ?? undefined,
@@ -259,6 +274,14 @@ async function resolveHostedServerConfig(
   // A mock's placeholder address is served in process and never dialed.
   if (typeof url === "string" && url && !mockTransportOf(httpConfig)) {
     await assertConformanceTarget(url, "Server URL");
+  }
+  const ownFetch = (httpConfig as { baseFetch?: unknown }).baseFetch;
+  if (saved?.binding && !ownFetch) {
+    // Hold the vaulted headers to their origins across redirects.
+    return {
+      ...httpConfig,
+      baseFetch: createConformanceFetch("MCP server", saved.binding),
+    } as MCPServerConfig;
   }
 
   return httpConfig as MCPServerConfig;
