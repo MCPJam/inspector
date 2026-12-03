@@ -1,8 +1,15 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { ConvexHttpClient } from "convex/browser";
+import type {
+  RunAssistantTurnOptions,
+  RunAssistantTurnResult,
+} from "../../../utils/assistant-turn.js";
 
 // The engine must never be reached when pre-turn setup fails — the mock
 // throws a sentinel so an unexpected call fails the test loudly.
-const runAssistantTurnMock = vi.fn<(...args: unknown[]) => Promise<unknown>>(
+const runAssistantTurnMock = vi.fn<
+  (options: RunAssistantTurnOptions) => Promise<unknown>
+>(
   async () => {
     throw new Error("engine must not be reached in these tests");
   },
@@ -16,41 +23,35 @@ vi.mock(
   }),
 );
 vi.mock("../../../utils/assistant-turn.js", () => ({
-  runAssistantTurn: (...args: unknown[]) => runAssistantTurnMock(...args),
-  runUnifiedAssistantTurn: (...args: unknown[]) =>
-    runAssistantTurnMock(...args),
+  runAssistantTurn: (options: RunAssistantTurnOptions) =>
+    runAssistantTurnMock(options),
+  runUnifiedAssistantTurn: (options: RunAssistantTurnOptions) =>
+    runAssistantTurnMock(options),
 }));
 
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ToolCallStep } from "@/shared/steps";
-import type { RunAssistantTurnResult } from "../../../utils/assistant-turn.js";
 import type { EvalHarnessSessionCommitPayload } from "../../../utils/harness/harness-session-state.js";
+import { getPromptIndex } from "../../../utils/live-chat-trace-stream.js";
 import { buildLiveEffectiveCapabilities } from "../../environments/effective-capabilities";
 import { resolveTurnSkills } from "../../environments/turn-skills";
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
 import type { DriveHostedEvalTurnParams } from "../drive-hosted-eval-turn";
+import { persistEvalTraceFanout } from "../persist-eval-trace.js";
 import { buildHostedStepHandlers } from "../step-handlers";
 import * as pinnedTurnModule from "../pinned-turn";
 import type { PinnedTurnResult } from "../pinned-turn";
 import { logger } from "../../../utils/logger";
 
-function completedAssistantTurnResult(args: unknown[]): RunAssistantTurnResult {
-  const input = args[0];
-  if (
-    !input ||
-    typeof input !== "object" ||
-    !("messages" in input) ||
-    !Array.isArray(input.messages)
-  ) {
-    throw new Error("expected the hosted turn's input messages");
-  }
-
+function completedAssistantTurnResult(
+  options: RunAssistantTurnOptions,
+): RunAssistantTurnResult {
   const assistantMessage: RunAssistantTurnResult["assistantMessages"][number] = {
     role: "assistant",
     content: "done",
   };
   return {
-    messages: [...input.messages, assistantMessage],
+    messages: [...options.messages, assistantMessage],
     assistantMessages: [assistantMessage],
     toolCalls: [],
     toolResults: [],
@@ -82,18 +83,12 @@ describe("organization Eval checkpoint ownership", () => {
       computerId: "sandbox-row-1",
       runtimeFingerprint: "fingerprint-1",
     };
-    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) => {
-      const input = args[0];
-      if (
-        !input ||
-        typeof input !== "object" ||
-        !("messages" in input) ||
-        !Array.isArray(input.messages)
-      ) {
-        throw new Error("expected the hosted turn's input messages");
-      }
+    runAssistantTurnMock.mockImplementationOnce(async (options) => {
       return {
-        messages: [...input.messages, { role: "assistant", content: "done" }],
+        messages: [
+          ...options.messages,
+          { role: "assistant", content: "done" },
+        ],
         usage: { inputTokens: 1, outputTokens: 1 },
         turnResult: { state: "finished", dispatch: "not-started" },
         turnTrace: { spans: [] },
@@ -143,8 +138,8 @@ describe("Cursor Eval keeps legacy per-turn execution", () => {
     ["saved Suite", "run-1"],
   ])("runs a hosted %s first prompt without native Eval checkpoint ownership", async (_surface, evalRunId) => {
     commitHarnessSessionStateMock.mockClear();
-    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) =>
-      completedAssistantTurnResult(args),
+    runAssistantTurnMock.mockImplementationOnce(async (options) =>
+      completedAssistantTurnResult(options),
     );
 
     const outcome = await driveHostedEvalTurn(
@@ -169,8 +164,8 @@ describe("Cursor Eval keeps legacy per-turn execution", () => {
 
   it("does not require Cursor native resume when the attempt already has a checkpoint marker", async () => {
     commitHarnessSessionStateMock.mockClear();
-    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) =>
-      completedAssistantTurnResult(args),
+    runAssistantTurnMock.mockImplementationOnce(async (options) =>
+      completedAssistantTurnResult(options),
     );
     const params = baseParams({
       projectId: "project-1",
@@ -194,8 +189,8 @@ describe("Cursor Eval keeps legacy per-turn execution", () => {
 
   it("preserves accumulated history while Cursor continuity is deferred", async () => {
     commitHarnessSessionStateMock.mockClear();
-    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) =>
-      completedAssistantTurnResult(args),
+    runAssistantTurnMock.mockImplementationOnce(async (options) =>
+      completedAssistantTurnResult(options),
     );
     const params = baseParams({
       projectId: "project-1",
@@ -367,19 +362,10 @@ describe("native pinned result model projection", () => {
     try {
       await handlers.onToolCall({ step, stepIndex: 0, turnOrdinal: 0 });
       runAssistantTurnMock.mockImplementationOnce(
-        async (...args: unknown[]) => {
-          const input = args[0];
-          if (
-            !input ||
-            typeof input !== "object" ||
-            !("messages" in input) ||
-            !Array.isArray(input.messages)
-          ) {
-            throw new Error("expected the hosted turn's input messages");
-          }
+        async (options) => {
           return {
             messages: [
-              ...input.messages,
+              ...options.messages,
               { role: "assistant", content: "done" },
             ],
             usage: { inputTokens: 1, outputTokens: 1 },
@@ -639,10 +625,10 @@ describe("harness execution options reach the engine", () => {
   /** Capture the engine options for one turn, then stop it cheaply. */
   async function engineOptionsFor(
     overrides: Partial<DriveHostedEvalTurnParams>,
-  ): Promise<Record<string, unknown>> {
-    let captured: Record<string, unknown> = {};
-    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) => {
-      captured = args[0] as Record<string, unknown>;
+  ): Promise<RunAssistantTurnOptions> {
+    let captured: RunAssistantTurnOptions | undefined;
+    runAssistantTurnMock.mockImplementationOnce(async (options) => {
+      captured = options;
       // The engine result's shape as the caller reads it — `spans` hang off
       // `turnTrace`, and omitting the trace would send the turn down its
       // cycle-failure branch. What happens after capture does not matter to
@@ -650,6 +636,7 @@ describe("harness execution options reach the engine", () => {
       return { messages: [], usage: {}, turnTrace: { spans: [] } } as never;
     });
     await driveHostedEvalTurn(baseParams(overrides)).catch(() => {});
+    if (!captured) throw new Error("expected the hosted turn options");
     return captured;
   }
 
@@ -870,19 +857,141 @@ it("carries hosted request payloads into the authored eval turn", async () => {
   expect(params.acc.requestPayloads).toEqual([{ ...entry, promptIndex: 3 }]);
 });
 
-it("rebases native engine spans to the authored eval turn", async () => {
-  const params = baseParams({ promptIndex: 3 });
+it("rebases engine spans when a native harness receives only the latest prompt", async () => {
+  const params = baseParams({ promptIndex: 3, harness: "claude-code" });
+  params.acc.messageHistory.push(
+    { role: "user", content: "previous prompt" },
+    { role: "assistant", content: "previous reply" },
+  );
+  params.acc.traceMessageHistory.push(
+    { role: "user", content: "previous prompt" },
+    { role: "assistant", content: "previous reply" },
+  );
   const engineSpan = { name: "llm-step", promptIndex: 0, stepIndex: 0 };
-  runAssistantTurnMock.mockImplementationOnce(async () => ({
-    messages: [],
-    usage: {},
-    turnTrace: { spans: [engineSpan] },
-  }));
+  let nativeOptions: RunAssistantTurnOptions | undefined;
+  runAssistantTurnMock.mockImplementationOnce(async (options) => {
+    nativeOptions = options;
+    const assistantMessage: ModelMessage = {
+      role: "assistant",
+      content: "done",
+    };
+    return {
+      messages: [...options.messages, assistantMessage],
+      newMessages: [assistantMessage],
+      usage: {},
+      turnTrace: { spans: [engineSpan] },
+      turnResult: { state: "finished", dispatch: "not-started" },
+    };
+  });
 
-  await driveHostedEvalTurn(params);
+  const outcome = await driveHostedEvalTurn(params);
 
+  expect(outcome.kind).toBe("completed");
+  expect(nativeOptions?.harness).toBe("claude-code");
+  expect(
+    nativeOptions?.messages
+      .filter((message) => message.role === "user")
+      .map((message) => message.content),
+  ).toEqual(["hello"]);
   expect(params.acc.capturedSpans).toEqual([
     expect.objectContaining({ name: "llm-step", promptIndex: 3, stepIndex: 0 }),
+  ]);
+});
+
+it("persists full-history widget follow-ups at their own user-message index", async () => {
+  const params = baseParams();
+  const inputs: ModelMessage[][] = [];
+  runAssistantTurnMock.mockImplementation(async (options) => {
+    inputs.push(options.messages);
+    const promptIndex = getPromptIndex(options.messages);
+    const assistantMessage: ModelMessage = {
+      role: "assistant",
+      content: `reply-${promptIndex}`,
+    };
+    return {
+      messages: [...options.messages, assistantMessage],
+      newMessages: [assistantMessage],
+      usage: {},
+      turnTrace: {
+        spans: [{
+          id: `engine-${promptIndex}`,
+          name: `engine-${promptIndex}`,
+          category: "step",
+          startMs: promptIndex,
+          endMs: promptIndex + 1,
+          promptIndex,
+          stepIndex: 0,
+        }],
+      },
+      turnResult: { state: "finished", dispatch: "not-started" },
+    };
+  });
+
+  await driveHostedEvalTurn({ ...params, promptIndex: 0, prompt: "authored prompt" });
+  await driveHostedEvalTurn(
+    { ...params, promptIndex: 0, prompt: "widget follow-up" },
+    "widget-follow-up",
+  );
+  await driveHostedEvalTurn({
+    ...params,
+    promptIndex: 1,
+    prompt: "second authored prompt",
+  });
+
+  expect(inputs.map(getPromptIndex)).toEqual([0, 1, 2]);
+
+  const convexClient = new ConvexHttpClient("https://convex.example.com");
+  const actionSpy = vi
+    .spyOn(convexClient, "action")
+    .mockResolvedValue({ skipped: false });
+  const persisted = await persistEvalTraceFanout({
+    convexClient,
+    iterationId: "iteration-1",
+    messages: params.acc.traceMessageHistory,
+    spans: params.acc.capturedSpans,
+    prompts: [],
+  });
+
+  expect(persisted).toEqual({ persisted: true, turnsWritten: 3 });
+  expect(actionSpy.mock.calls.map(([action]) => String(action))).toEqual([
+    "testSuites:appendEvalTurnTrace",
+    "testSuites:appendEvalTurnTrace",
+    "testSuites:appendEvalTurnTrace",
+  ]);
+  expect(actionSpy.mock.calls.map(([, payload]) => payload)).toEqual([
+    expect.objectContaining({
+      turn: expect.objectContaining({
+        promptIndex: 0,
+        spans: [expect.objectContaining({ id: "engine-0" })],
+        sessionMessages: expect.arrayContaining([
+          expect.objectContaining({ role: "user", content: "authored prompt" }),
+        ]),
+      }),
+    }),
+    expect.objectContaining({
+      turn: expect.objectContaining({
+        promptIndex: 1,
+        spans: [expect.objectContaining({ id: "engine-1" })],
+        sessionMessages: expect.arrayContaining([
+          expect.objectContaining({ role: "user", content: "authored prompt" }),
+          expect.objectContaining({ role: "user", content: "widget follow-up" }),
+        ]),
+      }),
+    }),
+    expect.objectContaining({
+      turn: expect.objectContaining({
+        promptIndex: 2,
+        spans: [expect.objectContaining({ id: "engine-2" })],
+        sessionMessages: expect.arrayContaining([
+          expect.objectContaining({ role: "user", content: "authored prompt" }),
+          expect.objectContaining({ role: "user", content: "widget follow-up" }),
+          expect.objectContaining({
+            role: "user",
+            content: "second authored prompt",
+          }),
+        ]),
+      }),
+    }),
   ]);
 });
 
@@ -900,8 +1009,7 @@ describe("the turn's MCP routing record", () => {
 
   /** A completed turn whose trace carries `harnessMcpAtTurn` when given. */
   function engineCompletesTurn(harnessMcpAtTurn?: HarnessMcpAtTurn) {
-    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) => {
-      const { messages } = args[0] as { messages: unknown[] };
+    runAssistantTurnMock.mockImplementationOnce(async ({ messages }) => {
       return {
         messages: [...messages, { role: "assistant", content: "Done." }],
         newMessages: [{ role: "assistant", content: "Done." }],

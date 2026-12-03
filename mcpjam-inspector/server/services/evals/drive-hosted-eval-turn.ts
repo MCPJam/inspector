@@ -624,6 +624,8 @@ export async function driveHostedEvalTurn(
     isHarnessId(params.harness) &&
     getHarnessAdapter(params.harness).mcpNativeDelivery !== "web-connector";
   const cursorEvalContinuityDeferred = deferCursorEvalContinuity("eval", params.harness);
+  const latestPromptOnlyInput =
+    nativeSdkHarness && !cursorEvalContinuityDeferred;
   const pinned = acc.pendingNativeToolResults?.splice(0) ?? [];
   const pinnedStatuses = acc.pendingNativeStatusMessages?.splice(0) ?? [];
   const pinnedContext = [
@@ -639,7 +641,7 @@ export async function driveHostedEvalTurn(
     ? [...pinnedContext, { type: "text" as const, text: params.prompt }]
     : params.prompt;
   const inputMessages: ModelMessage[] =
-    nativeSdkHarness && !cursorEvalContinuityDeferred
+    latestPromptOnlyInput
       ? [{ role: "user", content: nativePrompt }]
       : [...acc.messageHistory];
 
@@ -1121,10 +1123,11 @@ export async function driveHostedEvalTurn(
   // ones being pushed here, and annotating a copy the accumulator already
   // holds would leave the persisted trace unprovenanced while the in-memory
   // one looked right.
-  const engineSpans = (turnResult.turnTrace?.spans ?? []).map((span) => ({
-    ...span,
-    promptIndex: params.promptIndex,
-  }));
+  const engineSpans = (turnResult.turnTrace?.spans ?? []).map((span) =>
+    latestPromptOnlyInput
+      ? { ...span, promptIndex: params.promptIndex }
+      : span,
+  );
   const turnSpans = [...traceCtx.recordedSpans, ...engineSpans];
   // The turn's OWN messages: the engine returns the full transcript, and
   // reconciling against all of it would try to match this turn's evidence
