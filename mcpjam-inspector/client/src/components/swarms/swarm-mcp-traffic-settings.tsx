@@ -3,6 +3,7 @@ import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
+import { Gauge } from "lucide-react";
 
 export interface SwarmMcpTrafficDraft {
   rate: string;
@@ -33,7 +34,14 @@ export function SwarmMcpTrafficSettings({
       className="rounded-xl border border-border px-4 py-3"
     >
       <div className="flex items-center justify-between gap-3">
-        <p id={`${id}-title`} className="text-sm font-medium">
+        <p
+          id={`${id}-title`}
+          className="flex items-center gap-2 text-sm font-medium"
+        >
+          <Gauge
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground"
+          />
           MCP request limits
         </p>
         <Button
