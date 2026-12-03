@@ -88,7 +88,8 @@ vi.mock("../runtime-skills.js", async (importOriginal) => ({
 vi.mock("../reconcile-skill-dirs.js", () => ({
   reconcileSkillDirs: vi.fn(async () => {}),
 }));
-vi.mock("../harness-proxy-token-client.js", () => ({
+vi.mock("../harness-proxy-token-client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../harness-proxy-token-client.js")>()),
   fetchHarnessProxyTokens: vi.fn(async () => ({
     ok: true,
     tokens: { "srv-a": "per-turn-token" },
@@ -160,6 +161,13 @@ const BUILT_IN = {
   supportedProtocolVersions: ["2025-06-18"],
 };
 
+const evalIteration = {
+  sourceType: "eval",
+  evalIterationId: "iteration-1",
+  evalExecutionAttemptId: "attempt-1",
+  evalHostConfigId: "host-config-1",
+};
+
 function turn(overrides: Record<string, unknown> = {}) {
   const messages: ModelMessage[] = [
     { role: "user", content: [{ type: "text", text: "write it" }] },
@@ -194,7 +202,7 @@ function turn(overrides: Record<string, unknown> = {}) {
 async function record(options: Record<string, unknown>) {
   const onConversationComplete = vi.fn(async () => ({ outcome: "saved" }));
   const onEngineError = vi.fn();
-  await runHarnessTurn(
+  const result = await runHarnessTurn(
     { ...options, onConversationComplete, onEngineError } as never,
     "none",
   );
@@ -202,7 +210,11 @@ async function record(options: Record<string, unknown>) {
   const done = onConversationComplete.mock.calls as unknown as Array<
     [ModelMessage[], { harnessMcpAtTurn?: Record<string, unknown> }]
   >;
-  return { messages: done[0]![0], receipt: done[0]![1].harnessMcpAtTurn };
+  return {
+    result,
+    messages: done[0]![0],
+    receipt: done[0]![1].harnessMcpAtTurn,
+  };
 }
 const configs = () =>
   harnessState.createHarness.mock.calls.map(
@@ -258,6 +270,9 @@ beforeEach(() => {
           bound: true,
           laneId: "lane-1",
           handles: { "srv-a": HANDLE },
+          ...(body.ownerType === "eval-case" && body.evalRunId
+            ? { harnessEvidence: { captureEnabled: true, gradingSource: "evidence" } }
+            : {}),
         });
       if (path === "/internal/v1/harness-forwarding/executions")
         return Response.json(
@@ -342,7 +357,7 @@ describe("the Cursor CLI on pass-through forwarding", () => {
   });
 
   it.each([
-    ["eval iteration", { sourceType: "eval", evalIterationId: "iteration-1" }],
+    ["eval iteration", evalIteration],
     ["journey run", { sourceType: "swarm", journeyRunId: "journey-run-1" }],
   ])("records the signed proxy for an %s", async (reason, overrides) => {
     const { receipt } = await record(turn(overrides));
@@ -352,6 +367,27 @@ describe("the Cursor CLI on pass-through forwarding", () => {
       profile: "client",
       reasons: [reason],
     });
+    expect(posted("/web/harness/forwarding/start")).toHaveLength(0);
+  });
+
+  it.each([
+    ["Quick", { ...evalIteration }],
+    ["saved Suite", { ...evalIteration, evalRunId: "run-1" }],
+  ])("keeps a hosted Cursor %s first prompt on main's per-turn proxy path", async (_surface, overrides) => {
+    const { result } = await record(
+      turn({ ...overrides, chatSessionId: undefined }),
+    );
+
+    expect(result.aborted).toBe(false);
+    expect(result.messageHistory.at(-1)).toMatchObject({
+      role: "assistant",
+      content: expect.arrayContaining([
+        expect.objectContaining({ type: "text", text: "done" }),
+      ]),
+    });
+    expect(configs()).toHaveLength(1);
+    expect(configs()[0]!.mcpServers).toHaveProperty(KEY);
+    expect(posted("/web/harness/session-state/bind-turn")).toHaveLength(0);
     expect(posted("/web/harness/forwarding/start")).toHaveLength(0);
   });
 
@@ -474,7 +510,7 @@ describe("a Cursor tool call that timed out", () => {
 
   it.each([
     ["the Playground, forwarded", {}],
-    ["an eval, on the signed proxy", { sourceType: "eval", evalIterationId: "iteration-1" }],
+    ["an eval, on the signed proxy", evalIteration],
   ])("is a tool error in %s, with Cursor's reason", async (_surface, overrides) => {
     const onToolResult = vi.fn();
     const { messages } = await record(turn({ ...overrides, onToolResult }));

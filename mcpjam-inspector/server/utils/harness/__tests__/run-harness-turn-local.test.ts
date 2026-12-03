@@ -557,6 +557,85 @@ describe("runHarnessTurn local continuity", () => {
     expect(harnessState.discardState).not.toHaveBeenCalled();
   });
 
+  it("drops stopped bridge coordinates when a local Eval resumes from disk", async () => {
+    const bridgeState = {
+      type: "resume-session",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: {
+        claudeSessionId: "claude-1",
+        bridge: { sandboxId: "local-session" },
+      },
+    };
+    vi.mocked(claimHarnessSessionState).mockResolvedValue({
+      ok: true,
+      leaseId: "lease-2",
+      stateVersion: 2,
+      fingerprintChanged: false,
+      state: {
+        harnessSessionId: "local-session",
+        computerId: "machine-1:runtime-1",
+        resumeState: bridgeState,
+      },
+    } as any);
+
+    const onEngineError = vi.fn();
+    const turnResult = await runHarnessTurn(
+      baseOptions({
+        sourceType: "eval",
+        chatSessionId: undefined,
+        evalIterationId: "iteration-1",
+        evalExecutionAttemptId: "attempt-1",
+        evalRunId: "run-1",
+        evalHostConfigId: "host-config-1",
+        evalRequireResume: true,
+        persistMode: "caller",
+        runtimeSecrets: [],
+        onEngineError,
+        harnessExecutionTarget: {
+          kind: "local-native",
+          machineId: "machine-1",
+          runtimeId: "runtime-1",
+          workspaceGrantId: "workspace-1",
+          permissionProfile: "read-only",
+          policyVersion: "v1",
+          grantToken: "grant",
+          actingUserId: "user-1",
+        },
+      }) as any,
+      "none",
+    );
+
+    expect(turnResult).toMatchObject({
+      messageHistory: expect.any(Array),
+      aborted: false,
+    });
+    expect(onEngineError).not.toHaveBeenCalled();
+    expect(harnessState.create).toHaveBeenCalled();
+    const resumeFrom = vi.mocked(harnessState.create).mock.calls.at(-1)?.[0]
+      ?.resumeFrom as typeof bridgeState;
+    expect(claimHarnessSessionState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        owner: expect.objectContaining({
+          projectId: "project-1",
+          evalIterationId: "iteration-1",
+          evalExecutionAttemptId: "attempt-1",
+          evalRunId: "run-1",
+          evalHostConfigId: "host-config-1",
+          evalLocalMachineId: "machine-1",
+          evalLocalRuntimeId: "runtime-1",
+          evalLocalWorkspaceGrantId: "workspace-1",
+        }),
+      }),
+    );
+    expect(resumeFrom).toMatchObject({
+      type: "resume-session",
+      data: { claudeSessionId: "claude-1" },
+    });
+    expect(resumeFrom.data.claudeSessionId).toBe("claude-1");
+    expect(resumeFrom.data).not.toHaveProperty("bridge");
+  });
+
   it("continues a paused approval with the same identity", async () => {
     resume(true);
     harnessState.continuations = [{ type: "tool-approval-response", approvalId: "approval-1", approved: true }];
@@ -1071,8 +1150,8 @@ describe("runHarnessTurn local continuity", () => {
   });
 
   it("discards state after a one-shot run without a continuity lane", async () => {
-    vi.mocked(prepareLocalHarnessTurn).mockResolvedValueOnce({ ok: true, prepared: { plan: { runtime: { runtimeId: "runtime-1" } }, permissionMode: "allow-edits", sandbox: {}, auth: {}, teardown: harnessState.teardown, discardState: harnessState.discardState } } as any);
-    await runHarnessTurn(baseOptions({ sourceType: "eval", chatSessionId: undefined }) as any, "none");
+    await runHarnessTurn(baseOptions({ chatSessionId: undefined }) as any, "none");
+    expect(claimHarnessSessionState).not.toHaveBeenCalled();
     expect(harnessState.session.destroy).toHaveBeenCalledOnce();
     expect(harnessState.teardown).toHaveBeenCalledOnce();
     expect(harnessState.discardState).toHaveBeenCalledOnce();
@@ -1321,7 +1400,11 @@ describe("runHarnessTurn local continuity", () => {
         harness: "codex",
         modelId: "openai/gpt-5.5",
         sourceType: "eval",
-        evalIterationId: "iteration-1",
+        ...(overrides.sourceType === "direct" ? {} : {
+          evalIterationId: "iteration-1",
+          evalExecutionAttemptId: "attempt-1",
+          evalHostConfigId: "host-config-1",
+        }),
         chatSessionId: undefined,
         harnessExecutionTarget: {
           kind: "local-native", machineId: "machine-1", runtimeId: "runtime-1",

@@ -158,10 +158,12 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     mcpClientManager: { getServerConfig: vi.fn() },
     selectedServers: [],
     requireToolApproval: false,
-    // "eval" keeps this suite focused on the box binding: the "swarm" owner
-    // lane additionally fail-closes on incomplete continuity identity, which is
-    // a different guarantee with its own coverage.
-    sourceType: "eval",
+    ...(overrides.sourceType ? {} : {
+      sourceType: "eval",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1",
+    }),
     harness: "claude-code",
     ...overrides,
   };
@@ -200,6 +202,7 @@ describe("runHarnessTurn — ephemeral sandbox binding (phase 6)", () => {
     const result = await runHarnessTurn(
       baseOptions({
         harnessSandboxBinding: BINDING,
+        sourceType: "direct",
         chatSessionId: "startup-chat",
         harnessStartupRequestId: requestId,
       }) as never,
@@ -252,7 +255,7 @@ describe("runHarnessTurn — ephemeral sandbox binding (phase 6)", () => {
 
   it("keeps the PERSONAL path unchanged when no binding is given", async () => {
     await runHarnessTurn(
-      baseOptions({ computerWorkdir: "/home/user/personal" }) as never,
+      baseOptions({ sourceType: "direct", chatSessionId: "chat-1", computerWorkdir: "/home/user/personal" }) as never,
       "none"
     );
 
@@ -279,6 +282,7 @@ describe("runHarnessTurn — ephemeral sandbox binding (phase 6)", () => {
     await runHarnessTurn(
       baseOptions({
         harnessSandboxBinding: BINDING,
+        sourceType: "scenario", scenarioId: "cb_1", chatSessionId: "chat-1",
         executionScope: {
           kind: "swarm",
           swarmId: "cb_1",
@@ -333,11 +337,12 @@ describe("runHarnessTurn — a new conversation's box is watched for a stale bak
     expect(watchNewBoxForStaleBake).not.toHaveBeenCalled();
   });
 
-  it("does not watch a persistent computer, or a box with no conversation lane", async () => {
+  it("does not watch a persistent computer, or an Eval attempt’s frozen box", async () => {
     firstTurnClaim();
     await runHarnessTurn(baseOptions(chat) as never, "none");
     expect(resolveHarnessSandbox).toHaveBeenCalledTimes(1);
-    // An eval box: no lane, and its run may have frozen an older default.
+    // A new Eval attempt can run on a frozen older box.
+    firstTurnClaim();
     await runHarnessTurn(
       baseOptions({ harnessSandboxBinding: BINDING }) as never,
       "none",
@@ -350,6 +355,7 @@ describe("runHarnessTurn — a scenario harness never takes a persistent compute
   it("throws a typed 409 before reserving anything when a scenario scope has no box", async () => {
     const thrown = await runHarnessTurn(
       baseOptions({
+        sourceType: "scenario", scenarioId: "cb_1", chatSessionId: "chat-1",
         executionScope: {
           kind: "swarm",
           swarmId: "cb_1",
@@ -558,6 +564,7 @@ describe("runHarnessTurn — a participant's broker refusal is participant-safe"
     await runHarnessTurn(
       baseOptions({
         harnessSandboxBinding: BINDING,
+        sourceType: "scenario", scenarioId: "cb_1", chatSessionId: "chat-1",
         executionScope: SCOPE,
         onEngineError,
         ...overrides,

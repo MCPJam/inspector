@@ -73,7 +73,7 @@ import {
 import type { ModelVisibleMcpToolResults } from "@mcpjam/sdk/host-config/internal";
 import { runHarnessTurn } from "./harness/run-harness-turn.js";
 import type { TrustedHarnessSandboxBinding } from "./harness/resolve-sandbox.js";
-import type { HarnessSessionCommitPayload } from "./harness/harness-session-state.js";
+import type { HarnessCallerSessionCommitPayload } from "./harness/harness-session-state.js";
 import { classifyStreamTurnResult, type TurnDispatchState, type TurnResult } from "./turn-result";
 import type { ExecutionScope } from "./execution-scope.js";
 import {
@@ -1245,6 +1245,11 @@ export interface MCPJamHandlerOptions {
   evalIterationId?: string;
   /** Send `traceparent` on this turn's MCP tool calls. Absent: none sent. */
   toolTraceContext?: ToolTraceContextPlan;
+  evalExecutionAttemptId?: string;
+  evalRunId?: string;
+  evalHostConfigId?: string;
+  /** Follow-up Eval prompts must restore their committed native checkpoint. */
+  evalRequireResume?: boolean;
   /**
    * Sink for the evidence decision the MINT reported for that iteration.
    *
@@ -1386,7 +1391,7 @@ export interface MCPJamHandlerOptions {
     turnTrace: PersistedTurnTrace,
     // §3: present only for chat-backed harness turns — the resume-state commit
     // to apply atomically with the transcript via /ingest-chat.
-    harnessSessionCommit?: HarnessSessionCommitPayload,
+    harnessSessionCommit?: HarnessCallerSessionCommitPayload,
     turnResult?: TurnResult,
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
   onStreamComplete?: (turnResult?: TurnResult) => Promise<void> | void;

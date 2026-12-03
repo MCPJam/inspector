@@ -856,7 +856,8 @@ export function buildCompareRunRecord(params: {
     modelLabel,
     provider,
     model,
-    status: result === "pending" ? "running" : "completed",
+    status: iteration.status === "pending" ? "running"
+      : iteration.status === "left_recording" ? "failed" : iteration.status,
     iteration,
     error,
     startedAt: startedAt ?? iteration.startedAt ?? iteration.createdAt,

@@ -20,6 +20,12 @@ type HarnessTestState = {
   finalText: string;
   session: {
     sessionId: string;
+    detach: Mock<() => Promise<{
+      type: "resume-session";
+      harnessId: string;
+      specificationVersion: "harness-v1";
+      data: Record<string, unknown>;
+    }>>;
     stop: Mock<() => Promise<Record<string, never>>>;
     destroy: Mock<() => Promise<void>>;
   };
@@ -32,6 +38,17 @@ const harnessState = vi.hoisted(() => {
     finalText: "",
     session: {
       sessionId: "session-1",
+      detach: vi.fn<() => Promise<{
+        type: "resume-session";
+        harnessId: string;
+        specificationVersion: "harness-v1";
+        data: Record<string, unknown>;
+      }>>(async () => ({
+        type: "resume-session",
+        harnessId: "claude-code",
+        specificationVersion: "harness-v1",
+        data: {},
+      })),
       stop: vi.fn<() => Promise<Record<string, never>>>(async () => ({})),
       destroy: vi.fn<() => Promise<void>>(async () => {}),
     },
@@ -206,6 +223,13 @@ function options(
     requireToolApproval: false,
     sourceType: "eval",
     harness: "claude-code",
+    evalIterationId: "iteration-1",
+    evalExecutionAttemptId: "attempt-1",
+    evalHostConfigId: "host-config-1",
+    harnessSandboxBinding: {
+      sandboxRowId: "sandbox-row-1",
+      sandboxId: "sandbox-1",
+    },
     harnessToolPolicy: { "srv-a": snapshot },
     harnessMcpProxy: {
       plane: "web-authorized",

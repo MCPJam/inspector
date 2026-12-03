@@ -169,7 +169,10 @@ import {
   sanitizeWidgetForBackend,
 } from "@/shared/widget-snapshot";
 import { resolveWebAuthorizedHarnessStrategy } from "../../utils/harness/harness-proxy-strategy.js";
-import type { HarnessSessionCommitPayload } from "../../utils/harness/harness-session-state.js";
+import {
+  assertChatHarnessSessionCommit,
+  type HarnessSessionCommitPayload,
+} from "../../utils/harness/harness-session-state.js";
 import {
   failedHarnessPersist,
   hasConfirmedTraceReceipt,
@@ -2823,14 +2826,17 @@ export async function drainAssistantTurn(
     }
 
     if (result.turnResult?.state !== "finished") {
+      const chatHarnessSessionCommit = assertChatHarnessSessionCommit(
+        result.harnessSessionCommit,
+      );
       throw new RecordedAssistantTurnError(
         describeTurnResult(result.turnResult),
         {
           history,
           turnTrace: result.turnTrace,
           modelSource: rt.modelSource,
-          ...(result.harnessSessionCommit
-            ? { harnessSessionCommit: result.harnessSessionCommit }
+          ...(chatHarnessSessionCommit
+            ? { harnessSessionCommit: chatHarnessSessionCommit }
             : {}),
         },
       );
@@ -2967,15 +2973,18 @@ export async function drainAssistantTurn(
   });
   if (turnFailure && !args.abortSignal?.aborted) {
     const failed = (message: string) => {
+      const chatHarnessSessionCommit = assertChatHarnessSessionCommit(
+        result.harnessSessionCommit,
+      );
       const error = new RecordedAssistantTurnError(message, {
         history: result.messages,
         turnTrace: result.turnTrace,
         modelSource: rt.modelSource,
+        ...(chatHarnessSessionCommit
+          ? { harnessSessionCommit: chatHarnessSessionCommit }
+          : {}),
         ...(result.harnessRequestId
           ? { harnessRequestId: result.harnessRequestId }
-          : {}),
-        ...(result.harnessSessionCommit
-          ? { harnessSessionCommit: result.harnessSessionCommit }
           : {}),
       });
       // Keep classification even mid-turn, but retry only when no evidence was produced.
@@ -3011,6 +3020,9 @@ export async function drainAssistantTurn(
   }
 
   await rt.finalizeUsage(result); // no-op for hosted engines
+  const chatHarnessSessionCommit = assertChatHarnessSessionCommit(
+    result.harnessSessionCommit,
+  );
   return {
     history: result.messages,
     turnTrace: result.turnTrace,
@@ -3020,8 +3032,8 @@ export async function drainAssistantTurn(
       : {}),
     // Surfaced from the harness turn (undefined for the emulated engine) so the
     // caller can ride it into its transcript persist.
-    ...(result.harnessSessionCommit
-      ? { harnessSessionCommit: result.harnessSessionCommit }
+    ...(chatHarnessSessionCommit
+      ? { harnessSessionCommit: chatHarnessSessionCommit }
       : {}),
   };
 }
