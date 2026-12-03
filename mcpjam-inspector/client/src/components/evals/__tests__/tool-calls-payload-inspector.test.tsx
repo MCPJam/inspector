@@ -386,6 +386,43 @@ describe("ToolCallsPayloadInspector", () => {
     },
   );
 
+  it("preserves argument comparisons when an MCP tool named loadSkill uses an account alias", () => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: { message: "expected" } }]}
+        actual={[
+          { toolName: "loadSkill", arguments: {}, toolCallId: "account-call" },
+          { toolName: "echo", arguments: { message: "observed" } },
+        ]}
+        traceMessages={[]}
+        traceSpans={[
+          {
+            id: "account-span",
+            name: "fixture_loadSkill",
+            category: "tool",
+            startMs: 0,
+            endMs: 1,
+            toolCallId: "account-call",
+            toolName: "fixture_loadSkill",
+            toolOrigin: "mcp",
+          },
+        ]}
+        comparisonOptions={{ toolCallOrder: "ignore", maxExtraToolCalls: 0 }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "1 loadSkill The iteration exceeded the allowed number of extra calls.",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "2 echo Arguments didn’t match the expectation.",
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("compares an explicitly expected skill call after skipping an exempt one", () => {
     const expectedCalls = [
       { toolName: "loadSkill", arguments: { name: "pdf" } },

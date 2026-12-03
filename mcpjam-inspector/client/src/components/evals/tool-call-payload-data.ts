@@ -131,21 +131,25 @@ function matchableCallIndices(
   const allIndices = actual.map((_, index) => index);
   if (!actual.some(isUnassertedSkill)) return allIndices;
 
-  const externalSkills = new Set<string>();
-  for (const { category, toolName, toolOrigin } of traceSpans) {
-    if (category !== "tool" || !toolName || !isSkillToolName(toolName))
-      continue;
-    if (toolOrigin === "builtin") {
+  const externalCallIds = new Set<string>();
+  const externalToolNames = new Set<string>();
+  for (const { category, toolName, toolOrigin, toolCallId } of traceSpans) {
+    if (category !== "tool") continue;
+    if (toolOrigin === "builtin" && toolName && isSkillToolName(toolName)) {
       return allIndices.filter((index) => !isUnassertedSkill(actual[index]));
     }
     if (toolOrigin === "mcp" || toolOrigin === "native") {
-      externalSkills.add(toolName);
+      if (toolCallId) externalCallIds.add(toolCallId);
+      if (toolName) externalToolNames.add(toolName);
     }
   }
-  // Some stored traces lack tool origins. A name alone cannot distinguish
-  // an exempt skill call from a tool a server supplied.
+  // Account routing stores the server tool name on the actual call while
+  // the trace can keep the model-facing alias under the same call ID.
   return actual.some(
-    (call) => isUnassertedSkill(call) && !externalSkills.has(call.toolName),
+    (call) =>
+      isUnassertedSkill(call) &&
+      !externalToolNames.has(call.toolName) &&
+      !(call.toolCallId && externalCallIds.has(call.toolCallId)),
   )
     ? null
     : allIndices;
