@@ -4309,6 +4309,67 @@ describe("useServerState auth mode regressions", () => {
     );
   });
 
+  it("cancels Auto authorization across tabs only for the disconnected saved server", async () => {
+    const { deleteServer } = await import("@/state/mcp-api");
+    vi.mocked(deleteServer).mockResolvedValue({ success: true });
+    reconnectServerMock.mockResolvedValue({
+      success: false,
+      error: "Authorization required",
+      oauthRequired: true,
+    });
+    const appState = createAppState();
+    appState.projects.default.sharedProjectId = "project_default";
+    appState.projects.default.servers["demo-server"].authMethod = "auto";
+    const server = {
+      _id: "srv_demo",
+      name: "demo-server",
+      projectId: "project_default",
+    };
+    const sibling = { ...server, _id: "srv_sibling", projectId: "project_sibling" };
+    const siblingState = createAppState();
+    siblingState.projects.default.sharedProjectId = sibling.projectId;
+    siblingState.projects.default.servers["demo-server"].authMethod = "auto";
+    const options = { activeProjectServersFlat: [sibling, server] };
+    const dispatchA = vi.fn();
+    const tabA = renderUseServerState(dispatchA, appState, options);
+    const tabB = renderUseServerState(vi.fn(), appState, options);
+    const siblingTab = renderUseServerState(vi.fn(), siblingState, options);
+
+    let reconnect!: ReturnType<
+      typeof tabA.result.current.reconnectServerWithResult
+    >;
+    act(() => {
+      reconnect = tabA.result.current.reconnectServerWithResult("demo-server");
+    });
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(1);
+    });
+    act(() => {
+      void siblingTab.result.current.reconnectServerWithResult("demo-server");
+    });
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(2);
+    });
+    const siblingPrompt = useAutoOAuthAuthorizationStore.getState().queue[1];
+
+    await act(async () => {
+      await tabB.result.current.handleDisconnect("demo-server");
+    });
+
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toEqual([
+        siblingPrompt,
+      ]);
+    });
+    await expect(reconnect).resolves.toMatchObject({ status: "superseded" });
+    expect(dispatchA).toHaveBeenCalledWith({
+      type: "DISCONNECT",
+      name: "demo-server",
+    });
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+    expect(deleteServer).toHaveBeenCalledTimes(1);
+  });
+
   it("does not ask for Auto authorization when a probe finishes after unmount", async () => {
     type ProbeResult = {
       success: false;

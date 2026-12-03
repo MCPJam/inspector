@@ -3783,7 +3783,9 @@ export default function App() {
     const serverNames = Object.keys(appState.servers);
     const cleanupPromise = Promise.allSettled([
       Promise.allSettled(
-        serverNames.map((serverName) => handleDisconnect(serverName)),
+        serverNames.map((serverName) =>
+          handleDisconnect(serverName, { localOnly: true }),
+        ),
       ),
       disconnectAllRuntimeServers(),
     ]);

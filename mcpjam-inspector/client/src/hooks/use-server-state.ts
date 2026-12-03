@@ -1018,12 +1018,22 @@ export function useServerState({
   }
 
   const oauthCallbackHandledRef = useRef(new Set<string>());
-  const { getOpToken, nextOpToken, isStaleOp, requestAutoOAuthAuthorization } =
-    useServerConnectionOperations(
-      effectiveProjects[effectiveActiveProjectId]?.sharedProjectId ??
-        effectiveActiveProjectId,
-      activeProjectServersFlat,
-    );
+  const onCrossTabDisconnect = useCallback(
+    (name: string) => dispatch({ type: "DISCONNECT", name }),
+    [dispatch],
+  );
+  const {
+    getOpToken,
+    nextOpToken,
+    isStaleOp,
+    requestAutoOAuthAuthorization,
+    publishDisconnect,
+  } = useServerConnectionOperations(
+    effectiveProjects[effectiveActiveProjectId]?.sharedProjectId ??
+      effectiveActiveProjectId,
+    activeProjectServersFlat,
+    onCrossTabDisconnect,
+  );
   // The op token each project's server was removed at. A connect holding that
   // token deletes the row its in-flight save creates, which the removal missed.
   // A later connect for it clears that: both saves land on one row.
@@ -5481,12 +5491,13 @@ export function useServerState({
   );
 
   const handleDisconnect = useCallback(
-    async (serverName: string) => {
+    async (serverName: string, options?: { localOnly?: boolean }) => {
       checkWasConnectedRef.current.delete(serverName);
       const queuedScope = tryResolveProjectServer(serverName);
       if (queuedScope)
         serverCheckQueue.cancelServer(queuedScope.projectId, serverName);
       nextOpToken(serverName);
+      if (!options?.localOnly) publishDisconnect(serverName);
       // The op token bump makes an in-flight Auto connect return without
       // clearing its marker; clear it here so the next connect re-prompts.
       clearAutoOAuthEscalation(serverName);
@@ -5509,7 +5520,7 @@ export function useServerState({
         });
       }
     },
-    [clearAutoOAuthEscalation, dispatch, logger, nextOpToken],
+    [clearAutoOAuthEscalation, dispatch, logger, nextOpToken, publishDisconnect],
   );
 
   // Runtime-only counterpart to `handleDisconnect`. Just flips the in-memory
@@ -5564,7 +5575,7 @@ export function useServerState({
           getOpToken(serverName),
         );
       }
-      await handleDisconnect(serverName);
+      await handleDisconnect(serverName, { localOnly: true });
       if (options?.removeFromCloud === false) {
         cleanupServerLocalArtifacts(serverName);
         dispatch({ type: "REMOVE_SERVER", name: serverName });
@@ -6909,7 +6920,7 @@ export function useServerState({
             removeFromCloud: false,
           });
         } else if (isRename) {
-          await handleDisconnect(originalServerName);
+          await handleDisconnect(originalServerName, { localOnly: true });
         }
 
         const updatedServer: ServerWithName = {
@@ -7077,7 +7088,7 @@ export function useServerState({
       if (isRename && !renameTarget) {
         await handleRemoveServer(originalServerName, { removeFromCloud: false });
       } else {
-        await handleDisconnect(originalServerName);
+        await handleDisconnect(originalServerName, { localOnly: true });
       }
       let configSaved = false;
       await handleConnect(formData, {
