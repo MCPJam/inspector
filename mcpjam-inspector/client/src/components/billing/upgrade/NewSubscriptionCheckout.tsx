@@ -76,12 +76,8 @@ export function NewSubscriptionCheckout(props: {
   onTotals: (totals: StripeTotals | null) => void;
   /** Stripe took the payment without leaving the page. */
   onPaid: (ticket: UpgradeReturnTicket) => void;
-  /**
-   * Set when Stripe redirected back after a bank payment. The open session
-   * says how it went: `complete` is still settling, `open` needs a retry.
-   */
+  /** Set after a bank redirect: `complete` is settling, `open` needs a retry. */
   resumed?: boolean;
-  /** The session the return ticket recorded at submit. */
   resumeSession?: StoredCheckoutSession;
   onResumed?: (outcome: "complete" | "retry") => void;
   /** True while a payment is in flight, so the page can lock the interval. */
@@ -104,9 +100,7 @@ export function NewSubscriptionCheckout(props: {
   const latest = useRef(props);
   latest.current = props;
 
-  // Stripe can't swap prices on a live session, so the parent keys this
-  // component by interval. Child refs attach before this one, so every
-  // mount target exists here.
+  // Stripe can't swap prices on a live session; the parent keys this by interval.
   const startCheckout = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node) return;
@@ -152,8 +146,7 @@ export function NewSubscriptionCheckout(props: {
       void (async () => {
         try {
           let started: Awaited<ReturnType<typeof start>> | null = null;
-          // After a redirect, only a session Stripe reports complete is
-          // settling. An open one, or one that can't be read, gets a form.
+          // After a redirect, only a session Stripe reports complete settles.
           if (latest.current.resumed) {
             const stored = latest.current.resumeSession ?? null;
             let retryMessage = REDIRECT_UNREADABLE;
@@ -183,7 +176,6 @@ export function NewSubscriptionCheckout(props: {
                 reason: "redirect_incomplete",
               });
             }
-            // An expired session can't take a payment; start a new one.
             if (status === "expired") started = null;
           }
           const { checkout: elements, actions } =
@@ -287,7 +279,11 @@ export function NewSubscriptionCheckout(props: {
         onClick={() => void submit()}
         data-testid="upgrade-submit"
       >
-        {submitting ? <ProcessingLabel /> : `Subscribe, ${props.dueToday}`}
+        {submitting ? (
+          <ProcessingLabel />
+        ) : (
+          <span>Subscribe, {props.dueToday}</span>
+        )}
       </Button>
       <p className="text-xs text-foreground/80">
         By subscribing you agree to the{" "}
