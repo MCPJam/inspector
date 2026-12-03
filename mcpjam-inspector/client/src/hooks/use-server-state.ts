@@ -1018,8 +1018,8 @@ export function useServerState({
   }
 
   const oauthCallbackHandledRef = useRef(new Set<string>());
+  const checkWasConnectedRef = useRef(new Map<string, boolean>());
   const {
-    checkWasConnectedRef,
     getOpToken,
     nextOpToken,
     isStaleOp,
@@ -1030,6 +1030,7 @@ export function useServerState({
       effectiveActiveProjectId,
     activeProjectServersFlat,
     previewedHostIdForToast,
+    checkWasConnectedRef,
     dispatch,
   );
   // The op token each project's server was removed at. A connect holding that

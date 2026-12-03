@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, type Dispatch } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type Dispatch,
+  type RefObject,
+} from "react";
 import { tryResolveProjectServer } from "@/lib/apis/web/context";
 import { confirmAutoOAuthEscalation } from "@/lib/oauth/auto-oauth-escalation";
 import { indexProjectServersByName } from "@/lib/project-servers-by-name";
@@ -15,9 +21,9 @@ export function useServerConnectionOperations(
   projectId: string,
   servers: RemoteServer[] | undefined,
   previewedHostId: string | null | undefined,
+  checkWasConnectedRef: RefObject<Map<string, boolean>>,
   dispatch: Dispatch<AppAction>,
 ) {
-  const checkWasConnectedRef = useRef(new Map<string, boolean>());
   const queueScope = useRef<{ projectId: string; hostId: typeof previewedHostId }>(
     null,
   );
@@ -97,7 +103,7 @@ export function useServerConnectionOperations(
       channel?.close();
       for (const name of serverTokens.keys()) nextOpToken(name);
     };
-  }, [dispatch, nextOpToken]);
+  }, [checkWasConnectedRef, dispatch, nextOpToken]);
 
   useEffect(() => {
     const scope = queueScope.current;
@@ -161,7 +167,6 @@ export function useServerConnectionOperations(
   );
 
   return {
-    checkWasConnectedRef,
     getOpToken,
     nextOpToken,
     isStaleOp,
