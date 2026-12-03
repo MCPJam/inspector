@@ -1128,9 +1128,20 @@ export function SuiteIterationsView({
     cases: EvalExportCaseInput[];
   } | null>(null);
   const [tracesExportOpen, setTracesExportOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
+  const [shareRunId, setShareRunId] = useState<string | null>(null);
+  const shareReportTrigger = useRef<HTMLButtonElement | null>(null);
   const unifiedShareEvals =
     useFeatureFlagEnabled("unified-share-evals") === true;
+  const onShareReport =
+    unifiedShareEvals &&
+    (selectedRunDetails?.status === "completed" ||
+      selectedRunDetails?.status === "failed" ||
+      selectedRunDetails?.status === "timed_out")
+      ? (trigger: HTMLButtonElement | null = null) => {
+          shareReportTrigger.current = trigger;
+          setShareRunId(selectedRunDetails._id);
+        }
+      : undefined;
 
   const convex = useConvex();
   const replaySummaryRun = useCallback(
@@ -1988,13 +1999,7 @@ export function SuiteIterationsView({
         )
       }
       onShare={
-        unifiedShareEvals &&
-        selectedRunDetails &&
-        (selectedRunDetails.status === "completed" ||
-          selectedRunDetails.status === "failed" ||
-          selectedRunDetails.status === "timed_out")
-          ? () => setShareOpen(true)
-          : undefined
+        !showEvaluateRunPage && onShareReport ? () => onShareReport() : undefined
       }
       currentSuiteJudgeConfig={suite.judgeConfig ?? null}
       source={getRunMetricSource(selectedRunDetails, suite.source)}
@@ -2509,6 +2514,7 @@ export function SuiteIterationsView({
               >
                 <EvaluateRunPage
                   suiteName={suite.name}
+                  onShareReport={onShareReport}
                   onOpenComparison={() =>
                     navigation.toRunDetail(
                       suite._id,
@@ -3536,10 +3542,19 @@ export function SuiteIterationsView({
           runChatSessionIds={runChatSessionIds}
         />
       ) : null}
-      {unifiedShareEvals && selectedRunDetails ? (
+      {onShareReport && selectedRunDetails ? (
         <ShareDialog
-          open={shareOpen}
-          onOpenChange={setShareOpen}
+          open={shareRunId === selectedRunDetails._id}
+          onOpenChange={(open) => {
+            if (!open) setShareRunId(null);
+          }}
+          onCloseAutoFocus={(event) => {
+            const trigger = shareReportTrigger.current;
+            shareReportTrigger.current = null;
+            if (!trigger?.isConnected) return;
+            event.preventDefault();
+            trigger.focus();
+          }}
           title="Share eval run"
           description="A frozen redacted snapshot. Guests who redeem the link are auditable browser sessions, not verified individuals."
         >
