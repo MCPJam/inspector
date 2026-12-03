@@ -206,7 +206,10 @@ describe("protocol checks that run out of time", () => {
     const listTools = vi
       .fn()
       .mockRejectedValueOnce(requestTimeout)
-      .mockResolvedValueOnce({ tools: [] });
+      // A listed tool, so Tool Input Schemas Valid has a schema to pass.
+      .mockResolvedValueOnce({
+        tools: [{ name: "echo", inputSchema: { type: "object" } }],
+      });
     const listPrompts = vi.fn().mockRejectedValue(requestTimeout);
     const listResources = vi.fn().mockResolvedValue({ resources: [] });
     serveManager({ listTools, listPrompts, listResources });
