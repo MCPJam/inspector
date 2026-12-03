@@ -4,10 +4,17 @@ import {
   commitHarnessSessionState,
   getHarnessResumeEligibility,
   heartbeatHarnessSessionState,
+  bindHarnessSessionTurn,
+  sessionClaimConflictMessage,
   markUncommittedHarnessLaneUnknown,
   type HarnessOwnerRef,
   type HarnessResumePayload,
 } from "../harness-session-state";
+import {
+  commitEvalHarnessTurnCheckpoint,
+  EvalHarnessCheckpointCommitError,
+} from "../eval-harness-continuity";
+import { deadlineClockOf } from "../../run-supervisor/deadline";
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const ORIGINAL_URL = process.env.CONVEX_HTTP_URL;
@@ -16,6 +23,18 @@ const OWNER: HarnessOwnerRef = {
   harnessId: "claude-code",
   ownerType: "direct-chat",
   chatSessionId: "c1",
+};
+const EVAL_OWNER: HarnessOwnerRef = {
+  projectId: "p1",
+  harnessId: "cursor",
+  ownerType: "eval-case",
+  evalIterationId: "iteration-1",
+  evalExecutionAttemptId: "attempt-1",
+  evalRunId: "run-1",
+  evalHostConfigId: "host-config-1",
+  evalSandboxRowId: "sandbox-row-1",
+  evalSandboxId: "provider-sandbox-1",
+  modelId: "cursor/auto",
 };
 
 beforeEach(() => {
@@ -119,16 +138,26 @@ describe("claimHarnessSessionState", () => {
     expect(body.scenarioId).toBe("cb_1");
   });
 
-  it("surfaces a 409 (turn in progress) as ok:false with status", async () => {
-    mockFetch(
-      () =>
-        new Response(
-          JSON.stringify({
-            ok: false,
-            error: "A turn is already running for this chat.",
-          }),
-          { status: 409 },
-        ),
+  it.each([
+    [
+      "harness_turn_in_progress",
+      "This turn is still running. Wait for it to finish before sending another message.",
+    ],
+    [
+      "harness_turn_result_unknown",
+      "Couldn't confirm whether the previous turn's action completed. Start a new chat before trying it again.",
+    ],
+    [
+      "harness_approval_expired",
+      "This approval has ended. Send a new message to request the action again.",
+    ],
+  ])(
+    "parses the %s HTTP 409 reason into distinct recovery copy",
+    async (reason, copy) => {
+    mockFetch(() =>
+      new Response(JSON.stringify({ ok: false, error: reason }), {
+        status: 409,
+      }),
     );
     const res = await claimHarnessSessionState({
       owner: OWNER,
@@ -138,9 +167,10 @@ describe("claimHarnessSessionState", () => {
       leaseTtlMs: 300000,
       bearer: "t",
     });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.status).toBe(409);
-  });
+    expect(res).toEqual({ ok: false, status: 409, error: reason });
+      expect(sessionClaimConflictMessage(res.ok ? undefined : res.error)).toBe(copy);
+    },
+  );
 });
 
 it("marks an unknown terminal result with request identity, not a receipt shortcut", async () => {
@@ -181,6 +211,57 @@ it("marks an unknown terminal result with request identity, not a receipt shortc
   });
   expect(body).not.toHaveProperty("turnId");
   expect(commit).not.toHaveProperty("requestId");
+});
+
+describe("bindHarnessSessionTurn", () => {
+  const args = {
+    owner: EVAL_OWNER,
+    leaseId: "lease-1",
+    turnId: "turn-1",
+    servers: [{ serverId: "srv-a", policyDigest: "digest-1" }],
+    bearer: "tok",
+  };
+
+  it("fails closed when Eval binding omits its frozen evidence decision", async () => {
+    mockFetch(() => Response.json({
+      ok: true,
+      bound: true,
+      handles: { "srv-a": "handle-1" },
+    }));
+    await expect(bindHarnessSessionTurn(args)).resolves.toMatchObject({
+      ok: false,
+      status: 502,
+      error: "The session binding returned no frozen Eval evidence decision.",
+    });
+  });
+
+  it("returns the backend-frozen Eval evidence decision with the handle", async () => {
+    mockFetch(() => Response.json({
+      ok: true,
+      bound: true,
+      handles: { "srv-a": "handle-1" },
+      harnessEvidence: { captureEnabled: false, gradingSource: "narration" },
+    }));
+    await expect(bindHarnessSessionTurn(args)).resolves.toEqual({
+      ok: true,
+      handles: { "srv-a": "handle-1" },
+      harnessEvidence: { captureEnabled: false, gradingSource: "narration" },
+    });
+  });
+
+  it("allows quick Eval session binding without suite evidence", async () => {
+    mockFetch(() => Response.json({
+      ok: true,
+      bound: true,
+      handles: { "srv-a": "handle-1" },
+    }));
+    await expect(
+      bindHarnessSessionTurn({
+        ...args,
+        owner: { ...EVAL_OWNER, evalRunId: undefined },
+      }),
+    ).resolves.toEqual({ ok: true, handles: { "srv-a": "handle-1" } });
+  });
 });
 
 describe("heartbeatHarnessSessionState — tri-state liveness", () => {
@@ -305,5 +386,190 @@ describe("commitHarnessSessionState", () => {
       bearer: "t",
     });
     expect(ok).toBe(false);
+  });
+});
+
+describe("commitEvalHarnessTurnCheckpoint transport deadlines", () => {
+  const checkpoint = {
+    ...EVAL_OWNER,
+    leaseId: "lease-1",
+    expectedStateVersion: 1,
+    harnessSessionId: "session-1",
+    resumeState: { type: "resume-session", data: {} },
+    computerId: "sandbox-row-1",
+    runtimeFingerprint: "fp",
+  };
+
+  it("preserves the turn deadline when the real session-state fetch aborts", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const signal = init?.signal;
+      if (!signal) throw new Error("Expected the session-state request signal");
+      if (signal.aborted) throw signal.reason;
+      await new Promise<never>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+      throw new Error("unreachable");
+    }));
+
+    const error = await commitEvalHarnessTurnCheckpoint(
+      checkpoint,
+      "Bearer eval-token",
+      EVAL_OWNER,
+      undefined,
+      25,
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(EvalHarnessCheckpointCommitError);
+    expect(deadlineClockOf(error)).toBe("turn");
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps independent user cancellation distinct from a turn deadline", async () => {
+    let requestStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      requestStarted = resolve;
+    });
+    vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const signal = init?.signal;
+      if (!signal) throw new Error("Expected the session-state request signal");
+      requestStarted();
+      if (signal.aborted) throw signal.reason;
+      await new Promise<never>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+      throw new Error("unreachable");
+    }));
+    const controller = new AbortController();
+    const cancellationReason = new DOMException("User cancelled", "AbortError");
+    const pending = commitEvalHarnessTurnCheckpoint(
+      checkpoint,
+      "Bearer eval-token",
+      EVAL_OWNER,
+      controller.signal,
+      30_000,
+    ).catch((cause: unknown) => cause);
+    await started;
+    controller.abort(cancellationReason);
+    const error = await pending;
+
+    expect(error).toBeInstanceOf(EvalHarnessCheckpointCommitError);
+    expect(deadlineClockOf(error)).toBeUndefined();
+    if (!(error instanceof EvalHarnessCheckpointCommitError)) throw new Error("Expected checkpoint commit error");
+    expect(error.cause).toBe(cancellationReason);
+  });
+
+  it("rejects an oversized checkpoint before sending it", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const largeCheckpoint = {
+      ...checkpoint,
+      resumeState: {
+        type: "resume-session",
+        data: { transcript: "x".repeat(800 * 1024) },
+      },
+    };
+
+    const error = await commitEvalHarnessTurnCheckpoint(
+      largeCheckpoint,
+      "Bearer eval-token",
+      EVAL_OWNER,
+      undefined,
+      30_000,
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(EvalHarnessCheckpointCommitError);
+    expect(deadlineClockOf(error)).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the independent 30-second save cap distinct from the turn deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      let requestStarted!: () => void;
+      let requestSignal: AbortSignal | undefined;
+      const started = new Promise<void>((resolve) => {
+        requestStarted = resolve;
+      });
+      vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const signal = init?.signal;
+        if (!signal) throw new Error("Expected the session-state request signal");
+        requestSignal = signal;
+        requestStarted();
+        if (signal.aborted) throw signal.reason;
+        await new Promise<never>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+        throw new Error("unreachable");
+      }));
+
+      const pending = commitEvalHarnessTurnCheckpoint(
+        checkpoint,
+        "Bearer eval-token",
+        EVAL_OWNER,
+        undefined,
+        45_000,
+      ).catch((cause: unknown) => cause);
+      await started;
+      await vi.advanceTimersByTimeAsync(30_000);
+      const error = await pending;
+
+      expect(error).toBeInstanceOf(EvalHarnessCheckpointCommitError);
+      expect(deadlineClockOf(error)).toBeUndefined();
+      expect(globalThis.fetch).toHaveBeenCalledOnce();
+      if (!(error instanceof EvalHarnessCheckpointCommitError)) throw new Error("Expected checkpoint commit error");
+      expect(error.cause).toBe(requestSignal?.reason);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("aborts a hung authorization at the independent save cap", async () => {
+    vi.useFakeTimers();
+    const abortSpy = vi.spyOn(AbortController.prototype, "abort");
+    try {
+      let authorizationStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        authorizationStarted = resolve;
+      });
+      const pending = commitEvalHarnessTurnCheckpoint(
+        checkpoint,
+        () => {
+          authorizationStarted();
+          return new Promise<string>(() => {});
+        },
+        EVAL_OWNER,
+        undefined,
+        45_000,
+      ).catch((cause: unknown) => cause);
+      await started;
+      await vi.advanceTimersByTimeAsync(30_000);
+      const error = await pending;
+      const saveCapReason = abortSpy.mock.calls
+        .map(([reason]) => reason)
+        .find((reason) => reason instanceof DOMException && reason.message === "Eval checkpoint save cap expired");
+
+      expect(error).toBeInstanceOf(EvalHarnessCheckpointCommitError);
+      expect(deadlineClockOf(error)).toBeUndefined();
+      expect(saveCapReason).toBeDefined();
+      if (!(error instanceof EvalHarnessCheckpointCommitError)) throw new Error("Expected checkpoint commit error");
+      expect(error.cause).toBe(saveCapReason);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a storage refusal distinct from a turn deadline", async () => {
+    mockFetch(async () => Response.json({ ok: false, error: "storage refused" }, { status: 503 }));
+
+    const error = await commitEvalHarnessTurnCheckpoint(
+      checkpoint,
+      "Bearer eval-token",
+      EVAL_OWNER,
+      undefined,
+      30_000,
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(EvalHarnessCheckpointCommitError);
+    expect(deadlineClockOf(error)).toBeUndefined();
   });
 });

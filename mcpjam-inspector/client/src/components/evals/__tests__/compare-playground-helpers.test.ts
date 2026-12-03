@@ -1095,6 +1095,19 @@ describe("compare-playground-helpers", () => {
     expect(record.metrics.mismatchCount).toBeNull();
   });
 
+  it.each([
+    ["pending", "running"], ["running", "running"], ["setup_failed", "setup_failed"],
+    ["timed_out", "timed_out"], ["completed", "completed"],
+  ] as const)("keeps a streamed %s iteration in the %s state", (status, expected) => {
+    const iteration = {
+      ...makeIteration({ id: "quick", modelValue: "openai/test", createdAt: 100, result: "failed" }),
+      status,
+    };
+    const record = buildCompareRunRecord({ modelValue: "openai/test", modelLabel: "Test", iteration });
+    expect(record.status).toBe(expected);
+    expect(record.iteration).toBe(iteration);
+  });
+
   it("resolves an iteration model value from the snapshot", () => {
     expect(
       resolveIterationModelValue({

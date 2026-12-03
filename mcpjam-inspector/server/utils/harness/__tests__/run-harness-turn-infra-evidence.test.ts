@@ -160,7 +160,13 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     mcpClientManager: { getServerConfig: vi.fn() },
     selectedServers: [],
     requireToolApproval: false,
-    sourceType: "eval",
+    ...(overrides.sourceType === "direct" ? { chatSessionId: "chat-1" } : {
+      sourceType: "eval",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1",
+      harnessSandboxBinding: { sandboxRowId: "sandbox-row-1", sandboxId: "sandbox-1" },
+    }),
     harness: "claude-code",
     ...overrides,
   };
@@ -270,7 +276,7 @@ describe("runHarnessTurn — structured failure evidence", () => {
     vi.mocked(resolveHarnessSandbox).mockRejectedValueOnce(
       new HarnessSandboxResolutionError("computer is not ready", 503),
     );
-    const [event] = await runAndCapture();
+    const [event] = await runAndCapture({ sourceType: "direct" });
     expect(event).toMatchObject({
       phase: "setup",
       infra: {

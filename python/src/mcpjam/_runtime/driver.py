@@ -29,10 +29,11 @@ from .errors import (
     DriverExitedError,
     DriverProtocolError,
     DriverTimeoutError,
+    NodeStartError,
     SyncCallInLoopError,
     error_from_rpc,
 )
-from .locate import driver_path, node_path
+from .locate import driver_path, node_floor, node_path, required_node_major, uses_bundled_node
 from .redaction import redact
 
 _T = TypeVar("_T")
@@ -68,6 +69,19 @@ def _package_version() -> str:
         return metadata.version("mcpjam")
     except metadata.PackageNotFoundError:
         return "0.0.0"
+
+
+def _start_failure(error: Exception, detail: str) -> Exception:
+    """The error for a Node that couldn't start: on a system below the bundled
+    Node's floor, one that names the floor; otherwise ``error`` itself."""
+    floor = node_floor() if uses_bundled_node() else None
+    if floor is None:
+        return error
+    output = f" Node said:\n{detail}" if detail else ""
+    return NodeStartError(
+        f"{floor} Upgrade the system, or install Node {required_node_major()} or newer and set "
+        f"MCPJAM_NODE_PATH to it.{output}"
+    )
 
 
 def refuse_running_loop() -> None:
@@ -133,28 +147,34 @@ class Driver:
 
     async def _spawn(self) -> None:
         node, bundle = node_path(), driver_path()
-        self._process = await asyncio.create_subprocess_exec(
-            str(node),
-            str(bundle),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=os.environ.copy(),
-            limit=_LINE_LIMIT,
-        )
+        try:
+            self._process = await asyncio.create_subprocess_exec(
+                str(node),
+                str(bundle),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=os.environ.copy(),
+                limit=_LINE_LIMIT,
+            )
+        except OSError as error:
+            raise _start_failure(error, str(error)) from error
         self._readers = [
             self._loop.create_task(self._read_stdout()),
             self._loop.create_task(self._drain_stderr()),
         ]
-        self.hello = await asyncio.wait_for(
-            self._request(
-                "driver.hello",
-                {"protocolVersion": PROTOCOL_VERSION, "client": {"name": "python", "version": _package_version()}},
-                Origin(None),
-                self.call_timeout,
-            ),
-            _START_TIMEOUT,
-        )
+        try:
+            self.hello = await asyncio.wait_for(
+                self._request(
+                    "driver.hello",
+                    {"protocolVersion": PROTOCOL_VERSION, "client": {"name": "python", "version": _package_version()}},
+                    Origin(None),
+                    self.call_timeout,
+                ),
+                _START_TIMEOUT,
+            )
+        except DriverExitedError as error:
+            raise _start_failure(error, error.stderr_tail) from error
 
     def run_coroutine(self, coroutine: Coroutine[Any, Any, _T]) -> Future[_T]:
         """Runs ``coroutine`` on the driver's loop; the sync API blocks on the result."""

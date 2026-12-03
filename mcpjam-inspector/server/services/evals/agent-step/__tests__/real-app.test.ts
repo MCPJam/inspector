@@ -151,7 +151,7 @@ async function recordedBy(run: Awaited<ReturnType<typeof runInPinApp>>, steps: T
     spans: run.spans,
     modelRequests: run.requests,
     followUps: run.followUps,
-    pendingFollowUps: browser.drainFollowUps(),
+    pendingFollowUps: await browser.drainFollowUps(),
     interactionSteps: browser.browserInteractionSteps,
     renders: browser.widgetRenderObservations,
     checkFailures: browser.scriptedCheckFailures,
