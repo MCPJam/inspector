@@ -666,8 +666,8 @@ export async function createBrowserSessionContext(
         canOpenWorkspaceApps: true,
         hostCapabilities: params.hostCapabilities,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
-        callTool: (sid, name, args) => {
-          const call = () => widgetToolCall ? widgetToolCall(sid, name, args) : mcpClientManager.executeTool(sid, name, args);
+        callTool: (sid, name, args, isCurrentView) => {
+          const call = () => widgetToolCall ? widgetToolCall(sid, name, args, isCurrentView) : mcpClientManager.executeTool(sid, name, args);
           return appCallContext ? appCallContext(call) : call();
         },
         resolveToolVisibility: (sid, name) =>

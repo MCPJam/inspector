@@ -63,12 +63,20 @@ export function withPersonaToolApprovals(
   const selected = new Set(selectedServerIds);
   return Object.fromEntries(
     Object.entries(tools).map(([name, tool]) => {
-      const { _serverId: serverId, _mcpToolName: toolName = name } = tool as {
-        _serverId?: string;
-        _mcpToolName?: string;
-      };
+      const serverId = "_serverId" in tool ? tool._serverId : undefined;
+      const metadataToolName =
+        "_mcpToolName" in tool ? tool._mcpToolName : undefined;
       const execute = tool.execute;
-      if (!serverId || !selected.has(serverId) || !execute) return [name, tool];
+      if (
+        typeof serverId !== "string" ||
+        !serverId ||
+        !selected.has(serverId) ||
+        !execute
+      ) {
+        return [name, tool];
+      }
+      const toolName =
+        typeof metadataToolName === "string" ? metadataToolName : name;
       const ask = requireToolApproval && tool.needsApproval === true;
       return [
         name,
@@ -105,6 +113,86 @@ export function withPersonaToolApprovals(
       ];
     }),
   );
+}
+
+export function createPersonaWidgetToolCallPolicy(options: {
+  tools: ToolSet;
+  selectedServerIds: readonly string[];
+  driver?: PersonaClientDriver;
+  requireToolApproval: boolean;
+  turnSignal?: () => AbortSignal | undefined;
+}) {
+  const selected = new Set(options.selectedServerIds);
+  const tools = options.tools;
+
+  return async (
+    serverId: string,
+    toolName: string,
+    input: Record<string, unknown>,
+    dispatch: (
+      serverId: string,
+      toolName: string,
+      input: Record<string, unknown>,
+    ) => Promise<unknown>,
+    isCurrentView?: () => boolean,
+  ): Promise<unknown> => {
+    const matches = Object.entries(tools).filter(([name, tool]) => {
+      const metadataServerId = "_serverId" in tool ? tool._serverId : undefined;
+      const metadataToolName = "_mcpToolName" in tool ? tool._mcpToolName : undefined;
+      return (
+        metadataServerId === serverId &&
+        (metadataToolName ?? name) === toolName
+      );
+    });
+    if (!selected.has(serverId) || matches.length !== 1) {
+      return approvalDenied();
+    }
+
+    const match = matches[0];
+    if (!match) return approvalDenied();
+    const [, tool] = match;
+    if (!tool.execute) return approvalDenied();
+
+    const signal = options.turnSignal?.();
+    const invocationId = crypto.randomUUID();
+    if (
+      options.requireToolApproval &&
+      tool.needsApproval === true &&
+      (!options.driver ||
+        !(await options.driver.approve(
+          toolName,
+          serverId,
+          invocationId,
+          signal,
+          input,
+        )))
+    ) {
+      return approvalDenied();
+    }
+    signal?.throwIfAborted();
+    if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();
+    const execute = () => dispatch(serverId, toolName, input);
+    return options.driver
+      ? options.driver.withInvocation(
+          { serverId, toolName, id: invocationId },
+          execute,
+        )
+      : execute();
+  };
+}
+
+function approvalDenied() {
+  return {
+    isError: true,
+    content: [{ type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL }],
+  };
+}
+
+function inactiveWidgetAction() {
+  return {
+    isError: true,
+    content: [{ type: "text", text: "Couldn't run this App action because its view is no longer active. Select the App again and retry." }],
+  };
 }
 
 export function createPersonaClientDriver(options: {

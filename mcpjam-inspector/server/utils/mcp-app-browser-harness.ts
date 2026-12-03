@@ -341,6 +341,7 @@ export interface McpAppBrowserHarnessOptions {
     serverId: string,
     name: string,
     args: Record<string, unknown>,
+    isCurrentView?: () => boolean,
   ) => Promise<unknown>;
   /** Read through the authenticated connection that produced the widget. */
   readResource: (
@@ -925,6 +926,10 @@ export class McpAppBrowserHarness {
         let record: WidgetToolCall | undefined;
         try {
           const serverId = widget.serverId;
+          const isCurrentView = () =>
+            !this.closing &&
+            payload.widgetId === this.activeWidgetId &&
+            this.mounted.get(payload.widgetId) === widget;
           let visibility: Array<"model" | "app"> | undefined;
           try {
             visibility = await this.opts.resolveToolVisibility?.(serverId, payload.name);
@@ -953,6 +958,7 @@ export class McpAppBrowserHarness {
               serverId,
               payload.name,
               payload.args,
+              isCurrentView,
             );
             completeRecording(true);
             record = {

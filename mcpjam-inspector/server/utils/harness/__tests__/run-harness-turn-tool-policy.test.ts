@@ -9,31 +9,47 @@
  * call, which is the defect this file pins.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
+import { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
 
-const harnessState = vi.hoisted(() => ({
-  fileChangeToolName: undefined as string | undefined,
-  streamParts: [] as Array<Record<string, unknown> & { type?: string }>,
-  finalText: "",
+type HarnessTestState = {
+  fileChangeToolName: string | undefined;
+  streamParts: Array<Record<string, unknown> & { type?: string }>;
+  finalText: string;
   session: {
-    sessionId: "session-1",
-    stop: vi.fn(async () => ({})),
-    destroy: vi.fn(async () => {}),
-  },
-}));
+    sessionId: string;
+    stop: Mock<() => Promise<Record<string, never>>>;
+    destroy: Mock<() => Promise<void>>;
+  };
+};
+
+const harnessState = vi.hoisted(() => {
+  const state: HarnessTestState = {
+    fileChangeToolName: undefined,
+    streamParts: [],
+    finalText: "",
+    session: {
+      sessionId: "session-1",
+      stop: vi.fn<() => Promise<Record<string, never>>>(async () => ({})),
+      destroy: vi.fn<() => Promise<void>>(async () => {}),
+    },
+  };
+  return state;
+});
 
 vi.mock("@ai-sdk/harness/agent", () => ({
   HarnessAgent: class {
     createSession = vi.fn(async () => harnessState.session);
-    stream = vi.fn(async () => ({
-      fullStream: (async function* () {
-        for (const part of harnessState.streamParts) {
-          yield part;
-        }
-      })(),
-      text: Promise.resolve(harnessState.finalText),
-    }));
+    stream = vi.fn(async () => {
+      return {
+        fullStream: (async function* () {
+          for (const part of harnessState.streamParts) yield part;
+        })(),
+        text: Promise.resolve(harnessState.finalText),
+      };
+    });
   },
   collectHarnessAgentToolApprovalContinuations: vi.fn(() => []),
 }));
@@ -165,21 +181,27 @@ function toolCallParts(toolName: string, output: unknown) {
   ];
 }
 
-function options(overrides: Record<string, unknown> = {}) {
+type RunHarnessTurnOptions = Parameters<typeof runHarnessTurn>[0];
+
+function options(
+  overrides: Partial<RunHarnessTurnOptions> = {},
+): RunHarnessTurnOptions {
+  const { tools = {}, mcpClientManager, ...rest } = overrides;
   const messages: ModelMessage[] = [
     {
       role: "user",
       content: [{ type: "text", text: "delete the repo" }],
-    } as unknown as ModelMessage,
+    },
   ];
   return {
     messages,
+    tools,
     modelId: "anthropic/claude-sonnet-4-6",
     provider: "anthropic",
     systemPrompt: "You are Claude Code.",
     authHeader: "Bearer test",
     projectId: "project-1",
-    mcpClientManager: { getServerConfig: vi.fn(), getAllToolAnnotations: vi.fn(() => ({})) },
+    mcpClientManager: mcpClientManager ?? new MCPClientManager(),
     selectedServers: ["srv-a"],
     requireToolApproval: false,
     sourceType: "eval",
@@ -190,7 +212,7 @@ function options(overrides: Record<string, unknown> = {}) {
       mode: "direct",
       publicBaseUrl: "https://mcpjam.example",
     },
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -291,6 +313,7 @@ describe("runHarnessTurn tool-policy accounting", () => {
     expect(blocks).toEqual([]);
     expect(onToolResult).toHaveBeenCalledTimes(1);
   });
+
 });
 
 describe("dotted MCP tool names on Claude Code", () => {
@@ -304,10 +327,14 @@ describe("dotted MCP tool names on Claude Code", () => {
     known: ["cad.tray", "settings.update"],
     unknownTool: "deny",
   };
-  const dottedManager = () => ({
-    getServerConfig: vi.fn(),
-    getAllToolAnnotations: vi.fn(() => ({ "cad.tray": {}, "settings.update": {} })),
-  });
+  const dottedManager = (): MCPClientManager => {
+    const manager = new MCPClientManager();
+    vi.spyOn(manager, "getAllToolAnnotations").mockReturnValue({
+      "cad.tray": {},
+      "settings.update": {},
+    });
+    return manager;
+  };
 
   beforeEach(() => {
     vi.stubEnv("MCPJAM_HARNESS_BROKER_DELIVERY", "true");
@@ -330,7 +357,7 @@ describe("dotted MCP tool names on Claude Code", () => {
         harnessToolPolicy: { "srv-a": dottedSnapshot },
         onToolCall,
         onToolResult,
-      }) as any,
+      }),
       "none",
     );
 
@@ -358,7 +385,7 @@ describe("dotted MCP tool names on Claude Code", () => {
         onHarnessPolicyBlocks: (records: HarnessPolicyBlockRecord[]) => {
           blocks.push(...records);
         },
-      }) as any,
+      }),
       "none",
     );
 

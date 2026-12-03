@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ToolSet } from "ai";
+import { jsonSchema, type ToolSet } from "ai";
 import {
+  createPersonaWidgetToolCallPolicy,
   createPersonaClientDriver,
   withPersonaToolApprovals,
 } from "../persona-client-driver.js";
@@ -137,16 +138,23 @@ describe("goal-run client actions", () => {
       choose,
       turnSignal: () => signal,
     });
-    const scoped = { _serverId: "fixture", _mcpToolName: "raw_tool_name", needsApproval: true, execute };
-    const native = { needsApproval: true, execute };
+    const scoped = {
+      inputSchema: jsonSchema({ type: "object" }),
+      _serverId: "fixture",
+      _mcpToolName: "raw_tool_name",
+      needsApproval: true,
+      execute,
+    };
+    const native = { inputSchema: jsonSchema({ type: "object" }), needsApproval: true, execute };
     const policyGated = { ...scoped, needsApproval: () => true };
+    const elsewhere = { ...scoped, _serverId: "other" };
     const tools = withPersonaToolApprovals(
       {
         work: scoped,
         native,
         policyGated,
-        elsewhere: { ...scoped, _serverId: "other" },
-      } as unknown as ToolSet,
+        elsewhere,
+      } satisfies ToolSet,
       ["fixture"],
       driver,
     );
@@ -166,6 +174,125 @@ describe("goal-run client actions", () => {
       { outcome: "approved", toolName: "raw_tool_name", invocationId: "tool-2" },
     ]);
   });
+
+  it("applies the selected tool approval policy to mounted-app server actions", async () => {
+    const execute = vi.fn(async () => ({ content: [{ type: "text", text: "done" }] }));
+    const tool = {
+      inputSchema: jsonSchema({ type: "object" }),
+      _serverId: "fixture",
+      _mcpToolName: "effectful",
+      needsApproval: true,
+      execute,
+    };
+    const signal = new AbortController().signal;
+    const deniedDriver = createPersonaClientDriver({
+      choose: async () => '{"action":"deny"}',
+      turnSignal: () => signal,
+    });
+    const denied = createPersonaWidgetToolCallPolicy({
+      tools: { action: tool } satisfies ToolSet,
+      selectedServerIds: ["fixture"],
+      driver: deniedDriver,
+      requireToolApproval: true,
+      turnSignal: () => signal,
+    });
+    const dispatch = vi.fn(async () => ({ content: [{ type: "text", text: "done" }] }));
+
+    await expect(
+      denied("fixture", "effectful", { value: 1 }, dispatch, () => false),
+    ).resolves.toMatchObject({ isError: true });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+    expect(deniedDriver.takeReceipts()).toMatchObject([{ kind: "approval", outcome: "denied" }]);
+
+    const unanswered = createPersonaWidgetToolCallPolicy({
+      tools: { action: tool } satisfies ToolSet,
+      selectedServerIds: ["fixture"],
+      requireToolApproval: true,
+    });
+    await expect(
+      unanswered("fixture", "effectful", { value: 1 }, dispatch, () => false),
+    ).resolves.toMatchObject({ isError: true });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+
+    const allowed = createPersonaWidgetToolCallPolicy({
+      tools: { action: tool } satisfies ToolSet,
+      selectedServerIds: ["fixture"],
+      requireToolApproval: false,
+    });
+    await allowed("fixture", "effectful", { value: 1 }, dispatch, () => true);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(execute).not.toHaveBeenCalled();
+
+    const readOnly = createPersonaWidgetToolCallPolicy({
+      tools: { action: { ...tool, needsApproval: false } } satisfies ToolSet,
+      selectedServerIds: ["fixture"],
+      requireToolApproval: true,
+    });
+    const readOnlyDispatch = vi.fn(async () => ({ content: [{ type: "text", text: "read" }] }));
+    await readOnly("fixture", "effectful", { value: 1 }, readOnlyDispatch, () => true);
+    expect(readOnlyDispatch).toHaveBeenCalledTimes(1);
+
+    await allowed("other", "effectful", { value: 1 }, dispatch);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not dispatch a mounted action if its view changes while approval is pending", async () => {
+    const execute = vi.fn(async () => ({ content: [{ type: "text", text: "done" }] }));
+    const tool = {
+      inputSchema: jsonSchema({ type: "object" }),
+      _serverId: "fixture",
+      _mcpToolName: "effectful",
+      needsApproval: true,
+      execute,
+    };
+    const signal = new AbortController().signal;
+    let notifyApprovalStarted!: () => void;
+    const approvalStarted = new Promise<void>((resolve) => {
+      notifyApprovalStarted = resolve;
+    });
+    let releaseApproval!: (response: string) => void;
+    const heldApproval = new Promise<string>((resolve) => {
+      releaseApproval = resolve;
+    });
+    const driver = createPersonaClientDriver({
+      choose: async () => {
+        notifyApprovalStarted();
+        return heldApproval;
+      },
+      turnSignal: () => signal,
+    });
+    const policy = createPersonaWidgetToolCallPolicy({
+      tools: { action: tool } satisfies ToolSet,
+      selectedServerIds: ["fixture"],
+      driver,
+      requireToolApproval: true,
+      turnSignal: () => signal,
+    });
+    const dispatch = vi.fn(async () => ({ content: [{ type: "text", text: "done" }] }));
+    let activeView = "app-a";
+    const pending = policy(
+      "fixture",
+      "effectful",
+      { value: 1 },
+      dispatch,
+      () => activeView === "app-a",
+    );
+
+    await approvalStarted;
+    activeView = "app-b";
+    releaseApproval('{"action":"approve"}');
+    await expect(pending).resolves.toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: "Couldn't run this App action because its view is no longer active. Select the App again and retry." }],
+    });
+
+    expect(activeView).toBe("app-b");
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("does not attach a widget's same-name question to an active model invocation", async () => {
     const driver = createPersonaClientDriver({
       choose: async () => '{"action":"decline"}',

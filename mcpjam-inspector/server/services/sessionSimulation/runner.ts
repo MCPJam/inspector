@@ -32,6 +32,7 @@ import {
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import type { ToolSet } from "ai";
 import {
+  createPersonaWidgetToolCallPolicy,
   createPersonaClientDriver,
   withPersonaToolApprovals,
   type PersonaClientDriver,
@@ -91,6 +92,7 @@ import {
   type HostComputerResource,
   type TrustedSandboxBinding,
 } from "../../utils/built-in-tools/registry.js";
+import { buildSwarmNativeBuiltInTools } from "./swarm-native-tool-catalog.js";
 import type { TrustedHarnessSandboxBinding } from "../../utils/harness/resolve-sandbox.js";
 import { BASH_TOOL_NAME } from "../../utils/built-in-tools/bash.js";
 import { browserApprovalDeliveryFor } from "../evals/browser-tool-policy.js";
@@ -716,6 +718,17 @@ export async function runSyntheticHostSession(
         }),
       })
     : undefined;
+  const nativeSwarmAppActions = Boolean(
+    harness && persist.sourceType === "swarm",
+  );
+  const failClosedWidgetToolCallPolicy = createPersonaWidgetToolCallPolicy({
+    tools: {},
+    selectedServerIds: [],
+    requireToolApproval: true,
+  });
+  let widgetToolCallPolicy:
+    | ReturnType<typeof createPersonaWidgetToolCallPolicy>
+    | undefined;
   const tasks = clientDriver && configuredTasks?.mode === "await"
     ? {
         ...configuredTasks,
@@ -1231,13 +1244,27 @@ export async function runSyntheticHostSession(
       enableComputerUse: true,
       enableViewTools: true,
       mcpClientManager: manager,
-      ...(clientDriver && manager
+      ...(manager &&
+        (clientDriver || nativeSwarmAppActions)
         ? {
-            callWidgetTool: async (serverId, toolName, args) => {
+            callWidgetTool: async (serverId, toolName, args, isCurrentView) => {
               const signal = turnDeadline?.signal;
-              const call = clientDriver.withInvocation({ serverId, toolName }, () =>
-                manager!.executeTool(serverId, toolName, args, { signal }),
-              );
+              const dispatch = () =>
+                manager!.executeTool(serverId, toolName, args, { signal });
+              const call = nativeSwarmAppActions
+                ? (widgetToolCallPolicy ?? failClosedWidgetToolCallPolicy)(
+                    serverId,
+                    toolName,
+                    args,
+                    dispatch,
+                    isCurrentView,
+                  )
+                : clientDriver
+                  ? clientDriver.withInvocation(
+                      { serverId, toolName },
+                      dispatch,
+                    )
+                  : dispatch();
               pendingWidgetCalls.add(call);
               try {
                 return await call;
@@ -1372,6 +1399,7 @@ export async function runSyntheticHostSession(
       // is ever armed. Without it a single wedged turn holds the session until
       // the SESSION budget expires — the whole remaining conversation spent on
       // a reply that was never coming.
+      if (nativeSwarmAppActions) widgetToolCallPolicy = undefined;
       turnDeadline?.dispose();
       turnDeadline = withDeadline(sessionSignal, budgets.turnTimeoutMs, "turn");
 
@@ -1415,6 +1443,21 @@ export async function runSyntheticHostSession(
       lastPromptIndex = turn;
       browser.setActivePromptIndex(turn);
       if (!clickMessages) await browser.dismissCarriedWidget();
+      const harnessBuiltInTools = buildSwarmNativeBuiltInTools({
+        hostTools: builtInTools,
+        computerWidgetTools: browser.computerWidgetTools,
+        viewTools: browser.viewTools,
+        includeMountedTools: nativeSwarmAppActions,
+      });
+      if (nativeSwarmAppActions) {
+        widgetToolCallPolicy = createPersonaWidgetToolCallPolicy({
+          tools: prepared.allTools,
+          selectedServerIds,
+          driver: clientDriver,
+          requireToolApproval,
+          turnSignal: () => turnDeadline?.signal,
+        });
+      }
 
       emit?.({
         type: "turn_start",
@@ -1580,9 +1623,13 @@ export async function runSyntheticHostSession(
             // executes them here, while MCP-server tools go via `.mcp.json`. Only
             // for a harness target — passing them on the emulated path would
             // duplicate what `allTools` already carries.
-            ...(harness && builtInTools && Object.keys(builtInTools).length > 0
-              ? { builtInTools }
-              : {}),
+            ...(
+              harness &&
+              harnessBuiltInTools &&
+              Object.keys(harnessBuiltInTools).length > 0
+                ? { builtInTools: harnessBuiltInTools }
+                : {}
+            ),
             ...(persist.hostId ? { hostId: persist.hostId } : {}),
             // Scenario surface only. The scenario runtime-config redeem returns an
             // accessVersion that /stream/org/resolve uses to authorize the actor

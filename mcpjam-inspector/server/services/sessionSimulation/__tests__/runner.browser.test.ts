@@ -1344,7 +1344,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     );
   });
 
-  it("waits for a held Computer Use receipt and drives it through the Swarm runner before persistence", async () => {
+  it("emulates the queued follow-up through runAssistantTurnMock, not native runHarnessTurn", async () => {
     const browserSession = await vi.importActual<
       typeof import("../../browser-session-context.js")
     >("../../browser-session-context.js");
@@ -1404,6 +1404,8 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     const admittedMessages: string[] = [];
     let bAccepted = false;
     let positiveBResult: unknown;
+    let aOpenerResultCount = 0;
+    let aComputerClickCount = 0;
     let drainWaitCount = 0;
     let drainWaitCompleted = false;
     let followUpModelInput: ModelMessage[] = [];
@@ -1472,6 +1474,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
           input: {},
           output: {},
         });
+        aOpenerResultCount += 1;
         const computer = options.tools.computer as {
           execute: (input: unknown, execution: unknown) => Promise<unknown>;
         };
@@ -1485,6 +1488,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
           action: "left_click",
           coordinate: [Math.round(bounds.x + bounds.width / 2), Math.round(bounds.y + bounds.height / 2)],
         }, {});
+        aComputerClickCount += 1;
       } else {
         followUpModelInput = options.messages;
         followUpTools = options.tools;
@@ -1597,6 +1601,9 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       personaCallsBeforeRelease, persistsBeforeRelease } = observations;
     const result = await run;
 
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+    expect(aOpenerResultCount).toBe(1);
+    expect(aComputerClickCount).toBe(1);
     expect(/^[0-9a-f]{48}$/.test(receipt)).toBe(true);
     expect(/^[0-9a-f]{48}$/.test(priorRunNonce)).toBe(true);
     expect(priorRunNonce).not.toBe(receipt);
