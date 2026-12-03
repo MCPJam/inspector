@@ -35,17 +35,18 @@ icon: "circle-check"
 
 ### Run on push or on a schedule
 
-Each workflow below runs on pull requests. To run one on each push to your default branch, on a timer, or both, replace `on: pull_request` with the triggers you want:
+Each workflow below runs on pull requests. To also run one on each push to your default branch, on a timer, or both, add those triggers next to `pull_request`. Keep `pull_request` if you [require the job to pass](#block-merges-on-failure): without it the job never runs on a pull request's commits, and the pull request stays blocked.
 
 ```yaml
 on:
+  pull_request:
   push:
     branches: [main]
   schedule:
     - cron: "0 6 * * *" # daily at 06:00 UTC
 ```
 
-A `push` run starts right away and doesn't wait for a deploy to finish, so it can check the previous deployment.
+A `push` run starts right away and doesn't wait for a deploy to finish, so it can check the previous deployment. A scheduled run checks whatever is deployed at that time. To check each deployment once it finishes, trigger the workflow from your deploy job instead.
 
 ## Check server health
 
@@ -228,7 +229,7 @@ jobs:
 3. Open the job log to read the test results. For the health check, the JSON output's `status` is `ready`; any other status fails the job. For hosted evals, open the workflow run’s **Summary** to review failed cases.
 
 <Check>
-  The job finished and its log shows results. A red job with test results means the setup works and a check failed. A red job with an authentication, connection, or `command not found` error means the setup needs fixing. For hosted evals, the pull request has one MCPJam comment with a results table, and the workflow run's **Summary** lists each case. If there is no comment, check the job log for a permissions warning.
+  The job finished and its log shows results. A red job with test results means the setup works and a check failed. A red job with an authentication, connection, or `command not found` error means the setup needs fixing. For hosted evals, the workflow run's **Summary** lists each case. On a pull request run, the pull request also has one MCPJam comment with a results table; if there is no comment, check the job log for a permissions warning. Push and scheduled runs don't comment, so open **Actions** and the run's **Summary** instead.
 </Check>
 
 ## Block merges on failure
@@ -241,6 +242,10 @@ A failed job blocks a merge only when GitHub requires it. The job appears in Git
 4. Add the job name from the workflow you added, for example `mcp-evals`.
 
 The hosted eval workflow skips pull requests from forks, because forks don't receive your secrets. GitHub counts a skipped required job as passing, so a fork's pull request can merge without running evals. Review those pull requests by hand, or run the evals on a branch in your repository before merging.
+
+<Warning>
+  A branch in your repository that contains a fork's changes runs that code with your repository's secrets, including `MCPJAM_API_KEY`. The pull request can change `package.json`, install scripts, the workflow file or the eval files. Review those changes before you push the branch.
+</Warning>
 
 ## Good to know
 
