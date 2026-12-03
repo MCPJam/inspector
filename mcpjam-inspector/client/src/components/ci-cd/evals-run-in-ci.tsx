@@ -6,6 +6,7 @@ import {
 } from "@/lib/ci-cd/ci-workflows";
 import { CopyableCodeBlock } from "@/components/evals/copyable-code-block";
 import { CreateApiKeyStep } from "@/components/evals/sdk-eval-quickstart";
+import { captureCurrentReturnPath } from "@/lib/app-navigation";
 import {
   CiStep,
   CiWorkflowFile,
@@ -41,7 +42,7 @@ export function EvalsRunInCi({
           onKeyCreated={setMintedKey}
           hasKey={mintedKey !== null}
           projectId={projectId}
-          signInReturnPath={`${window.location.pathname}${window.location.search}`}
+          signInReturnPath={captureCurrentReturnPath() ?? undefined}
         />
         {mintedKey ? (
           <>
