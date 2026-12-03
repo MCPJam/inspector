@@ -921,6 +921,28 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
       expect(h.isWidgetMounted("first")).toBe(false);
     }, 20_000);
 
+    it("keeps a launcher failure visible while an App takes over the empty transcript", async () => {
+      const h = makeHarness({
+        getWorkspacePresentation: () => ({
+          sharedWorkspace: { id: "workspace" },
+          messages: [{ role: "assistant", text: " ".repeat(8192) + "hidden text" }],
+          appCatalog: {
+            servers: [{ serverId: "offline", name: "Offline", failed: true, entries: [] }],
+          },
+        }),
+        onWorkspaceIntent: vi.fn().mockRejectedValue(new Error("Offline")),
+      });
+      expect(await h.renderWidget({
+        toolCallId: "app", toolName: "Shipping form", serverId: "shipping", html: scriptedHtml, keepMounted: true,
+      })).toMatchObject({ status: "rendered" });
+      const page = h["page"]!;
+      expect(await page.locator(".run-transcript").isVisible()).toBe(false);
+      await page.getByRole("button", { name: /^Retry/ }).first().click();
+      const status = page.locator(".run-app-panel").getByRole("status");
+      await status.waitFor({ state: "visible" });
+      expect(await status.textContent()).toBe("Couldn’t reload Apps.");
+    }, 20_000);
+
     it("renders a saved approval in the same workspace as the retained App", async () => {
       const h = makeHarness({ getWorkspacePresentation: () => ({ sharedWorkspace: { id: "workspace" } }) });
       expect(await h.renderWidget({
