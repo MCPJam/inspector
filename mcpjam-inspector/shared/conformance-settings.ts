@@ -170,6 +170,7 @@ export const PROBE_KEYS = [
   "toolCallProbe",
   "tasksProbe",
 ] as const;
+const STORED_PROBE_KEYS = [...PROBE_KEYS, "loggingCapabilityProbe"] as const;
 
 type ProtocolProbeKey = Exclude<ConformanceProbeKey, "tasksProbe">;
 
@@ -714,7 +715,7 @@ export function encodeStoredProbes(
   inputs: ConformanceProbes,
 ): StoredConformanceProbes {
   const stored: StoredConformanceProbes = {};
-  for (const key of PROBE_KEYS) {
+  for (const key of STORED_PROBE_KEYS) {
     const probe = inputs[key];
     if (!probe) continue;
     const { arguments: args, inputResponses, ...fields } = probe;
@@ -738,7 +739,7 @@ export function decodeStoredProbes(
     return value;
   };
   try {
-    for (const key of PROBE_KEYS) {
+    for (const key of STORED_PROBE_KEYS) {
       const probe = stored[key];
       if (!probe) continue;
       const { arguments: args, inputResponses, ...fields } = probe;

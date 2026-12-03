@@ -139,6 +139,18 @@ describe("stored probes", () => {
     expect(decodeStoredProbes(stored)).toEqual(probes);
   });
 
+  it("round-trips the independent logging capability probe", () => {
+    const probes: ConformanceProbes = {
+      loggingCapabilityProbe: { toolName: "hello-typed", arguments: { count: 1 } },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.loggingCapabilityProbe).toEqual({
+      toolName: "hello-typed",
+      arguments: '{"count":1}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
   it("refuses stored arguments that are not a JSON object", () => {
     expect(
       decodeStoredProbes({
