@@ -100,7 +100,7 @@ export async function drawCaniuseComparisonCard(
     fit(`Search: ${query.slice(0, 120)}`, CARD_RIGHT, 193, queryWidth, 23, 500, muted);
     ctx.textAlign = "left";
   }
-  const fieldWidth = 326;
+  const fieldWidth = 248;
   const clientWidth = (CARD_RIGHT - CARD_INSET - fieldWidth) / clients.length;
   const clientX = (i: number) => CARD_INSET + fieldWidth + i * clientWidth;
   clients.forEach((client, i) => {
@@ -122,7 +122,9 @@ export async function drawCaniuseComparisonCard(
     if (row.difference === 2) rect(CARD_INSET, y + 2, 4, 44, 2, "--primary");
     const labelWidth = fieldWidth - 25;
     ctx.font = '650 23px "Caniuse Instrument Sans", sans-serif';
-    const labelLines = shareTextLines(row.label, (line) => ctx.measureText(line).width, labelWidth);
+    const labelLines = shareTextLines(row.label, (line) => ctx.measureText(line).width, labelWidth, {
+      identifier: row.label.startsWith("--"),
+    });
     labelLines.forEach((line, index) => {
       const twoLines = labelLines.length === 2;
       fit(line, CARD_INSET + 15, y + (twoLines ? 21 + index * 21 : 30), labelWidth, twoLines ? 20 : 23, 650);
@@ -131,7 +133,9 @@ export async function drawCaniuseComparisonCard(
     row.cells.forEach(({ label, status }, index) => {
       const x = clientX(index);
       if (status !== "value") {
-        statusPill(label, x, y + 7, clientWidth - 10, 34, 19, status);
+        statusPill(label, x, y + 3, clientWidth - 10, 42, 36, status, {
+          weight: 700, padding: 12, minSize: 32,
+        });
         return;
       }
       const width = clientWidth - 30;

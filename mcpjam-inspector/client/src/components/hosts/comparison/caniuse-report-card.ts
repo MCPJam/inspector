@@ -34,7 +34,8 @@ export async function drawCaniuseReportCard(
   if (!card) return;
   const { ctx, text, fit, fitSize, rect, statusPill, clientImage } = card;
   const muted = "--muted-foreground";
-  const leftWidth = 532;
+  const panelX = 615;
+  const leftWidth = panelX - CARD_INSET - 35;
   const eventTitle = coverage.eventsMode && slice ? `${title} · ${slice}` : "";
   const eventTitleSize = eventTitle ? fitSize(eventTitle, leftWidth, 50, 700) : 0;
   if (eventTitleSize >= 46) {
@@ -55,17 +56,26 @@ export async function drawCaniuseReportCard(
     if (slice) text(slice, CARD_INSET, 224, 30, 650, muted);
   }
   if (coverage.score === null) {
-    text("No published client results yet.", CARD_INSET, 325, 30, 600, muted);
+    fit("No published client results yet.", CARD_INSET, 325, leftWidth, 30, 600, muted);
   } else {
     const ratio = `${coverage.full} of ${coverage.probed} probed clients`;
     // Leave room for the second title line or selected value above the score.
     text(`${coverage.score}%`, CARD_INSET, 393, 174, 700, "--primary");
-    text(ratio, CARD_INSET, 449, 33, 700);
-    text(capabilityClientAction(coverage), CARD_INSET, 487, 32, 500, muted);
+    const ratioSize = fitSize(ratio, leftWidth, 33, 700);
+    fit(ratio, CARD_INSET, 449, leftWidth, ratioSize, 700);
+    ctx.font = '500 32px "Caniuse Instrument Sans", sans-serif';
+    const actionLines = shareTextLines(
+      capabilityClientAction(coverage),
+      (line) => ctx.measureText(line).width,
+      leftWidth,
+    );
+    actionLines.forEach((line, index) => {
+      const size = fitSize(line, leftWidth, 32, 500);
+      fit(line, CARD_INSET, 487 + index * 36, leftWidth, size, 500, muted);
+    });
   }
 
   if (shown.length) {
-    const panelX = 615;
     rect(panelX, 161, CARD_RIGHT - panelX, 321, 22, "--background", "--border");
     const label = group === supported
       ? coverage.reporting ? "Clients reporting a value" : "Clients with support"

@@ -13,13 +13,16 @@ const STATUS_COLORS = {
   unknown: "--muted-foreground",
 };
 
-export function shareTextLines(value: string, measure: (line: string) => number, width: number) {
+export function shareTextLines(
+  value: string, measure: (line: string) => number, width: number, { identifier = false } = {},
+) {
   let widestLine = measure(value);
   if (widestLine <= width) return [value];
-  const words = value.split(" ");
+  const parts = value.split(identifier ? /(?<=[-_.])(?=[\w])/u : " ");
+  const separator = identifier ? "" : " ";
   let lines = [value];
-  for (let index = 1; index < words.length; index++) {
-    const candidate = [words.slice(0, index).join(" "), words.slice(index).join(" ")];
+  for (let index = 1; index < parts.length; index++) {
+    const candidate = [parts.slice(0, index).join(separator), parts.slice(index).join(separator)];
     const widestCandidate = Math.max(...candidate.map(measure));
     if (widestCandidate < widestLine) {
       lines = candidate;
@@ -104,14 +107,29 @@ export async function prepareShareCanvas(
     ctx.font = `${weight} ${size}px "Caniuse Instrument Sans", sans-serif`;
     return Math.min(size, Math.floor(size * width / ctx.measureText(value).width));
   }
-  function statusPill(label: string, x: number, y: number, maxWidth: number, height: number, size: number, status: keyof typeof STATUS_COLORS) {
+  function statusPill(
+    label: string, x: number, y: number, maxWidth: number, height: number,
+    size: number, status: keyof typeof STATUS_COLORS,
+    { weight = 500, padding = Math.round(size * 0.55), minSize = 0 } = {},
+  ) {
     const tint = color(STATUS_COLORS[status]);
     const mix = (role: string, base: string) => `color-mix(in oklab, ${tint} ${color(`--caniuse-status-${role}-tint`)}, ${color(base)})`;
-    const padding = Math.round(size * 0.55);
-    ctx.font = `500 ${size}px "Caniuse Instrument Sans", sans-serif`;
-    const width = Math.min(maxWidth, ctx.measureText(label).width + padding * 2);
-    rect(x, y, width, height, Math.round(size * 5 / 11), mix("fill", "--card"), mix("border", "--card"));
-    fit(label, x + padding, Math.round(y + height / 2 + size / 3), width - padding * 2, size, 500, mix("text", "--foreground"));
+    const available = maxWidth - padding * 2;
+    const textSize = Math.max(minSize, fitSize(label, available, size, weight));
+    ctx.font = `${weight} ${textSize}px "Caniuse Instrument Sans", sans-serif`;
+    const labelWidth = ctx.measureText(label).width;
+    const pillWidth = Math.min(labelWidth, available) + padding * 2;
+    rect(x, y, pillWidth, height, Math.round(textSize * 5 / 11), mix("fill", "--card"), mix("border", "--card"));
+    const baseline = Math.round(y + height / 2 + textSize / 3);
+    if (labelWidth <= available) {
+      text(label, x + padding, baseline, textSize, weight, mix("text", "--foreground"));
+    } else {
+      ctx.save();
+      ctx.translate(x + padding, baseline);
+      ctx.scale(available / labelWidth, 1);
+      text(label, 0, 0, textSize, weight, mix("text", "--foreground"));
+      ctx.restore();
+    }
   }
   function image(src: string, x: number, y: number, width: number, height: number) {
     const asset = bySource.get(src);
