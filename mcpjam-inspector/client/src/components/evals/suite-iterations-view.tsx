@@ -2477,6 +2477,11 @@ export function SuiteIterationsView({
               >
                 <EvaluateRunPage
                   suiteName={suite.name}
+                  ciTarget={
+                    projectId
+                      ? { projectId, suiteId: suite._id }
+                      : undefined
+                  }
                   onOpenComparison={() =>
                     navigation.toRunDetail(
                       suite._id,
