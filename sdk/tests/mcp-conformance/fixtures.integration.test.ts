@@ -117,11 +117,13 @@ async function serveFixtureServer(options: FixtureServerOptions) {
         case "prompts/list":
           return ok({ prompts: [{ name: "welcome" }] });
         case "prompts/get":
-          return ok(options.promptGetResult ?? {
-            messages: [
-              { role: "user", content: { type: "text", text: "welcome" } },
-            ],
-          });
+          return ok(
+            options.promptGetResult ?? {
+              messages: [
+                { role: "user", content: { type: "text", text: "welcome" } },
+              ],
+            }
+          );
         case "tools/call": {
           const name = parsed.params?.name;
           if (name === "weather") {
@@ -219,7 +221,7 @@ describe("prompt embedded resource URI check uses the normal client", () => {
         },
       },
       { promptGets: [{ promptName: "welcome" }] },
-      [CHECK],
+      [CHECK]
     );
 
     const check = byId(result.checks, CHECK);

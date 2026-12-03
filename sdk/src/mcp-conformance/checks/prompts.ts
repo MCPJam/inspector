@@ -74,7 +74,7 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
         couldNotRunResult(
           this,
           AUTHORIZATION_REQUIRED_MESSAGE,
-          authorizationRequiredDetails(error),
+          authorizationRequiredDetails(error)
         );
       const listingError = ctx.listingErrors?.get("prompts");
       if (isAuthorizationRefusal(listingError)) {
@@ -85,7 +85,7 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
       if (fixtures.length === 0) {
         return couldNotRunResult(
           this,
-          "No prompt was configured for this check. Set fixtures.promptGets to a prompt that is safe to render.",
+          "No prompt was configured for this check. Set fixtures.promptGets to a prompt that is safe to render."
         );
       }
 
@@ -98,7 +98,7 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
               name: fixture.promptName,
               ...(fixture.arguments ? { arguments: fixture.arguments } : {}),
             },
-            { signal: ctx.config.signal },
+            { signal: ctx.config.signal }
           );
           for (const message of result.messages) {
             if (message.content.type === "resource") {
@@ -110,14 +110,19 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           if (isAuthorizationRefusal(error)) {
             return authorizationWarning(error);
           }
-          return caughtErrorResult(this, startedAt, error, ctx.config.checkTimeout);
+          return caughtErrorResult(
+            this,
+            startedAt,
+            error,
+            ctx.config.checkTimeout
+          );
         }
       }
 
       if (resourceUris.length === 0) {
         return notApplicableResult(
           this,
-          "Select a prompt that returns an embedded resource to check its URI.",
+          "Select a prompt that returns an embedded resource to check its URI."
         );
       }
 
@@ -127,7 +132,7 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           this,
           Date.now() - startedAt,
           "Add a valid URI to every embedded resource returned by the prompt.",
-          { invalidResourceCount: invalidUris.length },
+          { invalidResourceCount: invalidUris.length }
         );
       }
 

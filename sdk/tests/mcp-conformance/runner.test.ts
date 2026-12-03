@@ -62,7 +62,7 @@ describe("MCPConformanceTest", () => {
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
       expect(
-        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK),
+        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK)
       ).toMatchObject({ status: "passed" });
       // Readiness is advisory only: it never contributes to the verdict.
       expect(
@@ -94,7 +94,7 @@ describe("MCPConformanceTest", () => {
         (check) =>
           profile.scored.includes(check.id) &&
           appliesToThisServer(check.id) &&
-          check.skipReason !== "could-not-run",
+          check.skipReason !== "could-not-run"
       ).length;
       expect(score.applicable).toBe(legacyScored);
     } finally {

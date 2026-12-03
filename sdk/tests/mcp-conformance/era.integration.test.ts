@@ -180,6 +180,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     const result = await new MCPConformanceTest({
       serverUrl: served.url,
       protocolVersion: "2026-07-28",
+      fixtures: { promptGets: [{ promptName: "welcome" }] },
       checkTimeout: 10_000,
     }).run();
 
@@ -311,6 +312,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
   it("auto run (no protocolVersion): detects the modern era", async () => {
     const result = await new MCPConformanceTest({
       serverUrl: served.url,
+      fixtures: { promptGets: [{ promptName: "welcome" }] },
       checkTimeout: 10_000,
     }).run();
 

@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { MCPAuthError } from "../../src/mcp-client-manager/errors.js";
 import type { MCPClientCheckContext } from "../../src/mcp-conformance/types.js";
-import { checkRunsOnVersion, MCP_CHECK_IDS } from "../../src/mcp-conformance/types.js";
+import {
+  checkRunsOnVersion,
+  MCP_CHECK_IDS,
+} from "../../src/mcp-conformance/types.js";
 import { PROMPT_CHECKS } from "../../src/mcp-conformance/checks/prompts.js";
 
 const CHECK_ID = "prompt-embedded-resource-uri-valid";
@@ -121,7 +124,7 @@ describe("prompt-embedded-resource-uri-valid", () => {
     expect(getPrompt).toHaveBeenCalledWith(
       "server-1",
       { name: "hello-prompt" },
-      expect.anything(),
+      expect.anything()
     );
   });
 
@@ -144,7 +147,7 @@ describe("prompt-embedded-resource-uri-valid", () => {
       promptGets: [{ promptName: "hello-prompt" }],
     });
     getPrompt.mockResolvedValue(
-      makePromptResult({ type: "text", text: "Hello" }),
+      makePromptResult({ type: "text", text: "Hello" })
     );
 
     const result = await getCheck().run(context);
@@ -159,7 +162,9 @@ describe("prompt-embedded-resource-uri-valid", () => {
     const { context, getPrompt } = makeContext({
       promptGets: [{ promptName: "hello-prompt" }],
     });
-    getPrompt.mockRejectedValue(new MCPAuthError("Authorization required", 401));
+    getPrompt.mockRejectedValue(
+      new MCPAuthError("Authorization required", 401)
+    );
 
     const result = await getCheck().run(context);
 
