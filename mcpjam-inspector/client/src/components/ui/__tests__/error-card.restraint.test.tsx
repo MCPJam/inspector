@@ -50,12 +50,17 @@ describe("ErrorCard restraint", () => {
   });
 
   it.each([
-    ["/evaluate/troubleshooting#scripts", "/evaluate/troubleshooting#scripts"],
+    ["/evaluate/troubleshooting", "/evaluate/troubleshooting"],
     [
       "https://docs.mcpjam.com/evaluate/troubleshooting",
       "/evaluate/troubleshooting",
     ],
-    ["#unauthorized", "/troubleshooting/error-codes#unauthorized"],
+    ["#consent-required", "/troubleshooting/error-codes#consent-required"],
+    [
+      "/troubleshooting/error-codes#credits-temporarily-held",
+      "/troubleshooting/error-codes#credits-temporarily-held",
+    ],
+    ["https://docs.mcpjam.com/unlisted", "/troubleshooting/error-codes"],
     ["https://example.com/help", "/troubleshooting/error-codes"],
     ["mailto:help@example.com", "/troubleshooting/error-codes"],
     ["https://", "/troubleshooting/error-codes"],
