@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Hello World MCP App</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Inter, system-ui, sans-serif;
+        background: #edf5f2;
+        color: #183b33;
+      }
+      body {
+        display: grid;
+        min-height: 100vh;
+        margin: 0;
+        place-items: center;
+      }
+      main {
+        padding: 2rem;
+        text-align: center;
+      }
+      .spark {
+        display: grid;
+        width: 3rem;
+        aspect-ratio: 1;
+        margin: 0 auto 1.5rem;
+        place-items: center;
+        border: 1px solid #79a99b;
+        border-radius: 50%;
+        color: #286454;
+        font-size: 1.25rem;
+      }
+      h1 {
+        margin: 0;
+        font-family: Georgia, serif;
+        font-size: clamp(2.5rem, 9vw, 4rem);
+        font-weight: 400;
+        letter-spacing: -0.05em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="spark" aria-hidden="true">✦</span>
+      <h1>Hello, world.</h1>
+    </main>
+    <script type="module" src="/src/app.ts"></script>
+  </body>
+</html>

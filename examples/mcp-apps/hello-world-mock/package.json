@@ -1,0 +1,9 @@
+{
+  "name": "mcpjam-hello-world-mcp-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "start": "npm run build && tsx server.ts"
+  }
+}
