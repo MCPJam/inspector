@@ -277,7 +277,7 @@ export function NewSubscriptionCheckout(props: {
         onClick={() => void submit()}
         data-testid="upgrade-submit"
       >
-        {submitting ? <ProcessingLabel /> : `Subscribe, ${props.dueToday}`}
+        {submitting ? <ProcessingLabel /> : <>Subscribe, {props.dueToday}</>}
       </Button>
       <p className="text-xs text-foreground/80">
         By subscribing you agree to the{" "}
