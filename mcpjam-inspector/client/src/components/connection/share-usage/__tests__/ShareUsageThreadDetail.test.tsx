@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import { AppRouteReactContext } from "@/lib/app-route-context";
 import { ShareUsageThreadDetail } from "../ShareUsageThreadDetail";
 
@@ -973,7 +974,7 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
     header: HTMLElement,
     shareTarget: typeof drawerShareTarget | null = drawerShareTarget,
   ) {
-    render(
+    return render(
       <AppRouteReactContext.Provider
         value={{
           activeProject: { sharedProjectId: drawerShareTarget.projectId, name: "Commerce" },
@@ -1063,7 +1064,7 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
       const header = document.createElement("header");
       document.body.appendChild(header);
       try {
-        renderSwarmDrawer(header, shareTarget);
+        const drawer = renderSwarmDrawer(header, shareTarget);
         if (hasTranscript) {
           await user.click(
             await within(header).findByRole("button", { name: "Session actions" }),
@@ -1080,6 +1081,10 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
         expect(
           await within(header).findByText("Session reference copied"),
         ).toBeVisible();
+        drawer.unmount();
+        expect(
+          toast.getToasts().some((entry) => "toasterId" in entry),
+        ).toBe(false);
       } finally {
         header.remove();
       }

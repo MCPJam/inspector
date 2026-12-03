@@ -84,6 +84,7 @@ import {
 export { isNotGradeableSwarmSessionError } from "./use-swarm-judge";
 
 const EMPTY_SPANS: EvalTraceSpan[] = [];
+const DRAWER_COPY_TOAST_ID = "persona-session-copy";
 
 /**
  * Goal-completion judge section for SWARM sessions — auto-runs on open when
@@ -627,7 +628,15 @@ export function ShareUsageThreadDetail({
    */
   // Ties the button to its explanation for assistive tech; see the render.
   const promoteBlockedReasonId = useId();
-  const drawerCopyToastId = useId();
+  const drawerCopyToaster = useRef<HTMLDivElement | null>(null);
+  const attachDrawerCopyToaster = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    drawerCopyToaster.current = node;
+    return () => {
+      drawerCopyToaster.current = null;
+      toast.dismiss(DRAWER_COPY_TOAST_ID);
+    };
+  }, []);
 
   const promoteBlockedReason = useMemo((): string | null => {
     if (!canPromoteThread || thread?.sourceType !== "swarm") return null;
@@ -684,10 +693,17 @@ export function ShareUsageThreadDetail({
 
   const handleCopySessionRef = useCallback(async () => {
     if (!thread) return;
+    const toaster = drawerCopyToaster.current;
     const text = sessionLink ?? thread.chatSessionId ?? thread._id;
     const ok = await copyToClipboard(text);
+    if (
+      actionMenuContainer &&
+      (!toaster || toaster !== drawerCopyToaster.current)
+    ) {
+      return;
+    }
     const toastOptions = actionMenuContainer
-      ? { toasterId: drawerCopyToastId, id: drawerCopyToastId }
+      ? { toasterId: DRAWER_COPY_TOAST_ID, id: DRAWER_COPY_TOAST_ID }
       : undefined;
     if (ok) {
       toast.success(
@@ -697,7 +713,7 @@ export function ShareUsageThreadDetail({
     } else {
       toast.error("Failed to copy", toastOptions);
     }
-  }, [thread, sessionLink, actionMenuContainer, drawerCopyToastId]);
+  }, [thread, sessionLink, actionMenuContainer]);
 
   // Loading state: thread query or messages fetch
   if (thread === undefined || isLoadingMessages) {
@@ -768,13 +784,15 @@ export function ShareUsageThreadDetail({
             </Button>
           )}
           {!projectLink && (
-            <Toaster
-              id={drawerCopyToastId}
-              offset={24}
-              mobileOffset={16}
-              hotkey={[]}
-              containerAriaLabel="Session copy notifications"
-            />
+            <div ref={attachDrawerCopyToaster}>
+              <Toaster
+                id={DRAWER_COPY_TOAST_ID}
+                offset={24}
+                mobileOffset={16}
+                hotkey={[]}
+                customAriaLabel="Session copy notifications"
+              />
+            </div>
           )}
         </>,
         actionMenuContainer,
