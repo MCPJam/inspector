@@ -15,6 +15,7 @@ import type {
   PendingStep,
   SignInReason,
 } from "../../../services/web-clients/recovery/backend.js";
+import { logger } from "../../logger.js";
 import type { PageDriver } from "./page-driver.js";
 
 export type RealUiStep =
@@ -170,6 +171,52 @@ export interface RealUiPageModule {
     conversationUrl: string,
     ctx: StepContext,
   ): Promise<SavedConversation>;
+  /**
+   * Whether the page now may be captured as evidence: the site's new-chat or
+   * chat page, with nothing of the account's sign-in or setup on it.
+   */
+  captureSafe(driver: PageDriver): Promise<boolean>;
+}
+
+/** The pages a module may capture, and the checks a capture must pass. */
+export type CapturablePages = {
+  origin: string;
+  newChatPaths: readonly string[];
+  chatPath: RegExp;
+  blocker: (driver: PageDriver) => Promise<RealUiFailure | undefined>;
+};
+
+/** Anything on a page that belongs to the account rather than the chat. */
+const ACCOUNT_ELEMENTS = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  'input[type="password"]',
+  'input[autocomplete="one-time-code"]',
+] as const;
+
+/**
+ * True only on the site's new-chat or chat page with no human check,
+ * sign-in, code, consent or dialog (a connector's setup, an approval) on it,
+ * and never on `/plugins/*`. A page that can't be read is not captured.
+ */
+export async function captureSafeOn(driver: PageDriver, pages: CapturablePages): Promise<boolean> {
+  try {
+    const url = new URL(await driver.url());
+    if (url.origin !== new URL(pages.origin).origin) return false;
+    if (/^\/plugins(\/|$)/.test(url.pathname)) return false;
+    if (!pages.newChatPaths.includes(url.pathname) && !pages.chatPath.test(url.pathname)) return false;
+    if (await pages.blocker(driver)) return false;
+    for (const selector of ACCOUNT_ELEMENTS) {
+      if ((await driver.readText(selector)) !== undefined) return false;
+    }
+    return true;
+  } catch (error) {
+    // Not knowing what the page shows is a reason not to capture it.
+    logger.debug("[web-clients] a page could not be checked before capture", {
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
 }
 
 const HUMAN_CHECK_TEXT =
