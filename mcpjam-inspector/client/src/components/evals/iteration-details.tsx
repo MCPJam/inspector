@@ -836,7 +836,7 @@ export function IterationDetails({
           appearance={traceTabAppearance}
           className={cn(
             "w-full",
-            !traceTabsHoisted && "rounded-none border-x-0",
+            !traceTabsHoisted && "rounded-none border-x-0 border-b-0",
           )}
         />
       </PreviewHeaderSlot>
