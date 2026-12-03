@@ -24,6 +24,7 @@ const preview = {
   nextInvoice: null as null | {
     amountCents: number;
     prorationCents: number;
+    taxCents: number;
     dueAt: number;
   },
   card: { brand: "visa", last4: "4242", expMonth: 12, expYear: 2099 },
@@ -82,6 +83,7 @@ describe("PaidPlanChange", () => {
       nextInvoice: {
         amountCents: 46_897,
         prorationCents: 21_997,
+        taxCents: 0,
         dueAt: Date.UTC(2027, 0, 2, 12) / 1000,
       },
     });

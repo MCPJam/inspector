@@ -26,6 +26,7 @@ export type PlanChangePreview = {
   nextInvoice: {
     amountCents: number;
     prorationCents: number;
+    taxCents: number;
     /** Unix seconds. */
     dueAt: number;
   } | null;
