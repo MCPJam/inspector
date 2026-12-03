@@ -1,4 +1,5 @@
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
+import type { WebTurnEvidenceEvent } from "../services/evals/web-turn-evidence.js";
 import type { WebClientRunContext } from "../services/web-clients/web-client-run.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import { finishPendingPersist } from "./completed-turn-finalization.js";
@@ -1263,6 +1264,11 @@ export interface MCPJamHandlerOptions {
     gradingSource: "narration" | "evidence";
     turnId: string;
   }) => void;
+  /**
+   * An eval's web client turn hands back its pictures of the vendor's page.
+   * Set only by the eval driver; a turn without it captures nothing.
+   */
+  onWebTurnEvidence?: (event: WebTurnEvidenceEvent) => void;
   /**
    * Sink for the calls the proxy refused, reported on THIS replica off the
    * results the harness streams back. The eval driver hands them to
