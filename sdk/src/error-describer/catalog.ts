@@ -1084,7 +1084,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
 
   "swarm/attempt_failed": entry(
     "swarm/attempt_failed",
-    "Session incomplete",
+    "Couldn't complete the session",
     "Try running the session again.",
     ["Unexpected session stop"],
     ["If the session keeps failing, share the error details with support."],

@@ -48,6 +48,21 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+export const SwarmUnknownError: Story = {
+  name: "Swarm: unknown session failure",
+  render: () => (
+    <div className="max-w-md">
+      <ErrorCard
+        error={describeSwarmAttemptFailure(
+          "Runner stopped.",
+          "session_failed",
+          "",
+        )}
+      />
+    </div>
+  ),
+};
+
 export const SwarmMcpAppReload: Story = {
   name: "Swarm: MCP App reloaded",
   render: () => (

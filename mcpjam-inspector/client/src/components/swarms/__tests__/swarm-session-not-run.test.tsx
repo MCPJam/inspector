@@ -97,7 +97,7 @@ describe("SwarmSessionNotRun", () => {
       "nothing about the server was tested",
     );
     const reason = screen.getByTestId("swarm-session-not-run-reason");
-    expect(reason).toHaveTextContent("Session incomplete");
+    expect(reason).toHaveTextContent("Couldn't complete the session");
     expect(reason).not.toHaveTextContent(IDENTITY_400);
     fireEvent.click(within(reason).getByRole("button", { name: "Show details" }));
     expect(reason).toHaveTextContent(IDENTITY_400);

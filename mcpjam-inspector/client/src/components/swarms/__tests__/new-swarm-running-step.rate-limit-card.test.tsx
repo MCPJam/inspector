@@ -370,6 +370,24 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     expect(card).not.toHaveTextContent("Unhandled error path");
   });
 
+  it("shows the generic session failure heading and retry guidance", async () => {
+    attempt.status = "failed";
+    attempt.errorCode = "session_failed";
+    attempt.errorMessage = "Runner stopped.";
+    runFixture.summary = { total: 1, succeeded: 0, failed: 1, rateLimited: 0 };
+    streamState.cellStatus = { "environment:env-1:0": "failed" };
+    streamState.sessions = {};
+    renderStep();
+    await openTheSession();
+
+    const card = await screen.findByTestId("swarm-live-pane-failure");
+    expect(
+      within(card).getByText("Couldn't complete the session"),
+    ).toHaveAttribute("data-slot", "alert-title");
+    expect(card).toHaveTextContent("Try running the session again.");
+    expect(card).not.toHaveTextContent("Runner stopped.");
+  });
+
   it("stays generic when the model id does not name a provider", async () => {
     // A bare id is how Ollama BYOK models are stored, so the classifier
     // defaults there. Printing "Ollama" would blame the wrong vendor.
