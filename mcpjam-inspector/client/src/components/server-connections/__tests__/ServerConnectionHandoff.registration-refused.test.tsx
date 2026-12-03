@@ -1,9 +1,9 @@
 /**
  * A target that refuses client registration (Dropbox's answer to any
  * non-loopback redirect) will refuse every time, so the page must stop offering
- * Authorize and say what still works. A failure that may clear keeps the button.
+ * Continue and say what still works. A failure that may clear keeps the button.
  */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ServerConnectionHandoff } from "../ServerConnectionHandoff";
 
@@ -35,6 +35,21 @@ const STATE = {
 const DESCRIPTION =
   "Dynamic client registration is not supported. Only pre-registered MCP trusted partners are allowed.";
 
+function refused() {
+  return new Response(
+    JSON.stringify({
+      code: "OAUTH_REGISTRATION_REFUSED",
+      message: "refused (long form for API callers)",
+      details: {
+        reason: "OAUTH_REGISTRATION_REFUSED",
+        oauthError: "registration_not_supported",
+        errorDescription: DESCRIPTION,
+      },
+    }),
+    { status: 424 },
+  );
+}
+
 function mockApi(authorize: () => Response) {
   vi.stubGlobal(
     "fetch",
@@ -47,34 +62,23 @@ function mockApi(authorize: () => Response) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   window.history.replaceState({}, "", "/");
 });
 
-async function pressAuthorize() {
+async function pressContinue() {
   window.history.replaceState({}, "", "/connect/server/request/scr_1");
   render(<ServerConnectionHandoff />);
-  fireEvent.click(await screen.findByRole("button", { name: "Authorize" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Continue to Dropbox" }),
+  );
 }
 
-it("replaces Authorize with the server's reason and the fallbacks", async () => {
-  mockApi(
-    () =>
-      new Response(
-        JSON.stringify({
-          code: "OAUTH_REGISTRATION_REFUSED",
-          message: "refused (long form for API callers)",
-          details: {
-            reason: "OAUTH_REGISTRATION_REFUSED",
-            oauthError: "registration_not_supported",
-            errorDescription: DESCRIPTION,
-          },
-        }),
-        { status: 424 },
-      ),
-  );
+it("replaces Continue with the server's reason and the fallbacks", async () => {
+  mockApi(refused);
 
-  await pressAuthorize();
+  await pressContinue();
 
   expect(
     await screen.findByText(
@@ -86,10 +90,12 @@ it("replaces Authorize with the server's reason and the fallbacks", async () => 
   expect(
     screen.getByText("mcpjam cloud server-accounts set"),
   ).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Authorize" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Continue to Dropbox" }),
+  ).toBeNull();
 });
 
-it("keeps Authorize after a failure that may clear", async () => {
+it("keeps Continue after a failure that may clear", async () => {
   mockApi(
     () =>
       new Response(
@@ -102,12 +108,54 @@ it("keeps Authorize after a failure that may clear", async () => {
       ),
   );
 
-  await pressAuthorize();
+  await pressContinue();
 
   expect(
     await screen.findByText(
       "That server's authorization endpoint refused a client registration: down",
     ),
   ).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Authorize" })).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: "Continue to Dropbox" }),
+  ).toBeEnabled();
+});
+
+it("shows the refusal when Continue was pressed before discovery finished", async () => {
+  vi.useFakeTimers();
+  let status = "awaiting_project";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input).replace("/api/web/server-connections", "");
+      if (path === "/create-project") {
+        status = "discovering";
+        return Response.json({});
+      }
+      if (path === "/authorize") return refused();
+      return Response.json({ ...STATE, status });
+    }),
+  );
+  window.history.replaceState({}, "", "/connect/server/request/scr_1");
+  render(<ServerConnectionHandoff />);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Create a personal project and continue",
+    }),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(0));
+
+  // The poll that sees discovery finish starts authorization on its own.
+  status = "awaiting_authorization";
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+
+  expect(
+    screen.getByText("This server's sign-in provider won't register MCPJam"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Continue to Dropbox" }),
+  ).toBeNull();
+  expect(
+    screen.queryByText("refused (long form for API callers)"),
+  ).not.toBeInTheDocument();
 });

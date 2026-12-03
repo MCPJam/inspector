@@ -19,7 +19,7 @@ export function RegistrationRefused({
       <p className="text-sm font-medium">
         This server's sign-in provider won't register MCPJam
       </p>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-foreground/80">
         {refusal.errorDescription ? (
           <>
             It answered: “{refusal.errorDescription}”{" "}

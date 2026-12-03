@@ -40,7 +40,7 @@ function isPermanentStatus(status: number | undefined): status is number {
 function clean(value: string): string {
   // Control characters would let the server's text forge extra lines in a
   // terminal or a log.
-  const flattened = value.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+  const flattened = value.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
   return flattened.length > MAX_DESCRIPTION_LENGTH
     ? `${flattened.slice(0, MAX_DESCRIPTION_LENGTH - 1)}…`
     : flattened;

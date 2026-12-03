@@ -270,6 +270,25 @@ describe("a refused registration versus a failed one", () => {
     });
   });
 
+  it("flattens C0, DEL and C1 control characters in the server's text", async () => {
+    // U+009B is the one-byte CSI: a terminal that honours C1 would run what
+    // follows it as an escape sequence.
+    const refused = fakeFetch({
+      register: () =>
+        jsonResponse(
+          {
+            error: "registration_not_supported",
+            error_description: "Not here.\n\u001b[2J\u007f\u009b31mForged line",
+          },
+          403
+        ),
+    });
+
+    await expect(prepare(refused)).rejects.toMatchObject({
+      refusal: { description: "Not here. [2J 31mForged line" },
+    });
+  });
+
   it.each([
     ["a 5xx", 503, { error: "server_error", error_description: "down" }],
     ["a 429", 429, { error: "rate_limited" }],
