@@ -4,6 +4,7 @@ import {
   commitHarnessSessionState,
   getHarnessResumeEligibility,
   heartbeatHarnessSessionState,
+  sessionClaimConflictMessage,
   markUncommittedHarnessLaneUnknown,
   type HarnessOwnerRef,
   type HarnessResumePayload,
@@ -119,16 +120,26 @@ describe("claimHarnessSessionState", () => {
     expect(body.scenarioId).toBe("cb_1");
   });
 
-  it("surfaces a 409 (turn in progress) as ok:false with status", async () => {
-    mockFetch(
-      () =>
-        new Response(
-          JSON.stringify({
-            ok: false,
-            error: "A turn is already running for this chat.",
-          }),
-          { status: 409 },
-        ),
+  it.each([
+    [
+      "harness_turn_in_progress",
+      "This turn is still running. Wait for it to finish before sending another message.",
+    ],
+    [
+      "harness_turn_result_unknown",
+      "Couldn't confirm whether the previous turn's action completed. Start a new chat before trying it again.",
+    ],
+    [
+      "harness_approval_expired",
+      "This approval has ended. Send a new message to request the action again.",
+    ],
+  ])(
+    "parses the %s HTTP 409 reason into distinct recovery copy",
+    async (reason, copy) => {
+    mockFetch(() =>
+      new Response(JSON.stringify({ ok: false, error: reason }), {
+        status: 409,
+      }),
     );
     const res = await claimHarnessSessionState({
       owner: OWNER,
@@ -138,9 +149,10 @@ describe("claimHarnessSessionState", () => {
       leaseTtlMs: 300000,
       bearer: "t",
     });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.status).toBe(409);
-  });
+    expect(res).toEqual({ ok: false, status: 409, error: reason });
+      expect(sessionClaimConflictMessage(res.ok ? undefined : res.error)).toBe(copy);
+    },
+  );
 });
 
 it("marks an unknown terminal result with request identity, not a receipt shortcut", async () => {
