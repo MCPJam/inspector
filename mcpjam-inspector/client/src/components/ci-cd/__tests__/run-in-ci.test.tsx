@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { EvalsRunInCi } from "../evals-run-in-ci";
 import {
@@ -6,6 +6,18 @@ import {
   ConformanceRunInCi,
 } from "../conformance-run-in-ci";
 import type { ServerWithName } from "@/hooks/use-app-state";
+
+vi.mock("@/components/evals/sdk-eval-quickstart", () => ({
+  CreateApiKeyStep: ({
+    onKeyCreated,
+  }: {
+    onKeyCreated: (value: string) => void;
+  }) => (
+    <button type="button" onClick={() => onKeyCreated("sk_test_123")}>
+      Create API key
+    </button>
+  ),
+}));
 
 function server(config: Record<string, unknown>): ServerWithName {
   return { name: "demo", config } as unknown as ServerWithName;
@@ -25,7 +37,21 @@ describe("EvalsRunInCi", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy workflow" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Download/ })).toBeTruthy();
+    expect(screen.getByText("Add GitHub secret.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Learn more" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Copy prompt for your agent/ }),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  it("shows a key created in the drawer with Copy inside its container", () => {
+    render(<EvalsRunInCi projectId="proj_1" suiteId="suite_1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Run in CI/CD" }));
+    expect(screen.queryByText("sk_test_123")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create API key" }));
+    expect(screen.getByText("sk_test_123")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy API key" })).toBeTruthy();
   });
 });
 
@@ -45,7 +71,7 @@ describe("ConformanceRunInCi", () => {
     expect(screen.queryByText(/MCP_SERVER_TOKEN/)).toBeNull();
   });
 
-  it("asks for MCP_SERVER_TOKEN when the server sends a credential", () => {
+  it("keeps a protected server to the workflow step, which reads MCP_SERVER_TOKEN", () => {
     const target = conformanceCiTarget(
       server({
         url: "https://mcp.example.com/mcp",
@@ -55,10 +81,31 @@ describe("ConformanceRunInCi", () => {
     );
     render(<ConformanceRunInCi target={target!} />);
     fireEvent.click(screen.getByRole("button", { name: "Run in CI/CD" }));
-    expect(screen.getByText("Add your server token to GitHub")).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Copy MCP_SERVER_TOKEN" }),
+      screen.getByText("Add the workflow to your repository"),
     ).toBeTruthy();
+    expect(screen.queryByText("1")).toBeNull();
+    expect(screen.getByText(/secrets\.MCP_SERVER_TOKEN/)).toBeTruthy();
+  });
+
+  it("is unavailable for a non-Bearer Authorization scheme", () => {
+    expect(
+      conformanceCiTarget(
+        server({
+          url: "https://mcp.example.com/mcp",
+          requestInit: { headers: { Authorization: "Basic dXNlcjpwYXNz" } },
+        }),
+        ["protocol"],
+      ),
+    ).toBe(null);
+  });
+
+  it("treats a redacted bearer token as protected", () => {
+    const target = conformanceCiTarget(
+      server({ url: "https://mcp.example.com/mcp", hasBearerToken: true }),
+      ["protocol"],
+    );
+    expect(target?.tokenHeader).toBe("Authorization");
   });
 
   it.each([

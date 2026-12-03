@@ -5,7 +5,7 @@
  */
 
 import { useState, type ReactNode } from "react";
-import { Download, Workflow } from "lucide-react";
+import { Bot, Download, Workflow } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Sheet,
@@ -16,17 +16,29 @@ import {
 } from "@mcpjam/design-system/sheet";
 import { CopyableCodeBlock } from "@/components/evals/copyable-code-block";
 import { downloadTextFile } from "@/lib/download-text-file";
+import { copyToClipboard } from "@/lib/clipboard";
+import { toast } from "@/lib/toast";
 import { CI_DOCS_URL, type CiWorkflow } from "@/lib/ci-cd/ci-workflows";
 
 export function RunInCiButton({
   children,
   description,
+  agentPrompt,
   testId,
 }: {
   children: ReactNode;
   description: string;
+  /** Copied by the footer action for readers who hand setup to a coding agent. */
+  agentPrompt: string;
   testId: string;
 }) {
+  const copyAgentPrompt = async () => {
+    if (await copyToClipboard(agentPrompt)) {
+      toast.success("Copied prompt for your agent");
+    } else {
+      toast.error("Could not copy the prompt. Copy the workflow instead.");
+    }
+  };
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -51,6 +63,17 @@ export function RunInCiButton({
             <SheetDescription>{description}</SheetDescription>
           </SheetHeader>
           <div className="flex flex-col gap-6 px-6 py-5">{children}</div>
+          <div className="mt-auto border-t px-6 py-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={copyAgentPrompt}
+            >
+              <Bot className="size-3.5" aria-hidden />
+              Copy prompt for your agent
+            </Button>
+          </div>
         </SheetContent>
       </Sheet>
     </>
@@ -85,16 +108,20 @@ export function CiStep({
   );
 }
 
-export function SecretsLink() {
+/** "Add GitHub secret. Learn more." above the secret name it asks for. */
+export function GitHubSecretLine() {
   return (
-    <a
-      href={CI_DOCS_URL}
-      target="_blank"
-      rel="noreferrer"
-      className="text-primary underline-offset-4 hover:underline"
-    >
-      repository secret
-    </a>
+    <p className="text-sm text-muted-foreground">
+      Add GitHub secret.{" "}
+      <a
+        href={CI_DOCS_URL}
+        target="_blank"
+        rel="noreferrer"
+        className="text-primary underline-offset-4 hover:underline"
+      >
+        Learn more
+      </a>
+    </p>
   );
 }
 

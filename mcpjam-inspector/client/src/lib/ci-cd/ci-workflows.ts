@@ -17,6 +17,13 @@ function yamlString(value: string): string {
   return JSON.stringify(value);
 }
 
+/** GitHub withholds secrets from fork and Dependabot pull requests. */
+const SAME_REPO_GUARD = [
+  "    if: >-",
+  "      github.event.pull_request.head.repo.full_name == github.repository &&",
+  "      github.actor != 'dependabot[bot]'",
+];
+
 export function buildEvalsWorkflow({
   projectId,
   suiteId,
@@ -32,9 +39,7 @@ export function buildEvalsWorkflow({
     "",
     "jobs:",
     "  mcp-evals:",
-    "    if: >-",
-    "      github.event.pull_request.head.repo.full_name == github.repository &&",
-    "      github.actor != 'dependabot[bot]'",
+    ...SAME_REPO_GUARD,
     "    runs-on: ubuntu-latest",
     "    timeout-minutes: 60",
     "    steps:",
@@ -90,9 +95,9 @@ export function buildConformanceWorkflow({
     "",
     "jobs:",
     "  mcp-conformance:",
-    "    if: >-",
-    "      github.event.pull_request.head.repo.full_name == github.repository &&",
-    "      github.actor != 'dependabot[bot]'",
+    // Fork and Dependabot pull requests get no secrets, so only a protected
+    // server's job skips them.
+    ...(tokenHeader ? SAME_REPO_GUARD : []),
     "    runs-on: ubuntu-latest",
     "    steps:",
     "      - uses: actions/setup-node@v4",
@@ -100,13 +105,19 @@ export function buildConformanceWorkflow({
     "          node-version: '24'",
     "      - name: Run MCPJam conformance",
     "        env:",
+    ...(tokenHeader
+      ? [
+          `        # Save the server's token as the ${SERVER_TOKEN_SECRET} repository secret.`,
+        ]
+      : []),
     `          MCP_SERVER_URL: ${yamlString(url)}`,
     ...(tokenHeader
       ? [
           `          ${SERVER_TOKEN_SECRET}: \${{ secrets.${SERVER_TOKEN_SECRET} }}`,
         ]
       : []),
-    `        run: ${args.join(" ")}`,
+    "        run: >-",
+    ...args.map((arg) => `          ${arg}`),
     "",
   ].join("\n");
   return {
@@ -114,4 +125,22 @@ export function buildConformanceWorkflow({
     fileName: "mcpjam-conformance.yml",
     yaml,
   };
+}
+
+/** A prompt that hands the workflow to a coding agent working in the repository. */
+export function buildCiAgentPrompt(
+  workflow: CiWorkflow,
+  secret: string | null,
+): string {
+  const secretNote = secret
+    ? ` The workflow reads the \`${secret}\` repository secret. Check that it exists with \`gh secret list\`, and ask me for its value if it is missing. Never print or commit the value.`
+    : "";
+  return [
+    `Add this GitHub Actions workflow at \`${workflow.path}\`, commit it on a new branch, and open a pull request.${secretNote}`,
+    "",
+    "```yaml",
+    workflow.yaml.trimEnd(),
+    "```",
+    "",
+  ].join("\n");
 }

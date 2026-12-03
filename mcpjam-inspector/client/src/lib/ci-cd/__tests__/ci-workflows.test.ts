@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import {
+  buildCiAgentPrompt,
   buildConformanceWorkflow,
   buildEvalsWorkflow,
   ciConformanceSuites,
@@ -26,7 +28,7 @@ describe("buildConformanceWorkflow", () => {
       tokenHeader: null,
     });
     expect(yaml).toContain('MCP_SERVER_URL: "https://mcp.example.com/mcp"');
-    expect(yaml).toContain("--suite protocol --suite apps");
+    expect(yaml).toContain("--suite protocol\n          --suite apps");
     expect(yaml).not.toContain("MCP_SERVER_TOKEN");
   });
 
@@ -44,20 +46,21 @@ describe("buildConformanceWorkflow", () => {
 });
 
 describe("pull request guard", () => {
-  it("skips fork and Dependabot pull requests, which get no secrets", () => {
-    for (const { yaml } of [
-      buildEvalsWorkflow({ projectId: "p", suiteId: "s" }),
-      buildConformanceWorkflow({
-        url: "https://mcp.example.com/mcp",
-        suites: ["protocol"],
-        tokenHeader: null,
-      }),
-    ]) {
-      expect(yaml).toContain(
-        "github.event.pull_request.head.repo.full_name == github.repository",
-      );
+  it("skips fork and Dependabot pull requests only when a secret is needed", () => {
+    const evals = buildEvalsWorkflow({ projectId: "p", suiteId: "s" }).yaml;
+    const target = { url: "https://mcp.example.com/mcp", suites: ["protocol"] };
+    const protectedYaml = buildConformanceWorkflow({
+      ...target,
+      tokenHeader: "Authorization",
+    }).yaml;
+    const publicYaml = buildConformanceWorkflow({
+      ...target,
+      tokenHeader: null,
+    }).yaml;
+    for (const yaml of [evals, protectedYaml]) {
       expect(yaml).toContain("github.actor != 'dependabot[bot]'");
     }
+    expect(publicYaml).not.toContain("dependabot");
   });
 
   it("sends an API key or cookie credential in its own header", () => {
@@ -67,7 +70,21 @@ describe("pull request guard", () => {
       tokenHeader: "X-API-Key",
     });
     expect(yaml).toContain('--header "X-API-Key: $MCP_SERVER_TOKEN"');
+    const parsed = parse(yaml);
+    expect(parsed.jobs["mcp-conformance"].steps[1].run).toBe(
+      'npx -y @mcpjam/cli@latest conformance run --url "$MCP_SERVER_URL" --suite protocol --header "X-API-Key: $MCP_SERVER_TOKEN" --format human',
+    );
     expect(yaml).not.toContain("--access-token");
+  });
+});
+
+describe("buildCiAgentPrompt", () => {
+  it("carries the workflow and names the secret without a value", () => {
+    const workflow = buildEvalsWorkflow({ projectId: "p", suiteId: "s" });
+    const prompt = buildCiAgentPrompt(workflow, "MCPJAM_API_KEY");
+    expect(prompt).toContain(".github/workflows/mcpjam-evals.yml");
+    expect(prompt).toContain(workflow.yaml.trimEnd());
+    expect(prompt).toContain("`MCPJAM_API_KEY` repository secret");
   });
 });
 

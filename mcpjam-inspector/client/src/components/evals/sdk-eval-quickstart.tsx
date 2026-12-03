@@ -171,7 +171,7 @@ export type SdkEvalQuickstartStepId = "install" | "configure" | "run";
  * means the `.env` block below already contains a working key by the time
  * the reader copies it.
  */
-function CreateApiKeyStep({
+export function CreateApiKeyStep({
   onKeyCreated,
   hasKey,
   projectId,

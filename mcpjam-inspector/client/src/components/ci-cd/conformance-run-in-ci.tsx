@@ -1,18 +1,13 @@
 import { useMemo } from "react";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import {
+  buildCiAgentPrompt,
   buildConformanceWorkflow,
   ciConformanceSuites,
   SERVER_TOKEN_SECRET,
   type ServerTokenHeader,
 } from "@/lib/ci-cd/ci-workflows";
-import {
-  CiStep,
-  CiWorkflowFile,
-  RunInCiButton,
-  SecretName,
-  SecretsLink,
-} from "./run-in-ci-sheet";
+import { CiStep, CiWorkflowFile, RunInCiButton } from "./run-in-ci-sheet";
 
 export type ConformanceCiTarget = {
   url: string;
@@ -28,29 +23,18 @@ export function ConformanceRunInCi({
   target: ConformanceCiTarget;
 }) {
   const workflow = useMemo(() => buildConformanceWorkflow(target), [target]);
-  const workflowStep = <CiWorkflowFile workflow={workflow} />;
   return (
     <RunInCiButton
       testId="conformance-run-in-ci"
       description="Check this server on every pull request with GitHub Actions."
-    >
-      {target.tokenHeader ? (
-        <>
-          <CiStep number={1} title="Add your server token to GitHub">
-            <p className="text-sm text-muted-foreground">
-              Save the token as a <SecretsLink /> with this name:
-            </p>
-            <SecretName name={SERVER_TOKEN_SECRET} />
-          </CiStep>
-          <CiStep number={2} title="Add the workflow to your repository">
-            {workflowStep}
-          </CiStep>
-        </>
-      ) : (
-        <CiStep title="Add the workflow to your repository">
-          {workflowStep}
-        </CiStep>
+      agentPrompt={buildCiAgentPrompt(
+        workflow,
+        target.tokenHeader ? SERVER_TOKEN_SECRET : null,
       )}
+    >
+      <CiStep title="Add the workflow to your repository">
+        <CiWorkflowFile workflow={workflow} />
+      </CiStep>
     </RunInCiButton>
   );
 }
@@ -61,12 +45,19 @@ const TOKEN_HEADERS: Record<string, ServerTokenHeader> = {
   cookie: "Cookie",
 };
 
+/**
+ * The header carrying the saved credential. `undefined` when CI cannot send it
+ * the same way: the CLI only sends an Authorization value as `Bearer`.
+ */
 function credentialHeader(
   headers: HeadersInit | undefined,
-): ServerTokenHeader | null {
+): ServerTokenHeader | null | undefined {
   if (!headers) return null;
-  for (const name of new Headers(headers).keys()) {
+  for (const [name, value] of new Headers(headers).entries()) {
     const header = TOKEN_HEADERS[name.toLowerCase()];
+    if (header === "Authorization" && !/^bearer\s/i.test(value)) {
+      return undefined;
+    }
     if (header) return header;
   }
   return null;
@@ -113,8 +104,13 @@ export function conformanceCiTarget(
   const suites = ciConformanceSuites(suiteKinds);
   if (suites.length === 0) return null;
   const tokenHeader =
-    server.oauthTokens || config.accessToken || config.refreshToken
+    server.oauthTokens ||
+    server.hasBearerToken ||
+    ("hasBearerToken" in config && config.hasBearerToken === true) ||
+    config.accessToken ||
+    config.refreshToken
       ? "Authorization"
       : credentialHeader(config.requestInit?.headers);
+  if (tokenHeader === undefined) return null;
   return { url, suites, protocolVersion, tokenHeader };
 }
