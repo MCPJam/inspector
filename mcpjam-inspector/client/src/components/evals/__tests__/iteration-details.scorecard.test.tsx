@@ -212,6 +212,54 @@ describe("IterationDetails — the scorecard layout", () => {
     );
   });
 
+  it("keeps a pinned setup call out of strict prompt comparison", async () => {
+    const iterationWithPinnedSetup: EvalIteration = {
+      ...iteration,
+      actualToolCalls: [
+        { toolName: "setup", arguments: {} },
+        { toolName: "echo", arguments: {} },
+      ],
+      testCaseSnapshot: {
+        title: "Pinned setup before a prompt",
+        query: "Call echo",
+        provider: "openai",
+        model: "gpt-4o-mini",
+        expectedToolCalls: [],
+        steps: [
+          {
+            id: "setup",
+            kind: "toolCall",
+            serverName: "fixture",
+            toolName: "setup",
+            arguments: {},
+          },
+          { id: "prompt", kind: "prompt", prompt: "Call echo" },
+          {
+            id: "assert",
+            kind: "assert",
+            assertion: {
+              type: "toolCalledWith",
+              toolName: "echo",
+              args: { args: {} },
+            },
+          },
+        ],
+        matchOptions: { toolCallOrder: "strict", maxExtraToolCalls: 0 },
+      },
+    };
+
+    renderIterationDetails(iterationWithPinnedSetup);
+
+    expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-argument-mode",
+      "turn-scoped",
+    );
+    expect(screen.getByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-actual-tool-call-count",
+      "2",
+    );
+  });
+
   it("uses the larger result tabs when the full iteration page requests them", async () => {
     render(
       <IterationDetails

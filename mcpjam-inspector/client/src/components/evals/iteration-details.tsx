@@ -82,6 +82,7 @@ import { formatConvexBlobLoadError } from "@/lib/convex-action-error";
 import { Alert, AlertDescription, AlertTitle } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import {
+  countModelSteps,
   isModelFree,
   normalizeSteps,
   promptTurnsToSteps,
@@ -1292,9 +1293,11 @@ export function IterationDetails({
               expectedToolCalls={expectedToolCalls}
               actualToolCalls={actualToolCalls}
               toolCallComparisonOptions={
-                // Expectations are scoped to each prompt. The Tool Calls tab
-                // aggregates calls, so cross-turn matching would mislabel them.
-                snapshotSteps.filter(({ kind }) => kind === "prompt").length > 1
+                // The flat call list cannot reliably separate model turns
+                // from each other or from a pinned setup call.
+                countModelSteps(snapshotSteps) > 1 ||
+                snapshotSteps.some(({ kind }) => kind === "toolCall") ||
+                iteration.testCaseSnapshot?.probeConfig
                   ? null
                   : {
                       ...iteration.testCaseSnapshot?.matchOptions,
