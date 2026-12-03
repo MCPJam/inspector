@@ -1,3 +1,4 @@
+import { composeAbortSignals } from "@mcpjam/sdk";
 import { withDeadline } from "../run-supervisor/deadline.js";
 import { abortable } from "../../services/sessionSimulation/target-discovery.js";
 import {
@@ -293,21 +294,28 @@ export async function commitEvalHarnessTurnCheckpoint(
   parentSignal: AbortSignal | undefined,
   remainingTurnMs: number,
 ): Promise<void> {
-  const deadline = withDeadline(parentSignal, Math.min(30_000, remainingTurnMs), "turn");
+  const deadline = withDeadline(parentSignal, remainingTurnMs, "turn");
+  const saveCapController = new AbortController();
+  const saveCapTimer = setTimeout(
+    () => saveCapController.abort(new DOMException("Eval checkpoint save cap expired", "AbortError")),
+    30_000,
+  );
+  const requestSignal = composeAbortSignals([deadline.signal, saveCapController.signal]);
   try {
     assertEvalCheckpointMatchesOwner(checkpoint, expectedOwner);
-    deadline.signal.throwIfAborted();
+    requestSignal.signal.throwIfAborted();
     const bearer = typeof authorization === "string"
       ? authorization
-      : await abortable(authorization(), deadline.signal);
-    deadline.signal.throwIfAborted();
+      : await abortable(authorization(), requestSignal.signal);
+    requestSignal.signal.throwIfAborted();
     if (!bearer) {
       throw new EvalHarnessCheckpointCommitError(
         "Eval harness checkpoint requires the iteration's user authorization.",
       );
     }
-    const saved = await commitEvalHarnessCheckpoint(checkpoint, bearer, deadline.signal);
+    const saved = await commitEvalHarnessCheckpoint(checkpoint, bearer, requestSignal.signal);
     if (!saved) {
+      requestSignal.signal.throwIfAborted();
       throw new Error("Eval harness checkpoint could not be committed.");
     }
   } catch (cause) {
@@ -317,6 +325,8 @@ export async function commitEvalHarnessTurnCheckpoint(
       { cause },
     );
   } finally {
+    clearTimeout(saveCapTimer);
+    requestSignal.dispose();
     deadline.dispose();
   }
 }

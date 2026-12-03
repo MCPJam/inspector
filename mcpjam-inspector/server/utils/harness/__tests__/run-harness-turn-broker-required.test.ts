@@ -11,6 +11,12 @@ const harnessState = vi.hoisted(() => ({
   streamError: undefined as Error | undefined,
   session: {
     sessionId: "session-1",
+    detach: vi.fn(async () => ({
+      type: "resume-session",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: {},
+    })),
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
   },

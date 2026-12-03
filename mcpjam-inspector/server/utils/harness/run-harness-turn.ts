@@ -5407,7 +5407,15 @@ export async function runHarnessTurn(
     const markUnknown = () => markClaimedTurnUnknown?.() ?? Promise.resolve();
     const reportMarkError = (error: unknown) =>
       logger.warn("[harness] could not record uncertain turn before lease expiry", { error });
-    const interruptedSavePending = interruptedRequestId && aborted && !turnErrored && onConversationComplete;
+    const cancelledBeforeDispatch =
+      capturedTurnResult?.state === "cancelled" &&
+      capturedTurnResult.dispatch === "not-started";
+    const interruptedSavePending =
+      interruptedRequestId &&
+      aborted &&
+      !turnErrored &&
+      !cancelledBeforeDispatch &&
+      onConversationComplete;
     const fenceBeforeSave = hasUnsettledAction || (!interruptedSavePending && mustRetainHarnessLease(true));
     if ((aborted || turnErrored) && fenceBeforeSave) {
       finalPersistFailureRetainsHarnessLease = true;
@@ -5418,7 +5426,14 @@ export async function runHarnessTurn(
       finalPersistFailureRetainsHarnessLease = true;
       await markRetainedTurnUnknownAfterPersistFailure(outcome, markUnknown, reportMarkError);
     };
-    if (interruptedRequestId && chatSessionId && aborted && !turnErrored && onConversationComplete) {
+    if (
+      interruptedRequestId &&
+      chatSessionId &&
+      aborted &&
+      !turnErrored &&
+      !cancelledBeforeDispatch &&
+      onConversationComplete
+    ) {
       flushInterruptedSegment?.();
       const trace: PersistedTurnTrace = {
         ...(driver?.buildPersistedTrace() ?? {

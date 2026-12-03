@@ -51,6 +51,8 @@ import {
 } from "@mcpjam/sdk";
 import type { ToolCallStep } from "@/shared/steps";
 import type { TestStep } from "@/shared/steps";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
+import { deadlineClockOf } from "../../../utils/run-supervisor/deadline";
 import { createStepExecutionState, executeSteps } from "../step-executor";
 
 const manager = { id: "manager" };
@@ -582,6 +584,17 @@ describe("hosted eval turn engine options", () => {
         computerId: "sandbox-row-1",
         runtimeFingerprint: "fp",
       };
+      const toolSpan: EvalTraceSpan = {
+        id: "tool-span-1",
+        name: "show_map",
+        category: "tool",
+        startMs: 1,
+        endMs: 2,
+        status: "ok",
+        toolCallId: "call-1",
+        toolName: "show_map",
+      };
+      let checkpointSignal: AbortSignal | undefined;
       runAssistantTurnMock.mockImplementationOnce(async (options: { messages: unknown[]; remainingTurnMs: () => number }) => {
         await vi.advanceTimersByTimeAsync(90);
         expect(options.remainingTurnMs()).toBe(10);
@@ -595,12 +608,13 @@ describe("hosted eval turn engine options", () => {
         };
       });
       commitHarnessSessionMock.mockImplementationOnce(async (args: { signal?: AbortSignal }) => {
+        checkpointSignal = args.signal;
         await vi.advanceTimersByTimeAsync(20);
         if (args.signal?.aborted) throw args.signal.reason;
         return true;
       });
 
-      const outcome = await driveHostedEvalTurn(params({
+      const input = params({
         harness: "claude-code",
         projectId: "project-1",
         evalIterationId: "iteration-1",
@@ -612,9 +626,17 @@ describe("hosted eval turn engine options", () => {
           sandboxId: "sandbox-1",
         },
         turnTimeoutMs: 100,
-      }));
+        buildSinks: ({ traceCtx }) => {
+          traceCtx.recordedSpans.push(toolSpan);
+          return {};
+        },
+      });
+      const outcome = await driveHostedEvalTurn(input);
 
       expect(commitHarnessSessionMock).toHaveBeenCalledTimes(1);
+      expect(checkpointSignal?.aborted).toBe(true);
+      expect(deadlineClockOf(checkpointSignal?.reason)).toBe("turn");
+      expect(input.acc.capturedSpans.filter((span) => span.id === toolSpan.id)).toHaveLength(1);
       expect(outcome).toMatchObject({
         kind: "failed",
         timeout: { clock: "turn", budgetMs: 100 },
@@ -858,5 +880,45 @@ describe("hosted eval turn engine options", () => {
       errorHttpStatus: 429,
     });
     expect(commitHarnessSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("adds a pinned policy refusal to the next native prompt without a tool result", async () => {
+    runAssistantTurnMock.mockResolvedValueOnce({
+      messages: [
+        { role: "user", content: "hello" },
+        { role: "assistant", content: "ok" },
+      ],
+      newMessages: [{ role: "assistant", content: "ok" }],
+      usage: {},
+      turnResult: { state: "finished", dispatch: "not-started" },
+      turnTrace: { spans: [] },
+    });
+    const input = params({
+      harness: "claude-code",
+      acc: {
+        ...params({}).acc,
+        pendingNativeStatusMessages: [
+          "Pinned tool call show_map blocked by tool policy: denyList",
+        ],
+      },
+    });
+
+    await driveHostedEvalTurn(input);
+
+    expect(runAssistantTurnMock.mock.calls[0]?.[0]).toMatchObject({
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Pinned Eval tool call status (no tool was executed): Pinned tool call show_map blocked by tool policy: denyList",
+            },
+            { type: "text", text: "hello" },
+          ],
+        },
+      ],
+    });
+    expect(input.acc.pendingNativeStatusMessages).toEqual([]);
   });
 });

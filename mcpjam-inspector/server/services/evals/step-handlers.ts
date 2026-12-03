@@ -408,6 +408,14 @@ export function buildHostedStepHandlers(
         expectedQuestions: step.expectedQuestions,
       });
       const accounting = buildPinnedTurnAccounting(pinned, result);
+      if (
+        !result.toolCall &&
+        result.summary &&
+        ctx.harness &&
+        getHarnessAdapter(ctx.harness).mcpNativeDelivery !== "web-connector"
+      ) {
+        (acc.pendingNativeStatusMessages ??= []).push(result.summary);
+      }
       let recordedMessages: ModelMessage[] = [
         accounting.userMessage,
         accounting.assistantMessage,
@@ -478,6 +486,10 @@ export function buildHostedStepHandlers(
           ],
           {
             modelVisibleMcpToolResults: ctx.modelVisibleMcpToolResults,
+            resolveToolMetadata: ({ serverId, toolName }) =>
+              serverId === result.declaredServerKey
+                ? ctx.mcpClientManager.getToolMetadata(serverId, toolName)
+                : undefined,
           },
         );
         const projectedToolResult = modelVisibleResult

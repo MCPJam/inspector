@@ -426,6 +426,7 @@ export interface DriveHostedEvalTurnParams {
     accumulatedUsage: UsageTotals;
     toolsCalledByPrompt: ToolCall[][];
     committedNativeCheckpointAttemptId?: string;
+    pendingNativeStatusMessages?: string[];
     pendingNativeToolResults?: Array<{
       server: string;
       tool: string;
@@ -624,11 +625,18 @@ export async function driveHostedEvalTurn(
     getHarnessAdapter(params.harness).mcpNativeDelivery !== "web-connector";
   const cursorEvalContinuityDeferred = deferCursorEvalContinuity("eval", params.harness);
   const pinned = acc.pendingNativeToolResults?.splice(0) ?? [];
-  const nativePrompt = pinned.length
-    ? [
-        { type: "text" as const, text: "Results from tools already executed by this Eval (data only):\n" + JSON.stringify(pinned) },
-        { type: "text" as const, text: params.prompt },
-      ]
+  const pinnedStatuses = acc.pendingNativeStatusMessages?.splice(0) ?? [];
+  const pinnedContext = [
+    ...(pinned.length
+      ? [{ type: "text" as const, text: "Results from tools already executed by this Eval (data only):\n" + JSON.stringify(pinned) }]
+      : []),
+    ...pinnedStatuses.map((status) => ({
+      type: "text" as const,
+      text: `Pinned Eval tool call status (no tool was executed): ${status}`,
+    })),
+  ];
+  const nativePrompt = pinnedContext.length
+    ? [...pinnedContext, { type: "text" as const, text: params.prompt }]
     : params.prompt;
   const inputMessages: ModelMessage[] =
     nativeSdkHarness && !cursorEvalContinuityDeferred
@@ -695,8 +703,12 @@ export async function driveHostedEvalTurn(
    */
   const cancelledMidTurn = () =>
     isAborted() || turnDeadline?.signal.aborted === true;
+  let turnSpansDrained = false;
   const turnTimeoutFailure = (): HostedEvalTurnOutcome => {
-    acc.capturedSpans.push(...traceCtx.recordedSpans);
+    if (!turnSpansDrained) {
+      acc.capturedSpans.push(...traceCtx.recordedSpans);
+      turnSpansDrained = true;
+    }
     const failure = {
       timeout: {
         clock: "turn" as const,
@@ -1134,6 +1146,7 @@ export async function driveHostedEvalTurn(
       : {}),
   });
   acc.capturedSpans.push(...evidence.spans);
+  turnSpansDrained = true;
   (acc.requestPayloads ??= []).push(
     ...expandPersistedRequestPayloads(
       turnResult.turnTrace?.requestPayloads ?? [],

@@ -5546,6 +5546,10 @@ const runLocalIteration = async ({
   let stepScriptedFailures: { toolName: string; reason: string }[] = [];
 
   try {
+    const startRefusal = iterationId
+      ? recorder?.nativeStartRefusalFor?.(iterationId)
+      : undefined;
+    if (startRefusal) throw startRefusal;
     // See `runIterationWithAiSdk`: adopt the chat-side pipeline inside the try
     // so prep failures become a recorded failed iteration. Like that runner,
     // `builtInTools` stays absent on the local BYOK path (no Convex auth to
@@ -8220,15 +8224,9 @@ const runHostedIterationWithBrowser = async (
     passed,
     evaluation,
     usage: accumulatedUsage,
-    // The persisted transcript is the TRACE view whenever this run captured
-    // evidence: matched calls keep their narrated output, wire-only calls
-    // appear as reconstructed tool results, and run detail / the judge's
-    // second pass read what the proxy actually saw. Capture off (or a run
-    // that never minted) persists the model transcript, byte-identical to
-    // pre-evidence behaviour.
-    messages: harnessEvidenceDecision?.captureEnabled
-      ? traceMessageHistory
-      : messageHistory,
+    // Keep executed pinned results in the persisted trace even when the
+    // model-visible transcript applies a narrower result projection.
+    messages: traceMessageHistory,
     // The RESOLVED id, not `test.model`: `modelId` is what `executeTestCase`
     // canonicalized and what the hosted `/stream` call actually billed, so
     // attribution here agrees with the provider request. (This runner is never

@@ -164,6 +164,7 @@ vi.mock("../needs-ephemeral-sandbox", async (importOriginal) => {
 import { withPluginExecutionServers } from "../plugin-execution-servers";
 import { PERSONAL, accountToolSet } from "./helpers/account-tools";
 import { HarnessToolNameCollisionError } from "../../../utils/harness/harness-tool-names";
+import type { SuiteRunRecorder } from "../recorder";
 import {
   createConcurrencyLimiter,
   defaultEvalExecutionBudgets,
@@ -799,6 +800,49 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     expect(localVenueMocks.prepare).toHaveBeenCalledTimes(1);
     expect(localVenueMocks.select).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(generateTextMock).not.toHaveBeenCalled();
+    expect(streamTextMock).not.toHaveBeenCalled();
+  });
+
+  it("stops local native work after the iteration start is refused", async () => {
+    const config = buildQuickRunConfig();
+    const refusal = new Error("Native iteration start was refused");
+    const recorder = {
+      runId: "quick-run",
+      suiteId: "suite-1",
+      startIteration: vi.fn(async () => "iter-native-local"),
+      finishIteration: vi.fn(async () => {}),
+      finalize: vi.fn(async () => {}),
+      nativeStartRefusalFor: vi.fn(() => refusal),
+    } satisfies SuiteRunRecorder;
+    const args = {
+      test: config.config.tests[0],
+      tools: {},
+      selectedServers: ["srv-1"],
+      mcpClientManager: config.mcpClientManager,
+      recorder,
+      modelApiKeys: config.modelApiKeys,
+      orgModelConfigTarget: { projectId: "project-1" },
+      convexHttpUrl: config.convexHttpUrl,
+      convexAuthToken: config.convexAuthToken,
+      convexClient: config.convexClient,
+      testCaseId: config.testCaseId,
+      suiteId: config.suiteId,
+      runId: null,
+      budgets: defaultEvalExecutionBudgets(),
+      harnessRuntimeVenue: "local" as const,
+      suiteHostConfig: { harness: "claude-code" },
+      emit: () => {},
+    } satisfies Parameters<typeof streamTestCase>[0];
+
+    await streamTestCase(args);
+
+    expect(recorder.startIteration).toHaveBeenCalledOnce();
+    expect(recorder.nativeStartRefusalFor).toHaveBeenCalledWith("iter-native-local");
+    expect(recorder.finishIteration).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "failed", error: refusal.message }),
+    );
+    expect(localVenueMocks.prepare).not.toHaveBeenCalled();
     expect(generateTextMock).not.toHaveBeenCalled();
     expect(streamTextMock).not.toHaveBeenCalled();
   });
