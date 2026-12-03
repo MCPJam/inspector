@@ -53,7 +53,7 @@ type CheckoutStripe = {
   }) => CheckoutElementsSession;
 };
 
-const START_FAILED = "Couldn't start Stripe. Reload the page and try again.";
+const START_FAILED = "Couldn't start payment. Reload the page and try again.";
 
 function isCheckoutFactory(
   value: unknown,

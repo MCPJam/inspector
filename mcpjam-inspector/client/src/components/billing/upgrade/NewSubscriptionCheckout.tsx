@@ -77,7 +77,6 @@ export function NewSubscriptionCheckout(props: {
    * says how it went: `complete` is still settling, `open` needs a retry.
    */
   resumed?: boolean;
-  /** The session the return ticket recorded at submit. */
   resumeSession?: StoredCheckoutSession;
   onResumed?: (outcome: "complete" | "retry") => void;
   /** True while a payment is in flight, so the page can lock the interval. */
@@ -146,8 +145,7 @@ export function NewSubscriptionCheckout(props: {
       void (async () => {
         try {
           let started: Awaited<ReturnType<typeof start>> | null = null;
-          // After a redirect, only a session Stripe reports complete is
-          // settling. An open one, or one that can't be read, gets a form.
+          // After a redirect, only a session Stripe reports complete settles.
           if (latest.current.resumed) {
             const stored = latest.current.resumeSession ?? null;
             let retryMessage = REDIRECT_UNREADABLE;
@@ -177,7 +175,6 @@ export function NewSubscriptionCheckout(props: {
                 reason: "redirect_incomplete",
               });
             }
-            // An expired session can't take a payment; start a new one.
             if (status === "expired") started = null;
           }
           const { checkout: elements, actions } =
