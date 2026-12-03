@@ -20,16 +20,8 @@ export type PlanChangeCard = {
 
 export type PlanChangePreview = {
   prorationDate: number;
-  /** Charged when the owner confirms on Stripe; 0 when Stripe defers it. */
+  /** Charged when the owner confirms on Stripe. */
   amountDueCents: number;
-  /** Set when the proration goes on the next invoice instead of today. */
-  nextInvoice: {
-    amountCents: number;
-    prorationCents: number;
-    taxCents: number;
-    /** Unix seconds. */
-    dueAt: number;
-  } | null;
   subtotalCents: number;
   taxCents: number;
   currency: string;

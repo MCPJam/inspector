@@ -29,15 +29,8 @@ function totalsOf(preview: PlanChangePreview): StripeTotals {
 }
 
 function chargeNote(preview: PlanChangePreview) {
-  const money = (cents: number) => formatMinorAmount(cents, preview.currency);
-  if (!preview.nextInvoice) {
-    return `Stripe charges your card ${money(preview.amountDueCents)} when you confirm on the next page. Your plan changes right away and renews automatically until you cancel.`;
-  }
-  const date = new Date(preview.nextInvoice.dueAt * 1000).toLocaleDateString(
-    "en-US",
-    { month: "short", day: "numeric", year: "numeric" },
-  );
-  return `Nothing is charged today. Your plan changes when you confirm on the next page. Your ${date} invoice of ${money(preview.nextInvoice.amountCents)} includes ${money(preview.nextInvoice.prorationCents)} for the rest of this billing period.`;
+  const amount = formatMinorAmount(preview.amountDueCents, preview.currency);
+  return `Stripe charges your card ${amount} when you confirm on the next page. Your plan changes once the payment goes through and renews automatically until you cancel.`;
 }
 
 /**
