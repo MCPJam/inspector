@@ -105,13 +105,13 @@ function open(
   renderWithProviders(
     <SuiteEvaluatorLibrary
       predicates={[]}
-      authorableKinds={["finalAssistantMessageNonEmpty"]}
+      authorableKinds={["finalAssistantMessageNonEmpty", "noRepeatedIdenticalCall"]}
       judgeConfig={judgeConfig}
       capabilities={support}
       onAdd={onAdd}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "From library" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
   return { onAdd };
 }
 
@@ -237,7 +237,7 @@ describe("starting an evaluator from scratch", () => {
       screen.getByRole("region", { name: "Start from scratch" }),
     ).toBeVisible();
   });
-  it("renders three described actions and saves an untagged assertion", async () => {
+  it("finds assertions by stage and search and stages multiple checks together", () => {
     const { onAdd } = open();
     const methods = within(
       screen.getByRole("region", { name: "Start from scratch" }),
@@ -250,21 +250,24 @@ describe("starting an evaluator from scratch", () => {
     expect(
       screen.getByRole("dialog", { name: "Assertions" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("combobox")).toHaveTextContent(
-      "Choose an assertion type",
-    );
     expect(
       screen.getByRole("button", { name: "Add assertions" }),
     ).toBeDisabled();
 
-    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
-    fireEvent.click(
-      await screen.findByRole("option", { name: "Final message non-empty" }),
-    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Search assertions" }), {
+      target: { value: "Final message non-empty" },
+    });
+    click("Final message non-empty");
+    click("Add another assertion");
+    click("Tool call");
+    click(/No identical call repeated back-to-back/);
     expect(onAdd).not.toHaveBeenCalled();
-    click("Add assertions");
+    click("Add 2 assertions");
     expect(onAdd).toHaveBeenCalledWith({
-      checks: [{ type: "finalAssistantMessageNonEmpty" }],
+      checks: [
+        { type: "finalAssistantMessageNonEmpty" },
+        expect.objectContaining({ type: "noRepeatedIdenticalCall" }),
+      ],
       questions: [],
       judges: [],
     });
@@ -384,7 +387,7 @@ describe("starting an evaluator from scratch", () => {
     expect(screen.queryByText(/trials/)).not.toBeInTheDocument();
   });
 
-  it("keeps From library hidden until capabilities load", () => {
+  it("shows the standalone assertion action while capabilities load", () => {
     renderWithProviders(
       <SuiteEvaluatorLibrary
         predicates={[]}
@@ -392,11 +395,13 @@ describe("starting an evaluator from scratch", () => {
         judgeConfig={undefined}
         capabilities={null}
         onAdd={vi.fn()}
+        fallback={<button type="button">Add assertion</button>}
       />,
     );
     expect(
-      screen.queryByRole("button", { name: "From library" }),
+      screen.queryByRole("button", { name: "Add evaluator" }),
     ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add assertion" })).toBeVisible();
   });
 
   it("shows why the suite refused an add and keeps the draft", () => {
@@ -461,7 +466,7 @@ describe("starting an evaluator from scratch", () => {
         judgeHint=""
       />,
     );
-    click("From library");
+    click("Add evaluator");
     click("Decision questions");
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Cites evidence" },
