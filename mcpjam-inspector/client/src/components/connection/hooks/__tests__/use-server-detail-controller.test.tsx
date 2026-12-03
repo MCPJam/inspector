@@ -110,12 +110,12 @@ function renderController(overrides: Partial<ServerDetailControllerOptions>) {
     latest.current = controller;
     return <form data-testid="config-form" onSubmit={controller.form.submit} />;
   }
-  render(<Harness />);
+  const { rerender } = render(<Harness />);
   const controller = () => {
     if (!latest.current) throw new Error("controller did not render");
     return latest.current;
   };
-  return { options, controller };
+  return { options, controller, rerender: () => rerender(<Harness />) };
 }
 
 describe("useServerDetailController", () => {
@@ -159,6 +159,23 @@ describe("useServerDetailController", () => {
 
     fireEvent.submit(screen.getByTestId("config-form"));
     await waitFor(() => expect(options.onSubmit).toHaveBeenCalledTimes(1));
+  });
+
+  it("lands on Config when a Retry on Settings stops finding the broken declaration", () => {
+    settingsFixture.failed = true;
+    settingsFixture.errorCode = "PLUGIN_SETTINGS_OUTPUT_SCHEMA_REQUIRED";
+    const { controller, rerender } = renderController({
+      hostedServerId: "server_1",
+      extensionSettingsScope: SETTINGS_SCOPE,
+    });
+    act(() => controller().tabs.select("settings"));
+    expect(controller().tabs.active).toBe("settings");
+
+    // The server went away, so the Retry's check fails with a plain error.
+    settingsFixture.errorCode = "SETTINGS_UNAVAILABLE";
+    rerender();
+    expect(controller().tabs.active).toBe("configuration");
+    expect(controller().settings.showBody).toBe(false);
   });
 
   it("keeps the Settings tab when the server declares its settings wrong", () => {
