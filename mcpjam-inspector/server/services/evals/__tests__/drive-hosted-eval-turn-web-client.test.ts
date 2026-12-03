@@ -230,6 +230,19 @@ describe("a web client eval turn", () => {
     expect(webTurnSteps.hold).toHaveBeenCalledWith({ turnId: "turn-1", promptIndex: 0 }, browser);
   });
 
+  it("gives each web turn's video to the iteration's collector, and asks no other harness for one", async () => {
+    const webTurnVideos = { add: vi.fn(), take: vi.fn() };
+    const seen: unknown[] = [];
+    for (const harness of ["claude-web", "claude-code"] as const) {
+      runAssistantTurnMock.mockImplementationOnce(async (options: { messages: unknown[]; onWebTurnVideo?: unknown }) => {
+        seen.push(options.onWebTurnVideo);
+        return { messages: options.messages, usage: {}, turnTrace: { spans: [] } };
+      });
+      await driveHostedEvalTurn(params({ harness, browser: browserWithoutWidgets(), webTurnVideos: webTurnVideos as never }));
+    }
+    expect(seen).toEqual([webTurnVideos.add, undefined]);
+  });
+
   it("still renders for a harness that has no page of its own", async () => {
     const { browser } = await runTurn("claude-code");
     expect(browser.noteToolCallInput).toHaveBeenCalledTimes(1);

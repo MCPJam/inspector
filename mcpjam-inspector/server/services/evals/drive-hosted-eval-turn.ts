@@ -99,6 +99,7 @@ import { WebClientRunError, webClientFailureEvidenceOf } from "../web-clients/we
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { webTurnEvidenceSteps } from "./web-turn-evidence.js";
 import type { WebTurnSteps } from "./web-turn-steps.js";
+import type { WebTurnVideos } from "./web-turn-video.js";
 
 type ToolCall = {
   toolName: string;
@@ -191,6 +192,8 @@ export interface HostedEvalTurnSinkContext {
 export interface DriveHostedEvalTurnParams {
   /** A web client case's steps on the vendor's App: holds each turn's page for them. */
   webTurnSteps?: WebTurnSteps;
+  /** A web client iteration's video: collects each turn's. */
+  webTurnVideos?: WebTurnVideos;
   harnessExecutionTarget?: RunAssistantTurnOptions["harnessExecutionTarget"];
   promptIndex: number;
   prompt: string;
@@ -1109,6 +1112,7 @@ export async function driveHostedEvalTurn(
       // A web client turn's pictures of the vendor's page join the steps.
       onWebTurnEvidence: (event) => browser.browserInteractionSteps.push(...webTurnEvidenceSteps(event)),
       ...(webTurnSteps ? { onWebTurnHeld: (held) => webTurnSteps.hold(held, browser) } : {}),
+      ...(vendorDrawsApps && params.webTurnVideos ? { onWebTurnVideo: params.webTurnVideos.add } : {}),
       onHarnessEvidenceDecision: (decision) => {
         harnessEvidence = decision;
         params.onHarnessEvidenceDecision?.(decision);

@@ -7,6 +7,7 @@
  * browser's command API. Keep it small: every method here is one more thing
  * both drivers must do the same way.
  */
+import type { ScreenRecording, ScreenRecordingOptions } from "./screen-recording.js";
 
 export type PageDriverErrorCode =
   /** This driver cannot do it at all (the hosted driver has no `evaluate`). */
@@ -103,6 +104,11 @@ export interface PageDriver {
   accessibilityTree?(): Promise<string>;
   /** Replaces the text of the field a ref from `accessibilityTree` names. */
   fillRef?(ref: string, text: string): Promise<void>;
+  /**
+   * Starts a video of the page, keeping only frames `keepFrame` allows.
+   * Absent where this browser can't record its own page.
+   */
+  recordScreen?(options: ScreenRecordingOptions): ScreenRecording;
 }
 
 /** Polls `condition` until it holds; the shared `waitFor` both drivers use. */
