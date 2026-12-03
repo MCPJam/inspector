@@ -16,6 +16,7 @@ import type {
 import { logger } from "../../utils/logger.js";
 import { sanitizeForConvexTransport } from "./convex-sanitize.js";
 import { webTurnEvidenceUnavailable } from "./web-turn-evidence.js";
+import { carriesVendorVideoMeta } from "./vendor-video-meta.js";
 import {
   toBrowserStepPayload,
   toObservationPayload,
@@ -213,6 +214,15 @@ async function appendEvalTurnTrace(
     try {
       return await write(payload);
     } catch (error) {
+      if (carriesVendorVideoMeta(payload.videoMeta)) {
+        // The video still lands; only what it says about itself is lost.
+        logger.warn("[evals] a turn write with a web client video's meta failed; saving the video without it", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        const { videoMeta: _refused, ...older } = payload;
+        payload = { ...older, turn: payload.turn };
+        continue;
+      }
       if ("recordedEvidence" in payload.turn && /extra field `?recordedEvidence/.test(String(error))) {
         // The judge then grades the reply without knowing a capture is missing.
         recordedEvidenceRefusedUntil = Date.now() + OPTIONAL_TRACE_FIELD_RETRY_MS;

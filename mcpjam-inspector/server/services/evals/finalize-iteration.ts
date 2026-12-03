@@ -87,6 +87,7 @@ import {
 import type { AgentActivityAssessment } from "./agent-activity.js";
 import type { PlatformGateEvidence } from "./platform-gate-rows.js";
 import { statusAfterRecording, type RecordingOutcome } from "./recording-outcome.js";
+import { carriesVendorVideoMeta } from "./vendor-video-meta.js";
 
 /**
  * The canonical lifecycle vocabulary, imported rather than re-spelled: this
@@ -1191,7 +1192,8 @@ export type FinalizeEvalIterationParams = {
  * The terminal `updateTestIteration` write. A backend that predates
  * `infraError`, `effort` or the `left_recording` status rejects it by name
  * (deploy skew): the row is then written once more without what it named —
- * `left_recording` as the `completed` it was before — rather than left
+ * `left_recording` as the `completed` it was before, a vendor video without
+ * its `videoMeta` — rather than left
  * `running` for the stale sweep.
  */
 async function writeIterationResult(
@@ -1210,6 +1212,10 @@ async function writeIterationResult(
     if (args.status === "left_recording" && message.includes("left_recording")) {
       older.status = "completed";
       dropped.push("left_recording");
+    }
+    if (carriesVendorVideoMeta(args.videoMeta)) {
+      delete older.videoMeta;
+      dropped.push("videoMeta");
     }
     if (dropped.length === 0) throw caught;
     logger.warn("[evals] backend rejected newer iteration fields; writing without them", {

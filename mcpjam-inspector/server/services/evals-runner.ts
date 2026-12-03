@@ -93,6 +93,7 @@ import {
 import { createStepExecutionState, executeSteps, hasWidgetDrivingStep } from "./evals/step-executor";
 import { createWebTurnSteps } from "./evals/web-turn-steps";
 import { createWebTurnVideos } from "./evals/web-turn-video";
+import { vendorVideoMeta } from "./evals/vendor-video-meta";
 import type { ScreenVideo } from "../utils/harness/real-ui/screen-recording";
 import { caseConcurrencyForRun } from "./evals/run-sandbox-slots";
 import { classifyEvalInfraError } from "./evals/infra-error-classification";
@@ -2312,9 +2313,14 @@ async function finalizeIterationWithBrowserArtifacts(args: {
   await finalizeWithBrowserArtifacts({
     browser: args.browser,
     logScope: "evals",
-    // No meta: the backend's video meta has no source for a vendor's window yet.
     ...(args.vendorVideo && !args.hostedRecording
-      ? { fallbackVideo: { bytes: args.vendorVideo.bytes, mime: args.vendorVideo.mime } }
+      ? {
+          fallbackVideo: {
+            bytes: args.vendorVideo.bytes,
+            mime: args.vendorVideo.mime,
+            meta: vendorVideoMeta(args.vendorVideo),
+          },
+        }
       : {}),
     ...(args.hostedRecording
       ? {
