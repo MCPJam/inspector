@@ -1208,13 +1208,7 @@ function CheckFields({
           </div>
           <WidgetToolFilterField
             value={predicate.toolName}
-            onChange={(toolName) =>
-              onChange(
-                toolName === undefined
-                  ? { type: "widgetRendered" }
-                  : { type: "widgetRendered", toolName },
-              )
-            }
+            onChange={(toolName) => onChange(withToolName(predicate, toolName))}
             availableTools={widgetTools}
             readOnly={readOnly}
           />
@@ -1234,13 +1228,7 @@ function CheckFields({
         return (
           <WidgetToolFilterField
             value={predicate.toolName}
-            onChange={(toolName) =>
-              onChange(
-                toolName === undefined
-                  ? { type: "widgetNoConsoleErrors" }
-                  : { type: "widgetNoConsoleErrors", toolName },
-              )
-            }
+            onChange={(toolName) => onChange(withToolName(predicate, toolName))}
             availableTools={widgetTools}
             readOnly={readOnly}
           />
@@ -1254,13 +1242,7 @@ function CheckFields({
           </div>
           <WidgetToolFilterField
             value={predicate.toolName}
-            onChange={(toolName) =>
-              onChange(
-                toolName === undefined
-                  ? { type: "widgetNoConsoleErrors" }
-                  : { type: "widgetNoConsoleErrors", toolName },
-              )
-            }
+            onChange={(toolName) => onChange(withToolName(predicate, toolName))}
             availableTools={widgetTools}
             readOnly={readOnly}
           />

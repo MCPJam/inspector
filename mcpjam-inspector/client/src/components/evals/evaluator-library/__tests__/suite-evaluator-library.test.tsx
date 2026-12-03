@@ -18,13 +18,15 @@ vi.mock("@/components/chat-v2/chat-input/model/provider-logo", () => ({
   ProviderLogo: () => <span aria-hidden="true" />,
 }));
 
-const flag = vi.hoisted(() => ({ on: true }));
+const flag = vi.hoisted(() => ({ on: true, syntheticMonitors: false }));
 vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: (name: string) =>
-    name === "evaluator-library" && flag.on,
+    (name === "evaluator-library" && flag.on) ||
+    (name === "synthetic-monitors" && flag.syntheticMonitors),
 }));
 afterEach(() => {
   flag.on = true;
+  flag.syntheticMonitors = false;
 });
 
 const agreement = { reviews: 0, agreements: 0, rate: null, kappa: null };
@@ -275,6 +277,46 @@ describe("starting an evaluator from scratch", () => {
       screen.getByRole("dialog", { name: "Evaluator library" }),
     ).toBeInTheDocument();
   });
+
+  it.each([
+    { kind: "widgetRendered", label: "View rendered" },
+    { kind: "widgetNoConsoleErrors", label: "No view console errors" },
+  ] as const)(
+    "preserves the verdict role when the $label tool filter changes",
+    ({ kind, label }) => {
+      flag.syntheticMonitors = true;
+      const onAdd = vi.fn();
+      renderWithProviders(
+        <SuiteEvaluatorLibrary
+          predicates={[]}
+          authorableKinds={[kind]}
+          judgeConfig={undefined}
+          capabilities={{ ...capabilities, scorers: { checkPolicy: true } }}
+          onAdd={onAdd}
+        />,
+      );
+      click("Add evaluator");
+      click("Assertions");
+      click(label);
+      click("Advisory");
+
+      const filter = screen.getByRole("textbox", {
+        name: "Limit to tool (optional)",
+      });
+      fireEvent.change(filter, { target: { value: "show_view" } });
+      expect(screen.getByRole("button", { name: "Advisory" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      fireEvent.change(filter, { target: { value: "" } });
+      click("Add assertions");
+      expect(onAdd).toHaveBeenCalledWith({
+        checks: [{ type: kind, role: "advisory" }],
+        questions: [],
+        judges: [],
+      });
+    },
+  );
 
   it("validates and adds a decision question with its selected passing answer", () => {
     const { onAdd } = open();
