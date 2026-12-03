@@ -122,7 +122,10 @@ export function useAppActivityCapture({
   const chatRef = useRef(chat);
   chatRef.current = chat;
   // Subscribing registers the chat with the page's recorder while it is
-  // mounted and enabled; unsubscribing removes it.
+  // mounted and enabled; unsubscribing removes it. Activity it captured
+  // before then, or before the view moved to another chat, is still written:
+  // the recorder keeps the outgoing chat until its buffer drains, and the
+  // write itself is refused once the user is signed out.
   const subscribe = useCallback(
     () =>
       enabled

@@ -23,14 +23,14 @@ const answer = (
   ...over,
 });
 
-function setup() {
+function setup(retryDelayMs = 100) {
   let clock = 1_000;
   let ids = 0;
   const recorder = createAppActivityRecorder({
     resolveServer: (key) => (key === "excalidraw" ? "srv_1" : undefined),
     now: () => clock,
     newEventId: () => `e${++ids}`,
-    retryDelayMs: () => 100,
+    retryDelayMs: () => retryDelayMs,
   });
   const writes: RecordAppActivityArgs[] = [];
   const write = vi.fn(async (args: RecordAppActivityArgs) => {
@@ -128,7 +128,7 @@ describe("createAppActivityRecorder", () => {
   });
 
   it("records nothing for a page with no chat that saves activity", async () => {
-    const { recorder, writes, load } = setup();
+    const { writes, load } = setup();
     load();
     await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS);
     expect(writes).toEqual([]);
@@ -191,13 +191,121 @@ describe("createAppActivityRecorder", () => {
     expect(writes).toHaveLength(1);
   });
 
-  it("a removed chat gets nothing written", async () => {
+  it("a chat that leaves the page still writes what it left buffered, once", async () => {
     const { recorder, writes, chat, toolCall } = setup();
-    const remove = recorder.register(() => chat());
+    const remove = recorder.register(() => chat({ ready: false }));
     toolCall();
     remove();
+    await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      chatSessionId: "chat-1",
+      apps: [{ toolCallId: "call-1", events: [{ kind: "tool_call" }] }],
+    });
+    // Gone from the page: nothing new is captured for it.
+    toolCall();
     await recorder.flush();
-    expect(writes).toEqual([]);
+    expect(writes).toHaveLength(1);
+  });
+
+  it("a view that moves to another chat writes the first chat's activity under that chat", async () => {
+    const { recorder, write, writes, chat, toolCall } = setup();
+    const nextWrite = vi.fn(async () => answer());
+    let showing: AppActivityChat = chat();
+    recorder.register(() => showing);
+    toolCall("call-1");
+    showing = chat({
+      chatSessionId: "chat-2",
+      write: nextWrite,
+      toolNames: new Map([["call-2", "create_view"]]),
+    });
+    toolCall("call-2");
+    await recorder.flush();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(writes[0]).toMatchObject({
+      chatSessionId: "chat-1",
+      apps: [{ toolCallId: "call-1" }],
+    });
+    expect(nextWrite).toHaveBeenCalledTimes(1);
+    expect(nextWrite.mock.calls[0]?.[0]).toMatchObject({
+      chatSessionId: "chat-2",
+      apps: [{ toolCallId: "call-2" }],
+    });
+  });
+
+  it("checks the chat before each write, and holds the rest while a new turn streams", async () => {
+    const { recorder, write, writes, chat, toolCall } = setup();
+    let ready = true;
+    let release = () => {};
+    write.mockImplementationOnce(
+      (args) =>
+        new Promise((resolve) => {
+          writes.push(args);
+          release = () => resolve(answer());
+        }),
+    );
+    recorder.register(() => chat({ ready }));
+    for (let i = 0; i < 75; i += 1) toolCall();
+    const pass = recorder.flush();
+    ready = false;
+    release();
+    await pass;
+    expect(writes).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS * 2);
+    expect(writes).toHaveLength(1);
+    ready = true;
+    await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS);
+    expect(
+      writes.map((w) => w.apps.reduce((n, app) => n + app.events.length, 0)),
+    ).toEqual([50, 25]);
+  });
+
+  it("an event that comes in during a slow write is written on a later pass", async () => {
+    const { recorder, write, chat, toolCall } = setup();
+    let release = () => {};
+    const slow = vi.fn(
+      () =>
+        new Promise<RecordAppActivityResult>((resolve) => {
+          release = () => resolve(answer());
+        }),
+    );
+    recorder.register(() => chat());
+    recorder.register(() =>
+      chat({
+        chatSessionId: "chat-2",
+        write: slow,
+        toolNames: new Map([["call-2", "create_view"]]),
+      }),
+    );
+    toolCall("call-1");
+    toolCall("call-2");
+    const pass = recorder.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(write).toHaveBeenCalledTimes(1);
+    // chat-1 is done for this pass; its next event's timer fires while
+    // chat-2's write is still pending.
+    toolCall("call-1");
+    await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS);
+    release();
+    await pass;
+    expect(write).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS);
+    expect(write).toHaveBeenCalledTimes(2);
+  });
+
+  it("a pass that ends leaves a retry's longer delay as it is", async () => {
+    const { recorder, write, chat, toolCall } = setup(
+      APP_ACTIVITY_FLUSH_INTERVAL_MS * 3,
+    );
+    write.mockResolvedValueOnce(null);
+    recorder.register(() => chat());
+    toolCall();
+    await recorder.flush();
+    expect(write).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS * 2);
+    expect(write).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS);
+    expect(write).toHaveBeenCalledTimes(2);
   });
 
   it("a polling App still flushes on the interval", async () => {

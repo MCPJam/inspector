@@ -3,7 +3,8 @@
  * `chatSessionAppActivity:record`. A chat registers the tool calls it owns;
  * the recorder writes each App's events under the chat that opened it, at
  * most every `intervalMs`, never while the chat's turn streams, and when the
- * page hides.
+ * page hides. A chat that leaves the page (its view unmounts, or the view
+ * moves to another chat) still writes what it left buffered.
  *
  * The backend counts and enforces every limit. The recorder only stops
  * sending for an App or a chat when an answer says it is full, and for a chat
@@ -65,6 +66,10 @@ export function createAppActivityRecorder(options: {
   // Each chat is read through its getter, so the recorder always sees the
   // chat's current tool calls and whether its turn is streaming.
   const chats = new Set<() => AppActivityChat>();
+  // What each getter returned last, to notice when it returns another chat.
+  const lastRead = new Map<() => AppActivityChat, AppActivityChat>();
+  // Chats that left the page with activity still buffered, by session id.
+  const leaving = new Map<string, AppActivityChat>();
   const buffers = new Map<string, Buffered>();
   const loaded = new Set<string>();
   const stoppedApps = new Set<string>();
@@ -74,8 +79,31 @@ export function createAppActivityRecorder(options: {
   let running: Promise<void> | undefined;
   const timer = createFlushTimer(() => void flush(), intervalMs);
 
+  /** Keeps a chat that left the page until what it buffered is written. */
+  function retire(chat: AppActivityChat) {
+    if (stoppedChats.has(chat.chatSessionId) || !appsFor(chat).length) return;
+    // None of its turns streams on this page any more.
+    leaving.set(chat.chatSessionId, { ...chat, ready: true });
+    timer.arm();
+  }
+
   function current(): AppActivityChat[] {
-    return [...chats].map((read) => read());
+    const live = [...chats].map((read) => {
+      const chat = read();
+      const previous = lastRead.get(read);
+      if (previous && previous.chatSessionId !== chat.chatSessionId) {
+        retire(previous);
+      }
+      lastRead.set(read, chat);
+      return chat;
+    });
+    const liveIds = new Set(live.map((chat) => chat.chatSessionId));
+    return [
+      ...live,
+      ...[...leaving.values()].filter(
+        (chat) => !liveIds.has(chat.chatSessionId),
+      ),
+    ];
   }
 
   function ownerOf(toolCallId: string): AppActivityChat | undefined {
@@ -154,11 +182,26 @@ export function createAppActivityRecorder(options: {
 
   function stopChat(chat: AppActivityChat) {
     stoppedChats.add(chat.chatSessionId);
+    leaving.delete(chat.chatSessionId);
     for (const toolCallId of chat.toolNames.keys()) buffers.delete(toolCallId);
   }
 
-  async function flushChat(chat: AppActivityChat): Promise<void> {
-    for (const apps of batches(appsFor(chat))) {
+  async function flushChat(chatSessionId: string): Promise<void> {
+    for (;;) {
+      // Read the chat again before every write: a turn can start, or the
+      // chat can leave the page, while the previous write is pending.
+      if (stoppedChats.has(chatSessionId)) return;
+      const chat = current().find(
+        (candidate) => candidate.chatSessionId === chatSessionId,
+      );
+      if (!chat) return;
+      const [apps] = batches(appsFor(chat));
+      if (!apps) return;
+      // Its turn is not saved yet: look again after the interval.
+      if (!chat.ready) {
+        timer.arm();
+        return;
+      }
       const sentAt = now();
       let result: RecordAppActivityResult | null;
       try {
@@ -201,16 +244,12 @@ export function createAppActivityRecorder(options: {
   }
 
   async function flushChats(): Promise<void> {
-    for (const chat of current()) {
-      if (stoppedChats.has(chat.chatSessionId)) continue;
-      // Its turn is not saved yet: look again after the interval.
-      if (!chat.ready) {
-        if (appsFor(chat).length) timer.arm();
-        continue;
-      }
-      await flushChat(chat);
+    for (const { chatSessionId } of current()) await flushChat(chatSessionId);
+    for (const [chatSessionId, chat] of leaving) {
+      if (!appsFor(chat).length) leaving.delete(chatSessionId);
     }
-    // An App no chat owns any more (its chat closed) has no one to write it.
+    // An App no chat owns any more (its tool call left the chat) has no one
+    // to write it.
     for (const toolCallId of [...buffers.keys()]) {
       if (!ownerOf(toolCallId)) buffers.delete(toolCallId);
     }
@@ -224,16 +263,29 @@ export function createAppActivityRecorder(options: {
     // to wait on cannot leave a finished promise behind as `running`.
     const pass = flushChats().finally(() => {
       running = undefined;
+      // Events that came in during the pass wait for another one. A timer
+      // already armed (a retry's delay) is left as it is.
+      if (buffers.size) timer.arm();
     });
     running = pass;
     return pass;
   }
 
-  /** Registers a chat, read through `chat` whenever needed; returns its removal. */
-  function register(chat: () => AppActivityChat): () => void {
-    chats.add(chat);
+  /**
+   * Registers a chat, read through `read` whenever needed; returns its
+   * removal. A removed chat still writes what it left buffered.
+   */
+  function register(read: () => AppActivityChat): () => void {
+    chats.add(read);
     return () => {
-      chats.delete(chat);
+      if (!chats.delete(read)) return;
+      const chat = read();
+      const previous = lastRead.get(read);
+      lastRead.delete(read);
+      if (previous && previous.chatSessionId !== chat.chatSessionId) {
+        retire(previous);
+      }
+      retire(chat);
     };
   }
 

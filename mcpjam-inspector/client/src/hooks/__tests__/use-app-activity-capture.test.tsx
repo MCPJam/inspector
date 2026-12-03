@@ -118,6 +118,53 @@ describe("useAppActivityCapture", () => {
     chat.unmount();
   });
 
+  it("writes what a chat captured after its view unmounts", async () => {
+    const sink = renderHook(() => useAppActivityObservations(vi.fn()));
+    const chat = renderHook(() =>
+      useAppActivityCapture({
+        enabled: true,
+        ready: true,
+        chatSessionId: "chat-closed",
+        messages: MESSAGES,
+      }),
+    );
+    sink.result.current(frame(30));
+    sink.result.current(reply(30));
+    chat.unmount();
+    await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS);
+    expect(mocks.mutation).toHaveBeenCalledTimes(1);
+    expect(mocks.mutation.mock.calls[0]![1]).toMatchObject({
+      chatSessionId: "chat-closed",
+      apps: [{ toolCallId: "call-1" }],
+    });
+  });
+
+  it("writes a chat's activity under it after the view moves to another chat", async () => {
+    const sink = renderHook(() => useAppActivityObservations(vi.fn()));
+    const chat = renderHook(
+      ({ chatSessionId, messages }) =>
+        useAppActivityCapture({
+          enabled: true,
+          ready: true,
+          chatSessionId,
+          messages,
+        }),
+      {
+        initialProps: { chatSessionId: "chat-before", messages: MESSAGES },
+      },
+    );
+    sink.result.current(frame(40));
+    sink.result.current(reply(40));
+    chat.rerender({ chatSessionId: "chat-after", messages: [] });
+    await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS);
+    expect(mocks.mutation).toHaveBeenCalledTimes(1);
+    expect(mocks.mutation.mock.calls[0]![1]).toMatchObject({
+      chatSessionId: "chat-before",
+      apps: [{ toolCallId: "call-1" }],
+    });
+    chat.unmount();
+  });
+
   it("saves nothing when the chat is not one that saves activity", async () => {
     const sink = renderHook(() => useAppActivityObservations(vi.fn()));
     const chat = renderHook(() =>
