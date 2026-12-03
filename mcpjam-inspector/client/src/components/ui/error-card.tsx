@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import {
   describeError,
+  ERROR_CATALOG,
   isNormalizedError,
   originOf,
   type NormalizedError,
@@ -32,18 +33,25 @@ export { severityStyles } from "./error-card-severity";
 
 const DOCS_BASE_URL = "https://docs.mcpjam.com";
 const DOCS_ERROR_CODES_URL = `${DOCS_BASE_URL}/troubleshooting/error-codes`;
+const ERROR_DOCS_URLS = [
+  ...Object.values(ERROR_CATALOG).map(
+    ({ docsAnchor }) => `${DOCS_BASE_URL}${docsAnchor}`,
+  ),
+  `${DOCS_ERROR_CODES_URL}#credits-temporarily-held`,
+  `${DOCS_BASE_URL}/evaluate/troubleshooting`,
+];
 
 function errorDocsHref(anchor: string): string {
-  // The anchor may come from an API response. Keep the link on MCPJam Docs.
-  let url: URL;
+  // The API value selects a known destination. Only trusted URLs reach href.
+  let requestedHref: string;
   try {
-    url = new URL(anchor, DOCS_ERROR_CODES_URL);
+    requestedHref = new URL(anchor, DOCS_ERROR_CODES_URL).href;
   } catch {
     return DOCS_ERROR_CODES_URL;
   }
-  return url.protocol === "https:" && url.origin === DOCS_BASE_URL
-    ? `${DOCS_BASE_URL}${url.pathname}${url.hash}`
-    : DOCS_ERROR_CODES_URL;
+  return (
+    ERROR_DOCS_URLS.find((href) => href === requestedHref) ?? DOCS_ERROR_CODES_URL
+  );
 }
 
 export type ErrorCardProps = {
