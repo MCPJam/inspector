@@ -876,7 +876,8 @@ export function useThreadAppWorkspace(
         }
         if (row.expiresAt === undefined)
           armLease(row, row.handle.expiresAt ?? Date.now() + APP_LEASE_MS);
-        // Retries and reopen reuse the activation, so they share its outcome.
+        // A reopen, or a Retry after a lost response, reuses the activation,
+        // so they share its outcome.
         row.launch ??= lifetime.health.begin(
           row.handle.operationId,
           declaration.kind,
@@ -926,6 +927,14 @@ export function useThreadAppWorkspace(
               : "execution",
           );
         if (!signal.aborted && rows.get(key) === row) {
+          // The host recorded this activation's answer and would replay it, so
+          // end the copy: Retry opens a fresh one. A lost response keeps it.
+          if (
+            error instanceof ThreadAppError &&
+            error.code !== "APPROVAL_DENIED" &&
+            row.handle
+          )
+            retire(row);
           row.status = "error";
           row.retryable = !(
             error instanceof ThreadAppError && error.code === "APPROVAL_DENIED"
