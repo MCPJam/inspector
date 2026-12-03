@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import {
   ciOwnedSuite,
   openSettingsRow,
@@ -116,10 +116,8 @@ vi.mock("@/hooks/useComputersEnabled", () => ({
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => true,
 }));
-const flags = vi.hoisted(() => ({ suiteSettingsTabs: false }));
 vi.mock("posthog-js/react", () => ({
-  useFeatureFlagEnabled: (flag: string) =>
-    flag === "eval-suite-settings-tabs" ? flags.suiteSettingsTabs : true,
+  useFeatureFlagEnabled: () => true,
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [],
@@ -154,15 +152,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   capability.canUpgrade = false;
   capability.permissions = {};
-  flags.suiteSettingsTabs = false;
 });
 
 describe("suite settings page", () => {
-  it("shows the three sections in order without tabs and a disabled clean Save", () => {
+  it("shows the three sections in order with a disabled clean Save", () => {
     const { container } = renderSettingsSheet();
-    expect(
-      container.querySelector('nav[aria-label="Settings sections"]'),
-    ).toBeNull();
     const sections = ["policy", "environments", "passOrFail"].map((key) =>
       container.querySelector(`[data-setting-key="${key}"]`)!,
     );
@@ -179,12 +173,6 @@ describe("suite settings page", () => {
       screen.getByRole("button", { name: "Save settings" }),
     ).toBeDisabled();
     expect(screen.queryByTestId("suite-settings-commit-bar")).toBeNull();
-    fireEvent.click(
-      within(screen.getByRole("navigation", { name: "breadcrumb" })).getByRole(
-        "button",
-      ),
-    );
-    expect(noopNav.toSuiteOverview).toHaveBeenCalledWith("suite-1");
   });
 
   it("puts dirty Save and Discard in the header and persists a name edit", async () => {
@@ -237,22 +225,14 @@ describe("suite settings page", () => {
     expect(screen.queryByText(/already on verdict policy v2/i)).toBeNull();
   });
 
-  it("keeps CI-owned settings readable with Back and no Save", () => {
+  it("keeps CI-owned settings readable with no Save", () => {
     renderSettingsSheet({ suite: ciOwnedSuite });
     expect(screen.getByTestId("suite-settings-locked")).toBeDisabled();
-    expect(
-      within(screen.getByRole("navigation", { name: "breadcrumb" })).getByRole(
-        "button",
-      ),
-    ).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Save settings" })).toBeNull();
   });
 });
 
-describe("suite settings page with the tabs flag", () => {
-  beforeEach(() => {
-    flags.suiteSettingsTabs = true;
-  });
+describe("suite settings page tabs", () => {
 
   const sectionHidden = (container: HTMLElement, key: string) =>
     Boolean(
@@ -502,8 +482,7 @@ describe("suite settings delete button", () => {
     expect(mocks.applySuiteSettings).not.toHaveBeenCalled();
   });
 
-  it("shows on both tabs when the tabs flag is on", () => {
-    flags.suiteSettingsTabs = true;
+  it("shows on both tabs", () => {
     const settings = renderSettingsSheet({ evaluateSettingsDelete: true });
     expect(deleteButton()).toBeEnabled();
     settings.unmount();
