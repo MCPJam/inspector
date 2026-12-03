@@ -180,6 +180,19 @@ describe("IterationRecordingSummary", () => {
     expect(screen.queryByTestId("iteration-effort")).toBeNull();
   });
 
+  it("renders nothing when the run needed no one and left nothing to list", () => {
+    const { container } = render(
+      <IterationRecordingSummary
+        iteration={{
+          status: "completed",
+          effort: { questions: 0, approvals: 0, clicks: 0, decisionMs: 0 },
+        }}
+        steps={steps}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("renders nothing for a row with no recording facts", () => {
     const { container } = render(
       <IterationRecordingSummary iteration={{ status: "completed" }} steps={steps} />,
