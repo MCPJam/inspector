@@ -41,6 +41,7 @@ export const SWARM_QUERIES = {
   listPersonas: "personas:listPersonas",
   personaTrackRecord: "personas:getPersonaTrackRecord",
   listJourneysByPersona: "journeys:listJourneysByPersona",
+  getJourney: "journeys:getJourney",
   journeyRollup: "journeys:getJourneyRollup",
   listHosts: "hosts:listHosts",
   listJourneyRuns: "journeyRuns:listJourneyRuns",
@@ -78,17 +79,9 @@ export const SWARM_QUERIES = {
   /** Project environments picker (env-based journeys — flag-gated UI). */
   listEnvironments: "projectEnvironments:listEnvironments",
   /**
-   * Captured tool inventory behind one environment, for the create flow's
-   * "Grounded on N tools" hint. Resolves through the same helper as swarm
-   * generation, so N is what the prompts actually see. Returns null for an
-   * unresolvable environment — the hint hides rather than erroring.
-   */
-  getEnvironmentToolInventory: "serverInspections:getEnvironmentToolInventory",
-  /**
    * Pre-run credit estimate for the next run of a journey (flag-gated UI,
    * fetched lazily on tooltip open — never as a live subscription).
    */
-  estimateJourneyRunCredits: "journeyRuns:estimateJourneyRunCredits",
   /**
    * The project's standing clustering settings, plus which tier they came
    * from. Resolved server-side through the same path the rebuild uses, so the
@@ -352,6 +345,13 @@ export interface JourneySessionRow {
   personaLabel?: string;
   visitorDisplayName?: string;
   synthetic?: boolean;
+  conversation?: {
+    goal: string;
+    clientName?: string;
+    hostStyle?: string;
+    modelId?: string;
+    serverNames?: string[];
+  };
   /** Server-denormalized readiness subset (see `session-readiness.tsx`). */
   readiness?: {
     status?: string;

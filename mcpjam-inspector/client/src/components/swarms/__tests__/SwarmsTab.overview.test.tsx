@@ -1184,7 +1184,7 @@ describe("Overview — empty and loading states", () => {
 
 describe("Swarm header chrome", () => {
   const HEADLINE =
-    "No recruiting, no scheduling, no setup. Agents find what breaks in every client.";
+    "Design synthetic testing agents with unique personas and goals, then run automated user journeys to see how users actually interact with your MCP server.";
 
   it("keeps tabs inline and shows the headline on the empty state", async () => {
     personasData = [];
