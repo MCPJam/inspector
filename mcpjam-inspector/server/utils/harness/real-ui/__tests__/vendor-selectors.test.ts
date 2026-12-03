@@ -109,7 +109,8 @@ describe("vendor page module selectors", { timeout: 60_000 }, () => {
     // connector is added "Not connected", so Connect connects it.
     const OTHER = "MCPJam other 1a2b3c4d";
     const REMOVE = ":is([role=dialog], [role=alertdialog]) >> role=button[name=/^(Remove|Delete)$/]";
-    const ADD = 'role=dialog >> role=button[name="Add"]';
+    const ADD = 'role=dialog >> role=button[name="Add"s]';
+    const CONTINUE = 'role=dialog >> role=button[name="Continue"s]';
     const CONNECT = '.dframe-pane-primary >> role=button[name="Connect"s] >> nth=-1';
     const driver = recordingDriver({
       url: "https://claude.ai/new",
@@ -132,6 +133,9 @@ describe("vendor page module selectors", { timeout: 60_000 }, () => {
           return connected ? "on" : undefined;
         }
         if (selector.includes("[checked=true]")) return reads === 0 ? undefined : "on";
+        // The add form's fields, while its dialog is open.
+        if (selector.startsWith("role=dialog >> role=textbox")) return added ? undefined : "";
+        if (selector === CONTINUE) return added ? undefined : "Continue";
         if (selector === `${ADD}` || selector.includes("Step 2 of 2")) return "Add";
         if (selector.includes("plugins-tabbed-list-mine") || selector.endsWith('text="Not connected"')) return "";
         if (selector === ".dframe-pane-primary") return `${CONNECTOR.name} ${CONNECTOR.url}`;
@@ -152,7 +156,7 @@ describe("vendor page module selectors", { timeout: 60_000 }, () => {
       `.dframe-pane-primary >> role=button[name="More actions for ${CONNECTOR.name}"]`,
       `.dframe-pane-primary >> role=button[name="More actions for ${OTHER}"]`,
       REMOVE,
-      'role=dialog >> role=button[name="Continue"]',
+      CONTINUE,
       ADD,
       CONNECT,
     ]) {
