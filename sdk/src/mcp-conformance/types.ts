@@ -11,6 +11,7 @@ import type {
 } from "../mcp-client-manager/index.js";
 import type { McpProtocolVersion } from "../mcp-client-manager/mcp-protocol-version.js";
 import type { Tool } from "@modelcontextprotocol/client";
+import type { MCPLoggingCapabilityProbe } from "./logging-capability-probe.js";
 
 export const MCP_CHECK_CATEGORIES = [
   "core",
@@ -28,6 +29,7 @@ export const MCP_CHECK_IDS = [
   "server-initialize",
   "ping",
   "logging-set-level",
+  "logging-capability-declared",
   "completion-complete",
   "capabilities-consistent",
   "tools-list",
@@ -180,11 +182,9 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
  *     `x-mcp-header` has no meaning before 2026-07-28, so asserting it on a
  *     2025 run would invent a requirement the revision never stated.
  *
- * The two `localhost-host-*` security checks are deliberately legacy-only for
- * now: their raw modern host-header probe could not be validated against the
- * dual-era fixture (which leaves DNS-rebinding protection disabled), so per
- * the Phase 3 safety valve they are downgraded to a safe skip on a modern run
- * rather than shipped as a fragile probe.
+ * `localhost-host-rebinding-rejected` runs on BOTH eras: 2026-07-28 states the
+ * Origin MUST and its 403 in the same words as 2025-11-25. On a modern run its
+ * probe is a stateless `server/discover` instead of `initialize`.
  *
  * Phase 7 additions:
  *   - The `modern-*` checks are modern-only. On a legacy run they era-skip, so
@@ -221,7 +221,8 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "session-id-visible-ascii": ["legacy"],
   // The response-Content-Type MUST is stated identically by every revision.
   "post-response-content-type": ["legacy", "modern"],
-  "localhost-host-rebinding-rejected": ["legacy"],
+  // Every revision, 2026-07-28 included, says servers MUST validate Origin.
+  "localhost-host-rebinding-rejected": ["legacy", "modern"],
   "tools-list": ["legacy", "modern"],
   "tools-input-schemas-valid": ["legacy", "modern"],
   "tools-x-mcp-header-declarations-valid": ["modern"],
@@ -230,6 +231,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   // logging/setLevel was removed in 2026-07-28; advertising logging does not
   // make this legacy method applicable to a modern server.
   "logging-set-level": ["legacy"],
+  "logging-capability-declared": ["legacy", "modern"],
   "completion-complete": ["legacy", "modern"],
   "protocol-invalid-method-error": ["legacy", "modern"],
   "modern-client-handshake": ["modern"],
@@ -368,19 +370,19 @@ export interface MCPConformanceConfig {
     arguments?: Record<string, unknown>;
   };
   /**
-   * Tool the modern logging probes may call to make the server emit log
+   * Tool the logging checks and advice may call to make the server emit log
    * records. Pick one that logs when asked, or the run shows little.
    * It must be safe to call repeatedly: `modern-logs-require-log-level` calls
    * it without a level and with debug, and the
+   * `logging-capability-declared` check requests debug logs, and the
    * `readiness-log-level-filtering` advice calls it once more with `level`.
    * Opt-in for the same reason as
    * {@link MCPConformanceConfig.inputRequiredProbe}: no metadata says which
    * tool logs, and the check must not fire arbitrary side-effecting tools.
    *
-   * Absent ⇒ the check reports could-not-run, except that unrequested logs
-   * observed on an ordinary request still fail it, and the advice is not
-   * produced. A supplied tool that sends no logs when asked still passes the
-   * check (sending them is a MAY); the advice reports it.
+   * Absent ⇒ logging checks that need the probe report could-not-run, except
+   * that unrequested logs observed on an ordinary request still fail the
+   * modern log-level check, and the advice is not produced.
    */
   logProbe?: {
     toolName: string;
@@ -391,11 +393,13 @@ export interface MCPConformanceConfig {
      */
     level?: MCPLogLevel;
   };
+  /** Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe}. */
+  loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
   /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
    * Same shape and the same opt-in rules. Absent ⇒ the advice uses `logProbe`.
-   * The `modern-logs-require-log-level` check never reads it.
+   * Logging conformance checks use `logProbe`; the advice may override it.
    */
   logLevelFilteringProbe?: {
     toolName: string;
@@ -468,6 +472,8 @@ export interface NormalizedMCPConformanceConfig {
     arguments?: Record<string, unknown>;
     level?: MCPLogLevel;
   };
+  /** See {@link MCPConformanceConfig.loggingCapabilityProbe}. */
+  loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;
@@ -777,5 +783,11 @@ export interface MCPClientCheckDefinition {
   >;
   title: string;
   description: string;
+  /**
+   * The capability the check lists. When the server's capabilities are known
+   * and leave it out, the runner reports the check not applicable before it
+   * runs: the client sends no list for an undeclared capability.
+   */
+  capability?: "tools" | "prompts" | "resources";
   run: (ctx: MCPClientCheckContext) => Promise<MCPCheckResult>;
 }

@@ -29,6 +29,11 @@ import {
   validateUiMeta,
 } from "./ui-resource-content.js";
 import {
+  splitFailedReads,
+  unansweredListSkip,
+  unansweredReadsSkip,
+} from "./unanswered.js";
+import {
   MCP_APPS_CHECK_IDS,
   type MCPAppsCheckId,
   type MCPAppsCheckResult,
@@ -217,16 +222,6 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         const nestedResourceUri = nested?.resourceUri;
         const legacyResourceUri = toolMeta?.["ui/resourceUri"];
 
-        if (
-          nestedResourceUri &&
-          legacyResourceUri &&
-          nestedResourceUri !== legacyResourceUri
-        ) {
-          violations.push(
-            `Tool ${tool.name} defines conflicting ui.resourceUri and ui/resourceUri values`,
-          );
-        }
-
         for (const uri of new Set([nestedResourceUri, legacyResourceUri])) {
           if (uri !== undefined && (typeof uri !== "string" || !uri.startsWith("ui://"))) {
             violations.push(`Tool ${tool.name} must use a ui:// URI for its UI resource`);
@@ -247,7 +242,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           }
         }
 
-        if (!nestedResourceUri && typeof legacyResourceUri === "string" && legacyResourceUri) {
+        if (legacyResourceUri !== undefined) {
           legacyFieldTools.push(tool.name);
         }
       }
@@ -300,13 +295,18 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
     const stepStartedAt = Date.now();
     if (resourcesError) {
       checks.push(
-        failedResult(
+        unansweredListSkip(
           "ui-listed-resources-valid",
-          Date.now() - stepStartedAt,
-          `resources/list failed: ${errorMessage(resourcesError)}`,
-          undefined,
           resourcesError,
-        ),
+          credentials,
+        ) ??
+          failedResult(
+            "ui-listed-resources-valid",
+            Date.now() - stepStartedAt,
+            `resources/list failed: ${errorMessage(resourcesError)}`,
+            undefined,
+            resourcesError,
+          ),
       );
     } else if (listedUiResources.length === 0) {
       checks.push(
@@ -396,8 +396,12 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         ),
       );
     } else {
-      const failures = readOutcomes.filter((outcome) => outcome.error);
-      if (failures.length > 0) {
+      const { answered: failures, unanswered } = splitFailedReads(readOutcomes);
+      if (failures.length === 0 && unanswered.length > 0) {
+        checks.push(
+          unansweredReadsSkip("ui-resources-readable", unanswered, credentials),
+        );
+      } else if (failures.length > 0) {
         checks.push(
           failedResult(
             "ui-resources-readable",
@@ -660,10 +664,15 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
   return {
     checks: checks.map((check) => {
       if (!input.partialToolList || check.id === "ui-listed-resources-valid") return check;
-      // A violation on a received page is conclusive even if later pages are missing.
-      return check.status === "failed" ? check : skippedResult(
-        check.id, "could-not-run", "tools/list stopped before the final page"
-      );
+      // A violation on a received page is conclusive even if later pages are
+      // missing, and a check that already could not run keeps its own reason.
+      return check.status === "failed" || check.skipReason === "could-not-run"
+        ? check
+        : skippedResult(
+            check.id,
+            "could-not-run",
+            "tools/list stopped before the final page",
+          );
     }),
     readiness,
     passedAdvice,

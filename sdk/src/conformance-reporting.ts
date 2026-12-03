@@ -343,6 +343,7 @@ function reportCaseFromOAuthStep(
     title: step.title || step.step,
     category: "oauth",
     status: step.status,
+    ...(step.skipReason ? { skipReason: step.skipReason } : {}),
     ...(unscoredIds?.has(step.step) ? { pending: true } : {}),
     durationMs: step.durationMs,
     description: step.summary,

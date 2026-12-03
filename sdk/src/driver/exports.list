@@ -73,6 +73,7 @@
 .:CONFORMANCE_PROFILE_IDS	not-applicable undocumented
 .:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable undocumented
 .:CONFORMANCE_SUITE_KINDS	not-applicable undocumented
+.:CONTEXT_LENGTH_EXCEEDED_MESSAGE	app-internal
 .:CORE_REVISIONS	not-applicable undocumented
 .:CORE_WIRE_SCHEMAS	not-applicable undocumented
 .:CORPUS_LOCK_VERSION	app-internal
@@ -161,7 +162,7 @@
 .:EXTENSION_INACTIVE_REFUSAL	app-internal
 .:EXTENSION_SCHEMA_REVISIONS	not-applicable undocumented
 .:EXTENSION_WIRE_SCHEMAS	not-applicable undocumented
-.:EvalReportingError	deferred PS-1
+.:EvalReportingError	python
 .:EvalRunStartError	not-applicable undocumented
 .:EvalSuite	python
 .:EvalTest	python
@@ -403,7 +404,7 @@
 .:SkillsExtListMethod	not-applicable undocumented
 .:SubscriptionCoordinator	app-internal
 .:SubscriptionsAcknowledgedNotificationMethod	not-applicable undocumented
-.:SuiteFileRunError	deferred PS-1
+.:SuiteFileRunError	python
 .:TASKS_CHECK_INTRUSIVENESS	not-applicable undocumented
 .:TASKS_CHECK_SOURCES	not-applicable undocumented
 .:TASKS_DECLARATION_REQUIRED_ERROR_CODE	not-applicable undocumented
@@ -448,8 +449,8 @@
 .:aiCatalogCardEntries	not-applicable undocumented
 .:aiRefusalClass	app-internal
 .:aiRequestHeaders	app-internal
-.:allGatingEvaluatorsPassed	not-applicable undocumented
-.:allGatingScorersPassed	deferred PS-1
+.:allGatingEvaluatorsPassed	python
+.:allGatingScorersPassed	not-applicable legacy scorer spelling; Python exposes allGatingEvaluatorsPassed
 .:annotatedToolNames	not-applicable undocumented
 .:anthropicNativeModelId	not-applicable undocumented
 .:applyGateWaiver	app-internal
@@ -502,6 +503,7 @@
 .:buildOutcomeSummary	not-applicable undocumented
 .:buildPathKey	not-applicable undocumented
 .:buildProtectedResourceMetadataCandidates	not-applicable undocumented
+.:buildPublishingArtifacts	app-internal
 .:buildRunCompareReport	app-internal
 .:buildRunEvaluatorContext	not-applicable undocumented
 .:buildRunUrl	not-applicable undocumented
@@ -512,6 +514,7 @@
 .:buildXaaJwtBearerRequest	app-internal
 .:calculateLatencyStats	app-internal
 .:calculatePercentile	not-applicable undocumented
+.:callDirectoryJsonRpc	app-internal
 .:canDeclareTasksExtension	app-internal
 .:canRunConformance	app-internal
 .:cancellationLeafForVersion	not-applicable undocumented
@@ -560,6 +563,7 @@
 .:comparableAdvertisedFrontmatter	not-applicable undocumented
 .:compareCoreRevisions	not-applicable undocumented
 .:compareOpenAISnapshots	not-applicable undocumented
+.:comparePublishingDrafts	app-internal
 .:compareVariantPreferences	not-applicable undocumented
 .:comparisonKey	not-applicable undocumented
 .:composeAbortSignals	app-internal
@@ -571,6 +575,7 @@
 .:conformanceProfileDigest	not-applicable undocumented
 .:connectDirectoryReviewer	not-applicable undocumented
 .:connectionKey	app-internal
+.:contextLengthCounts	app-internal
 .:contrastRatio	not-applicable undocumented
 .:coreSpec	not-applicable undocumented
 .:createConformanceRunReporter	not-applicable undocumented
@@ -578,7 +583,7 @@
 .:createDerivedConfidentialCimdProviderFactory	app-internal
 .:createDirectoryPluginFileSource	app-internal
 .:createDiscoveryState	app-internal
-.:createEvalRunReporter	deferred PS-1
+.:createEvalRunReporter	python
 .:createInProcessXaaExecutor	not-applicable undocumented
 .:createInteractiveAuthorizationSession	app-internal
 .:createModelFromString	deferred PS-1
@@ -621,6 +626,7 @@
 .:describeExecutionSettings	not-applicable undocumented
 .:describeInvalidTasksPolicy	not-applicable undocumented
 .:describeMaxOutputTokens	not-applicable undocumented
+.:describeMcpCall	app-internal
 .:describeModeRefusal	app-internal
 .:describeNoSubscribableMode	not-applicable undocumented
 .:detectCiMetadata	app-internal
@@ -660,6 +666,7 @@
 .:draftDirectoryTestPlan	app-internal
 .:driveTaskToTerminal	app-internal
 .:earlyToolInputError	app-internal
+.:editPublishingDraft	app-internal
 .:encodeMcpHeaderValue	not-applicable undocumented
 .:enumeratedResources	app-internal
 .:errorEvaluatorResult	not-applicable undocumented
@@ -728,7 +735,7 @@
 .:formatGateReport	app-internal
 .:formatGateWaiverLine	app-internal
 .:formatJWTTimestamp	not-applicable undocumented
-.:formatLocalEvalRunSummary	deferred PS-1
+.:formatLocalEvalRunSummary	python
 .:formatMuseClassificationSheet	deferred PS-1
 .:formatOAuthConformanceHuman	app-internal
 .:formatOAuthConformanceSuiteHuman	app-internal
@@ -745,6 +752,7 @@
 .:gatherMuseReadinessEvidence	deferred PS-1
 .:gatherOpenAIReadinessEvidence	app-internal
 .:generateCodeChallenge	app-internal
+.:generatePublishingDraft	app-internal
 .:generateRandomString	app-internal
 .:generateUrlPolyfillScript	app-internal
 .:getConfidentialCimdReflectorMetadata	app-internal
@@ -794,12 +802,13 @@
 .:initXaaClientKeyPair	not-applicable undocumented
 .:injectOpenAICompat	app-internal
 .:injectScripts	app-internal
+.:inspectPublishingPlugin	app-internal
 .:isAiExecutionRefusalCode	not-applicable undocumented
 .:isAuthError	app-internal
 .:isAuthorizationRequiredCheck	not-applicable undocumented
 .:isBackgroundSafeCheck	app-internal
 .:isCallToolResult	python
-.:isCallToolResultError	deferred PS-1
+.:isCallToolResultError	python
 .:isChatGPTAppTool	app-internal
 .:isConformanceCheckRef	app-internal
 .:isConformanceReportingConfigured	app-internal
@@ -1013,9 +1022,12 @@
 .:projectOAuthTraceSnapshot	not-applicable undocumented
 .:projectToolResultByRule	app-internal
 .:promptsToEvalResult	not-applicable undocumented
+.:proposedPublishingVersion	app-internal
 .:protectedResourceMetadataUrls	app-internal
 .:protocolEra	app-internal
 .:protocolVersionLabel	not-applicable undocumented
+.:publishingHttpsUrl	app-internal
+.:publishingPackGaps	app-internal
 .:readDeclaredInputCapabilities	not-applicable undocumented
 .:readDirectoryJsonPath	not-applicable undocumented
 .:readEvalRunDecisionSummary	app-internal
@@ -1047,13 +1059,13 @@
 .:renderConformanceReportJson	deferred PS-1
 .:renderConformanceRunJUnitXml	not-applicable undocumented
 .:renderDirectoryExportMarkdown	app-internal
-.:renderStructuredRunHtml	deferred PS-1
-.:renderStructuredRunJUnitXml	deferred PS-1
-.:renderStructuredRunJson	deferred PS-1
+.:renderStructuredRunHtml	python
+.:renderStructuredRunJUnitXml	python
+.:renderStructuredRunJson	python
 .:reportConformanceRun	app-internal
 .:reportConformanceRunSafely	app-internal
-.:reportEvalResults	deferred PS-1
-.:reportEvalResultsSafely	deferred PS-1
+.:reportEvalResults	python
+.:reportEvalResultsSafely	python
 .:reportEvalResultsWithReceipt	not-applicable undocumented
 .:requestContextOf	not-applicable undocumented
 .:resetXAAIdpKeyPairForTests	app-internal
@@ -1128,7 +1140,7 @@
 .:runOpenAISubmissionChecks	not-applicable undocumented
 .:runScorers	not-applicable undocumented
 .:runServerDoctor	app-internal
-.:runSuiteFile	deferred PS-1
+.:runSuiteFile	python
 .:runToolTaskSeam	app-internal
 .:runVariants	app-internal
 .:runXaaFlow	app-internal
@@ -1222,14 +1234,14 @@
 .:totalInputTokens	not-applicable undocumented
 .:traceConnectorRedirects	not-applicable undocumented
 .:traceIndicatesToolExecutionFailure	deferred PS-1
-.:traceMessagePartIndicatesToolFailure	deferred PS-1
+.:traceMessagePartIndicatesToolFailure	python
 .:traceOpenAIEndpoint	not-applicable undocumented
 .:unconfirmedDeclarations	not-applicable undocumented
 .:unreachableTargetFailure	app-internal
 .:unscoredCheckIds	not-applicable undocumented
 .:unwrapEraNegotiationCause	app-internal
 .:uploadConformanceSuiteReport	not-applicable undocumented
-.:uploadEvalArtifact	deferred PS-1
+.:uploadEvalArtifact	python
 .:usdPerTokenToPerMillion	not-applicable undocumented
 .:validateClientIdMetadataUrl	not-applicable undocumented
 .:validateDeferredToolInputs	app-internal
@@ -1610,6 +1622,7 @@ browser:clientDeclaresSkillsExtension	not-applicable JavaScript runtime entry po
 browser:clientExtensionIds	not-applicable JavaScript runtime entry point
 browser:comparableAdvertisedFrontmatter	not-applicable JavaScript runtime entry point
 browser:compareCoreRevisions	not-applicable JavaScript runtime entry point
+browser:comparePublishingDrafts	app-internal
 browser:comparisonKey	not-applicable JavaScript runtime entry point
 browser:computeCaptureContextHash	not-applicable JavaScript runtime entry point
 browser:computeConformanceScore	not-applicable JavaScript runtime entry point
@@ -1618,6 +1631,7 @@ browser:computeSkillVersionHash	not-applicable JavaScript runtime entry point
 browser:conformanceCheckSourceUrl	not-applicable JavaScript runtime entry point
 browser:conformanceProfile	not-applicable JavaScript runtime entry point
 browser:conformanceProfileDigest	not-applicable JavaScript runtime entry point
+browser:contextLengthCounts	not-applicable JavaScript runtime entry point
 browser:coreSpec	not-applicable JavaScript runtime entry point
 browser:createInitialXAAFlowState	not-applicable JavaScript runtime entry point
 browser:createOAuthStateMachine	not-applicable JavaScript runtime entry point
@@ -1667,6 +1681,7 @@ browser:discoverOAuthMetadata	not-applicable JavaScript runtime entry point
 browser:discoverOAuthProtectedResourceMetadata	not-applicable JavaScript runtime entry point
 browser:discoverOAuthServerInfo	not-applicable JavaScript runtime entry point
 browser:draftDirectoryTestPlan	not-applicable JavaScript runtime entry point
+browser:editPublishingDraft	app-internal
 browser:encodeMcpHeaderValue	not-applicable JavaScript runtime entry point
 browser:evaluateIdJagClientMetadata	not-applicable JavaScript runtime entry point
 browser:evaluateMcpHeaders	not-applicable JavaScript runtime entry point
@@ -1698,6 +1713,7 @@ browser:formatExecutionDeviationLine	not-applicable JavaScript runtime entry poi
 browser:formatExecutionProvenanceLine	not-applicable JavaScript runtime entry point
 browser:formatJWTTimestamp	not-applicable JavaScript runtime entry point
 browser:formatMuseClassificationSheet	not-applicable JavaScript runtime entry point
+browser:generatePublishingDraft	app-internal
 browser:getBrowserDebugDynamicRegistrationMetadata	not-applicable JavaScript runtime entry point
 browser:getDefaultClientCapabilities	not-applicable JavaScript runtime entry point
 browser:getDefaultRegistrationStrategy	not-applicable JavaScript runtime entry point
@@ -1833,8 +1849,11 @@ browser:planTasksConformance	not-applicable JavaScript runtime entry point
 browser:pooledConformanceScore	not-applicable JavaScript runtime entry point
 browser:priceModelCall	not-applicable JavaScript runtime entry point
 browser:projectOAuthTraceSnapshot	not-applicable JavaScript runtime entry point
+browser:proposedPublishingVersion	app-internal
 browser:protocolEra	not-applicable JavaScript runtime entry point
 browser:protocolVersionLabel	not-applicable JavaScript runtime entry point
+browser:publishingHttpsUrl	app-internal
+browser:publishingPackGaps	app-internal
 browser:readEventsHostSetting	not-applicable JavaScript runtime entry point
 browser:readExecutionRecord	not-applicable JavaScript runtime entry point
 browser:readImageDimensions	not-applicable JavaScript runtime entry point
@@ -2008,6 +2027,7 @@ contract:EVAL_RUN_DECISION_VERDICT_SOURCES	not-applicable undocumented
 contract:EVAL_RUN_DECISION_VERDICT_SOURCE_LABELS	app-internal
 contract:EVAL_RUN_MEASUREMENT_UNITS	not-applicable undocumented
 contract:EVAL_RUN_MEASUREMENT_UNIT_LABELS	not-applicable undocumented
+contract:EVAL_RUN_MODES	app-internal
 contract:EVAL_RUN_REPORTING_PRODUCERS	not-applicable undocumented
 contract:EVAL_RUN_REPORTING_PRODUCER_LABELS	not-applicable undocumented
 contract:EVAL_RUN_ROUTE_FACTS_SCHEMA_ID	not-applicable undocumented
@@ -2176,7 +2196,7 @@ contract:STAGE_REASON_REMEDIES	app-internal
 contract:STAGE_STATES	app-internal
 contract:STAGE_STATE_LABELS	app-internal
 contract:STAGE_TALLIES_PER_SLICE	not-applicable undocumented
-contract:STANDARD_CHECKS	deferred PS-1
+contract:STANDARD_CHECKS	python
 contract:STANDARD_CHECK_ASSERTION_KINDS	not-applicable undocumented
 contract:STANDARD_CHECK_NAME_BY_KIND	app-internal
 contract:SUITE_FILE_DEFAULT_COVERAGE	not-applicable undocumented
@@ -2363,6 +2383,7 @@ contract:evalRunDecisionUndecidedSchema	not-applicable undocumented
 contract:evalRunDecisionVerdictSchema	not-applicable undocumented
 contract:evalRunDecisionVerdictSourceSchema	not-applicable undocumented
 contract:evalRunMeasurementUnitSchema	not-applicable undocumented
+contract:evalRunModeSchema	app-internal
 contract:evalRunRouteFactsSchema	app-internal
 contract:evalRunRouteFactsStructuralSchema	not-applicable undocumented
 contract:evalRunServerFactsSchema	app-internal
@@ -2506,7 +2527,7 @@ contract:meanValueOf	not-applicable undocumented
 contract:measuredPassRate	app-internal
 contract:measurementCoverageRate	app-internal
 contract:measurementUnitLabel	app-internal
-contract:mintCaseId	deferred PS-1
+contract:mintCaseId	python
 contract:mintSuiteId	not-applicable undocumented
 contract:mismatchFacts	not-applicable undocumented
 contract:normalizeFrictionResult	not-applicable undocumented
@@ -3293,6 +3314,7 @@ platform:closeTunnelOperation	not-applicable undocumented
 platform:collectSessionScreenshots	not-applicable undocumented
 platform:collectStepScreenshots	not-applicable undocumented
 platform:compareEvalRunOperation	app-internal
+platform:comparePublishingPackOperation	app-internal
 platform:compileRecordedAppCaseOperation	app-internal
 platform:computeRunTargets	not-applicable undocumented
 platform:connectEvalCheckRepoOperation	app-internal
@@ -3344,6 +3366,7 @@ platform:disabledOperations	not-applicable undocumented
 platform:dismissStudyFindingOperation	app-internal
 platform:dismissSwarmFindingOperation	app-internal
 platform:dismissUserTestingFindingOperation	not-applicable undocumented
+platform:downloadPublishingPackOperation	app-internal
 platform:draftDirectorySubmissionTestPlanOperation	app-internal
 platform:driveChatSessionBrowserOperation	app-internal
 platform:duplicateClientOperation	app-internal
@@ -3360,6 +3383,7 @@ platform:generateEvalCasesOperation	app-internal
 platform:generateGoalsOperation	app-internal
 platform:generateJourneysOperation	not-applicable undocumented
 platform:generatePersonasOperation	app-internal
+platform:generatePublishingPackOperation	app-internal
 platform:getCapabilitiesOperation	app-internal
 platform:getChatSessionOperation	app-internal
 platform:getChatSessionTraceOperation	app-internal
@@ -3406,6 +3430,7 @@ platform:getPluginVersionOperation	app-internal
 platform:getProjectServerConnectionStatusOperation	app-internal
 platform:getProjectServerOperation	app-internal
 platform:getProjectSkillOperation	app-internal
+platform:getPublishingPackOperation	app-internal
 platform:getReadinessReportOperation	app-internal
 platform:getReadinessRunOperation	app-internal
 platform:getRegistryDirectoryServerOperation	app-internal
@@ -3482,6 +3507,7 @@ platform:listProjectPluginsOperation	app-internal
 platform:listProjectServersOperation	app-internal
 platform:listProjectSkillsOperation	app-internal
 platform:listProjectsOperation	app-internal
+platform:listPublishingPackRevisionsOperation	app-internal
 platform:listReadinessRunsOperation	app-internal
 platform:listRegistryConnectionsOperation	app-internal
 platform:listRegistryDirectorySourcesOperation	app-internal
@@ -3522,6 +3548,7 @@ platform:proposeEvalCaseOperation	app-internal
 platform:proposeEvalDescriptionRewriteOperation	app-internal
 platform:publishScenarioOperation	not-applicable undocumented
 platform:publishStudyOperation	app-internal
+platform:publishingPackEditsSchema	app-internal
 platform:readEvalRunDecisionSummary	not-applicable undocumented
 platform:readServerResourceOperation	app-internal
 platform:readServerSkillFileOperation	app-internal
@@ -3558,6 +3585,7 @@ platform:runEvalCaseOperation	app-internal
 platform:runEvalSuiteOperation	app-internal
 platform:runOperationWithPermalinks	app-internal
 platform:saveDirectorySubmissionTestPlanOperation	app-internal
+platform:savePublishingPackRevisionOperation	app-internal
 platform:searchRegistryDirectoryOperation	app-internal
 platform:searchSessionsOperation	app-internal
 platform:selectStepScreenshots	not-applicable undocumented
@@ -3603,6 +3631,7 @@ platform:updateMockServerOperation	app-internal
 platform:updatePersonaOperation	app-internal
 platform:updateProjectOperation	app-internal
 platform:updateProjectServerOperation	app-internal
+platform:updatePublishingPackOperation	app-internal
 platform:updateSecretOperation	app-internal
 platform:updateServerAccountOperation	app-internal
 platform:updateStudyOperation	app-internal
@@ -3615,6 +3644,7 @@ platform:upsertUserTestingMemberOperation	not-applicable undocumented
 platform:useImageOperation	app-internal
 platform:validateImageBlueprintOperation	app-internal
 platform:validateServerOperation	not-applicable undocumented
+platform:verifyPublishingPackVideoOperation	app-internal
 platform:waiveEvalGateOperation	app-internal
 platform:withPermalinkEnvelope	app-internal
 plugin-bundle:DEFAULT_PLUGIN_BUNDLE_LIMITS	app-internal
@@ -3643,6 +3673,7 @@ plugin-bundle:selectPluginMcpServerMap	app-internal
 predicates:CHECK_POLICY_KEYS	not-applicable legacy predicates; Python exposes evaluators
 predicates:CLIENT_DECISION_PREDICATE_KINDS	not-applicable legacy predicates; Python exposes evaluators
 predicates:DECLARED_OUTPUT_SCHEMA	not-applicable legacy predicates; Python exposes evaluators
+predicates:FINAL_MESSAGE_PREDICATE_KINDS	not-applicable legacy predicates; Python exposes evaluators
 predicates:MATCH_PATH_PATTERN	not-applicable legacy predicates; Python exposes evaluators
 predicates:MATCH_PATTERN_FLAGS	not-applicable legacy predicates; Python exposes evaluators
 predicates:MAX_MATCH_PATH_CHARS	not-applicable legacy predicates; Python exposes evaluators

@@ -1328,6 +1328,7 @@ export function MultiModelPlaygroundCard({
       {readinessNotice ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">{readinessNotice}</p> : null}
       <ModelCompareCardHeader
         model={model}
+        metricsAreLatestTurn
         compareLabel={compareLabel}
         compareSubLabel={compareSubLabel}
         summary={summary}

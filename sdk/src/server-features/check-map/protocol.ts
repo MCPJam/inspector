@@ -13,6 +13,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   ],
   ping: ["request-control.ping"],
   "logging-set-level": ["request-control.logging-set-level"],
+  "logging-capability-declared": ["request-control.logging"],
   // Sends ref/prompt when the server has prompts, else ref/resource, and only
   // grades the values array, so a pass says nothing about which reference.
   "completion-complete": ["completion.result-shape"],

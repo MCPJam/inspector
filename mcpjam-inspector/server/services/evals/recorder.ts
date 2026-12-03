@@ -8,7 +8,7 @@ import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import type { ModelMessage } from "ai";
-import { inputAnswersSchema, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
+import { inputAnswersSchema, type EvalRunMode, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ConvexHttpClient } from "convex/browser";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
@@ -605,6 +605,7 @@ export const startSuiteRunWithRecorder = async ({
   useCurrentSuiteConfig,
   rerunOfRunId,
   rerunScope,
+  mode,
   environmentOverride,
   githubCheckServerOverride,
   toolSnapshot,
@@ -651,6 +652,8 @@ export const startSuiteRunWithRecorder = async ({
    */
   rerunOfRunId?: string;
   rerunScope?: "failed_cases";
+  /** Stored on the run; absent is live. Sent only when set, like `rerunScope`. */
+  mode?: EvalRunMode;
   environmentOverride?: {
     servers: string[];
     serverBindings?: Array<{
@@ -824,6 +827,7 @@ export const startSuiteRunWithRecorder = async ({
       useCurrentSuiteConfig,
       ...(rerunOfRunId ? { rerunOfRunId } : {}),
       ...(rerunScope ? { rerunScope } : {}),
+      ...(mode ? { mode } : {}),
       ...(environmentOverride ? { environmentOverride } : {}),
       ...(githubCheckServerOverride ? { githubCheckServerOverride } : {}),
       toolSnapshot: sanitizeForConvexTransport(toolSnapshot),
@@ -1239,6 +1243,16 @@ export const startSuiteRunWithRecorder = async ({
      * new refusal.
      */
     deduped: response?.deduped as boolean | undefined,
+    /**
+     * The mode the run row records. A replay that names no mode keeps its
+     * source run's, so this can differ from the request, and the runner must
+     * execute this one: a live execution of a run stored as frozen would join
+     * the frozen baseline chain. An older backend returns none and stored the
+     * requested mode.
+     */
+    mode: (response?.mode === "frozen" || response?.mode === "live"
+      ? response.mode
+      : mode) as EvalRunMode | undefined,
     /** The run's status as the platform holds it — `completed` on a replay of
      *  a finished run, not the `running` a launch would report. */
     status: response?.status as string | undefined,
