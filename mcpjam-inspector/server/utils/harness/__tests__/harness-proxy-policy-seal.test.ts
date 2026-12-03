@@ -49,6 +49,36 @@ afterEach(() => {
 });
 
 describe("harness proxy policy seal", () => {
+  it("binds swarm admission to both hosted proxy modes", () => {
+    const swarmMcpTraffic = { swarmRunId: "sr_fixture", connectionId: "account" };
+    const turn = { laneId: "lane", leaseId: "lease" };
+    const token = seal({ swarmMcpTraffic, turn });
+    expect(isSealedHarnessProxyToken(token)).toBe(true);
+    expect(unsealHarnessProxyToken(token, "srv-a")).toMatchObject({
+      swarmMcpTraffic,
+      turn,
+    });
+    expect(unsealHarnessProxyToken(token, "srv-b")).toBeNull();
+    const profile = { timeout: 17_000 };
+    const session = sealHarnessSessionEnvelope({
+      handle: "session",
+      serverId: "srv-a",
+      policy: snapshot,
+      swarmMcpTraffic,
+      profile,
+      delivery: "bridge",
+      correlationKey: "call-id",
+    });
+    expect(isSealedHarnessProxyToken(session)).toBe(true);
+    expect(unsealHarnessProxyToken(session, "srv-a")).toMatchObject({
+      swarmMcpTraffic,
+      session: true,
+      profile,
+      delivery: "bridge",
+      correlationKey: "call-id",
+    });
+  });
+
   it("binds a versioned connection profile without exposing it or changing v1 reads", () => {
     const profile = {
       clientCapabilities: {

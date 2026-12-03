@@ -61,6 +61,7 @@ import {
   SWARM_FUNDING_CHANGED_CODE,
   type SwarmFundingSummary,
 } from "../../../shared/swarm-sponsorship.js";
+import { isWebClientRuntimeId } from "../../../shared/web-clients.js";
 
 const BROWSER_TOOL_ID = "browser";
 
@@ -141,6 +142,7 @@ export interface LaunchJourneyRunInput {
   launchKey: string;
   /** Opaque id linking the sibling runs of one co-launched batch. */
   waveId?: string;
+  enforceMcpTraffic?: boolean;
   /** Per-run environment fan-out; the backend does the real validation. */
   environmentIds?: string[];
   /** Iterations for THIS run; leaves the journey's own config untouched. */
@@ -635,6 +637,16 @@ async function createAndStartJourneyRun(
       // Host-aware: each host connects ONLY its own pinned required servers
       // (optionalServerIds stay off, matching a real no-opt-in visitor).
       managerFactory: async (host, hooks) => {
+        if (
+          input.enforceMcpTraffic &&
+          isWebClientRuntimeId(host.agentLoop ?? host.harness)
+        ) {
+          throw new WebRouteError(
+            400,
+            ErrorCode.VALIDATION_ERROR,
+            "MCP request limits are unavailable for web clients. Choose another client or clear the request limits.",
+          );
+        }
         // Decision D2 — re-gate the target's pinned plugin servers against
         // the LIVE plugin, here at connect time, rather than trusting the
         // snapshot's `pluginServerIds`. That stored list records what was
@@ -690,6 +702,7 @@ async function createAndStartJourneyRun(
           host.clientCapabilities,
           {
             accessScope: "project_member",
+            ...(input.enforceMcpTraffic ? { mcpTrafficSwarmRunId: input.waveId } : {}),
             ...(hooks?.clientDriver
               ? {
                   elicitationCallback: hooks.clientDriver.elicitationCallback,

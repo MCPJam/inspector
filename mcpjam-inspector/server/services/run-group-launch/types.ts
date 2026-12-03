@@ -7,6 +7,7 @@
  * adopter's own item parameters, stored on the record as given.
  */
 import type { ErrorCode } from "../../routes/web/errors.js";
+import type { SwarmMcpTraffic } from "../../../shared/swarm-launch.js";
 import type {
   LaunchError,
   LaunchItemStatus,
@@ -34,6 +35,7 @@ export interface RunGroupLaunchRecord<P> {
   runGroupId: string;
   swarmId?: string | null;
   sourceRunGroupId?: string | null;
+  mcpTraffic?: SwarmMcpTraffic;
   state: LaunchState;
   createdAt: number;
   finishedAt?: number;
@@ -51,6 +53,7 @@ export interface PlannedRunGroup<P> {
   items: PlannedItem<P>[];
   swarmId?: string;
   sourceRunGroupId?: string;
+  mcpTraffic?: SwarmMcpTraffic;
 }
 
 /**
@@ -72,6 +75,7 @@ export interface LaunchItemContext {
   bearer: string;
   phase: "request" | "background";
   runGroupId: string;
+  mcpTraffic?: SwarmMcpTraffic;
 }
 
 /** What an adopter supplies to launch its items. */

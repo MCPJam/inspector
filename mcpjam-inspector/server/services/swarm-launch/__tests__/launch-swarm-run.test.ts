@@ -201,6 +201,23 @@ describe("refusals before anything is written", () => {
     expect(fakes.calls).toEqual([]);
   });
 
+  it("refuses request limits this Inspector cannot enforce without asking the backend", async () => {
+    vi.stubEnv("CONVEX_HTTP_URL", "");
+    try {
+      const { fakes, result } = await launch(
+        {},
+        { mcpTraffic: { requestsPerMinute: 60 } },
+      );
+      expect(refusalOf(result)).toMatchObject({
+        status: 400,
+        body: { error: { code: "VALIDATION_ERROR" } },
+      });
+      expect(fakes.calls).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("refuses a plan with problems, with the per-goal list", async () => {
     const plan = planOf(["g1", "g2"]);
     plan.problems = [

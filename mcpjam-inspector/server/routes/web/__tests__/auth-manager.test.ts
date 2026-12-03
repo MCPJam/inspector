@@ -19,7 +19,10 @@ const {
   mintXaaMock: vi.fn(),
 }));
 
-vi.mock("../../../utils/mcp-backpressure.js", () => ({ hostedMcpBackpressureFetch: admissionMock }));
+vi.mock("../../../utils/mcp-backpressure.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/mcp-backpressure.js")>()),
+  hostedMcpBackpressureFetch: admissionMock,
+}));
 
 // The authorization-server round trip belongs to local-oauth-refresh's own
 // tests; here it is mocked so these are about the connect path.
@@ -86,6 +89,42 @@ function fetchUrl(input: Parameters<typeof fetch>[0]): string {
 }
 
 describe("web auth manager batching", () => {
+  it("prevents a traffic-limited Swarm from connecting over legacy SSE", async () => {
+    const manager = async (httpVariant?: "sse") => {
+      global.fetch = vi.fn(async () =>
+        Response.json({
+          results: {
+            "server-1": {
+              ok: true,
+              role: "member",
+              accessLevel: "project_member",
+              permissions: { chatOnly: false },
+              serverConfig: {
+                transportType: "http",
+                url: "https://fixture.example/sse",
+                httpVariant,
+              },
+            },
+          },
+        }),
+      );
+      return createAuthorizedManager(
+        {}, "bearer", "project", ["server-1"], 1000, undefined, undefined,
+        { lazyConnect: true, mcpTrafficSwarmRunId: "swarm-run" },
+      );
+    };
+    await expect(manager("sse")).rejects.toThrow("require Streamable HTTP");
+    const result = await manager();
+    expect(admissionMock).toHaveBeenCalledWith(expect.objectContaining({
+      swarmRunId: "swarm-run",
+      requestTimeoutMs: 1000,
+    }));
+    expect(result.authorizedServerConfigs?.["server-1"]).toMatchObject({
+      preferSSE: false,
+      disableSseFallback: true,
+    });
+  });
+
   it.each([false, true])("marks headers as reproducible only when the effective OAuth token is stored (stored=%s)", async stored => {
     global.fetch = vi.fn(async () => Response.json({results: {"server-1": {
       ok: true, role: "member", accessLevel: "project_member", permissions: {chatOnly: false},
