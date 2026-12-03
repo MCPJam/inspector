@@ -270,6 +270,7 @@ type SummaryProps = {
   /** Set for an eval iteration: its stored total and whether a harness ran it. */
   iteration?: IterationCostContext;
   unmatched?: UnmatchedModelCall[];
+  className?: string;
 };
 
 /** The whole trace's total, above the timeline. */
@@ -277,6 +278,7 @@ export function TraceCostSummary({
   spans,
   iteration,
   unmatched = NO_UNMATCHED_CALLS,
+  className,
 }: SummaryProps) {
   const enabled = useTraceCostEnabled();
   // The iteration's stored total already counts every call it recorded,
@@ -297,7 +299,10 @@ export function TraceCostSummary({
   return (
     <div
       data-testid="trace-cost-summary"
-      className="shrink-0 space-y-2 text-xs text-muted-foreground"
+      className={cn(
+        "shrink-0 space-y-2 border-y border-border/50 px-3 py-2 text-xs text-muted-foreground",
+        className,
+      )}
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-semibold text-foreground">Cost</span>
