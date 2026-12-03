@@ -1,0 +1,262 @@
+import { describe, expect, it } from "vitest";
+import {
+  createContextCompactionRecord,
+  digestContextCompactionPrefix,
+  findLatestRecord,
+  findLatestUsage,
+  signContextCompactionRecord,
+  stripContextCompactionMetadata,
+  verifyContextCompactionRecord,
+} from "../record.js";
+import {
+  contextCompactionFixtureMessages,
+  plantedToolInstruction,
+} from "./fixtures.js";
+
+const signingKey = { id: "test-key", secret: "test-secret-value" };
+const binding = { projectId: "project-1", chatId: "chat-1" };
+
+describe("context compaction records", () => {
+  it("hashes user text and tool call names without hashing assistant text or ephemeral plugin context", async () => {
+    const original = await digestContextCompactionPrefix(
+      contextCompactionFixtureMessages,
+      4
+    );
+    const changedAssistant = [...contextCompactionFixtureMessages];
+    changedAssistant[1] = {
+      role: "assistant",
+      content: [{ type: "text", text: "A different response." }],
+    };
+    expect(
+      await digestContextCompactionPrefix(changedAssistant, 4)
+    ).toBe(original);
+
+    const changedPluginContext = [...contextCompactionFixtureMessages];
+    changedPluginContext[0] = {
+      role: "user",
+      content: [
+        { type: "text", text: "Compare the options." },
+        {
+          type: "text",
+          text: "A different ephemeral context.",
+          providerOptions: { mcpjam: { ephemeralPluginContext: true } },
+        },
+      ],
+    };
+    expect(
+      await digestContextCompactionPrefix(changedPluginContext, 4)
+    ).toBe(original);
+
+    const changedUser = [...contextCompactionFixtureMessages];
+    changedUser[0] = { role: "user", content: "Compare other options." };
+    expect(
+      await digestContextCompactionPrefix(changedUser, 4)
+    ).not.toBe(original);
+
+    const changedToolCall = [...contextCompactionFixtureMessages];
+    changedToolCall[3] = {
+      role: "assistant",
+      content: [
+        { type: "tool-call", toolCallId: "call-2", toolName: "search" },
+      ],
+    };
+    expect(
+      await digestContextCompactionPrefix(changedToolCall, 4)
+    ).not.toBe(original);
+  });
+
+  it("creates a record for a whole leading prefix", async () => {
+    const record = await createContextCompactionRecord(
+      contextCompactionFixtureMessages,
+      "The user asked to compare options.",
+      4
+    );
+    expect(record).toMatchObject({
+      v: 1,
+      summary: "The user asked to compare options.",
+      covers: 4,
+      digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+    expect(record.sig).toBeUndefined();
+    await expect(
+      createContextCompactionRecord(contextCompactionFixtureMessages, " ", 4)
+    ).rejects.toThrow("cannot be empty");
+  });
+
+  it("signs a record for one project and chat", async () => {
+    const record = await createContextCompactionRecord(
+      contextCompactionFixtureMessages,
+      "The user asked to compare options.",
+      4
+    );
+    const signed = await signContextCompactionRecord(record, signingKey, binding);
+    const keys = [signingKey];
+    expect(
+      await verifyContextCompactionRecord(signed, {
+        ...binding,
+        keys,
+        requireSignature: true,
+      })
+    ).toBe(true);
+    expect(
+      await verifyContextCompactionRecord(signed, {
+        ...binding,
+        chatId: "another-chat",
+        keys,
+        requireSignature: true,
+      })
+    ).toBe(false);
+    expect(
+      await verifyContextCompactionRecord(
+        { ...signed, summary: plantedToolInstruction },
+        { ...binding, keys, requireSignature: true }
+      )
+    ).toBe(false);
+    expect(
+      await verifyContextCompactionRecord(record, {
+        ...binding,
+        keys,
+        requireSignature: true,
+      })
+    ).toBe(false);
+  });
+
+  it("finds the latest valid record and rejects a stale prefix", async () => {
+    const record = await createContextCompactionRecord(
+      contextCompactionFixtureMessages,
+      "The user asked to compare options.",
+      4
+    );
+    const messages = [
+      ...contextCompactionFixtureMessages.slice(0, 4),
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "Done.",
+            providerOptions: { mcpjam: { compaction: record } },
+          },
+        ],
+      },
+      ...contextCompactionFixtureMessages.slice(4),
+    ];
+    expect(await findLatestRecord(messages)).toEqual(record);
+
+    const changed = [...messages];
+    changed[0] = { role: "user", content: "Different request." };
+    expect(await findLatestRecord(changed)).toBeUndefined();
+  });
+
+  it("requires and validates signatures before accepting browser records", async () => {
+    const record = await createContextCompactionRecord(
+      contextCompactionFixtureMessages,
+      "The user asked to compare options.",
+      4
+    );
+    const messages = [
+      ...contextCompactionFixtureMessages.slice(0, 4),
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "Done.",
+            providerMetadata: { mcpjam: { compaction: record } },
+          },
+        ],
+      },
+    ];
+    const options = {
+      ...binding,
+      keys: [signingKey],
+      requireSignature: true,
+    };
+    expect(await findLatestRecord(messages, options)).toBeUndefined();
+
+    const signed = await signContextCompactionRecord(record, signingKey, binding);
+    const signedMessages = [
+      ...messages.slice(0, 4),
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "Done.",
+            providerMetadata: { mcpjam: { compaction: signed } },
+          },
+        ],
+      },
+    ];
+    expect(await findLatestRecord(signedMessages, options)).toEqual(signed);
+  });
+
+  it("reads the latest valid usage hint from model or UI metadata", () => {
+    expect(
+      findLatestUsage([
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "text",
+              text: "Done.",
+              providerOptions: {
+                mcpjam: { usage: { inputTokens: 80, outputTokens: 5 } },
+              },
+            },
+          ],
+        },
+      ])
+    ).toEqual({ inputTokens: 80, outputTokens: 5 });
+    expect(
+      findLatestUsage([
+        {
+          role: "assistant",
+          parts: [
+            {
+              type: "text",
+              text: "Done.",
+              providerMetadata: {
+                mcpjam: { usage: { inputTokens: 90, outputTokens: 10 } },
+              },
+            },
+          ],
+        },
+      ])
+    ).toEqual({ inputTokens: 90, outputTokens: 10 });
+  });
+
+  it("strips only compaction and usage metadata from model requests", () => {
+    const message = {
+      role: "assistant",
+      content: [
+        {
+          type: "text",
+          text: "Done.",
+          providerOptions: {
+            mcpjam: {
+              compaction: { v: 1 },
+              usage: { inputTokens: 1, outputTokens: 2 },
+              ephemeralPluginContext: true,
+            },
+          },
+        },
+      ],
+    };
+    expect(stripContextCompactionMetadata(message)).toEqual({
+      role: "assistant",
+      content: [
+        {
+          type: "text",
+          text: "Done.",
+          providerOptions: {
+            mcpjam: { ephemeralPluginContext: true },
+          },
+        },
+      ],
+    });
+    expect(message.content[0].providerOptions.mcpjam.compaction).toEqual({
+      v: 1,
+    });
+  });
+});
