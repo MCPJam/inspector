@@ -82,8 +82,7 @@ export function UpgradePage() {
     UpgradeReturnTicket | null | undefined
   >(undefined);
   const storedTicket = useMemo(() => {
-    const stored =
-      returned && userId ? readUpgradeReturnTicket(userId) : null;
+    const stored = returned && userId ? readUpgradeReturnTicket(userId) : null;
     return stored &&
       stored.organizationId === organizationId &&
       stored.tier === tier
@@ -311,6 +310,7 @@ export function UpgradePage() {
         source={source}
         dueToday={dueToday}
         resumed={resumed && redirectOutcome === "checking"}
+        resumeSession={ticket?.session}
         onResumed={(outcome) => {
           setRedirectOutcome(outcome);
           if (outcome === "complete") return;

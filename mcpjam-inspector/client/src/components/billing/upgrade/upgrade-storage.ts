@@ -83,6 +83,8 @@ export type UpgradeReturnTicket = {
   fromPlan: string;
   /** Stripe's total and tax at the moment of paying, for the receipt. */
   paid?: { total: string; tax: string | null; taxMinor: number | null };
+  /** The session being paid, so a late redirect return can still read it. */
+  session?: StoredCheckoutSession;
 };
 
 /** Written just before payment so `done=1` alone can't claim a purchase. */

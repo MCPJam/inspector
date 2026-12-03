@@ -2,10 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NewSubscriptionCheckout } from "../NewSubscriptionCheckout";
-import {
-  readUpgradeReturnTicket,
-  saveCheckoutSession,
-} from "../upgrade-storage";
+import { readUpgradeReturnTicket } from "../upgrade-storage";
 
 const mockCreate = vi.fn();
 vi.mock("convex/react", () => ({
@@ -136,6 +133,7 @@ describe("NewSubscriptionCheckout", () => {
       organizationId: "org-1",
       tier: "pro",
       fromPlan: "free",
+      session: { clientSecret: "cs_secret_1", publishableKey: "pk_test_1" },
     });
   });
 
@@ -158,25 +156,29 @@ describe("NewSubscriptionCheckout", () => {
     expect(readUpgradeReturnTicket("user-1")).toBeNull();
   });
 
-  const storedSession = () =>
-    saveCheckoutSession(
-      { organizationId: "org-1", tier: "pro", interval: "annual" },
-      { clientSecret: "cs_secret_1", publishableKey: "pk_test_1" },
-    );
+  const ticketSession = {
+    clientSecret: "cs_secret_paid",
+    publishableKey: "pk_test_1",
+  };
 
-  it("after a redirect, waits when Stripe's session is complete", async () => {
+  it("after a redirect, waits when the ticket's session is complete", async () => {
     sessionStatus = "complete";
-    storedSession();
     const onResumed = vi.fn();
-    renderCheckout({ resumed: true, onResumed });
+    renderCheckout({ resumed: true, resumeSession: ticketSession, onResumed });
     await waitFor(() => expect(onResumed).toHaveBeenCalledWith("complete"));
+    expect(mockInitCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({ clientSecret: "cs_secret_paid" }),
+    );
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it("after a redirect, offers a retry when the session is still open", async () => {
-    storedSession();
+  it("after a redirect, offers a retry on the same session when it is still open", async () => {
     const onResumed = vi.fn();
-    const { props } = renderCheckout({ resumed: true, onResumed });
+    const { props } = renderCheckout({
+      resumed: true,
+      resumeSession: ticketSession,
+      onResumed,
+    });
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Your payment didn't go through.",
     );
@@ -187,13 +189,48 @@ describe("NewSubscriptionCheckout", () => {
     await waitFor(() =>
       expect(screen.getByTestId("upgrade-submit")).toBeEnabled(),
     );
+    expect(mockInitCheckout).toHaveBeenCalledTimes(1);
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it("after a redirect without a stored session, keeps waiting", async () => {
+  it("after a redirect without the ticket's session, shows an error and a fresh form", async () => {
     const onResumed = vi.fn();
     renderCheckout({ resumed: true, onResumed });
-    await waitFor(() => expect(onResumed).toHaveBeenCalledWith("complete"));
-    expect(mockCreate).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We couldn't check your payment with Stripe.",
+    );
+    expect(onResumed).toHaveBeenCalledWith("retry");
+    await waitFor(() =>
+      expect(screen.getByTestId("upgrade-submit")).toBeEnabled(),
+    );
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("after a redirect, shows an error and a fresh form when Stripe can't read the session", async () => {
+    stubStripe();
+    const working = mockInitCheckout.getMockImplementation()!;
+    mockInitCheckout
+      .mockImplementationOnce(() => {
+        throw new Error("No such checkout session");
+      })
+      .mockImplementation(working);
+    const onResumed = vi.fn();
+    const { props } = renderCheckout({
+      resumed: true,
+      resumeSession: ticketSession,
+      onResumed,
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We couldn't check your payment with Stripe.",
+    );
+    expect(onResumed).toHaveBeenCalledWith("retry");
+    expect(props.track).toHaveBeenCalledWith("upgrade_payment_failed", {
+      reason: "redirect_unreadable",
+      error: "No such checkout session",
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("upgrade-submit")).toBeEnabled(),
+    );
   });
 
   it("shows an error when the session can't be created", async () => {
