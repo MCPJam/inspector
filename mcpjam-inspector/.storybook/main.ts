@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import type { StorybookConfig } from "@storybook/react-vite";
 import tailwindcss from "@tailwindcss/vite";
 import remarkGfm from "remark-gfm";
@@ -54,7 +55,7 @@ const config: StorybookConfig = {
    * truth. Copying it would have reproduced the drift problem described above,
    * one layer down.
    *
-   * Only `resolve` is taken. The client's plugin chain carries Sentry, PostHog
+   * The client's plugin chain carries Sentry, PostHog
    * source maps, telemetry catalog generation and a custom minifier — all of
    * which belong to a production build of the app and none of which a component
    * gallery should run.
@@ -91,6 +92,9 @@ const config: StorybookConfig = {
 
     viteConfig.esbuild = { ...viteConfig.esbuild, jsx: "automatic" };
     viteConfig.plugins = [...(viteConfig.plugins ?? []), tailwindcss()];
+    viteConfig.publicDir = fileURLToPath(
+      new URL("../client/public/", import.meta.url),
+    );
     return viteConfig;
   },
 };
