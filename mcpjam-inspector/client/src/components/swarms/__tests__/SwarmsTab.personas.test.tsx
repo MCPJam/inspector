@@ -195,6 +195,34 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(within(roster).getByRole("menuitemradio", { name: "New persona", checked: true })).toBeVisible();
   });
 
+  it("leaves the goal form closed after creating and deleting another persona", async () => {
+    const user = userEvent.setup();
+    const created = { ...persona, _id: "persona-new", name: "New persona" };
+    createPersonaMutation.mockImplementationOnce(async () => {
+      personaRows.current = [persona, created];
+      return created;
+    });
+    deletePersonaMutation.mockImplementationOnce(async () => {
+      personaRows.current = [persona];
+    });
+    renderPersonasTab();
+    await user.click(await screen.findByRole("button", { name: "New goal" }));
+    fireEvent.change(screen.getByLabelText("Goal"), {
+      target: { value: "Draft for Persona One" },
+    });
+
+    await user.click(screen.getByRole("button", { name: "New persona" }));
+    await screen.findByRole("button", { name: "Switch persona: New persona" });
+    await user.click(screen.getByRole("button", { name: "Persona actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete persona" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete persona" }));
+
+    await screen.findByRole("button", { name: "Switch persona: Persona One" });
+    expect(screen.getByRole("button", { name: "New goal" })).toBeVisible();
+    expect(screen.queryByLabelText("Goal")).not.toBeInTheDocument();
+  });
+
   it("shows save actions only when the draft changes and clears them on cancel", async () => {
     renderPersonasTab();
     const notes = await screen.findByLabelText("Use cases and context");

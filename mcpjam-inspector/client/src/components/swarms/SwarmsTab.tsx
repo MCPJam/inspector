@@ -424,6 +424,10 @@ export function SwarmsTab({
   const journeyFormId = useRef(0);
   const activeJourneyForm =
     journeyForm?.personaId === selectedPersona?._id ? journeyForm : undefined;
+  const selectPersona = useCallback((id: string) => {
+    setSelectedPersonaId(id);
+    setJourneyForm(undefined);
+  }, []);
   const openJourneyForm = (personaId: string, goalSeed = "") => {
     const next = { id: ++journeyFormId.current, personaId, goalSeed };
     setJourneyForm((current) =>
@@ -449,7 +453,7 @@ export function SwarmsTab({
       } as any);
       setPersonaAutoEditId(row._id);
       setPersonaTab("configuration");
-      setSelectedPersonaId(row._id);
+      selectPersona(row._id);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Failed to create persona",
@@ -457,7 +461,7 @@ export function SwarmsTab({
     } finally {
       setCreatingPersona(false);
     }
-  }, [projectId, creatingPersona, createPersona]);
+  }, [projectId, creatingPersona, createPersona, selectPersona]);
 
   const [runLinkId, setRunLinkId] = useState(deepLink.threadId ? undefined : deepLink.runId);
   const linkedRun = useQuery(
@@ -695,7 +699,7 @@ export function SwarmsTab({
           role,
           notes,
         } as any);
-        setSelectedPersonaId(row._id);
+        selectPersona(row._id);
         return {
           status: "persona_created",
           personaId: row._id,
@@ -1002,10 +1006,7 @@ export function SwarmsTab({
                 creating={creatingPersona}
                 tab={personaTab}
                 onTabChange={setPersonaTab}
-                onSelect={(id) => {
-                  setSelectedPersonaId(id);
-                  setJourneyForm(undefined);
-                }}
+                onSelect={selectPersona}
                 onCreate={() => void handleCreatePersona()}
                 onGenerate={() => setGenerateMode("persona")}
                 onSave={(patch) => updatePersona({ personaRefId: selectedPersona._id, ...patch })}
@@ -1168,7 +1169,7 @@ export function SwarmsTab({
               ...draft,
             } as any);
           }}
-          onPersonaCreated={setSelectedPersonaId}
+          onPersonaCreated={selectPersona}
         />
       ) : null}
     </div>
