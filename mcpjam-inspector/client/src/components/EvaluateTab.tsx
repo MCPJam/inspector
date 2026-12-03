@@ -51,6 +51,7 @@ import { useEvaluateRouteFromUrl } from "@/lib/eval-route-url";
 import { useEvalTabContext } from "@/hooks/use-eval-tab-context";
 import { useEvalIterationQuota } from "@/hooks/use-eval-iteration-quota";
 import { useIsDirectGuest } from "@/hooks/use-is-direct-guest";
+import { useOrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
 import { useTestCaseStepsEditorEnabled } from "@/hooks/use-test-case-steps-editor-enabled";
 import {
   environmentTargetLabel,
@@ -243,6 +244,14 @@ function EvaluateTabContent({
     () => getEvalIterationQuotaDisabledReason(evalIterationQuota),
     [evalIterationQuota],
   );
+  const billingStatus = useOrganizationBillingStatus(organizationId, {
+    enabled: Boolean(evalRunsDisabledReason),
+  });
+  const pricingVersion =
+    billingStatus?.pricingVersion ??
+    (billingStatus?.catalogPlanId?.endsWith("_v2") ? "v2" : undefined);
+  // PlanLimitDialog only handles legacy quota limits.
+  const canOpenEvalLimitDialog = Boolean(billingStatus && pricingVersion !== "v2");
   const { servers: projectServers = [], isLoading: isProjectServersLoading } =
     useProjectServers({
       isAuthenticated,
@@ -343,7 +352,12 @@ function EvaluateTabContent({
   } = handlers;
 
   const evalIterationLimit = useMemo(() => {
-    if (!organizationId || !evalIterationQuota || !evalRunsDisabledReason) {
+    if (
+      !canOpenEvalLimitDialog ||
+      !organizationId ||
+      !evalIterationQuota ||
+      !evalRunsDisabledReason
+    ) {
       return null;
     }
     return {
@@ -359,7 +373,12 @@ function EvaluateTabContent({
           origin: "evals",
         }),
     };
-  }, [evalIterationQuota, evalRunsDisabledReason, organizationId]);
+  }, [
+    canOpenEvalLimitDialog,
+    evalIterationQuota,
+    evalRunsDisabledReason,
+    organizationId,
+  ]);
 
   const guardEvalIterationQuota = useCallback(() => {
     if (!evalRunsDisabledReason) return true;

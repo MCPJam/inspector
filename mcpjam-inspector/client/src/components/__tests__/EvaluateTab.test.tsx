@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { executeInspectorCommand } from "@/lib/inspector-command-handlers";
 import { readSurfaceSnapshot } from "@/lib/webmcp/surface-snapshot-registry";
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
+import { DbUserReadyProvider } from "@/contexts/db-user-ready-context";
 import type {
   InspectorCommand,
   InspectorCommandResponse,
@@ -38,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   isDirectGuest: false,
   isAuthenticated: true,
   useQuery: vi.fn(),
+  pricingVersion: "v1" as "v1" | "v2" | undefined,
   evalIterationQuota: undefined as
     | {
         used: number;
@@ -436,10 +438,13 @@ describe("EvaluateTab", () => {
     // value. Specs that care about the redesign flag opt in explicitly.
     mocks.evaluateFlag.enabled = undefined;
     mocks.evalIterationQuota = undefined;
+    mocks.pricingVersion = "v1";
     mocks.getEffectiveSuiteServers.mockImplementation(() => []);
     mocks.useQuery.mockImplementation((name: unknown) => {
       if (name === "billing:getEvalIterationQuota")
         return mocks.evalIterationQuota;
+      if (name === "billing:getOrganizationBillingStatus" && mocks.pricingVersion)
+        return { pricingVersion: mocks.pricingVersion };
       if (name === "evalPreparations:get")
         return {
           status: "ready",
@@ -1207,7 +1212,11 @@ describe("EvaluateTab", () => {
       windowKind: "day",
     };
 
-    render(<EvaluateTab projectId="ws-1" />);
+    render(<EvaluateTab projectId="ws-1" />, {
+      wrapper: ({ children }) => (
+        <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>
+      ),
+    });
 
     expect(mocks.suiteIterationsView.mock.calls.at(-1)?.[0]).toMatchObject({
       evalRunsDisabledReason: expect.stringMatching(
@@ -1238,6 +1247,30 @@ describe("EvaluateTab", () => {
 
     expect(screen.queryByRole("button", { name: "See upgrade options" })).toBeNull();
   });
+
+  it.each(["v2", undefined] as const)(
+    "keeps a reported quota blocker without offering the legacy dialog for pricing version %s",
+    (pricingVersion) => {
+      mocks.pricingVersion = pricingVersion;
+      mocks.evalIterationQuota = {
+        used: 25,
+        allowed: 25,
+        resetsAt: Date.UTC(2026, 5, 2),
+        windowKind: "day",
+      };
+
+      render(<EvaluateTab projectId="ws-1" />, {
+        wrapper: ({ children }) => (
+          <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>
+        ),
+      });
+
+      expect(mocks.suiteIterationsView.mock.calls.at(-1)?.[0]).toMatchObject({
+        evalRunsDisabledReason: expect.stringMatching(/^Eval iteration limit reached/),
+      });
+      expect(screen.queryByRole("button", { name: "See upgrade options" })).toBeNull();
+    },
+  );
 
   it("fetches eval iteration quota for guest org sessions", () => {
     mocks.isAuthenticated = false;
