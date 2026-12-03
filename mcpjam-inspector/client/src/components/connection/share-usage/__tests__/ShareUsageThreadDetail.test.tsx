@@ -1077,6 +1077,9 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
           );
         }
         expect(mockCopyToClipboard).toHaveBeenCalledWith("wire-uuid");
+        expect(
+          await within(header).findByText("Session reference copied"),
+        ).toBeVisible();
       } finally {
         header.remove();
       }

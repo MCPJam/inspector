@@ -25,6 +25,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
 import { DropdownMenuItem } from "@mcpjam/design-system/dropdown-menu";
+import { Toaster } from "@mcpjam/design-system/sonner";
 import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { modelDefinitionForId } from "@/lib/model-definition-for-id";
@@ -626,6 +627,7 @@ export function ShareUsageThreadDetail({
    */
   // Ties the button to its explanation for assistive tech; see the render.
   const promoteBlockedReasonId = useId();
+  const drawerCopyToastId = useId();
 
   const promoteBlockedReason = useMemo((): string | null => {
     if (!canPromoteThread || thread?.sourceType !== "swarm") return null;
@@ -684,14 +686,18 @@ export function ShareUsageThreadDetail({
     if (!thread) return;
     const text = sessionLink ?? thread.chatSessionId ?? thread._id;
     const ok = await copyToClipboard(text);
+    const toastOptions = actionMenuContainer
+      ? { toasterId: drawerCopyToastId, id: drawerCopyToastId }
+      : undefined;
     if (ok) {
       toast.success(
         sessionLink ? "Session link copied" : "Session reference copied",
+        toastOptions,
       );
     } else {
-      toast.error("Failed to copy");
+      toast.error("Failed to copy", toastOptions);
     }
-  }, [thread, sessionLink]);
+  }, [thread, sessionLink, actionMenuContainer, drawerCopyToastId]);
 
   // Loading state: thread query or messages fetch
   if (thread === undefined || isLoadingMessages) {
@@ -731,35 +737,46 @@ export function ShareUsageThreadDetail({
   const copyLabel = sessionLink ? "Copy session link" : "Copy session reference";
   const actionMenuPortal = actionMenuContainer
     ? createPortal(
-        projectLink || promoteAction ? (
-          <ProjectLinkRowActions
-            target={shareTarget ?? null}
-            actionsLabel="Session actions"
-            modal={false}
-          >
-            {projectLink ? promoteAction : (
-              <>
-                <DropdownMenuItem onSelect={() => void handleCopySessionRef()}>
-                  <Copy aria-hidden />
-                  {copyLabel}
-                </DropdownMenuItem>
-                {promoteAction}
-              </>
-            )}
-          </ProjectLinkRowActions>
-        ) : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8"
-            aria-label={copyLabel}
-            title={copyLabel}
-            onClick={() => void handleCopySessionRef()}
-          >
-            <Copy className="size-3.5" aria-hidden />
-          </Button>
-        ),
+        <>
+          {projectLink || promoteAction ? (
+            <ProjectLinkRowActions
+              target={shareTarget ?? null}
+              actionsLabel="Session actions"
+              modal={false}
+            >
+              {projectLink ? promoteAction : (
+                <>
+                  <DropdownMenuItem onSelect={() => void handleCopySessionRef()}>
+                    <Copy aria-hidden />
+                    {copyLabel}
+                  </DropdownMenuItem>
+                  {promoteAction}
+                </>
+              )}
+            </ProjectLinkRowActions>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              aria-label={copyLabel}
+              title={copyLabel}
+              onClick={() => void handleCopySessionRef()}
+            >
+              <Copy className="size-3.5" aria-hidden />
+            </Button>
+          )}
+          {!projectLink && (
+            <Toaster
+              id={drawerCopyToastId}
+              offset={24}
+              mobileOffset={16}
+              hotkey={[]}
+              containerAriaLabel="Session copy notifications"
+            />
+          )}
+        </>,
         actionMenuContainer,
       )
     : null;
