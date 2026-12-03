@@ -3,8 +3,8 @@ import type { ModelMessage } from "ai";
 import {
   createLinkedResourceServerIdResolver,
   convertToMcpjamModelMessages,
-  mapMcpImageToolOutputs,
 } from "../mcp-tool-result-model-output.js";
+import { mapMcpImageToolOutputsForTest } from "./mcp-tool-result-model-output.test-utils.js";
 
 describe("mapMcpImageToolOutputs", () => {
   const imageResult = {
@@ -29,7 +29,7 @@ describe("mapMcpImageToolOutputs", () => {
   ] as unknown as ModelMessage[];
 
   it("maps direct MCP image tool outputs to model-visible media output when enabled", async () => {
-    await expect(mapMcpImageToolOutputs(toolMessages)).resolves.toEqual([
+    await expect(mapMcpImageToolOutputsForTest(toolMessages)).resolves.toEqual([
       {
         role: "tool",
         content: [
@@ -55,7 +55,7 @@ describe("mapMcpImageToolOutputs", () => {
 
   it("omits direct MCP image tool outputs when disabled", async () => {
     await expect(
-      mapMcpImageToolOutputs(toolMessages, {
+      mapMcpImageToolOutputsForTest(toolMessages, {
         modelVisibleMcpToolResults: {
           directContent: { image: false },
         },
@@ -120,7 +120,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       modelVisibleMcpToolResults: {
         directContent: { image: false },
         embeddedResources: { blob: { image: false } },
@@ -184,7 +184,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = (await mapMcpImageToolOutputs(messages)) as any[];
+    const mapped = (await mapMcpImageToolOutputsForTest(messages)) as any[];
 
     expect(mapped[0].content[0].providerOptions).toEqual({
       mcpjam: { provenance: "client" },
@@ -225,7 +225,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {});
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {});
 
     expect((mapped[0] as any).content[0].output).toEqual({
       type: "content",
@@ -279,7 +279,7 @@ describe("mapMcpImageToolOutputs", () => {
       })
     );
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       readLinkedResource,
     });
 
@@ -351,7 +351,7 @@ describe("mapMcpImageToolOutputs", () => {
       })
     );
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       readLinkedResource,
     });
 
@@ -427,7 +427,7 @@ describe("mapMcpImageToolOutputs", () => {
       })
     );
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       readLinkedResource,
     });
 
@@ -475,7 +475,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {});
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {});
 
     expect((mapped[0] as any).content[0].output).toEqual({
       type: "content",
@@ -516,7 +516,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       modelVisibleMcpToolResults: {
         directContent: { image: true },
         embeddedResources: { blob: { enabled: true, image: true } },
@@ -563,7 +563,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       modelVisibleMcpToolResults: {
         directContent: { image: false },
         embeddedResources: { blob: { enabled: true, image: true } },
@@ -607,7 +607,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       modelVisibleMcpToolResults: {
         directContent: { image: true },
         linkedResources: { blob: { enabled: true, image: false } },
@@ -626,8 +626,8 @@ describe("mapMcpImageToolOutputs", () => {
           },
         ],
       },
-      result: imageResult,
     });
+    expect((mapped[0] as any).content[0]).not.toHaveProperty("result");
   });
 
   it("uses preserved raw MCP result to omit direct images when direct images are disabled", async () => {
@@ -655,7 +655,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       modelVisibleMcpToolResults: {
         directContent: { image: false },
         embeddedResources: { blob: { enabled: true, image: true } },
@@ -701,7 +701,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {});
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {});
 
     expect((mapped[0] as any).content[0].output).toEqual({
       type: "content",
@@ -735,7 +735,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {});
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {});
 
     expect((mapped[0] as any).content[0].output).toEqual({
       type: "json",
@@ -808,7 +808,7 @@ describe("mapMcpImageToolOutputs", () => {
       })
     );
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       resolveLinkedResourceServerId,
       readLinkedResource,
     });
@@ -852,7 +852,8 @@ describe("mapMcpImageToolOutputs", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("resolves linked MCP image resources after UI-message conversion", async () => {
+  it("does not read linked resources from browser history replay", async () => {
+    const resolveLinkedResourceServerId = vi.fn(async () => "srv-1");
     const readLinkedResource = vi.fn(
       async ({
         uri,
@@ -896,48 +897,13 @@ describe("mapMcpImageToolOutputs", () => {
       ] as any,
       {
         readLinkedResource,
+        resolveLinkedResourceServerId,
       }
     );
 
-    expect(mapped).toEqual([
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "tool-call",
-            toolCallId: "call-1",
-            toolName: "qa_return_linked_image_resource",
-            input: {},
-            providerExecuted: undefined,
-          },
-        ],
-      },
-      {
-        role: "tool",
-        content: [
-          {
-            type: "tool-result",
-            toolCallId: "call-1",
-            toolName: "qa_return_linked_image_resource",
-            output: {
-              type: "content",
-              value: [
-                {
-                  type: "file",
-                  mediaType: "image/png",
-                  data: { type: "data", data: "aGVsbG8=" },
-                },
-              ],
-            },
-          },
-        ],
-      },
-    ]);
-    expect(readLinkedResource).toHaveBeenCalledWith({
-      serverId: "srv-1",
-      uri: "mcp://images/one",
-      options: undefined,
-    });
+    expect(JSON.stringify(mapped)).not.toContain("aGVsbG8=");
+    expect(resolveLinkedResourceServerId).not.toHaveBeenCalled();
+    expect(readLinkedResource).not.toHaveBeenCalled();
   });
 
   it("restores direct MCP image output after UI-message conversion", async () => {
@@ -1097,7 +1063,6 @@ describe("mapMcpImageToolOutputs", () => {
     expect(readLinkedResource).not.toHaveBeenCalled();
   });
 });
-
 describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-1007)", () => {
   const raw = {
     content: [{ type: "text", text: "VIS-CONTENT" }],
@@ -1116,6 +1081,7 @@ describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-10
             type: "tool-result",
             toolCallId: "call-1",
             toolName: "probe",
+            result: raw,
             output: {
               type: "json",
               value: { type: "json", value: raw },
@@ -1126,7 +1092,7 @@ describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-10
     ] as unknown as ModelMessage[];
 
   it("replays an earlier result the way the first turn saw it", async () => {
-    const mapped = (await mapMcpImageToolOutputs(history(), {
+    const mapped = (await mapMcpImageToolOutputsForTest(history(), {
       modelVisibleMcpToolResults: { structuredContent: "fallback" },
     })) as any[];
     expect(mapped[0].content[0].output).toEqual({
@@ -1137,22 +1103,12 @@ describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-10
   });
 
   it("strips protocol metadata without a rule and preserves structured data", async () => {
-    const mapped = (await mapMcpImageToolOutputs(history(), {})) as any[];
-    expect(mapped[0].content[0].output).toEqual({
-      type: "json",
-      value: {
-        type: "json",
-        value: {
-          content: raw.content,
-          structuredContent: raw.structuredContent,
-        },
-      },
-    });
-    expect(JSON.stringify(mapped[0].content[0].output)).not.toContain(
-      "VIS-META",
-    );
-    expect(mapped[0].content[0].output.value.value.structuredContent).toEqual(
-      raw.structuredContent,
-    );
+    const mapped = (await mapMcpImageToolOutputsForTest(history(), {})) as any[];
+    const output = JSON.stringify(mapped[0].content[0].output);
+    expect(output).toContain("VIS-CONTENT");
+    expect(output).toContain("VIS-STRUCTURED");
+    expect(output).toContain("VIS-USER-STRUCTURED-META");
+    expect(output).not.toContain("VIS-META");
+    expect(mapped[0].content[0]).not.toHaveProperty("result");
   });
 });

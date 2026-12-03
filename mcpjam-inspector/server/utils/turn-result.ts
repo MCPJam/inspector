@@ -1,11 +1,5 @@
 export type TurnDispatchState = "not-started" | "confirmed" | "unknown";
-
-export type TurnAwaitingReason =
-  | "approval"
-  | "tool-result"
-  | "suspended"
-  | "scope-step-up";
-
+export type TurnAwaitingReason = "approval" | "tool-result" | "suspended" | "scope-step-up";
 export type TurnResult =
   | { state: "finished"; dispatch: TurnDispatchState }
   | {
@@ -38,6 +32,7 @@ export type HarnessFinalizationEvidence = {
 export function harnessTurnHasUncommittedAction(
   evidence: HarnessFinalizationEvidence | undefined,
   observedToolCallIds: readonly string[] = [],
+  includeCompletedActions = false,
 ): boolean {
   if (evidence?.unboundApprovedAction || evidence?.pendingToolResultCount) return true;
   const notDispatched = new Set(evidence?.notDispatchedToolCallIds ?? []);
@@ -49,6 +44,7 @@ export function harnessTurnHasUncommittedAction(
       ...(evidence?.pendingApprovalBindings.map(({ toolCallId }) => toolCallId) ?? []),
     ],
   );
+  const completed = new Set(evidence?.completedToolCallIds);
   const settledOrCompleted = new Set([
     ...(evidence?.settledToolCallIds ?? []),
     ...(evidence?.completedToolCallIds ?? []),
@@ -56,14 +52,13 @@ export function harnessTurnHasUncommittedAction(
   const actionIds = new Set([
     ...observedToolCallIds,
     ...(evidence?.observedToolCallIds ?? []),
-    ...(evidence?.settledToolCallIds ?? []),
-    ...(evidence?.completedToolCallIds ?? []),
+    ...settledOrCompleted,
   ]);
   return [...actionIds].some(
     (toolCallId) =>
       !notDispatched.has(toolCallId) &&
-      (!pendingApprovalCalls.has(toolCallId) ||
-        settledOrCompleted.has(toolCallId)),
+      (!pendingApprovalCalls.has(toolCallId) || settledOrCompleted.has(toolCallId)) &&
+      (includeCompletedActions || !completed.has(toolCallId)),
   );
 }
 
@@ -155,11 +150,14 @@ type HarnessEvidenceContext = {
   localStateCommitted: boolean;
 };
 
-export function buildTurnResult(input: {
+type TurnLifecycle = {
   completed: boolean;
   failed: boolean;
   cancelled: boolean;
   backgroundDrainEnded: boolean;
+};
+
+export function buildTurnResult(input: TurnLifecycle & {
   dispatch: TurnDispatchState;
   awaiting?: {
     reason: TurnAwaitingReason;
@@ -186,12 +184,8 @@ export function buildTurnResult(input: {
   return { state: "failed", dispatch: input.dispatch };
 }
 
-export function classifyHarnessTurnResult(input: {
+export function classifyHarnessTurnResult(input: TurnLifecycle & {
   evidence?: HarnessFinalizationEvidence;
-  completed: boolean;
-  failed: boolean;
-  cancelled: boolean;
-  backgroundDrainEnded: boolean;
   pausedForScopeStepUp: boolean;
   scopeStepUpResumable: boolean;
 }): TurnResult {
@@ -232,6 +226,7 @@ export function classifyHarnessTurnResult(input: {
     new Set(approvalBindings).size === approvalBindings.length &&
     new Set(pendingApprovalBindings).size === pendingApprovalBindings.length &&
     approvalBindings.every((binding) => pendingApprovalBindings.includes(binding));
+  const dispatch: TurnDispatchState = unconfirmedAction ? "unknown" : completedIds.size ? "confirmed" : "not-started";
   const scopeStepUpHasOtherPendingWork =
     unconfirmedAction ||
     evidence.pendingToolResultCount > 0 ||
@@ -261,11 +256,7 @@ export function classifyHarnessTurnResult(input: {
               evidence.localStateCommitted &&
               approvalSnapshotMatches &&
               !unconfirmedAction,
-            dispatch: unconfirmedAction
-              ? ("unknown" as const)
-              : completedIds.size > 0
-                ? ("confirmed" as const)
-                : ("not-started" as const),
+            dispatch,
           }
         : evidence.sdkHasUnfinishedTurn || unresolvedAction
           ? {
@@ -274,32 +265,12 @@ export function classifyHarnessTurnResult(input: {
               dispatch: "unknown" as const,
             }
           : undefined;
-  const dispatch = awaiting
-    ? awaiting.dispatch
-    : unconfirmedAction
-      ? "unknown"
-      : completedIds.size > 0
-        ? "confirmed"
-        : "not-started";
-  return buildTurnResult({
-    completed: input.completed,
-    failed: input.failed,
-    cancelled: input.cancelled,
-    backgroundDrainEnded: input.backgroundDrainEnded,
-    dispatch,
-    ...(awaiting ? { awaiting } : {}),
-  });
+  return buildTurnResult({ ...input, dispatch: awaiting?.dispatch ?? dispatch, awaiting });
 }
 
 export function classifyFinalizedHarnessTurn(
   evidence: HarnessFinalizationEvidence | undefined,
-  state: {
-    completed: boolean;
-    failed: boolean;
-    cancelled: boolean;
-    backgroundDrainEnded: boolean;
-    pausedForScopeStepUp: boolean;
-  },
+  state: TurnLifecycle & { pausedForScopeStepUp: boolean },
 ): TurnResult {
   return classifyHarnessTurnResult({
     evidence,
@@ -320,15 +291,12 @@ export function classifyStreamTurnResult(input: {
   hasToolResult: boolean;
 }): TurnResult {
   const unresolvedAction = input.unresolvedToolCalls;
+  const dispatch: TurnDispatchState = unresolvedAction ? "unknown" : input.hasToolResult ? "confirmed" : "not-started";
   const awaiting = input.awaitingApproval
     ? {
         reason: "approval" as const,
         resumable: !unresolvedAction && !input.awaitingScopeStepUp,
-        dispatch: unresolvedAction || input.awaitingScopeStepUp
-          ? ("unknown" as const)
-          : input.hasToolResult
-            ? ("confirmed" as const)
-            : ("not-started" as const),
+        dispatch: input.awaitingScopeStepUp ? ("unknown" as const) : dispatch,
       }
       : input.awaitingScopeStepUp
         ? {
@@ -345,20 +313,13 @@ export function classifyStreamTurnResult(input: {
             dispatch: "unknown" as const,
           }
         : undefined;
-  const dispatch = awaiting
-    ? awaiting.dispatch
-    : unresolvedAction
-      ? "unknown"
-      : input.hasToolResult
-        ? "confirmed"
-      : "not-started";
   return buildTurnResult({
     completed: input.completed,
     failed: input.failed === true || (!input.completed && !input.cancelled && !awaiting),
     cancelled: input.cancelled,
     backgroundDrainEnded: false,
-    dispatch,
-    ...(awaiting ? { awaiting } : {}),
+    dispatch: awaiting?.dispatch ?? dispatch,
+    awaiting,
   });
 }
 

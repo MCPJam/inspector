@@ -591,9 +591,9 @@ describe("runHarnessTurn: harness_turn_completed", () => {
     );
   });
 
-  it("fences a native file mutation when Stop precedes its checkpoint", async () => {
+  it("releases a completed native file mutation after its interrupted transcript saves", async () => {
     const stop = new AbortController();
-    const onConversationComplete = vi.fn();
+    const onConversationComplete = vi.fn(async () => ({ outcome: "saved" as const, version: 1 }));
     harnessState.adapter = { fileChangeToolName: "fileChange" };
     harnessState.streamParts = [
       { type: "file-change", event: "update", path: "notes.txt" },
@@ -608,10 +608,8 @@ describe("runHarnessTurn: harness_turn_completed", () => {
       expect.anything(), expect.objectContaining({ finishReason: "interrupted" }), undefined,
       { state: "cancelled", dispatch: "confirmed" },
     );
-    expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      requestId: "edit-request", leaseId: vi.mocked(claimHarnessSessionState).mock.lastCall![0].leaseId,
-    }));
-    expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+    expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
+    expect(releaseHarnessSessionState).toHaveBeenCalledOnce();
   });
 
   it("saves only the incoming prompt when a fresh chat stops before harness setup", async () => {

@@ -1,8 +1,9 @@
 import { desanitizeFromConvexTransport } from "./convex-sanitize.js";
 import { viewToolEvidenceForStep } from "./view-tool-evidence.js";
-import type { ModelMessage, UIMessage } from "ai";
+import type { ModelMessage } from "ai";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
 import { convertToMcpjamModelMessages } from "../../utils/mcp-tool-result-model-output.js";
+import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 // Phase-4 PR2 (plan: please-do-a-sequential-fail-fast-verdict.md).
 //
 // Production `StepExecutorHandlers` for the LOCAL (BYOK / AI-SDK) path. These are
@@ -411,11 +412,13 @@ export function buildHostedStepHandlers(
         accounting.userMessage,
         accounting.assistantMessage,
       ];
+      let traceMessages = recordedMessages;
       if (
         ctx.harness &&
         getHarnessAdapter(ctx.harness).mcpNativeDelivery !== "web-connector" &&
         result.toolCall &&
         result.toolCallId &&
+        result.declaredServerKey &&
         result.toolResult !== undefined
       ) {
         const toolName = result.toolCall.toolName;
@@ -435,34 +438,7 @@ export function buildHostedStepHandlers(
           typeof result.toolResult === "string"
             ? result.toolResult
             : JSON.stringify(result.toolResult) ?? "";
-        const modelVisibleResult = await convertToMcpjamModelMessages(
-          [
-            {
-              role: "assistant",
-              parts: [
-                {
-                  type: "dynamic-tool",
-                  toolCallId: result.toolCallId,
-                  toolName,
-                  state: "output-available",
-                  input: result.toolCall.arguments,
-                  output: result.toolResult,
-                },
-              ],
-            } satisfies Omit<UIMessage, "id">,
-          ],
-          {
-            modelVisibleMcpToolResults: ctx.modelVisibleMcpToolResults,
-          },
-        );
-        (acc.pendingNativeToolResults ??= []).push({
-          server: step.serverName,
-          tool: toolName,
-          callId: result.toolCallId,
-          output: JSON.stringify(modelVisibleResult) ?? "",
-          isError: result.toolResultIsError === true,
-        });
-        const toolResultMessage: ModelMessage = {
+        const traceToolResultMessage: ModelMessage = {
           role: "tool",
           content: [
             {
@@ -475,13 +451,71 @@ export function buildHostedStepHandlers(
             },
           ],
         };
-        recordedMessages = [accounting.userMessage, toolCallMessage, toolResultMessage];
+        traceMessages = [
+          accounting.userMessage,
+          toolCallMessage,
+          traceToolResultMessage,
+        ];
+        const modelVisibleResult = await convertToMcpjamModelMessages(
+          [
+            {
+              role: "assistant",
+              parts: [
+                {
+                  type: "dynamic-tool",
+                  toolCallId: result.toolCallId,
+                  toolName,
+                  state: "output-available",
+                  input: result.toolCall.arguments,
+                  output: result.toolResult,
+                  callProviderMetadata: mergeMcpToolOriginMetadata(
+                    undefined,
+                    result.declaredServerKey,
+                  ),
+                },
+              ],
+            },
+          ],
+          {
+            modelVisibleMcpToolResults: ctx.modelVisibleMcpToolResults,
+          },
+        );
+        const projectedToolResult = modelVisibleResult
+          .flatMap((message) => (message.role === "tool" ? message.content : []))
+          .find(
+            (part) =>
+              part.type === "tool-result" &&
+              part.toolCallId === result.toolCallId,
+          );
+        if (projectedToolResult?.type === "tool-result") {
+          const toolResultMessage: ModelMessage = {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: result.toolCallId,
+                toolName,
+                output: projectedToolResult.output,
+              },
+            ],
+          };
+          (acc.pendingNativeToolResults ??= []).push({
+            server: result.declaredServerKey,
+            tool: toolName,
+            callId: result.toolCallId,
+            output: projectedToolResult.output,
+            isError: result.toolResultIsError === true,
+          });
+          recordedMessages = [
+            accounting.userMessage,
+            toolCallMessage,
+            toolResultMessage,
+          ];
+        }
       }
       acc.messageHistory.push(...recordedMessages);
-      // The trace transcript moves at every site the model transcript does; a
-      // pinned turn is inspector-executed (no harness narration to enrich), so
-      // its slice is identical in both.
-      acc.traceMessageHistory.push(...recordedMessages);
+      // Trace retains the execution result; model history carries its projection.
+      acc.traceMessageHistory.push(...traceMessages);
       (acc.toolsCalledByPrompt[turnOrdinal] ??= []).push(
         ...accounting.toolCalls,
       );

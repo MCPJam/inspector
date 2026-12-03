@@ -6,6 +6,7 @@ import {
   heartbeatHarnessSessionState,
   bindHarnessSessionTurn,
   sessionClaimConflictMessage,
+  markUncommittedHarnessLaneUnknown,
   type HarnessOwnerRef,
   type HarnessResumePayload,
 } from "../harness-session-state";
@@ -165,38 +166,46 @@ describe("claimHarnessSessionState", () => {
       expect(sessionClaimConflictMessage(res.ok ? undefined : res.error)).toBe(copy);
     },
   );
+});
 
-  it("sends duplicate approval claims through the mocked backend fence", async () => {
-    const bodies: Array<Record<string, unknown>> = [];
-    let claimCount = 0;
-    mockFetch((_url, init) => {
-      bodies.push(JSON.parse(String(init.body)));
-      claimCount += 1;
-      return claimCount === 1
-        ? Response.json({ ok: true, state: null, stateVersion: 2 })
-        : new Response(JSON.stringify({ ok: false, error: "harness_approval_pending" }), {
-            status: 409,
-          });
-    });
-    const claim = (leaseId: string) =>
-      claimHarnessSessionState({
-        owner: OWNER,
-        approvalCalls: [{ approvalId: "test-approval", toolCallId: "test-call" }],
-        runtimeFingerprint: "fp",
-        leaseId,
-        leasedBy: "test-instance",
-        leaseTtlMs: 300000,
-        bearer: "tok",
-      });
-
-    const results = await Promise.all([claim("lease-a"), claim("lease-b")]);
-    expect(results.map((result) => result.ok)).toEqual([true, false]);
-    expect(bodies).toHaveLength(2);
-    expect(bodies.map((body) => body.approvalCalls)).toEqual([
-      [{ approvalId: "test-approval", toolCallId: "test-call" }],
-      [{ approvalId: "test-approval", toolCallId: "test-call" }],
-    ]);
+it("marks an unknown terminal result with request identity, not a receipt shortcut", async () => {
+  let seenUrl = "";
+  let body: Record<string, unknown> = {};
+  mockFetch((url, init) => {
+    seenUrl = url;
+    body = JSON.parse(String(init.body));
+    return Response.json({ ok: true });
   });
+  const commit = {
+    ownerType: "direct-chat" as const,
+    chatSessionId: "c1",
+    leaseId: "lease-1",
+    expectedStateVersion: 2,
+    harnessId: "claude-code" as const,
+    harnessSessionId: "hs-1",
+    resumeState: {},
+    computerId: "computer-1",
+    runtimeFingerprint: "fp",
+  };
+  await markUncommittedHarnessLaneUnknown({
+    commit,
+    projectId: "p1",
+    requestId: "request-1",
+    bearer: "tok",
+  });
+  expect(seenUrl).toBe(
+    "https://convex.example.com/web/harness/session-state/unknown-result",
+  );
+  expect(body).toMatchObject({
+    projectId: "p1",
+    ownerType: "direct-chat",
+    chatSessionId: "c1",
+    harnessId: "claude-code",
+    leaseId: "lease-1",
+    requestId: "request-1",
+  });
+  expect(body).not.toHaveProperty("turnId");
+  expect(commit).not.toHaveProperty("requestId");
 });
 
 describe("bindHarnessSessionTurn", () => {

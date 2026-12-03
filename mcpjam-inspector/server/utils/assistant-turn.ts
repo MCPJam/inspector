@@ -380,6 +380,7 @@ export interface RunAssistantTurnResult {
    * the harness lease is never committed/released and the next turn 409s.
    */
   harnessSessionCommit?: HarnessCallerSessionCommitPayload;
+  harnessRequestId?: string;
   /**
    * A harness turn whose wait for Claude Code background agents was ended by
    * a Stop or the caller's deadline AFTER its answer was delivered. The turn
@@ -387,7 +388,6 @@ export interface RunAssistantTurnResult {
    */
   backgroundDrainEnded?: true;
 }
-
 function extractAssistantMessages(
   messages: ModelMessage[],
 ): AssistantModelMessage[] {
@@ -763,14 +763,13 @@ export async function runAssistantTurn(
   // resolved). For streamSink: "ui" the trace populates the wrapped
   // onConversationComplete callback after the response body is drained.
   const turnTrace = capturedTrace ?? engineResult.turnTrace;
-  const turnResult = engineResult.turnResult;
 
   const result: RunAssistantTurnResult = {
     messages,
     assistantMessages,
     toolCalls,
     toolResults,
-    ...(turnResult ? { turnResult } : {}),
+    ...(engineResult.turnResult ? { turnResult: engineResult.turnResult } : {}),
     ...(turnTrace ? { turnTrace } : {}),
     ...(turnTrace?.usage ? { usage: turnTrace.usage } : {}),
     ...(turnTrace?.finishReason
@@ -782,6 +781,7 @@ export async function runAssistantTurn(
     ...(capturedHarnessCommit
       ? { harnessSessionCommit: capturedHarnessCommit }
       : {}),
+    ...(engineResult.harnessRequestId ? { harnessRequestId: engineResult.harnessRequestId } : {}),
     ...(engineResult.backgroundDrainEnded
       ? { backgroundDrainEnded: true as const }
       : {}),

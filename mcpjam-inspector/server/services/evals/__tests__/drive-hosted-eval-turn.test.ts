@@ -191,6 +191,39 @@ describe("Cursor Eval keeps legacy per-turn execution", () => {
     });
     expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
   });
+
+  it("preserves accumulated history while Cursor continuity is deferred", async () => {
+    commitHarnessSessionStateMock.mockClear();
+    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) =>
+      completedAssistantTurnResult(args),
+    );
+    const params = baseParams({
+      projectId: "project-1",
+      harness: "cursor",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "run-1",
+      evalHostConfigId: "host-config-1",
+      harnessSandboxBinding: { sandboxRowId: "row-1", sandboxId: "sandbox-1" },
+      promptIndex: 1,
+      prompt: "second prompt",
+    });
+    const priorHistory = [
+      { role: "user" as const, content: "first prompt" },
+      { role: "assistant" as const, content: "first answer" },
+    ];
+    params.acc.messageHistory.push(...priorHistory);
+
+    const outcome = await driveHostedEvalTurn(params);
+
+    expect(outcome.kind).toBe("completed");
+    expect(runAssistantTurnMock.mock.calls[0]?.[0]).toMatchObject({
+      sourceType: "eval",
+      evalRequireResume: false,
+      messages: [...priorHistory, { role: "user", content: "second prompt" }],
+    });
+    expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
+  });
 });
 
 /** A run that froze no skills, planned for a harness: it clears the box. */
@@ -294,6 +327,7 @@ describe("native pinned result model projection", () => {
         arguments: { receiptId: "receipt-1" },
       },
       toolCallId: "call-1",
+      declaredServerKey: "receipts",
       toolResult,
       summary: "Pinned tool call completed",
     };

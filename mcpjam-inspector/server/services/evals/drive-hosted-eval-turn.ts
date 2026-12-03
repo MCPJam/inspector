@@ -47,6 +47,7 @@ import { appliedToolApproval, engineApprovalMode } from "@/shared/tool-approval"
 import type { ScriptedWidgetCheck } from "@/shared/scripted-steps";
 import { logger } from "../../utils/logger";
 import {
+  deadlineClockOf,
   withDeadline,
   type DeadlineHandle,
 } from "../../utils/run-supervisor/deadline.js";
@@ -429,7 +430,7 @@ export interface DriveHostedEvalTurnParams {
       server: string;
       tool: string;
       callId: string;
-      output: string;
+      output: unknown;
       isError: boolean;
     }>;
   };
@@ -629,9 +630,10 @@ export async function driveHostedEvalTurn(
         { type: "text" as const, text: params.prompt },
       ]
     : params.prompt;
-  const inputMessages: ModelMessage[] = nativeSdkHarness
-    ? [{ role: "user", content: nativePrompt }]
-    : [...acc.messageHistory];
+  const inputMessages: ModelMessage[] =
+    nativeSdkHarness && !cursorEvalContinuityDeferred
+      ? [{ role: "user", content: nativePrompt }]
+      : [...acc.messageHistory];
 
   const baselineUsage = {
     inputTokens: acc.accumulatedUsage.inputTokens ?? 0,
@@ -1292,6 +1294,7 @@ export async function driveHostedEvalTurn(
         params.evalExecutionAttemptId;
     } catch (error) {
       if (cancelledMidTurn()) return { kind: "cancelled" };
+      if (deadlineClockOf(error) === "turn") return turnTimeoutFailure();
       const iterationError = error instanceof Error
         ? truncateError(error.message)
         : "The Eval could not save this client's session.";

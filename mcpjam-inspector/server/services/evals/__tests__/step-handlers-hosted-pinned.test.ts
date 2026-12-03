@@ -159,6 +159,68 @@ describe("buildHostedStepHandlers — pinned toolCall", () => {
     expect(browser.renderPinnedToolResult).not.toHaveBeenCalled();
   });
 
+  it("delivers a native pinned string result to model history with its declared server", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const ctx = makeCtx(acc, browser, {
+      harness: "claude-code",
+      mcpClientManager: {
+        executeTool: vi.fn(async () => "plain pinned result"),
+      },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(acc.messageHistory).toHaveLength(3);
+    expect(JSON.stringify(acc.messageHistory)).toContain("plain pinned result");
+    expect(acc).toMatchObject({
+      pendingNativeToolResults: [
+        expect.objectContaining({
+          server: "srv-1",
+          tool: "show_map",
+          isError: false,
+        }),
+      ],
+    });
+  });
+
+  it("delivers a native pinned protocol error instead of dropping its result", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const ctx = makeCtx(acc, browser, {
+      harness: "claude-code",
+      mcpClientManager: {
+        executeTool: vi.fn(async () => {
+          throw new Error("pinned protocol failed");
+        }),
+      },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(acc.messageHistory).toHaveLength(3);
+    expect(JSON.stringify(acc.messageHistory)).toContain("pinned protocol failed");
+    expect(acc).toMatchObject({
+      pendingNativeToolResults: [
+        expect.objectContaining({
+          server: "srv-1",
+          tool: "show_map",
+          isError: true,
+        }),
+      ],
+    });
+  });
+
   it("maps a not-connected server to iterationError + setupFailure with no phantom call", async () => {
     const acc = makeAcc();
     const browser = makeBrowser();

@@ -1372,9 +1372,7 @@ export interface MCPJamHandlerOptions {
     toolName: string;
     toolInput: unknown;
   }) => ScopeStepUpRequiredEvent | Promise<ScopeStepUpRequiredEvent>;
-  /** Present only for managed saved chat. A settled owner claim can supply
-   * its tool ID to restore visible text to a fresh vendor session. */
-  managedScopeStepUpHistory?: (toolCallId: string) => string | undefined;
+  managedScopeStepUp?: boolean;
   /**
    * Persist tap. May return the ingest's outcome so the engine can stream a
    * `data-persist-receipt` before the stream closes — the client then KNOWS
@@ -5337,6 +5335,7 @@ export interface ChatEngineLoopResult {
   /** Headless result; streamed sinks deliver it to `onStreamComplete`. */
   turnResult?: TurnResult;
   aborted: boolean;
+  harnessRequestId?: string;
   /**
    * Harness only: a Stop or the caller's deadline ended a Claude Code turn's
    * wait for its background agents, after the answer was delivered. The turn
@@ -6273,7 +6272,7 @@ export async function runChatEngineLoop(
       }
     } finally {
       try {
-        await onStreamComplete?.(capturedTurnResult!);
+        await onStreamComplete?.(capturedTurnResult);
       } catch (cleanupError) {
         logger.error(
           "[mcpjam-stream-handler] Error while running stream cleanup",

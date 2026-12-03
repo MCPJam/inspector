@@ -36,13 +36,14 @@ const harnessState = vi.hoisted(() => ({
   nativeSandboxProvider: undefined as unknown,
   nativeStarts: [] as Array<{ sessionId: string; resumeFrom?: unknown }>,
   nativePrompts: [] as unknown[],
+  detach: vi.fn(async () => ({})),
   createSession: vi.fn(async (_opts?: unknown) => ({
     sessionId: "harness-session-0",
     hasUnfinishedTurn: () => harnessState.unfinished,
     suspendTurn: vi.fn(async () => ({ type: "continue-turn", data: {} })),
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
-    detach: vi.fn(async () => ({})),
+    detach: harnessState.detach,
   })),
 }));
 
@@ -145,6 +146,7 @@ vi.mock("../registry.js", () => ({
     defaultPermissionMode: "allow-all",
     supportsSkills: false,
     skills: { writeFolder: ".claude/skills", readFolders: [".claude/skills"] },
+    fileChangeToolName: "Write",
     mcpDelivery: "mcpjam",
     supportsModel: vi.fn(() => true),
     createHarness: vi.fn(
@@ -190,6 +192,7 @@ vi.mock("../harness-session-state.js", async (importOriginal) => {
     })),
     commitHarnessSessionState: vi.fn(async () => true),
     heartbeatHarnessSessionState: vi.fn(async () => "ok"),
+    markHarnessTurnResultUnknown: vi.fn(async () => {}),
     releaseHarnessSessionState: vi.fn(async () => {}),
   };
 });
@@ -224,8 +227,10 @@ import { runHarnessTurn } from "../run-harness-turn";
 import {
   claimHarnessSessionState,
   commitHarnessSessionState,
+  markHarnessTurnResultUnknown,
   releaseHarnessSessionState,
 } from "../harness-session-state.js";
+import { COMPLETED_TURN_RETRY_TTL_MS, HOSTED_PERSIST_RETRY_PREFIX } from "@/shared/persist-receipt";
 
 const BRIDGE = {
   port: 39271,
@@ -379,6 +384,34 @@ function nativeHarnessAdapter() {
   };
 }
 
+type HarnessTurnOptions = Parameters<typeof runHarnessTurn>[0];
+type HarnessTurnCompletion = NonNullable<HarnessTurnOptions["onConversationComplete"]>;
+
+function hostedTurnOptions(
+  overrides: Partial<HarnessTurnOptions> = {},
+): HarnessTurnOptions {
+  return {
+    ...options(),
+    harness: "claude-code",
+    mcpClientManager: new MCPClientManager(),
+    tools: {},
+    ...overrides,
+  };
+}
+
+async function readHostedResponse(
+  result: Awaited<ReturnType<typeof runHarnessTurn>>,
+) {
+  if (!result.response) throw new Error("Expected a hosted harness response");
+  return result.response.text();
+}
+
+function firstHarnessClaim() {
+  const claim = vi.mocked(claimHarnessSessionState).mock.calls[0]?.[0];
+  if (!claim) throw new Error("Expected a hosted harness claim");
+  return claim;
+}
+
 describe("runHarnessTurn hosted resume", () => {
   beforeEach(() => {
     vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
@@ -391,7 +424,9 @@ describe("runHarnessTurn hosted resume", () => {
     harnessState.finalText = "Hi.";
     harnessState.finalError = undefined;
     harnessState.unfinished = false;
+    vi.mocked(claimHarnessSessionState).mockClear();
     vi.mocked(commitHarnessSessionState).mockClear();
+    vi.mocked(markHarnessTurnResultUnknown).mockReset().mockResolvedValue(undefined);
     vi.mocked(releaseHarnessSessionState).mockClear();
     harnessState.createSession.mockClear();
     vi.mocked(claimHarnessSessionState).mockClear();
@@ -812,7 +847,7 @@ describe("runHarnessTurn hosted resume", () => {
       ...options(), tools: {}, mcpClientManager: manager, sourceType: "direct", harness: "claude-code",
       hostId: "host-orders", executionScope: { kind: "project", projectId: timing === "wrong-project" ? "other-project" : options().projectId },
       selectedServers: ["orders"], harnessMcpProxy: { plane: "local-mcp" },
-      createHarnessScopeStepUpContinuation: create, managedScopeStepUpHistory: () => undefined,
+      createHarnessScopeStepUpContinuation: create, managedScopeStepUp: true,
     }, "ui");
     const wire = await result.response!.text();
     subscription.mockRestore();
@@ -838,25 +873,23 @@ describe("runHarnessTurn hosted resume", () => {
     } else expect(wire).not.toContain('"type":"data-scope-step-up-required"');
   });
 
-  it("starts a new native session with recovery context only after a settled owner claim", async () => {
+  it("sends only the new prompt to the fresh vendor session after a settled OAuth operation", async () => {
     vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
       ok: true, state: null, stateVersion: 2, fingerprintChanged: false,
       supportsScopeStepUpHandoff: true, scopeStepUpHandoff: { toolCallId: "orders-1" },
     });
-    const history = vi.fn(() => "Earlier assistant reply: order receipt 42");
-    const result = await runHarnessTurn({
-      ...options(), tools: {}, mcpClientManager: new MCPClientManager(), sourceType: "direct", harness: "claude-code",
-      hostId: "host-orders", executionScope: { kind: "project", projectId: options().projectId },
-      managedScopeStepUpHistory: history,
-    }, "ui");
-    await result.response!.text();
-    expect(history).toHaveBeenCalledWith("orders-1");
+    const result = await runHarnessTurn(hostedTurnOptions({
+      managedScopeStepUp: true,
+      messages: [
+        { role: "user", content: "Earlier private instruction" },
+        { role: "assistant", content: "Earlier private reply" },
+        { role: "user", content: "New explicit question" },
+      ],
+    }), "ui");
+    await readHostedResponse(result);
     expect(harnessState.createSession).toHaveBeenCalledWith(undefined);
     expect(harnessState.streamCalls).toEqual([expect.objectContaining({
-      messages: [expect.objectContaining({
-        role: "user",
-        content: [{ type: "text", text: "Earlier assistant reply: order receipt 42" }, { type: "text", text: "hello?" }],
-      })],
+      messages: [{ role: "user", content: "New explicit question" }],
     })]);
   });
 
@@ -942,12 +975,35 @@ describe("runHarnessTurn hosted resume", () => {
       { type: "tool-call", toolCallId: "write-call", toolName: "write", input: {} },
     ];
     harnessState.afterPart = () => abort.abort();
+    vi.mocked(markHarnessTurnResultUnknown)
+      .mockRejectedValueOnce(new Error("temporary marker failure"))
+      .mockResolvedValueOnce(undefined);
     const result = await runHarnessTurn({
       ...options(),
+      harnessStartupRequestId: "request-abort",
       abortSignal: abort.signal,
     } as any, "ui");
     await result.response!.text();
 
+    const claim = vi.mocked(claimHarnessSessionState).mock.calls[0]?.[0];
+    if (!claim) throw new Error("Expected a harness session claim");
+    expect(markHarnessTurnResultUnknown).toHaveBeenCalledTimes(2);
+    expect(markHarnessTurnResultUnknown).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      leaseId: claim.leaseId,
+      requestId: "request-abort",
+    }));
+    expect(markHarnessTurnResultUnknown).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      leaseId: claim.leaseId,
+      requestId: "request-abort",
+    }));
+    expect(vi.mocked(markHarnessTurnResultUnknown).mock.calls.map(([marker]) => ({
+      owner: marker.owner,
+      leaseId: marker.leaseId,
+      requestId: marker.requestId,
+    }))).toEqual([
+      { owner: claim.owner, leaseId: claim.leaseId, requestId: "request-abort" },
+      { owner: claim.owner, leaseId: claim.leaseId, requestId: "request-abort" },
+    ]);
     expect(vi.mocked(releaseHarnessSessionState)).not.toHaveBeenCalled();
   });
 
@@ -1014,7 +1070,37 @@ describe("runHarnessTurn hosted resume", () => {
     });
   });
 
-  it("retains the lease when a settled write cannot be checkpointed", async () => {
+  it.each([true, false])("reports a failed checkpoint even when the transcript saves (wrote=%s)", async (wrote) => {
+    harnessState.detach.mockRejectedValueOnce(new Error("Could not save the native checkpoint"));
+    harnessState.streamParts = [
+      ...(wrote ? [
+        { type: "tool-call", toolCallId: "write-1", toolName: "write", input: {} },
+        { type: "tool-result", toolCallId: "write-1", toolName: "write", output: "committed" },
+      ] : []),
+      { type: "text-delta", delta: "Done" },
+      { type: "finish", finishReason: "stop" },
+    ];
+    const save = vi.fn<HarnessTurnCompletion>(async () => ({ outcome: "saved", version: 1 }));
+    const onEngineError = vi.fn();
+    const result = await runHarnessTurn(hostedTurnOptions({ onConversationComplete: save, onEngineError }), "none");
+    expect(onEngineError).toHaveBeenCalledOnce();
+    expect(result.turnResult).toEqual({ state: "failed", dispatch: wrote ? "confirmed" : "not-started" });
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Array), expect.objectContaining({ finishReason: "error" }), undefined, result.turnResult,
+    );
+    const claim = firstHarnessClaim();
+    if (wrote) {
+      expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        owner: claim.owner, leaseId: claim.leaseId, requestId: claim.requestId,
+      }));
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+    } else {
+      expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
+      expect(releaseHarnessSessionState).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("retains the lease when a settled write result cannot be checkpointed", async () => {
     harnessState.streamParts = [
       { type: "tool-call", toolCallId: "write-call", toolName: "write", input: {} },
       {
@@ -1028,16 +1114,72 @@ describe("runHarnessTurn hosted resume", () => {
     ];
     const completion: NonNullable<
       Parameters<typeof runHarnessTurn>[0]["onConversationComplete"]
-    > = async () => ({ outcome: "failed", failureKind: "transport" });
+    > = async () => ({ outcome: "failed", failureKind: "timeout" });
     const onConversationComplete = vi.fn(completion);
 
-    const result = await runHarnessTurn(
-      { ...options(), onConversationComplete },
-      "ui"
-    );
-    await result.response!.text();
+    const result = await runHarnessTurn(hostedTurnOptions({ onConversationComplete }), "ui");
+    await readHostedResponse(result);
 
     expect(onConversationComplete).toHaveBeenCalled();
     expect(vi.mocked(releaseHarnessSessionState)).not.toHaveBeenCalled();
   });
+
+  it("marks a completed tool call after an unsuccessful hosted retry window", async () => {
+    vi.useFakeTimers();
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "write-call", toolName: "write", input: { path: "/workspace/readme.md" } },
+      {
+        type: "tool-result",
+        toolCallId: "write-call",
+        toolName: "write",
+        result: { content: [{ type: "text", text: "committed" }] },
+      },
+      { type: "text-delta", delta: "The write completed." },
+      { type: "finish", finishReason: "stop" },
+    ];
+    const requestId = "request-hosted";
+    let persistedTurnId: string | undefined;
+    const completion: HarnessTurnCompletion = async (_messages, trace) => {
+      persistedTurnId = trace.turnId;
+      return {
+        outcome: "failed" as const,
+        failureKind: "timeout" as const,
+        retryHandle: `${HOSTED_PERSIST_RETRY_PREFIX}ticket-1`,
+        retryProjectId: "project-1",
+      };
+    };
+    const onConversationComplete = vi.fn(completion);
+    const onToolCall = vi.fn();
+    const onToolResult = vi.fn();
+    try {
+      const result = await runHarnessTurn(hostedTurnOptions({
+        harnessStartupRequestId: requestId,
+        onConversationComplete,
+        onToolCall,
+        onToolResult,
+      }), "ui");
+      await readHostedResponse(result);
+      expect(onConversationComplete).toHaveBeenCalledOnce();
+      expect(onToolCall).toHaveBeenCalledWith(expect.objectContaining({ toolCallId: "write-call" }));
+      expect(onToolResult).toHaveBeenCalledWith(expect.objectContaining({ toolCallId: "write-call", isError: false }));
+      const turnId = persistedTurnId;
+      if (!turnId) throw new Error("Expected a persisted turn ID");
+      expect(turnId).not.toBe(requestId);
+      const claim = firstHarnessClaim();
+      expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(COMPLETED_TURN_RETRY_TTL_MS - 1);
+      expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(markHarnessTurnResultUnknown).toHaveBeenCalledTimes(1);
+      expect(markHarnessTurnResultUnknown).toHaveBeenCalledWith(expect.objectContaining({
+        leaseId: claim.leaseId,
+        requestId,
+      }));
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 });

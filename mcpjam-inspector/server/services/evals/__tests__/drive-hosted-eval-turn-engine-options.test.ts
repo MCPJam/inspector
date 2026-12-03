@@ -561,6 +561,70 @@ describe("hosted eval turn engine options", () => {
     ]);
   });
 
+  it("classifies checkpoint deadline expiry as a turn timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const checkpoint = {
+        ownerType: "eval-case" as const,
+        projectId: "project-1",
+        evalIterationId: "iteration-1",
+        evalExecutionAttemptId: "attempt-1",
+        evalRunId: "suite-run-1",
+        evalHostConfigId: "host-config-1",
+        evalSandboxRowId: "sandbox-row-1",
+        evalSandboxId: "sandbox-1",
+        modelId: "anthropic/m",
+        harnessId: "claude-code" as const,
+        leaseId: "lease-1",
+        expectedStateVersion: 1,
+        harnessSessionId: "native-session-1",
+        resumeState: { type: "resume-session", data: { priorToolResult: "receipt" } },
+        computerId: "sandbox-row-1",
+        runtimeFingerprint: "fp",
+      };
+      runAssistantTurnMock.mockImplementationOnce(async (options: { messages: unknown[]; remainingTurnMs: () => number }) => {
+        await vi.advanceTimersByTimeAsync(90);
+        expect(options.remainingTurnMs()).toBe(10);
+        return {
+          messages: [...options.messages, { role: "assistant", content: "ok" }],
+          newMessages: [{ role: "assistant", content: "ok" }],
+          usage: {},
+          turnResult: { state: "finished", dispatch: "not-started" },
+          turnTrace: { promptIndex: 0, spans: [] },
+          harnessSessionCommit: checkpoint,
+        };
+      });
+      commitHarnessSessionMock.mockImplementationOnce(async (args: { signal?: AbortSignal }) => {
+        await vi.advanceTimersByTimeAsync(20);
+        if (args.signal?.aborted) throw args.signal.reason;
+        return true;
+      });
+
+      const outcome = await driveHostedEvalTurn(params({
+        harness: "claude-code",
+        projectId: "project-1",
+        evalIterationId: "iteration-1",
+        evalExecutionAttemptId: "attempt-1",
+        evalRunId: "suite-run-1",
+        evalHostConfigId: "host-config-1",
+        harnessSandboxBinding: {
+          sandboxRowId: "sandbox-row-1",
+          sandboxId: "sandbox-1",
+        },
+        turnTimeoutMs: 100,
+      }));
+
+      expect(commitHarnessSessionMock).toHaveBeenCalledTimes(1);
+      expect(outcome).toMatchObject({
+        kind: "failed",
+        timeout: { clock: "turn", budgetMs: 100 },
+        errorSource: "model",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not infer a native checkpoint from a consumed prompt ordinal", async () => {
     const options = await engineOptions({
       promptIndex: 1,
@@ -676,7 +740,12 @@ describe("hosted eval turn engine options", () => {
         content: [
           expect.objectContaining({
             type: "tool-result",
-            output: { type: "text", value: expect.stringContaining("opaque receipt") },
+            toolCallId: expect.any(String),
+            toolName: "show_map",
+            output: {
+              type: "json",
+              value: { content: [{ type: "text", text: "opaque receipt" }] },
+            },
           }),
         ],
       }),
