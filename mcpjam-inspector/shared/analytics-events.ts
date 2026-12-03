@@ -190,7 +190,6 @@ export const ANALYTICS_EVENTS = {
   upgrade_page_viewed: { source: "client" },
   upgrade_interval_changed: { source: "client" },
   upgrade_payment_submitted: { source: "client" },
-  upgrade_3ds_shown: { source: "client" },
   upgrade_payment_failed: { source: "client" },
   upgrade_completed: { source: "client" },
   upgrade_page_left: { source: "client" },

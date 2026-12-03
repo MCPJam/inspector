@@ -83,8 +83,8 @@ export function UpgradePage() {
     sortedOrganizations.some((org) => org._id === organizationId);
   const { user } = useAuth();
   const userId = user?.id ?? null;
-  // `done=1` only counts when this tab started the payment for this org/plan.
-  // A card paid in place keeps its form up, busy, until the plan switches.
+  // A return marker only counts when this tab started the payment for this
+  // org/plan. A card paid in place keeps its form up, busy, until it switches.
   const [paidHere, setPaidHere] = useState(false);
   // Read once the signed-in user is known; undefined until this tab replaces it.
   const [ticketOverride, setTicket] = useState<
@@ -164,36 +164,24 @@ export function UpgradePage() {
     [interval, search, setSearch, source, tier, track],
   );
 
-  const markPaid = useCallback(() => {
-    setPaidHere(true);
-    if (organizationId && billingStatus && userId) {
-      const paid: UpgradeReturnTicket = {
+  const leaveForStripe = useCallback(
+    (taxed: boolean) => {
+      if (!organizationId || !billingStatus || !userId) return;
+      saveUpgradeReturnTicket({
         userId,
         organizationId,
         tier,
         fromPlan: billingStatus.plan,
         fromInterval: billingStatus.billingInterval ?? null,
-        paid: totals ?? undefined,
-      };
-      setTicket(paid);
-      // A reload before the webhook lands shows processing, not a second charge.
-      saveUpgradeReturnTicket(paid);
-    }
-    const nextSearch = new URLSearchParams(
-      buildUpgradeSearch({ tier, interval, source, returned: true }),
-    );
-    setSearch(carryUpgradeContext(search, nextSearch), { replace: true });
-  }, [
-    billingStatus,
-    interval,
-    organizationId,
+        taxed,
+      });
+    },
+    [billingStatus, organizationId, tier, userId],
+  );
+  const portalReturnUrl = `${window.location.origin}/upgrade?${carryUpgradeContext(
     search,
-    setSearch,
-    source,
-    tier,
-    totals,
-    userId,
-  ]);
+    new URLSearchParams(buildUpgradeSearch({ tier, interval, source })),
+  ).toString()}`;
 
   const currency = planCatalog?.currency ?? "usd";
   const price = entry?.prices[interval] ?? null;
@@ -292,13 +280,13 @@ export function UpgradePage() {
         planName={entry.displayName}
         items={benefits}
         receipt={
-          ticket?.paid && price != null
+          ticket && price != null
             ? {
                 plan: `${entry.displayName}, 1 ${period}`,
                 price: formatMinorAmount(price, currency),
-                paid: ticket.paid.total,
-                tax: ticket.paid.tax,
-                renews: `Renews at ${formatMinorAmount(price, currency)} per ${period}${(ticket.paid.taxMinor ?? 0) > 0 ? " plus tax" : ""}. Manage it anytime in Billing.`,
+                paid: ticket.paid?.total,
+                tax: ticket.paid?.tax ?? null,
+                renews: `Renews at ${formatMinorAmount(price, currency)} per ${period}${(ticket.paid?.taxMinor ?? 0) > 0 || ticket.taxed ? " plus tax" : ""}. Manage it anytime in Billing.`,
               }
             : undefined
         }
@@ -365,8 +353,9 @@ export function UpgradePage() {
         tier={tier}
         interval={interval}
         track={track}
+        returnUrl={portalReturnUrl}
         onTotals={setTotals}
-        onPaid={markPaid}
+        onLeave={leaveForStripe}
         onBusyChange={setPaying}
       />
     );

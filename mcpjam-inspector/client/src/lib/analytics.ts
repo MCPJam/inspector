@@ -1,5 +1,8 @@
 import posthog, { type PostHog } from "posthog-js";
-import { currentTelemetryActor, currentTelemetryCaptureContext } from "./telemetry-context";
+import {
+  currentTelemetryActor,
+  currentTelemetryCaptureContext,
+} from "./telemetry-context";
 import type { ClientAnalyticsEventName } from "@/shared/analytics-events";
 import { standardEventProps } from "./PosthogUtils";
 
@@ -18,7 +21,6 @@ const ORGANIZATION_GROUP_ONLY_EVENTS: ReadonlySet<ClientAnalyticsEventName> =
     "upgrade_page_viewed",
     "upgrade_interval_changed",
     "upgrade_payment_submitted",
-    "upgrade_3ds_shown",
     "upgrade_payment_failed",
     "upgrade_completed",
     "upgrade_page_left",
@@ -151,10 +153,20 @@ export function retryPersonProfile(
   actor: string | null = currentTelemetryActor(),
 ): void {
   const context = currentTelemetryCaptureContext();
-  if (!actor || currentTelemetryActor() !== actor || context.policy.content !== "full") return;
-  client.capture("$set", {}, {
-    $set: context.policy.identity === "full"
-      ? properties
-      : { deployment: properties.deployment },
-  });
+  if (
+    !actor ||
+    currentTelemetryActor() !== actor ||
+    context.policy.content !== "full"
+  )
+    return;
+  client.capture(
+    "$set",
+    {},
+    {
+      $set:
+        context.policy.identity === "full"
+          ? properties
+          : { deployment: properties.deployment },
+    },
+  );
 }

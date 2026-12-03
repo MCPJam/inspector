@@ -23,6 +23,13 @@ describe("readUpgradeParams", () => {
     });
   });
 
+  it("counts the billing portal's confirm marker as a return", () => {
+    expect(
+      readUpgradeParams(new URLSearchParams("plan=team&plan_checkout=success"))
+        .returned,
+    ).toBe(true);
+  });
+
   it("defaults to Pro annual and drops a source that isn't a plain token", () => {
     expect(
       readUpgradeParams(new URLSearchParams("plan=enterprise&source=<x>")),

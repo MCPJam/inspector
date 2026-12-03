@@ -56,8 +56,16 @@ vi.mock("../NewSubscriptionCheckout", () => ({
 }));
 
 vi.mock("../PaidPlanChange", () => ({
-  PaidPlanChange: (props: { interval: string; onPaid: () => void }) => (
-    <button data-testid="paid-plan-change" onClick={props.onPaid}>
+  PaidPlanChange: (props: {
+    interval: string;
+    returnUrl: string;
+    onLeave: (taxed: boolean) => void;
+  }) => (
+    <button
+      data-testid="paid-plan-change"
+      data-return-url={props.returnUrl}
+      onClick={() => props.onLeave(true)}
+    >
       {props.interval}
     </button>
   ),
@@ -375,17 +383,78 @@ describe("UpgradePage", () => {
     renderPage("?plan=pro&org=org-1");
     expect(screen.getByText("Sign in to upgrade")).toBeInTheDocument();
   });
-  it("confirms a paid org's change on the page, then waits for the plan", async () => {
+  it("sends a paid org to Stripe's confirm page and returns to /upgrade", async () => {
+    billing.billingStatus = freeStatus({
+      plan: "pro",
+      source: "subscription",
+      billingInterval: "monthly",
+    });
+    renderPage("?plan=pro&interval=annual&org=org-1&return=%2Fevals");
+    const change = screen.getByTestId("paid-plan-change");
+    const returnUrl = new URL(change.getAttribute("data-return-url") ?? "");
+    expect(returnUrl.pathname).toBe("/upgrade");
+    expect(returnUrl.searchParams.get("plan")).toBe("pro");
+    expect(returnUrl.searchParams.get("interval")).toBe("annual");
+    expect(returnUrl.searchParams.get("org")).toBe("org-1");
+    expect(returnUrl.searchParams.get("return")).toBe("/evals");
+    expect(returnUrl.searchParams.has("done")).toBe(false);
+    await userEvent.click(change);
+    expect(window.sessionStorage.length).toBe(1);
+  });
+
+  it("waits for the webhook after Stripe's portal confirms, then shows the receipt", () => {
+    saveUpgradeReturnTicket({
+      userId: "user-1",
+      organizationId: "org-1",
+      tier: "pro",
+      fromPlan: "pro",
+      fromInterval: "monthly",
+      taxed: true,
+    });
+    billing.billingStatus = freeStatus({
+      plan: "pro",
+      source: "subscription",
+      billingInterval: "monthly",
+    });
+    const search = "?plan=pro&interval=annual&plan_checkout=success";
+    const view = renderPage(search);
+    expect(screen.getByTestId("upgrade-processing")).toBeInTheDocument();
+
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({
+        plan: "pro",
+        source: "subscription",
+        billingInterval: "annual",
+      }),
+    };
+    view.rerender(
+      <MemoryRouter initialEntries={[`/upgrade${search}`]}>
+        <UpgradePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
+    const receipt = screen.getByTestId("upgrade-receipt");
+    expect(receipt).not.toHaveTextContent("Paid today");
+    expect(receipt).toHaveTextContent("Renews at $288.00 per year plus tax.");
+  });
+
+  it("shows the change again when the owner left Stripe without confirming", () => {
+    saveUpgradeReturnTicket({
+      userId: "user-1",
+      organizationId: "org-1",
+      tier: "pro",
+      fromPlan: "pro",
+      fromInterval: "monthly",
+    });
     billing.billingStatus = freeStatus({
       plan: "pro",
       source: "subscription",
       billingInterval: "monthly",
     });
     renderPage("?plan=pro&interval=annual");
-    await userEvent.click(screen.getByTestId("paid-plan-change"));
-    expect(screen.getByTestId("location")).toHaveTextContent("done=1");
-    expect(screen.getByTestId("paid-plan-change")).toBeInTheDocument();
     expect(screen.queryByTestId("upgrade-processing")).toBeNull();
+    expect(screen.getByTestId("paid-plan-change")).toBeInTheDocument();
   });
 
   it("tells a paid org it already has the plan and interval", () => {

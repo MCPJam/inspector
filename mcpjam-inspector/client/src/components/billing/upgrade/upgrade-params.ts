@@ -7,7 +7,10 @@ export interface UpgradeParams {
   interval: BillingInterval;
   /** Which "Upgrade to X" entry point sent the user here, for analytics. */
   source: string;
-  /** Set on Stripe's return after a successful checkout. */
+  /**
+   * Set on Stripe's return after a successful payment: `done=1` from
+   * checkout, `plan_checkout=success` from the billing portal's confirm.
+   */
   returned: boolean;
 }
 
@@ -19,7 +22,8 @@ export function readUpgradeParams(search: URLSearchParams): UpgradeParams {
     tier: search.get("plan") === "team" ? "team" : "pro",
     interval: search.get("interval") === "monthly" ? "monthly" : "annual",
     source: SOURCE_PATTERN.test(source) ? source : "direct",
-    returned: search.get("done") === "1",
+    returned:
+      search.get("done") === "1" || search.get("plan_checkout") === "success",
   };
 }
 

@@ -90,6 +90,8 @@ export type UpgradeReturnTicket = {
   fromInterval: BillingInterval | null;
   /** Stripe's total and tax at the moment of paying, for the receipt. */
   paid?: { total: string; tax: string | null; taxMinor: number | null };
+  /** Stripe's preview charged tax; set when Stripe's portal takes the payment. */
+  taxed?: boolean;
 };
 
 /** Written just before payment so `done=1` alone can't claim a purchase. */

@@ -5,7 +5,8 @@ import type { UpgradeBenefit } from "./upgrade-benefits";
 export type UpgradeReceipt = {
   plan: string;
   price: string;
-  paid: string;
+  /** What Stripe charged, when this page took the payment. */
+  paid?: string;
   tax: string | null;
   renews: string;
 };
@@ -64,12 +65,14 @@ export function UpgradeSuccess(props: {
                 <dd className="tabular-nums">{props.receipt.tax}</dd>
               </div>
             ) : null}
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="font-medium">Paid today</dt>
-              <dd className="text-lg font-semibold tabular-nums">
-                {props.receipt.paid}
-              </dd>
-            </div>
+            {props.receipt.paid ? (
+              <div className="flex items-baseline justify-between gap-4">
+                <dt className="font-medium">Paid today</dt>
+                <dd className="text-lg font-semibold tabular-nums">
+                  {props.receipt.paid}
+                </dd>
+              </div>
+            ) : null}
             <p className="text-xs text-foreground/80">{props.receipt.renews}</p>
           </dl>
         ) : null}
