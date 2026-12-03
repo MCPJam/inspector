@@ -21,6 +21,11 @@ const preview = {
   taxCents: 1_200,
   currency: "usd",
   nextRenewalUnitAmountCents: 24_900,
+  nextInvoice: null as null | {
+    amountCents: number;
+    prorationCents: number;
+    dueAt: number;
+  },
   card: { brand: "visa", last4: "4242", expMonth: 12, expYear: 2099 },
 };
 
@@ -64,6 +69,34 @@ describe("PaidPlanChange", () => {
       taxMinor: 1_200,
     });
     expect(actions.start).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/Stripe charges your card \$132\.00 when you confirm/),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing is due today when Stripe defers the proration", async () => {
+    actions.preview.mockResolvedValue({
+      ...preview,
+      amountDueCents: 0,
+      taxCents: 0,
+      nextInvoice: {
+        amountCents: 46_897,
+        prorationCents: 21_997,
+        dueAt: Date.UTC(2027, 0, 2, 12) / 1000,
+      },
+    });
+    const onTotals = vi.fn();
+    renderChange({ onTotals });
+    expect(
+      await screen.findByText(
+        "Nothing is charged today. Your plan changes when you confirm on the next page. Your Jan 2, 2027 invoice of $468.97 includes $219.97 for the rest of this billing period.",
+      ),
+    ).toBeInTheDocument();
+    expect(onTotals).toHaveBeenCalledWith({
+      total: "$0.00",
+      tax: "$0.00",
+      taxMinor: 0,
+    });
   });
 
   it("opens Stripe's confirm page for the change and returns to /upgrade", async () => {
