@@ -2762,6 +2762,45 @@ describe("ConformanceTab", () => {
       );
     });
 
+    it("lets an unset capability tool be deselected while other checks run", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      const sharedTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs",
+      });
+      await user.click(sharedTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      const capabilityTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs for Logging capability declared",
+      });
+      await user.click(capabilityTool);
+      await user.click(screen.getByRole("option", { name: "Not set" }));
+
+      const capability = screen.getByRole("checkbox", {
+        name: "Run Logging capability declared",
+      });
+      expect(capability).toBeChecked();
+      expect(capability).toBeEnabled();
+      expect(screen.getByRole("button", { name: RUN_LABEL })).toBeDisabled();
+
+      await user.click(capability);
+      expect(capability).not.toBeChecked();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: RUN_LABEL })).toBeEnabled(),
+      );
+
+      await user.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+      const sent = mockRunProtocol.mock.calls[0]![1];
+      expect(sent.checkIds).not.toContain("logging-capability-declared");
+      expect(sent.checkIds).toContain("modern-logs-require-log-level");
+      expect(sent.probes).not.toHaveProperty("loggingCapabilityProbe");
+    });
+
     it("lists the tool's own arguments as fields", async () => {
       const user = userEvent.setup();
       await openProtocolChecks();
