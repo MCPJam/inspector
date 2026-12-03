@@ -168,6 +168,18 @@ describe("IterationRecordingSummary", () => {
     expect(screen.getByText("A frozen run has no model reply to check.")).toBeTruthy();
   });
 
+  it("hides the effort line when the run needed no one", () => {
+    render(
+      <IterationRecordingSummary
+        iteration={row({
+          effort: { questions: 0, approvals: 0, clicks: 0, decisionMs: 0 },
+        })}
+        steps={steps}
+      />,
+    );
+    expect(screen.queryByTestId("iteration-effort")).toBeNull();
+  });
+
   it("renders nothing for a row with no recording facts", () => {
     const { container } = render(
       <IterationRecordingSummary iteration={{ status: "completed" }} steps={steps} />,

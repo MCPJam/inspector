@@ -5,15 +5,12 @@ import { selectRowCost } from "@/components/evals/trace-cost/cost-view";
 import type { LiveChatTraceEnvelope } from "@/shared/live-chat-trace";
 import type { MultiModelCardSummary } from "./model-compare-card-header";
 
-/** The one scope a compare card's cost and its winner use, as tokens and latency do. */
+/** The one scope a compare card's latency, tokens, cost and winners use. */
 export const COMPARE_COST_SCOPE_LABEL = "Latest turn";
 
 type CostBasis = "reported" | "estimated";
 
-export const COST_WINNER_LABEL: Record<CostBasis, string> = {
-  reported: "Lowest cost",
-  estimated: "Lowest estimated cost",
-};
+export const COST_WINNER_LABEL = "Cheapest turn";
 
 const ESTIMATE_SOURCES: ReadonlySet<CostSource> = new Set([
   "list_price",
@@ -111,7 +108,7 @@ function findCostWinner(
   return basis && { amountUsd: Math.min(...amounts), basis, broadcastId };
 }
 
-/** "Lowest cost" or "Lowest estimated cost" when this card wins; otherwise undefined. */
+/** "Cheapest turn" when this card wins; otherwise undefined. */
 export function costWinnerLabel(
   summary: MultiModelCardSummary | null,
   allSummaries: readonly MultiModelCardSummary[],
@@ -122,6 +119,6 @@ export function costWinnerLabel(
   return summary?.broadcastId === winner.broadcastId &&
     costBasis(cost) === winner.basis &&
     cost.knownSubtotalUsd === winner.amountUsd
-    ? COST_WINNER_LABEL[winner.basis]
+    ? COST_WINNER_LABEL
     : undefined;
 }

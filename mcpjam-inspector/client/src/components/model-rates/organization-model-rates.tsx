@@ -135,7 +135,7 @@ function OrganizationModelRatesPanel({
       title="Model prices"
       description={`What your organization pays per million tokens. ${
         isAdmin
-          ? "Calls on your providers are estimated at these prices instead of the public list price."
+          ? "Calls on your providers are estimated at these prices instead of public prices."
           : "Only admins can change these prices."
       }`}
       rates={rates}

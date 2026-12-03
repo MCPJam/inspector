@@ -102,6 +102,26 @@ describe("CompareCostRow in the compare header", () => {
     card("partial", rollup(call(0.002), call(0.001), call(undefined))),
   ];
 
+  it("heads a latest-turn card's metrics with its scope, only with trace-cost on", () => {
+    const [summary] = mixed;
+    const header = (
+      <ModelCompareCardHeader
+        modelLabel={summary.modelId}
+        summary={summary}
+        allSummaries={mixed}
+        mode="chat"
+        onModeChange={vi.fn()}
+        showTraceTabs={false}
+        metricsAreLatestTurn
+      />
+    );
+    const { rerender } = render(header);
+    expect(screen.getByText("Latest turn")).toBeInTheDocument();
+    flag.on = false;
+    rerender(<div>{header}</div>);
+    expect(screen.queryByText("Latest turn")).not.toBeInTheDocument();
+  });
+
   it("renders today's header while trace-cost is off", () => {
     flag.on = false;
     const { container: priced } = renderCards(mixed);
@@ -136,10 +156,10 @@ describe("CompareCostRow in the compare header", () => {
     expect(costRow("b")).toHaveTextContent("$1.50");
     expect(costRow("c")).toHaveTextContent("<$0.0001");
     for (const id of ["a", "b", "c"]) {
-      expect(costRow(id)).toHaveTextContent("Latest turn");
+      expect(costRow(id)).not.toHaveTextContent("Latest turn");
     }
-    expect(costRow("c")).toHaveTextContent("Lowest cost");
-    expect(screen.getAllByText("Lowest cost")).toHaveLength(1);
+    expect(costRow("c")).toHaveTextContent("Cheapest turn");
+    expect(screen.getAllByText("Cheapest turn")).toHaveLength(1);
   });
 
   it("marks estimates and names an estimated winner as such", () => {
@@ -151,10 +171,10 @@ describe("CompareCostRow in the compare header", () => {
 
     expect(costRow("a")).toHaveTextContent("≈$0.0031");
     expect(
-      within(costRow("a")).getByTitle("Estimated at list price"),
+      within(costRow("a")).getByTitle("Estimated from public prices"),
     ).toBeInTheDocument();
-    expect(costRow("b")).toHaveTextContent("Lowest estimated cost");
-    expect(screen.queryByText("Lowest cost")).not.toBeInTheDocument();
+    expect(costRow("b")).toHaveTextContent("Cheapest turn");
+    expect(costRow("a")).not.toHaveTextContent("Cheapest turn");
   });
 
   it("shows coverage for a partial turn and names no winner", () => {

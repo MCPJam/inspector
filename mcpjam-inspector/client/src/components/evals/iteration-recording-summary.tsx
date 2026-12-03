@@ -107,7 +107,8 @@ export function IterationRecordingSummary({
           }))}
         />
       ) : null}
-      {effort ? (
+      {effort &&
+      (effort.questions || effort.approvals || effort.clicks || effort.decisionMs) ? (
         <p className="text-xs" data-testid="iteration-effort">
           <span className="font-semibold">Effort</span>{" "}
           <span className="text-muted-foreground">
