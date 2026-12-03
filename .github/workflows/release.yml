@@ -1319,7 +1319,7 @@ jobs:
     needs: [preflight, publish-packages, docker-publish, finalize]
     if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions: {}
     steps:
       - name: Require that this run shipped
@@ -1362,9 +1362,79 @@ jobs:
           needs.docker-publish.result == 'success'
         env:
           INSPECTOR_VERSION: ${{ needs.preflight.outputs.inspector_version }}
+          INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS: "900"
+          INSPECTOR_NPM_VISIBILITY_POLL_SECONDS: "15"
+          INSPECTOR_NPM_VISIBILITY_REQUEST_TIMEOUT_MS: "10000"
         run: |
           install_dir="$(mktemp -d "$RUNNER_TEMP/inspector-install.XXXXXX")"
           trap 'rm -rf "$install_dir"' EXIT
+          visibility_now_us="${EPOCHREALTIME/./}"
+          visibility_deadline_us=$((visibility_now_us + INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS * 1000000))
+          # A published version can take time to appear on the registry.
+          while true; do
+            visibility_now_us="${EPOCHREALTIME/./}"
+            remaining_us=$((visibility_deadline_us - visibility_now_us))
+            if (( remaining_us <= 0 )); then
+              echo "::error::@mcpjam/inspector@$INSPECTOR_VERSION was not visible on npm within ${INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS}s."
+              [ ! -s "$install_dir/npm-view-error" ] || cat "$install_dir/npm-view-error" >&2
+              exit 1
+            fi
+
+            request_timeout_ms=$((remaining_us / 1000))
+            if (( request_timeout_ms <= 0 )); then
+              echo "::error::@mcpjam/inspector@$INSPECTOR_VERSION was not visible on npm within ${INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS}s."
+              exit 1
+            fi
+            if (( request_timeout_ms > INSPECTOR_NPM_VISIBILITY_REQUEST_TIMEOUT_MS )); then
+              request_timeout_ms=$INSPECTOR_NPM_VISIBILITY_REQUEST_TIMEOUT_MS
+            fi
+            request_timeout_seconds="$(printf '%d.%03d' "$((request_timeout_ms / 1000))" "$((request_timeout_ms % 1000))")"
+
+            if timeout --signal=TERM --kill-after=1s "${request_timeout_seconds}s" npm --fetch-retries=0 --fetch-timeout="$request_timeout_ms" view "@mcpjam/inspector@$INSPECTOR_VERSION" version >"$install_dir/npm-view-result" 2>"$install_dir/npm-view-error"; then
+              visibility_now_us="${EPOCHREALTIME/./}"
+              if (( visibility_now_us >= visibility_deadline_us )); then
+                echo "::error::@mcpjam/inspector@$INSPECTOR_VERSION was not visible on npm within ${INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS}s."
+                exit 1
+              fi
+              visible_version="$(<"$install_dir/npm-view-result")"
+              if [ "$visible_version" = "$INSPECTOR_VERSION" ]; then
+                break
+              fi
+              echo "::error::npm returned '$visible_version' while checking @mcpjam/inspector@$INSPECTOR_VERSION."
+              exit 1
+            else
+              npm_status=$?
+              npm_error="$(<"$install_dir/npm-view-error")"
+              case "$npm_status" in
+                124|137|143)
+                  echo "::error::npm visibility request exceeded its ${request_timeout_seconds}s process timeout." >&2
+                  [ ! -s "$install_dir/npm-view-error" ] || cat "$install_dir/npm-view-error" >&2
+                  exit "$npm_status"
+                  ;;
+              esac
+              case "$npm_error" in
+                *"code ETARGET"*|*"code E404"*) ;;
+                *)
+                  printf '%s\n' "$npm_error" >&2
+                  exit "$npm_status"
+                  ;;
+              esac
+            fi
+
+            visibility_now_us="${EPOCHREALTIME/./}"
+            remaining_us=$((visibility_deadline_us - visibility_now_us))
+            if (( remaining_us <= 0 )); then
+              echo "::error::@mcpjam/inspector@$INSPECTOR_VERSION was not visible on npm within ${INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS}s."
+              cat "$install_dir/npm-view-error" >&2
+              exit 1
+            fi
+            remaining_seconds=$(((remaining_us + 999999) / 1000000))
+            sleep_seconds="$INSPECTOR_NPM_VISIBILITY_POLL_SECONDS"
+            if (( sleep_seconds > remaining_seconds )); then
+              sleep_seconds="$remaining_seconds"
+            fi
+            sleep "$sleep_seconds"
+          done
           npm install --prefix "$install_dir" --no-audit --no-fund "@mcpjam/inspector@$INSPECTOR_VERSION"
           docker pull "mcpjam/mcp-inspector:v$INSPECTOR_VERSION"
 
