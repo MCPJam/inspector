@@ -349,9 +349,11 @@ import {
   bearerForCleanup,
   bearerNow,
   bearerTurnAuthorization,
+  requiresDetachedDispatchScope,
   isBearerRefusal,
   type RunBearer,
 } from "../utils/run-bearer.js";
+import { createEvalDispatchAuthorizer } from "./evals/dispatch-authorization.js";
 import type { RunAssistantTurnAuthContext } from "../utils/assistant-turn.js";
 
 import {
@@ -5152,6 +5154,7 @@ const runLocalIteration = async ({
 }: RunIterationAiSdkParams & {
   emit?: StreamEmit;
 }): Promise<EvalIterationOutcome> => {
+  const detachedDispatch = requiresDetachedDispatchScope(convexAuthToken);
   const resolvedTest = resolveEvalTestCase(test);
   // A stored effort matters only to a case that invokes a model: a pinned-only
   // case never does, so a legacy value on it is inert, not refused.
@@ -5368,6 +5371,12 @@ const runLocalIteration = async ({
           ...iterationParamsBase,
           testCaseSnapshot,
         });
+  const turnAuthorization = bearerTurnAuthorization(
+    convexAuthToken,
+    runId && iterationId
+      ? { runId: String(runId), iterationId: String(iterationId) }
+      : undefined,
+  );
   if (iterationId) onIterationStarted?.(iterationId);
 
   // PR2: shared per-iteration accumulator (mirrors the batch runner). The
@@ -5848,6 +5857,23 @@ const runLocalIteration = async ({
       // costs one turn rather than the iteration's whole allowance.
       turnTimeoutMs: budgets.turnTimeoutMs,
       turnRetries: budgets.turnRetries,
+      ...(turnAuthorization
+        ? {
+            authorizeBeforeExecute: (serverId?: string) => {
+              if (detachedDispatch && (!runId || !iterationId)) {
+                throw new Error("Detached Suite dispatch scope is unavailable.");
+              }
+              const scope = runId && iterationId
+                ? {
+                    runId: String(runId),
+                    iterationId: String(iterationId),
+                    ...(serverId ? { serverId } : {}),
+                  }
+                : undefined;
+              return turnAuthorization.getAuthorization(scope);
+            },
+          }
+        : {}),
       browser,
       mcpClientManager,
       selectedServers,
@@ -5872,12 +5898,23 @@ const runLocalIteration = async ({
       ...(effectiveSettings?.providerOptions
         ? { providerOptions: effectiveSettings.providerOptions }
         : {}),
-      ...(orgLocalUsage
+      ...(orgLocalUsage || turnAuthorization
         ? {
             beforeModelCall: async (workload: {
               tools: ToolSet;
               messages: ModelMessage[];
             }) => {
+              if (turnAuthorization) {
+                if (detachedDispatch && (!runId || !iterationId)) {
+                  throw new Error("Detached Suite dispatch scope is unavailable.");
+                }
+                await turnAuthorization.getAuthorization(
+                  runId && iterationId
+                    ? { runId: String(runId), iterationId: String(iterationId) }
+                    : undefined,
+                );
+              }
+              if (!orgLocalUsage) return llmModel;
               const admitted = await resolveOrgProviderRuntimeForTarget(
                 { projectId: orgLocalUsage.projectId },
                 orgLocalUsage.providerKey,
@@ -5906,8 +5943,12 @@ const runLocalIteration = async ({
                 String(modelDefinition.id),
               );
             },
-            onModelCallSettled: (event: LocalModelCallSettled) =>
-              postEvalOrgLocalUsage({
+          }
+        : {}),
+      ...(orgLocalUsage
+        ? {
+            onModelCallSettled: (event: LocalModelCallSettled) => {
+              return postEvalOrgLocalUsage({
                 context: orgLocalUsage,
                 event,
                 modelId: String(modelDefinition.id),
@@ -5926,7 +5967,8 @@ const runLocalIteration = async ({
                 runId,
                 convexAuthToken,
                 selectedServers,
-              }),
+              });
+            },
           }
         : {}),
       toolPolicyGate,
@@ -7472,7 +7514,12 @@ const runHostedIterationWithBrowser = async (
     // releases the box and records the setup failure. `runAssistantTurn`
     // sends `token` on each per-step Convex fetch, or reads
     // `turnAuthorization` on each step when the bearer renews.
-    const turnAuthorization = bearerTurnAuthorization(convexAuthToken);
+    const turnAuthorization = bearerTurnAuthorization(
+      convexAuthToken,
+      runId && iterationId
+        ? { runId: String(runId), iterationId: String(iterationId) }
+        : undefined,
+    );
     evalAuthContext = {
       kind: "user_bearer",
       token: `Bearer ${bearerNow(convexAuthToken)}`,
@@ -7699,6 +7746,12 @@ const runHostedIterationWithBrowser = async (
           ...(runId ? { evalRunId: String(runId) } : {}),
         }
       : extraBodyFields;
+  const authorizeBeforeExecute = createEvalDispatchAuthorizer(
+    evalAuthContext.turnAuthorization,
+    convexAuthToken,
+    runId,
+    iterationId,
+  );
   const hostedHandlers = buildHostedStepHandlers({
     // See the local path: one turn's slice of the run's frozen budget.
     turnTimeoutMs: budgets.turnTimeoutMs,
@@ -7710,6 +7763,7 @@ const runHostedIterationWithBrowser = async (
     selectedServers,
     mcpClientManager,
     evalAuthContext,
+    ...(authorizeBeforeExecute ? { authorizeBeforeExecute } : {}),
     endpointPath,
     extraBodyFields: evalAttributedBodyFields,
     ...(modelSelection ? { modelSelection } : {}),

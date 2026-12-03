@@ -32,6 +32,7 @@ import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { xaaPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 import { anyUnattendedLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { logger } from "../../utils/logger.js";
+import type { RunBearer } from "../../utils/run-bearer.js";
 import {
   EVAL_LAUNCH_SERVER_SOURCE,
   environmentServerIds,
@@ -463,6 +464,7 @@ function normalizedUrl(url: string | undefined): string | undefined {
 export function projectReplayServers(
   c: Context,
   convexAuthToken: string,
+  managerBearer: RunBearer = convexAuthToken,
 ): NonNullable<ExecuteSuiteReplayFromRunParams["openReplayServers"]> {
   return async (target) => {
     const { projectId, replayConfig } = target;
@@ -512,7 +514,7 @@ export function projectReplayServers(
     const open = async (connectionIdSets?: ConnectionIdSets) => {
       const { manager } = await createAuthorizedManager(
         callerContextFromHono(c),
-        convexAuthToken,
+        managerBearer,
         projectId,
         [...authorized.keys()],
         WEB_CALL_TIMEOUT_MS,

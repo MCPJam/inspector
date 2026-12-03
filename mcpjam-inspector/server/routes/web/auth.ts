@@ -171,7 +171,11 @@ import {
   requireServiceCredential,
   WORKOS_API_KEY_FEATURE,
 } from "../../services/service-credential.js";
-import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
+import { bearerForDispatch, bearerNow, type RunBearer } from "../../utils/run-bearer.js";
+import {
+  currentToolDispatchAbortSignal,
+  currentToolDispatchScope,
+} from "../../utils/tool-dispatch-authorization.js";
 
 // ── Zod Schemas ──────────────────────────────────────────────────────
 
@@ -1879,6 +1883,17 @@ export async function createAuthorizedManager(
   const mockDialFor = (serverId: string): MockDial => ({
     caller,
     bearerToken: bearerNow(bearerToken),
+    getBearerToken: async () => {
+      const abortSignal = currentToolDispatchAbortSignal();
+      abortSignal?.throwIfAborted();
+      const scope = currentToolDispatchScope();
+      const authorization = await bearerForDispatch(
+        bearerToken,
+        scope ? { ...scope, serverId } : undefined,
+      );
+      abortSignal?.throwIfAborted();
+      return authorization;
+    },
     projectId,
     xaaIssuer: options?.xaaIssuer,
     reauthorize: async () =>
@@ -3484,6 +3499,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   options?: {
     /** See `createAuthorizedManager`; no MCP initialization before authorization. */
     lazyConnect?: boolean;
+    managerBearer?: RunBearer;
     timeoutMs?: number;
     /** False forbids personal plugin placement even when the host has a Computer. */
     pluginComputerRuntime?: boolean;
@@ -3578,7 +3594,9 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   // their original bearer back unchanged. `authorizeBatch` is unaffected
   // either way — `buildConvexAuthHeaders` branches on `authMethod`, not on
   // this value.
-  const bearerToken = await getConvexBearerForRequest(c);
+  const bearerToken = options?.managerBearer
+    ? bearerNow(options.managerBearer)
+    : await getConvexBearerForRequest(c);
   const body = parseWithSchema(schema, rawBody);
   // Cast for internal plumbing — all web schemas include projectId + serverId(s).
   // The strongly-typed `body` is passed through to `fn` unchanged.
@@ -3701,7 +3719,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     authorizedServerIdentities,
   } = await createAuthorizedManager(
     callerContextFromHono(c),
-    bearerToken,
+    options?.managerBearer ?? bearerToken,
     raw.projectId as string,
     serverIds,
     hostPins?.timeoutMs ?? timeoutMs,

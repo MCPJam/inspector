@@ -1,5 +1,9 @@
 import { logger } from "../../utils/logger.js";
-import { bearerForCleanup, type RunBearer } from "../../utils/run-bearer.js";
+import {
+  bearerForCleanup,
+  stopRunBearer,
+  type RunBearer,
+} from "../../utils/run-bearer.js";
 import { createConvexClient } from "./route-helpers.js";
 import { isEvalRunTerminalStatus } from "@mcpjam/sdk/contract";
 import { shouldSkipExecution } from "../../routes/shared/evals.js";
@@ -67,6 +71,20 @@ export function detachPreparedEvalRun(args: {
   cleanup?: () => Promise<void> | void;
 }) {
   const { prepared, convexAuthToken, logPrefix, logContext, cleanup } = args;
+  const settle = async () => {
+    try {
+      await cleanup?.();
+    } catch (error) {
+      logger.warn(`${logPrefix} background eval cleanup failed`, {
+        ...logContext,
+        suiteId: prepared.suiteId,
+        runId: prepared.runId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      stopRunBearer(convexAuthToken);
+    }
+  };
 
   // An idempotent replay belongs to its original executor. Every detached
   // surface shares this guard so retries cannot run or bill the same trials twice.
@@ -77,7 +95,7 @@ export function detachPreparedEvalRun(args: {
       runId: prepared.runId,
       status: prepared.status,
     });
-    void Promise.resolve(cleanup?.()).catch(() => {});
+    void serverDrain.track("eval_run", settle());
     return;
   }
 
@@ -90,7 +108,7 @@ export function detachPreparedEvalRun(args: {
         runId: prepared.runId,
       });
 
-      if (await isRunAlreadyTerminal(convexAuthToken, prepared.runId)) {
+      if (await isRunAlreadyTerminal(bearerForCleanup(convexAuthToken), prepared.runId)) {
         return;
       }
 
@@ -115,21 +133,7 @@ export function detachPreparedEvalRun(args: {
           );
         });
     })
-    .finally(() => {
-      if (!cleanup) {
-        return;
-      }
-      void Promise.resolve()
-        .then(() => cleanup())
-        .catch((error) => {
-          logger.warn(`${logPrefix} background eval cleanup failed`, {
-            ...logContext,
-            suiteId: prepared.suiteId,
-            runId: prepared.runId,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        });
-    });
+    .finally(settle);
   // A shutdown drains the run before it closes the connections it runs on.
   void serverDrain.track("eval_run", background);
 }

@@ -693,6 +693,7 @@ export type RunEvalsRequest = z.infer<typeof RunEvalsRequestSchema>;
 type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
   /** A scheduled run's job token renews while it runs (`run-bearer.ts`). */
   convexAuthToken: RunBearer;
+  createRunBearer?: (projectId: string) => Promise<RunBearer>;
   evalAccounts?: {
     plan: EvalAccountPlan;
     requested?: EvalAccountSelection[];
@@ -2556,7 +2557,6 @@ export async function prepareEvalRun(
     storageServerIds,
     modelApiKeys,
     orgModelConfig,
-    convexAuthToken,
     notes,
     passCriteria,
     suiteRerun,
@@ -2584,6 +2584,7 @@ export async function prepareEvalRun(
     benchmarkWriteGuard,
     launchContext,
   } = request;
+  let convexAuthToken = request.convexAuthToken;
 
   /**
    * `source` and its licence are ONE fact (see {@link EvalRunProvenance}), so
@@ -2669,9 +2670,24 @@ export async function prepareEvalRun(
 
   const { convexClient, convexHttpUrl } = createConvexClients(convexAuthToken);
   // Resolve project authorization once before any environment or run is stamped.
-  const venueProjectId = projectId ?? (suiteId
+  const suiteProjectId = suiteId
     ? (await convexClient.query("testSuites:getTestSuite" as any, { suiteId }))?.projectId
-    : undefined);
+    : undefined;
+  if (projectId && suiteProjectId && projectId !== suiteProjectId) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "projectId does not match the saved suite.",
+    );
+  }
+  const venueProjectId = projectId ?? suiteProjectId;
+  if (request.createRunBearer && !venueProjectId) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "A project is required for a detached suite run.",
+    );
+  }
   // Environment secret delivery needs the venue before resolution. Load only
   // its client first, then use the same availability decision throughout.
   const venueHostId = environmentId && venueProjectId
@@ -2856,6 +2872,11 @@ export async function prepareEvalRun(
   const launchLocalHarness = localAvailable
     ? localHarnessIdOf(harnessOfHostConfig(launchHostConfig))
     : null;
+
+  if (request.createRunBearer && venueProjectId) {
+    convexAuthToken = await request.createRunBearer(venueProjectId);
+    followBearer(convexAuthToken, (token) => convexClient.setAuth(token));
+  }
 
   const {
     runId,

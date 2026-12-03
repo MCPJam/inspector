@@ -12,6 +12,10 @@ const {
   startSuiteRunWithRecorderMock,
   runEvalSuiteWithAiSdkMock,
   disconnectAllServersMock,
+  requestRunBearerMock,
+  setAuthMock,
+  getConvexBearerMock,
+  convexClientTokens,
 } = vi.hoisted(() => ({
   convexQueryMock: vi.fn(),
   captureToolSnapshotForEvalAuthoringMock: vi.fn(),
@@ -20,6 +24,10 @@ const {
   startSuiteRunWithRecorderMock: vi.fn(),
   runEvalSuiteWithAiSdkMock: vi.fn(),
   disconnectAllServersMock: vi.fn().mockResolvedValue(undefined),
+  requestRunBearerMock: vi.fn(),
+  setAuthMock: vi.fn(),
+  getConvexBearerMock: vi.fn(),
+  convexClientTokens: [] as string[],
 }));
 
 vi.mock("../../../services/evals/route-helpers.js", () => ({
@@ -30,9 +38,10 @@ vi.mock("../../../services/evals/route-helpers.js", () => ({
     getToolsForAiSdk: vi.fn().mockResolvedValue({}),
   })),
   connectReplayManagerServers: vi.fn().mockResolvedValue(undefined),
-  createConvexClient: vi.fn(() => ({
-    query: convexQueryMock,
-  })),
+  createConvexClient: vi.fn((token: string) => {
+    convexClientTokens.push(token);
+    return { query: convexQueryMock, setAuth: setAuthMock };
+  }),
   captureToolSnapshotForEvalAuthoring: (...args: unknown[]) =>
     captureToolSnapshotForEvalAuthoringMock(...args),
   fetchReplayConfig: (...args: unknown[]) => fetchReplayConfigMock(...args),
@@ -50,11 +59,37 @@ vi.mock("../../../services/evals-runner", () => ({
     runEvalSuiteWithAiSdkMock(...args),
 }));
 
+vi.mock("../../../services/evals/request-run-bearer.js", () => ({
+  prepareEvalRunBearer: (...args: unknown[]) => requestRunBearerMock(...args),
+}));
+
+vi.mock("../../../utils/v1-convex-token.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../utils/v1-convex-token.js")>();
+  return {
+    ...actual,
+    getConvexBearerForRequest: (...args: unknown[]) => getConvexBearerMock(...args),
+  };
+});
+
 import evalsRoutes from "../evals.js";
 
-function createApp() {
+function createApp(options?: { authMethod?: "authkit_jwt" | "workos_api_key" }) {
   const app = new Hono();
-  app.use("/api/web/evals/*", bearerAuthMiddleware, guestRateLimitMiddleware);
+  app.use(
+    "/api/web/evals/*",
+    bearerAuthMiddleware,
+    async (c, next) => {
+      const authMethod = options?.authMethod ?? "authkit_jwt";
+      c.set("authMethod", authMethod);
+      if (options?.authMethod) c.set("guestId", undefined);
+      if (authMethod === "workos_api_key") {
+        c.set("workosUserId", "workos-user-1");
+        c.set("mcpjamOrganizationId", "org-1");
+      }
+      await next();
+    },
+    guestRateLimitMiddleware,
+  );
   app.route("/api/web/evals", evalsRoutes);
   app.onError((error, c) => {
     const routeError = mapRuntimeError(error);
@@ -87,8 +122,12 @@ async function flushPromises() {
 describe("web replay route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    convexClientTokens.length = 0;
+    getConvexBearerMock.mockResolvedValue("token-123");
+    requestRunBearerMock.mockImplementation(async (_context: unknown, _projectId: string, originalBearer: string) => originalBearer);
     convexQueryMock.mockResolvedValue({
       suiteId: "suite-1",
+      projectId: "project-1",
       hasServerReplayConfig: true,
       environment: { servers: ["srv_asana"] },
     });
@@ -147,6 +186,20 @@ describe("web replay route", () => {
     storeReplayConfigMock.mockResolvedValue(undefined);
   });
 
+  it("converts the original caller before looking up a saved source run", async () => {
+    getConvexBearerMock.mockResolvedValueOnce("delegated-org-jwt");
+    const response = await createApp({ authMethod: "workos_api_key" }).request("/api/web/evals/replay-run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+      body: JSON.stringify({ runId: "source-run" }),
+    });
+
+    expect(response.status).toBe(202);
+    expect(getConvexBearerMock).toHaveBeenCalledOnce();
+    expect(convexClientTokens[0]).toBe("delegated-org-jwt");
+    expect(convexQueryMock).toHaveBeenCalled();
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -154,6 +207,13 @@ describe("web replay route", () => {
   it("stores replay config on the new run and executes with replay-config server ids", async () => {
     const execution = deferred();
     runEvalSuiteWithAiSdkMock.mockReturnValueOnce(execution.promise);
+    const runBearer = {
+      current: () => "renewed-run-token",
+      last: () => "renewed-run-token",
+      onRenew: vi.fn(),
+      stop: vi.fn(),
+    };
+    requestRunBearerMock.mockResolvedValueOnce(runBearer);
 
     const response = await createApp().request("/api/web/evals/replay-run", {
       method: "POST",
@@ -193,6 +253,13 @@ describe("web replay route", () => {
         }),
       }),
     );
+    expect(requestRunBearerMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "project-1",
+      "token-123",
+      { includeDetachedRunOrigin: true, retryWhenSessionListUnavailable: true },
+    );
+    expect(setAuthMock).toHaveBeenCalledWith("renewed-run-token");
     expect(storeReplayConfigMock).toHaveBeenCalledWith(
       "replay-run",
       [
@@ -201,18 +268,55 @@ describe("web replay route", () => {
           url: "https://mcp.excalidraw.com",
         },
       ],
-      "token-123",
+      "renewed-run-token",
     );
     expect(disconnectAllServersMock).not.toHaveBeenCalled();
 
     await flushPromises();
     expect(runEvalSuiteWithAiSdkMock).toHaveBeenCalledTimes(1);
+    const executionBearer = runEvalSuiteWithAiSdkMock.mock.calls[0]?.[0]
+      .convexAuthToken as { current: () => string };
+    expect(executionBearer.current()).toBe("renewed-run-token");
     expect(disconnectAllServersMock).not.toHaveBeenCalled();
 
     execution.resolve(undefined);
     await flushPromises();
 
     expect(disconnectAllServersMock).toHaveBeenCalledTimes(1);
+    expect(runBearer.stop).toHaveBeenCalledOnce();
+  });
+
+  it("does not execute an idempotent replay and releases only its request bearer", async () => {
+    const runBearer = {
+      current: () => "renewed-run-token",
+      last: () => "renewed-run-token",
+      onRenew: vi.fn(),
+      stop: vi.fn(),
+    };
+    requestRunBearerMock.mockResolvedValueOnce(runBearer);
+    startSuiteRunWithRecorderMock.mockResolvedValueOnce({
+      runId: "replay-run",
+      recorder: null,
+      config: { tests: [], environment: { servers: ["excalidraw"] } },
+      hostConfig: {},
+      deduped: true,
+      status: "running",
+    });
+
+    const response = await createApp().request("/api/web/evals/replay-run", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-123",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ runId: "source-run" }),
+    });
+
+    expect(response.status).toBe(202);
+    await flushPromises();
+    expect(runEvalSuiteWithAiSdkMock).not.toHaveBeenCalled();
+    expect(disconnectAllServersMock).toHaveBeenCalledOnce();
+    expect(runBearer.stop).toHaveBeenCalledOnce();
   });
 
   it("marks replay runs failed when detached execution rejects", async () => {
@@ -256,13 +360,14 @@ describe("web replay route", () => {
   it("does not re-finalize replay runs that are already terminal", async () => {
     const execution = deferred();
     const finalize = vi.fn().mockResolvedValue(undefined);
-    convexQueryMock
-      .mockResolvedValueOnce({
-        suiteId: "suite-1",
-        hasServerReplayConfig: true,
-        environment: { servers: ["srv_asana"] },
-      })
-      .mockResolvedValue({ status: "completed" });
+    convexQueryMock.mockImplementation(async (query: string) => query === "testSuites:getTestSuiteRun"
+      ? { status: "completed" }
+      : {
+          suiteId: "suite-1",
+          projectId: "project-1",
+          hasServerReplayConfig: true,
+          environment: { servers: ["srv_asana"] },
+        });
     startSuiteRunWithRecorderMock.mockResolvedValueOnce({
       runId: "replay-run",
       recorder: { finalize },

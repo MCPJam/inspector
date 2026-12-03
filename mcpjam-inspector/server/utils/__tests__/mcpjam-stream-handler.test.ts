@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { MCPClientManager } from "@mcpjam/sdk";
 import {
   executeToolCallsFromMessages,
   hasUnresolvedToolCalls,
@@ -212,6 +213,37 @@ describe("mcpjam-stream-handler", () => {
     const body = JSON.parse(String(vi.mocked(global.fetch).mock.calls[0]![1]!.body));
     expect(body).toMatchObject({ model: modelSelection.modelId, modelSelection });
     expect(body).not.toHaveProperty("nativeModelId");
+  });
+
+  it("passes the exact dispatch scope to browser stream authorization", async () => {
+    const dispatchScope = { runId: "run-1", iterationId: "iteration-1" };
+    const authorizationScopes: unknown[] = [];
+    const turnAuthorization = {
+      dispatchScope,
+      start: () => {},
+      getAuthorization: async (scope?: typeof dispatchScope) => {
+        authorizationScopes.push(scope);
+        return "Bearer run-token";
+      },
+      getCleanupAuthorization: async () => "Bearer run-token",
+      dispose: () => {},
+    };
+
+    await handleMCPJamFreeChatModel({
+      messages: [{ role: "user", content: "go" }],
+      modelId: "gpt-4.1-mini",
+      systemPrompt: "",
+      tools: {},
+      heartbeatIntervalMs: 0,
+      mcpClientManager: new MCPClientManager(),
+      turnAuthorization,
+    });
+    await lastExecution;
+
+    expect(authorizationScopes).not.toHaveLength(0);
+    expect(authorizationScopes).toEqual(
+      authorizationScopes.map(() => dispatchScope),
+    );
   });
 
   it("refuses a mismatched stream selection before any provider attempt", async () => {

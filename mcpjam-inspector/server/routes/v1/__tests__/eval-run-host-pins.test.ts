@@ -19,6 +19,7 @@ const {
   loadSuiteHostConfigMock,
   convexQueryMock,
   convexMutationMock,
+  prepareEvalRunBearerMock,
 } = vi.hoisted(() => ({
   validateGuestTokenMock: vi.fn(),
   prepareEvalRunMock: vi.fn(),
@@ -26,6 +27,7 @@ const {
   loadSuiteHostConfigMock: vi.fn(),
   convexQueryMock: vi.fn(),
   convexMutationMock: vi.fn(),
+  prepareEvalRunBearerMock: vi.fn(),
 }));
 
 vi.mock("../../../services/guest-token.js", () => ({
@@ -50,6 +52,11 @@ vi.mock("../../web/auth.js", async () => {
 vi.mock("../../../services/evals/compat-runtime.js", () => ({
   loadSuiteHostConfig: loadSuiteHostConfigMock,
 }));
+
+vi.mock("../../../services/evals/request-run-bearer.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../services/evals/request-run-bearer.js")>();
+  return { ...actual, prepareEvalRunBearer: (...args: unknown[]) => prepareEvalRunBearerMock(...args) };
+});
 
 vi.mock("convex/browser", () => ({
   ConvexHttpClient: vi.fn().mockImplementation(function () {
@@ -278,6 +285,48 @@ describe("v1 eval run — connects as the run's host", () => {
       "srv-1": "2025-11-25",
     });
     expect(options.requestTimeoutByServerId).toEqual({ "srv-1": 4_000 });
+  });
+
+  it("defers scoped bearer minting until shared preparation requests it", async () => {
+    const scopedBearer = {
+      current: () => "scoped-token",
+      last: () => "scoped-token",
+      onRenew: vi.fn(),
+      stop: vi.fn(),
+    };
+    prepareEvalRunBearerMock.mockResolvedValueOnce(scopedBearer);
+    prepareEvalRunMock.mockImplementationOnce(async (_manager: unknown, preparation: { createRunBearer: (projectId: string) => Promise<unknown> }) => {
+      expect(prepareEvalRunBearerMock).not.toHaveBeenCalled();
+      await preparation.createRunBearer(PROJECT_ID);
+      expect(prepareEvalRunBearerMock).toHaveBeenCalledOnce();
+      return {
+        suiteId: SUITE_ID,
+        runId: "run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        caseUpsert: { committed: [], failed: [] },
+        recorder: { finalize: vi.fn() },
+        execute: vi.fn().mockResolvedValue(undefined),
+      };
+    });
+
+    const response = await request({
+      suiteId: SUITE_ID,
+      serverIds: ["srv-1"],
+      tests: [{
+        title: "Smoke",
+        steps: [{ id: "s1", kind: "prompt", prompt: "Hello" }],
+        model: "openai/gpt-4o",
+        provider: "openai",
+        runs: 1,
+      }],
+    });
+
+    expect(response.status, await response.clone().text()).toBe(202);
+    expect(prepareEvalRunBearerMock).toHaveBeenCalledWith(
+      expect.anything(),
+      PROJECT_ID,
+      expect.any(String),
+      { includeNativeApiKey: true },
+    );
   });
 
   it("applies the host's conformance knobs", async () => {

@@ -35,7 +35,10 @@ import {
   volatileAgentAttribution,
   type AgentAttribution,
 } from "./agent-attribution.js";
-import { assertSessionServable } from "../middleware/session-revocation.js";
+import {
+  assertSessionServable,
+  SESSION_CHECK_UNAVAILABLE_REASON,
+} from "../middleware/session-revocation.js";
 import {
   requireServiceCredential,
   WORKOS_API_KEY_FEATURE,
@@ -51,6 +54,15 @@ const EXPIRY_SLACK_MS = 10 * 60 * 1000;
 // the token inside the re-mint window the moment it's cached, turning the
 // cache into a per-request mint. Tokens live ~2h server-side; 1h is safe.
 const FALLBACK_TTL_MS = 60 * 60 * 1000;
+
+/** A stale revocation list, not a revoked or unnamed session. */
+export function isSessionListUnavailable(error: unknown): boolean {
+  return (
+    error instanceof WebRouteError &&
+    error.status === 503 &&
+    error.details?.reason === SESSION_CHECK_UNAVAILABLE_REASON
+  );
+}
 
 type CachedToken = { token: string; expiresAt: number };
 
@@ -83,7 +95,8 @@ function delegationContext(c: Context): {
 async function mintDelegatedToken(
   workosUserId: string,
   organizationId: string,
-  attribution?: AgentAttribution
+  attribution?: AgentAttribution,
+  originSessionId?: string
 ): Promise<CachedToken> {
   const convexUrl = process.env.CONVEX_HTTP_URL;
   if (!convexUrl) {
@@ -112,6 +125,9 @@ async function mintDelegatedToken(
         // can stamp these claims on the token knowing an API caller could not
         // have forged them. See ./agent-attribution.ts.
         ...agentAttributionHeaders(attribution),
+        ...(originSessionId
+          ? { "x-mcpjam-detached-run-origin-session-id": originSessionId }
+          : {}),
       },
       signal: controller.signal,
     });
@@ -297,8 +313,16 @@ export function getConvexBearerThunkForRequest(
 export async function getBackgroundRunBearerForRequest(
   c: Context,
   projectId: string,
-  options: { requireFreshSessionOnUse?: boolean; allowOriginalBearerOnMintFailure?: boolean } = {},
+  options: {
+    requireFreshSessionOnUse?: boolean;
+    allowOriginalBearerOnMintFailure?: boolean;
+    includeDetachedRunOrigin?: boolean;
+    retryWhenSessionListUnavailable?: boolean;
+  } = {},
 ): Promise<() => Promise<string>> {
+  if (options.includeDetachedRunOrigin && (usesDelegatedToken(c) || c.get("guestId"))) {
+    throw new WebRouteError(403, ErrorCode.FORBIDDEN, "Detached browser run authority requires a verified browser session.");
+  }
   if (usesDelegatedToken(c) || c.get("guestId")) {
     return getConvexBearerThunkForRequest(c);
   }
@@ -367,9 +391,14 @@ export async function getBackgroundRunBearerForRequest(
     if (options.requireFreshSessionOnUse)
       assertSessionServable(session.sid, { requireFresh: true, path });
     try {
-      return await getConvexBearerForDelegation(session.sub, organizationId, attribution);
+      return await getConvexBearerForDelegation(
+        session.sub,
+        organizationId,
+        attribution,
+        options.includeDetachedRunOrigin ? session.sid : undefined,
+      );
     } catch (error) {
-      if (!options.allowOriginalBearerOnMintFailure || !(error instanceof WebRouteError) ||
+      if (options.includeDetachedRunOrigin || !options.allowOriginalBearerOnMintFailure || !(error instanceof WebRouteError) ||
           (error.status !== 502 && error.status !== 504)) throw error;
       // Only a transient mint failure can use the original bearer. It remains
       // subject to signature, expiry, revocation and downstream project checks.
@@ -381,7 +410,16 @@ export async function getBackgroundRunBearerForRequest(
   };
   // Fail before creating a durable run if delegation is unavailable. The
   // backend rechecks membership on each mint; the token stays server-side.
-  await getBearer();
+  try {
+    await getBearer();
+  } catch (error) {
+    if (
+      !options.retryWhenSessionListUnavailable ||
+      !isSessionListUnavailable(error)
+    ) {
+      throw error;
+    }
+  }
   return getBearer;
 }
 
@@ -429,9 +467,10 @@ export async function getConvexBearerForApprovedAction(
 export async function getConvexBearerForDelegation(
   workosUserId: string,
   organizationId: string,
-  attribution?: AgentAttribution
+  attribution?: AgentAttribution,
+  originSessionId?: string
 ): Promise<string> {
-  const cacheKey = `${workosUserId}:${organizationId}:${agentAttributionCacheKey(
+  const cacheKey = `${workosUserId}:${organizationId}:${originSessionId ?? ""}:${agentAttributionCacheKey(
     attribution
   )}`;
 
@@ -448,7 +487,8 @@ export async function getConvexBearerForDelegation(
   const mintPromise = mintDelegatedToken(
     workosUserId,
     organizationId,
-    attribution
+    attribution,
+    originSessionId
   )
     .then((minted) => {
       mintedTokenCache.set(cacheKey, minted);
@@ -459,4 +499,43 @@ export async function getConvexBearerForDelegation(
     });
   inflightMints.set(cacheKey, mintPromise);
   return (await mintPromise).token;
+}
+
+export type DetachedSuiteRunDispatchScope = {
+  runId: string;
+  iterationId: string;
+  serverId?: string;
+};
+
+export async function authorizeDetachedSuiteRunDispatch(
+  authorization: string,
+  scope: DetachedSuiteRunDispatchScope
+): Promise<void> {
+  const convexUrl = process.env.CONVEX_HTTP_URL;
+  if (!convexUrl) throw new WebRouteError(502, ErrorCode.SERVER_UNREACHABLE, "Run authority service is unavailable.");
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), MINT_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${convexUrl}/internal/v1/evals/run-dispatch`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: authorization,
+      },
+      body: JSON.stringify(scope),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new WebRouteError(
+        response.status === 403 ? 403 : 502,
+        response.status === 403 ? ErrorCode.FORBIDDEN : ErrorCode.SERVER_UNREACHABLE,
+        "The detached Suite run is no longer authorized."
+      );
+    }
+  } catch (error) {
+    if (error instanceof WebRouteError) throw error;
+    throw new WebRouteError(502, ErrorCode.SERVER_UNREACHABLE, "Run authority service is unavailable.");
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }

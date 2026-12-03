@@ -10,6 +10,7 @@ import {
   executeSteps,
 } from "../step-executor";
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
+import { currentToolDispatchAbortSignal } from "../../../utils/tool-dispatch-authorization.js";
 
 vi.mock("../drive-hosted-eval-turn", () => ({
   driveHostedEvalTurn: vi.fn(async () => ({ kind: "completed" })),
@@ -128,6 +129,127 @@ describe("buildHostedStepHandlers — pinned toolCall", () => {
     expect(outcome.toolCalls).toEqual([
       { toolName: "show_map", arguments: { city: "SF" } },
     ]);
+  });
+
+  it("authorizes the resolved server before a hosted pinned dispatch", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const order: string[] = [];
+    const executeTool = vi.fn(async () => {
+      order.push("execute");
+      return { content: [], isError: false };
+    });
+    const authorizeBeforeExecute = vi.fn(async (serverId?: string) => {
+      order.push(`authorize:${serverId}`);
+    });
+    const ctx = makeCtx(acc, browser, {
+      authorizeBeforeExecute,
+      mcpClientManager: { executeTool },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(authorizeBeforeExecute).toHaveBeenCalledWith("srv-1");
+    expect(order).toEqual(["authorize:srv-1", "execute"]);
+  });
+
+  it("propagates the iteration abort signal through pinned tool dispatch", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const controller = new AbortController();
+    const scope = { runId: "run-1", iterationId: "iteration-1" };
+    let observedSignal: AbortSignal | undefined;
+    const executeTool = vi.fn(async () => {
+      await Promise.resolve();
+      observedSignal = currentToolDispatchAbortSignal();
+      return { content: [], isError: false };
+    });
+    const ctx = makeCtx(acc, browser, {
+      abortSignal: controller.signal,
+      evalAuthContext: {
+        kind: "user_bearer",
+        token: "Bearer t",
+        turnAuthorization: {
+          dispatchScope: scope,
+          getAuthorization: vi.fn(async () => "Bearer t"),
+        },
+      },
+      mcpClientManager: { executeTool },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(observedSignal).toBe(controller.signal);
+  });
+
+  it("does not dispatch when authorization resolves after the iteration aborts", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const controller = new AbortController();
+    let startAuthorization!: () => void;
+    let finishAuthorization!: () => void;
+    const authorizationStarted = new Promise<void>((resolve) => {
+      startAuthorization = resolve;
+    });
+    const authorizeBeforeExecute = vi.fn(() => new Promise<void>((resolve) => {
+      finishAuthorization = resolve;
+      startAuthorization();
+    }));
+    const ctx = makeCtx(acc, browser, {
+      abortSignal: controller.signal,
+      authorizeBeforeExecute,
+    });
+    const executeTool = ctx.mcpClientManager.executeTool;
+    const handlers = buildHostedStepHandlers(ctx);
+    const pending = handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    await authorizationStarted;
+    controller.abort(new Error("iteration timed out"));
+    finishAuthorization();
+    await pending;
+
+    expect(executeTool).not.toHaveBeenCalled();
+  });
+
+  it("rechecks authority after mint and blocks the regular manager dispatch when revoked", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const getAuthorization = vi.fn()
+      .mockResolvedValueOnce("Bearer previously-issued")
+      .mockRejectedValueOnce(Object.assign(new Error("revoked"), { code: "SESSION_REVOKED" }));
+    await getAuthorization();
+    const ctx = makeCtx(acc, browser, {
+      evalAuthContext: {
+        kind: "user_bearer",
+        token: "Bearer previously-issued",
+        turnAuthorization: { getAuthorization },
+      },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    const outcome = await handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(getAuthorization).toHaveBeenCalledTimes(2);
+    expect(ctx.mcpClientManager.executeTool).not.toHaveBeenCalled();
+    expect(outcome.iterationError).toContain("revoked");
   });
 
   it("records a content-error into the iteration-level sink without failing the run", async () => {

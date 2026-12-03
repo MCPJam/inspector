@@ -28,7 +28,12 @@ export async function preparePersistenceAuthorization(
 export async function prepareBackgroundRequestAuthorization(
   c: Context,
   projectId: string,
-  options: { includeNativeApiKey?: boolean; lazy?: boolean } = {},
+  options: {
+    includeNativeApiKey?: boolean;
+    lazy?: boolean;
+    includeDetachedRunOrigin?: boolean;
+    retryWhenSessionListUnavailable?: boolean;
+  } = {},
 ): Promise<(() => Promise<string>) | undefined> {
   const method = c.get("authMethod");
   if (
@@ -40,7 +45,10 @@ export async function prepareBackgroundRequestAuthorization(
     return;
   const prepare = () => abortable(
     getBackgroundRunBearerForRequest(c, projectId, {
-      requireFreshSessionOnUse: true, allowOriginalBearerOnMintFailure: true,
+      requireFreshSessionOnUse: true,
+      allowOriginalBearerOnMintFailure: !options.includeDetachedRunOrigin,
+      includeDetachedRunOrigin: options.includeDetachedRunOrigin,
+      retryWhenSessionListUnavailable: options.retryWhenSessionListUnavailable,
     }),
     AbortSignal.timeout(20_000),
   );

@@ -4,6 +4,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { createToolPolicyGate } from "../tool-policy-gate.js";
 import {
+  guardEvalToolDispatches,
   guardEvalViewTools,
   evalWidgetServerCall,
 } from "../view-tool-policy.js";
@@ -11,6 +12,61 @@ import { mergeViewToolEvidence } from "../view-tool-evidence.js";
 
 const options = { toolCallId: "call", messages: [], context: undefined };
 describe("eval view tools", () => {
+  it("authorizes each tool independently without serializing tool lifetimes", async () => {
+    let releaseFirst!: () => void;
+    let firstStarted!: () => void;
+    const firstHeld = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const firstEntered = new Promise<void>((resolve) => { firstStarted = resolve; });
+    const firstExecute = vi.fn(async () => {
+      firstStarted();
+      await firstHeld;
+      return { content: [{ type: "text", text: "first" }] };
+    });
+    const secondExecute = vi.fn(async () => ({ content: [{ type: "text", text: "second" }] }));
+    const authorize = vi.fn(async () => undefined);
+    const tools = guardEvalToolDispatches({
+      first: Object.assign(tool({ inputSchema: z.object({}), execute: firstExecute }), { _serverId: "server-a" }),
+      second: Object.assign(tool({ inputSchema: z.object({}), execute: secondExecute }), { _serverId: "server-b" }),
+    }, authorize);
+
+    const first = tools.first.execute!({}, options);
+    await firstEntered;
+    await expect(tools.second.execute!({}, options)).resolves.toMatchObject({ content: [{ text: "second" }] });
+    expect(authorize.mock.calls).toEqual([["server-a"], ["server-b"]]);
+    expect(secondExecute).toHaveBeenCalledOnce();
+    releaseFirst();
+    await expect(first).resolves.toMatchObject({ content: [{ text: "first" }] });
+  });
+
+  it("blocks a dispatch begun after revocation while an authorized sibling finishes", async () => {
+    let releaseFirst!: () => void;
+    let firstStarted!: () => void;
+    let revoked = false;
+    const firstHeld = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const firstEntered = new Promise<void>((resolve) => { firstStarted = resolve; });
+    const firstExecute = vi.fn(async () => {
+      firstStarted();
+      await firstHeld;
+      return { content: [] };
+    });
+    const secondExecute = vi.fn(async () => ({ content: [] }));
+    const tools = guardEvalToolDispatches({
+      first: Object.assign(tool({ inputSchema: z.object({}), execute: firstExecute }), { _serverId: "server-a" }),
+      second: Object.assign(tool({ inputSchema: z.object({}), execute: secondExecute }), { _serverId: "server-b" }),
+    }, async () => {
+      if (revoked) throw new Error("session revoked");
+    });
+
+    const first = tools.first.execute!({}, options);
+    await firstEntered;
+    revoked = true;
+    await expect(tools.second.execute!({}, options)).rejects.toThrow("session revoked");
+    expect(secondExecute).not.toHaveBeenCalled();
+    releaseFirst();
+    await expect(first).resolves.toMatchObject({ content: [] });
+    expect(firstExecute).toHaveBeenCalledOnce();
+  });
+
   it.each([
     [{ mode: "readOnly" as const }, true],
     [{ mode: "readOnly" as const, allow: ["view:move"] }, false],

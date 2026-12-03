@@ -23,8 +23,6 @@ import {
   type ResolvedEnvironmentForLaunch,
 } from "../../services/environments/resolve.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
-import type { RunBearer } from "../../utils/run-bearer.js";
-import { hostedRunBearer } from "../../services/evals/hosted-run-bearer.js";
 import {
   assertEnvironmentQuickRunAdmissible,
   assertNoConflictingEnvironmentOverrides,
@@ -34,6 +32,7 @@ import { refuseWhileDraining } from "../../services/lifecycle/admission.js";
 import { serverDrain } from "../../services/lifecycle/drain.js";
 import { prepareSuiteReplayFromRun } from "../../services/evals/replay-suite-run.js";
 import { projectReplayServers } from "../../services/evals/local-run-manager.js";
+import { hostedRunLaunchIdentitySchema } from "./eval-run-launch-identity.js";
 import {
   createAuthorizedManager,
   callerContextFromHono,
@@ -62,6 +61,7 @@ import {
 import { fetchScenarioRuntimeConfig } from "../../utils/scenario-runtime-config.js";
 import { resolveXaaIssuer } from "../../services/xaa-mint.js";
 import { HOSTED_MODE } from "../../config.js";
+import { stopRunBearer } from "../../utils/run-bearer.js";
 import {
   GenerateNegativeTestsRequestSchema,
   GenerateTestsRequestSchema,
@@ -71,10 +71,16 @@ import {
   generateNegativeEvalTestsWithManager,
   passCriteriaSchema,
   prepareEvalRun,
-  type PreparedEvalRun,
   runEvalTestCaseWithManager,
   streamEvalTestCaseWithManager,
 } from "../shared/evals.js";
+import {
+  createWebEvalLaunchAuth,
+  createWebEvalRunLifecycle,
+  prepareWebEvalRunWithLifecycle,
+  prepareWebEvalRunBearer,
+  switchableWebRunAuth,
+} from "./eval-run-auth.js";
 
 const evals = new Hono();
 
@@ -169,6 +175,8 @@ evals.post("/run", async (c) =>
     c,
     async () => {
       const rawBody = await readJsonBody<Record<string, unknown>>(c);
+      const launchIdentity = parseWithSchema(hostedRunLaunchIdentitySchema, rawBody);
+      const { convexClient: requestClient, managerBearer } = await createWebEvalLaunchAuth(c, rawBody, launchIdentity);
       // Environment launches carry no browser serverIds (the browser never
       // knows an environment's closed execution set). Prime the hosted
       // connection batch from the authoritative resolution so the manager
@@ -186,10 +194,9 @@ evals.post("/run", async (c) =>
         // Convert an `sk_` API-key bearer to the short-lived delegated JWT the
         // Convex query surface requires (same conversion the hosted connection
         // uses); the raw key would 401 the resolver for API-key callers.
-        const bearer = await getConvexBearerForRequest(c);
         try {
           preflightEnvironment = await resolveEnvironmentForLaunch(
-            createConvexClient(bearer),
+            requestClient,
             {
               serverSource: EVAL_LAUNCH_SERVER_SOURCE,
               ...((await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
@@ -210,11 +217,13 @@ evals.post("/run", async (c) =>
           rawBody.serverNames = serverNames;
         }
       }
+      const parsed = parseWithSchema(hostedRunEvalsSchema, rawBody);
       const open = (sets?: ConnectionIdSets) => createManualHostedConnection(
         c,
         rawBody,
         hostedRunEvalsSchema,
         {
+          managerBearer,
           pluginComputerRuntime: false,
           // The host THIS run executes under, so the manager negotiates as that
           // host. An environment pins its own, and the browser's pins come from
@@ -227,12 +236,12 @@ evals.post("/run", async (c) =>
           // config falls back to the default MCPJam host.
           connectionIdSetsForBody: async (body) =>
             sets ?? await loadSuiteConnectionIdSets(
-              createConvexClient(await getConvexBearerForRequest(c)),
+              requestClient,
               { suiteId: body.suiteId },
             ),
           hostConfigForBody: async (body) =>
             await loadSuiteHostConfig(
-              createConvexClient(await getConvexBearerForRequest(c)),
+              requestClient,
               typeof body.suiteId === "string" ? body.suiteId : undefined,
               preflightEnvironment?.hostId ??
                 (typeof body.namedHostId === "string"
@@ -241,10 +250,9 @@ evals.post("/run", async (c) =>
             ),
         },
       );
-      const parsed = parseWithSchema(hostedRunEvalsSchema, rawBody);
       const plan = parsed.suiteId && parsed.serverIds?.length
         ? await loadEvalRunAccountPlan(
-            createConvexClient(await getConvexBearerForRequest(c)),
+            requestClient,
             {
               suiteId: parsed.suiteId,
               serverIds: parsed.serverIds,
@@ -257,7 +265,7 @@ evals.post("/run", async (c) =>
         throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Run account choices require a saved suite and connected MCP servers.");
       }
       const personalAccounts = plan ? await loadSuiteConnectionIdSets(
-        createConvexClient(await getConvexBearerForRequest(c)),
+        requestClient,
         { suiteId: parsed.suiteId, serverIds: parsed.serverIds },
       ) : undefined;
       let connection: Awaited<ReturnType<typeof open>> | undefined;
@@ -267,40 +275,35 @@ evals.post("/run", async (c) =>
         return current.manager;
       }, personalAccounts) : undefined;
       const { manager, body, convexAuthToken: requestBearer } = connection ?? await open();
-      const runBearer = await hostedRunBearer(c, body.projectId, requestBearer);
-      const convexAuthToken: RunBearer = runBearer ?? requestBearer;
-      const close = async () => {
-        runBearer?.stop();
-        await (groups ? groups.close() : manager.disconnectAllServers());
-      };
-      let prepared: PreparedEvalRun;
-
-      try {
-        prepared = await prepareEvalRun(manager, {
+      const runLifecycle = await createWebEvalRunLifecycle(
+        c, body.projectId, requestBearer, managerBearer,
+        () => groups ? groups.close() : manager.disconnectAllServers(),
+      );
+      const prepared = await prepareWebEvalRunWithLifecycle(
+        runLifecycle,
+        async (runAuth) => prepareEvalRun(manager, {
           ...body,
           ...(groups && plan ? {
             evalAccounts: { plan, requested: parsed.runAccounts, managerForCase: groups.forCase },
           } : {}),
           ...((await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
-          convexAuthToken,
+          convexAuthToken: runAuth.convexAuthToken,
+          createRunBearer: runAuth.createRunBearer,
           ...(preflightEnvironment
             ? { resolvedEnvironment: preflightEnvironment }
             : {}),
-        });
-      } catch (error) {
-        await close();
-        throw error;
-      }
+        }),
+      );
 
       detachPreparedEvalRun({
         prepared,
-        convexAuthToken,
+        convexAuthToken: managerBearer,
         logPrefix: "[web evals]",
         logContext: {
           route: "/api/web/evals/run",
           projectId: body.projectId,
         },
-        cleanup: close,
+        cleanup: runLifecycle.close,
       });
 
       // Server twin of the client's `eval_suite_run_started`.
@@ -742,24 +745,25 @@ evals.post("/replay-run", async (c) =>
         hostedReplayRunSchema,
         await readJsonBody(c),
       );
-      const convexAuthToken = assertBearerToken(c);
-      const convexClient = createConvexClient(convexAuthToken);
+      const convexAuthToken = await getConvexBearerForRequest(c);
+      const { convexClient, managerBearer } = switchableWebRunAuth(convexAuthToken);
       try {
         const prepared = await prepareSuiteReplayFromRun({
           convexClient,
           convexAuthToken,
+          createRunBearer: (projectId) => prepareWebEvalRunBearer(c, projectId, convexAuthToken, managerBearer),
           sourceRunId: body.runId,
           modelApiKeys: body.modelApiKeys,
           notes: body.notes,
           passCriteria: body.passCriteria,
           openReplayServers: async (target) => target.plan
-            ? projectReplayServers(c, convexAuthToken)(target)
+            ? projectReplayServers(c, convexAuthToken, managerBearer)(target)
             : undefined,
         });
 
         detachPreparedEvalRun({
           prepared,
-          convexAuthToken,
+          convexAuthToken: managerBearer,
           logPrefix: "[web evals.replay]",
           logContext: {
             route: "/api/web/evals/replay-run",
@@ -777,6 +781,7 @@ evals.post("/replay-run", async (c) =>
           message: "Replay started. Results will appear shortly.",
         };
       } catch (err) {
+        stopRunBearer(managerBearer);
         const message = err instanceof Error ? err.message : String(err);
         if (
           message.includes("stored replay config") ||

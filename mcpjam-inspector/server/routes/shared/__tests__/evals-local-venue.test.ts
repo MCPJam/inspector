@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   available: vi.fn(), query: vi.fn(), mutation: vi.fn(), action: vi.fn(),
+  setAuth: vi.fn(),
   admission: vi.fn(() => ({ ok: true, harness: "claude-code" })),
   run: vi.fn(), pinned: vi.fn(), explain: vi.fn(),
 }));
 vi.mock("../../../services/evals/explain-harness-refusal.js", () => ({ explainEvalHarnessRefusal: mocks.explain }));
 vi.mock("convex/browser", () => ({ ConvexHttpClient: class {
-  setAuth() {}
+  setAuth(...args: unknown[]) { mocks.setAuth(...args); }
   query = mocks.query;
   mutation = mocks.mutation;
   action = mocks.action;
@@ -74,6 +75,10 @@ beforeEach(() => {
 describe("suite venue agreement", () => {
   it.each([true, false].flatMap(available => [true, false].map(environment => ({ available, environment }))))("uses availability=$available once with environment=$environment", async ({ available, environment }) => {
     mocks.available.mockResolvedValue(available);
+    const createRunBearer = vi.fn(async (projectId: string) => {
+      expect(projectId).toBe("project-1");
+      return "renewed-token";
+    });
     const prepared = await prepareEvalRun({
       listServers: () => ["s1"], hasServer: () => true, getConnectionStatus: () => "connected",
       getServerNames: () => ({ s1: "s1" }), getServerReplayConfigs: () => [],
@@ -81,14 +86,19 @@ describe("suite venue agreement", () => {
     } as any, {
       suiteId: "suite-1", suiteRerun: true,
       ...(environment ? { projectId: "project-1", environmentId: "env-1" } : {}),
-      serverIds: ["s1"], tests: [], convexAuthToken: "token",
+      serverIds: ["s1"], tests: [], convexAuthToken: "token", createRunBearer,
       runtimeVenue: "local", orgModelConfig: { providers: [] },
     } as any);
     await prepared.execute();
     const expected = available ? "local" : "hosted";
     expect(mocks.available).toHaveBeenCalledTimes(1);
     // Evals run with nobody to approve anything: the unattended scope.
+    expect(createRunBearer).toHaveBeenCalledOnce();
     expect(mocks.available).toHaveBeenCalledWith("claude-code", "token", "project-1", { scope: "unattended" });
+    expect(createRunBearer.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.available.mock.invocationCallOrder[0]!,
+    );
+    expect(mocks.setAuth).toHaveBeenCalledWith("renewed-token");
     expect(mocks.mutation).toHaveBeenCalledWith("testSuites:startTestSuiteRun", expect.objectContaining({ runtimeVenue: expected }));
     // A local launch declares the one harness it runs here; a hosted one, none.
     const startArgs = mocks.mutation.mock.calls.find(([name]) => name === "testSuites:startTestSuiteRun")![1];
@@ -102,15 +112,30 @@ describe("suite venue agreement", () => {
 
 it.each([true, false])("replays use the backend venue when availability=%s", async (available) => {
   mocks.available.mockResolvedValue(available);
+  const runBearer = {
+    current: () => "renewed-token",
+    last: () => "renewed-token",
+    onRenew: vi.fn(),
+  };
+  const createRunBearer = vi.fn(async (projectId: string) => {
+    expect(projectId).toBe("project-1");
+    return runBearer;
+  });
   const prepared = await prepareSuiteReplayFromRun({
-    convexClient: { query: mocks.query, mutation: mocks.mutation, action: mocks.action } as any,
-    convexAuthToken: "token", sourceRunId: "source-1", orgModelConfig: { providers: [] },
+    convexClient: { query: mocks.query, mutation: mocks.mutation, action: mocks.action, setAuth: mocks.setAuth } as any,
+    convexAuthToken: "token", sourceRunId: "source-1", createRunBearer,
+    orgModelConfig: { providers: [] },
   });
   await prepared.execute();
+  expect(createRunBearer).toHaveBeenCalledOnce();
+  expect(createRunBearer.mock.invocationCallOrder[0]).toBeGreaterThan(
+    mocks.available.mock.invocationCallOrder[0]!,
+  );
   expect(mocks.available).toHaveBeenCalledTimes(1);
   expect(mocks.available).toHaveBeenCalledWith("claude-code", "token", "project-1", { scope: "unattended" });
   expect(mocks.run).toHaveBeenCalledWith(expect.objectContaining({ harnessRuntimeVenue: available ? "local" : "hosted" }));
   expect(mocks.admission).toHaveBeenCalledWith(expect.objectContaining({ localExecution: available }));
+  expect(mocks.run).toHaveBeenCalledWith(expect.objectContaining({ convexAuthToken: runBearer }));
 });
 
 it.each(["harness:codex", "emulated"])("replays select venue from frozen %s engine", async (executionEngine) => {

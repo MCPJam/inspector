@@ -41,14 +41,24 @@ const mint = vi.fn();
 let userNumber = 0;
 let subject: string;
 
-async function authorize(seed?: (c: Context) => void, token = "browser-token", requireFreshSessionOnUse = false, allowOriginalBearerOnMintFailure = false) {
+async function authorize(
+  seed?: (c: Context) => void,
+  token = "browser-token",
+  requireFreshSessionOnUse = false,
+  allowOriginalBearerOnMintFailure = false,
+  retryWhenSessionListUnavailable = false,
+) {
   let getBearer: (() => Promise<string>) | undefined;
   let error: unknown;
   const app = new Hono();
   app.get("/", async (c) => {
     seed?.(c);
     try {
-      getBearer = await getBackgroundRunBearerForRequest(c, "project-1", { requireFreshSessionOnUse, allowOriginalBearerOnMintFailure });
+      getBearer = await getBackgroundRunBearerForRequest(c, "project-1", {
+        requireFreshSessionOnUse,
+        allowOriginalBearerOnMintFailure,
+        retryWhenSessionListUnavailable,
+      });
     } catch (cause) {
       error = cause;
     }
@@ -278,6 +288,71 @@ describe("browser authorization for detached runs", () => {
     const denied = await authorize(undefined, "browser-token", true, true);
     expect(denied.error).toMatchObject({ status: 403 });
     expect(denied.getBearer).toBeUndefined();
+  });
+
+  it("keeps renewal retryable while the revocation list is stale", async () => {
+    setRevokedSessionCacheForTests(
+      new RevokedSessionCache({ fetchPage: () => new Promise(() => {}) }),
+    );
+    mocks.verify.mockResolvedValue({ sub: subject, sid: "live-session" });
+
+    const refusedSetup = await authorize(undefined, "browser-token", true);
+    expect(refusedSetup.error).toMatchObject({
+      status: 503,
+      details: { reason: "SESSION_CHECK_UNAVAILABLE" },
+    });
+    expect(refusedSetup.getBearer).toBeUndefined();
+    expect(mint).not.toHaveBeenCalled();
+
+    const deferred = await authorize(undefined, "browser-token", true, false, true);
+    expect(deferred.error).toBeUndefined();
+    expect(mint).not.toHaveBeenCalled();
+    await expect(deferred.getBearer!()).rejects.toMatchObject({ status: 503 });
+
+    const fresh = new RevokedSessionCache({
+      fetchPage: async () => ({
+        sessions: [],
+        cursor: null,
+        isDone: true,
+        watermark: Date.now(),
+      }),
+    });
+    await fresh.scan();
+    setRevokedSessionCacheForTests(fresh);
+    expect(await deferred.getBearer!()).toBe("execution-token-1");
+  });
+
+  it("does not defer a revoked or unnamed session", async () => {
+    setRevokedSessionCacheForTests(
+      new RevokedSessionCache({ fetchPage: () => new Promise(() => {}) }),
+    );
+    const cache = new RevokedSessionCache({
+      fetchPage: () => new Promise(() => {}),
+    });
+    cache.markRevokedLocally("revoked-session");
+    setRevokedSessionCacheForTests(cache);
+    mocks.verify.mockResolvedValueOnce({ sub: subject, sid: "revoked-session" });
+
+    const revoked = await authorize(undefined, "browser-token", true, false, true);
+    expect(revoked.error).toMatchObject({ status: 401, code: "SESSION_REVOKED" });
+    expect(revoked.getBearer).toBeUndefined();
+    expect(mint).not.toHaveBeenCalled();
+
+    const fresh = new RevokedSessionCache({
+      fetchPage: async () => ({
+        sessions: [],
+        cursor: null,
+        isDone: true,
+        watermark: Date.now(),
+      }),
+    });
+    await fresh.scan();
+    setRevokedSessionCacheForTests(fresh);
+    mocks.verify.mockResolvedValueOnce({ sub: subject });
+    const unnamed = await authorize(undefined, "browser-token", true, false, true);
+    expect(unnamed.error).toMatchObject({ status: 401 });
+    expect(unnamed.getBearer).toBeUndefined();
+    expect(mint).not.toHaveBeenCalled();
   });
   it("fails authorization immediately if the backend refuses delegation", async () => {
     mint.mockResolvedValueOnce(Response.json({ ok: false }, { status: 403 }));

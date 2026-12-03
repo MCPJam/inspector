@@ -219,6 +219,7 @@ export type HostedStepHandlerContext = Omit<
   DriveHostedEvalTurnParams,
   "promptIndex" | "prompt" | "widgetChecks"
 > & {
+  authorizeBeforeExecute?: (serverId?: string) => Promise<unknown>;
   /** Mirrors `DriveLocalEvalTurnParams.resolvePinnedServerKey`: resolve a pinned
    *  server ref to a connected manager key (`undefined` ⇒ not-connected setup
    *  failure). */
@@ -395,12 +396,22 @@ export function buildHostedStepHandlers(
       // stamped `setActivePromptIndex(turnOrdinal)` before dispatching here.
       ctx.browser.setActiveWidgetChecks([]);
       await ctx.browser.dismissCarriedWidget();
+      const turnAuthorization = ctx.evalAuthContext?.turnAuthorization;
+      const authorizeBeforeExecute = ctx.authorizeBeforeExecute ??
+        (turnAuthorization
+          ? () => turnAuthorization.getAuthorization(turnAuthorization.dispatchScope)
+          : undefined);
       const result = await runPinnedTurn({
         pinned,
         resolvedServerKey: ctx.resolvePinnedServerKey(pinned),
         mcpClientManager: ctx.mcpClientManager,
         browser: ctx.browser,
         promptIndex: turnOrdinal,
+        ...(authorizeBeforeExecute ? { authorizeBeforeExecute } : {}),
+        ...(turnAuthorization?.dispatchScope
+          ? { dispatchScope: turnAuthorization.dispatchScope }
+          : {}),
+        ...(ctx.abortSignal ? { abortSignal: ctx.abortSignal } : {}),
         toolPolicyGate: ctx.toolPolicyGate,
         expectedQuestions: step.expectedQuestions,
       });

@@ -1,4 +1,4 @@
-import type { TurnAuthorization } from "../services/turn-authorization.js";
+import type { TurnAuthorization, TurnDispatchScope } from "../services/turn-authorization.js";
 
 /**
  * A bearer that renews while a run goes on. A scheduled eval's job token
@@ -8,6 +8,9 @@ import type { TurnAuthorization } from "../services/turn-authorization.js";
  */
 export interface RenewingBearer {
   current(): string;
+  authorizeForDispatch?(scope?: TurnDispatchScope): Promise<string>;
+  /** The bearer is restricted to detached Suite dispatches with saved scope. */
+  requiresDetachedDispatchScope?: boolean;
   /**
    * The last token the backend issued, even after it refused to renew. Only
    * for the writes that end a run: an iteration's terminal state, its
@@ -35,6 +38,14 @@ export function bearerNow(bearer: RunBearer): string {
   return typeof bearer === "string" ? bearer : bearer.current();
 }
 
+export function bearerForDispatch(
+  bearer: RunBearer,
+  scope?: TurnDispatchScope,
+): Promise<string> {
+  if (typeof bearer === "string") return Promise.resolve(bearer);
+  return bearer.authorizeForDispatch?.(scope) ?? Promise.resolve(bearer.current());
+}
+
 /**
  * The token for the writes that end a run, which must land after a refused
  * renewal so the run's end is recorded with the reason it stopped. See
@@ -42,6 +53,83 @@ export function bearerNow(bearer: RunBearer): string {
  */
 export function bearerForCleanup(bearer: RunBearer): string {
   return typeof bearer === "string" ? bearer : bearer.last();
+}
+
+export function stopRunBearer(bearer: RunBearer): void {
+  if (typeof bearer !== "string" && "stop" in bearer && typeof bearer.stop === "function") {
+    bearer.stop();
+  }
+}
+
+export interface SwitchableRunBearer extends RenewingBearer {
+  switchTo(bearer: RunBearer): void;
+  stop(): void;
+}
+
+export function createSwitchableRunBearer(initial: string): SwitchableRunBearer {
+  let active: RunBearer = initial;
+  let stopped = false;
+  const listeners = new Set<(token: string) => void>();
+
+  return {
+    get requiresDetachedDispatchScope() {
+      return typeof active !== "string" && active.requiresDetachedDispatchScope === true;
+    },
+    current() {
+      if (stopped) throw new Error(`${BEARER_REFUSED_PREFIX}stopped`);
+      return bearerNow(active);
+    },
+    authorizeForDispatch(scope) {
+      if (stopped) return Promise.reject(new Error(`${BEARER_REFUSED_PREFIX}stopped`));
+      return bearerForDispatch(active, scope);
+    },
+    last: () => bearerForCleanup(active),
+    onRenew(listener) {
+      if (!stopped) listeners.add(listener);
+    },
+    switchTo(bearer) {
+      if (stopped) {
+        stopRunBearer(bearer);
+        return;
+      }
+      if (active === bearer) return;
+      active = bearer;
+      if (typeof bearer !== "string") {
+        bearer.onRenew((token) => {
+          if (stopped) return;
+          let firstError: unknown;
+          let failed = false;
+          for (const listener of listeners) {
+            try {
+              listener(token);
+            } catch (error) {
+              if (!failed) firstError = error;
+              failed = true;
+            }
+          }
+          if (failed) throw firstError;
+        });
+      }
+      const token = bearerNow(bearer);
+      let firstError: unknown;
+      let failed = false;
+      for (const listener of listeners) {
+        try {
+          listener(token);
+        } catch (error) {
+          if (!failed) firstError = error;
+          failed = true;
+        }
+      }
+      if (failed) throw firstError;
+    },
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      stopRunBearer(active);
+      listeners.clear();
+    },
+  };
 }
 
 /** An auth header, or a function that returns the current one. */
@@ -68,14 +156,20 @@ export function followBearer(
  */
 export function bearerTurnAuthorization(
   bearer: RunBearer,
+  dispatchScope?: TurnDispatchScope,
 ): TurnAuthorization | undefined {
   if (typeof bearer === "string") return undefined;
   return {
+    dispatchScope,
     start: () => {},
-    getAuthorization: async () => `Bearer ${bearer.current()}`,
+    getAuthorization: async (scope) =>
+      `Bearer ${await bearerForDispatch(bearer, scope ?? dispatchScope)}`,
     getCleanupAuthorization: async () => `Bearer ${bearer.last()}`,
     dispose: () => {},
   };
+}
+export function requiresDetachedDispatchScope(bearer: RunBearer): boolean {
+  return typeof bearer !== "string" && bearer.requiresDetachedDispatchScope === true;
 }
 
 /** How often a refreshing bearer asks for a fresh token. */

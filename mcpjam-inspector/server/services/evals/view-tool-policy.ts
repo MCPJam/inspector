@@ -76,3 +76,27 @@ export function guardEvalViewTools(
     },
   };
 }
+
+export function guardEvalToolDispatches(
+  tools: ToolSet,
+  authorizeBeforeExecute: (serverId?: string) => Promise<unknown>,
+): ToolSet {
+  const guarded: ToolSet = { ...tools };
+  for (const [name, candidate] of Object.entries(tools)) {
+    if (!candidate?.execute) continue;
+    const execute = candidate.execute;
+    const rawServerId = Reflect.get(candidate, "_serverId");
+    const serverId =
+      typeof rawServerId === "string" && rawServerId !== VIEW_TOOL_SERVER_ID
+        ? rawServerId
+        : undefined;
+    guarded[name] = {
+      ...candidate,
+      execute: async (input, options) => {
+        await authorizeBeforeExecute(serverId);
+        return execute(input, options);
+      },
+    };
+  }
+  return guarded;
+}

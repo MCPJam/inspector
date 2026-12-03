@@ -61,6 +61,11 @@ import { SAVED_ACCOUNT_UNAVAILABLE } from "../../../utils/oauth-account-sets.js"
 import { parseChallengeHeader } from "@mcpjam/sdk";
 import { __resetPrivateAuthorizationServerMaterialCacheForTests } from "../../../utils/hosted-oauth-refresh.js";
 import { buildHostConnectionPins } from "../../../services/host-connection-pins.js";
+import {
+  registerMockInProcessHandler,
+  type MockInProcessHandler,
+} from "../../../services/mock/registry.js";
+import { withToolDispatchScope } from "../../../utils/tool-dispatch-authorization.js";
 
 // This device has approved every stdio command: the per-device approval gate
 // has its own suite, local-server-resolver.stdio-approval.test.ts.
@@ -86,6 +91,90 @@ function fetchUrl(input: Parameters<typeof fetch>[0]): string {
 }
 
 describe("web auth manager batching", () => {
+  it("uses the current iteration/server scope and fences a timed-out mock dial", async () => {
+    const authorizeForDispatch = vi.fn(async () => "dispatch-token");
+    const bearer = {
+      current: () => "initial-token",
+      last: () => "initial-token",
+      onRenew: () => {},
+      authorizeForDispatch,
+      requiresDetachedDispatchScope: true,
+    };
+    global.fetch = vi.fn(async () =>
+      Response.json({
+        results: {
+          "server-1": {
+            ok: true,
+            oauthAccessToken: "mock-grant",
+            serverConfig: {
+              transportType: "http",
+              url: "https://mock.mcpjam.invalid/mock-1",
+              mock: {
+                mockId: "mock-1",
+                version: 1,
+                contentHash: "hash",
+                grantExpiresAt: Date.now() + 60_000,
+              },
+            },
+          },
+        },
+      }),
+    ) as typeof fetch;
+
+    let observedBearer: string | undefined;
+    const mockHandler = vi.fn<MockInProcessHandler>(async (_mockId, _request, door) => {
+      observedBearer = door.bearerToken;
+      return Response.json({ ok: true });
+    });
+    registerMockInProcessHandler(mockHandler);
+    try {
+      await createAuthorizedManager(
+        callerContextFromHono(mockContext),
+        bearer,
+        "project-1",
+        ["server-1"],
+        10_000,
+      );
+      const config = mcpClientManagerMock.mock.calls[0]?.[0]?.["server-1"];
+      const scope = { runId: "run-1", iterationId: "iteration-2" };
+
+      await withToolDispatchScope(scope, () =>
+        config.baseFetch(new Request("https://mock.mcpjam.invalid/mock-1")),
+      );
+
+      expect(authorizeForDispatch).toHaveBeenCalledWith({
+        ...scope,
+        serverId: "server-1",
+      });
+      expect(observedBearer).toBe("dispatch-token");
+
+      let releaseAuthorization!: (authorization: string) => void;
+      let startAuthorization!: () => void;
+      const authorizationStarted = new Promise<void>((resolve) => {
+        startAuthorization = resolve;
+      });
+      authorizeForDispatch.mockImplementationOnce(() => new Promise<string>((resolve) => {
+        releaseAuthorization = resolve;
+        startAuthorization();
+      }));
+      const controller = new AbortController();
+      const pending = withToolDispatchScope(
+        scope,
+        () => config.baseFetch(new Request("https://mock.mcpjam.invalid/mock-1")),
+        controller.signal,
+      );
+
+      await authorizationStarted;
+      controller.abort(new Error("iteration timed out"));
+      releaseAuthorization("late-dispatch-token");
+      await pending;
+
+      expect(mockHandler).toHaveBeenCalledOnce();
+    } finally {
+      registerMockInProcessHandler(undefined);
+    }
+  });
+
   it.each([false, true])("marks headers as reproducible only when the effective OAuth token is stored (stored=%s)", async stored => {
     global.fetch = vi.fn(async () => Response.json({results: {"server-1": {
       ok: true, role: "member", accessLevel: "project_member", permissions: {chatOnly: false},

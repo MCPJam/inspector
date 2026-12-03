@@ -43,10 +43,12 @@ import {
 import type { RunPinnedPluginVersion } from "./run-plugin-snapshot.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { loadEvalRunAccountPlan, type EvalAccountPlan } from "./suite-account-choices.js";
+import { bearerNow, followBearer, type RunBearer } from "../../utils/run-bearer.js";
 
 export type ExecuteSuiteReplayFromRunParams = {
   convexClient: ConvexHttpClient;
   convexAuthToken: string;
+  createRunBearer?: (projectId: string) => Promise<RunBearer>;
   sourceRunId: string;
   modelApiKeys?: Record<string, string>;
   orgModelConfig?: ResolvedOrgModelConfig;
@@ -113,12 +115,20 @@ export async function prepareSuiteReplayFromRun(
     passCriteria,
     useCurrentSuiteConfig,
   } = params;
+  let runBearer: RunBearer = convexAuthToken;
 
   const convexHttpUrl = requireConvexHttpUrl();
   const replayMetadata = await convexClient.query(
     "testSuites:getRunReplayMetadata" as any,
     { runId: sourceRunId },
   );
+  const replayProjectId =
+    typeof replayMetadata?.projectId === "string"
+      ? replayMetadata.projectId
+      : undefined;
+  if (params.createRunBearer && !replayProjectId) {
+    throw new WebRouteError(404, ErrorCode.NOT_FOUND, "The source run has no project authorization scope.");
+  }
 
   if (!replayMetadata?.hasServerReplayConfig && !replayMetadata?.hasPerCaseAccounts) {
     throw new Error("This run does not have stored replay config");
@@ -144,10 +154,6 @@ export async function prepareSuiteReplayFromRun(
     });
   }
 
-  const replayProjectId =
-    typeof replayMetadata.projectId === "string"
-      ? replayMetadata.projectId
-      : undefined;
   const replayOrgConfigTarget = replayProjectId
     ? { projectId: replayProjectId }
     : undefined;
@@ -192,9 +198,14 @@ export async function prepareSuiteReplayFromRun(
           ? replayMetadata.executionEngine.slice("harness:".length) : undefined };
     const replayHarness = harnessOfHostConfig(launchHostConfig);
     const runtimeVenue = await shouldUseLocalHarness(
-      replayHarness, convexAuthToken, replayMetadata.projectId, { scope: "unattended" },
+      replayHarness, bearerNow(runBearer), replayMetadata.projectId, { scope: "unattended" },
     ) ? "local" : "hosted";
     const replayLocalHarness = runtimeVenue === "local" ? localHarnessIdOf(replayHarness) : null;
+
+    if (params.createRunBearer && replayProjectId) {
+      runBearer = await params.createRunBearer(replayProjectId);
+      followBearer(runBearer, (token) => convexClient.setAuth(token));
+    }
 
     const {
       runId,
@@ -254,7 +265,7 @@ export async function prepareSuiteReplayFromRun(
     });
     const refusal = !executionAdmission.ok ? executionAdmission.reason
       : !harnessAdmission.ok ? await explainEvalHarnessRefusal({
-        admission: harnessAdmission, bearer: convexAuthToken, projectId: replayMetadata.projectId ?? null })
+        admission: harnessAdmission, bearer: bearerNow(runBearer), projectId: replayMetadata.projectId ?? null })
       : harnessToolPolicyLaunchRefusal({ hasToolPolicy: Boolean(replayToolPolicy), harness: harnessAdmission.harness,
         localExecution });
     if (refusal) {
@@ -291,7 +302,7 @@ export async function prepareSuiteReplayFromRun(
 
     if (replayConfig.servers.length > 0) {
       try {
-        await storeReplayConfig(runId, replayConfig.servers, convexAuthToken);
+        await storeReplayConfig(runId, replayConfig.servers, bearerNow(runBearer));
       } catch (error) {
         logger.warn("[evals] Failed to store replay config for replay run", {
           runId,
@@ -311,7 +322,7 @@ export async function prepareSuiteReplayFromRun(
         resolvedOrgModelConfig = await resolveOrgModelConfig(
           replayOrgConfigTarget,
           {
-            bearerToken: convexAuthToken,
+            bearerToken: bearerNow(runBearer),
             serverIds: replayServerIds,
           },
         );
@@ -359,7 +370,7 @@ export async function prepareSuiteReplayFromRun(
           orgModelConfigTarget: replayOrgConfigTarget,
           convexClient,
           convexHttpUrl,
-          convexAuthToken,
+          convexAuthToken: runBearer,
           mcpClientManager: replayManager,
           accountManagerForCase: opened?.managerForCase,
           recorder,

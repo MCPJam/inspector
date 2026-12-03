@@ -1,4 +1,4 @@
-import { guardEvalViewTools } from "./view-tool-policy.js";
+import { guardEvalToolDispatches, guardEvalViewTools } from "./view-tool-policy.js";
 import { bindEvalModelToolApprovals } from "./model-tool-approvals";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
 import { cloneTraceValue } from "../../utils/live-chat-trace-stream";
@@ -246,6 +246,7 @@ export type DriveLocalEvalTurnParams = {
     tools: ToolSet;
     messages: ModelMessage[];
   }) => Promise<ReturnType<typeof createLlmModel>>;
+  authorizeBeforeExecute?: (serverId?: string) => Promise<unknown>;
   toolPolicyGate?: ToolPolicyGate | null;
   extractToolCalls: (params: {
     steps?: ReadonlyArray<any>;
@@ -294,6 +295,9 @@ export async function driveLocalEvalTurn(
       mcpClientManager,
       browser,
       promptIndex,
+      ...(params.authorizeBeforeExecute
+        ? { authorizeBeforeExecute: params.authorizeBeforeExecute }
+        : {}),
       toolPolicyGate,
       expectedQuestions: params.expectedQuestions,
     });
@@ -365,9 +369,12 @@ export async function driveLocalEvalTurn(
     ...browser.computerWidgetTools,
     ...guardEvalViewTools(browser.viewTools ?? {}, toolPolicyGate),
   } as ToolSet;
-  const toolsForTurn = toolPolicyGate
-    ? toolPolicyGate.wrap(mergedTools)
+  const dispatchAuthorizedTools = params.authorizeBeforeExecute
+    ? guardEvalToolDispatches(mergedTools, params.authorizeBeforeExecute)
     : mergedTools;
+  const toolsForTurn = toolPolicyGate
+    ? toolPolicyGate.wrap(dispatchAuthorizedTools)
+    : dispatchAuthorizedTools;
   // This driver always runs MCPJam's own engine, which reads only the prompt.
   // A case whose host names a harness was prepared for that harness, so its
   // prompt leaves the server instructions out: add them here.
@@ -406,7 +413,7 @@ export async function driveLocalEvalTurn(
       ...(providerOptions ? { providerOptions } : {}),
       // A personal key is priced here. A local org call is not: the org's
       // rates live in the backend, which prices it on usage writeback.
-      ...(params.beforeModelCall
+      ...(params.onModelCallSettled
         ? {}
         : {
             priceStepCall: createDirectCallPricer({

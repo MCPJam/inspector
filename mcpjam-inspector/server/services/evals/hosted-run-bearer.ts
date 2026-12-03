@@ -22,7 +22,10 @@ export async function hostedRunBearer(
     return undefined;
   }
   try {
-    const refresh = await getBackgroundRunBearerForRequest(c, projectId);
+    const refresh = await getBackgroundRunBearerForRequest(c, projectId, {
+      requireFreshSessionOnUse: true,
+      retryWhenSessionListUnavailable: true,
+    });
     return startRefreshingBearer({
       initial: requestBearer,
       refresh,
@@ -40,4 +43,3 @@ export async function hostedRunBearer(
     return undefined;
   }
 }
-
