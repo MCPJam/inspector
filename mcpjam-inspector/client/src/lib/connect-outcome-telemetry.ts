@@ -100,7 +100,7 @@ export function createConnectOutcomeTracker(now: () => number = Date.now) {
             ...(attempt ? { duration_ms: now() - attempt.startedAt } : {}),
           },
           // A background outcome has no attempt, so it takes the current org.
-          attempt ? attempt.organizationId : getAnalyticsOrganizationGroup(),
+          attempt?.organizationId,
         );
         return;
       }

@@ -133,7 +133,7 @@ describe("connect outcome telemetry", () => {
     expect(trackMock.mock.calls.map((call) => call[2])).toEqual([
       "org_a",
       "org_a",
-      "org_b",
+      undefined,
     ]);
   });
 

@@ -53,7 +53,11 @@ function isLocation(value: unknown): value is SignInLocation {
   );
 }
 
-/** Docker serves the same browser app as hosted web, so it counts as web. */
+/**
+ * A build with `VITE_DOCKER` or `VITE_RUNTIME=docker` reports `docker`, which
+ * counts as web. The published Docker image sets neither, so `detectPlatform`
+ * returns `npm` there and its sign-ins count as npx.
+ */
 export function signInPlatform(
   platform: string = detectPlatform(),
 ): SignInPlatform {

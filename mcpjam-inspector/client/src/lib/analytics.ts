@@ -78,11 +78,13 @@ function isForbiddenBillingProperty(name: string): boolean {
  * `organizationId` defaults to the organization in view when the event is
  * sent. An event that reports on something begun earlier passes the
  * organization captured then, so a switch in between doesn't regroup it.
+ * That organization also replaces the registered `organization_id`
+ * super-property, so the event's group and property agree.
  */
 export function track(
   event: ClientAnalyticsEventName,
   props: Record<string, unknown> & { location?: string } = {},
-  organizationId: string | null = signedInOrganizationId,
+  organizationId?: string | null,
 ): void {
   // Drop platform/environment from the caller's props rather than relying
   // on spread order alone: standardEventProps() OMITS `environment` when
@@ -111,7 +113,9 @@ export function track(
     // from the one in view; they never fall back to it.
     const groupOrganizationId = organizationGroupOnlyEvent
       ? billingOrganizationId
-      : (organizationId ?? undefined);
+      : ((organizationId === undefined
+          ? signedInOrganizationId
+          : organizationId) ?? undefined);
     const eventProperties = organizationGroupOnlyEvent
       ? Object.fromEntries(
           Object.entries(rest).filter(
@@ -126,6 +130,9 @@ export function track(
       // explicit null prevents the registered super-property from duplicating
       // it into every billing event's ordinary property bag.
       ...(organizationGroupOnlyEvent ? { organization_id: null } : {}),
+      ...(!organizationGroupOnlyEvent && organizationId !== undefined
+        ? { organization_id: organizationId }
+        : {}),
       ...(groupOrganizationId
         ? { $groups: { organization: groupOrganizationId } }
         : {}),

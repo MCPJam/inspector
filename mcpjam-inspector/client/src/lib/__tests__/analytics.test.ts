@@ -150,6 +150,20 @@ describe("track()", () => {
     ]);
   });
 
+  it("sets organization_id to an explicit organization so it matches the group", () => {
+    setAnalyticsOrganizationGroup("org_b");
+    track("server_connect_outcome", { outcome: "cancelled" }, "org_a");
+    track("server_connect_outcome", { outcome: "cancelled" }, null);
+    track("server_connect_outcome", { outcome: "cancelled" });
+    setAnalyticsOrganizationGroup(null);
+
+    const properties = captureMock.mock.calls.map((call) => call[1]);
+    expect(properties[0].organization_id).toBe("org_a");
+    expect(properties[1].organization_id).toBeNull();
+    // Without one, the registered super-property stays in charge.
+    expect(properties[2]).not.toHaveProperty("organization_id");
+  });
+
   it("never lets a capture failure break the product action", () => {
     const error = new Error("analytics unavailable");
     const warnMock = vi.spyOn(console, "warn").mockImplementation(() => {});
