@@ -113,6 +113,12 @@ describe("ErrorCard compact action face", () => {
 
     // The sentence stays on the face, so nothing has to be opened to read it.
     expect(screen.getByRole("alert")).not.toHaveAttribute("data-compact");
+    expect(screen.getByRole("alert")).toHaveAttribute("data-slot", "alert");
+    expect(
+      screen.getByText(
+        "This server needs your permission before it can connect.",
+      ),
+    ).toHaveAttribute("data-slot", "alert-description");
     expect(
       screen.getByText(
         "This server needs your permission before it can connect.",
@@ -131,6 +137,11 @@ describe("ErrorCard compact action face", () => {
     );
 
     expect(screen.getByRole("alert")).toHaveAttribute("data-compact");
+    expect(screen.getByRole("alert")).toHaveAttribute("data-slot", "alert");
+    expect(screen.getByTestId("error-card-details")).toHaveAttribute(
+      "data-slot",
+      "button",
+    );
     expect(screen.queryByText("STDIO blocked")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("error-card-details"));
     expect(screen.getByText("STDIO blocked")).toBeInTheDocument();

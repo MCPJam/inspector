@@ -11,9 +11,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { AlertTriangle, Gavel, Loader2, RotateCcw, Share2 } from "lucide-react";
+import { AlertTriangle, Ellipsis, Gavel, Loader2, RotateCcw, Share2, TestTube } from "lucide-react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@mcpjam/design-system/dropdown-menu";
 import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { modelDefinitionForId } from "@/lib/model-definition-for-id";
@@ -252,6 +254,7 @@ interface ShareUsageThreadDetailProps {
    * chrome — the Evaluate inspect sheet is the one caller today.
    */
   hideHeader?: boolean;
+  actionMenuContainer?: HTMLElement | null;
   hideInternalScreenshotCalls?: boolean;
   /**
    * The host style to show the chat in when the session saved no host
@@ -290,6 +293,7 @@ export function ShareUsageThreadDetail({
   promote,
   fadeScrollEdges = false,
   hideHeader = false,
+  actionMenuContainer,
   hideInternalScreenshotCalls = false,
   fallbackHostStyle,
 }: ShareUsageThreadDetailProps) {
@@ -662,9 +666,37 @@ export function ShareUsageThreadDetail({
     );
   }
 
+  const hasTranscript = !error && Boolean(adaptedTrace && adaptedTrace.messages.length > 0);
+  const actionMenuPortal = actionMenuContainer
+    ? createPortal(
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="size-8" aria-label="Session actions"><Ellipsis /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {hasTranscript && canPromoteThread && (
+              <DropdownMenuItem aria-disabled={Boolean(promoteBlockedReason)} onSelect={(event) => {
+                if (promoteBlockedReason) event.preventDefault();
+                else setPromoteOpen(true);
+              }}>
+                <TestTube />
+                <div className="max-w-56">
+                  Save as test case
+                  {promoteBlockedReason && <p className="text-xs text-muted-foreground">{promoteBlockedReason}</p>}
+                </div>
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={() => void handleCopySessionRef()}><Share2 /> Share this session</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>,
+        actionMenuContainer,
+      )
+    : null;
+
   if (error) {
     return (
       <div className="flex h-full items-center justify-center">
+        {actionMenuPortal}
         <p className="text-sm text-destructive">{error}</p>
       </div>
     );
@@ -683,6 +715,7 @@ export function ShareUsageThreadDetail({
       if (thread.runAttemptStatus && threadNeverRan(thread)) {
         return (
           <div className="flex h-full items-center justify-center px-6">
+            {actionMenuPortal}
             <SwarmSessionNotRun
               status={thread.runAttemptStatus}
               errorCode={thread.runAttemptErrorCode}
@@ -694,6 +727,7 @@ export function ShareUsageThreadDetail({
       }
       return (
         <div className="flex h-full flex-col">
+          {actionMenuPortal}
           <SwarmJudgeSection
             threadId={threadId}
             goalScore={thread.goalScore}
@@ -720,6 +754,7 @@ export function ShareUsageThreadDetail({
     }
     return (
       <div className="flex h-full items-center justify-center">
+        {actionMenuPortal}
         <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
       </div>
     );
@@ -730,6 +765,7 @@ export function ShareUsageThreadDetail({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {actionMenuPortal}
       {hideHeader ? null : (
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-5">
         <div className="flex min-w-0 items-center gap-3">

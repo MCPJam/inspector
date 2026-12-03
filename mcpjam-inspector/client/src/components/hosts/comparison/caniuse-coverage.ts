@@ -98,6 +98,7 @@ export function capabilityCoverage(
     probed,
     published,
     unpublished: probed - published,
+    protocolVersion: field.id === PROTOCOL ? slice || "" : null,
     reporting,
     eventsMode,
     score: published ? Math.round((full / probed) * 100) : null,
@@ -105,6 +106,17 @@ export function capabilityCoverage(
 }
 
 export type CapabilityCoverage = ReturnType<typeof capabilityCoverage>;
+
+export function capabilityClientAction({ reporting, protocolVersion, eventsMode }: CapabilityCoverage) {
+  if (reporting) return "report a value";
+  if (protocolVersion !== null) {
+    return protocolVersion ? "support this protocol version" : "list a supported version";
+  }
+  if (eventsMode) {
+    return eventsMode === "any" ? "support at least one delivery mode" : `support ${eventsMode} delivery`;
+  }
+  return "fully support this capability";
+}
 
 export function eventsSupportSummary({ full, probed, eventsMode }: CapabilityCoverage) {
   const mode = eventsMode === "any" ? "at least one delivery mode" : `${eventsMode} delivery`;
