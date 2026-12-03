@@ -24,7 +24,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-import mcpjam._api as api
 from mcpjam._generated import protocol
 from mcpjam._runtime.remote import Remote
 
@@ -37,13 +36,16 @@ IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def api_classes() -> list[type[Remote]]:
+    """The public engine-backed classes ``mcpjam`` exports (not the generated mixins)."""
+    import mcpjam
+
     found = [
         value
-        for name, value in vars(api).items()
-        if inspect.isclass(value)
+        for name in mcpjam.__all__
+        if inspect.isclass(value := getattr(mcpjam, name))
         and issubclass(value, Remote)
-        and not name.startswith("_")
-        and value.__module__ == api.__name__
+        and value.__module__.startswith("mcpjam.")
+        and value.__module__ != protocol.__name__
     ]
     return sorted(found, key=lambda cls: cls.__name__)
 
@@ -58,7 +60,8 @@ def members(cls: type) -> dict[str, Any]:
     found: dict[str, Any] = {}
     for base in own_mro(cls):
         for name, value in vars(base).items():
-            public = not name.startswith("_") or name in DUNDERS
+            # Overrides of the runtime's own interface (`wire_ref`) aren't API.
+            public = (not name.startswith("_") or name in DUNDERS) and name not in vars(Remote)
             kinds = (classmethod, property)
             if public and name not in found and (callable(value) or isinstance(value, kinds)):
                 found[name] = value
@@ -74,6 +77,13 @@ def attributes(cls: type) -> dict[str, str]:
     return dict(sorted(found.items()))
 
 
+def function_source(name: str) -> Callable[..., Any]:
+    """The async function ``mcpjam`` exports under ``name``."""
+    import mcpjam
+
+    return cast(Callable[..., Any], getattr(mcpjam, name, getattr(protocol, name)))
+
+
 def client_created(cls: type) -> bool:
     return any("_new_params" in vars(base) for base in own_mro(cls))
 
@@ -81,6 +91,7 @@ def client_created(cls: type) -> bool:
 class Emitter:
     def __init__(self, classes: list[type[Remote]]) -> None:
         self.names = {cls.__name__ for cls in classes}
+        self.modules = {cls.__name__: cls.__module__ for cls in classes}
         #: Each name a signature uses, with the module to import it from.
         self.used: dict[str, str] = {}
 
@@ -171,8 +182,9 @@ class Emitter:
         return lines
 
     def function(self, name: str) -> list[str]:
-        """A blocking twin of a generated module-level engine function."""
-        fn = getattr(protocol, name)
+        """A blocking twin of a module-level engine function; a hand-written
+        override in ``mcpjam`` (such as ``upload_eval_artifact``) wins."""
+        fn = function_source(name)
         signature, arguments = self.parameters(fn, drop_private=False, skip=0)
         lines = [f"def {name}({signature}) -> {self.annotation(self.returns(fn), fn)}:"]
         doc = inspect.getdoc(fn)
@@ -241,14 +253,19 @@ class Emitter:
             lines.append(f"from collections.abc import {', '.join(abc)}")
         typing = sorted({"Any"} | {name for name in self.used if name in TYPING})
         lines += [f"from typing import {', '.join(typing)}", ""]
-        lines += [f"from .._api import {name} as Async{name}" for name in sorted(self.names)]
+        lines += [
+            f"from {self.modules[name].replace('mcpjam.', '..')} import {name} as Async{name}"
+            for name in sorted(self.names)
+        ]
         by_module: dict[str, list[str]] = {}
         for name, module in sorted(self.used.items()):
             if module:
                 by_module.setdefault(module.replace("mcpjam.", ".."), []).append(name)
         for module, names in sorted(by_module.items()):
             lines.append(f"from {module} import {', '.join(names)}")
-        lines += [f"from .._generated.protocol import {name} as _async_{name}" for name in protocol.FUNCTIONS]
+        for name in protocol.FUNCTIONS:
+            module = function_source(name).__module__.replace("mcpjam.", "..")
+            lines.append(f"from {module} import {name} as _async_{name}")
         lines += ["from .._runtime.remote import default_driver_sync", "from .._sync import SyncObject"]
         return lines
 

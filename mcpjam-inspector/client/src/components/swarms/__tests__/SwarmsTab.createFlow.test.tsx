@@ -42,11 +42,12 @@ const { swarmRunViewRef } = vi.hoisted(() => ({
 
 /** Swarms and environments have separate flags; test both combinations. */
 const { environmentsFlagRef } = vi.hoisted(() => ({
-  environmentsFlagRef: { current: true },
+  environmentsFlagRef: { current: true as boolean | undefined },
 }));
 
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
-  useProjectEnvironmentsEnabled: () => environmentsFlagRef.current,
+  useProjectEnvironmentsEnabled: () => environmentsFlagRef.current === true,
+  useProjectEnvironmentsEnabledState: () => environmentsFlagRef.current,
 }));
 
 vi.mock("@/hooks/useSkillsEnabled", () => ({
@@ -115,9 +116,18 @@ vi.mock("@/contexts/db-user-ready-context", () => ({
   }),
 }));
 
+const { workOsUserRef } = vi.hoisted(() => ({
+  workOsUserRef: {
+    current: { id: "user-1", email: "user-1@example.com" } as {
+      id: string;
+      email: string;
+    } | null,
+  },
+}));
+
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({
-    user: { id: "user-1", email: "user-1@example.com" },
+    user: workOsUserRef.current,
   }),
 }));
 
@@ -173,7 +183,8 @@ vi.mock("@/hooks/useProjectEnvironments", async (importOriginal) => {
   };
 });
 
-let environments = environmentsRef.current;
+let environments: typeof environmentsRef.current | undefined =
+  environmentsRef.current;
 
 let existingPersonas: Array<Record<string, unknown>> = [];
 let personaJourneys: Array<Record<string, unknown>> = [];
@@ -215,13 +226,6 @@ vi.mock("convex/react", () => ({
         ];
       case "projectEnvironments:listEnvironments":
         return environments;
-      case "serverInspections:getEnvironmentToolInventory":
-        return {
-          environmentName: "Prod-like",
-          serverCount: 2,
-          toolCount: 7,
-          capturedAt: 1_700_000_000_000,
-        };
       case "chatSessions:getSwarmInsightsTuning":
         return insightsTuningRef.current;
       default:
@@ -315,31 +319,6 @@ vi.mock("@/lib/toast", () => ({
   },
 }));
 
-vi.mock("@/components/project-environments/environment-picker", () => ({
-  EnvironmentPicker: ({
-    value,
-    onChange,
-    triggerTestId,
-  }: {
-    value: string[];
-    onChange: (next: string[]) => void;
-    triggerTestId?: string;
-  }) => (
-    <button
-      type="button"
-      data-testid={triggerTestId ?? "environments-picker"}
-      onClick={() => {
-        // Cycle [] → [env-1] → [env-1, env-2] → [] so multi-env launch is testable.
-        if (value.length === 0) onChange(["env-1"]);
-        else if (value.length === 1) onChange(["env-1", "env-2"]);
-        else onChange([]);
-      }}
-    >
-      {value.length ? `${value.length} env` : "pick env"}
-    </button>
-  ),
-}));
-
 const createSwarmMock = vi.fn();
 // The launch preflight (`projectEnvironments:resolveEnvironmentForLaunch`)
 // goes through `useConvex().query`; resolves a runnable target by default.
@@ -350,16 +329,26 @@ const updateJourneyMock = vi.fn();
 const updatePersonaMock = vi.fn();
 
 import { SwarmsTab } from "../SwarmsTab";
+import {
+  readLastSwarmDescribeSetup,
+  readNewSwarmFlowDraft,
+  saveLastSwarmDescribeSetup,
+} from "../new-swarm-flow-draft";
+import { emptyComposerState } from "@/components/environment-composer/environment-stack";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 
 /**
  * The create flow under the provider the app mounts it under: Confirm's judge
  * picker shows the chosen model's provider logo, which reads the theme.
  */
-function createFlowTab() {
+function createFlowTab(isAuthenticated = true) {
   return (
     <PreferencesStoreProvider themeMode="light" themePreset="default">
-      <SwarmsTab projectId="proj-1" isAuthenticated createFlow />
+      <SwarmsTab
+        projectId="proj-1"
+        isAuthenticated={isAuthenticated}
+        createFlow
+      />
     </PreferencesStoreProvider>
   );
 }
@@ -462,12 +451,26 @@ function fillDescribe(text = "Support agents answering refunds") {
   fireEvent.change(screen.getByTestId("new-swarm-describe-input"), {
     target: { value: text },
   });
-  // Auto-seed usually already picked the first named environment; only click
-  // when the picker is still empty (e.g. compose-only fixtures).
-  const picker = screen.getByTestId("new-swarm-environments-picker");
-  if (picker.textContent === "pick env") {
-    fireEvent.click(picker);
-  }
+}
+
+function editReviewedPersona(choice?: HTMLElement) {
+  if (choice) fireEvent.click(choice);
+  fireEvent.click(
+    within(screen.getByTestId("new-swarm-persona-summary")).getByRole("button", {
+      name: /^(edit|view) /i,
+    }),
+  );
+}
+
+function seedLastUsedEnvironments() {
+  saveLastSwarmDescribeSetup("proj-1", "user-1", {
+    description: "",
+    reusedIds: [],
+    targetState: {
+      ...emptyComposerState(),
+      environmentIds: environmentsRef.current.map((row) => row.environmentId),
+    },
+  });
 }
 
 beforeEach(() => {
@@ -477,10 +480,12 @@ beforeEach(() => {
     modelSource: "host",
   });
   environmentsFlagRef.current = true;
+  workOsUserRef.current = { id: "user-1", email: "user-1@example.com" };
   availableModelsRef.current = [];
   // The flow now mirrors its resumable state into sessionStorage, so a leftover
   // draft would otherwise resume the previous case's slate.
   sessionStorage.clear();
+  localStorage.clear();
   hostsRef.current = [
     { hostId: "host-1", name: "Claude" },
     { hostId: "host-2", name: "Cursor" },
@@ -644,7 +649,9 @@ describe("SwarmsTab — New swarm create flow", () => {
     });
     expect(submit).not.toBeDisabled();
     expect(submit).toHaveTextContent("Continue");
-    expect(screen.getByText(/3 new personas on next step/i)).toBeVisible();
+    expect(
+      screen.queryByTestId("new-swarm-continue-hint"),
+    ).not.toBeInTheDocument();
   });
 
   it("counts the description against its cap and blocks Continue past it", () => {
@@ -677,7 +684,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     );
   });
 
-  it("attaches a .txt or .md file into the description, by picker or by drop", async () => {
+  it("attaches .txt and .md files from the picker, text area, and footer", async () => {
     openDescribe();
     const input = screen.getByTestId(
       "new-swarm-describe-input",
@@ -700,6 +707,17 @@ describe("SwarmsTab — New swarm create flow", () => {
     await waitFor(() =>
       expect(input.value).toBe(
         "Typed first.\n\nPersona: Maya.\n\nPersona: Dev.",
+      ),
+    );
+    fireEvent.drop(screen.getByTestId("new-swarm-describe-count"), {
+      dataTransfer: {
+        types: ["Files"],
+        files: [textFile("Persona: Alex.", "footer.txt")],
+      },
+    });
+    await waitFor(() =>
+      expect(input.value).toBe(
+        "Typed first.\n\nPersona: Maya.\n\nPersona: Dev.\n\nPersona: Alex.",
       ),
     );
     expect(screen.queryByTestId("new-swarm-describe-attach-error")).toBeNull();
@@ -750,15 +768,141 @@ describe("SwarmsTab — New swarm create flow", () => {
 
   it("auto-seeds the first named environment on open", () => {
     openDescribe();
-    expect(
-      screen.getByTestId("new-swarm-environments-picker"),
-    ).toHaveTextContent("1 env");
+    expect(screen.queryByTestId("new-swarm-environments-picker")).toBeNull();
     expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
       /claude/i,
     );
+    expect(screen.queryByText(/grounded on/i)).not.toBeInTheDocument();
+  });
+
+  it("waits for named environment defaults before seeding or remembering a target", async () => {
+    environmentsFlagRef.current = undefined;
+    openDescribe();
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /no clients/i,
+    );
+    fillDescribe();
+    expect(screen.getByTestId("new-swarm-continue")).toBeDisabled();
+
+    environmentsFlagRef.current = true;
+    rendered.rerender(createFlowTab());
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-proposed-personas");
     expect(
-      screen.getByText(/grounded on 7 tools from prod-like/i),
-    ).toBeVisible();
+      readLastSwarmDescribeSetup("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-1"]);
+  });
+
+  it("seeds the named default on a fresh visit after a reuse-only setup without a target", async () => {
+    environmentsFlagRef.current = undefined;
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    openDescribe();
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-reused-personas");
+    fireEvent.click(screen.getByRole("button", { name: /^back to describe$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+
+    rendered.unmount();
+    environmentsFlagRef.current = true;
+    openDescribe();
+    expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
+      "Ana",
+    );
+    expect(
+      readNewSwarmFlowDraft("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-1"]);
+  });
+
+  it("keeps the remembered environment on Continue while the list loads", async () => {
+    saveLastSwarmDescribeSetup("proj-1", "user-1", {
+      description: "",
+      reusedIds: [],
+      targetState: { ...emptyComposerState(), environmentIds: ["env-2"] },
+    });
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    environments = undefined;
+    openDescribe();
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-reused-personas");
+
+    expect(
+      readLastSwarmDescribeSetup("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-2"]);
+    fireEvent.click(screen.getByRole("button", { name: /^back to describe$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    rendered.unmount();
+    environments = environmentsRef.current;
+    openDescribe();
+    expect(
+      readNewSwarmFlowDraft("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-2"]);
+  });
+
+  it("prefills the last Describe submission and resumes later edits from the draft", async () => {
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    environmentsRef.current.reverse();
+    openDescribe();
+    fillDescribe("Shoppers checking their order status");
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-confirm-step");
+
+    rendered.unmount();
+    sessionStorage.clear();
+    environmentsRef.current.reverse();
+    environmentsFlagRef.current = undefined;
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "Shoppers checking their order status",
+    );
+    expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
+      "Ana",
+    );
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /cursor/i,
+    );
+    expect(screen.queryByTestId("new-swarm-environments-picker")).toBeNull();
+    expect(screen.getByTestId("new-swarm-continue")).toBeEnabled();
+    environmentsFlagRef.current = true;
+    rendered.rerender(createFlowTab());
+    expect(
+      readNewSwarmFlowDraft("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-2"]);
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /cursor/i,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Ana" }));
+    fillDescribe("");
+    const picker = screen.getByTestId("new-swarm-clients-picker");
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^cursor$/i }));
+    rendered.unmount();
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "",
+    );
+    expect(
+      screen.queryByTestId("new-swarm-attached-personas"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /no clients/i,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    rendered.unmount();
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "Shoppers checking their order status",
+    );
   });
 
   // The two sources used to be labelled "Optional" each, so a user with an
@@ -969,7 +1113,7 @@ describe("SwarmsTab — New swarm create flow", () => {
       screen.queryByTestId("new-swarm-persona-detail"),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
 
     const detail = await screen.findByTestId("new-swarm-persona-detail");
     expect(within(detail).getByText(/use cases & context/i)).toBeVisible();
@@ -1005,7 +1149,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     pickExistingPersona(/include ana/i);
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     const detail = await screen.findByTestId("new-swarm-persona-detail");
 
     // The field carried the journey's card label — its name, or a goal cut to
@@ -1074,7 +1218,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     pickExistingPersona(/include ana/i);
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     const detail = await screen.findByTestId("new-swarm-persona-detail");
 
     const goalFields = within(detail).getAllByLabelText("Goal");
@@ -1133,7 +1277,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     pickExistingPersona(/include ana/i);
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     const detail = await screen.findByTestId("new-swarm-persona-detail");
 
     fireEvent.click(within(detail).getByTestId("new-swarm-persona-save"));
@@ -1171,7 +1315,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     pickExistingPersona(/include ana/i);
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     const detail = await screen.findByTestId("new-swarm-persona-detail");
 
     fireEvent.change(within(detail).getByLabelText("Persona role"), {
@@ -1191,7 +1335,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(updateJourneyMock).not.toHaveBeenCalled();
   });
 
-  it("summarizes the combined result when both doors are used", () => {
+  it("can continue without a count when using both sources", () => {
     existingPersonas = [
       { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
     ];
@@ -1202,29 +1346,26 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-continue")).toHaveTextContent(
       "Continue",
     );
-    expect(screen.getByText(/1 existing · 3 new on next step/i)).toBeVisible();
+    expect(
+      screen.queryByTestId("new-swarm-continue-hint"),
+    ).not.toBeInTheDocument();
   });
 
-  it("puts users before targets in reading order", () => {
+  it("puts the user setup before the environment and its server picker", () => {
     openDescribe();
     expect(
-      screen.getByRole("heading", { name: /^targets/i }),
+      screen.getByRole("heading", { name: /^environment/i }),
     ).toBeVisible();
-    const step = screen.getByTestId("new-swarm-describe-step");
+    const environment = screen.getByRole("region", { name: /^environment/i });
     expect(
-      Array.from(
-        step.querySelectorAll(
-          "[data-testid='new-swarm-target-composer'],[data-testid='new-swarm-describe-input']",
-        ),
-      ).map((node) => node.getAttribute("data-testid")),
-    ).toEqual(["new-swarm-describe-input", "new-swarm-target-composer"]);
-  });
-
-  it("shows the grounding hint for the auto-seeded environment", () => {
-    openDescribe();
-    expect(
-      screen.getByText(/grounded on 7 tools from prod-like/i),
+      within(environment).getByTestId("server-group-picker"),
     ).toBeVisible();
+    const users = screen.getByRole("region", {
+      name: /^how do you want to add users/i,
+    });
+    expect(users.compareDocumentPosition(environment)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 
   it("hides the existing-personas row when the project has none", () => {
@@ -1388,7 +1529,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     // Generation alone must not touch the database.
     expect(createPersonaMock).not.toHaveBeenCalled();
     expect(createJourneyMock).not.toHaveBeenCalled();
-    expect(screen.getByText(/Refund Chaser/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Refund Chaser" })).toBeInTheDocument();
     expect(screen.getByText(/Billing Dev/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
@@ -1497,6 +1638,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
 
+    fireEvent.click(screen.getByRole("button", { name: /billing dev/i }));
     fireEvent.click(
       screen.getByRole("button", { name: /remove persona billing dev/i }),
     );
@@ -1538,7 +1680,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
 
-    fireEvent.click(screen.getAllByTestId("new-swarm-persona-compact")[0]);
+    editReviewedPersona();
     expect(
       screen.queryByTestId("new-swarm-journey-check"),
     ).not.toBeInTheDocument();
@@ -1904,14 +2046,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     );
   });
 
-  it("runs reused journeys on a newly selected multi-env fan-out without rewriting them", async () => {
-    // The bug this pins: reuse Ana, check BOTH environments on Describe, and
-    // the launch used to run her journeys untouched on their old single env —
-    // a "2 envs selected" swarm that still produced single-client runs.
-    //
-    // The fix used to re-stamp her stored `environmentIds`, which changed the
-    // journey for every future run and for everyone else. It now rides as a
-    // run parameter, so the selection applies to THIS launch only.
+  it("runs reused journeys on the restored multi-environment setup without rewriting them", async () => {
     existingPersonas = [
       { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
     ];
@@ -1923,10 +2058,9 @@ describe("SwarmsTab — New swarm create flow", () => {
         environmentIds: ["env-1"],
       },
     ];
+    seedLastUsedEnvironments();
     openDescribe();
     pickExistingPersona(/include ana/i);
-    // Auto-seed has [env-1]; one click adds env-2.
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
     await waitFor(() =>
@@ -2076,7 +2210,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     // The goals exist now; their iterations still change what launches.
     fireEvent.click(
       screen.getByRole("button", {
-        name: /more iterations for refund chaser/i,
+        name: /more conversations per goal for refund chaser/i,
       }),
     );
     await waitForRetryEnabled();
@@ -2131,7 +2265,7 @@ describe("SwarmsTab — New swarm create flow", () => {
       screen.getByTestId("new-swarm-launch-session-estimate"),
     ).toHaveTextContent(/3 conversations/i);
     expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent(
-      /1 goal × 3 iterations = 3 conversations/i,
+      /1 goal × 3 = 3 conversations/i,
     );
     expect(screen.getByTestId("new-swarm-persona-iterations")).toHaveValue(3);
 
@@ -2201,14 +2335,10 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-launch")).toBeDisabled();
   });
 
-  it("stamps every selected environment onto created journeys", async () => {
+  it("stamps every restored environment onto created journeys", async () => {
+    seedLastUsedEnvironments();
     openDescribe();
     fillDescribe();
-    // Auto-seed has env-1; one more click adds env-2.
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
-    expect(
-      screen.getByTestId("new-swarm-environments-picker"),
-    ).toHaveTextContent("2 env");
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
@@ -2226,7 +2356,8 @@ describe("SwarmsTab — New swarm create flow", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
 
-    fireEvent.click(screen.getByTestId("new-swarm-add-persona"));
+    fireEvent.click(screen.getByRole("button", { name: "Add persona" }));
+    fireEvent.click(screen.getByRole("button", { name: "New persona" }));
     expect(screen.getByDisplayValue("New persona")).toBeInTheDocument();
 
     fireEvent.change(screen.getByDisplayValue("New persona"), {
@@ -2418,6 +2549,36 @@ describe("SwarmsTab create flow — survives a remount", () => {
     rendered = render(createFlowTab());
   }
 
+  it.each([false, true])(
+    "restores signed-in setup once WorkOS resolves (has in-progress draft: %s)",
+    (hasDraft) => {
+      saveLastSwarmDescribeSetup("proj-1", "user-1", {
+        description: "Last submitted setup",
+        reusedIds: [],
+        targetState: emptyComposerState(),
+      });
+      if (hasDraft) {
+        openDescribe();
+        fillDescribe("Unsaved research");
+        rendered.unmount();
+      }
+      const storedDraft = readNewSwarmFlowDraft("proj-1", "user-1");
+      workOsUserRef.current = null;
+      rendered = render(createFlowTab(false));
+
+      expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue("");
+      expect(readNewSwarmFlowDraft("proj-1", "user-1")).toEqual(storedDraft);
+      fillDescribe("Typing before sign-in");
+      expect(readNewSwarmFlowDraft("proj-1", "user-1")).toEqual(storedDraft);
+
+      workOsUserRef.current = { id: "user-1", email: "user-1@example.com" };
+      rendered.rerender(createFlowTab());
+      expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue(
+        hasDraft ? "Unsaved research" : "Last submitted setup",
+      );
+    },
+  );
+
   it("restores Confirm with a retry message if startup was interrupted before a run started", async () => {
     createSwarmMock.mockImplementation(() => new Promise(() => {}));
     openDescribe();
@@ -2473,7 +2634,7 @@ describe("SwarmsTab create flow — survives a remount", () => {
     remount();
 
     await screen.findByTestId("new-swarm-proposed-personas");
-    expect(screen.getByText(/Refund Chaser/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Refund Chaser" })).toBeInTheDocument();
     expect(screen.getByText(/Billing Dev/)).toBeInTheDocument();
     expect(
       screen.queryByTestId("new-swarm-describe-step"),
@@ -2644,7 +2805,7 @@ describe("SwarmsTab create flow — survives a remount", () => {
     expect(screen.queryByTestId("new-swarm-describe-attach-error")).toBeNull();
   });
 
-  it("leaving the flow ends it — a later visit starts clean", async () => {
+  it("discards confirm details on cancel and remembers the submitted description", async () => {
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
@@ -2661,7 +2822,36 @@ describe("SwarmsTab create flow — survives a remount", () => {
     expect(
       screen.queryByTestId("new-swarm-proposed-personas"),
     ).not.toBeInTheDocument();
+    expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue(
+      "Support agents answering refunds",
+    );
+  });
+
+  it("compares edits with the setup submitted on Continue", async () => {
+    saveLastSwarmDescribeSetup("proj-1", "user-1", {
+      description: "Original description",
+      reusedIds: [],
+      targetState: emptyComposerState(),
+    });
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    openDescribe();
+    fillDescribe("");
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-reused-personas");
+    fireEvent.click(screen.getByRole("button", { name: /^back to describe$/i }));
+
+    fillDescribe("Original description");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Ana" }));
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    expect(toast.info).toHaveBeenCalledWith("New swarm draft discarded");
+    remount();
     expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue("");
+    expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
+      "Ana",
+    );
   });
 
   it("says what stage it is in while generation runs", async () => {
@@ -2713,7 +2903,7 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "See how simulated users interact with your server.",
+        "See how simulated users complete tasks across clients.",
       ),
     ).toBeVisible();
 
@@ -2835,18 +3025,20 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("gives every persona its own iterations counter on Confirm", async () => {
+  it("shows each persona’s conversation count when selected on Confirm", async () => {
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
 
-    const counters = screen.getAllByTestId("new-swarm-persona-iterations");
-    expect(counters).toHaveLength(2);
-    for (const counter of counters) expect(counter).toHaveValue(1);
+    for (const choice of screen.getAllByTestId("new-swarm-persona-compact")) {
+      fireEvent.click(choice);
+      expect(screen.getByRole("spinbutton", { name: "Conversations per goal" })).toHaveValue(1);
+      expect(choice).toHaveAttribute("aria-current", "true");
+    }
     expect(
-      screen.getByTestId("new-swarm-conversation-equation"),
-    ).toHaveTextContent(/across 2 personas/i);
+      screen.getByTestId("new-swarm-conversation-personas"),
+    ).toHaveTextContent(/^Across 2 personas$/);
   });
 
   it("keeps a usable count when the counter is cleared", async () => {
@@ -2958,16 +3150,16 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /more iterations for refund chaser/i,
+        name: /more conversations per goal for refund chaser/i,
       }),
     );
 
-    const subtotals = screen.getAllByTestId("new-swarm-persona-subtotal");
-    expect(subtotals[0]).toHaveTextContent(
-      /1 goal . 2 iterations = 2 conversations/i,
+    expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent(
+      /1 goal . 2 = 2 conversations/i,
     );
-    expect(subtotals[1]).toHaveTextContent(
-      /1 goal . 1 iteration = 1 conversation/i,
+    fireEvent.click(screen.getAllByTestId("new-swarm-persona-compact")[1]);
+    expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent(
+      /1 goal . 1 = 1 conversation/i,
     );
     expect(
       screen.getByTestId("new-swarm-launch-session-estimate"),
@@ -2981,10 +3173,10 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     openDescribe();
 
     const description = screen.getByTestId("new-swarm-describe-input");
-    fireEvent.click(screen.getByRole("button", { name: "Write a description" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Write a description/ }));
     expect(description).toHaveFocus();
     expect(
-      screen.getByRole("button", { name: "Use saved personas" }),
+      screen.getByRole("button", { name: /^Use saved personas/ }),
     ).toBeVisible();
 
     // Nothing attached yet: the rows only exist once a persona is picked.
@@ -3004,13 +3196,14 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     expect(screen.getByTestId("new-swarm-continue")).toBeDisabled();
   });
 
-  it("hides the persona picker entirely when the project has none", () => {
+  it("keeps the persona picker available with an empty state", () => {
     existingPersonas = [];
     openDescribe();
 
+    fireEvent.click(screen.getByRole("button", { name: /^Use saved personas/ }));
     expect(
-      screen.queryByTestId("new-swarm-add-existing-personas"),
-    ).not.toBeInTheDocument();
+      screen.getByText("This project has no saved personas yet."),
+    ).toBeVisible();
   });
 });
 
@@ -3055,14 +3248,13 @@ describe("SwarmsTab — Confirm personas (Production Redesign)", () => {
 
     expect(
       screen.getByRole("heading", {
-        name: /review your users and what they.{0,3}ll accomplish/i,
+        name: "Review personas and goals",
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(
-        /select a user persona for details, or remove anything that doesn.{0,3}t fit/i,
-      ),
-    ).toBeVisible();
+      screen.queryByRole("button", { name: "Environment" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add persona" })).toBeVisible();
     expect(
       screen.getByTestId("new-swarm-conversation-total"),
     ).toBeInTheDocument();
@@ -3071,18 +3263,18 @@ describe("SwarmsTab — Confirm personas (Production Redesign)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("titles a compact card as Name | Role, matching the confirm mock", async () => {
+  it("shows the persona name and role in the list", async () => {
     await reachConfirm();
 
     const card = screen.getAllByTestId("new-swarm-persona-compact")[0];
-    expect(card).toHaveTextContent("Refund Chaser | Support agent");
-    expect(card).not.toHaveTextContent("Refund Chaser —");
+    expect(card).toHaveTextContent("Refund Chaser");
+    expect(card).toHaveTextContent("Support agent");
   });
 
   it("puts Edit and Remove on the card, not behind an overflow menu", async () => {
     await reachConfirm();
 
-    const card = screen.getAllByTestId("new-swarm-persona-compact")[0];
+    const card = screen.getByTestId("new-swarm-persona-summary");
     // Both are real, visible buttons — the whole point of the step is that the
     // slate is editable, and a hover-only affordance does not say so.
     const edit = within(card).getByRole("button", { name: /^edit persona /i });
@@ -3097,25 +3289,21 @@ describe("SwarmsTab — Confirm personas (Production Redesign)", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not announce the card itself as a button around two more", async () => {
-    // A widget containing widgets is the one nesting assistive tech cannot
-    // describe: the row used to announce itself as a single button whose
-    // contents were Edit and Remove. Pointer users keep the whole-card click.
+  it("shows the selected persona’s goals without opening the editor", async () => {
     await reachConfirm();
 
-    const card = screen.getAllByTestId("new-swarm-persona-compact")[0];
-    expect(card).not.toHaveAttribute("role", "button");
-    expect(card).not.toHaveAttribute("tabindex");
-
-    fireEvent.click(card);
-    expect(
-      await screen.findByTestId("new-swarm-persona-detail"),
-    ).toBeInTheDocument();
+    const choices = screen.getAllByTestId("new-swarm-persona-compact");
+    expect(choices[0]).toHaveAttribute("aria-current", "true");
+    fireEvent.click(choices[1]);
+    expect(choices[1]).toHaveAttribute("aria-current", "true");
+    expect(choices[0]).not.toHaveAttribute("aria-current");
+    expect(screen.getByTestId("new-swarm-persona-summary")).toBeVisible();
+    expect(screen.queryByTestId("new-swarm-persona-detail")).toBeNull();
   });
 
   it("edits every field of a proposed persona in place, then closes on Save", async () => {
     await reachConfirm();
-    fireEvent.click(screen.getAllByTestId("new-swarm-persona-compact")[0]);
+    editReviewedPersona();
     const detail = await screen.findByTestId("new-swarm-persona-detail");
 
     fireEvent.change(within(detail).getByLabelText("Persona name"), {
@@ -3161,15 +3349,18 @@ describe("SwarmsTab — Confirm personas (Production Redesign)", () => {
     ];
     await reachConfirm();
 
-    fireEvent.click(screen.getByTestId("new-swarm-confirm-add-existing"));
+    const addPersona = screen.getByRole("button", { name: "Add persona" });
+    fireEvent.click(addPersona);
+    const picker = within(screen.getByRole("dialog"));
+    expect(picker.getAllByRole("button")[0]).toHaveTextContent("New persona");
     fireEvent.click(screen.getByRole("button", { name: /^add zoe$/i }));
 
     const reused = await screen.findByTestId("new-swarm-reused-personas");
     expect(reused).toHaveTextContent("Zoe");
-    // Nothing left to offer, so the affordance goes rather than opening empty.
-    expect(
-      screen.queryByTestId("new-swarm-confirm-add-existing"),
-    ).not.toBeInTheDocument();
+    expect(addPersona).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(addPersona);
+    expect(screen.getByRole("button", { name: "New persona" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^add zoe$/i })).toBeNull();
   });
 
   it("names the primary Start swarm, with Back beside it", async () => {
@@ -3188,7 +3379,7 @@ describe("SwarmsTab — expanded persona card is the editor, not the list row", 
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
-    fireEvent.click(screen.getAllByTestId("new-swarm-persona-compact")[0]);
+    editReviewedPersona();
     return screen.findByTestId("new-swarm-persona-detail");
   }
 
@@ -3204,13 +3395,8 @@ describe("SwarmsTab — expanded persona card is the editor, not the list row", 
     // Save changes is the one control the header carries.
     expect(within(detail).getByTestId("new-swarm-persona-save")).toBeVisible();
 
-    // Remove is still one click away, on the sibling row.
-    expect(
-      within(screen.getAllByTestId("new-swarm-persona-compact")[0]).getByRole(
-        "button",
-        { name: /^remove persona /i },
-      ),
-    ).toBeVisible();
+    fireEvent.click(within(detail).getByTestId("new-swarm-persona-save"));
+    expect(screen.getByRole("button", { name: /^remove persona /i })).toBeVisible();
   });
 
   it("takes focus on open, so Escape has somewhere to fire from", async () => {
@@ -3275,7 +3461,7 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
     pickExistingPersona(/include ana/i);
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     return screen.findByTestId("new-swarm-persona-detail");
   }
 
@@ -3326,6 +3512,49 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
     );
   });
 
+  it("keeps a saved persona draft until the author confirms a switch", async () => {
+    const user = userEvent.setup();
+    existingPersonas = [ANA, { ...ANA, _id: "persona-bo", name: "Bo" }];
+    personaJourneys = [JOURNEY];
+    openDescribe();
+    pickExistingPersona(/include ana/i);
+    pickExistingPersona(/include bo/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    const personas = await screen.findByTestId("new-swarm-reused-personas");
+    const ana = within(personas).getByRole("button", { name: /ana/i });
+    const bo = within(personas).getByRole("button", { name: /bo/i });
+    editReviewedPersona(ana);
+
+    const role = screen.getByLabelText("Persona role");
+    fireEvent.change(role, { target: { value: "Finance ops" } });
+    fireEvent.click(ana);
+    expect(role).toHaveValue("Finance ops");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    bo.focus();
+    await user.keyboard("{Enter}");
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Discard persona changes?",
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Keep editing" }),
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(role).toHaveValue("Finance ops");
+    await waitFor(() => expect(bo).toHaveFocus());
+
+    await user.keyboard("{Enter}");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Discard changes" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(bo).toHaveAttribute("aria-current", "true");
+    await waitFor(() => expect(bo).toHaveFocus());
+    expect(updatePersonaMock).not.toHaveBeenCalled();
+
+    editReviewedPersona(ana);
+    expect(screen.getByLabelText("Persona role")).toHaveValue("Ops");
+  });
+
   /**
    * Escape is a CANCEL for a reused persona, not just a collapse.
    *
@@ -3356,7 +3585,7 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
     );
 
     // Reopening shows the stored persona, not the abandoned draft.
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     const reopened = await screen.findByTestId("new-swarm-persona-detail");
     expect(within(reopened).getByLabelText("Persona role")).toHaveValue("Ops");
   });
@@ -3400,7 +3629,7 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
       pickExistingPersona(/include ana/i);
       fireEvent.click(screen.getByTestId("new-swarm-continue"));
       const personas = await screen.findByTestId("new-swarm-reused-personas");
-      await waitFor(() => expect(personas).toHaveTextContent("1 goal"));
+      await waitFor(() => expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent("1 goal"));
 
       expect(
         within(personas).getByTestId("new-swarm-persona-compact"),
@@ -3427,9 +3656,7 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
         screen.queryByText(/Different server group/),
       ).not.toBeInTheDocument();
 
-      fireEvent.click(
-        within(personas).getByTestId("new-swarm-persona-compact"),
-      );
+      editReviewedPersona(within(personas).getByTestId("new-swarm-persona-compact"));
       const detail = await screen.findByTestId("new-swarm-persona-detail");
       expect(within(detail).getByLabelText("Goal")).toHaveValue("Reconcile");
     },
@@ -3449,9 +3676,11 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
 
     const personas = await screen.findByTestId("new-swarm-reused-personas");
-    await waitFor(() =>
-      expect(within(personas).getAllByText(/1 goal/)).toHaveLength(2),
-    );
+    await waitFor(() => expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent("1 goal"));
+    for (const choice of within(personas).getAllByTestId("new-swarm-persona-compact")) {
+      fireEvent.click(choice);
+      expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent("1 goal");
+    }
     expect(
       screen.getAllByTestId("new-swarm-confirm-env-move-warning"),
     ).toHaveLength(1);
@@ -3468,8 +3697,8 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
     setEnvironments([]);
     const view = render(createFlowTab());
     expect(
-      screen.getByTestId("new-swarm-environments-picker"),
-    ).toHaveTextContent("pick env");
+      screen.getByTestId("new-swarm-clients-picker"),
+    ).toHaveTextContent(/no clients/i);
 
     hostsRef.current = [{ hostId: "host-1", name: "Claude" }];
     setEnvironments([
@@ -3487,8 +3716,8 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByTestId("new-swarm-environments-picker"),
-      ).toHaveTextContent("1 env"),
+        screen.getByTestId("new-swarm-clients-picker"),
+      ).toHaveTextContent(/claude/i),
     );
   });
 });
@@ -3546,7 +3775,7 @@ describe("SwarmsTab: Confirm with the environments flag off", () => {
       "Some existing goals were written for a different setup",
     );
     const personas = screen.getByTestId("new-swarm-reused-personas");
-    await waitFor(() => expect(personas).toHaveTextContent("1 goal"));
+    await waitFor(() => expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent("1 goal"));
     expect(
       within(personas).getByTestId("new-swarm-persona-compact"),
     ).toHaveTextContent("Ana");
@@ -3576,7 +3805,7 @@ describe("SwarmsTab: Confirm with the environments flag off", () => {
     await waitFor(() =>
       expect(
         screen.getByTestId("new-swarm-launch-session-estimate"),
-      ).toHaveTextContent("2 conversations"),
+      ).toHaveTextContent(/2 conversations/i),
     );
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
@@ -3596,7 +3825,7 @@ describe("SwarmsTab: Confirm with the environments flag off", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
 
     const personas = await screen.findByTestId("new-swarm-reused-personas");
-    await waitFor(() => expect(personas).toHaveTextContent("1 goal"));
+    await waitFor(() => expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent("1 goal"));
     expect(
       screen.queryByTestId("new-swarm-confirm-env-move-warning"),
     ).not.toBeInTheDocument();
@@ -3680,19 +3909,16 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       message: "Sponsored conversations changed.",
     });
 
-  it("shows how many conversations are sponsored and how many use org credits before launch", async () => {
+  it("shows how many conversations MCPJam covers in the conversation total", async () => {
     fundingPreviewMock.mockResolvedValue(
       supported([previewRun(1, 1)], { remaining: 1 }),
     );
     await openReusedConfirm();
 
+    const totals = screen.getByTestId("new-swarm-conversation-total");
     expect(
-      await screen.findByTestId("new-swarm-funding-split"),
-    ).toHaveTextContent("1 sponsored · 1 uses org credits");
-    // Why some use credits: the allowance ran short.
-    expect(
-      screen.getByTestId("new-swarm-funding-explanation"),
-    ).toHaveTextContent(/allowance covers 1 more conversation/i);
+      await within(totals).findByTestId("new-swarm-sponsored-coverage"),
+    ).toHaveTextContent(/^1 Covered by MCPJam$/);
     // The preview asked about exactly the run the launch will create, as the
     // swarm the launch makes it (a one-conversation goal would otherwise preview
     // as user testing, never sponsored, and launch sponsored).
@@ -3700,12 +3926,9 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     expect(fundingPreviewMock.mock.calls[0]![1]).toEqual([
       expect.objectContaining({ journeyRefId: "j-1", kind: "swarm" }),
     ]);
-    expect(screen.getByTestId("new-swarm-funding")).not.toHaveTextContent(
-      /free|guarantee/i,
-    );
   });
 
-  it("explains a credit-funded target that cannot be sponsored", async () => {
+  it("omits the coverage pill for a credit-funded target with zero sponsorship", async () => {
     fundingPreviewMock.mockResolvedValue({
       supported: true,
       remaining: 500,
@@ -3723,19 +3946,16 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     });
     await openReusedConfirm();
 
-    expect(
-      await screen.findByTestId("new-swarm-funding-split"),
-    ).toHaveTextContent("2 conversations use org credits");
-    expect(
-      screen.getByTestId("new-swarm-funding-explanation"),
-    ).toHaveTextContent(
-      /can't use sponsored conversations \(it runs a coding-agent harness\)/i,
-    );
+    await waitFor(() => expect(fundingPreviewMock).toHaveBeenCalled());
+    expect(screen.queryByTestId("new-swarm-sponsored-coverage"))
+      .not.toBeInTheDocument();
   });
 
   it("shows nothing when sponsorship does not apply, and holds each run to the server's preview", async () => {
     await openReusedConfirm();
-    expect(screen.queryByTestId("new-swarm-funding")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("new-swarm-sponsored-coverage"),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
@@ -3750,7 +3970,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       supported([previewRun(1, 0), previewRun(0, 1)]),
     );
     await openReusedConfirm(2);
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
@@ -3765,7 +3985,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
   it("goes back to Confirm when the split moved before anything started, and launches again on the new one", async () => {
     fundingPreviewMock.mockResolvedValueOnce(supported([previewRun(1, 0)]));
     await openReusedConfirm();
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
 
     // By the time the person launches, the allowance is gone.
     fundingPreviewMock.mockResolvedValue(supported([previewRun(0, 1)]));
@@ -3777,18 +3997,16 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     expect(
       await screen.findByTestId("new-swarm-funding-notice"),
     ).toHaveTextContent(
-      /1 conversation will now use org credits[\s\S]*press continue to launch/i,
+      /1 conversation will now use org credits[\s\S]*select start swarm to launch/i,
     );
     expect(
       screen.queryByTestId("new-swarm-running-step"),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/no runs were launched/i)).not.toBeInTheDocument();
-    // The new split is on screen, and launching again goes ahead with it.
-    await waitFor(() =>
-      expect(screen.getByTestId("new-swarm-funding-split")).toHaveTextContent(
-        "1 conversation uses org credits",
-      ),
-    );
+    // The notice explains the new funding and launching again goes ahead.
+    expect(
+      screen.queryByTestId("new-swarm-sponsored-coverage"),
+    ).not.toBeInTheDocument();
     const refusedKey = lastLaunch().idempotencyKey;
     await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
@@ -3803,7 +4021,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
   it("says it couldn't confirm the split when the launch could not be priced", async () => {
     fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
     await openReusedConfirm();
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
     launchSwarmRunMock.mockRejectedValueOnce(funding409(null));
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
@@ -3811,7 +4029,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     expect(
       await screen.findByTestId("new-swarm-funding-notice"),
     ).toHaveTextContent(
-      /couldn't confirm the sponsored conversations[\s\S]*nothing has launched/i,
+      /couldn't confirm how many conversations MCPJam covers[\s\S]*swarm hasn’t started/i,
     );
     expect(
       screen.queryByTestId("new-swarm-running-step"),
@@ -3826,7 +4044,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     );
     await openNewGoalsConfirm();
     expect(
-      screen.queryByTestId("new-swarm-funding-split"),
+      screen.queryByTestId("new-swarm-sponsored-coverage"),
     ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
@@ -3848,13 +4066,13 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       { _id: "j-1", name: "Saved goal", goal: "Existing goal text" },
     ];
     await openNewGoalsConfirm();
-    fireEvent.click(screen.getByTestId("new-swarm-confirm-add-existing"));
+    fireEvent.click(screen.getByRole("button", { name: "Add persona" }));
     fireEvent.click(screen.getByRole("button", { name: /^add ana$/i }));
-    await screen.findByTestId("new-swarm-funding-split");
+    expect(
+      await screen.findByTestId("new-swarm-sponsored-coverage"),
+    ).toHaveTextContent(/^1 Covered by MCPJam$/);
+    expect(screen.queryByText("Coverage for saved goals")).not.toBeInTheDocument();
     await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
-    expect(screen.getByTestId("new-swarm-funding-pending")).toHaveTextContent(
-      "Doesn't include your 2 new goals yet.",
-    );
   }
 
   it("a mixed swarm sends the count shown for its existing goals, in one click", async () => {
@@ -3883,7 +4101,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
 
     expect(
       await screen.findByTestId("new-swarm-funding-notice"),
-    ).toHaveTextContent(/couldn't confirm the sponsored conversations/i);
+    ).toHaveTextContent(/couldn't confirm how many conversations MCPJam covers/i);
     await waitFor(() =>
       expect(alertText()).toMatch(/Goal service unavailable/),
     );
@@ -3892,7 +4110,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
   it("on a 409 for the first run: keeps the goals, refreshes the split and explains", async () => {
     fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
     await openReusedConfirm();
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
     launchSwarmRunMock.mockRejectedValueOnce(firstRunRefused(notStarted("j-1")));
     const readsBefore = fundingPreviewMock.mock.calls.length;
 
@@ -3925,7 +4143,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       supported([previewRun(1, 0), previewRun(1, 0)]),
     );
     await openReusedConfirm(2);
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
     launchSwarmRunMock.mockRejectedValueOnce(
       firstRunRefused([
         { goalId: "j-1", status: "failed", error: "Network down" },
@@ -3946,7 +4164,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       supported([previewRun(1, 0), previewRun(1, 0)]),
     );
     await openReusedConfirm(2);
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
     launchSwarmRunMock.mockResolvedValueOnce(
       launchingReply([
         { goalId: "j-1", status: "started", runId: "run-1" },
@@ -4002,7 +4220,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       supported([previewRun(1, 0), previewRun(1, 0), previewRun(1, 0)]),
     );
     await openReusedConfirm(3);
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
     launchSwarmRunMock.mockResolvedValueOnce(
       launchingReply([
         { goalId: "j-1", status: "started", runId: "run-1" },
@@ -4048,7 +4266,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /more iterations for refund chaser/i,
+        name: /more conversations per goal for refund chaser/i,
       }),
     );
 
@@ -4103,10 +4321,12 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     );
     await openNewGoalsConfirm();
     // Before any goal exists the set is editable.
-    expect(
-      screen.getAllByRole("button", { name: /^remove persona/i }),
-    ).toHaveLength(2);
-    expect(screen.getByTestId("new-swarm-add-persona")).toBeInTheDocument();
+    for (const choice of screen.getAllByTestId("new-swarm-persona-compact")) {
+      fireEvent.click(choice);
+      expect(screen.getByRole("button", { name: /^remove persona/i })).toBeVisible();
+    }
+    fireEvent.click(screen.getByRole("button", { name: /^refund chaser/i }));
+    expect(screen.getByRole("button", { name: "Add persona" })).toBeInTheDocument();
     expect(
       screen.queryByTestId("new-swarm-confirm-locked"),
     ).not.toBeInTheDocument();
@@ -4119,10 +4339,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       screen.queryByRole("button", { name: /^remove persona/i }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId("new-swarm-add-persona"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("new-swarm-confirm-add-existing"),
+      screen.queryByRole("button", { name: "Add persona" }),
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("new-swarm-confirm-locked")).toHaveTextContent(
       /goals are already set/i,
@@ -4130,7 +4347,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     // The counters stay live: they reach the preview and the launch.
     expect(
       screen.getByRole("button", {
-        name: /more iterations for refund chaser/i,
+        name: /more conversations per goal for refund chaser/i,
       }),
     ).toBeEnabled();
 
@@ -4184,7 +4401,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     await screen.findByTestId("new-swarm-running-step");
     expect(launchSwarmRunMock).toHaveBeenCalledTimes(2);
     expect(
-      screen.getByTestId("new-swarm-running-launch-notice"),
+      await screen.findByTestId("new-swarm-running-launch-notice"),
     ).toHaveTextContent(
       "Launched 1 run. Part of this launch failed: Goal service unavailable.",
     );
@@ -4289,7 +4506,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /more iterations for refund chaser/i,
+        name: /more conversations per goal for refund chaser/i,
       }),
     );
 
@@ -4319,7 +4536,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     );
     fireEvent.click(
       screen.getByRole("button", {
-        name: /more iterations for refund chaser/i,
+        name: /more conversations per goal for refund chaser/i,
       }),
     );
 
@@ -4333,7 +4550,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
   it("locks a reused-only swarm the same way once its first launch attempt stopped", async () => {
     fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
     await openReusedConfirm(1);
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
     expect(
       screen.getByRole("button", { name: /remove ana from this swarm/i }),
     ).toBeInTheDocument();
@@ -4348,7 +4565,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       screen.queryByRole("button", { name: /remove ana from this swarm/i }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId("new-swarm-confirm-add-existing"),
+      screen.queryByRole("button", { name: "Add persona" }),
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("new-swarm-confirm-locked")).toBeInTheDocument();
   });
