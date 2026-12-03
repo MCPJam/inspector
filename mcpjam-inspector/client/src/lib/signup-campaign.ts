@@ -114,19 +114,17 @@ export async function withSignupCampaignClaim(
   }
 }
 
-export function acknowledgeSignupCampaign({ expiresAt }: SignupCampaign) {
+export function acknowledgeSignupCampaign({ expiresAt }: SignupCampaign): void {
   try {
     // The website has already checked expiry against its own clock. Keep the
     // watermark for one full visit window. Newer visits still pass immediately.
-    if (consumedThrough() >= expiresAt) return true;
+    if (consumedThrough() >= expiresAt) return;
     document.cookie =
       receiptName +
       "=" +
       expiresAt +
       "; Path=/; Max-Age=1800; Secure; SameSite=Lax";
-    return consumedThrough() >= expiresAt;
   } catch {
     // A failed receipt write leaves cross-tab deduplication to the backend.
-    return false;
   }
 }
