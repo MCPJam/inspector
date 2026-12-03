@@ -93,17 +93,32 @@ const PRODUCTION_WORKFLOWS_BY_NAME = new Map(
     { path, ...workflow },
   ]),
 );
+const PRODUCTION_WORKFLOW_EVENTS = new Set(
+  [...PRODUCTION_WORKFLOWS.values()].flatMap(({ events }) => events),
+);
 
-function candidateWorkflow(event, repository) {
+function candidateRun(event, repository) {
   const run = event?.workflow_run;
-  const workflow = PRODUCTION_WORKFLOWS_BY_NAME.get(run?.name);
   if (
     !run ||
     repository !== PRODUCTION_REPOSITORY ||
     event?.repository?.full_name !== repository ||
     run.head_repository?.full_name !== repository ||
     run.head_branch !== "main" ||
-    !workflow?.events.includes(run.event)
+    !PRODUCTION_WORKFLOW_EVENTS.has(run.event)
+  ) {
+    return null;
+  }
+  return run;
+}
+
+function candidateWorkflow(run, metadata) {
+  const workflow = PRODUCTION_WORKFLOWS_BY_NAME.get(metadata?.name);
+  if (
+    metadata?.id !== run.workflow_id ||
+    !workflow ||
+    metadata.path !== workflow.path ||
+    !workflow.events.includes(run.event)
   ) {
     return null;
   }
@@ -181,19 +196,21 @@ export function buildDeploymentNotification(
   event,
   { repository, serverUrl, workflowPath, jobs },
 ) {
-  const candidate = candidateWorkflow(event, repository);
+  const run = candidateRun(event, repository);
+  const workflow = PRODUCTION_WORKFLOWS.get(workflowPath);
   if (
-    !candidate ||
-    candidate.workflow.path !== workflowPath ||
+    !run ||
+    !workflow ||
+    !workflow.events.includes(run.event) ||
     !Array.isArray(jobs) ||
-    !Number.isSafeInteger(candidate.run.id) ||
-    candidate.run.id < 1
+    !Number.isSafeInteger(run.id) ||
+    run.id < 1
   ) {
     return null;
   }
 
   const problems = [];
-  for (const expectedJob of candidate.workflow.jobs) {
+  for (const expectedJob of workflow.jobs) {
     const job = jobs.find((item) => item.name === expectedJob.name);
     const expected = isExpectedJob(expectedJob, jobs);
     // Discord can finish green when its provisioning guard skips the rollout.
@@ -221,7 +238,7 @@ export function buildDeploymentNotification(
   const baseUrl = httpsBaseUrl(serverUrl);
   if (!baseUrl) return null;
   const runUrl = new URL(
-    `/${PRODUCTION_REPOSITORY}/actions/runs/${candidate.run.id}`,
+    `/${PRODUCTION_REPOSITORY}/actions/runs/${run.id}`,
     baseUrl,
   );
   const details = problems
@@ -231,7 +248,7 @@ export function buildDeploymentNotification(
     kind: problems.some(({ outcome }) => outcome !== "was skipped")
       ? "failed"
       : "skipped",
-    text: `:rotating_light: *${candidate.workflow.name}* production deployment: ${details}.\n<${runUrl.href}|View workflow run>`,
+    text: `:rotating_light: *${workflow.name}* production deployment: ${details}.\n<${runUrl.href}|View workflow run>`,
   };
 }
 
@@ -245,9 +262,8 @@ export async function fetchDeploymentNotification(
     fetchImpl = fetch,
   },
 ) {
-  const candidate = candidateWorkflow(event, repository);
-  if (!candidate) return null;
-  const run = candidate.run;
+  const run = candidateRun(event, repository);
+  if (!run) return null;
   if (
     !Number.isSafeInteger(run.id) ||
     run.id < 1 ||
@@ -260,17 +276,12 @@ export async function fetchDeploymentNotification(
   }
 
   const prefix = `repos/${PRODUCTION_REPOSITORY}/actions`;
-  const workflow = await getGitHubJson(
+  const metadata = await getGitHubJson(
     `${prefix}/workflows/${run.workflow_id}`,
     { apiUrl, token, fetchImpl },
   );
-  if (
-    workflow.id !== run.workflow_id ||
-    workflow.name !== candidate.workflow.name ||
-    workflow.path !== candidate.workflow.path
-  ) {
-    return null;
-  }
+  const candidate = candidateWorkflow(run, metadata);
+  if (!candidate) return null;
 
   const jobsByName = new Map();
   for (let attempt = run.run_attempt; attempt >= 1; attempt -= 1) {
@@ -310,7 +321,7 @@ export async function fetchDeploymentNotification(
   return buildDeploymentNotification(event, {
     repository,
     serverUrl,
-    workflowPath: workflow.path,
+    workflowPath: candidate.workflow.path,
     jobs: [...jobsByName.values()],
   });
 }
