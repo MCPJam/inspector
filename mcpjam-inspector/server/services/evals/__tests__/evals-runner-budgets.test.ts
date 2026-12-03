@@ -502,6 +502,11 @@ describe.each(["local", "hosted"] as const)(
         capacity?: boolean;
         capacityAbort?: boolean;
         modelFree?: boolean;
+        attemptId?: string;
+        attemptIdForIteration?: (iterationId: string) => string | undefined;
+        activeAttemptId?: string;
+        replacementVerdictOnStaleWrite?: boolean;
+        cancel?: boolean;
       } = {},
     ) {
       vi.useFakeTimers();
@@ -534,7 +539,12 @@ describe.each(["local", "hosted"] as const)(
         status: "pending",
         result: "pending",
       })) as Array<Record<string, any>>;
+      const abortController = new AbortController();
       const recorder = {
+        executionAttemptIdFor: vi.fn(
+          (iterationId: string) =>
+            options.attemptIdForIteration?.(iterationId) ?? options.attemptId,
+        ),
         startIteration: vi.fn(
           async ({ iterationNumber }) => rows[iterationNumber - 1]._id,
         ),
@@ -555,11 +565,28 @@ describe.each(["local", "hosted"] as const)(
         ),
         mutation: vi.fn(async () => ({})),
         action: vi.fn(async (name, args) => {
+          const lifecycleWrite =
+            name === "testSuites:updateTestIteration" &&
+            (args.status === "timed_out" || args.status === "cancelled");
+          const row = rows.find((candidate) => candidate._id === args.iterationId)!;
+          if (
+            options.replacementVerdictOnStaleWrite &&
+            options.activeAttemptId &&
+            lifecycleWrite &&
+            args.attemptId !== options.activeAttemptId
+          ) {
+            Object.assign(row, { status: "completed", result: "passed" });
+          }
+          if (
+            options.activeAttemptId &&
+            lifecycleWrite &&
+            args.attemptId &&
+            args.attemptId !== options.activeAttemptId
+          ) {
+            throw new Error("stale execution attempt");
+          }
           if (name === "testSuites:updateTestIteration")
-            Object.assign(
-              rows.find((row) => row._id === args.iterationId)!,
-              args,
-            );
+            Object.assign(row, args);
         }),
       };
       const manager = {
@@ -575,6 +602,10 @@ describe.each(["local", "hosted"] as const)(
       let calls = 0;
       executeStepsMock.mockImplementation(async ({ isAborted }) => {
         calls += 1;
+        if (options.cancel) {
+          abortController.abort(new Error("cancelled by test"));
+          return { cancelled: true };
+        }
         if (calls === 2) {
           // The engine cooperates by returning cancellation, not by throwing.
           await new Promise<void>((resolve) => {
@@ -683,6 +714,7 @@ describe.each(["local", "hosted"] as const)(
         convexClient,
         convexHttpUrl: "https://example.convex.site",
         convexAuthToken: "token",
+        abortSignal: options.cancel ? abortController.signal : undefined,
         mcpClientManager: manager,
         executionBudgets: {
           ...defaultEvalExecutionBudgets(),
@@ -760,6 +792,105 @@ describe.each(["local", "hosted"] as const)(
       }
     });
 
+    it("forwards the admitted attempt after resolving a delayed timeout row", async () => {
+      const attemptIdForIteration = vi.fn((iterationId: string) =>
+        iterationId === "iter-2" ? "attempt-current" : undefined,
+      );
+      const { convexClient } = await startRun({
+        capacityAbort: true,
+        attemptIdForIteration,
+      });
+      const timeoutWrites = convexClient.action.mock.calls.filter(
+        (call) =>
+          call[0] === "testSuites:updateTestIteration" &&
+          (call[1] as Record<string, unknown>).status === "timed_out",
+      );
+      expect(timeoutWrites).toEqual(
+        expect.arrayContaining([
+          expect.arrayContaining([
+            "testSuites:updateTestIteration",
+            expect.objectContaining({
+              iterationId: "iter-2",
+              attemptId: "attempt-current",
+            }),
+          ]),
+        ]),
+      );
+      expect(attemptIdForIteration).toHaveBeenCalledWith("iter-2");
+    });
+
+    it("keeps an old deadline callback from replacing the new verdict", async () => {
+      const attemptIdForIteration = vi.fn((iterationId: string) =>
+        iterationId === "iter-2" ? "attempt-old" : "attempt-current",
+      );
+      const { convexClient, rows } = await startRun({
+        capacityAbort: true,
+        attemptIdForIteration,
+        activeAttemptId: "attempt-current",
+        replacementVerdictOnStaleWrite: true,
+      });
+      const timeoutWrite = convexClient.action.mock.calls.find(
+        (call) =>
+          call[0] === "testSuites:updateTestIteration" &&
+          (call[1] as Record<string, unknown>).status === "timed_out" &&
+          (call[1] as Record<string, unknown>).iterationId === "iter-2",
+      );
+      expect(rows[1]).toMatchObject({ status: "completed", result: "passed" });
+      expect(timeoutWrite?.[1]).toMatchObject({ attemptId: "attempt-old" });
+      expect(attemptIdForIteration).toHaveBeenCalledWith("iter-2");
+    });
+
+    it("rejects a stale cancellation without replacing the new verdict", async () => {
+      const attemptIdForIteration = vi.fn(() => "attempt-old");
+      const { convexClient, rows } = await startRun({
+        cancel: true,
+        attemptIdForIteration,
+        activeAttemptId: "attempt-current",
+        replacementVerdictOnStaleWrite: true,
+      });
+      const cancelWrites = convexClient.action.mock.calls.filter(
+        (call) =>
+          call[0] === "testSuites:updateTestIteration" &&
+          (call[1] as Record<string, unknown>).status === "cancelled",
+      );
+
+      expect(rows[0]).toMatchObject({ status: "completed", result: "passed" });
+      expect(cancelWrites).toEqual(
+        expect.arrayContaining([
+          expect.arrayContaining([
+            "testSuites:updateTestIteration",
+            expect.objectContaining({ attemptId: "attempt-old" }),
+          ]),
+        ]),
+      );
+      expect(attemptIdForIteration).toHaveBeenCalledWith("iter-1");
+    });
+
+    it("fences cancellation writes and leaves unversioned rows unversioned", async () => {
+      const attemptIdForIteration = vi.fn(() => "attempt-current");
+      const { convexClient } = await startRun({
+        cancel: true,
+        attemptIdForIteration,
+      });
+      const cancelWrite = convexClient.action.mock.calls.find(
+        (call) =>
+          call[0] === "testSuites:updateTestIteration" &&
+          (call[1] as Record<string, unknown>).status === "cancelled",
+      );
+      expect(cancelWrite?.[1]).toMatchObject({
+        attemptId: "attempt-current",
+        status: "cancelled",
+      });
+
+      const legacyRun = await startRun({ capacityAbort: true });
+      const legacyTimeout = legacyRun.convexClient.action.mock.calls.find(
+        (call) =>
+          call[0] === "testSuites:updateTestIteration" &&
+          (call[1] as Record<string, unknown>).status === "timed_out",
+      );
+      expect(legacyTimeout?.[1]).not.toHaveProperty("attemptId");
+    });
+
     it("isolates iteration 2 and completes iterations 1 and 3", async () => {
       const { rows, recorder } = await startRun();
       expect(rows.map((row) => row.status)).toEqual([
@@ -787,13 +918,25 @@ describe.each(["local", "hosted"] as const)(
     });
 
     it("restores abort-the-run behavior under the compatibility switch", async () => {
-      const { recorder } = await startRun({ killSwitch: true });
+      const { recorder, convexClient } = await startRun({
+        killSwitch: true,
+        attemptId: "attempt-compat",
+      });
       expect(recorder.finalize).toHaveBeenCalledWith(
         expect.objectContaining({
           status: "timed_out",
           stopReason: "iteration_timeout",
         }),
       );
+      expect(
+        convexClient.action.mock.calls.some(
+          (call) =>
+            call[0] === "testSuites:updateTestIteration" &&
+            (call[1] as Record<string, unknown>).status === "timed_out" &&
+            (call[1] as Record<string, unknown>).attemptId ===
+              "attempt-compat",
+        ),
+      ).toBe(true);
     });
 
     it("keeps completed evidence and finalizes the run deadline for the backend sweep", async () => {
@@ -1024,6 +1167,8 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
       recorder: {
         startIteration: vi.fn(async () => row._id),
         beginExecutionAttempt: vi.fn(async () => {}),
+        executionAttemptIdFor: (iterationId: string) => `attempt-${iterationId}`,
+        hostConfigIdFor: () => "host-1",
         finishIteration: vi.fn(async (args) => Object.assign(row, args)),
         finalize: vi.fn(async () => {}),
       },

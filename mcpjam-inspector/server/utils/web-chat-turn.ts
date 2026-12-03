@@ -115,7 +115,10 @@ import {
   resolveTurnRuntimeSecrets,
 } from "./harness/runtime-secrets.js";
 import { createSecretScrubber } from "./secrets/secret-scrubber.js";
-import type { HarnessSessionCommitPayload } from "./harness/harness-session-state.js";
+import {
+  assertChatHarnessSessionCommit,
+  type HarnessCallerSessionCommitPayload,
+} from "./harness/harness-session-state.js";
 import type { BoxSkillsResult } from "./harness/box-skills-writer.js";
 import { getHarnessAdapter } from "./harness/registry.js";
 import {
@@ -1456,8 +1459,10 @@ export async function streamChatTurn(
     return async (
       fullHistory: ModelMessage[],
       turnTrace: PersistedTurnTrace,
-      harnessSessionCommit?: HarnessSessionCommitPayload,
+      harnessSessionCommit?: HarnessCallerSessionCommitPayload,
     ) => {
+      const chatHarnessSessionCommit =
+        assertChatHarnessSessionCommit(harnessSessionCommit);
       if (prepared.connectionsAtTurn)
         turnTrace = {
           ...turnTrace,
@@ -1499,9 +1504,11 @@ export async function streamChatTurn(
           : persist.getAuthorization;
         authHeader = getAuthorization ? await getAuthorization() : runtime.authHeader;
       } catch (error) {
-        const status = error instanceof WebRouteError ? error.status : undefined;
+        const status =
+          error instanceof WebRouteError ? error.status : undefined;
         logger.warn("Chat save authorization unavailable", {
-          status, errorName: error instanceof Error ? error.name : typeof error,
+          status,
+          errorName: error instanceof Error ? error.name : typeof error,
         });
         authorizationFailure = { status };
       }
@@ -1590,9 +1597,7 @@ export async function streamChatTurn(
           ? {
               directVisibility: persist.directVisibility,
               ...(persist.rewind ? { rewind: persist.rewind } : {}),
-              ...(persist.multiModel
-                ? { multiModel: persist.multiModel }
-                : {}),
+              ...(persist.multiModel ? { multiModel: persist.multiModel } : {}),
               resumeConfig: {
                 ...(persist.executionTarget
                   ? { executionTarget: persist.executionTarget }
@@ -1666,7 +1671,9 @@ export async function streamChatTurn(
             // no page tools" is a different fact from "we do not know", and the
             // pane says something different about each.
             ...(pageToolsAtTurn ? { pageToolsAtTurn } : {}),
-            ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
+            ...(persist.eventAtTurn
+              ? { eventAtTurn: persist.eventAtTurn }
+              : {}),
           };
         })(),
         ...(persist.expectedVersion !== undefined
@@ -1674,7 +1681,9 @@ export async function streamChatTurn(
           : {}),
         // §3: chat-backed harness resume-state commit, applied atomically with
         // the transcript inside the ingest mutation.
-        ...(harnessSessionCommit ? { harnessSessionCommit } : {}),
+        ...(chatHarnessSessionCommit
+          ? { harnessSessionCommit: chatHarnessSessionCommit }
+          : {}),
         forwardHeaders: pickEnrichmentHeaders(c.req.raw.headers),
       };
       return await persistChatSessionToConvex(persistOptions, c);
