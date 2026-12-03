@@ -35,8 +35,8 @@ function chargeNote(preview: PlanChangePreview) {
 
 /**
  * For an org that already pays: shows Stripe's prorated preview, then sends
- * the owner to Stripe's billing portal, which confirms the change and charges
- * it now (interval changes) or on the next invoice (same-interval upgrades).
+ * the owner to Stripe's billing portal, which charges the prorated amount
+ * when they confirm there.
  */
 export function PaidPlanChange(props: {
   organizationId: string;
