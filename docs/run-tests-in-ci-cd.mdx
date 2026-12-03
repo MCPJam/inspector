@@ -241,7 +241,7 @@ A failed job blocks a merge only when GitHub requires it. The job appears in Git
 3. Turn on **Require status checks to pass before merging** (in a ruleset, **Require status checks to pass**).
 4. Add the job name from the workflow you added, for example `mcp-evals`.
 
-The hosted eval workflow skips pull requests from forks, because forks don't receive your secrets. GitHub counts a skipped required job as passing, so a fork's pull request can merge without running evals. Review those pull requests by hand, or run the evals on a branch in your repository before merging.
+The hosted eval workflow skips pull requests from forks and from Dependabot, because they don't receive your secrets. GitHub counts a skipped required job as passing, so those pull requests can merge without running evals. Review those pull requests by hand, or run the evals on a branch in your repository before merging.
 
 <Warning>
   A branch in your repository that contains a fork's changes runs that code with your repository's secrets, including `MCPJAM_API_KEY`. The pull request can change `package.json`, install scripts, the workflow file or the eval files. Review those changes before you push the branch.
