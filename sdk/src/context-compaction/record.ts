@@ -85,6 +85,56 @@ function digestableUserText(message: ContextCompactionMessage): string {
     .join("");
 }
 
+function userMediaFingerprint(value: unknown): string | undefined {
+  const object = asObject(value);
+  if (!object || (object.type !== "file" && object.type !== "image")) {
+    return undefined;
+  }
+  const media = object.data ?? object.url;
+  let bytes: Uint8Array;
+  if (typeof media === "string") {
+    const match = /^data:[^;,]+;base64,([A-Za-z0-9+/]*={0,2})$/.exec(media);
+    if (!match) return "unrepresentable";
+    try {
+      bytes = Uint8Array.from(atob(match[1]!), (character) =>
+        character.charCodeAt(0)
+      );
+    } catch {
+      return "unrepresentable";
+    }
+  } else if (media instanceof Uint8Array) {
+    bytes = media;
+  } else if (media instanceof ArrayBuffer) {
+    bytes = new Uint8Array(media);
+  } else {
+    return "unrepresentable";
+  }
+  const mediaType = typeof object.mediaType === "string" ? object.mediaType : "";
+  const encodedBytes = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+  return `${mediaType}:${encodedBytes}`;
+}
+
+function digestableUserMedia(message: ContextCompactionMessage): {
+  fingerprints: string[];
+  unverifiable: boolean;
+} {
+  const fingerprints: string[] = [];
+  let unverifiable = false;
+  for (const part of messageParts(message)) {
+    const object = asObject(part);
+    if (object?.type !== "file" && object?.type !== "image") continue;
+    const fingerprint = userMediaFingerprint(part);
+    if (!fingerprint || fingerprint === "unrepresentable") {
+      unverifiable = true;
+    } else {
+      fingerprints.push(fingerprint);
+    }
+  }
+  return { fingerprints, unverifiable };
+}
+
 function digestableToolCalls(message: ContextCompactionMessage): {
   toolCallId: string;
   toolName: string;
@@ -108,11 +158,26 @@ function digestableToolCalls(message: ContextCompactionMessage): {
 
 function digestableMessage(message: ContextCompactionMessage): string {
   const role = typeof message.role === "string" ? message.role : "";
+  const userMedia =
+    role === "user" ? digestableUserMedia(message).fingerprints : [];
   return JSON.stringify({
     role,
     userText: role === "user" ? digestableUserText(message) : "",
+    ...(userMedia.length > 0 ? { userMedia } : {}),
     toolCalls: role === "assistant" ? digestableToolCalls(message) : [],
   });
+}
+
+function hasUnverifiableUserMedia(
+  messages: readonly ContextCompactionMessage[],
+  covers: number
+): boolean {
+  return messages
+    .slice(0, covers)
+    .some(
+      (message) =>
+        message.role === "user" && digestableUserMedia(message).unverifiable
+    );
 }
 
 async function prefixDigests(
@@ -287,6 +352,7 @@ export async function findLatestRecord(
   const digests = await prefixDigests(messages);
   for (let index = candidates.length - 1; index >= 0; index -= 1) {
     const record = candidates[index];
+    if (hasUnverifiableUserMedia(messages, record.covers)) continue;
     if (digests[record.covers] === record.digest) return record;
   }
   return undefined;

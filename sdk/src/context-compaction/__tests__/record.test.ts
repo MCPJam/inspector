@@ -63,6 +63,38 @@ describe("context compaction records", () => {
     expect(
       await digestContextCompactionPrefix(changedToolCall, 4)
     ).not.toBe(original);
+
+    const changedToolArguments = [...contextCompactionFixtureMessages];
+    changedToolArguments[3] = {
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "call-1",
+          toolName: "search",
+          input: { query: "different options" },
+        },
+      ],
+    };
+    expect(
+      await digestContextCompactionPrefix(changedToolArguments, 4)
+    ).toBe(original);
+
+    const changedToolOutput = [...contextCompactionFixtureMessages];
+    changedToolOutput[4] = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-1",
+          toolName: "search",
+          output: "A different result.",
+        },
+      ],
+    };
+    expect(
+      await digestContextCompactionPrefix(changedToolOutput, 4)
+    ).toBe(original);
   });
 
   it("creates a record for a whole leading prefix", async () => {
@@ -146,6 +178,67 @@ describe("context compaction records", () => {
     const changed = [...messages];
     changed[0] = { role: "user", content: "Different request." };
     expect(await findLatestRecord(changed)).toBeUndefined();
+  });
+
+  it("binds signed summaries to user media across model and UI histories", async () => {
+    const image = "data:image/png;base64,AQID";
+    const messages = [
+      {
+        role: "user",
+        content: [{ type: "file", mediaType: "image/png", data: image }],
+      },
+    ];
+    const record = await createContextCompactionRecord(messages, "Image summary", 1);
+    const signed = await signContextCompactionRecord(record, signingKey, binding);
+    const options = { ...binding, keys: [signingKey], requireSignature: true };
+    const uiHistory = [
+      {
+        role: "user",
+        parts: [{ type: "file", mediaType: "image/png", url: image }],
+      },
+      {
+        role: "assistant",
+        parts: [
+          {
+            type: "text",
+            text: "Done.",
+            providerMetadata: { mcpjam: { compaction: signed } },
+          },
+        ],
+      },
+    ];
+
+    expect(await findLatestRecord(uiHistory, options)).toEqual(signed);
+    const edited = [
+      {
+        ...uiHistory[0],
+        parts: [
+          { type: "file", mediaType: "image/png", url: "data:image/png;base64,AQIE" },
+        ],
+      },
+      uiHistory[1],
+    ];
+    expect(await findLatestRecord(edited, options)).toBeUndefined();
+  });
+
+  it("does not reuse records when covered user media cannot be fingerprinted", async () => {
+    const messages = [
+      { role: "user", parts: [{ type: "file", mediaType: "image/png", url: "https://example.test/image.png" }] },
+    ];
+    const record = await createContextCompactionRecord(messages, "Image summary", 1);
+    const signed = await signContextCompactionRecord(record, signingKey, binding);
+    const history = [
+      ...messages,
+      { role: "assistant", parts: [{ type: "text", text: "Done.", providerMetadata: { mcpjam: { compaction: signed } } }] },
+    ];
+
+    expect(
+      await findLatestRecord(history, {
+        ...binding,
+        keys: [signingKey],
+        requireSignature: true,
+      }),
+    ).toBeUndefined();
   });
 
   it("requires and validates signatures before accepting browser records", async () => {
