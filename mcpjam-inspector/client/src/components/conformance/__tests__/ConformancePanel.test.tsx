@@ -2719,6 +2719,49 @@ describe("ConformanceTab", () => {
       );
     });
 
+    it("lets the logging capability check use its own tool", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      const capabilityTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs for Logging capability declared",
+      });
+      expect(
+        screen.getAllByRole("combobox", {
+          name: "Tool that emits logs for Logging capability declared",
+        }),
+      ).toHaveLength(1);
+      expect(
+        screen.getByRole("combobox", { name: "Tool that emits logs" }),
+      ).toBeInTheDocument();
+      await user.click(capabilityTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+
+      const sharedTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs",
+      });
+      await user.click(sharedTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() =>
+        expect(mockRunProtocol).toHaveBeenCalledWith(
+          "alpha",
+          expect.objectContaining({
+            probes: {
+              logProbe: { toolName: "echo" },
+              loggingCapabilityProbe: { toolName: "weather" },
+            },
+          }),
+        ),
+      );
+    });
+
     it("lists the tool's own arguments as fields", async () => {
       const user = userEvent.setup();
       await openProtocolChecks();
@@ -2901,8 +2944,13 @@ describe("ConformanceTab", () => {
       // add two more.
       expect(screen.getAllByText("Needs input")).toHaveLength(13);
       expect(
-        screen.getByRole("combobox", { name: "Tool that emits logs" }),
+        screen.getByRole("combobox", {
+          name: "Tool that emits logs for Logging capability declared",
+        }),
       ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("combobox", { name: "Tool that emits logs" }),
+      ).toBeNull();
       expect(
         screen.getByRole("combobox", { name: "Tool to check output" }),
       ).toBeInTheDocument();
@@ -2912,25 +2960,56 @@ describe("ConformanceTab", () => {
       ).toBeNull();
     });
 
-    it("asks for a logging tool but no output tool on 2025-03-26", async () => {
-      await toStep2("2025-03-26");
-      const header = screen.getByRole("button", {
-        name: /^Protocol.*checks selected$/,
-      });
-      expect(
-        within(header).getByText(inputBadge("1 optional check needs input")),
-      ).toBeInTheDocument();
-      fireEvent.click(header);
-      expect(
-        screen.getByRole("combobox", { name: "Tool that emits logs" }),
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByRole("combobox", { name: "Tool to check output" }),
-      ).toBeNull();
-      expect(
-        screen.queryByRole("checkbox", { name: "Run Tool Output Schema Honored" }),
-      ).toBeNull();
-    });
+    it.each(["auto", "2025-03-26"])(
+      "uses one S005 picker and routes it alone on %s",
+      async (pin) => {
+        const user = userEvent.setup();
+        setupSuccessfulRunMocks();
+        await toStep2(pin);
+        const header = screen.getByRole("button", {
+          name: /^Protocol.*checks selected$/,
+        });
+        if (pin === "2025-03-26") {
+          expect(
+            within(header).getByText(inputBadge("1 optional check needs input")),
+          ).toBeInTheDocument();
+        }
+        fireEvent.click(header);
+        if (pin === "2025-03-26") {
+          expect(
+            screen.queryByRole("combobox", { name: "Tool to check output" }),
+          ).toBeNull();
+          expect(
+            screen.queryByRole("checkbox", {
+              name: "Run Tool Output Schema Honored",
+            }),
+          ).toBeNull();
+        }
+        const capabilityTool = screen.getByRole("combobox", {
+          name: "Tool that emits logs for Logging capability declared",
+        });
+        expect(
+          screen.getAllByRole("combobox", {
+            name: "Tool that emits logs for Logging capability declared",
+          }),
+        ).toHaveLength(1);
+        expect(
+          screen.queryByRole("combobox", { name: "Tool that emits logs" }),
+        ).toBeNull();
+        await user.click(capabilityTool);
+        await user.click(
+          screen.getByRole("option", {
+            name: toolOption("echo", "read-only"),
+          }),
+        );
+        fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+        await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+        const sent = mockRunProtocol.mock.calls[0]![1];
+        expect(sent.probes).toEqual({
+          loggingCapabilityProbe: { toolName: "echo" },
+        });
+      },
+    );
 
     it.each(["2025-06-18", "2025-11-25"])(
       "asks for the output tool on %s, where the rule exists too",
@@ -2952,7 +3031,9 @@ describe("ConformanceTab", () => {
           screen.getByRole("combobox", { name: "Tool to check output" }),
         ).toBeInTheDocument();
         expect(
-          screen.getByRole("combobox", { name: "Tool that emits logs" }),
+          screen.getByRole("combobox", {
+            name: "Tool that emits logs for Logging capability declared",
+          }),
         ).toBeInTheDocument();
       },
     );
@@ -3340,7 +3421,7 @@ describe("ConformanceTab", () => {
       // and the level.
       expect(
         screen.getByRole("checkbox", {
-          name: "Use the tool from Logging capability declared",
+          name: "Use the tool from Logs Require A Log Level",
         }),
       ).toBeChecked();
       expect(
@@ -3389,13 +3470,15 @@ describe("ConformanceTab", () => {
       await user.click(
         screen.getByRole("option", { name: toolOption("echo", "read-only") }),
       );
-      fireEvent.click(
-        screen.getByRole("checkbox", { name: "Run Logs Require A Log Level" }),
-      );
-
       const inherit = screen.getByRole("checkbox", {
-        name: "Use the tool from Logging capability declared",
+        name: "Use the tool from Logs Require A Log Level",
       });
+      expect(
+        screen.getByRole("checkbox", { name: "Run Logging capability declared" }),
+      ).toBeChecked();
+      expect(
+        screen.getByRole("checkbox", { name: "Run Logs Require A Log Level" }),
+      ).toBeChecked();
       const adviceTool = screen.getByRole("combobox", {
         name: "Tool that emits logs for Log Level Filtering",
       });
@@ -3416,12 +3499,6 @@ describe("ConformanceTab", () => {
         logProbe: { toolName: "echo" },
         logLevelOverride: { toolName: "weather" },
       });
-      expect(mockRunProtocol.mock.calls[0]![1].checkIds).toContain(
-        "logging-capability-declared",
-      );
-      expect(mockRunProtocol.mock.calls[0]![1].checkIds).not.toContain(
-        "modern-logs-require-log-level",
-      );
     });
 
     it("drops and brings back the advice with the suite's box", async () => {

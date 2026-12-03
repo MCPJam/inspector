@@ -13,6 +13,10 @@ function context(options: {
   capabilities?: Record<string, unknown>;
   logCount?: number;
   logProbe?: { toolName: string; arguments?: Record<string, unknown> };
+  loggingCapabilityProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
   levelSetupFails?: boolean;
   toolIsError?: boolean;
   toolThrows?: boolean;
@@ -63,6 +67,7 @@ function context(options: {
       era: options.era,
       checkTimeout: 1_000,
       logProbe: options.logProbe,
+      loggingCapabilityProbe: options.loggingCapabilityProbe,
     },
     initializationInfo: {
       serverCapabilities: options.capabilities ?? {},
@@ -74,6 +79,21 @@ function context(options: {
 }
 
 describe("logging-capability-declared", () => {
+  it("uses its own logging tool when one is configured", async () => {
+    const test = context({
+      era: "legacy",
+      capabilities: { logging: {} },
+      logCount: 1,
+      logProbe: { toolName: "shared-log" },
+      loggingCapabilityProbe: { toolName: "capability-log" },
+    });
+
+    const result = await CHECK.run(test.ctx);
+
+    expect(result.status).toBe("passed");
+    expect(test.calls).toEqual([{ name: "capability-log", arguments: {} }]);
+  });
+
   it("passes when a legacy server declares logging and sends a log", async () => {
     const test = context({
       era: "legacy",

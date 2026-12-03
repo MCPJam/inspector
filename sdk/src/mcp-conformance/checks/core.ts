@@ -203,7 +203,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       "Servers that send log messages must declare the logging capability.",
     async run(ctx) {
       const startedAt = Date.now();
-      const probe = ctx.config.logProbe;
+      const probe = ctx.config.loggingCapabilityProbe ?? ctx.config.logProbe;
       if (!probe) {
         return couldNotRunResult(
           this,

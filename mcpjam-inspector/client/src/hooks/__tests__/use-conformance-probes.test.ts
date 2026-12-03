@@ -18,6 +18,7 @@ import {
 
 const logProbe = { toolName: "echo", arguments: { message: "hi" } };
 const inputRequiredProbe = { toolName: "ask" };
+const loggingCapabilityProbe = { toolName: "capability-log" };
 const tasksProbe = {
   toolName: "long-job",
   arguments: { seconds: 2 },
@@ -79,6 +80,16 @@ describe("probesForRun", () => {
     ).toEqual({ logProbe });
     // With the advice left out too, it is not sent.
     expect(probesForRun({ logProbe }, ["ping"], "2026-07-28", [])).toEqual({});
+  });
+
+  it("routes the capability check's tool separately from modern logging", () => {
+    const probes = { logProbe, loggingCapabilityProbe };
+    expect(
+      probesForRun(probes, ["logging-capability-declared"], "2025-03-26"),
+    ).toEqual(probes);
+    expect(
+      probesForRun(probes, ["modern-logs-require-log-level"], "2026-07-28"),
+    ).toEqual({ logProbe });
   });
 
   it("maps each check to the tool it calls", () => {
@@ -152,6 +163,27 @@ describe("probesAfterRun", () => {
       probesAfterRun({ tasksProbe }, { tasksProbe: other }, {}, "auto"),
     ).toEqual({ tasksProbe: other });
   });
+
+  it("keeps the capability override unless that check ran", () => {
+    const saved = { loggingCapabilityProbe };
+    const draft = { loggingCapabilityProbe: { toolName: "new-capability-log" } };
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-logs-require-log-level"] },
+        "2026-07-28",
+      ),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["logging-capability-declared"] },
+        "2025-03-26",
+      ),
+    ).toEqual(draft);
+  });
 });
 
 describe("useConformanceProbeStore", () => {
@@ -174,6 +206,18 @@ describe("useConformanceProbeStore", () => {
     unmount();
     const next = renderHook(() => useConformanceProbeStore());
     expect(next.result.current.probesFor("alpha")).toEqual({ tasksProbe });
+  });
+  it("persists the capability check's separate logging tool", () => {
+    const { result, unmount } = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      result.current.setProbes("alpha", { loggingCapabilityProbe }),
+    );
+    expect(readStoredProbes("alpha")).toEqual({ loggingCapabilityProbe });
+    unmount();
+    const next = renderHook(() => useConformanceProbeStore());
+    expect(next.result.current.probesFor("alpha")).toEqual({
+      loggingCapabilityProbe,
+    });
   });
   it("isolates names inherited from Object", () => {
     const { result } = renderHook(() => useConformanceProbeStore());

@@ -77,6 +77,8 @@ export interface ConformanceProbes {
    * `tasksOverrides`.
    */
   logLevelOverride?: ConformanceProbe;
+  /** The logging-capability check's tool, used instead of `logProbe`. */
+  loggingCapabilityProbe?: ConformanceProbe;
 }
 
 /**
@@ -159,7 +161,7 @@ export function runnableSelection(
 
 export type ConformanceProbeKey = Exclude<
   keyof ConformanceProbes,
-  "tasksOverrides" | "logLevelOverride"
+  "tasksOverrides" | "logLevelOverride" | "loggingCapabilityProbe"
 >;
 
 export const PROBE_KEYS = [
@@ -191,10 +193,7 @@ const PROTOCOL_PROBE_CHECKS: Record<
  */
 const TASKS_PROBE_CHECKS = MCP_TASKS_TOOL_CHECK_IDS;
 
-/**
- * The checks, and advice, each probe is called for. The first one picked shows
- * the tool field; the others point to it.
- */
+/** The checks and advice each shared probe may call. */
 export const PROBE_CHECKS: Record<ConformanceProbeKey, readonly string[]> = {
   ...PROTOCOL_PROBE_CHECKS,
   tasksProbe: TASKS_PROBE_CHECKS,
@@ -231,7 +230,8 @@ export const LOG_LEVEL_ADVICE: MCPReadinessId = "readiness-log-level-filtering";
 
 /** The logging check whose tool the log level filtering advice inherits. */
 export const LOGS_CHECK: MCPCheckId = "modern-logs-require-log-level";
-const LOGGING_CAPABILITY_CHECK: MCPCheckId = "logging-capability-declared";
+export const LOGGING_CAPABILITY_CHECK: MCPCheckId =
+  "logging-capability-declared";
 
 function isAdvice(id: string): id is MCPReadinessId {
   return Object.hasOwn(READINESS_ERAS, id);
@@ -277,10 +277,29 @@ export function protocolProbesFor(
   probes: ConformanceProbes,
   protocolCheckIds?: readonly string[],
 ): ConformanceProbes {
-  if (!probes.logLevelOverride || logLevelOverrideApplies(protocolCheckIds))
+  const capabilityProbeApplies =
+    protocolCheckIds === undefined ||
+    protocolCheckIds.includes(LOGGING_CAPABILITY_CHECK);
+  const adviceProbeApplies = logLevelOverrideApplies(protocolCheckIds);
+  if (
+    (!probes.loggingCapabilityProbe || capabilityProbeApplies) &&
+    (!probes.logLevelOverride || adviceProbeApplies)
+  )
     return probes;
-  const { logLevelOverride: _unused, ...rest } = probes;
-  return rest;
+  const {
+    loggingCapabilityProbe: _unusedCapabilityProbe,
+    logLevelOverride: _unusedAdviceProbe,
+    ...rest
+  } = probes;
+  return {
+    ...rest,
+    ...(capabilityProbeApplies && probes.loggingCapabilityProbe
+      ? { loggingCapabilityProbe: probes.loggingCapabilityProbe }
+      : {}),
+    ...(adviceProbeApplies && probes.logLevelOverride
+      ? { logLevelOverride: probes.logLevelOverride }
+      : {}),
+  };
 }
 
 /** The probe a check calls, if it calls one. */
@@ -354,7 +373,9 @@ export function probeInputStatus(
     ? (probes.tasksOverrides?.[checkId] ?? probes.tasksProbe)
     : checkId === LOG_LEVEL_ADVICE
       ? (probes.logLevelOverride ?? probes.logProbe)
-      : probes[key];
+      : checkId === LOGGING_CAPABILITY_CHECK
+        ? (probes.loggingCapabilityProbe ?? probes.logProbe)
+        : probes[key];
   return probe?.toolName ? "set" : "missing";
 }
 
@@ -400,6 +421,13 @@ export function probesForRun(
         probeRuns(key, pin, checkIds, readinessIds),
     ).map((key) => [key, probes[key]]),
   ) as ConformanceProbes;
+  const capabilityProbe = protocolProbesFor(probes, checkIds)
+    .loggingCapabilityProbe;
+  if (
+    capabilityProbe &&
+    runsWithPin(LOGGING_CAPABILITY_CHECK, pin, checkIds, readinessIds)
+  )
+    sent.loggingCapabilityProbe = capabilityProbe;
   const override = protocolProbesFor(probes, checkIds).logLevelOverride;
   if (
     override?.toolName.trim() &&
@@ -493,6 +521,14 @@ export function probesAfterRun(
   picked: ConformanceSelection | undefined,
   pin: ProtocolVersionPin,
 ): ConformanceProbes {
+  const capabilityProbeRan = runsWithPin(
+    LOGGING_CAPABILITY_CHECK,
+    pin,
+    picked?.protocol,
+  );
+  const capabilityProbe = capabilityProbeRan
+    ? draft.loggingCapabilityProbe
+    : saved.loggingCapabilityProbe;
   return {
     ...Object.fromEntries(
       PROBE_KEYS.flatMap((key) => {
@@ -507,6 +543,7 @@ export function probesAfterRun(
     ...(draft.logLevelOverride
       ? { logLevelOverride: draft.logLevelOverride }
       : {}),
+    ...(capabilityProbe ? { loggingCapabilityProbe: capabilityProbe } : {}),
   } as ConformanceProbes;
 }
 
@@ -545,6 +582,9 @@ export function storedSelection(
 export function protocolProbeFields(probes: ConformanceProbes | undefined) {
   return {
     ...(probes?.logProbe ? { logProbe: probes.logProbe } : {}),
+    ...(probes?.loggingCapabilityProbe
+      ? { loggingCapabilityProbe: probes.loggingCapabilityProbe }
+      : {}),
     ...(probes?.logLevelOverride
       ? { logLevelFilteringProbe: probes.logLevelOverride }
       : {}),
@@ -561,6 +601,7 @@ export type ProtocolSuiteRequest = Pick<
   | "checkIds"
   | "readinessIds"
   | "logProbe"
+  | "loggingCapabilityProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
@@ -576,6 +617,7 @@ export function protocolSdkFields(
   | "checkIds"
   | "readinessIds"
   | "logProbe"
+  | "loggingCapabilityProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "fixtures"
@@ -584,6 +626,9 @@ export function protocolSdkFields(
     ...(request.checkIds ? { checkIds: request.checkIds } : {}),
     ...(request.readinessIds ? { readinessIds: request.readinessIds } : {}),
     ...(request.logProbe ? { logProbe: request.logProbe } : {}),
+    ...(request.loggingCapabilityProbe
+      ? { loggingCapabilityProbe: request.loggingCapabilityProbe }
+      : {}),
     ...(request.logLevelFilteringProbe
       ? { logLevelFilteringProbe: request.logLevelFilteringProbe }
       : {}),

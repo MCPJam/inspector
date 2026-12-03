@@ -35,6 +35,7 @@ import {
 import { ConformanceToolArgs } from "./ConformanceToolArgs";
 import { acceptsEmptyToolArguments } from "./conformance-tool-input";
 import {
+  LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   PROBE_CHECKS,
   probeKeyFor,
@@ -586,11 +587,10 @@ export function CheckToolField({
 }
 
 /**
- * What a check or advice row shows under it for its probe: the field, under
- * the first picked one that calls the tool. The log level filtering advice,
- * when the logging check is picked too, shows its own field filled with the
- * logging check's tool, plus its log level. Nothing for a row that calls no
- * tool or is not picked.
+ * What a check or advice row shows under it for its probe. The shared logging
+ * field belongs to the first picked non-S005 consumer; S005 has its own field.
+ * The log level filtering advice, when a logging check is picked too, shows
+ * its own field filled with the shared tool, plus its log level.
  *
  * `onValidChange` names the probe, or the advice, whose input it validates.
  */
@@ -610,14 +610,21 @@ export function ProbeCheckExtra({
   probes: ConformanceProbes;
   onProbesChange: (probes: ConformanceProbes) => void;
   onValidChange?: (
-    part: ConformanceProbeKey | "answers" | typeof LOG_LEVEL_ADVICE,
+    part:
+      | ConformanceProbeKey
+      | "answers"
+      | typeof LOG_LEVEL_ADVICE
+      | typeof LOGGING_CAPABILITY_CHECK,
     valid: boolean,
   ) => void;
 }) {
   const key = probeKeyFor(checkId);
   if (!key || key === "tasksProbe" || !isPicked(checkId)) return null;
   const owner = PROBE_CHECKS[key].find(
-    (id) => checkTitle(id) !== undefined && isPicked(id),
+    (id) =>
+      (key !== "logProbe" || id !== LOGGING_CAPABILITY_CHECK) &&
+      checkTitle(id) !== undefined &&
+      isPicked(id),
   );
   const probe = probes[key];
   const setProbe = (next: ConformanceProbe | undefined) => {
@@ -627,6 +634,28 @@ export function ProbeCheckExtra({
     onProbesChange(all);
   };
   const showLevel = checkId === LOG_LEVEL_ADVICE;
+  if (checkId === LOGGING_CAPABILITY_CHECK) {
+    return (
+      <CheckToolField
+        probeKey={key}
+        tools={tools}
+        inherited={probe}
+        override={probes.loggingCapabilityProbe}
+        inheritLabel="Use the shared logging tool"
+        checkTitle={checkTitle(checkId)}
+        onOverrideChange={(next) => {
+          const all = { ...probes };
+          if (next) all.loggingCapabilityProbe = next;
+          else delete all.loggingCapabilityProbe;
+          onProbesChange(all);
+        }}
+        onInheritedChange={setProbe}
+        onValidChange={(valid) =>
+          onValidChange?.(LOGGING_CAPABILITY_CHECK, valid)
+        }
+      />
+    );
+  }
   if (owner === checkId) {
     return (
       <ConformanceProbeField

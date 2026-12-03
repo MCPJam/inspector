@@ -337,3 +337,23 @@ describe("conformanceSuiteConfigs", () => {
     });
   });
 });
+
+describe("the logging capability check's own tool", () => {
+  it("routes its probe separately from the shared logging probe", () => {
+    const logProbe = { toolName: "modern-log" };
+    const loggingCapabilityProbe = { toolName: "capability-log" };
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: {
+          protocol: [
+            "logging-capability-declared",
+            "modern-logs-require-log-level",
+          ],
+        },
+        probes: { logProbe, loggingCapabilityProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ logProbe, loggingCapabilityProbe });
+  });
+});

@@ -11,6 +11,7 @@ import type {
 } from "../mcp-client-manager/index.js";
 import type { McpProtocolVersion } from "../mcp-client-manager/mcp-protocol-version.js";
 import type { Tool } from "@modelcontextprotocol/client";
+import type { MCPLoggingCapabilityProbe } from "./logging-capability-probe.js";
 
 export const MCP_CHECK_CATEGORIES = [
   "core",
@@ -392,6 +393,8 @@ export interface MCPConformanceConfig {
      */
     level?: MCPLogLevel;
   };
+  /** Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe}. */
+  loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
   /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
@@ -469,6 +472,8 @@ export interface NormalizedMCPConformanceConfig {
     arguments?: Record<string, unknown>;
     level?: MCPLogLevel;
   };
+  /** See {@link MCPConformanceConfig.loggingCapabilityProbe}. */
+  loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;
