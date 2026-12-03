@@ -24,9 +24,6 @@ import {
   Play,
   RotateCcw,
   Shield,
-  ShieldCheck,
-  ShieldX,
-  Terminal,
 } from "lucide-react";
 import { UITools, ToolUIPart, DynamicToolUIPart } from "ai";
 
@@ -82,7 +79,7 @@ import { McpToolResultImagePreviewGrid } from "@/components/chat-v2/shared/mcp-t
 import { webSearchRefusalCodeOf } from "@/lib/web-search-refusal";
 import { WebSearchRefusalNotice } from "./web-search-refusal-notice";
 
-type ApprovalVisualState = "pending" | "approved" | "denied";
+import { ToolApprovalCard, type ApprovalVisualState } from "./tool-approval-card";
 
 export function ToolPart({
   part,
@@ -260,7 +257,6 @@ export function ToolPart({
   const hideDiagnosticsUI = minimalMode;
   const hideAppControls = isDenied;
   const [userExpanded, setUserExpanded] = useState(false);
-  const [paramsExpanded, setParamsExpanded] = useState(false);
   const isExpanded = !hideDiagnosticsUI && userExpanded;
   const [activeDebugTab, setActiveDebugTab] = useState<
     "data" | "state" | "sandbox" | "context" | null
@@ -902,7 +898,10 @@ export function ToolPart({
         <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
           Error
         </div>
-        <div className="rounded border border-destructive/40 bg-destructive/10 p-2 text-destructive">
+        <div
+          data-ph-no-capture
+          className="ph-no-capture rounded border border-destructive/40 bg-destructive/10 p-2 text-destructive"
+        >
           {errorText}
         </div>
       </div>
@@ -930,122 +929,21 @@ export function ToolPart({
 
   if (needsApproval) {
     return (
-      <div className="text-xs">
-        <div className="flex flex-col gap-2 w-full">
-          <div
-            className={cn(
-              "flex w-full items-center gap-3 pl-3.5 pr-1.5 py-1.5 rounded-full border",
-              approvalVisualState === "approved"
-                ? "border-success/40 bg-success/10"
-                : approvalVisualState === "denied"
-                ? "border-destructive/40 bg-destructive/10"
-                : "border-border/60 bg-muted/30",
-            )}
-          >
-            <span className="inline-flex items-center gap-1.5 text-muted-foreground text-[12px] shrink-0">
-              <Terminal className="h-3 w-3" />
-              <span>Run</span>
-            </span>
-            <span className="font-mono text-[13px] text-foreground truncate min-w-0 shrink-0 max-w-[40%]">
-              {displayLabel}
-            </span>
-            {harnessTarget && (
-              <span
-                data-testid="tool-approval-target"
-                className="min-w-0 truncate font-mono text-[12px] text-muted-foreground"
-                title={harnessTarget}
-              >
-                {harnessTarget}
-              </span>
-            )}
-            {appToolAttribution && (
-              <span className="inline-flex items-center rounded-full bg-foreground/5 px-1.5 py-0.5 text-[10.5px] text-muted-foreground shrink-0">
-                from {appToolAttribution.appName}
-              </span>
-            )}
-            {pageToolAttribution?.origin && (
-              <span className="inline-flex items-center rounded-full bg-foreground/5 px-1.5 py-0.5 text-[10.5px] text-muted-foreground shrink-0">
-                from {pageToolAttribution.origin.replace(/^https?:\/\//, "")}
-              </span>
-            )}
-
-            {approvalVisualState === "pending" && (
-              <>
-                {paramCount > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setParamsExpanded((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-foreground/5 hover:text-foreground transition-colors cursor-pointer shrink-0"
-                    aria-expanded={paramsExpanded}
-                  >
-                    {paramCount} parameter{paramCount === 1 ? "" : "s"}
-                    <ChevronDown
-                      className={cn(
-                        "h-3 w-3 transition-transform",
-                        paramsExpanded && "rotate-180",
-                      )}
-                    />
-                  </button>
-                ) : (
-                  <span className="px-2 text-[12px] text-muted-foreground/60 shrink-0">
-                    no parameters
-                  </span>
-                )}
-                <span className="ml-auto h-4 w-px bg-border/60 shrink-0" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!approvalId) return;
-                    setApprovalVisualState("approved");
-                    onApprove?.(approvalId);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-[12px] font-semibold text-primary-foreground hover:brightness-110 transition cursor-pointer"
-                >
-                  <Check className="h-3 w-3" />
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!approvalId) return;
-                    setApprovalVisualState("denied");
-                    onDeny?.(approvalId);
-                  }}
-                  className="inline-flex items-center rounded-full px-3 py-1 text-[12px] font-medium text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition cursor-pointer"
-                >
-                  Deny
-                </button>
-              </>
-            )}
-
-            {approvalVisualState === "approved" && (
-              <span className="inline-flex items-center gap-1 px-2 text-[12px] font-medium text-success">
-                <ShieldCheck className="h-3 w-3" />
-                Approved
-              </span>
-            )}
-            {approvalVisualState === "denied" && (
-              <span className="inline-flex items-center gap-1 px-2 text-[12px] font-medium text-destructive">
-                <ShieldX className="h-3 w-3" />
-                Denied
-              </span>
-            )}
-          </div>
-
-          {paramsExpanded && hasInput && approvalVisualState === "pending" && (
-            <div className="w-full rounded-lg border border-border/40 bg-muted/20 max-h-[300px] overflow-auto">
-              <JsonEditor
-                height="100%"
-                viewOnly
-                value={inputData}
-                className="p-2 text-[11px]"
-                collapsible
-                defaultExpandDepth={2}
-              />
-            </div>
-          )}
-        </div>
-      </div>
+      <ToolApprovalCard
+        displayLabel={displayLabel}
+        harnessTarget={harnessTarget}
+        appToolAttribution={appToolAttribution}
+        pageToolAttribution={pageToolAttribution}
+        paramCount={paramCount}
+        hasInput={hasInput}
+        inputData={inputData}
+        visualState={approvalVisualState}
+        onDecision={(approved) => {
+          if (!approvalId) return;
+          setApprovalVisualState(approved ? "approved" : "denied");
+          (approved ? onApprove : onDeny)?.(approvalId);
+        }}
+      />
     );
   }
 

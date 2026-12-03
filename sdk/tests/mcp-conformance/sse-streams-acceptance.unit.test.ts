@@ -5,11 +5,8 @@
  * Nothing in the spec makes a server accept concurrent POSTs: "The client MAY
  * remain connected to multiple SSE streams simultaneously" (2025
  * `basic/transports.mdx`) is a client MAY, which is why Multiple POST Streams
- * was removed. A refused POST therefore costs the server nothing here; a
- * stream it did open must still be readable and, as "The SSE stream SHOULD
- * eventually include a JSON-RPC response for the JSON-RPC request sent in the
- * POST body" asks, carry the response to its own request. Any other event
- * is not enough.
+ * was removed. On accepted streams the check validates complete messages
+ * and their delivery. A clean close without a reply can pass.
  */
 
 import { describe, expect, it } from "vitest";
@@ -25,12 +22,17 @@ const SSE: MCPCheckId = "server-sse-streams-functional";
 
 type Answer =
   | "sse"
+  | "poll"
   | "json"
   | "broken-sse"
   | "429"
   | "throw"
   // A stream that carries only a notification, never the response.
   | "no-answer"
+  | "open-after-answer"
+  | "open-after-answer-with-partial-event"
+  | "partial-at-close"
+  | "silent"
   // A stream that carries the response to some other request's id.
   | "wrong-id"
   // A notification first, then the response to this request.
@@ -51,19 +53,20 @@ function json(
   });
 }
 
-function sse(chunks: Array<string | Error>) {
+function sse(chunks: Array<string | Error>, holdOpen = false, signal?: AbortSignal | null) {
   const encoder = new TextEncoder();
   return new Response(
     new ReadableStream<Uint8Array>({
       start(controller) {
         for (const chunk of chunks) {
           if (chunk instanceof Error) {
-            controller.error(chunk);
+            setTimeout(() => controller.error(chunk), 0);
             return;
           }
           controller.enqueue(encoder.encode(chunk));
         }
-        controller.close();
+        if (!holdOpen) controller.close();
+        else signal?.addEventListener("abort", () => controller.error(signal.reason), { once: true });
       },
     }),
     { status: 200, headers: { "content-type": "text/event-stream" } }
@@ -74,10 +77,15 @@ function sse(chunks: Array<string | Error>) {
  * A 2025 server that declares tools and answers the three concurrent
  * `tools/list` POSTs in the order given by `answers`.
  */
-function server(answers: Answer[], protocolVersion: string) {
+type Resume = (signal?: AbortSignal | null) => Response;
+
+function server(answers: Answer[], protocolVersion: string, resume?: Resume) {
   let next = 0;
   return (async (_input: RequestInfo | URL, init?: RequestInit) => {
     const method = String(init?.method ?? "GET").toUpperCase();
+    if (method === "GET" && resume && new Headers(init?.headers).get("last-event-id") === "poll") {
+      return resume(init?.signal);
+    }
     if (method !== "POST") return new Response(null, { status: 405 });
     const body = JSON.parse(String(init?.body ?? "{}")) as {
       id?: number;
@@ -109,10 +117,22 @@ function server(answers: Answer[], protocolVersion: string) {
     switch (answer) {
       case "sse":
         return sse([frame]);
+      case "poll":
+        return sse(["id: poll\nretry: 0\ndata:\n\n"]);
       case "batched-answer":
         return sse([`id: batch-${body.id}\nretry: 1000\ndata: ${JSON.stringify([reply])}\n\n`]);
       case "no-answer":
         return sse([notice]);
+      case "open-after-answer":
+        return sse([frame.slice(0, -1), frame.slice(-1)], true);
+      case "open-after-answer-with-partial-event":
+      case "partial-at-close":
+        return sse(
+          [frame, 'data: {"jsonrpc":"2.0","method":'],
+          answer === "open-after-answer-with-partial-event",
+        );
+      case "silent":
+        return sse([], true);
       case "wrong-id":
         return sse([
           `data: ${JSON.stringify({ jsonrpc: "2.0", id: 999, result: { tools: [] } })}\n\n`,
@@ -142,12 +162,12 @@ function server(answers: Answer[], protocolVersion: string) {
   }) as typeof fetch;
 }
 
-async function run(answers: Answer[], protocolVersion = "2025-11-25") {
+async function run(answers: Answer[], protocolVersion = "2025-11-25", resume?: Resume) {
   const config = normalizeMCPConformanceConfig({
     serverUrl: "https://acceptance.example.test/mcp",
     protocolVersion,
     checkTimeout: 500,
-    fetchFn: server(answers, protocolVersion),
+    fetchFn: server(answers, protocolVersion, resume),
   });
   const ctx: RawHttpCheckContext = {
     config,
@@ -179,12 +199,13 @@ describe("Functional SSE Streams grades only the streams that came back", () => 
     expect(result.details).toMatchObject({ eventCounts: [1, 1] });
   });
 
-  it("still fails a stream that came back unreadable, whatever happened to the others", async () => {
+  it("warns when an accepted stream breaks during the read", async () => {
     const result = await run(["sse", "broken-sse", "429"]);
 
-    expect(result.status).toBe("failed");
+    expect(result.status).toBe("skipped");
+    expect(result.skipReason).toBe("could-not-run");
     expect(result.error?.message).toContain(
-      "ended without the JSON-RPC response to its request"
+      "An SSE stream was cut off"
     );
     expect(result.details).toMatchObject({
       // The probe varies with the declared capabilities; a failure names it.
@@ -238,23 +259,68 @@ describe("Functional SSE Streams grades only the streams that came back", () => 
   it("judges the JSON answers it got when another POST was refused", async () => {
     const result = await run(["json", "429", "json"]);
 
-    expect(result.status).toBe("passed");
+    // The answers that came back were JSON: allowed, but no stream (16.S1).
+    // One of the three was refused, so the message speaks of the answers.
+    expect(result.skipReason).toBe("not-applicable");
+    expect(result.error?.message).toBe(
+      "No concurrent tools/list request came back as an SSE stream: every answer was JSON, which the spec allows, so there was no stream to check."
+    );
     expect(result.details).toMatchObject({ probeMethod: "tools/list" });
   });
 });
 
 describe("Functional SSE Streams needs each stream to carry its own response", () => {
-  it("fails a readable stream that never sends the response", async () => {
+  it("passes when a readable stream ends without its response", async () => {
     // A complete event arrived, but it is a notification, not the answer.
     const result = await run(["sse", "no-answer", "sse"]);
 
-    expect(result.status).toBe("failed");
-    expect(result.error?.message).toBe(
-      "One or more concurrent SSE streams ended without the JSON-RPC response to its request"
-    );
+    expect(result.status).toBe("passed");
     expect(result.details).toMatchObject({
       eventCounts: [1, 1, 1],
       unansweredStreams: [1],
+    });
+    expect(result.details).not.toHaveProperty("advice");
+  });
+
+  it("keeps a complete reply when the stream stays open past the deadline", async () => {
+    const result = await run(["sse", "open-after-answer", "sse"]);
+
+    expect(result.status).toBe("passed");
+    expect(result.details).toMatchObject({
+      eventCounts: [1, 1, 1],
+      unansweredStreams: [],
+    });
+    expect(result.details).not.toHaveProperty("advice");
+  });
+
+  it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
+    "distinguishes a partial event at the deadline from a server cutoff on %s",
+    async (version) => {
+      const [atDeadline, atClose] = await Promise.all([
+        run(["sse", "open-after-answer-with-partial-event", "sse"], version),
+        run(["sse", "partial-at-close", "sse"], version),
+      ]);
+
+      expect(atDeadline).toMatchObject({
+        status: "passed",
+        details: { eventCounts: [1, 1, 1], unansweredStreams: [] },
+      });
+      expect(atClose).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        error: { message: expect.stringContaining("was cut off") },
+      });
+    },
+  );
+
+  it("warns when a stream stays silent until the deadline", async () => {
+    const result = await run(["sse", "silent", "sse"]);
+
+    expect(result).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: expect.stringContaining("The probe deadline passed") },
+      details: { eventCounts: [1, 0, 1], unansweredStreams: [1] },
     });
   });
 
@@ -262,7 +328,8 @@ describe("Functional SSE Streams needs each stream to carry its own response", (
     const result = await run(["sse", "sse", "wrong-id"]);
 
     expect(result.status).toBe("failed");
-    expect(result.details).toMatchObject({ unansweredStreams: [2] });
+    expect(result.error?.message).toContain("response for a different request");
+    expect(result.details).toMatchObject({ streamIndexes: [2] });
   });
 
   it("passes a stream that sends a notification before its response", async () => {
@@ -280,6 +347,80 @@ describe("Functional SSE Streams needs each stream to carry its own response", (
 });
 
 describe("Functional SSE Streams validates all messages", () => {
+  it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
+    "grades the final polling attempt after a connection reset on %s",
+    async (version) => {
+      const reply = 'data: {"jsonrpc":"2.0","id":1000,"result":{}}\n\n';
+      for (const recovery of ["reset", "HTTP 500", "HTTP 405", "reply", "clean close"]) {
+        let attempts = 0;
+        const result = await run(["poll"], version, () => {
+          if (++attempts === 1 || recovery === "reset") throw new Error("connection reset");
+          if (recovery === "HTTP 500") return new Response(null, { status: 500 });
+          if (recovery === "HTTP 405") return new Response(null, { status: 405 });
+          return sse(recovery === "reply" ? [reply] : []);
+        });
+        expect(attempts).toBe(2);
+        if (recovery === "reset" || recovery === "HTTP 500") {
+          expect(result).toMatchObject({
+            status: "skipped", skipReason: "could-not-run",
+            error: { message: expect.stringContaining(recovery === "reset" ? "connection reset" : "HTTP 500") },
+            details: { unreadStreams: [0] },
+          });
+        } else {
+          expect(result.status).toBe("passed");
+        }
+      }
+    },
+  );
+
+  it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
+    "fails a resumed stream that replays another request's reply in either order on %s",
+    async (version) => {
+      const own = 'data: {"jsonrpc":"2.0","id":1000,"result":{}}\n\n';
+      const other = 'data: {"jsonrpc":"2.0","id":1001,"result":{}}\n\n';
+      for (const chunks of [[other, own], [own, other]]) {
+        const result = await run(["poll", "no-answer", "sse"], version, () => sse(chunks));
+        expect(result).toMatchObject({
+          status: "failed",
+          error: { message: expect.stringContaining("response for a different request") },
+          details: { streamIndexes: [0], eventIndex: chunks.indexOf(other) + 1 },
+        });
+      }
+    },
+  );
+
+  it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
+    "distinguishes a resumed stream cutoff from the probe deadline on %s",
+    async (version) => {
+      const reply = 'data: {"jsonrpc":"2.0","id":1000,"result":{}}\n\n';
+      const partial = 'data: {"jsonrpc":';
+      const [silent, answered, closed, truncated, broken] = await Promise.all([
+        run(["poll"], version, (signal) => sse([], true, signal)),
+        run(["poll"], version, (signal) => sse([reply, partial], true, signal)),
+        run(["poll"], version, () => sse([])),
+        run(["poll"], version, () => sse([reply, partial])),
+        run(["poll"], version, () => sse([reply, new Error("connection reset")])),
+      ]);
+      expect(silent).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        error: { message: expect.stringContaining("deadline") },
+        details: { unansweredStreams: [0] },
+      });
+      expect(answered.status).toBe("passed");
+      expect(closed.status).toBe("passed");
+      for (const result of [truncated, broken]) {
+        expect(result).toMatchObject({
+          status: "skipped",
+          skipReason: "could-not-run",
+          error: { message: expect.stringContaining("cut off") },
+          details: { unansweredStreams: [], eventCounts: [2, 1, 1] },
+        });
+      }
+      expect(broken.details?.readErrors).toEqual(["connection reset", undefined, undefined]);
+    },
+  );
+
   it.each(["{", '{"jsonrpc":"2.0","id":1000}'])(
     "fails for malformed data %s followed by a valid response",
     async (data) => {

@@ -13,14 +13,16 @@
 import { parse, typescript, walk } from "./parse.mjs";
 import { extractUiStrings, isUiFile } from "./ui-strings.mjs";
 
-const SOURCE_EXTENSIONS = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const SOURCE_EXTENSIONS = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$/;
 
 const EXCLUDED_PATH =
   /(?:^|\/)(?:node_modules|dist|build|coverage|\.next|__tests__|__mocks__|__fixtures__|fixtures|e2e|tests?)\//;
 
 // `scripts/slop/` is excluded because it spells out the patterns it counts.
+// Python can't import a dotted module name, so generated Python lives in a
+// `_generated/` package instead of `*.generated.py` files.
 const EXCLUDED_FILE =
-  /\.(?:test|spec|stories|bundled|generated)\.[^/]+$|\.d\.ts$|(?:^|\/)vendor\/|^scripts\/slop\//;
+  /\.(?:test|spec|stories|bundled|generated)\.[^/]+$|\.d\.ts$|(?:^|\/)vendor\/|^scripts\/slop\/|(?:^|\/)_generated\/[^/]+\.py$/;
 
 /** Hand-written, non-test source. Tests are measured separately, not here. */
 export function isMeasuredFile(path) {
@@ -114,6 +116,129 @@ function countCommentLines(text, regex) {
   return count;
 }
 
+/**
+ * A comment that justifies a workaround instead of fixing its cause: a named
+ * hack, a wait for React or the browser to catch up, a deferral by a frame or
+ * tick, or a cause nobody understood. A hack or workaround that the comment
+ * says is avoided ("not", "without", "prevent") does not count.
+ */
+const WORKAROUND =
+  /(?<!\b(?:not|no|without|avoid(?:s|ed|ing)?|prevent(?:s|ed|ing)?)\b[^.]{0,30})\b(?:hack(?:s|y|ish)?|workarounds?)\b|\b(?:wait|yield|defer|delay)(?:s|ed|ing)?\b[^.]{0,40}\b(?:React|the DOM|the browser)\b[^.]{0,30}\b(?:commit|flush|paint|render|settle|catch(?:es)? up)|\b(?:wait|yield|defer|delay)(?:s|ed|ing)?\b[^.]{0,30}\b(?:one|a|the next|another) (?:frame|tick|paint)\b|\b(?:for (?:some|whatever) reason|no idea why|not sure why)\b/i;
+
+/**
+ * A comment that admits a compromise: a failure tolerated (a swallowed
+ * error), a guard for a case believed impossible (belt-and-braces, or a
+ * defensive guard beside `NOT_EXPECTED`), or a shortcut taken on purpose
+ * (deliberately loose, lossy or duplicated). "Best-effort" is left out: it is
+ * the usual name here for a fallback chosen on purpose. The bare words
+ * "deliberately", "intentionally" and "swallow" mostly explain real decisions
+ * or describe input handling here, so each is matched only next to the words
+ * that make it a concession.
+ */
+const COMPROMISE =
+  /(?<!\bnot (?:a |as )?)\bbelt[- ]and[- ](?:braces|suspenders)\b|\b(?:deliberately|intentionally|on purpose)\W+(?:swallow(?:s|ed|ing)?|loose|lossy|duplicat(?:e|es|ed|ing)|(?:ignor(?:e|es|ed|ing)|skip(?:s|ped|ping)?)\W+(?:the |any |this |that |its |a )?(?:errors?|failures?|rejections?|exceptions?|throws?))\b|\bswallow(?:s|ed|ing)?\W+(?:on purpose|deliberately|intentionally)\b|^\s*(?:\/\/|\/\*)\s*swallow\b/i;
+
+const DEFENSIVE =
+  /(?<!\bnot (?:a |as )?)\bdefensive(?::|(?:ly)?\s+(?:guard|branch|check|fallback|invariant|default|catch|continue|skip|clamp|re-?check|no-?op|mixed-version)(?:s|es|ed)?\b)/;
+
+/**
+ * A claim that the guarded case does not happen. "Defensive check for null"
+ * only says what a check does; the same line saying null cannot get there is
+ * what makes the guard a concession instead of handling a real input.
+ */
+const NOT_EXPECTED =
+  /\bshould(?:n't|\s+not|\s+never)\b|\bnever\s+(?:happens?|throws?|occurs?|reach(?:es|ed)?)\b|\b(?:can(?:'t|not)|won't)\s+happen\b|\b(?:unreachable|impossible|unexpected|in practice)\b|\bjust\s+in\s+case\b|\b(?:already|should be)\s+(?:guarded|covered|handled|checked|validated|filtered|rejected|caught|ruled out)\b|\b(?:types?|callers?|schemas?|validators?)\s+(?:already\s+)?(?:reject|rule out|prevent|guarantee|exclude)/;
+
+const WORKAROUND_OR_COMPROMISE = new RegExp(
+  `${WORKAROUND.source}|${COMPROMISE.source}|(?:${DEFENSIVE.source}).*(?:${NOT_EXPECTED.source})|(?:${NOT_EXPECTED.source}).*(?:${DEFENSIVE.source})`,
+  "i",
+);
+
+/**
+ * A link to one third-party bug: an issue or PR number outside `MCPJam/`, or
+ * a bug id. A workaround forced by someone else's bug cannot be fixed here,
+ * and the link is how a reader knows when to remove it. A tracker's home or
+ * docs page names no bug, and our own issues are ours to fix.
+ */
+const UPSTREAM_ISSUE =
+  /https?:\/\/(?!(?:www\.)?github\.com\/mcpjam\/)[^\s"'`)>\]]*?(?:\/(?:issues|pull|bugs?)\/\d+|\/show_bug\.cgi\?(?:[^\s"'`)>\]#]*&)?id=\d+|crbug\.com\/\d+)/i;
+
+const INDENT = /[ \t]*/y;
+
+/**
+ * Lines whose first character sits in a real comment, read from the syntax
+ * tree so a `//` inside a string, a template or JSX text is not one, mapped
+ * to the comment text on that line so code after a block comment closes is
+ * never matched. The scan runs before and after every node and inside every
+ * bracket, which also reaches a comment before a closing brace, where no
+ * node starts.
+ */
+function commentLines(path, text) {
+  const ts = typescript();
+  const tree = parse(path, text);
+  const ranges = new Map();
+  const jsxText = [];
+  const scan = (pos) => {
+    for (const range of ts.getLeadingCommentRanges(text, pos) ?? []) {
+      ranges.set(range.pos, range);
+    }
+  };
+  walk(tree, (node) => {
+    if (ts.isJsxText(node)) {
+      jsxText.push(node);
+      return;
+    }
+    scan(node.pos);
+    scan(node.end);
+    const start = node.getStart(tree);
+    if (!ts.isToken(node) && "{([".includes(text[start])) scan(start + 1);
+  });
+  const lineStarts = tree.getLineStarts();
+  const starts = new Set();
+  const content = new Map();
+  const sorted = [...ranges.values()].sort((a, b) => a.pos - b.pos);
+  for (const { pos, end } of sorted) {
+    if (jsxText.some((node) => pos >= node.pos && pos < node.end)) continue;
+    const first = tree.getLineAndCharacterOfPosition(pos).line;
+    const last = tree.getLineAndCharacterOfPosition(end).line;
+    for (let line = first; line <= last; line += 1) {
+      INDENT.lastIndex = lineStarts[line];
+      const at = lineStarts[line] + INDENT.exec(text)[0].length;
+      if (at >= pos && at < end) starts.add(line);
+      const piece = text.slice(
+        Math.max(pos, lineStarts[line]),
+        Math.min(end, lineStarts[line + 1] ?? text.length),
+      );
+      content.set(line, `${content.get(line) ?? ""} ${piece}`);
+    }
+  }
+  return new Map([...starts].map((line) => [line, content.get(line)]));
+}
+
+/**
+ * Comment lines matching `regex`, except in a run of comment lines that links
+ * `exempt`. Each line is matched on its own, so a claim split across two
+ * lines ("Defensive check" / "This cannot happen") does not count.
+ */
+function countUnexemptCommentLines(path, text, regex, exempt) {
+  const comments = commentLines(path, text);
+  let count = 0;
+  let block = 0;
+  let exempted = false;
+  for (const index of text.split("\n").keys()) {
+    const line = comments.get(index);
+    if (line === undefined) {
+      if (!exempted) count += block;
+      block = 0;
+      exempted = false;
+      continue;
+    }
+    if (exempt.test(line)) exempted = true;
+    if (regex.test(line)) block += 1;
+  }
+  return exempted ? count : count + block;
+}
+
 /** Strings of user-facing copy in a UI file that match `regex`. */
 function countCopy(text, regex) {
   return extractUiStrings(text).filter((item) => regex.test(item.text)).length;
@@ -130,6 +255,134 @@ const FILLER =
  */
 const VAGUE_ERROR =
   /^(?:oops|whoops|uh[- ]oh|something went wrong|an? (?:unexpected |unknown )?error (?:has )?occurred|unknown error|error occurred)\b/i;
+
+const HEX = "#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\\w-])";
+
+/**
+ * A hex color in a string whose role is a color, alone or after a space
+ * (`"1px solid #e4e4e7"`).
+ */
+const HEX_VALUE = new RegExp(`(?<![^\\s(,:[_])${HEX}`, "g");
+
+/** A string that is one hex color and nothing else. */
+const HEX_ONLY = new RegExp(`^\\s*${HEX}\\s*$`);
+
+/**
+ * A hex color in any string where CSS or Tailwind holds it: a Tailwind
+ * arbitrary value (`bg-[#fff]`) or a color-bearing CSS declaration
+ * (`border: 1px solid #ccc`, `--host-bg: #000`).
+ */
+const HEX_IN_CSS = new RegExp(
+  `(?:[[_]|(?:^|[\\s;{])(?:--[\\w-]+|[a-z-]*(?:color|background|border|fill|stroke|shadow|outline)[a-z-]*)\\s*:[^;:]*?)${HEX}`,
+  "g",
+);
+
+/** Words in a prop, property or variable name that say it holds colors or classes. */
+const COLOR_WORDS = new Set(
+  "color colors colour colours fill stroke background bg fg foreground border shadow outline ring tint accent palette theme style styles class gradient stop glow hue".split(
+    " ",
+  ),
+);
+
+/** Words in a name that say a `#...` value is a link, an id or a label. */
+const NOT_COLOR_WORDS = new Set(
+  "href to id hash anchor target key label title alt placeholder path url link route selector".split(
+    " ",
+  ),
+);
+
+/**
+ * A color function with a literal first channel; `hsl(var(--x))` is a token.
+ * `_` may precede it, as inside `shadow-[0_1px_2px_rgba(0,0,0,0.3)]`.
+ */
+const COLOR_FUNCTION =
+  /(?<![A-Za-z0-9-])(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb)\(\s*[\d.]/g;
+
+/** A Tailwind color utility on the default palette, with any variant prefix. */
+const PALETTE_CLASS =
+  /(?<![\w-])(?:bg|text|border(?:-[trblxyse])?|ring(?:-offset)?|outline|divide|from|via|to|fill|stroke|decoration|placeholder|caret|accent|shadow)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|[1-9]00|950)\b/g;
+
+/**
+ * Other hosts' design tokens, host styles and brand tints (ChatGPT, Claude,
+ * ...), copied verbatim so a widget and its host chrome look as they do
+ * there. They define someone else's palette, so MCPJam's roles cannot
+ * replace them, and adding a host template must not trip the ratchet.
+ */
+const HOST_PALETTE_PATH =
+  /^mcpjam-inspector\/client\/src\/(?:config\/[\w-]+-client-context\.ts$|lib\/client-styles\/|lib\/host-ui-metadata\.ts$)/;
+
+const isClientColorCode = (path) =>
+  CLIENT_PATH.test(path) && !HOST_PALETTE_PATH.test(path);
+
+/**
+ * Whether the names a string is assigned to say it holds a color
+ * (`"color"`) or a link, id or label (`"not-color"`). The nearest name with
+ * a role word decides, so `href` inside a `theme` object is a link. The
+ * words of a name split on case (`termBg` gives `term`, `bg`).
+ */
+function nameRole(node) {
+  const ts = typescript();
+  for (let at = node.parent; at && !ts.isStatement(at); at = at.parent) {
+    if (ts.isFunctionLike(at) || ts.isSourceFile(at)) break;
+    const name =
+      ts.isPropertyAssignment(at) ||
+      ts.isJsxAttribute(at) ||
+      ts.isVariableDeclaration(at) ||
+      ts.isParameter(at)
+        ? at.name
+        : ts.isBinaryExpression(at) &&
+            at.operatorToken.kind === ts.SyntaxKind.EqualsToken
+          ? at.left
+          : undefined;
+    if (!name) continue;
+    const spaced = name.getText().replace(/([a-z\d])([A-Z])/g, "$1 $2");
+    const words = spaced.toLowerCase().split(/[^a-z\d]+/);
+    if (words.some((word) => COLOR_WORDS.has(word))) return "color";
+    if (words.some((word) => NOT_COLOR_WORDS.has(word))) return "not-color";
+  }
+  return undefined;
+}
+
+/**
+ * Literal colors in the strings and template text of a JS/TS/JSX/TSX file.
+ * Comments and JSX text are prose, so "order #4521" there never counts. A
+ * hex counts where CSS holds it, in a string whose name says it holds colors
+ * or classes, or as a whole string unless its name says it is a link, an id
+ * or a label, so `href="#feed"` and `"Order: #4521"` do not count.
+ */
+function countColorLiterals(path, text) {
+  const ts = typescript();
+  let count = 0;
+  walk(parse(path, text), (node) => {
+    if (!ts.isStringLiteralLike(node) && !ts.isTemplateLiteralToken(node)) {
+      return;
+    }
+    const value = node.text;
+    const role = nameRole(node);
+    if (role === "color") {
+      count += countMatches(value, HEX_VALUE);
+    } else if (HEX_ONLY.test(value)) {
+      if (role !== "not-color") count += 1;
+    } else count += countMatches(value, HEX_IN_CSS);
+    count += countMatches(value, COLOR_FUNCTION);
+  });
+  return count;
+}
+
+/**
+ * Palette classes in the strings and template text of a JS/TS/JSX/TSX file.
+ * Comments and JSX text describe classes without applying them.
+ */
+function countPaletteClasses(path, text) {
+  const ts = typescript();
+  let count = 0;
+  walk(parse(path, text), (node) => {
+    if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
+      count += countMatches(node.text, PALETTE_CLASS);
+    }
+  });
+  return count;
+}
 
 export const RULES = [
   {
@@ -152,6 +405,18 @@ export const RULES = [
     label: "`@ts-ignore` / `@ts-nocheck` / `@ts-expect-error`",
     count: (text) =>
       countMatches(text, /@ts-(?:ignore|nocheck|expect-error)\b/g),
+  },
+  {
+    // The TypeScript rules can't see Python's suppressions. A `# noqa` that
+    // names its codes (`# noqa: BLE001 - why`) is allowed; a bare one is not.
+    id: "py-suppression",
+    label: "`# type: ignore` / `# pyright: ignore` / bare `# noqa` in Python",
+    appliesTo: (path) => path.endsWith(".py"),
+    count: (text) =>
+      countMatches(
+        text,
+        /#\s*(?:type|pyright):\s*ignore\b|#\s*noqa\b(?!\s*:)/g,
+      ),
   },
   {
     id: "swallowed-catch-callback",
@@ -190,6 +455,22 @@ export const RULES = [
     count: (text, path) => countCalls(path, text, TIMERS),
   },
   {
+    id: "client-color-literal",
+    label:
+      "literal hex / `rgb()` / `hsl()` / `oklch()` colors in inspector client JS/TS (stylesheets are not read)",
+    appliesTo: isClientColorCode,
+    fix: "Use a role token from DESIGN.md: a Tailwind utility such as `bg-card`, `text-muted-foreground` or `border-border`, or `var(--success)` where a style object or SVG attribute needs a value. A color with no role goes into `design-system/src/tokens.css` first (then `npm run design:sync`).",
+    count: (text, path) => countColorLiterals(path, text),
+  },
+  {
+    id: "client-palette-class",
+    label:
+      "raw Tailwind palette classes (`bg-red-500`) in the inspector client",
+    appliesTo: isClientColorCode,
+    fix: "Use the role class instead: `bg-destructive/10 text-destructive` for errors, `text-success`, `text-warning`, `text-info`, `bg-muted text-muted-foreground` for neutral grays. Roles carry their dark-mode value, so no `dark:` twin is needed.",
+    count: (text, path) => countPaletteClasses(path, text),
+  },
+  {
     id: "eslint-disable",
     label: "`eslint-disable` directives",
     count: (text) => countMatches(text, /eslint-disable/g),
@@ -205,6 +486,19 @@ export const RULES = [
     id: "history-comment",
     label: "comments citing a PR number or a date",
     count: (text) => countCommentLines(stripProtocolVersions(text), HISTORY),
+  },
+  {
+    id: "workaround-comment",
+    label:
+      "comments that justify a workaround or compromise (hack, wait for React, swallowed error, defensive guard)",
+    fix: "Fix the cause instead of explaining it: act on the event or state change the code is waiting for, handle or surface the failure instead of swallowing it, and drop a guard for a case the types or callers already rule out. If a third-party bug forces the workaround, link the upstream issue in the same comment.",
+    count: (text, path) =>
+      countUnexemptCommentLines(
+        path,
+        text,
+        WORKAROUND_OR_COMPROMISE,
+        UPSTREAM_ISSUE,
+      ),
   },
   // Copy rules read only the strings a user sees (ui-strings.mjs), so a dash
   // or a sales word in a comment or an identifier does not count.

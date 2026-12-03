@@ -5,7 +5,11 @@ import type {
 } from "../types.js";
 import { CHECK_ERAS } from "../types.js";
 import { jsonRpcResult } from "../raw-http.js";
-import { concurrentProbe, PING_ANSWERED_AS_JSON } from "./concurrent-probe.js";
+import {
+  concurrentProbe,
+  listingAnsweredAsJson,
+  PING_ANSWERED_AS_JSON,
+} from "./concurrent-probe.js";
 import { inspectSseStreamMessages } from "./sse-stream-messages.js";
 import {
   blockedResult,
@@ -548,13 +552,16 @@ export async function runTransportChecks(
               Accept: "text/event-stream, application/json",
             },
             body: probe.body(firstRequestId + index),
+            observeSse: true,
           }).then((response) =>
-            // A polled answer needs a call-back; the three wait at once.
-            resumePolledStream(ctx, response, {
-              sessionId: activeSessionId,
-              protocolVersion: streamVersion,
-              inspectAllMessages: true,
-            }),
+            // A local deadline is not a server handoff to polling.
+            response.bodyTimedOut
+              ? response
+              : resumePolledStream(ctx, response, {
+                  sessionId: activeSessionId,
+                  protocolVersion: streamVersion,
+                  inspectAllMessages: true,
+                }),
           ),
         ),
       );
@@ -635,21 +642,16 @@ export async function runTransportChecks(
                 `None of the three concurrent requests was accepted (${requestErrors.filter((error) => error !== undefined).length} failed before any HTTP answer), so no stream came back to check.`,
                 { ...acceptance, contentTypes },
               )
-            : probe.capability === undefined
-            ? notApplicableResult(
+            : // Every answer was JSON, which the spec allows ("either"
+              // text/event-stream or application/json), so nothing failed, but
+              // no stream was opened: the rule this check grades is about
+              // streams, and a pass would claim SSE works unseen (catalog 16.S1).
+              notApplicableResult(
                 TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                PING_ANSWERED_AS_JSON,
-                { probeMethod: probe.method, contentTypes },
-              )
-            : passedResult(
-                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                Date.now() - multiStreamStartedAt,
-                {
-                  message:
-                    "Concurrent requests returned JSON responses instead of SSE streams",
-                  contentTypes,
-                  ...acceptance,
-                },
+                probe.capability === undefined
+                  ? PING_ANSWERED_AS_JSON
+                  : listingAnsweredAsJson(probe.method),
+                { ...acceptance, contentTypes },
               ),
         );
       } else if (polling.unreadMessage !== undefined) {
@@ -665,40 +667,20 @@ export async function runTransportChecks(
           ),
         );
       } else {
-        const { unansweredStreams, eventCounts, readErrors } = inspection;
-        const allStreamsReadable =
-          readErrors.every((error) => error === undefined) &&
-          unansweredStreams.length === 0;
-
+        const { incompleteMessage, ...evidence } = inspection;
+        const check = TRANSPORT_CHECK_METADATA["server-sse-streams-functional"];
+        const details = {
+          ...acceptance,
+          ...evidence,
+          ...polling.resumedDetail,
+          contentTypes,
+          sseStreamCount: sseResponses.length,
+          sseResponseIndexes: sseResponses.map(({ index }) => index),
+        };
         results.push(
-          allStreamsReadable
-            ? passedResult(
-                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                Date.now() - multiStreamStartedAt,
-                {
-                  eventCounts,
-                  sseStreamCount: sseResponses.length,
-                  ...acceptance,
-                  ...polling.resumedDetail,
-                },
-              )
-            : failedResult(
-                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                Date.now() - multiStreamStartedAt,
-                unansweredStreams.length > 0
-                  ? "One or more concurrent SSE streams ended without the JSON-RPC response to its request"
-                  : "One or more concurrent SSE streams could not be read to the end",
-                {
-                  contentTypes,
-                  ...acceptance,
-                  eventCounts,
-                  unansweredStreams,
-                  readErrors,
-                  sseStreamCount: sseResponses.length,
-                  sseResponseIndexes: sseResponses.map(({ index }) => index),
-                  ...polling.resumedDetail,
-                },
-              ),
+          incompleteMessage
+            ? couldNotRunResult(check, incompleteMessage, details)
+            : passedResult(check, Date.now() - multiStreamStartedAt, details),
         );
       }
     }

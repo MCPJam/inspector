@@ -23,6 +23,12 @@ import {
   isRawTaskShaped,
   sentRequestIds,
 } from "./evidence.js";
+import {
+  completedTaskResultProblem,
+  failedTaskErrorProblem,
+  findRawTaskResults,
+  taskResultPayloadViolations,
+} from "./task-result-payload.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { needsSetupDetails } from "../conformance-input.js";
 
@@ -52,10 +58,17 @@ export async function runReadChecks(context: TaskCheckContext) {
     const stepStartedAt = Date.now();
     const tasks = [...context.inputSnapshots];
     if (finalTask) tasks.push(finalTask);
-    if (wire === "legacy" && createdTaskId) {
-      if (context.legacyCreatedTask) tasks.push(context.legacyCreatedTask);
+    // The raw tasks/get answers on both wires: the client refuses a task
+    // whose ttlMs is not a number, so the decoded view never shows the frames
+    // this check grades (T6.F1). A creation missing fields is T3's (T3.F4).
+    if (createdTaskId) {
       const getIds = sentRequestIds(sent, "tasks/get");
       tasks.push(...findRawTaskStates(received, createdTaskId, getIds));
+    }
+    const sawTaskRead = tasks.length > 0;
+    // A bad legacy creation TTL can fail the check, but passing needs a task read.
+    if (wire === "legacy" && createdTaskId && context.legacyCreatedTask) {
+      tasks.push(context.legacyCreatedTask);
     }
     const observed = tasks.map((task) => validateTaskTtlShape(wire, task));
     const violations = [
@@ -70,7 +83,7 @@ export async function runReadChecks(context: TaskCheckContext) {
           { violations }
         )
       );
-    } else if (!finalTask) {
+    } else if (!sawTaskRead) {
       checks.push(noTask("tasks-ttl-shape"));
     } else {
       const warnings = [
@@ -93,9 +106,27 @@ export async function runReadChecks(context: TaskCheckContext) {
     // for input. Shown on every verdict, so the report says it came first.
     const leg = context.resultLeg;
     const resultCall = leg?.details();
-    if (!finalTask || !createdTaskId) {
+    // 2026-07-28: the client refuses a completed task with no `result` (or a
+    // failed one with no `error`), so the poll stops before the terminal
+    // status. The raw `tasks/get` answer still shows it, and is graded.
+    const rawTerminal =
+      wire === "extension" &&
+      createdTaskId &&
+      finalTask &&
+      !TERMINAL_STATUSES.has(String(finalTask.status))
+        ? findRawTaskStates(
+            received,
+            createdTaskId,
+            sentRequestIds(sent, "tasks/get")
+          )
+            .filter((state) => TERMINAL_STATUSES.has(String(state.status)))
+            .pop()
+        : undefined;
+    const graded: { status?: unknown; result?: unknown; error?: unknown } | undefined =
+      rawTerminal ?? finalTask;
+    if (!finalTask || !graded || !createdTaskId) {
       checks.push(noTask("tasks-inline-result"));
-    } else if (!TERMINAL_STATUSES.has(String(finalTask.status))) {
+    } else if (!TERMINAL_STATUSES.has(String(graded.status))) {
       checks.push(
         couldNotRun(
           "tasks-inline-result",
@@ -113,23 +144,41 @@ export async function runReadChecks(context: TaskCheckContext) {
           resultCall
         )
       );
-    } else if (wire === "extension") {
-      const hasInline =
-        finalTask.status !== "completed" || finalTask.result !== undefined;
-      const failedCarriesError =
-        finalTask.status !== "failed" || isRecord(finalTask.error);
+    } else if (wire === "extension" && graded.status === "cancelled") {
+      // tasks.md:331: a cancelled task comes back with its status and nothing
+      // else. The result and error rules are for completed and failed tasks
+      // (:330, :332), so there is no payload to grade (catalog T7.S1).
       checks.push(
-        hasInline && failedCarriesError
+        notApplicable(
+          "tasks-inline-result",
+          "the task ended cancelled, which carries no result or error to check",
+          { status: graded.status }
+        )
+      );
+    } else if (wire === "extension") {
+      // The inline result is the tools/call result, and the error a JSON-RPC
+      // error: each is graded against the schema, not just for presence.
+      const problem =
+        graded.status === "completed"
+          ? completedTaskResultProblem(graded.result)
+          : graded.status === "failed"
+            ? failedTaskErrorProblem(graded.error)
+            : undefined;
+      checks.push(
+        problem === undefined
           ? passed("tasks-inline-result", Date.now() - stepStartedAt, {
-              status: finalTask.status,
+              status: graded.status,
             })
           : failed(
               "tasks-inline-result",
               Date.now() - stepStartedAt,
-              hasInline
-                ? "a failed task must carry a JSON-RPC error object"
-                : "a completed task must carry its result INLINE on tasks/get (the extension has no tasks/result)",
-              { status: finalTask.status }
+              problem,
+              {
+                status: graded.status,
+                ...(rawTerminal
+                  ? { clientRefused: errorMessage(context.pollError) }
+                  : {}),
+              }
             )
       );
     } else if (
@@ -180,8 +229,16 @@ export async function runReadChecks(context: TaskCheckContext) {
           const result = held
             ? held.result
             : await manager.getTaskResult(serverId, createdTaskId);
+          const raw = findRawTaskResults(
+            received,
+            sentRequestIds(sent, "tasks/result")
+          ).pop();
+          const payload = raw ?? (isRecord(result) ? result : undefined);
+          const violations = payload
+            ? taskResultPayloadViolations(payload, createdTaskId, raw !== undefined)
+            : ["legacy tasks/result must return the original request's result"];
           checks.push(
-            isRecord(result)
+            violations.length === 0
               ? passed("tasks-inline-result", Date.now() - stepStartedAt, {
                   status: finalTask.status,
                   ...resultCall,
@@ -189,8 +246,8 @@ export async function runReadChecks(context: TaskCheckContext) {
               : failed(
                   "tasks-inline-result",
                   Date.now() - stepStartedAt,
-                  "legacy tasks/result must return the original request's result",
-                  resultCall
+                  violations.join("; "),
+                  { ...resultCall, violations }
                 )
           );
         } catch (error) {
@@ -452,18 +509,9 @@ export async function runReadChecks(context: TaskCheckContext) {
         integerTaskId = rawCreation.taskId;
       }
     }
-    if (wire !== "extension") {
-      // "integer milliseconds" is the EXTENSION's `Task` interface
-      // talking. The legacy wire's `ttl`/`pollInterval` carry no such
-      // statement, so grading them here would fail a legacy server
-      // against a requirement its revision never made.
-      checks.push(
-        notApplicable(
-          "tasks-ttl-integer-shape",
-          "the integer-milliseconds statement belongs to the tasks extension; the legacy wire states no such bound"
-        )
-      );
-    } else if (!integerTaskId) {
+    // Both wires. 2025-11-25 schema.json types `Task.ttl` as integer or null
+    // and `Task.pollInterval` as integer, as the extension types its fields.
+    if (!integerTaskId) {
       checks.push(noTask("tasks-ttl-integer-shape"));
     } else {
       // EVERY task payload the server sent, not just the last. The
@@ -476,20 +524,28 @@ export async function runReadChecks(context: TaskCheckContext) {
       // or when the client could not decode the creation as a task at
       // all (the raw frame still names its `taskId`). The decoded final
       // task is the fallback when no raw frame was captured.
-      const creationPayload = findRawCreationTask(
-        received,
-        integerTaskId,
-        sentRequestIds(sent, "tools/call")
-      );
+      // On 2025-11-25 the creation's `Task` sits under `result.task`, which
+      // the raw lookup (a flat extension task) does not read.
+      const creationPayload =
+        wire === "legacy"
+          ? context.legacyCreatedTask
+          : findRawCreationTask(
+              received,
+              integerTaskId,
+              sentRequestIds(sent, "tools/call")
+            );
       const rawStates = findRawTaskStates(
         received,
         integerTaskId,
         sentRequestIds(sent, "tasks/get")
       );
       const payloads: Array<{ source: string; task: unknown }> = [
-        // Only a task-shaped creation is a `Task`; an ordinary tool
-        // result may carry a `taskId` and other extra fields.
-        ...(creationPayload && isRawTaskShaped(creationPayload)
+        // A flat extension creation is a `Task` only when task-shaped; an
+        // ordinary tool result may carry a `taskId` and other extra fields.
+        // A 2025-11-25 `CreateTaskResult.task` is the `Task` by position, so
+        // it is graded as it is, extra fields and all.
+        ...(creationPayload &&
+        (wire === "legacy" || isRawTaskShaped(creationPayload))
           ? [{ source: "tools/call", task: creationPayload }]
           : []),
         ...rawStates.map((state) => ({

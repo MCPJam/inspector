@@ -1,0 +1,85 @@
+{
+  "source": "redactTelemetryString in sdk/src/telemetry-redaction.ts",
+  "cases": [
+    {
+      "name": "empty",
+      "input": "",
+      "output": ""
+    },
+    {
+      "name": "plain text",
+      "input": "driver started on port 4242",
+      "output": "driver started on port 4242"
+    },
+    {
+      "name": "authorization header",
+      "input": "Authorization: Bearer sk_live_123",
+      "output": "Authorization: [REDACTED]"
+    },
+    {
+      "name": "proxy authorization header",
+      "input": "Proxy-Authorization: Basic dXNlcjpwYXNz",
+      "output": "Proxy-Authorization: [REDACTED]"
+    },
+    {
+      "name": "cookie headers",
+      "input": "Cookie: sid=abc; theme=dark\nSet-Cookie: sid=def; HttpOnly",
+      "output": "Cookie: [REDACTED]\nSet-Cookie: [REDACTED]"
+    },
+    {
+      "name": "bare bearer token",
+      "input": "retrying with Bearer abc.def-123",
+      "output": "retrying with Bearer [REDACTED]"
+    },
+    {
+      "name": "bearer followed by prose",
+      "input": "Bearer token required",
+      "output": "Bearer token required"
+    },
+    {
+      "name": "bearer followed by a name=value pair",
+      "input": "WWW-Authenticate: Bearer realm=example",
+      "output": "WWW-Authenticate: Bearer realm=example"
+    },
+    {
+      "name": "bearer in mixed case",
+      "input": "bearer eyJhbGciOiJIUzI1NiJ9.e30.sig",
+      "output": "Bearer [REDACTED]"
+    },
+    {
+      "name": "oauth query parameters",
+      "input": "GET /callback?code=abc&state=x&access_token=tok2",
+      "output": "GET /callback?code=[REDACTED]&state=x&access_token=[REDACTED]"
+    },
+    {
+      "name": "camelCase query parameter",
+      "input": "refreshToken=xyz&next=/home",
+      "output": "refreshToken=[REDACTED]&next=/home"
+    },
+    {
+      "name": "upper-case query parameter",
+      "input": "ACCESS_TOKEN=1234",
+      "output": "ACCESS_TOKEN=[REDACTED]"
+    },
+    {
+      "name": "json token values",
+      "input": "{\"access_token\": \"tok\", \"token_type\": \"Bearer\", \"client_secret\": \"s3cr3t\"}",
+      "output": "{\"access_token\": \"[REDACTED]\", \"token_type\": \"Bearer\", \"client_secret\": \"[REDACTED]\"}"
+    },
+    {
+      "name": "single-quoted token values",
+      "input": "{'id_token': 'abc', 'code_verifier': 'v'}",
+      "output": "{'id_token': '[REDACTED]', 'code_verifier': '[REDACTED]'}"
+    },
+    {
+      "name": "multi-line server log",
+      "input": "[server] listening\n[server] Authorization: Bearer abc\n[server] code=xyz done",
+      "output": "[server] listening\n[server] Authorization: [REDACTED]\n[server] code=[REDACTED] done"
+    },
+    {
+      "name": "non-ascii text",
+      "input": "erreur: jeton expiré pour l'utilisateur ✓",
+      "output": "erreur: jeton expiré pour l'utilisateur ✓"
+    }
+  ]
+}

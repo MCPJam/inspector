@@ -5,9 +5,10 @@ import { z } from "zod";
 /**
  * A tool an operator names as safe for the protocol suite to call. Three
  * 2026-07-28 checks can only observe something on a tool call: one that
- * emits logs (`logProbe`, for the logging check and the log level filtering
- * advice), one that asks for input (`inputRequiredProbe`), and one whose
- * result the output-schema check grades (`toolCallProbe`, sent to the SDK as
+ * emits logs (`loggingCapabilityProbe` for S005 and `logProbe` for the log
+ * level filtering advice; older callers can still use `logProbe` for S005),
+ * one that asks for input (`inputRequiredProbe`), and one whose result the
+ * output-schema check grades (`toolCallProbe`, sent to the SDK as
  * `fixtures.toolCalls`). The SDK never picks a tool on its own. Both routes
  * accept the same shape.
  */
@@ -32,6 +33,8 @@ const conformanceLogProbeSchema = conformanceProbeSchema
 
 export const conformanceProbeFields = {
   logProbe: conformanceLogProbeSchema.optional(),
+  /** S005's tool; absent ⇒ the SDK falls back to `logProbe`. */
+  loggingCapabilityProbe: conformanceProbeSchema.optional(),
   /** The log level filtering advice's own tool; absent ⇒ it uses `logProbe`. */
   logLevelFilteringProbe: conformanceLogProbeSchema.optional(),
   inputRequiredProbe: conformanceProbeSchema.optional(),
@@ -54,7 +57,10 @@ export const conformanceInputResponsesSchema = z
 
 export type ConformanceProbes = Pick<
   MCPConformanceConfig,
-  "logProbe" | "logLevelFilteringProbe" | "inputRequiredProbe"
+  | "logProbe"
+  | "loggingCapabilityProbe"
+  | "logLevelFilteringProbe"
+  | "inputRequiredProbe"
 > & {
   toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"];
 };

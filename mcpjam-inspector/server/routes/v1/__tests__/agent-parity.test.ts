@@ -46,6 +46,7 @@ describe("agent parity", () => {
     expect(reachable.size).toBeGreaterThan(150);
     expect(appCalls.has("serverQuality:requestServerQuality")).toBe(true);
     expect(reachable.has("serverQuality:cancelServerQuality")).toBe(true);
+    expect(appCalls.has("md:hidden")).toBe(false);
   });
 
   it("accounts for every backend function the app calls", () => {
