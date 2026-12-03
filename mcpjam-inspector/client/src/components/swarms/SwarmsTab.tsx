@@ -72,7 +72,6 @@ import {
   useCreateProjectEnvironment,
   type ProjectEnvironmentView,
 } from "@/hooks/useProjectEnvironments";
-import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
 import { shouldQueryProjectId } from "@/hooks/useProjects";
 // The badge + wide-shape guard live in the shared session-quality module so
 // surfaces rendered inside this subtree can use them without an import cycle.
@@ -282,7 +281,6 @@ export function SwarmsTab({
   const swarmId = swarmIdProp?.trim() ? swarmIdProp : null;
   const personas = usePersonas(effectiveProjectId);
   const hosts = useProjectHosts(effectiveProjectId);
-  const environmentsEnabled = useProjectEnvironmentsEnabled();
   const environments = useProjectEnvironmentsList(effectiveProjectId);
   const [runningPersonaIds, setRunningPersonaIds] = useState<string[]>([]);
   const runningSet = useMemo(
@@ -1005,7 +1003,7 @@ export function SwarmsTab({
                   setSelectedPersonaId((id) => id === selectedPersona._id ? (next?._id ?? null) : id);
                 }}
                 goals={
-                  <section>
+                  <section className="rounded-lg border border-border bg-background p-4 dark:bg-muted/45">
                   <div
                     className={cn(
                       "mb-3",
@@ -1057,9 +1055,6 @@ export function SwarmsTab({
                     {journeys ? (
                       <SwarmPersonaGoals
                         journeys={journeys}
-                        projectId={projectId}
-                        environments={environments}
-                        environmentsEnabled={environmentsEnabled}
                         onSave={(journeyRefId, goal) => updateJourney({ journeyRefId, goal })}
                       />
                     ) : (

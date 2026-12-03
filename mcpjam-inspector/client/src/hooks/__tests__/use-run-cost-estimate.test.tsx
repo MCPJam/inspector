@@ -43,13 +43,11 @@ import {
   RUN_COST_ESTIMATE_QUERIES,
   formatCredits,
   formatRunCostEstimate,
-  useJourneyRunCostEstimate,
   useQuickCaseRunCostEstimate,
   useSuiteRunCostEstimate,
   type RunCostEstimate,
 } from "../use-run-cost-estimate";
 import {
-  JourneyRunCostEstimateHint,
   QuickCaseRunCostEstimateHint,
   SuiteRunCostEstimateHint,
 } from "@/components/evals/run-cost-estimate-hint";
@@ -154,21 +152,16 @@ describe("QuickCaseRunCostEstimateHint — flag gate", () => {
   });
 });
 
-describe("suite + journey wrappers — flag gate", () => {
+describe("suite wrapper — flag gate", () => {
   // Same gate-then-mount structure as the quick-case wrapper: the flag is
   // checked BEFORE the fetch hook is mounted, so a flagged-off surface
-  // constructs no state machine at all. That matters most for journeys, where
-  // the list renders one of these per card.
+  // constructs no state machine at all.
   const cases = [
     {
       name: "SuiteRunCostEstimateHint",
       render: () => (
         <SuiteRunCostEstimateHint suiteId="suite-1" planCount={2} />
       ),
-    },
-    {
-      name: "JourneyRunCostEstimateHint",
-      render: () => <JourneyRunCostEstimateHint journeyId="journey-1" />,
     },
   ];
 
@@ -470,7 +463,7 @@ describe("formatRunCostEstimate — copy matrix", () => {
   });
 });
 
-/** Suite + journey surfaces share the same state machine; assert each dispatches
+/** The suite surface shares the quick-case state machine; assert it dispatches
  * its own query name with the args the backend expects. */
 function SuiteProbe({
   planCount,
@@ -487,18 +480,6 @@ function SuiteProbe({
     planCount,
     ...(environmentIds ? { environmentIds } : {}),
     ...(iterationOverride !== undefined ? { iterationOverride } : {}),
-  });
-  useEffect(() => {
-    state.setOpen(true);
-  }, [state.setOpen]);
-  return <span data-testid="status">{state.status}</span>;
-}
-
-function JourneyProbe({ configKey }: { configKey?: string } = {}) {
-  const state = useJourneyRunCostEstimate({
-    enabled: true,
-    journeyId: "journey-1",
-    configKey,
   });
   useEffect(() => {
     state.setOpen(true);
@@ -579,46 +560,5 @@ describe("surface-specific query dispatch", () => {
     rerender(<SuiteProbe planCount={4} />);
     await waitFor(() => expect(queryCalls).toHaveLength(2));
     expect((queryCalls[1].args as { planCount: number }).planCount).toBe(4);
-  });
-
-  it("re-fetches an open journey estimate when the journey config changes", async () => {
-    // The query only takes `journeyId` and resolves targets server-side, so the
-    // config signature is the only thing that can invalidate an open tooltip
-    // after someone edits the journey's targets / sessions / turns.
-    const { rerender } = render(<JourneyProbe configKey="env-1|2|3" />);
-    await waitFor(() => expect(queryCalls).toHaveLength(1));
-    expect(queryCalls[0].args).toEqual({
-      journeyId: "journey-1",
-      kind: "swarm",
-    });
-
-    rerender(<JourneyProbe configKey="env-1,env-2|2|3" />);
-    await waitFor(() => expect(queryCalls).toHaveLength(2));
-    // The args are unchanged by design — the signature only drives the refetch.
-    expect(queryCalls[1].args).toEqual({
-      journeyId: "journey-1",
-      kind: "swarm",
-    });
-  });
-
-  it("does not re-fetch when the journey config signature is unchanged", async () => {
-    const { rerender } = render(<JourneyProbe configKey="env-1|2|3" />);
-    await waitFor(() => expect(queryCalls).toHaveLength(1));
-    rerender(<JourneyProbe configKey="env-1|2|3" />);
-    await Promise.resolve();
-    expect(queryCalls).toHaveLength(1);
-  });
-
-  it("sends the journey estimate under the registered Swarms query name", async () => {
-    render(<JourneyProbe />);
-    await waitFor(() => expect(queryCalls).toHaveLength(1));
-    expect(queryCalls[0].name).toBe("journeyRuns:estimateJourneyRunCredits");
-    expect(RUN_COST_ESTIMATE_QUERIES.journey).toBe(
-      "journeyRuns:estimateJourneyRunCredits"
-    );
-    expect(queryCalls[0].args).toEqual({
-      journeyId: "journey-1",
-      kind: "swarm",
-    });
   });
 });

@@ -60,6 +60,20 @@ describe("comparison image rows", () => {
     ]);
   });
 
+  it("gives measured negative results the unsupported status used by the public matrix", () => {
+    const roots = hostConfigField("capabilities.roots");
+    const field: HostConfigFieldDef = {
+      ...roots,
+      read: (config) => config === clients[0].config ? { listChanged: true } : undefined,
+    };
+
+    expect(comparisonImageRows([field], clients)[0].cells).toEqual([
+      { label: "Supported", status: "supported" },
+      { label: "Not supported", status: "unsupported" },
+      { label: "Not supported", status: "unsupported" },
+    ]);
+  });
+
   it("uses the selected protocol version and preserves unpublished results", () => {
     const revision = "2026-07-28";
     const field = {

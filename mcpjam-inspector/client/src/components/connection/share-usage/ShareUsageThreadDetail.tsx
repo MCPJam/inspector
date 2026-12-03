@@ -12,9 +12,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AlertTriangle, Gavel, Loader2, RotateCcw, Share2 } from "lucide-react";
+import { AlertTriangle, Gavel, Loader2, RotateCcw, Share2, TestTube } from "lucide-react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
+import { DropdownMenuItem } from "@mcpjam/design-system/dropdown-menu";
 import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { modelDefinitionForId } from "@/lib/model-definition-for-id";
@@ -209,6 +211,7 @@ export function SwarmJudgeSection({
 }
 
 import {
+  ProjectLinkRowActions,
   ProjectLinkShareButton,
   useCanShareProject,
   type ProjectLinkTarget,
@@ -285,6 +288,7 @@ interface ShareUsageThreadDetailProps {
    * chrome — the Evaluate inspect sheet is the one caller today.
    */
   hideHeader?: boolean;
+  actionMenuContainer?: HTMLElement | null;
   hideInternalScreenshotCalls?: boolean;
   /**
    * The host style to show the chat in when the session saved no host
@@ -324,6 +328,7 @@ export function ShareUsageThreadDetail({
   promote,
   fadeScrollEdges = false,
   hideHeader = false,
+  actionMenuContainer,
   hideInternalScreenshotCalls = false,
   fallbackHostStyle,
 }: ShareUsageThreadDetailProps) {
@@ -697,9 +702,41 @@ export function ShareUsageThreadDetail({
     );
   }
 
+  const hasTranscript = !error && Boolean(adaptedTrace?.messages.length);
+  const promoteAction = hasTranscript && canPromoteThread && (
+    <DropdownMenuItem
+      aria-disabled={Boolean(promoteBlockedReason)}
+      onSelect={(event) => {
+        if (promoteBlockedReason) event.preventDefault();
+        else setPromoteOpen(true);
+      }}
+    >
+      <TestTube />
+      <div className="max-w-56">
+        Save as test case
+        {promoteBlockedReason && (
+          <p className="text-xs text-muted-foreground">{promoteBlockedReason}</p>
+        )}
+      </div>
+    </DropdownMenuItem>
+  );
+  const actionMenuPortal = actionMenuContainer
+    ? createPortal(
+        <ProjectLinkRowActions
+          target={shareTarget ?? null}
+          actionsLabel="Session actions"
+          modal={false}
+        >
+          {promoteAction}
+        </ProjectLinkRowActions>,
+        actionMenuContainer,
+      )
+    : null;
+
   if (error) {
     return (
       <div className="flex h-full items-center justify-center">
+        {actionMenuPortal}
         <p className="text-sm text-destructive">{error}</p>
       </div>
     );
@@ -728,6 +765,7 @@ export function ShareUsageThreadDetail({
       if (thread.runAttemptStatus && threadNeverRan(thread)) {
         return (
           <div className="flex h-full flex-col">
+            {actionMenuPortal}
             {header}
             <div className="flex min-h-0 flex-1 items-center justify-center px-6">
               <SwarmSessionNotRun
@@ -742,6 +780,7 @@ export function ShareUsageThreadDetail({
       }
       return (
         <div className="flex h-full flex-col">
+          {actionMenuPortal}
           {header}
           <SwarmJudgeSection
             threadId={threadId}
@@ -769,6 +808,7 @@ export function ShareUsageThreadDetail({
     }
     return (
       <div className="flex h-full items-center justify-center">
+        {actionMenuPortal}
         <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
       </div>
     );
@@ -779,6 +819,7 @@ export function ShareUsageThreadDetail({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {actionMenuPortal}
       {hideHeader ? null : (
       <SessionDetailHeader thread={thread}>
           {thread.sourceType === "direct" && thread.chatSessionId && (

@@ -48,9 +48,10 @@ export function useCanShareProject(projectId: ProjectLinkTarget["projectId"]) {
   return useShareableProject(projectId) !== null;
 }
 
-function useProjectLink({ projectId, path, resourceName }: ProjectLinkTarget) {
-  const project = useShareableProject(projectId);
-  if (!project) return null;
+function useProjectLink(target: ProjectLinkTarget | null) {
+  const project = useShareableProject(target?.projectId);
+  if (!project || !target) return null;
+  const { projectId, path, resourceName } = target;
   const url = buildProjectShareUrl({
     projectId,
     path,
@@ -214,9 +215,13 @@ function ProjectLinkButton({
 
 export function ProjectLinkRowActions({
   target,
+  actionsLabel,
+  modal = true,
   children,
 }: {
-  target: ProjectLinkTarget;
+  target: ProjectLinkTarget | null;
+  actionsLabel?: string;
+  modal?: boolean;
   children?: ReactNode;
 }) {
   const link = useProjectLink(target);
@@ -232,7 +237,7 @@ export function ProjectLinkRowActions({
           className="inline-flex"
           onClick={(event) => event.stopPropagation()}
         >
-          <DropdownMenu>
+          <DropdownMenu modal={modal}>
             <DropdownMenuTrigger asChild>
               <Button
                 ref={trigger}
@@ -240,7 +245,7 @@ export function ProjectLinkRowActions({
                 size="icon"
                 variant="ghost"
                 className="size-8"
-                aria-label={`Actions for ${target.resourceName}`}
+                aria-label={actionsLabel ?? (target ? `Actions for ${target.resourceName}` : "Actions")}
               >
                 <Ellipsis className="size-4" aria-hidden />
               </Button>

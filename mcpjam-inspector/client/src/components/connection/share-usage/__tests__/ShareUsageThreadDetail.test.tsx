@@ -962,12 +962,108 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
   });
 
   const PROMOTE = { projectId: "proj-1", canPromote: true };
+  const drawerShareTarget = {
+    projectId: "projectsource1234",
+    resourceName: "Swarm session",
+    path: "/swarms/run-1?tab=sessions&session=thread-1",
+  };
+  const drawerShareUrl = `${window.location.origin}/p/${drawerShareTarget.projectId}${drawerShareTarget.path}`;
+
+  function renderSwarmDrawer(header: HTMLElement) {
+    render(
+      <AppRouteReactContext.Provider
+        value={{
+          activeProject: { sharedProjectId: drawerShareTarget.projectId, name: "Commerce" },
+          isAuthenticated: true,
+          workOsUser: { id: "user" },
+        }}
+      >
+        <ShareUsageThreadDetail
+          threadId="thread-1"
+          shareTarget={drawerShareTarget}
+          promote={PROMOTE}
+          hideHeader
+          actionMenuContainer={header}
+        />
+      </AppRouteReactContext.Provider>,
+    );
+  }
 
   it("renders for a member on a User Testing session", async () => {
     render(<ShareUsageThreadDetail threadId="thread-1" promote={PROMOTE} />);
     expect(
       await screen.findByTestId("share-usage-promote-to-test-case"),
     ).toBeInTheDocument();
+  });
+
+  it("puts the Swarm reader actions in a supplied header and keeps them functional", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.runAttemptStatus = "succeeded";
+    const user = userEvent.setup();
+    const header = document.createElement("header");
+    document.body.appendChild(header);
+    try {
+      renderSwarmDrawer(header);
+
+      const actions = await within(header).findByRole("button", { name: "Session actions" });
+      expect(screen.queryByTestId("share-usage-promote-to-test-case")).not.toBeInTheDocument();
+      await user.click(actions);
+      await user.click(await screen.findByRole("menuitem", { name: "Share" }));
+      await user.click(await screen.findByRole("button", { name: "Copy link" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith(drawerShareUrl);
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(actions).toHaveFocus());
+      await user.click(actions);
+      await user.click(await screen.findByRole("menuitem", { name: "Save as test case" }));
+      await waitFor(() => expect(screen.getByTestId("promote-dialog")).toHaveAttribute("data-open", "true"));
+    } finally {
+      header.remove();
+    }
+  });
+
+  it("keeps Share available in the supplied header when the transcript is empty", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.runAttemptStatus = "failed";
+    const previousBlobUrl = mockThreadState.messagesBlobUrl;
+    mockThreadState.messagesBlobUrl = null;
+    const user = userEvent.setup();
+    const header = document.createElement("header");
+    document.body.appendChild(header);
+    try {
+      renderSwarmDrawer(header);
+
+      await user.click(await within(header).findByRole("button", { name: "Share Swarm session" }));
+      expect(within(header).queryByRole("button", { name: "Session actions" })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: "Copy link" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith(drawerShareUrl);
+    } finally {
+      mockThreadState.messagesBlobUrl = previousBlobUrl;
+      header.remove();
+    }
+  });
+
+  it("keeps Share available in the supplied header when transcript loading fails", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.runAttemptStatus = "succeeded";
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+    } as Response);
+    const user = userEvent.setup();
+    const header = document.createElement("header");
+    document.body.appendChild(header);
+    try {
+      renderSwarmDrawer(header);
+
+      expect(await screen.findByText(/Failed to fetch messages: 500/i)).toBeInTheDocument();
+      await user.click(await within(header).findByRole("button", { name: "Share Swarm session" }));
+      await user.click(await screen.findByRole("button", { name: "Copy link" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith(drawerShareUrl);
+    } finally {
+      consoleError.mockRestore();
+      header.remove();
+    }
   });
 
   it("is absent for a project guest", async () => {
