@@ -836,7 +836,7 @@ export function IterationDetails({
           appearance={traceTabAppearance}
           className={cn(
             "w-full",
-            !traceTabsHoisted && "rounded-none border-x-0 border-b-0",
+            !traceTabsHoisted && "trace-tabs-flush rounded-none border-x-0",
           )}
         />
       </PreviewHeaderSlot>
@@ -1205,6 +1205,8 @@ export function IterationDetails({
         "flex flex-col",
         layoutMode === "full" && "min-h-0 flex-1",
         layoutMode === "full" ? "gap-1" : "gap-1.5",
+        // Directly under the tabs, the tab strip's bottom border is the trace's top divider.
+        "[.trace-tabs-flush+&]:-mt-[13px]",
       )}
       data-testid="iteration-trace-section"
     >
