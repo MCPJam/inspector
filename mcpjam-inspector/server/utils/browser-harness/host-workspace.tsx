@@ -164,6 +164,7 @@ export function mountHarnessWorkspace(
                 {...runAppRailViews(presentation.appCatalog, dispatchWorkspaceIntent, !controlsOnly)}
                 appOpen={appOpen && !controlsOnly}
                 appPanel={appPanel}
+                forceAppTakeover={!hasConversationText}
               >
                 {transcript}
               </ClientWorkspace>

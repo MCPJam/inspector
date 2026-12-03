@@ -902,6 +902,9 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
       expect(h.getMountedWidgetId()).toBe("second");
       const page = h["page"]!;
       const frames = page.frames();
+      expect(
+        await page.locator("[data-host-workspace-app-panel]").boundingBox(),
+      ).toMatchObject({ x: 0, width: DEFAULT_VIEWPORT.width });
       const origins = frames.map((frame) => new URL(frame.url()).origin);
       expect(origins).toHaveLength(3);
       expect(new Set(origins).size).toBe(3);
