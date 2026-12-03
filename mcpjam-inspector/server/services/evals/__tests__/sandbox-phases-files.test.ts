@@ -71,6 +71,9 @@ describe("which archive entries are copied", () => {
       "home/user/app/../../etc/passwd",
       "home/user/app//x",
       "home/user/app/./x",
+      // A newline can't round-trip through a long-name record.
+      "home/user/app/a\nb.txt",
+      "home/user/app/tab\there",
       "",
     ]) {
       expect(admittedPath(refused, ROOTS)).toBeUndefined();
