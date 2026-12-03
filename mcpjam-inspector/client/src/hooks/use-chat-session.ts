@@ -236,6 +236,7 @@ import {
   buildToolRenderOverridesFromSnapshots,
 } from "@/components/evals/trace-viewer-adapter";
 import { useSharedChatWidgetCapture } from "@/hooks/useSharedChatWidgetCapture";
+import { useAppActivityCapture } from "@/hooks/use-app-activity-capture";
 import {
   ingestHostedHttpLogs,
   ingestHostedRpcLogs,
@@ -5702,6 +5703,17 @@ export function useChatSession(
     persistedSnapshotToolCallIds,
     messages,
     onStaleHostedAccess: requestRefreshAccessVersion,
+  });
+  // Under the snapshot's gate; a scenario chat's backend refuses App activity.
+  useAppActivityCapture({
+    enabled:
+      (HOSTED_MODE || hostedRequiresWebChatApi) &&
+      isAuthenticated &&
+      !hostedScenarioId,
+    ready: status !== "submitted" && status !== "streaming",
+    chatSessionId,
+    messages,
+    persistedSnapshotToolCallIds,
   });
 
   const setMessages = useCallback<
