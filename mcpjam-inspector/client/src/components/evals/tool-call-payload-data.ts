@@ -1,4 +1,14 @@
-import { findToolCallRetries, type EvalToolCall } from "@mcpjam/sdk/matchers";
+import {
+  findToolCallRetries,
+  MATCH_OPTIONS_DEFAULTS,
+  pairToolCalls,
+  type EvalMatchOptions,
+  type EvalToolCall,
+} from "@mcpjam/sdk/matchers";
+
+export type ToolCallComparisonOptions = EvalMatchOptions & {
+  isNegativeTest?: boolean;
+};
 
 export type ToolCallPayloadSource = {
   toolName: string;
@@ -24,6 +34,12 @@ export type ToolCallPayloadItem = {
   hasOutput: boolean;
   output: unknown;
   fullRecord?: unknown;
+  comparison?:
+    | "matched"
+    | "argument-mismatch"
+    | "missing"
+    | "unexpected"
+    | "extra-limit";
 };
 
 function asRecord(value: unknown): TracePart | undefined {
@@ -54,7 +70,11 @@ function getTraceParts(
 
 function prioritizeResultContent(value: unknown): unknown {
   const record = asRecord(value);
-  if (!record || (!hasOwn(record, "content") && !hasOwn(record, "structuredContent"))) return value;
+  if (
+    !record ||
+    (!hasOwn(record, "content") && !hasOwn(record, "structuredContent"))
+  )
+    return value;
   const priority = (key: string) =>
     key === "content" || key === "structuredContent" ? 0 : 1;
   return Object.fromEntries(
@@ -65,12 +85,14 @@ function prioritizeResultContent(value: unknown): unknown {
 function resultData(result?: TracePart) {
   const output = asRecord(result?.output);
   const key = ["result", "output", "error", "errorText"].find((key) =>
-    hasOwn(result, key));
-  const value = key === "output" && output?.type === "json" && hasOwn(output, "value")
-    ? output.value
-    : key
-      ? result?.[key]
-      : undefined;
+    hasOwn(result, key),
+  );
+  const value =
+    key === "output" && output?.type === "json" && hasOwn(output, "value")
+      ? output.value
+      : key
+        ? result?.[key]
+        : undefined;
   return {
     value: prioritizeResultContent(value),
     hasOutput: key !== undefined,
@@ -96,16 +118,84 @@ function isFailedResult(result: TracePart | undefined): boolean {
   );
 }
 
+function compareCalls(
+  expected: readonly ToolCallPayloadSource[],
+  actual: readonly ToolCallPayloadSource[],
+  options: ToolCallComparisonOptions | null,
+): {
+  expectedCall?: ToolCallPayloadSource;
+  comparison?: ToolCallPayloadItem["comparison"];
+}[] {
+  if (options === null) {
+    return [
+      ...actual.map(() => ({})),
+      ...expected.map((expectedCall) => ({ expectedCall })),
+    ];
+  }
+  if (options.isNegativeTest) {
+    return actual.map(() => ({ comparison: "unexpected" }));
+  }
+  const toMatcherCall = (call: ToolCallPayloadSource): EvalToolCall => ({
+    toolName: call.toolName,
+    arguments: asRecord(call.arguments) ?? {},
+    failed: call.failed,
+  });
+  const actualCalls = actual.map(toMatcherCall);
+  const retries = findToolCallRetries(actualCalls);
+  const retriedIndices = new Set(retries.map(({ actualIndex }) => actualIndex));
+  const gradedIndices = actualCalls.flatMap((_, index) =>
+    retriedIndices.has(index) ? [] : [index],
+  );
+  const { expectedToActual, argumentMismatchExpected } = pairToolCalls(
+    expected.map(toMatcherCall),
+    gradedIndices.map((index) => actualCalls[index]),
+    options.toolCallOrder ?? MATCH_OPTIONS_DEFAULTS.toolCallOrder,
+    options.argumentMatching ?? MATCH_OPTIONS_DEFAULTS.argumentMatching,
+  );
+  const mismatches = new Set(argumentMismatchExpected);
+  const extraLimit =
+    options.maxExtraToolCalls === undefined
+      ? options.allowExtraToolCalls === false
+        ? 0
+        : null
+      : options.maxExtraToolCalls;
+  const overLimit =
+    extraLimit !== null &&
+    gradedIndices.length - expectedToActual.size > extraLimit;
+  const rows: ReturnType<typeof compareCalls> = actual.map((_, index) => ({
+    comparison:
+      overLimit && !retriedIndices.has(index) ? "extra-limit" : undefined,
+  }));
+  for (const [expectedIndex, gradedIndex] of expectedToActual) {
+    rows[gradedIndices[gradedIndex]] = {
+      expectedCall: expected[expectedIndex],
+      comparison: mismatches.has(expectedIndex)
+        ? "argument-mismatch"
+        : "matched",
+    };
+  }
+  for (const { actualIndex, retriedByIndex } of [...retries].reverse()) {
+    rows[actualIndex] = { expectedCall: rows[retriedByIndex].expectedCall };
+  }
+  expected.forEach((expectedCall, index) => {
+    if (!expectedToActual.has(index))
+      rows.push({ expectedCall, comparison: "missing" });
+  });
+  return rows;
+}
+
 export function resolveToolCallPayloads({
   expected,
   actual,
   traceMessages,
   excludedCallIds = [],
+  comparisonOptions = {},
 }: {
   expected: readonly ToolCallPayloadSource[];
   actual: readonly ToolCallPayloadSource[];
   traceMessages: readonly unknown[];
   excludedCallIds?: readonly string[];
+  comparisonOptions?: ToolCallComparisonOptions | null;
 }): ToolCallPayloadItem[] {
   const excludedIds = new Set(excludedCallIds);
   const traceCalls = getTraceParts(traceMessages, "tool-call").filter(
@@ -114,46 +204,29 @@ export function resolveToolCallPayloads({
   );
   const traceResults = getTraceParts(traceMessages, "tool-result").filter(
     (result) =>
-      typeof result.toolCallId !== "string" || !excludedIds.has(result.toolCallId),
+      typeof result.toolCallId !== "string" ||
+      !excludedIds.has(result.toolCallId),
   );
-  const retries = findToolCallRetries(
-    actual.map((call): EvalToolCall => ({
-      toolName: call.toolName,
-      arguments: asRecord(call.arguments) ?? {},
-      failed: call.failed,
-    })),
-  );
-  const retryIndices = new Set(retries.map(({ actualIndex }) => actualIndex));
-  let expectedIndex = 0;
-  const matchedExpected = actual.map((_, index) => {
-    if (retryIndices.has(index)) return undefined;
-    return expected[expectedIndex++];
-  });
-  for (const { actualIndex, retriedByIndex } of [...retries].reverse()) {
-    matchedExpected[actualIndex] = matchedExpected[retriedByIndex];
-  }
-  const callCount = Math.max(actual.length, expected.length + retries.length);
+  const rows = compareCalls(expected, actual, comparisonOptions);
   const resultsHaveIds = traceResults.some(
     (result) => typeof result.toolCallId === "string",
   );
 
-  return Array.from({ length: callCount }, (_, ordinal) => {
+  return rows.map(({ expectedCall, comparison }, ordinal) => {
     const actualCall = actual[ordinal];
     const actualTraceIndex = actualCall?.toolCallId
       ? traceCalls.findIndex(
           (call) => call.toolCallId === actualCall.toolCallId,
         )
       : -1;
-    const traceIndex = actualCall?.toolCallId
-      ? actualTraceIndex
-      : actual.length === traceCalls.length
-        ? ordinal
-        : -1;
+    const traceIndex = !actualCall
+      ? -1
+      : actualCall.toolCallId
+        ? actualTraceIndex
+        : actual.length === traceCalls.length
+          ? ordinal
+          : -1;
     const traceCall = traceCalls[traceIndex];
-    const expectedCall =
-      ordinal < actual.length
-        ? matchedExpected[ordinal]
-        : expected[ordinal - retries.length];
     const identity =
       typeof traceCall?.toolCallId === "string"
         ? traceCall.toolCallId
@@ -205,6 +278,7 @@ export function resolveToolCallPayloads({
       hasOutput: recorded.hasOutput,
       output: recorded.value,
       fullRecord: recorded.fullRecord,
+      comparison,
     };
   });
 }

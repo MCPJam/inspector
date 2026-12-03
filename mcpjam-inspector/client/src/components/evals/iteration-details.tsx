@@ -1279,8 +1279,15 @@ export function IterationDetails({
               iterationResult={iteration.result}
               expectedToolCalls={expectedToolCalls}
               actualToolCalls={actualToolCalls}
-              argumentCheckPassed={
-                expectedToolCalls.length > 0 ? toolCallDiffResult.passed : null
+              toolCallComparisonOptions={
+                // Expectations are scoped to each prompt. The Tool Calls tab
+                // aggregates calls, so cross-turn matching would mislabel them.
+                snapshotSteps.filter(({ kind }) => kind === "prompt").length > 1
+                  ? null
+                  : {
+                      ...iteration.testCaseSnapshot?.matchOptions,
+                      isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest,
+                    }
               }
               iterationCost={iterationCostContext(iteration, executionEngine)}
             />

@@ -1,15 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { JsonEditor } from "@/components/ui/json-editor";
-import { ChevronRight } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@mcpjam/design-system/button";
 import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@mcpjam/design-system/tabs";
-import {
   resolveToolCallPayloads,
+  type ToolCallComparisonOptions,
   type ToolCallPayloadItem,
   type ToolCallPayloadSource,
 } from "./tool-call-payload-data";
@@ -47,46 +42,68 @@ function NoPayload({ children }: { children: string }) {
 
 function PayloadPane({
   title,
+  action,
   value,
   hasValue,
   empty,
 }: {
-  title: ReactNode;
+  title: string;
+  action?: ReactNode;
   value: unknown;
   hasValue: boolean;
   empty: string;
 }) {
   return (
-    <div className="min-w-0 rounded-md border border-border/40 p-2">
-      <div className="mb-2 text-xs font-medium text-foreground">{title}</div>
-      {hasValue ? <PayloadEditor value={value} /> : <NoPayload>{empty}</NoPayload>}
-    </div>
+    <section
+      aria-label={title}
+      className="min-w-0 rounded-md border border-border/40 p-2"
+    >
+      <div className="mb-2 flex items-center justify-between gap-2 text-xs font-medium text-foreground">
+        {title}
+        {action}
+      </div>
+      {hasValue ? (
+        <PayloadEditor value={value} />
+      ) : (
+        <NoPayload>{empty}</NoPayload>
+      )}
+    </section>
   );
 }
 
-function ToolOutput({ call, isLoading }: { call: ToolCallPayloadItem; isLoading: boolean }) {
+function ToolOutput({
+  call,
+  isLoading,
+}: {
+  call: ToolCallPayloadItem;
+  isLoading: boolean;
+}) {
   const [showFullRecord, setShowFullRecord] = useState(false);
   const fullRecord = showFullRecord && call.fullRecord !== undefined;
   return (
     <PayloadPane
-      title={
-        <div className="flex items-center justify-between gap-2">
-          Tool output
-          {call.fullRecord !== undefined && (
-            <Button
-              type="button" variant="ghost" size="sm"
-              className="h-6 px-2 text-[11px]"
-              aria-pressed={showFullRecord}
-              onClick={() => setShowFullRecord((value) => !value)}
-            >
-              Full record
-            </Button>
-          )}
-        </div>
+      title="Tool output"
+      action={
+        call.fullRecord !== undefined ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-[11px]"
+            aria-pressed={showFullRecord}
+            onClick={() => setShowFullRecord((value) => !value)}
+          >
+            Full record
+          </Button>
+        ) : null
       }
       value={fullRecord ? call.fullRecord : call.output}
       hasValue={call.hasOutput || fullRecord}
-      empty={isLoading && call.hasCall ? "Waiting for recorded output…" : "No output recorded for this call."}
+      empty={
+        isLoading
+          ? "Waiting for recorded output…"
+          : "No output recorded for this call."
+      }
     />
   );
 }
@@ -97,162 +114,162 @@ export function ToolCallsPayloadInspector({
   traceMessages,
   excludedCallIds,
   isLoading = false,
-  argumentCheckPassed,
+  comparisonOptions,
 }: {
   expected: readonly ToolCallPayloadSource[];
   actual: readonly ToolCallPayloadSource[];
   traceMessages: readonly unknown[];
   excludedCallIds?: readonly string[];
   isLoading?: boolean;
-  argumentCheckPassed?: boolean | null;
+  comparisonOptions?: ToolCallComparisonOptions | null;
 }) {
   const calls = resolveToolCallPayloads({
     expected,
     actual,
     traceMessages,
     excludedCallIds,
+    comparisonOptions: isLoading ? null : comparisonOptions,
   });
+  const [selectedKey, setSelectedKey] = useState<string>();
+  const call =
+    calls.find(({ key }) => key === selectedKey) ??
+    calls.find((item) => callIssue(item) || item.failed) ??
+    calls[0];
 
-  if (calls.length === 0) {
+  if (!call) {
     return (
       <NoPayload>
-        {isLoading ? "Waiting for recorded tool calls…" : "No tool calls recorded."}
+        {isLoading
+          ? "Waiting for recorded tool calls…"
+          : "No tool calls recorded."}
       </NoPayload>
     );
   }
 
-  const executionSummary = calls.some((call) => call.failed)
+  return (
+    <div className="grid min-h-0 min-w-0 flex-1 gap-3 overflow-auto lg:grid-cols-[minmax(9rem,12rem)_minmax(0,1fr)]">
+      <ul
+        aria-label="Tool call list"
+        className="max-h-36 space-y-0.5 overflow-auto border-b border-border/60 pb-2 lg:max-h-none lg:border-b-0 lg:border-r lg:pb-0 lg:pr-2"
+      >
+        {calls.map((item) => {
+          const issue = callIssue(item);
+          const status =
+            issue ??
+            (item.failed
+              ? "Execution failed"
+              : item.comparison === "matched"
+                ? "Matched expectation"
+                : item.fullRecord
+                  ? "Execution succeeded"
+                  : undefined);
+          return (
+            <li key={item.key}>
+              <button
+                type="button"
+                aria-pressed={call.key === item.key}
+                aria-label={[`${item.ordinal + 1} ${item.toolName}`, status]
+                  .filter(Boolean)
+                  .join(" ")}
+                title={status ? `${item.toolName} · ${status}` : item.toolName}
+                onClick={() => setSelectedKey(item.key)}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-muted"
+              >
+                <span
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    issue || item.failed
+                      ? "bg-destructive"
+                      : status
+                        ? "bg-success"
+                        : "bg-transparent",
+                  )}
+                  aria-hidden
+                />
+                <span className="w-5 shrink-0 tabular-nums text-muted-foreground">
+                  {item.ordinal + 1}
+                </span>
+                <span className="truncate font-mono">{item.toolName}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <CallInspector key={call.key} call={call} isLoading={isLoading} />
+    </div>
+  );
+}
+
+function callIssue(call: ToolCallPayloadItem) {
+  switch (call.comparison) {
+    case "argument-mismatch":
+      return "Arguments didn’t match the expectation.";
+    case "missing":
+      return "Expected call was not recorded.";
+    case "unexpected":
+      return "This test expected no tool calls.";
+    case "extra-limit":
+      return "The iteration exceeded the allowed number of extra calls.";
+  }
+}
+
+function CallInspector({
+  call,
+  isLoading,
+}: {
+  call: ToolCallPayloadItem;
+  isLoading: boolean;
+}) {
+  const issue = callIssue(call);
+  const execution = call.failed
     ? "Execution failed"
-    : calls.every((call) => call.fullRecord)
+    : call.fullRecord
       ? "Execution succeeded"
-      : calls.some((call) => call.hasCall && isLoading && !call.fullRecord)
+      : call.hasCall && isLoading
         ? "Execution running"
         : "Execution status unavailable";
-  const argumentSummary =
-    argumentCheckPassed === true
-      ? "Passed"
-      : argumentCheckPassed === false
-        ? "Failed"
-        : "Unavailable";
-
+  const actualName = call.actualToolName ?? "Not recorded";
+  const expectedName = call.expectedToolName ?? "No expectation";
   return (
-    <div className="flex min-h-0 min-w-0 flex-col gap-2 overflow-auto">
-      <div
-        className="sticky top-0 z-10 flex min-h-5 flex-wrap items-center gap-1.5 bg-background"
-        data-testid="tool-call-payload-summary"
-      >
-        <span className="min-w-0 truncate text-xs font-medium text-foreground">
-          {calls.length === 1
-            ? (() => {
-                const call = calls[0]!;
-                return call.expectedToolName && call.actualToolName && call.expectedToolName !== call.actualToolName
-                  ? `${call.expectedToolName} → ${call.actualToolName}`
-                  : call.actualToolName ?? call.expectedToolName ?? call.toolName;
-              })()
-            : `${calls.length} tool calls`}
-        </span>
-        <span
-          className={
-            executionSummary === "Execution failed"
-              ? "shrink-0 rounded-md border border-destructive/40 px-2 py-1 text-[11px] font-medium text-destructive"
-              : executionSummary === "Execution succeeded"
-                ? "shrink-0 rounded-md border border-success/40 px-2 py-1 text-[11px] font-medium text-success"
-                : "shrink-0 rounded-md border border-border/50 px-2 py-1 text-[11px] text-muted-foreground"
-          }
-        >
-          {executionSummary}
-        </span>
-        <span
-          aria-label={`Argument check overall: ${argumentSummary}`}
-          title={`Overall argument check: ${argumentSummary}`}
-          className={
-            argumentSummary === "Failed"
-              ? "shrink-0 rounded-md border border-destructive/40 px-2 py-1 text-[11px] font-medium text-destructive"
-              : argumentSummary === "Passed"
-                ? "shrink-0 rounded-md border border-success/40 px-2 py-1 text-[11px] font-medium text-success"
-                : "shrink-0 rounded-md border border-border/50 px-2 py-1 text-[11px] text-muted-foreground"
-          }
-        >
-          {argumentSummary === "Passed" ? "Matched" : argumentSummary === "Failed" ? "Mismatch" : "Unavailable"}
-        </span>
+    <section
+      aria-label={`Call ${call.ordinal + 1}: expected ${expectedName}, actual ${actualName}`}
+      className="min-w-0 space-y-3 lg:overflow-auto"
+      data-testid="tool-call-payload-card"
+    >
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
+        <h3 className="truncate font-mono text-sm font-medium">
+          {call.toolName}
+        </h3>
+        {call.hasCall ? (
+          <span className="text-xs text-muted-foreground">{execution}</span>
+        ) : null}
       </div>
-      {calls.map((call) => {
-        const execution = call.failed
-          ? "Execution failed"
-          : call.fullRecord
-            ? "Execution succeeded"
-            : call.hasCall && isLoading
-              ? "Execution running"
-              : "Execution status unavailable";
-        const actualName = call.actualToolName ?? "Not recorded";
-        const expectedName = call.expectedToolName ?? "No expectation";
-        const callTitle =
-          call.expectedToolName &&
-          call.actualToolName &&
-          call.expectedToolName !== call.actualToolName
-            ? `${call.expectedToolName} → ${call.actualToolName}`
-            : call.actualToolName ?? call.expectedToolName ?? call.toolName;
-        return (
-          <section
-            key={call.key}
-            aria-label={`Call ${call.ordinal + 1}: expected ${expectedName}, actual ${actualName}`}
-            className="min-w-0"
-            data-testid="tool-call-payload-card"
-          >
-            {calls.length > 1 ? (
-              <div className="mb-2 flex min-w-0 items-center gap-2">
-                <span className="shrink-0 text-[11px] text-muted-foreground">Call {call.ordinal + 1}</span>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{callTitle}</span>
-                <span className={call.failed ? "shrink-0 text-[11px] text-destructive" : "shrink-0 text-[11px] text-muted-foreground"}>
-                  {execution}
-                </span>
-              </div>
-            ) : null}
-            {!call.hasCall && call.hasExpectation ? (
-              <div className="mb-2 text-xs text-destructive">Expected call was not recorded.</div>
-            ) : null}
-            <Tabs
-              defaultValue="request"
-              orientation="vertical"
-              className="flex min-h-0 min-w-0 flex-col gap-2 sm:grid sm:grid-cols-[minmax(105px,.38fr)_minmax(0,1fr)]"
-            >
-              <TabsList
-                aria-label={`Evidence for call ${call.ordinal + 1}`}
-                className="flex h-auto w-fit max-w-full shrink-0 flex-row items-center justify-start gap-[3px] overflow-x-auto rounded-none bg-transparent p-0 sm:w-auto sm:flex-col sm:items-stretch sm:self-stretch sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-border/40 sm:pr-2"
-              >
-                <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="expectation">
-                  Expected arguments <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
-                </TabsTrigger>
-                <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="request">
-                  Actual arguments <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
-                </TabsTrigger>
-                <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="output">
-                  Tool output <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
-                </TabsTrigger>
-              </TabsList>
-              <TabsContent value="expectation" className="mt-0 min-w-0 flex-1">
-                <PayloadPane
-                  title={`Expected arguments · ${expectedName}`}
-                  value={call.expectation}
-                  hasValue={call.hasExpectation}
-                  empty={call.hasCall ? "No expectation recorded for this call." : "Expected call was not recorded."}
-                />
-              </TabsContent>
-              <TabsContent value="request" className="mt-0 min-w-0 flex-1">
-                <PayloadPane
-                  title={`Actual arguments · ${actualName}`}
-                  value={call.request}
-                  hasValue={call.hasRequest}
-                  empty="No request recorded."
-                />
-              </TabsContent>
-              <TabsContent value="output" data-testid="tool-call-output-pane" className="mt-0 min-w-0 flex-1">
-                <ToolOutput call={call} isLoading={isLoading} />
-              </TabsContent>
-            </Tabs>
-          </section>
-        );
-      })}
-    </div>
+      {issue ? (
+        <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          {issue}
+        </p>
+      ) : null}
+      <div className="grid min-w-0 gap-2 xl:grid-cols-2">
+        <PayloadPane
+          title="Expected arguments"
+          value={call.expectation}
+          hasValue={call.hasExpectation}
+          empty="No expectation recorded for this call."
+        />
+        <PayloadPane
+          title="Observed arguments"
+          value={call.request}
+          hasValue={call.hasRequest}
+          empty={
+            isLoading
+              ? "Waiting for the recorded request…"
+              : "No request recorded."
+          }
+        />
+      </div>
+      <div data-testid="tool-call-output-pane">
+        <ToolOutput call={call} isLoading={isLoading} />
+      </div>
+    </section>
   );
 }
