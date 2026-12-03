@@ -10,7 +10,10 @@ export const COMPARE_COST_SCOPE_LABEL = "Latest turn";
 
 type CostBasis = "reported" | "estimated";
 
-export const COST_WINNER_LABEL = "Cheapest turn";
+export const COST_WINNER_LABEL: Record<CostBasis, string> = {
+  reported: "Cheapest turn",
+  estimated: "Cheapest turn (estimated)",
+};
 
 const ESTIMATE_SOURCES: ReadonlySet<CostSource> = new Set([
   "list_price",
@@ -108,7 +111,7 @@ function findCostWinner(
   return basis && { amountUsd: Math.min(...amounts), basis, broadcastId };
 }
 
-/** "Cheapest turn" when this card wins; otherwise undefined. */
+/** The winner line when this card wins; otherwise undefined. */
 export function costWinnerLabel(
   summary: MultiModelCardSummary | null,
   allSummaries: readonly MultiModelCardSummary[],
@@ -119,6 +122,6 @@ export function costWinnerLabel(
   return summary?.broadcastId === winner.broadcastId &&
     costBasis(cost) === winner.basis &&
     cost.knownSubtotalUsd === winner.amountUsd
-    ? COST_WINNER_LABEL
+    ? COST_WINNER_LABEL[winner.basis]
     : undefined;
 }

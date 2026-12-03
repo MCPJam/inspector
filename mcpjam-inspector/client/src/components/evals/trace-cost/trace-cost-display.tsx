@@ -300,7 +300,7 @@ export function TraceCostSummary({
     <div
       data-testid="trace-cost-summary"
       className={cn(
-        "shrink-0 space-y-2 border-y border-border/50 px-4 py-2 text-xs text-muted-foreground",
+        "shrink-0 space-y-2 border-b border-border/50 px-4 pb-2 text-xs text-muted-foreground",
         className,
       )}
     >

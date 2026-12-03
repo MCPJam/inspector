@@ -173,7 +173,7 @@ describe("CompareCostRow in the compare header", () => {
     expect(
       within(costRow("a")).getByTitle("Estimated from public prices"),
     ).toBeInTheDocument();
-    expect(costRow("b")).toHaveTextContent("Cheapest turn");
+    expect(costRow("b")).toHaveTextContent("Cheapest turn (estimated)");
     expect(costRow("a")).not.toHaveTextContent("Cheapest turn");
   });
 

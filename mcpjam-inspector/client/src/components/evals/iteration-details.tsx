@@ -53,7 +53,10 @@ import {
   type TraceViewModeTabsAppearance,
   type TraceViewMode,
 } from "./trace-view-mode-tabs";
-import { PreviewHeaderSlot } from "./preview/preview-header-slot";
+import {
+  PreviewHeaderSlot,
+  usePreviewHeaderHoisted,
+} from "./preview/preview-header-slot";
 import { BrowserArtifactsView } from "./browser-artifacts-view";
 import {
   MessageSquare,
@@ -806,6 +809,7 @@ export function IterationDetails({
     : tabShown[activeTab]
       ? activeTab
       : defaultTraceMode;
+  const traceTabsHoisted = usePreviewHeaderHoisted();
   const previewTraceToolbar =
     layoutMode === "full" &&
     (scorecard || (hasTrace && !loading && !error)) ? (
@@ -830,7 +834,10 @@ export function IterationDetails({
           scorecardActive={previewTraceMode === "scorecard"}
           onSelectScorecard={() => setPreviewTraceMode("scorecard")}
           appearance={traceTabAppearance}
-          className="w-full"
+          className={cn(
+            "w-full",
+            !traceTabsHoisted && "rounded-none border-x-0",
+          )}
         />
       </PreviewHeaderSlot>
     ) : null;

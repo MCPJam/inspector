@@ -87,7 +87,7 @@ describe("costWinnerLabel", () => {
       card("a", rollup(call(0.003, listPrice))),
       card("b", rollup(call(0.002, yourRates), call(0.0005, listPrice))),
     ];
-    expect(costWinnerLabel(cards[1], cards)).toBe("Cheapest turn");
+    expect(costWinnerLabel(cards[1], cards)).toBe("Cheapest turn (estimated)");
     expect(costWinnerLabel(cards[0], cards)).toBeUndefined();
   });
 
