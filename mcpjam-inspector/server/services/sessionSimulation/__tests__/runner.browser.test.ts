@@ -23,6 +23,7 @@ import type {
   RunAssistantTurnResult,
 } from "../../../utils/assistant-turn.js";
 import type { PersonaClientDriver } from "../persona-client-driver.js";
+import type { runAssistantTurn } from "../../../utils/assistant-turn.js";
 import type { ModelMessage } from "ai";
 import type { Page } from "playwright";
 
@@ -516,6 +517,7 @@ beforeEach(() => {
       toolCalls: [],
       toolResults: [],
       turnTrace: TURN_TRACE,
+      turnResult: { state: "finished", dispatch: "not-started" },
     };
   });
 });
@@ -1135,6 +1137,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
           messages: [...options.messages, { role: "assistant", content: "native reply one" }],
           assistantMessages: [], toolCalls: [], toolResults: [],
           turnTrace: firstTrace,
+          turnResult: { state: "finished", dispatch: "not-started" },
           harnessSessionCommit: firstCommit,
         };
       })
@@ -1146,6 +1149,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
           messages: [...options.messages, { role: "assistant", content: "native reply two" }],
           assistantMessages: [], toolCalls: [], toolResults: [],
           turnTrace: secondTrace,
+          turnResult: { state: "finished", dispatch: "not-started" },
           harnessSessionCommit: secondCommit,
         };
       });
@@ -1226,6 +1230,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       messages: [{ role: "user", content: "draw me a box" }, { role: "assistant", content: "native reply" }],
       assistantMessages: [], toolCalls: [], toolResults: [],
       turnTrace: TURN_TRACE,
+      turnResult: { state: "finished", dispatch: "not-started" },
       harnessSessionCommit: commit,
       harnessRequestId: "checkpoint-request",
     });
@@ -1251,6 +1256,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     };
     runAssistantTurnMock.mockResolvedValueOnce({
       messages: [], assistantMessages: [], toolCalls: [], toolResults: [],
+      turnResult: { state: "finished", dispatch: "not-started" },
       harnessSessionCommit: commit, harnessRequestId: "request-without-trace",
     });
     const result = await runSyntheticHostSession({ ...adapter, browserArtifacts: buildFakeOutbox() });
@@ -2998,6 +3004,19 @@ describe("captureAndPersistWidgetSnapshotsForSession — upload scope", () => {
 
 it("forwards frozen agent-loop tool policies through the swarm drain", async () => {
   createBrowserSessionContextMock.mockReturnValue(buildFakeBrowserContext({ computerUse: false }));
+  runAssistantTurnMock.mockImplementationOnce(
+    async (opts: Parameters<typeof runAssistantTurn>[0]) => {
+      callOrder.push("runAssistantTurn");
+      return {
+        messages: [...opts.messages, { role: "assistant", content: "drew a box" }],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: TURN_TRACE,
+        turnResult: { state: "finished", dispatch: "not-started" },
+      };
+    },
+  );
   const adapter = baseAdapter();
   const tasks = { mode: "await" as const };
   const result = await runSyntheticHostSession({

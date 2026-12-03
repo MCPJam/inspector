@@ -71,6 +71,8 @@ export const COVERED: Readonly<Record<string, string>> = {};
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "harnessApprovalCancellation:stoppedTurnBlocksSend":
+    "Shows the signed-in owner whether they can send from a stopped Playground chat; the execution endpoint enforces its own admission",
   "chatSessions:recordBrowserArtifacts":
     "Writes the person's own Playground decisions onto their saved turn as they happen; agents read them with get_chat_session_trace",
   "projectAccessRequests:requestProjectAccess":

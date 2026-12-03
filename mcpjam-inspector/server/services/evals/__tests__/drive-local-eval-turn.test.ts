@@ -210,6 +210,38 @@ describe("driveLocalEvalTurn through the unified turn", () => {
     ]);
   });
 
+  it("retains this prompt's tool calls, errors and assistant text when another call is unresolved", async () => {
+    streamTextMock.mockReturnValueOnce({
+      ...streamResult(),
+      responseMessages: Promise.resolve([
+        { role: "assistant", content: [toolCall] },
+        { role: "tool", content: [{ ...toolResult, output: { type: "error-text", value: "Search failed" } }] },
+        { role: "assistant", content: [
+          { type: "text", text: "Trying another search." },
+          { ...toolCall, toolCallId: "pending-call" },
+        ] },
+      ]),
+    });
+    const onModelCallSettled = vi.fn();
+    const calls = [
+      { ...ids, arguments: toolCall.input },
+      { ...ids, toolCallId: "pending-call", arguments: toolCall.input },
+    ];
+    const extractToolCalls = vi.fn(() => calls);
+    const turnParams = params({ extractToolCalls, onModelCallSettled });
+    const outcome = await driveLocalEvalTurn(turnParams);
+    expect(outcome.kind).toBe("failed");
+    expect(onModelCallSettled).toHaveBeenCalledWith(expect.objectContaining({ outcome: "error", code: "turn_not_finished" }));
+    expect(extractToolCalls).toHaveBeenCalledWith(expect.objectContaining({
+      messages: expect.arrayContaining([expect.objectContaining({ role: "tool" })]),
+    }));
+    expect(turnParams.acc.toolsCalledByPrompt[0]).toEqual(calls);
+    expect(turnParams.acc.assistantMessageByPrompt[0]).toBe("Trying another search.");
+    expect(turnParams.acc.toolErrorsByPrompt[0]).toEqual([
+      expect.objectContaining({ toolCallId: "call-1", toolName: "search" }),
+    ]);
+  });
+
   it("rethrows what the stream threw and leaves the runner this turn's trace", async () => {
     const providerError = new Error("429 Too Many Requests");
     const thrown = new Error("No output generated.");

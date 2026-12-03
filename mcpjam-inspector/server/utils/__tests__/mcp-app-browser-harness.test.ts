@@ -7,6 +7,7 @@ import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { build } from "esbuild";
 import {
   McpAppBrowserHarness,
+  DEFAULT_VIEWPORT,
   ChromiumNotInstalledError,
   cspSourceMatchesUrl,
   injectCspMeta,
@@ -41,8 +42,8 @@ function guestHtml(js: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"></head><body><script>${js}</script></body></html>`;
 }
 
-// A guest that completes the handshake and renders a clickable button whose
-// center sits at the workspace app-panel center (960,420). Clicking it calls a server tool.
+// The full-width App centers this guest button at (640,420).
+const BUTTON_GUEST_CLICK: [number, number] = [640, 420];
 const BUTTON_GUEST_SRC = `
 import { App } from "@modelcontextprotocol/ext-apps";
 const app = new App({ name: "fixture-button", version: "1.0.0" });
@@ -382,10 +383,10 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("McpAppBrowserHarness — render classifica
     expect(await page.locator("[data-host-workspace-app-panel] iframe").count()).toBe(1);
     expect(await page.locator("iframe").count()).toBe(1);
     expect(await page.locator("[data-widget-placeholder]").count()).toBe(1);
+    expect(await page.locator("[data-widget-placeholder]").isVisible()).toBe(false);
     expect(await page.locator("h1, ol").count()).toBe(0);
     const panelBox = await page.locator("[data-host-workspace-app-panel]").boundingBox();
-    expect(panelBox?.x).toBeGreaterThan(600);
-    expect(panelBox?.width).toBeLessThan(650);
+    expect(panelBox).toMatchObject({ x: 0, width: DEFAULT_VIEWPORT.width });
 
   }, 30_000);
 
@@ -430,7 +431,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("McpAppBrowserHarness — interaction", () 
 
     const result = await h.executeAction({
       toolCallId: "tc-int",
-      action: { action: "left_click", coordinate: [960, 420] },
+      action: { action: "left_click", coordinate: BUTTON_GUEST_CLICK },
     });
 
     expect(result.widgetToolCalls.length).toBe(1);
@@ -481,13 +482,13 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("McpAppBrowserHarness — interaction", () 
     // The page shows only kept-2 now; acting on kept-1 must NOT drive it.
     const stale = await h.executeAction({
       toolCallId: "kept-1",
-      action: { action: "left_click", coordinate: [960, 420] },
+      action: { action: "left_click", coordinate: BUTTON_GUEST_CLICK },
     });
     expect(stale.note).toBe("no_rendered_widget");
     // kept-2 is the live widget.
     const live = await h.executeAction({
       toolCallId: "kept-2",
-      action: { action: "left_click", coordinate: [960, 420] },
+      action: { action: "left_click", coordinate: BUTTON_GUEST_CLICK },
     });
     expect(live.widgetToolCalls.map((c) => c.name)).toEqual(["reserve"]);
   }, 30_000);
@@ -514,7 +515,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("McpAppBrowserHarness — interaction", () 
     // First action consumes the only allowed step.
     const first = await h.executeAction({
       toolCallId: "cap-1",
-      action: { action: "left_click", coordinate: [960, 420] },
+      action: { action: "left_click", coordinate: BUTTON_GUEST_CLICK },
     });
     expect(first.note).toBeUndefined();
 
@@ -914,6 +915,9 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
       expect(h.getMountedWidgetId()).toBe("second");
       const page = h["page"]!;
       const frames = page.frames();
+      expect(
+        await page.locator("[data-host-workspace-app-panel]").boundingBox(),
+      ).toMatchObject({ x: 0, width: DEFAULT_VIEWPORT.width });
       const origins = frames.map((frame) => new URL(frame.url()).origin);
       expect(origins).toHaveLength(3);
       expect(new Set(origins).size).toBe(3);
@@ -928,6 +932,28 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
       await page.getByRole("button", { name: "Close first_form" }).click();
       await expect.poll(() => h.getMountedWidgetId()).toBe("second");
       expect(h.isWidgetMounted("first")).toBe(false);
+    }, 20_000);
+
+    it("keeps a launcher failure visible while an App takes over the empty transcript", async () => {
+      const h = makeHarness({
+        getWorkspacePresentation: () => ({
+          sharedWorkspace: { id: "workspace" },
+          messages: [{ role: "assistant", text: " ".repeat(8192) + "hidden text" }],
+          appCatalog: {
+            servers: [{ serverId: "offline", name: "Offline", failed: true, entries: [] }],
+          },
+        }),
+        onWorkspaceIntent: vi.fn().mockRejectedValue(new Error("Offline")),
+      });
+      expect(await h.renderWidget({
+        toolCallId: "app", toolName: "Shipping form", serverId: "shipping", html: scriptedHtml, keepMounted: true,
+      })).toMatchObject({ status: "rendered" });
+      const page = h["page"]!;
+      expect(await page.locator(".run-transcript").isVisible()).toBe(false);
+      await page.getByRole("button", { name: /^Retry/ }).first().click();
+      const status = page.locator(".run-app-panel").getByRole("status");
+      await status.waitFor({ state: "visible" });
+      expect(await status.textContent()).toBe("Couldn’t reload Apps.");
     }, 20_000);
 
     it("renders a saved approval in the same workspace as the retained App", async () => {
@@ -1276,6 +1302,9 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
       await expect(
         page.locator(".run-transcript").textContent(),
       ).resolves.toContain("Disposable request");
+      const panel = page.locator("[data-host-workspace-app-panel]");
+      expect(await panel.boundingBox()).toMatchObject({ x: 640, width: 640 });
+      expect(await page.locator(".run-transcript").isVisible()).toBe(true);
       await page.evaluate(() => {
         const frame = document.querySelector(".run-app-content iframe");
         (window as any).__originalWorkspaceFrame = frame;
