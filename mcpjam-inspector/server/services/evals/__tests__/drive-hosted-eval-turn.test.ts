@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 // The engine must never be reached when pre-turn setup fails — the mock
 // throws a sentinel so an unexpected call fails the test loudly.
-const runAssistantTurnMock = vi.fn(async () => {
+const runAssistantTurnMock = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => {
   throw new Error("engine must not be reached in these tests");
 });
 vi.mock("../../../utils/assistant-turn.js", () => ({
@@ -140,6 +140,134 @@ describe("driveHostedEvalTurn pre-turn failure mapping (CodeRabbit, PR 2610)", (
     expect(runAssistantTurnMock).not.toHaveBeenCalled();
   });
 });
+
+it("preserves partial outputs before rejecting an unfinished hosted turn", async () => {
+  const partialMessage = { role: "assistant", content: "partial answer" };
+  const onTurnFailure = vi.fn();
+  const params = baseParams({
+    buildSinks: () => ({ onTurnFailure }),
+  });
+  runAssistantTurnMock.mockImplementationOnce(async () =>
+    ({
+      messages: [{ role: "user", content: "hello" }, partialMessage],
+      newMessages: [partialMessage],
+      usage: { inputTokens: 5, outputTokens: 3, totalTokens: 8 },
+      turnTrace: { spans: [] },
+      turnResult: {
+        state: "awaiting",
+        reason: "approval",
+        resumable: true,
+        dispatch: "not-started",
+      },
+    }) as never,
+  );
+
+  const outcome = await driveHostedEvalTurn(params);
+
+  expect(outcome.kind).toBe("failed");
+  expect(params.acc.messageHistory).toContainEqual(partialMessage);
+  expect(params.acc.traceMessageHistory).toContainEqual(partialMessage);
+  expect(params.acc.accumulatedUsage).toMatchObject({
+    inputTokens: 5,
+    outputTokens: 3,
+    totalTokens: 8,
+  });
+  expect(onTurnFailure).toHaveBeenCalledWith(
+    expect.objectContaining({
+      iterationError: "turn is awaiting approval (resumable; dispatch not-started)",
+    }),
+  );
+});
+
+it("fails a harness turn when the hosted engine omits its disposition", async () => {
+  const params = baseParams({ harness: "claude-code" });
+  const assistantMessage = { role: "assistant", content: "The tool completed." };
+  runAssistantTurnMock.mockResolvedValueOnce({
+    messages: [
+      { role: "user", content: "hello" },
+      assistantMessage,
+    ],
+    usage: {},
+    turnTrace: { spans: [] },
+  });
+
+  const outcome = await driveHostedEvalTurn(params);
+
+  expect(runAssistantTurnMock).toHaveBeenCalledWith(
+    expect.objectContaining({
+      harness: "claude-code",
+    }),
+  );
+  expect(outcome).toMatchObject({
+    kind: "failed",
+    iterationError: "turn result is missing",
+  });
+});
+
+it.each(["claude-web", "chatgpt-web"] as const)(
+  "accepts the website adapter's return shape for %s eval turns",
+  async (harness) => {
+    const params = baseParams({ harness });
+    runAssistantTurnMock.mockResolvedValueOnce({
+      messages: [
+        { role: "user", content: "hello" },
+        { role: "assistant", content: "The website replied." },
+      ],
+      usage: {},
+      turnTrace: { spans: [] },
+    });
+
+    const outcome = await driveHostedEvalTurn(params);
+
+    expect(outcome).toEqual({ kind: "completed" });
+  },
+);
+
+it.each([
+  {
+    state: "awaiting",
+    turnResult: {
+      state: "awaiting",
+      reason: "approval",
+      resumable: true,
+      dispatch: "not-started",
+    },
+    expected: "turn is awaiting approval (resumable; dispatch not-started)",
+  },
+  {
+    state: "cancelled",
+    turnResult: { state: "cancelled", dispatch: "unknown" },
+    expected: "turn is cancelled (dispatch unknown)",
+  },
+])(
+  "keeps the $state disposition when a hosted turn has no text or trace",
+  async ({ turnResult, expected }) => {
+    runAssistantTurnMock.mockReset();
+    const onTurnFailure = vi.fn();
+    const params = baseParams({ buildSinks: () => ({ onTurnFailure }) });
+    runAssistantTurnMock.mockImplementationOnce(async () => ({
+      messages: params.acc.messageHistory,
+      assistantMessages: [],
+      toolCalls: [],
+      toolResults: [],
+      usage: {},
+      turnTrace: undefined,
+      turnResult,
+    }));
+
+    const outcome = await driveHostedEvalTurn(params);
+
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      iterationError: expected,
+    });
+    expect(onTurnFailure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        iterationError: expected,
+      }),
+    );
+  },
+);
 
 // NOTE: widget `ui/message` follow-up driving moved OUT of driveHostedEvalTurn
 // (R3 deleted its internal recursion) into the step-executor's
@@ -405,6 +533,7 @@ describe("the turn's MCP routing record", () => {
         usage: {},
         // The engine's own turn counter, not the eval's prompt index.
         turnTrace: { promptIndex: 0, spans: [], harnessMcpAtTurn },
+        turnResult: { state: "finished", dispatch: "not-started" },
       } as never;
     });
   }

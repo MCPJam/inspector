@@ -462,6 +462,7 @@ export function MultiModelChatCard({
     >
       <ModelCompareCardHeader
         model={model}
+        metricsAreLatestTurn
         compareLabel={compareLabel}
         summary={summary}
         allSummaries={comparisonSummaries}

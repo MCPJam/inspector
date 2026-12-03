@@ -58,7 +58,7 @@ async def test_eval_test_and_suite_run(api: Api, fixtures: dict[str, str]) -> No
     single = await api.new("EvalTest", {"id": "once", "name": "once", "execute": execute})
     assert (await api.call(single.run, runner, {"iterations": 1}))["successes"] == 1
     suite = await api.new("EvalSuite", {"name": f"both-modes-{api.mode}"})
-    await api.call(suite.add, await api.new("EvalTest", {"id": "twice", "name": "twice", "execute": execute}))
+    suite.add(await api.new("EvalTest", {"id": "twice", "name": "twice", "execute": execute}))
     result = await api.call(suite.run, runner, {"iterations": 2, "concurrency": 2})
     assert result["aggregate"]["successes"] == 2
     assert texts == ["confirmed"] * 3

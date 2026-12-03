@@ -9,7 +9,6 @@ import { createLocalScopeStepUpContinuation } from "./scope-step-up-continuation
 import { prepareDirectProvider, type DirectProviderInput } from "../services/chat-turn/direct-provider.js";
 import { streamDirectChatWithLiveTrace } from "../services/chat-turn/direct-stream.js";
 import { createDirectCallPricer } from "./call-cost/direct-call-pricer.js";
-import { appendDedupedModelMessages } from "@/shared/eval-trace";
 import { DEFAULT_TURN_MAX_STEPS } from "../../shared/turn-step-budget.js";
 import { capturePreparedWebSetup } from "../services/chat-turn/setup-manifest.js";
 import type { ResolvedEnvironmentRuntime } from "../services/environments/runtime.js";
@@ -29,10 +28,12 @@ import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import { withoutLegacyWebmcpVerbs } from "./built-in-tools/browser.js";
 import { withoutServerVerifiedApprovalTools } from "./built-in-tools/mcpjam.js";
 import {
+  createUiChunkProvenanceSigner,
   historyVerificationFor,
   presentHistoryForModel,
   resolveToolOutputFenceKey,
   signHistoryForPersistence,
+  toolCallLookupFor,
   TOOL_OUTPUT_TRUST_NOTE,
   verifyClientHistory,
   type HistoryPresentation,
@@ -167,7 +168,10 @@ import { withoutLegacyServerInstructions } from "../services/environments/turn-i
 import type { CustomProviderConfig } from "./chat-helpers.js";
 import { getSpendClientIp } from "./client-ip.js";
 import { convertToMcpjamModelMessages } from "./mcp-tool-result-model-output.js";
-import { preserveNativeUiPresentations } from "./harness/forwarding/native-transcript.js";
+import {
+  appendCurrentMcpToolResults,
+  preserveNativeUiPresentations,
+} from "./harness/forwarding/native-transcript.js";
 import { ranTurnSelection } from "./session-model-selection";
 import type { HarnessBox } from "./harness/harness-box.js";
 import {
@@ -862,16 +866,22 @@ export async function streamChatTurn(
 
   // Convert UI messages to ModelMessage[] up front so prepareChatV2 can
   // replay prior `load_mcp_tools` calls into discovery state.
-  let modelMessages = await convertToMcpjamModelMessages(
-    withoutLegacyServerInstructions(uiMessagesForTurn) as never,
-    {
-      modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
-      // Browser-sent history can replay already-resolved media, but must not
-      // trigger new linked resource reads. Fresh server-side tool execution
-      // resolves resource_link results through trusted tool-origin metadata.
-      abortSignal: c.req.raw.signal as AbortSignal | undefined,
-    },
-  );
+  const convertHistory = () =>
+    convertToMcpjamModelMessages(
+      withoutLegacyServerInstructions(uiMessagesForTurn) as never,
+      {
+        modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
+        resolveToolMetadata: ({ serverId, toolName }) =>
+          prepare.selectedServerIds.includes(serverId)
+            ? manager.getToolMetadata(serverId, toolName)
+            : undefined,
+        // Browser-sent history can replay already-resolved media, but must not
+        // trigger new linked resource reads. Fresh server-side tool execution
+        // resolves resource_link results through trusted tool-origin metadata.
+        abortSignal: c.req.raw.signal as AbortSignal | undefined,
+      },
+    );
+  let modelMessages = await convertHistory();
 
   modelMessages = appendPluginModelContext(
     modelMessages,
@@ -952,6 +962,12 @@ export async function streamChatTurn(
     }
     throw error;
   }
+  // prepareChatV2 warms selected-server tool metadata; re-project the history
+  // from the verified UI messages so legacy visibility uses that declaration.
+  modelMessages = appendPluginModelContext(
+    await convertHistory(),
+    prepare.pluginContext,
+  );
   // MCPJam's agent holds its skill tools once the turn is prepared, the
   // connected servers' own skills among them. A harness turn reports from its
   // box writer instead (`onBoxSkillsWritten` below).
@@ -1429,7 +1445,8 @@ export async function streamChatTurn(
       // Surfaces with synthetic server ids (mcpjam-agent) opt out via
       // `persist.captureToolSnapshot === false`.
       let toolSnapshot: unknown;
-      if (persist.captureToolSnapshot !== false) {
+      const interrupted = turnTrace.finishReason === "interrupted";
+      if (!interrupted && persist.captureToolSnapshot !== false) {
         try {
           const knownIds =
             typeof manager.hasServer === "function"
@@ -1454,7 +1471,10 @@ export async function streamChatTurn(
       let authHeader: string | undefined;
       let authorizationFailure: { status?: number } | undefined;
       try {
-        authHeader = persist.getAuthorization ? await persist.getAuthorization() : runtime.authHeader;
+        const getAuthorization = interrupted
+          ? runtime.turnAuthorization?.getCleanupAuthorization ?? persist.getAuthorization
+          : persist.getAuthorization;
+        authHeader = getAuthorization ? await getAuthorization() : runtime.authHeader;
       } catch (error) {
         const status = error instanceof WebRouteError ? error.status : undefined;
         logger.warn("Chat save authorization unavailable", {
@@ -1686,6 +1706,12 @@ export async function streamChatTurn(
       }),
       modelId: String(prepare.modelDefinition.id),
       messageHistory: directHistory,
+      mapChunk: provenance
+        ? createUiChunkProvenanceSigner(
+            provenance,
+            toolCallLookupFor(() => directHistory),
+          )
+        : undefined,
       systemPrompt: effectiveEnhancedSystemPrompt,
       temperature: resolvedTemperature,
       providerOptions: provider.providerOptions,
@@ -1722,9 +1748,14 @@ export async function streamChatTurn(
         runtime.taskCreatedBridge?.attachStreamWriter(writer);
       },
       onPersist: onComplete ? async (event) => {
-        const history = [...directHistory];
-        appendDedupedModelMessages(history, event.responseMessages);
-        return onComplete(history, event.turnTrace);
+        return onComplete(
+          appendCurrentMcpToolResults(
+            directHistory,
+            event.responseMessages,
+            event.toolResults,
+          ),
+          event.turnTrace,
+        );
       } : undefined,
     });
   }
@@ -2125,6 +2156,9 @@ export async function streamChatTurn(
     ...(persist.harness && createScopeStepUpContinuation
       ? {
           createHarnessScopeStepUpContinuation: createScopeStepUpContinuation,
+          ...(runtime.scopeStepUp && !runtime.localScopeStepUp && persist.chatSessionId && !persist.agentLoop
+            ? { managedScopeStepUp: true }
+            : {}),
         }
       : {}),
     // Forwarded SEPARATELY (also merged into `tools` for the emulated engine)
@@ -2139,7 +2173,19 @@ export async function streamChatTurn(
       : {}),
     abortSignal: runtime.abortSignal,
     onConversationComplete,
-    onStreamComplete: async () => {
+    onStreamComplete: async (turnResult) => {
+      if (turnResult?.state === "awaiting") {
+        logger.info("[chat] harness turn parked", {
+          reason: turnResult.reason,
+          resumable: turnResult.resumable,
+          dispatch: turnResult.dispatch,
+        });
+      } else if (turnResult && turnResult.state !== "finished") {
+        logger.warn("[chat] harness turn did not finish", {
+          state: turnResult.state,
+          dispatch: turnResult.dispatch,
+        });
+      }
       stopHarnessRpcLogBridge?.();
       stopHarnessRpcLogBridge = undefined;
       stopCrossInstanceRpcLogPoll?.();
