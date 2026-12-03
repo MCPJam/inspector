@@ -5,7 +5,11 @@ import type {
   MCPClientCheckContext,
   MCPClientCheckDefinition,
 } from "./types.js";
-import { CHECK_ERAS } from "./types.js";
+import {
+  CHECK_ERAS,
+  CHECK_FIRST_PROTOCOL_VERSION,
+  checkRunsOnVersion,
+} from "./types.js";
 import {
   blockedByDetails,
   stoppedAnsweringMessage,
@@ -27,19 +31,26 @@ import {
 } from "../conformance-timeout.js";
 
 /**
- * Era gate for a client-backed check. Returns a `skipped` result (never
- * filtered out — the check still appears in the report) when the check does
- * not apply to the run's era per {@link CHECK_ERAS}, else `undefined` so the
- * check runs normally. Skipped checks never fail a run (the verdict is
- * `checks.every(c => c.status !== "failed")`).
+ * Version metadata refines the era gate when the run has a known version.
  */
 export function eraGate(
   check: MCPClientCheckDefinition,
   era: MCPCheckEra,
-  protocolVersion: string | undefined
+  protocolVersion: MCPClientCheckContext["config"]["protocolVersion"]
 ): MCPCheckResult | undefined {
-  if (CHECK_ERAS[check.id].includes(era)) {
+  const eraApplies = CHECK_ERAS[check.id].includes(era);
+  const applies = protocolVersion
+    ? checkRunsOnVersion(check.id, protocolVersion)
+    : eraApplies;
+  if (applies) {
     return undefined;
+  }
+  const firstVersion = CHECK_FIRST_PROTOCOL_VERSION[check.id];
+  if (eraApplies && firstVersion && protocolVersion && protocolVersion < firstVersion) {
+    return notApplicableResult(
+      check,
+      `This check applies from protocol version ${firstVersion} onward.`,
+    );
   }
   return notApplicableResult(check, eraSkipMessage(era, protocolVersion));
 }

@@ -119,10 +119,11 @@ export interface ConformanceProfile {
  * v2026-11-29.1 moves subscription graceful close to SHOULD advice.
  * v2026-11-30.1 removes the localhost Origin acceptance check.
  * v2026-12-03.1 adds the logging capability declaration check.
+ * v2026-12-03.2 adds the RFC 3986 resource URI scheme check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-03.1",
+  version: "2026-12-03.2",
   scored: [
     "server-initialize",
     "ping",
@@ -135,6 +136,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "tools-x-mcp-header-declarations-valid",
     "prompts-list",
     "resources-list",
+    "resource-custom-uri-scheme-rfc3986",
     "protocol-invalid-method-error",
     "localhost-host-rebinding-rejected",
     "server-sse-polling-session",

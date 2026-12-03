@@ -42,6 +42,7 @@ export const MCP_CHECK_IDS = [
   "tools-x-mcp-header-declarations-valid",
   "prompts-list",
   "resources-list",
+  "resource-custom-uri-scheme-rfc3986",
   "protocol-invalid-method-error",
   "localhost-host-rebinding-rejected",
   "server-sse-polling-session",
@@ -228,6 +229,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "tools-x-mcp-header-declarations-valid": ["modern"],
   "prompts-list": ["legacy", "modern"],
   "resources-list": ["legacy", "modern"],
+  "resource-custom-uri-scheme-rfc3986": ["legacy", "modern"],
   // logging/setLevel was removed in 2026-07-28; advertising logging does not
   // make this legacy method applicable to a modern server.
   "logging-set-level": ["legacy"],
@@ -270,6 +272,7 @@ export const CHECK_FIRST_PROTOCOL_VERSION: Partial<
   Record<MCPCheckId, McpProtocolVersion>
 > = {
   "modern-tool-output-schema-conformant": "2025-06-18",
+  "resource-custom-uri-scheme-rfc3986": "2025-06-18",
 };
 
 /**

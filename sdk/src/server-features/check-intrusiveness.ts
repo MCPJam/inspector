@@ -79,6 +79,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "tools-x-mcp-header-declarations-valid": "passive",
   "prompts-list": "read-only",
   "resources-list": "read-only",
+  "resource-custom-uri-scheme-rfc3986": "read-only",
   // On the legacy era it sends its own initialize first, which opens a session
   // it never closes.
   "protocol-invalid-method-error": "side-effecting",

@@ -32,11 +32,12 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 41 checks of v2026-12-03.1", () => {
-    // v2026-12-03.1 promotes the S005 logging capability declaration check.
-    expect(PROFILE.version).toBe("2026-12-03.1");
-    expect(PROFILE.scored).toHaveLength(41);
+  it("scores exactly the 42 checks of v2026-12-03.2", () => {
+    // v2026-12-03.2 promotes the RFC 3986 resource URI scheme check.
+    expect(PROFILE.version).toBe("2026-12-03.2");
+    expect(PROFILE.scored).toHaveLength(42);
     expect(PROFILE.scored).toContain("logging-capability-declared");
+    expect(PROFILE.scored).toContain("resource-custom-uri-scheme-rfc3986");
   });
 
   it("no longer scores the check that graded a client rule", () => {
