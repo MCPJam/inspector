@@ -1433,7 +1433,10 @@ describe("SuiteDetailOverview run delete", () => {
     const onRunClick = vi.fn();
     renderSuite({ onDeleteRun, onRunClick });
 
-    await user.click(screen.getByRole("button", { name: "Delete run #1" }));
+    await user.click(
+      screen.getByRole("button", { name: /Actions for .*Run #1/ }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Delete run" }));
     expect(onDeleteRun).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toHaveTextContent("Delete run #1");
 
@@ -1449,9 +1452,11 @@ describe("SuiteDetailOverview run delete", () => {
     });
 
     expect(
-      screen.getByRole("button", { name: "Delete run #1" }),
+      screen.getByRole("button", { name: /Actions for .*Run #1/ }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete run #2" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Actions for .*Run #2/ }),
+    ).toBeNull();
   });
 
   it("shows no delete column without a delete handler", () => {

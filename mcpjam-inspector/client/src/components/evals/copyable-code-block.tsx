@@ -8,6 +8,9 @@ interface CopyableCodeBlockProps {
   code: string;
   copyLabel: string;
   className?: string;
+  codeClassName?: string;
+  preClassName?: string;
+  maxHeight?: string;
   toolbarLabel?: string;
   actions?: ReactNode;
   onCopySuccess?: () => void;
@@ -21,6 +24,9 @@ export function CopyableCodeBlock({
   code,
   copyLabel,
   className,
+  codeClassName,
+  preClassName,
+  maxHeight,
   toolbarLabel,
   actions,
   onCopySuccess,
@@ -81,10 +87,12 @@ export function CopyableCodeBlock({
             "overflow-auto px-4 py-3.5 text-left font-mono text-[11px] leading-relaxed text-foreground sm:text-xs",
             fillHeight ? "min-h-0 flex-1" : "max-h-[min(420px,55vh)]",
             toolbarLabel ? "pr-4" : "pr-12",
+            preClassName,
           )}
+          style={maxHeight ? { maxHeight } : undefined}
           tabIndex={0}
         >
-          <code>{code}</code>
+          <code className={codeClassName}>{code}</code>
         </pre>
         {!toolbarLabel ? (
           <button

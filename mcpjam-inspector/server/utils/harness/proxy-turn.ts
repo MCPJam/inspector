@@ -55,7 +55,12 @@ export async function authorizeSessionTurn(args: {
   serverId: string;
   /** The session grant the request's box egress injected. */
   boxGrant: string;
-}): Promise<{ turnId: string; policyDigest: string } | Response> {
+}): Promise<{
+  turnId: string;
+  policyDigest: string;
+  runId?: string;
+  iterationId?: string;
+} | Response> {
   const unavailable = () =>
     Response.json({ error: "Turn authorization unavailable" }, { status: 503 });
   const base = process.env.CONVEX_HTTP_URL;
@@ -86,8 +91,23 @@ export async function authorizeSessionTurn(args: {
       typeof turn.turnId === "string" &&
       "policyDigest" in turn &&
       typeof turn.policyDigest === "string"
-    )
-      return { turnId: turn.turnId, policyDigest: turn.policyDigest };
+    ) {
+      const hasRunId = "runId" in turn;
+      const hasIterationId = "iterationId" in turn;
+      if (hasRunId !== hasIterationId) return unavailable();
+      if (!hasRunId) return { turnId: turn.turnId, policyDigest: turn.policyDigest };
+      if (
+        typeof turn.runId !== "string" || !turn.runId ||
+        !("iterationId" in turn) ||
+        typeof turn.iterationId !== "string" || !turn.iterationId
+      ) return unavailable();
+      return {
+        turnId: turn.turnId,
+        policyDigest: turn.policyDigest,
+        runId: turn.runId,
+        iterationId: turn.iterationId,
+      };
+    }
     return unavailable();
   } catch {
     // The caller reports an unavailable authority and never dispatches the request.

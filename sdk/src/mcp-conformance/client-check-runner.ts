@@ -18,6 +18,7 @@ import {
   failedResult,
   notApplicableResult,
   timedOutResult,
+  undeclaredCapabilityResult,
 } from "./checks/helpers.js";
 import {
   isRequestTimeoutError,
@@ -108,6 +109,21 @@ export async function runSelectedClientChecks(
     const eraSkip = eraGate(check, config.era, config.protocolVersion);
     if (eraSkip) {
       results.push(eraSkip);
+      continue;
+    }
+
+    // Also deterministic, and also before the session guards below: a list
+    // the server never declared is not applicable whether or not the server
+    // has stopped answering (catalog 6.S1, 7.S1, 9.S1, 10.S1).
+    const undeclared =
+      check.capability &&
+      undeclaredCapabilityResult(
+        check,
+        ctx.initializationInfo?.serverCapabilities,
+        check.capability
+      );
+    if (undeclared) {
+      results.push(undeclared);
       continue;
     }
 
