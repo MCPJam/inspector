@@ -19,7 +19,17 @@ import {
   type ConformanceProbes,
 } from "@/hooks/use-conformance-probes";
 import { ConformanceCheckPicker } from "./ConformanceCheckPicker";
-import { ProbeCheckExtra, useProbeTools } from "./ConformanceProbeField";
+import {
+  INSUFFICIENT_SCOPE_CHECK,
+  InsufficientScopeField,
+  ProbeCheckExtra,
+  useProbeTools,
+} from "./ConformanceProbeField";
+import { OAUTH_CATALOG } from "./conformance-catalogs";
+
+const OAUTH_CHECK_TITLE = OAUTH_CATALOG.find(
+  (entry) => entry.id === INSUFFICIENT_SCOPE_CHECK,
+)?.title;
 import { acceptsToolArguments } from "./conformance-tool-input";
 
 /** One editor for setup drafts and server defaults. */
@@ -204,6 +214,27 @@ export function ConformanceChecksEditor({
                 />
               ) : null;
             }
+          : undefined
+      }
+      renderOAuthCheckExtra={
+        // OAuth runs every check as one flow, so the field shows whenever
+        // the suite runs, picked or not.
+        probeServer && isHttpServer(probeServer)
+          ? (checkId, opened) =>
+              checkId === INSUFFICIENT_SCOPE_CHECK &&
+              (selection.oauth !== false || opened) ? (
+                <InsufficientScopeField
+                  tools={probeTools}
+                  probe={probes.insufficientScopeProbe}
+                  checkTitle={OAUTH_CHECK_TITLE}
+                  onChange={(next) => {
+                    const all = { ...probes };
+                    if (next) all.insufficientScopeProbe = next;
+                    else delete all.insufficientScopeProbe;
+                    onProbesChange(all);
+                  }}
+                />
+              ) : null
           : undefined
       }
       checkInputStatus={(suite, checkId) => {

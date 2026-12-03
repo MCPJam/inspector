@@ -41,6 +41,7 @@
  */
 
 import http from "node:http";
+import https from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
@@ -149,6 +150,32 @@ export interface LazyAuthServerOptions {
   host?: string;
   /** Lifetime of issued access tokens in seconds. Defaults to 3600. */
   accessTokenTtlSeconds?: number;
+  /** Port to listen on. Defaults to `0`, an ephemeral port. */
+  port?: number;
+  /**
+   * Serve HTTPS with this key and certificate (PEM). The OAuth conformance
+   * suite requires an https resource from 2025-06-18 on (RFC 9728 §2), so a
+   * full run against this fixture needs it. Defaults to plain HTTP.
+   */
+  tls?: { key: string | Buffer; cert: string | Buffer };
+  /**
+   * Approve every authorization request at once: `/authorize` redirects back
+   * with a code instead of showing the Allow page. A headless client (the
+   * CLI's `--auth-mode headless`) cannot click Allow, so it needs this.
+   */
+  autoApprove?: boolean;
+  /**
+   * HTTP status for a valid token that lacks the scope an operation needs.
+   * Defaults to `403`, which the MCP authorization spec requires ("403
+   * Forbidden — Invalid scopes or insufficient permissions"). `401` plays a
+   * server that gets this wrong, for testing a check of that rule.
+   */
+  insufficientScopeStatus?: 401 | 403;
+  /**
+   * `false` issues access tokens with no refresh token, so a client cannot
+   * refresh. Defaults to `true`.
+   */
+  issueRefreshTokens?: boolean;
 }
 
 export interface LazyAuthServer {
@@ -530,6 +557,8 @@ export async function startLazyAuthServer(
   const transport: LazyAuthTransport = options.transport ?? "streamable-http";
   const host = options.host ?? "127.0.0.1";
   const accessTokenTtlSeconds = options.accessTokenTtlSeconds ?? 3600;
+  const insufficientScopeStatus = options.insufficientScopeStatus ?? 403;
+  const issueRefreshTokens = options.issueRefreshTokens ?? true;
   const endpointPath = transport === "sse" ? "/sse" : "/mcp";
   const authEnabled = mode !== "none";
 
@@ -676,7 +705,7 @@ export async function startLazyAuthServer(
   /** The `403` step-up for a valid token that lacks the needed scope. */
   function insufficientScopeDenial(protection: Protection): HttpDenial {
     return {
-      status: 403,
+      status: insufficientScopeStatus,
       wwwAuthenticate:
         mode === "http403-noscope"
           ? `Bearer error="insufficient_scope"`
@@ -1291,8 +1320,7 @@ export async function startLazyAuthServer(
       return;
     }
 
-    const requestIdValue = randomUUID();
-    pendingAuthorizations.set(requestIdValue, {
+    const pending: PendingAuthorization = {
       clientId,
       clientName: client.clientName,
       redirectUri,
@@ -1300,7 +1328,14 @@ export async function startLazyAuthServer(
       codeChallenge,
       scopes,
       resource: resource ?? resourceUrl,
-    });
+    };
+    if (options.autoApprove) {
+      redirectWithCode(res, pending);
+      return;
+    }
+
+    const requestIdValue = randomUUID();
+    pendingAuthorizations.set(requestIdValue, pending);
 
     const who = escapeHtml(client.clientName ?? clientId);
     sendHtml(
@@ -1351,6 +1386,14 @@ export async function startLazyAuthServer(
       return;
     }
 
+    redirectWithCode(res, pending);
+  }
+
+  /** Issue a one-time code for an approved request and send the user back. */
+  function redirectWithCode(
+    res: ServerResponse,
+    pending: PendingAuthorization
+  ): void {
     const code = opaqueToken("code");
     authorizationCodes.set(code, {
       ...pending,
@@ -1503,8 +1546,11 @@ export async function startLazyAuthServer(
       scopes: grant.scopes,
       resource: grant.resource,
     });
-    const refreshToken = opaqueToken("lrt");
-    refreshTokens.set(refreshToken, grant);
+    let refreshToken: string | undefined;
+    if (issueRefreshTokens) {
+      refreshToken = opaqueToken("lrt");
+      refreshTokens.set(refreshToken, grant);
+    }
     sendJson(
       res,
       200,
@@ -1512,7 +1558,7 @@ export async function startLazyAuthServer(
         access_token: accessToken,
         token_type: "Bearer",
         expires_in: accessTokenTtlSeconds,
-        refresh_token: refreshToken,
+        ...(refreshToken ? { refresh_token: refreshToken } : {}),
         scope: grant.scopes.join(" "),
       },
       { "Cache-Control": "no-store" }
@@ -1588,7 +1634,7 @@ export async function startLazyAuthServer(
     sendJson(res, 404, { error: "not_found", path });
   }
 
-  const server = http.createServer((req, res) => {
+  const handleRequest: http.RequestListener = (req, res) => {
     const url = new URL(req.url ?? "/", origin);
     const token = bearerToken(req);
     const entry: LazyAuthRequestLog = {
@@ -1627,18 +1673,21 @@ export async function startLazyAuthServer(
         res.end();
       }
     });
-  });
+  };
+  const server = options.tls
+    ? https.createServer(options.tls, handleRequest)
+    : http.createServer(handleRequest);
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, host, () => {
+    server.listen(options.port ?? 0, host, () => {
       server.off("error", reject);
       resolve();
     });
   });
 
   const { port } = server.address() as AddressInfo;
-  origin = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
+  origin = `${options.tls ? "https" : "http"}://${host.includes(":") ? `[${host}]` : host}:${port}`;
   resourceUrl = `${origin}${endpointPath}`;
   resourceMetadataUrl =
     mode === "prm-pointer-only"

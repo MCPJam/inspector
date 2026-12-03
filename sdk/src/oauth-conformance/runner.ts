@@ -41,6 +41,7 @@ import {
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import { runInsufficientScopeCheck } from "./checks/oauth-insufficient-scope.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { oauthReadiness } from "./readiness.js";
 import {
@@ -338,6 +339,14 @@ async function probeAuthorizationRequirement(
       detail: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/** The `scope` the sign-in's token response granted, when it named one. */
+function readGrantedScope(tokenRequestStep: StepResult | undefined) {
+  const body = tokenRequestStep?.http?.response?.body;
+  if (typeof body !== "object" || body === null) return undefined;
+  const scope = (body as { scope?: unknown }).scope;
+  return typeof scope === "string" ? scope : undefined;
 }
 
 function buildSkippedStepResult(
@@ -1251,9 +1260,45 @@ export class OAuthConformanceTest {
             tokenFormatOutcome.error,
           ),
         );
+
+        // Last of the checks: it refreshes the token, and a server that
+        // rotates refresh tokens spends the run's old one on that refresh.
+        let rotatedRefreshToken: string | undefined;
+        await recordOAuthCheck("oauth_insufficient_scope_403", async () => {
+          const outcome = await runInsufficientScopeCheck({
+            config: gradingConfig,
+            state,
+            grantedScope: readGrantedScope(tokenRequestStep),
+          });
+          rotatedRefreshToken = outcome.rotatedRefreshToken;
+          return outcome;
+        });
+        if (rotatedRefreshToken) {
+          updateState({ refreshToken: rotatedRefreshToken });
+        }
       }
     } finally {
       await interactiveSession?.stop().catch(() => undefined);
+    }
+
+    // The checks above run only after a complete sign-in. When the user asked
+    // for this one (a tool and a scope are set) and sign-in never finished,
+    // report that it could not run instead of leaving no row at all.
+    const scopeProbe = this.config.insufficientScopeProbe;
+    if (
+      this.config.oauthConformanceChecks &&
+      !notApplicableReason &&
+      scopeProbe?.toolName &&
+      scopeProbe.scope &&
+      !steps.some((step) => step.step === "oauth_insufficient_scope_403")
+    ) {
+      steps.push(
+        buildSkippedStepResult(
+          "oauth_insufficient_scope_403",
+          "could-not-run",
+          "Sign-in did not finish, so MCPJam has no token to leave a scope out of.",
+        ),
+      );
     }
 
     if (versionVerificationGap) {

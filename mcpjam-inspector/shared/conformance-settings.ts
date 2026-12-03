@@ -79,6 +79,19 @@ export interface ConformanceProbes {
   logLevelOverride?: ConformanceProbe;
   /** The logging-capability check's tool, used instead of `logProbe`. */
   loggingCapabilityProbe?: ConformanceProbe;
+  /**
+   * The OAuth check `oauth_insufficient_scope_403`: a tool that needs
+   * `scope`, which the check leaves out of the token. Kept on this browser,
+   * like `logLevelOverride`.
+   */
+  insufficientScopeProbe?: InsufficientScopeProbe;
+}
+
+/** A tool, plus the scope to leave out of the token before calling it. */
+export interface InsufficientScopeProbe {
+  toolName: string;
+  arguments?: Record<string, unknown>;
+  scope?: string;
 }
 
 /**
@@ -161,7 +174,10 @@ export function runnableSelection(
 
 export type ConformanceProbeKey = Exclude<
   keyof ConformanceProbes,
-  "tasksOverrides" | "logLevelOverride" | "loggingCapabilityProbe"
+  | "tasksOverrides"
+  | "logLevelOverride"
+  | "loggingCapabilityProbe"
+  | "insufficientScopeProbe"
 >;
 
 export const PROBE_KEYS = [
@@ -545,6 +561,9 @@ export function probesAfterRun(
       ? { logLevelOverride: draft.logLevelOverride }
       : {}),
     ...(capabilityProbe ? { loggingCapabilityProbe: capabilityProbe } : {}),
+    ...(draft.insufficientScopeProbe
+      ? { insufficientScopeProbe: draft.insufficientScopeProbe }
+      : {}),
   } as ConformanceProbes;
 }
 

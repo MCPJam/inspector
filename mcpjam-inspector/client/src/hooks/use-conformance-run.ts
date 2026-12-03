@@ -503,12 +503,14 @@ export function useConformanceRun({
             }
           : undefined;
 
+        const scopeProbe = probesRef.current?.insufficientScopeProbe;
         const startResult = await startOAuthConformance({
           ...runBudget(),
           serverNameOrId: serverName,
           oauthProfile: { ...baseProfile, protocolVersion },
           callbackOrigin,
           readinessIds,
+          ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
         });
 
         if (!isRunActive(runToken, serverName)) return;

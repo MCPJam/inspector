@@ -33,6 +33,7 @@ import {
   type ConformanceProbe,
   type ConformanceProbeKey,
   type ConformanceProbes,
+  type InsufficientScopeProbe,
 } from "@/shared/conformance-settings";
 
 // Which checks call which tool, and what a run sends, are shared with the
@@ -55,7 +56,12 @@ export {
   tasksProbeRuns,
   tasksRunOptions,
 } from "@/shared/conformance-settings";
-export type { ConformanceProbe, ConformanceProbeKey, ConformanceProbes };
+export type {
+  ConformanceProbe,
+  ConformanceProbeKey,
+  ConformanceProbes,
+  InsufficientScopeProbe,
+};
 
 const STORAGE_PREFIX = "mcpjam.conformance.probes.v1:";
 
@@ -100,6 +106,19 @@ function withOwnExtras(
   };
 }
 
+/** The saved OAuth insufficient-scope tool and scope, if well formed. */
+function readInsufficientScopeProbe(
+  value: unknown,
+): InsufficientScopeProbe | undefined {
+  if (!isProbe(value, true)) return undefined;
+  const { scope } = value as { scope?: unknown };
+  return {
+    toolName: value.toolName,
+    ...(value.arguments ? { arguments: value.arguments } : {}),
+    ...(typeof scope === "string" ? { scope } : {}),
+  };
+}
+
 /** What was saved for `serverName`, dropping anything malformed. */
 export function readStoredProbes(serverName: string): ConformanceProbes {
   try {
@@ -121,6 +140,9 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
     )
       ? withOwnExtras(parsed.loggingCapabilityProbe, "loggingCapabilityProbe")
       : undefined;
+    const insufficientScopeProbe = readInsufficientScopeProbe(
+      parsed.insufficientScopeProbe,
+    );
     return {
       ...Object.fromEntries(
         (["tasksProbe"] as const).flatMap((key) => {
@@ -131,6 +153,7 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
       ...(Object.keys(tasksOverrides).length ? { tasksOverrides } : {}),
       ...(logLevelOverride ? { logLevelOverride } : {}),
       ...(loggingCapabilityProbe ? { loggingCapabilityProbe } : {}),
+      ...(insufficientScopeProbe ? { insufficientScopeProbe } : {}),
     } as ConformanceProbes;
   } catch {
     // Unreadable storage or a corrupt entry: as if nothing was chosen.
@@ -145,7 +168,8 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
       PROBE_KEYS.every((name) => !probes[name]) &&
       !Object.keys(probes.tasksOverrides ?? {}).length &&
       !probes.logLevelOverride &&
-      !probes.loggingCapabilityProbe
+      !probes.loggingCapabilityProbe &&
+      !probes.insufficientScopeProbe
     ) {
       window.localStorage.removeItem(key);
     } else {
@@ -156,6 +180,7 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
           tasksOverrides: probes.tasksOverrides,
           logLevelOverride: probes.logLevelOverride,
           loggingCapabilityProbe: probes.loggingCapabilityProbe,
+          insufficientScopeProbe: probes.insufficientScopeProbe,
         }),
       );
     }
