@@ -64,6 +64,7 @@ export const MCP_CHECK_IDS = [
   // report and a modern report mean different things under the same name.
   "modern-client-handshake",
   "modern-server-discover",
+  "modern-declared-list-answered",
   "modern-result-type-present",
   "modern-cacheable-result-hints",
   // The caching utility as SHIPPED in 2026-07-28, which is deeper than the
@@ -236,6 +237,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "protocol-invalid-method-error": ["legacy", "modern"],
   "modern-client-handshake": ["modern"],
   "modern-server-discover": ["modern"],
+  "modern-declared-list-answered": ["modern"],
   "modern-result-type-present": ["modern"],
   "modern-cacheable-result-hints": ["modern"],
   "modern-cache-hint-coverage": ["modern"],
