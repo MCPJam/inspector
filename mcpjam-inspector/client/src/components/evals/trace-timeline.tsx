@@ -2489,7 +2489,7 @@ export function TraceTimeline({
         iteration={iterationCost}
         unmatched={traceCost.unmatched}
         // Its bottom divider is the timeline's top border, not a second line.
-        className={overlapsTimeline ? "-mb-[calc(0.5rem+1px)]" : undefined}
+        className={overlapsTimeline ? "-mb-px" : undefined}
       />
     </>
   );
