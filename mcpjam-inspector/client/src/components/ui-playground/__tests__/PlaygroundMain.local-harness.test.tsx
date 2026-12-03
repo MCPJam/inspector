@@ -99,6 +99,9 @@ const mockChatHistoryAction = vi.hoisted(() => vi.fn());
 // exercise both sides of that gate. Defaults to signed out, which is what every
 // other test in this file has always run as.
 const mockConvexAuthState = vi.hoisted(() => ({ isAuthenticated: false }));
+const mockCurrentUser = vi.hoisted(() => ({
+  value: null as { _id: string } | null,
+}));
 const mockReactiveHistoryState = vi.hoisted(() => ({
   session: undefined as any,
   widgetSnapshots: undefined as any,
@@ -276,6 +279,7 @@ vi.mock("convex/react", () => ({
   useQuery: (name: string, args: unknown) => {
     if (args === "skip") return undefined;
     if (name === "hosts:getHost") return mockHostQueryState.result;
+    if (name === "users:getCurrentUser") return mockCurrentUser.value;
     // The reactive chat-history subscription. `useResumedThreadPersistence`
     // reconciles a failed/absent persist receipt against this, so it needs a
     // real cell rather than the blanket null the other queries get.
@@ -831,6 +835,7 @@ describe("PlaygroundMain — local Claude Code", () => {
     mockHostQueryState.result = null;
     mockReactiveHistoryState.session = undefined;
     mockReactiveHistoryState.widgetSnapshots = undefined;
+    mockCurrentUser.value = null;
     // A Claude Code host, unless a test previews another local harness.
     mockHarnessState.harnessId = "claude-code";
     capturedChatSessionOptions = null;
@@ -1205,6 +1210,73 @@ describe("PlaygroundMain — local Claude Code", () => {
       mockLocalHarness.state.phase = "ready";
       render(<PlaygroundMain {...defaultProps} />);
       expect(screen.getByText("Run commands without asking?")).toBeInTheDocument();
+    });
+  });
+
+  describe("after a save conflict", () => {
+    it("keeps this machine for the user's own conversation that the conflict forked", async () => {
+      mockCurrentUser.value = { _id: "user-1" };
+      const session = {
+        _id: "history-1",
+        chatSessionId: "chat-session-1",
+        userId: "user-1",
+        version: 4,
+        firstMessagePreview: "Hi",
+        status: "active" as const,
+        directVisibility: "private" as const,
+        messageCount: 2,
+        startedAt: 1,
+        lastActivityAt: 1,
+        isPinned: false,
+        manualUnread: false,
+        isUnread: false,
+        messagesBlobUrl: "https://storage.test/own",
+        resumeConfig: {},
+      };
+      mockGetChatHistoryDetail.mockResolvedValue({
+        ok: true,
+        session,
+        widgetSnapshots: [],
+      });
+      mockUseChatSession.messages = [
+        {
+          id: "reply",
+          role: "assistant",
+          parts: [{ type: "text", text: "Hi" }],
+        },
+      ] as any;
+      const { rerender } = render(<PlaygroundMain {...defaultProps} />);
+      await waitFor(() =>
+        expect(
+          usePlaygroundChatHistoryBridgeStore.getState().bridge,
+        ).not.toBeNull(),
+      );
+      await act(async () => {
+        await usePlaygroundChatHistoryBridgeStore
+          .getState()
+          .bridge?.onSelectThread(session as any);
+      });
+      expect(localControllerArgs.last).toMatchObject({ inScope: true });
+
+      // Another writer saved first: this turn's receipt is a conflict.
+      mockUseChatSession.resumedVersion = 4 as any;
+      mockUseChatSession.status = "streaming";
+      rerender(<PlaygroundMain {...defaultProps} />);
+      mockUseChatSession.consumePersistReceipt.mockReturnValueOnce({
+        outcome: "conflict",
+        chatSessionId: session.chatSessionId,
+        currentVersion: 5,
+        turnId: "losing-turn",
+      } as any);
+      mockUseChatSession.status = "ready";
+      rerender(<PlaygroundMain {...defaultProps} />);
+      await waitFor(() =>
+        expect(mockUseChatSession.detachToLocalFork).toHaveBeenCalled(),
+      );
+
+      // The fork is this user's own new conversation, not another member's replay.
+      expect(localControllerArgs.last).toMatchObject({ inScope: true });
+      expect(chipData()).toBeDefined();
     });
   });
 
