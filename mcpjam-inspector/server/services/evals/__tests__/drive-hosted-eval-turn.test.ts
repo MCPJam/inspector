@@ -264,7 +264,17 @@ function baseParams(
     modelDefinition: { id: "m", provider: "anthropic" } as never,
     modelId: "m",
     selectedServers: [],
-    mcpClientManager: {} as never,
+    mcpClientManager: {
+      getToolMetadata: vi.fn((serverId: string, toolName: string) =>
+        serverId === "receipts" && toolName === "get_receipt"
+          ? {
+              name: toolName,
+              description: "Read a public receipt",
+              inputSchema: { type: "object", properties: {} },
+            }
+          : undefined,
+      ),
+    } as never,
     evalAuthContext: { kind: "user_bearer", token: "t" },
     endpointPath: "/x",
     extraBodyFields: undefined,
@@ -858,6 +868,22 @@ it("carries hosted request payloads into the authored eval turn", async () => {
   runAssistantTurnMock.mockImplementationOnce(async () => ({ messages: [], usage: {}, turnTrace: { spans: [], requestPayloads: [entry] } }) as never);
   await driveHostedEvalTurn(params);
   expect(params.acc.requestPayloads).toEqual([{ ...entry, promptIndex: 3 }]);
+});
+
+it("rebases native engine spans to the authored eval turn", async () => {
+  const params = baseParams({ promptIndex: 3 });
+  const engineSpan = { name: "llm-step", promptIndex: 0, stepIndex: 0 };
+  runAssistantTurnMock.mockImplementationOnce(async () => ({
+    messages: [],
+    usage: {},
+    turnTrace: { spans: [engineSpan] },
+  }));
+
+  await driveHostedEvalTurn(params);
+
+  expect(params.acc.capturedSpans).toEqual([
+    expect.objectContaining({ name: "llm-step", promptIndex: 3, stepIndex: 0 }),
+  ]);
 });
 
 describe("the turn's MCP routing record", () => {

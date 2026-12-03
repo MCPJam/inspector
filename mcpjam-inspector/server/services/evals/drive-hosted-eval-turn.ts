@@ -1121,10 +1121,11 @@ export async function driveHostedEvalTurn(
   // ones being pushed here, and annotating a copy the accumulator already
   // holds would leave the persisted trace unprovenanced while the in-memory
   // one looked right.
-  const turnSpans = [
-    ...traceCtx.recordedSpans,
-    ...(turnResult.turnTrace?.spans ?? []),
-  ];
+  const engineSpans = (turnResult.turnTrace?.spans ?? []).map((span) => ({
+    ...span,
+    promptIndex: params.promptIndex,
+  }));
+  const turnSpans = [...traceCtx.recordedSpans, ...engineSpans];
   // The turn's OWN messages: the engine returns the full transcript, and
   // reconciling against all of it would try to match this turn's evidence
   // to earlier turns' calls. ONE slice, consumed by the reconciler, the

@@ -1033,6 +1033,7 @@ export async function runHarnessTurn(
     : undefined;
   const turnStartedAt = Date.now();
   const turnId = crypto.randomUUID();
+  let resumedApprovalContinuation = false;
   const currentAuthorization = options.turnAuthorization?.getAuthorization ?? (async () => {
     if (!authHeader) throw new Error("Harness authorization is unavailable");
     return authHeader;
@@ -3616,6 +3617,7 @@ export async function runHarnessTurn(
       // continueFrom (NOT resumeFrom) and continued with continueStream below.
       const resumeFromApproval =
         isApprovalResume && resumable?.awaitingApproval === true;
+      resumedApprovalContinuation = resumeFromApproval;
       if (isApprovalResume && !resumeFromApproval) {
         const reason = eligibility.reason ?? (continuity?.runtimeChanged ? "runtime-changed" : "missing-paused-state");
         logger.info(`[harness] approval continuation refused: ${reason} (${selectedServers?.length ?? 0} servers)`, {
@@ -5410,12 +5412,20 @@ export async function runHarnessTurn(
     const cancelledBeforeDispatch =
       capturedTurnResult?.state === "cancelled" &&
       capturedTurnResult.dispatch === "not-started";
-    const interruptedSavePending =
+    const interruptedSaveContext =
       interruptedRequestId &&
+      chatSessionId &&
       aborted &&
       !turnErrored &&
-      !cancelledBeforeDispatch &&
-      onConversationComplete;
+      (!cancelledBeforeDispatch || resumedApprovalContinuation) &&
+      onConversationComplete
+        ? {
+            requestId: interruptedRequestId,
+            chatSessionId,
+            save: onConversationComplete,
+          }
+        : undefined;
+    const interruptedSavePending = interruptedSaveContext !== undefined;
     const fenceBeforeSave = hasUnsettledAction || (!interruptedSavePending && mustRetainHarnessLease(true));
     if ((aborted || turnErrored) && fenceBeforeSave) {
       finalPersistFailureRetainsHarnessLease = true;
@@ -5426,14 +5436,12 @@ export async function runHarnessTurn(
       finalPersistFailureRetainsHarnessLease = true;
       await markRetainedTurnUnknownAfterPersistFailure(outcome, markUnknown, reportMarkError);
     };
-    if (
-      interruptedRequestId &&
-      chatSessionId &&
-      aborted &&
-      !turnErrored &&
-      !cancelledBeforeDispatch &&
-      onConversationComplete
-    ) {
+    if (interruptedSaveContext) {
+      const {
+        requestId: interruptedRequestId,
+        chatSessionId,
+        save: onConversationComplete,
+      } = interruptedSaveContext;
       flushInterruptedSegment?.();
       const trace: PersistedTurnTrace = {
         ...(driver?.buildPersistedTrace() ?? {
