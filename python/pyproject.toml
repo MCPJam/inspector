@@ -24,6 +24,7 @@ dev = [
   "fastmcp>=2.12",
   "ruff>=0.8",
   "pyright>=1.1.390",
+  "hatchling>=1.25",
 ]
 
 [tool.hatch.metadata.hooks.custom]
@@ -31,6 +32,10 @@ path = "hatch_build.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mcpjam"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+# Platform wheels: see scripts/build_wheels.py.
+path = "hatch_build.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
