@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { describeSwarmAttemptFailure } from "@/components/swarms/session-rate-limit";
+import { SwarmSessionNotRun } from "@/components/swarms/swarm-session-not-run";
 import { ErrorCard } from "@/components/ui/error-card";
 import { BeforeAfter, Panel, SurfaceFrame } from "./_support/layout";
 import { normalizedError, useToastSpecimen } from "./_support/specimens";
@@ -45,6 +47,45 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const SwarmMcpAppReload: Story = {
+  name: "Swarm: MCP App reloaded",
+  render: () => (
+    <div className="max-w-md">
+      <ErrorCard
+        error={describeSwarmAttemptFailure(
+          "View replaced; list view tools again",
+          "session_failed",
+          "",
+        )}
+      />
+    </div>
+  ),
+};
+
+export const SwarmProviderUnavailable: Story = {
+  name: "Swarm: organization provider unavailable",
+  render: () => (
+    <SwarmSessionNotRun status="failed" errorCode="provider_unavailable" />
+  ),
+};
+
+export const SwarmSpendBudget: Story = {
+  name: "Swarm: organization spend budget",
+  render: () => {
+    const error = describeSwarmAttemptFailure(
+      null,
+      "organization_spend_budget_reached",
+      "",
+    );
+    return (
+      <div className="max-w-md space-y-4">
+        <ErrorCard error={error} />
+        <ErrorCard error={error} density="row" />
+      </div>
+    );
+  },
+};
 
 /**
  * The commonest failure in the product, and the commonest way to get it wrong:
