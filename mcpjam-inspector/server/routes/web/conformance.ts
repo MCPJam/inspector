@@ -42,6 +42,8 @@ import {
   conformanceProbeFields,
 } from "../shared/conformance-probes";
 import { authorizeServer, toHttpConfig } from "./auth.js";
+import { savedHeadersForConformance } from "./conformance-saved-headers.js";
+import type { CredentialHeaderBinding } from "../../utils/credential-header-binding.js";
 import { mockTransportOf } from "../../utils/mock-servers.js";
 import { WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import {
@@ -117,6 +119,7 @@ async function resolveHostedHttpConfig(
   serverUrl: string;
   accessToken?: string;
   customHeaders?: Record<string, string>;
+  credentialBinding?: CredentialHeaderBinding;
   transport?: typeof fetch;
 }> {
   const wsBody = parseWithSchema(projectServerSchema, body);
@@ -178,9 +181,15 @@ async function resolveHostedHttpConfig(
   const oauthToken = options.withLogin
     ? (auth.oauthAccessToken ?? undefined)
     : undefined;
-  const headers: Record<string, string> = {
-    ...(auth.serverConfig.headers ?? {}),
-  };
+  const saved = await savedHeadersForConformance(auth, {
+    bearerToken,
+    projectId: wsBody.projectId,
+    serverId: wsBody.serverId,
+    accessScope: wsBody.accessScope,
+    scenarioId: wsBody.scenarioId,
+    accessVersion: wsBody.accessVersion,
+  });
+  const headers = saved.headers;
   if (oauthToken) {
     // Replace a saved header in any case, or the request would carry two
     // Authorization values and the server would see them joined.
@@ -196,6 +205,7 @@ async function resolveHostedHttpConfig(
     serverUrl: auth.serverConfig.url,
     accessToken: undefined, // OAuth token goes in headers
     customHeaders: Object.keys(headers).length > 0 ? headers : undefined,
+    ...(saved.binding ? { credentialBinding: saved.binding } : {}),
   };
 }
 
@@ -218,9 +228,22 @@ async function resolveHostedServerConfig(
     }
   );
 
+  const saved =
+    auth.serverConfig.transportType === "http" && !auth.serverConfig.mock
+      ? await savedHeadersForConformance(auth, {
+          bearerToken,
+          projectId: wsBody.projectId,
+          serverId: wsBody.serverId,
+          accessScope: wsBody.accessScope,
+          scenarioId: wsBody.scenarioId,
+          accessVersion: wsBody.accessVersion,
+        })
+      : undefined;
   // Saved login only — see `resolveHostedHttpConfig`.
   const httpConfig = toHttpConfig(
-    auth,
+    saved
+      ? { ...auth, serverConfig: { ...auth.serverConfig, headers: saved.headers } }
+      : auth,
     WEB_CALL_TIMEOUT_MS,
     auth.oauthAccessToken ?? undefined,
     wsBody.clientCapabilities as Record<string, unknown> | undefined,
@@ -312,6 +335,9 @@ conformanceWeb.post("/connection-check", async (c) =>
         url: resolved.serverUrl,
         accessToken: resolved.accessToken,
         requestInit: { headers: resolved.customHeaders },
+        ...(resolved.credentialBinding
+          ? { credentialHeaderNames: [...resolved.credentialBinding.headerNames] }
+          : {}),
         ...(resolved.transport ? { baseFetch: resolved.transport } : {}),
       },
       parsed.protocolVersion,

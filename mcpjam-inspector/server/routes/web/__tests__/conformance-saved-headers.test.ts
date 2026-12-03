@@ -1,0 +1,173 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Authorize leaves vaulted header values out of a hosted server's config, so
+ * the conformance routes must reveal them the way a hosted connect does, or a
+ * protected server sees every check unauthenticated and answers 401.
+ */
+
+const runProtocolConformanceMock = vi.hoisted(() => vi.fn());
+const checkConformanceConnectionMock = vi.hoisted(() => vi.fn());
+const authorizeServerMock = vi.hoisted(() => vi.fn());
+const fetchRuntimeServerSecretsMock = vi.hoisted(() => vi.fn());
+
+vi.mock("../mock-dial.js", () => ({ mockDialForRequest: () => undefined }));
+
+vi.mock("../../../utils/server-secrets.js", () => ({
+  fetchRuntimeServerSecrets: fetchRuntimeServerSecretsMock,
+}));
+
+vi.mock("../auth.js", async () => {
+  const { z } = await import("zod");
+  return {
+    handleRoute: async (c: any, handler: () => Promise<any>) => {
+      try {
+        return c.json(await handler(), 200);
+      } catch (error: any) {
+        return c.json(
+          { code: error?.code ?? "INTERNAL_ERROR", message: error?.message },
+          error?.status ?? 500,
+        );
+      }
+    },
+    projectServerSchema: z.object({}).passthrough(),
+    authorizeServer: authorizeServerMock,
+    toHttpConfig: vi.fn(),
+  };
+});
+
+vi.mock("../../shared/conformance", () => ({
+  runProtocolConformance: runProtocolConformanceMock,
+  runAppsConformance: vi.fn(),
+  runTasksConformance: vi.fn(),
+  startOAuthConformance: vi.fn(),
+  completeOAuthConformance: vi.fn(),
+  submitOAuthConformanceCode: vi.fn(),
+  UnsupportedTransportError: class extends Error {},
+  OAuthConformanceSessionNotFoundError: class extends Error {},
+  OAuthConformanceSessionFailedError: class extends Error {},
+}));
+
+vi.mock("../../shared/conformance-connection.js", () => ({
+  checkConformanceConnection: checkConformanceConnectionMock,
+}));
+
+const URL = "https://mcp.example.test/mcp";
+
+async function post(path: string, body: Record<string, unknown>) {
+  const { default: conformanceWeb } = await import("../conformance.js");
+  return conformanceWeb.request(path, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer test-token",
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  const guard = await import("../../../utils/hosted-egress-guard.js");
+  guard.setEgressHostResolverForTests(async () => ["93.184.216.34"]);
+  authorizeServerMock.mockResolvedValue({
+    serverConfig: { transportType: "http", url: URL, hasHeaders: true },
+  });
+  fetchRuntimeServerSecretsMock.mockResolvedValue({
+    env: null,
+    headers: { Authorization: "Bearer vaulted" },
+    boundOrigins: ["https://mcp.example.test"],
+    credentialHeaderNames: ["Authorization"],
+  });
+  runProtocolConformanceMock.mockResolvedValue({
+    result: { outcome: "passed", checks: [] },
+  });
+  checkConformanceConnectionMock.mockResolvedValue({
+    status: "ready",
+    protocolVersion: "2025-11-25",
+  });
+});
+
+afterEach(async () => {
+  const guard = await import("../../../utils/hosted-egress-guard.js");
+  guard.setEgressHostResolverForTests(null);
+});
+
+describe("hosted conformance — vaulted headers", () => {
+  it("the protocol check sends the revealed header, bound to its origin", async () => {
+    const res = await post("/connection-check", {
+      projectId: "p1",
+      serverId: "s1",
+      protocolVersion: "auto",
+    });
+
+    expect(res.status).toBe(200);
+    expect(fetchRuntimeServerSecretsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: "p1",
+        serverId: "s1",
+        expectedTargetUrl: URL,
+      }),
+    );
+    const config = checkConformanceConnectionMock.mock.calls[0][0];
+    expect(config.requestInit.headers).toEqual({
+      Authorization: "Bearer vaulted",
+    });
+    expect(config.credentialHeaderNames).toEqual(["Authorization"]);
+  });
+
+  it("the protocol run sends the revealed header and its binding", async () => {
+    await post("/protocol", { projectId: "p1", serverId: "s1" });
+
+    const input = runProtocolConformanceMock.mock.calls[0][0];
+    expect(input.customHeaders).toEqual({ Authorization: "Bearer vaulted" });
+    expect(input.credentialBinding).toEqual({
+      headerNames: ["Authorization"],
+      boundOrigins: ["https://mcp.example.test"],
+    });
+  });
+
+  it("a saved login still replaces a revealed Authorization header", async () => {
+    authorizeServerMock.mockResolvedValue({
+      serverConfig: { transportType: "http", url: URL, hasHeaders: true },
+      oauthAccessToken: "saved-token",
+    });
+
+    await post("/protocol", { projectId: "p1", serverId: "s1" });
+
+    expect(runProtocolConformanceMock.mock.calls[0][0].customHeaders).toEqual({
+      Authorization: "Bearer saved-token",
+    });
+  });
+
+  it("headers sent inline are used without a reveal", async () => {
+    authorizeServerMock.mockResolvedValue({
+      serverConfig: {
+        transportType: "http",
+        url: URL,
+        hasHeaders: true,
+        headers: { "X-Api-Key": "inline" },
+      },
+    });
+
+    await post("/protocol", { projectId: "p1", serverId: "s1" });
+
+    expect(fetchRuntimeServerSecretsMock).not.toHaveBeenCalled();
+    expect(runProtocolConformanceMock.mock.calls[0][0].customHeaders).toEqual({
+      "X-Api-Key": "inline",
+    });
+  });
+
+  it("a server with no stored headers is not revealed", async () => {
+    authorizeServerMock.mockResolvedValue({
+      serverConfig: { transportType: "http", url: URL },
+    });
+
+    await post("/protocol", { projectId: "p1", serverId: "s1" });
+
+    expect(fetchRuntimeServerSecretsMock).not.toHaveBeenCalled();
+    expect(
+      runProtocolConformanceMock.mock.calls[0][0].customHeaders,
+    ).toBeUndefined();
+  });
+});
