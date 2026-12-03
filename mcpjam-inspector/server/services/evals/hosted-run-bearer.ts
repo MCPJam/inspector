@@ -22,7 +22,13 @@ export async function hostedRunBearer(
     return undefined;
   }
   try {
-    const refresh = await getBackgroundRunBearerForRequest(c, projectId);
+    // Each renewal re-checks that the signed-in session is still servable, so
+    // revoking it stops renewal. A token already issued stays valid until it
+    // expires. A stale revocation list only defers a renewal: the run keeps
+    // its current token and tries again.
+    const refresh = await getBackgroundRunBearerForRequest(c, projectId, {
+      requireFreshSessionOnUse: true,
+    });
     return startRefreshingBearer({
       initial: requestBearer,
       refresh,
