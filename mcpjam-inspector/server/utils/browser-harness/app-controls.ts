@@ -45,11 +45,15 @@ export async function readAppControls(
 /** At most this much of an app's text goes to an agent step's model. */
 export const MAX_APP_TEXT_CHARS = 4_000;
 
-/** A field's line in an ARIA snapshot: role, name and attributes, then its value. */
+/**
+ * A field's line in an ARIA snapshot: role, name and attributes, then its value.
+ * The key is a single-quoted string when the name has a `: `, a `#` or the like,
+ * with `''` for an apostrophe inside it.
+ */
 const FIELD_LINE =
-  /^(\s*- (?:textbox|searchbox|spinbutton|combobox|slider)(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])*):.*$/;
+  /^(\s*- (?:(?:textbox|searchbox|spinbutton|combobox|slider)(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])*|'(?:textbox|searchbox|spinbutton|combobox|slider)(?:[^']|'')*')):.*$/;
 
-const FIELD_HEAD = /^\s*- (?:textbox|searchbox|spinbutton|combobox|slider)\b/;
+const FIELD_HEAD = /^\s*- '?(?:textbox|searchbox|spinbutton|combobox|slider)\b/;
 const TEXT_LINE = /^\s*- text(?::|$)/;
 
 /**

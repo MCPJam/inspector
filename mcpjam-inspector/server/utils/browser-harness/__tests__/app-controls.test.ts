@@ -74,6 +74,38 @@ describe("readAppScreenText", () => {
     for (const value of ["hunter2-value", "line one"]) expect(text).not.toContain(value);
   });
 
+  it("drops a field's value when its name makes the snapshot quote the key", async () => {
+    // As Playwright 1.63 prints a name with a colon and a space, a hash or an apostrophe.
+    const tree = [
+      "- 'textbox \"Account: PIN\"':",
+      "  - /placeholder: Enter PIN",
+      "  - text: quoted-placeholder-val",
+      "- 'textbox \"Account: Name\"': quoted-inline-val",
+      "- 'textbox \"it''s: x\"': apostrophe-inline-val",
+      "- 'textbox \"it''s: y\"':",
+      "  - text: apostrophe-placeholder-val",
+      "- 'textbox \"Disabled: x\" [disabled]': disabled-inline-val",
+      "- 'spinbutton \"Qty: n\"': \"77\"",
+      "- 'button \"Pay: 49 USD\"'",
+    ].join("\n");
+
+    const text = await readAppScreenText(harnessShowing(tree), "tc-1");
+
+    expect(text).toBe([
+      "- 'textbox \"Account: PIN\"'",
+      "  - /placeholder: Enter PIN",
+      "- 'textbox \"Account: Name\"'",
+      "- 'textbox \"it''s: x\"'",
+      "- 'textbox \"it''s: y\"'",
+      "- 'textbox \"Disabled: x\" [disabled]'",
+      "- 'spinbutton \"Qty: n\"'",
+      "- 'button \"Pay: 49 USD\"'",
+    ].join("\n"));
+    for (const value of ["quoted-placeholder-val", "quoted-inline-val", "apostrophe-", "disabled-inline-val", "77"]) {
+      expect(text).not.toContain(value);
+    }
+  });
+
   it("cuts long text and says so", async () => {
     const text = await readAppScreenText(harnessShowing(`- text: ${"a".repeat(MAX_APP_TEXT_CHARS * 2)}`), "tc-1");
     expect(text.length).toBeLessThan(MAX_APP_TEXT_CHARS + 20);
