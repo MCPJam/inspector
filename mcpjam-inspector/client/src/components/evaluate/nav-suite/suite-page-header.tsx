@@ -159,9 +159,9 @@ export function SuitePageHeader({
             Suite settings
           </Button>
         ) : null}
-        {runInCi}
         {cancel}
         {share}
+        {runInCi}
         <SuiteRunButton
           blockedReason={runBlockedReason}
           busy={runBusy}
