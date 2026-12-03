@@ -37,6 +37,7 @@ import { acceptsEmptyToolArguments } from "./conformance-tool-input";
 import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
+  LOGS_CHECK,
   PROBE_CHECKS,
   probeKeyFor,
   type ConformanceProbe,
@@ -620,9 +621,13 @@ export function ProbeCheckExtra({
 }) {
   const key = probeKeyFor(checkId);
   if (!key || key === "tasksProbe" || !isPicked(checkId)) return null;
+  const showLevel = checkId === LOG_LEVEL_ADVICE;
+  const loggingChecksPicked =
+    isPicked(LOGGING_CAPABILITY_CHECK) || isPicked(LOGS_CHECK);
   const owner = PROBE_CHECKS[key].find(
     (id) =>
       (key !== "logProbe" || id !== LOGGING_CAPABILITY_CHECK) &&
+      (!showLevel || id !== LOG_LEVEL_ADVICE) &&
       checkTitle(id) !== undefined &&
       isPicked(id),
   );
@@ -633,7 +638,6 @@ export function ProbeCheckExtra({
     else delete all[key];
     onProbesChange(all);
   };
-  const showLevel = checkId === LOG_LEVEL_ADVICE;
   if (checkId === LOGGING_CAPABILITY_CHECK) {
     return (
       <CheckToolField
@@ -670,6 +674,18 @@ export function ProbeCheckExtra({
   }
   // Only the log level filtering advice shares its tool with an earlier row.
   if (!showLevel) return null;
+  if (!loggingChecksPicked) {
+    return (
+      <ConformanceProbeField
+        probeKey={key}
+        tools={tools}
+        probe={probe}
+        onChange={setProbe}
+        onValidChange={(valid) => onValidChange?.(key, valid)}
+        showLevel
+      />
+    );
+  }
   const ownerTitle = owner ? checkTitle(owner) : undefined;
   return (
     <CheckToolField
@@ -680,7 +696,7 @@ export function ProbeCheckExtra({
       inheritLabel={
         ownerTitle
           ? `Use the tool from ${ownerTitle}`
-          : "Use the logging check's tool"
+          : "Use the shared logging tool"
       }
       checkTitle={checkTitle(checkId)}
       showLevel

@@ -3501,6 +3501,57 @@ describe("ConformanceTab", () => {
       });
     });
 
+    it("keeps the advice override visible when S005 is the remaining logging check", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      const capabilityTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs for Logging capability declared",
+      });
+      await user.click(capabilityTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      const sharedTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs",
+      });
+      await user.click(sharedTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      const adviceTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs for Log Level Filtering",
+      });
+      await user.click(adviceTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+
+      await user.click(
+        screen.getByRole("checkbox", { name: "Run Logs Require A Log Level" }),
+      );
+      expect(
+        screen.getByRole("checkbox", { name: "Run Logging capability declared" }),
+      ).toBeChecked();
+      expect(
+        screen.getByRole("combobox", {
+          name: "Tool that emits logs for Log Level Filtering",
+        }),
+      ).toHaveTextContent("echo");
+
+      await user.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+      expect(mockRunProtocol.mock.calls[0]![1].checkIds).not.toContain(
+        "modern-logs-require-log-level",
+      );
+      expect(mockRunProtocol.mock.calls[0]![1].probes).toEqual({
+        logProbe: { toolName: "weather" },
+        loggingCapabilityProbe: { toolName: "echo" },
+        logLevelOverride: { toolName: "echo" },
+      });
+    });
+
     it("drops and brings back the advice with the suite's box", async () => {
       const user = userEvent.setup();
       await openProtocolChecks();
