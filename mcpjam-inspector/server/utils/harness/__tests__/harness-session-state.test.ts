@@ -4,6 +4,8 @@ import {
   commitHarnessSessionState,
   getHarnessResumeEligibility,
   heartbeatHarnessSessionState,
+  sessionClaimConflictMessage,
+  markUncommittedHarnessLaneUnknown,
   type HarnessOwnerRef,
   type HarnessResumePayload,
 } from "../harness-session-state";
@@ -118,16 +120,26 @@ describe("claimHarnessSessionState", () => {
     expect(body.scenarioId).toBe("cb_1");
   });
 
-  it("surfaces a 409 (turn in progress) as ok:false with status", async () => {
-    mockFetch(
-      () =>
-        new Response(
-          JSON.stringify({
-            ok: false,
-            error: "A turn is already running for this chat.",
-          }),
-          { status: 409 },
-        ),
+  it.each([
+    [
+      "harness_turn_in_progress",
+      "This turn is still running. Wait for it to finish before sending another message.",
+    ],
+    [
+      "harness_turn_result_unknown",
+      "Couldn't confirm whether the previous turn's action completed. Start a new chat before trying it again.",
+    ],
+    [
+      "harness_approval_expired",
+      "This approval has ended. Send a new message to request the action again.",
+    ],
+  ])(
+    "parses the %s HTTP 409 reason into distinct recovery copy",
+    async (reason, copy) => {
+    mockFetch(() =>
+      new Response(JSON.stringify({ ok: false, error: reason }), {
+        status: 409,
+      }),
     );
     const res = await claimHarnessSessionState({
       owner: OWNER,
@@ -137,9 +149,50 @@ describe("claimHarnessSessionState", () => {
       leaseTtlMs: 300000,
       bearer: "t",
     });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.status).toBe(409);
+    expect(res).toEqual({ ok: false, status: 409, error: reason });
+      expect(sessionClaimConflictMessage(res.ok ? undefined : res.error)).toBe(copy);
+    },
+  );
+});
+
+it("marks an unknown terminal result with request identity, not a receipt shortcut", async () => {
+  let seenUrl = "";
+  let body: Record<string, unknown> = {};
+  mockFetch((url, init) => {
+    seenUrl = url;
+    body = JSON.parse(String(init.body));
+    return Response.json({ ok: true });
   });
+  const commit = {
+    ownerType: "direct-chat" as const,
+    chatSessionId: "c1",
+    leaseId: "lease-1",
+    expectedStateVersion: 2,
+    harnessId: "claude-code" as const,
+    harnessSessionId: "hs-1",
+    resumeState: {},
+    computerId: "computer-1",
+    runtimeFingerprint: "fp",
+  };
+  await markUncommittedHarnessLaneUnknown({
+    commit,
+    projectId: "p1",
+    requestId: "request-1",
+    bearer: "tok",
+  });
+  expect(seenUrl).toBe(
+    "https://convex.example.com/web/harness/session-state/unknown-result",
+  );
+  expect(body).toMatchObject({
+    projectId: "p1",
+    ownerType: "direct-chat",
+    chatSessionId: "c1",
+    harnessId: "claude-code",
+    leaseId: "lease-1",
+    requestId: "request-1",
+  });
+  expect(body).not.toHaveProperty("turnId");
+  expect(commit).not.toHaveProperty("requestId");
 });
 
 describe("heartbeatHarnessSessionState — tri-state liveness", () => {

@@ -96,6 +96,8 @@ export type HarnessClaimResult =
       stateVersion: number;
       fingerprintChanged: boolean;
       supportsApprovalFence?: true;
+      supportsScopeStepUpHandoff?: true;
+      scopeStepUpHandoff?: { toolCallId: string };
       laneId?: string;
     }
   | { ok: false; status: number; error: string };
@@ -218,8 +220,14 @@ export function sessionClaimConflictMessage(reason: string | undefined): string 
       return "This approval has ended. Send a new message to request the action again.";
     case "harness_approval_pending":
       return "Answer the pending tool approval before sending another message, or start a new chat.";
+    case "harness_turn_in_progress":
+      return "This turn is still running. Wait for it to finish before sending another message.";
+    case "harness_scope_step_up_pending":
+      return "Finish or cancel the server authorization before sending another message. If authorization has expired, start a new chat.";
+    case "harness_turn_result_unknown":
+      return "Couldn't confirm whether the previous turn's action completed. Start a new chat before trying it again.";
     default:
-      return "Another turn is already running for this chat — wait for it to finish.";
+      return "Couldn't continue this chat. Try again or start a new chat.";
   }
 }
 
@@ -263,6 +271,9 @@ export async function claimHarnessSessionState(args: {
     state: res.payload.state ?? null,
     stateVersion: Number(res.payload.stateVersion ?? 0),
     fingerprintChanged: Boolean(res.payload.fingerprintChanged),
+    ...(res.payload.supportsScopeStepUpHandoff === true ? { supportsScopeStepUpHandoff: true } : {}),
+    ...(res.payload.supportsScopeStepUpHandoff === true && res.payload.state === null && typeof res.payload.scopeStepUpHandoff?.toolCallId === "string"
+      ? { scopeStepUpHandoff: { toolCallId: res.payload.scopeStepUpHandoff.toolCallId } } : {}),
     ...(res.payload.supportsApprovalFence === true ? { supportsApprovalFence: true } : {}),
     ...(typeof res.payload.laneId === "string" ? { laneId: res.payload.laneId } : {}),
   };
@@ -298,6 +309,24 @@ export async function heartbeatHarnessSessionState(args: {
   // postSessionState maps network failures + malformed bodies to status 502.
   if (res.status >= 500) return "retryable";
   return "lost"; // definitive 4xx (e.g. membership/lease rejection)
+}
+
+/** Pin the observed uncertain outcome to this claim even when the browser
+ * disconnected before its cancellation mutation reached Convex. */
+export async function markHarnessTurnResultUnknown(args: {
+  owner: HarnessOwnerRef;
+  leaseId: string;
+  requestId: string;
+  bearer: string;
+  signal: AbortSignal;
+}): Promise<void> {
+  const result = await postSessionState(
+    "unknown-result",
+    args.bearer,
+    { ...args.owner, leaseId: args.leaseId, requestId: args.requestId },
+    args.signal,
+  );
+  if (!result.ok) throw new Error(result.error);
 }
 
 export async function releaseHarnessSessionState(args: {
@@ -421,6 +450,39 @@ export async function releaseUncommittedHarnessLane(args: {
     bearer: args.bearer,
     signal: AbortSignal.timeout(UNCOMMITTED_LANE_RELEASE_TIMEOUT_MS),
   });
+}
+
+export async function markUncommittedHarnessLaneUnknown(args: {
+  commit: HarnessSessionCommitPayload;
+  projectId: string;
+  requestId: string;
+  bearer: string;
+  journeyRunId?: string;
+  hostId?: string;
+}): Promise<void> {
+  const { commit } = args;
+  const res = await postSessionState(
+    "unknown-result",
+    args.bearer,
+    {
+      projectId: args.projectId,
+      ownerType: commit.ownerType,
+      chatSessionId: commit.chatSessionId,
+      harnessId: commit.harnessId,
+      leaseId: commit.leaseId,
+      requestId: args.requestId,
+      ...(commit.scenarioId ? { scenarioId: commit.scenarioId } : {}),
+      ...(args.journeyRunId ? { journeyRunId: args.journeyRunId } : {}),
+      ...(args.hostId ? { hostId: args.hostId } : {}),
+      ...(commit.executionScope ? { executionScope: commit.executionScope } : {}),
+    },
+    AbortSignal.timeout(UNCOMMITTED_LANE_RELEASE_TIMEOUT_MS),
+  );
+  if (!res.ok) {
+    logger.warn("[harness-session-state] marking result unknown failed", {
+      error: res.error,
+    });
+  }
 }
 
 export async function commitHarnessSessionState(args: {
