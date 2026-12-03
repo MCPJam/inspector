@@ -20,6 +20,7 @@
  * use are what hosted OpenCode runs with.
  */
 import { createOpenCode } from "@ai-sdk/harness-opencode";
+import { withOpenCodeResumeGuard } from "./opencode-resume.js";
 import { replaceInRegion } from "./bridge-source-patch.js";
 
 const BRIDGE_REGION = "src/bridge/index.ts";
@@ -52,7 +53,7 @@ export function patchOpenCodeLocalLaunch(source: string): string {
 
 /** The hosted recipe with the local launch changes applied to its bridge. */
 export async function localOpenCodeBootstrapRecipe() {
-  const harness = createOpenCode();
+  const harness = withOpenCodeResumeGuard(createOpenCode());
   if (!harness.getBootstrap) throw new Error("the OpenCode harness has no bootstrap recipe");
   const recipe = await harness.getBootstrap();
   const bridgePath = `${recipe.bootstrapDir}/bridge.mjs`;

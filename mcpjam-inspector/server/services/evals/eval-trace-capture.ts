@@ -27,6 +27,10 @@ import {
   type ToolAuthChallengeFinding,
 } from "./run-setup-signals.js";
 import { errorSpanFields, toolSpanFields } from "./tool-span-fields.js";
+import {
+  attachToolTraceContext,
+  type TraceparentFor,
+} from "../trace-context/tool-trace-context.js";
 
 /**
  * The JSON-RPC code on a thrown tool error, for `mcpErrorCode`. Negative
@@ -84,6 +88,8 @@ export type AiSdkEvalTraceContext = {
       toolOrigin?: EvalTraceSpan["toolOrigin"];
       promptIndex: number;
       skill?: EvalTraceSpan["skill"];
+      /** Sent to the server; a failed turn's span still carries it. */
+      traceparent?: string;
     }
   >;
   lastPrepareStepNumber: number;
@@ -92,6 +98,8 @@ export type AiSdkEvalTraceContext = {
   recordedResponseMessageCount: number;
   /** Where the progress and logs a server sends during a tool call go (the chat stream); absent for evals. */
   onToolNotification?: (notification: ToolNotification) => void;
+  /** This run's `traceparent` per MCP tool call; absent sends none. */
+  traceparentFor?: TraceparentFor;
 };
 
 type BackendStepToolPhase = {
@@ -280,6 +288,15 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
         if (stepMeta && stepMeta.firstToolStartAt == null) {
           stepMeta.firstToolStartAt = toolStartedAt;
         }
+        const sent = await attachToolTraceContext(
+          ctx.traceparentFor,
+          {
+            localSpanId: `tool-${toolCallId}`,
+            promptIndex: resolvedPromptIndex,
+            toolOrigin: origin,
+          },
+          options,
+        );
         ctx.openTools.set(toolCallId, {
           toolName: name,
           stepNumber,
@@ -289,6 +306,7 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           promptIndex: resolvedPromptIndex,
           // A turn that fails mid-call still names the skill it was loading.
           ...toolSkillSpanField(raw, input),
+          ...(sent.traceparent ? { traceparent: sent.traceparent } : {}),
         });
         let success = true;
         // A call a policy gate blocked, or the case's saved decision denied,
@@ -326,9 +344,9 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
                 const emit = ctx.onToolNotification;
                 return emit
                   ? withToolNotifications({ toolCallId, serverId, emit }, () =>
-                      origExecute(input, options),
+                      origExecute(input, sent.options),
                     )
-                  : origExecute(input, options);
+                  : origExecute(input, sent.options);
               },
             ),
           );
@@ -372,6 +390,7 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
               startedAt: toolStartedAt,
               outcome,
               abortSignal: options.abortSignal,
+              traceparent: sent.traceparent,
             });
             const toolSpan: EvalTraceSpan = {
               id: `tool-${toolCallId}`,
@@ -635,6 +654,7 @@ export function finalizeAiSdkTraceOnFailure(
       toolOrigin: t.toolOrigin,
       skill: t.skill,
       status: "error",
+      ...(t.traceparent ? { traceparent: t.traceparent } : {}),
       ...createOffsetInterval(runStartedAt, t.startAt, failAt),
     });
     recordedSpans.push({
@@ -909,6 +929,8 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
     promptIndex: number;
     stepIndex: number;
     spans: EvalTraceSpan[];
+    /** The engine's run binding; the eval driver's inner wrapper has none (K13). */
+    traceparentFor?: TraceparentFor;
   },
 ): T {
   const out: Record<string, unknown> = { ...tools };
@@ -953,10 +975,19 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
         let outcome: { result?: unknown; error?: unknown } = {};
         // What a mock did with this call, read off the connection's responses.
         const mockMarks: MockCallMark[] = [];
+        const sent = await attachToolTraceContext(
+          params.traceparentFor,
+          {
+            localSpanId: `backend-tool-${toolCallId}`,
+            promptIndex: params.promptIndex,
+            toolOrigin: toolOrigin(name, raw),
+          },
+          options ?? {},
+        );
         try {
           const result = await withMockAnswerSink(
             (marks) => mockMarks.push(...marks),
-            () => origExecute(input, options),
+            () => origExecute(input, sent.traceparent ? sent.options : options),
           );
           outcome = { result };
           if (isCallToolResultError(result)) {
@@ -986,6 +1017,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
             startedAt,
             outcome,
             abortSignal: options?.abortSignal,
+            traceparent: sent.traceparent,
           });
           const toolSpan: EvalTraceSpan = {
             id: `backend-tool-${toolCallId}`,

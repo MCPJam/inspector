@@ -855,3 +855,125 @@ describe("streamWebChatTurn model dispatch", () => {
     });
   });
 });
+
+describe("streamWebChatTurn trace context plan", () => {
+  beforeEach(() => {
+    handlers.mcpjamFree.mockClear();
+    vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example.com");
+    vi.stubEnv("MCPJAM_TRACE_CONTEXT_ENABLED", "1");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function turn(
+    prepareExtra: Record<string, unknown>,
+    edit: (turn: ReturnType<typeof args>) => void = () => {},
+  ) {
+    const built = args({ id: "openai/gpt-5-nano", provider: "openai" }, null, prepareExtra);
+    built.persist.chatSessionId = "cs_1" as never;
+    edit(built);
+    return built;
+  }
+
+  const planSent = async (built: ReturnType<typeof args>) => {
+    await streamWebChatTurn(built as never);
+    return (handlers.mcpjamFree.mock.calls[0]?.[0] as { toolTraceContext?: unknown })
+      .toolTraceContext;
+  };
+
+  it("plans the turn scheme under the chat session when the switch, client and save allow", async () => {
+    expect(await planSent(turn({ traceContextHostSends: true }))).toEqual({
+      chatSessionId: "cs_1",
+      scheme: "turn",
+    });
+  });
+
+  // Why `turn` holds for every saved chat: a scenario session saves through
+  // the same writer as a new chat. The run's turn goes to `/ingest-chat` with
+  // the run's own `turnId`, the backend keys the row by it, and a row that
+  // writer inserts is marked `turn` (chatSessionWriteCore). Every run mints a
+  // fresh `turnId`, so even a session with older position-keyed rows gets a
+  // new marked row for this run.
+  it.each(["direct", "scenario"] as const)(
+    "a %s session plans the turn scheme and saves the run's turn to the chat writer",
+    async (sourceType) => {
+      const fetchMock = vi.fn(
+        async (_url: string, _init?: RequestInit) =>
+          new Response(JSON.stringify({ ok: true, version: 1 }), { status: 200 }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      try {
+        await streamWebChatTurn(
+          turn({ traceContextHostSends: true }, (t) => {
+            t.persist.sourceType = sourceType as never;
+            if (sourceType === "scenario") {
+              (t.persist as { scenarioId?: string }).scenarioId = "sc_1";
+            }
+          }) as never,
+        );
+        const options = handlers.mcpjamFree.mock.calls[0]![0] as {
+          toolTraceContext?: unknown;
+          onConversationComplete: (
+            history: unknown[],
+            turnTrace: unknown,
+          ) => Promise<unknown>;
+        };
+        expect(options.toolTraceContext).toEqual({
+          chatSessionId: "cs_1",
+          scheme: "turn",
+        });
+        await options.onConversationComplete(
+          [{ role: "user", content: "hi" }],
+          {
+            turnId: "trace_turn_run_2",
+            promptIndex: 1,
+            startedAt: 1,
+            endedAt: 2,
+            spans: [],
+          },
+        );
+        const [url, init] = fetchMock.mock.calls[0]!;
+        expect(url).toBe("https://convex.example.com/ingest-chat");
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          chatSessionId: "cs_1",
+          sourceType,
+          turnId: "trace_turn_run_2",
+          turnTrace: { turnId: "trace_turn_run_2" },
+        });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it.each([
+    ["the client does not send", { traceContextHostSends: false }, () => {}],
+    // The MCPJam agent route resolves no client setting and passes none.
+    ["no client setting reached the turn", {}, () => {}],
+    [
+      "the switch is off",
+      { traceContextHostSends: true },
+      () => vi.stubEnv("MCPJAM_TRACE_CONTEXT_ENABLED", "0"),
+    ],
+    [
+      "the turn has no session to save to",
+      { traceContextHostSends: true },
+      (t: ReturnType<typeof args>) => {
+        t.persist.chatSessionId = undefined as never;
+      },
+    ],
+    [
+      "the turn has no authorization to save with",
+      { traceContextHostSends: true },
+      (t: ReturnType<typeof args>) => {
+        t.runtime.authHeader = undefined as never;
+      },
+    ],
+  ])("plans nothing when %s", async (_label, prepareExtra, edit) => {
+    expect(
+      await planSent(turn(prepareExtra, edit as (t: ReturnType<typeof args>) => void)),
+    ).toBeUndefined();
+  });
+});

@@ -171,6 +171,7 @@ export type DirectTurnOptions = {
   | "discoveryState"
   | "prepareAdvertisedTools"
   | "experimentalTelemetry"
+  | "toolTraceContext"
 >;
 
 export type RunUnifiedAssistantTurnOptions = HostedTurnOptions | DirectTurnOptions;
@@ -260,6 +261,7 @@ export async function runUnifiedAssistantTurn(
     discoveryState: opts.discoveryState,
     prepareAdvertisedTools: opts.prepareAdvertisedTools,
     experimentalTelemetry: opts.experimentalTelemetry,
+    toolTraceContext: opts.toolTraceContext,
     onLiveTextDelta: opts.onLiveTextDelta,
     onStepFinish: opts.onStepFinish,
     onEngineError: opts.onEngineError,

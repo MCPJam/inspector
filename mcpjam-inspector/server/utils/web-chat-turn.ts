@@ -2,7 +2,7 @@ import { isWebClientRuntimeId } from "../../shared/web-clients.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import type { TurnTiming } from "./turn-timing.js";
 import { takeEarly, type EarlyStart } from "./early-start.js";
-import { HOSTED_MODE } from "../config.js";
+import { HOSTED_MODE, traceContextEnabled } from "../config.js";
 import { assertNativeDiscovery } from "./harness/native-discovery.js";
 import { buildLocalScopeStepUpResume, buildLocalScopeStepUpCancellation, readProtectedResourceUrl } from "../services/chat-turn/local-interactions.js";
 import { createLocalScopeStepUpContinuation } from "./scope-step-up-continuation.js";
@@ -101,6 +101,7 @@ import {
   type WidgetModelContextEntry,
 } from "./chat-v2-orchestration.js";
 import {
+  chatSaveTarget,
   persistChatSessionToConvex,
   pickEnrichmentHeaders,
   stampSenderUserIdsOnSessionMessages,
@@ -108,12 +109,16 @@ import {
   type DirectHostConfig,
   type PersistedTurnTrace,
 } from "./chat-ingestion.js";
+import { planToolTraceContext } from "../services/trace-context/tool-trace-context.js";
 import {
   fetchRuntimeSecrets,
   resolveTurnRuntimeSecrets,
 } from "./harness/runtime-secrets.js";
 import { createSecretScrubber } from "./secrets/secret-scrubber.js";
-import type { HarnessSessionCommitPayload } from "./harness/harness-session-state.js";
+import {
+  assertChatHarnessSessionCommit,
+  type HarnessCallerSessionCommitPayload,
+} from "./harness/harness-session-state.js";
 import type { BoxSkillsResult } from "./harness/box-skills-writer.js";
 import { getHarnessAdapter } from "./harness/registry.js";
 import {
@@ -498,6 +503,12 @@ export interface WebChatTurnPrepareInputs {
    * must still be sent so it overrides the connection's stale value.
    */
   toolCallCancellation?: { legacy?: boolean; modern?: boolean };
+  /**
+   * Whether the client sends trace context on tool calls, resolved from the
+   * server-side host config. Only `true` sends; the MCPJam agent route sets
+   * nothing, so its turns send nothing.
+   */
+  traceContextHostSends?: boolean;
   customProviders?: CustomProviderConfig[];
   /** UI messages from the inbound request, converted to ModelMessages by helper. */
   uiMessages: UIMessage[] | unknown[];
@@ -1245,6 +1256,24 @@ export async function streamChatTurn(
     : effectiveEnhancedSystemPrompt;
 
   const hostedChatSessionId = persist.chatSessionId;
+  // Trace context on MCP tool calls, only on a turn MCPJam means to save. The
+  // save's header is resolved after the turn, so a save can still fail. Every
+  // save here, a scenario's included, goes to `/ingest-chat` under the run's
+  // fresh `turnId`, and the backend marks that new row `turn`.
+  const toolTraceContext = planToolTraceContext({
+    enabled: traceContextEnabled(),
+    hostSends: prepare.traceContextHostSends,
+    savedAs:
+      hostedChatSessionId &&
+      "convexUrl" in
+        chatSaveTarget({
+          chatSessionId: hostedChatSessionId,
+          authorized: Boolean(persist.getAuthorization ?? runtime.authHeader),
+        })
+        ? { chatSessionId: hostedChatSessionId, scheme: "turn" }
+        : undefined,
+  });
+  const traceContextOption = toolTraceContext ? { toolTraceContext } : {};
   if (runtime.executionBinding) await takeEarly(runtime.executionBinding);
   else await assertConversationExecution(conversationExecutionArgs({
     manager, scope: persist, authHeader: runtime.authHeader, signal: runtime.abortSignal,
@@ -1430,8 +1459,10 @@ export async function streamChatTurn(
     return async (
       fullHistory: ModelMessage[],
       turnTrace: PersistedTurnTrace,
-      harnessSessionCommit?: HarnessSessionCommitPayload,
+      harnessSessionCommit?: HarnessCallerSessionCommitPayload,
     ) => {
+      const chatHarnessSessionCommit =
+        assertChatHarnessSessionCommit(harnessSessionCommit);
       if (prepared.connectionsAtTurn)
         turnTrace = {
           ...turnTrace,
@@ -1473,9 +1504,11 @@ export async function streamChatTurn(
           : persist.getAuthorization;
         authHeader = getAuthorization ? await getAuthorization() : runtime.authHeader;
       } catch (error) {
-        const status = error instanceof WebRouteError ? error.status : undefined;
+        const status =
+          error instanceof WebRouteError ? error.status : undefined;
         logger.warn("Chat save authorization unavailable", {
-          status, errorName: error instanceof Error ? error.name : typeof error,
+          status,
+          errorName: error instanceof Error ? error.name : typeof error,
         });
         authorizationFailure = { status };
       }
@@ -1564,9 +1597,7 @@ export async function streamChatTurn(
           ? {
               directVisibility: persist.directVisibility,
               ...(persist.rewind ? { rewind: persist.rewind } : {}),
-              ...(persist.multiModel
-                ? { multiModel: persist.multiModel }
-                : {}),
+              ...(persist.multiModel ? { multiModel: persist.multiModel } : {}),
               resumeConfig: {
                 ...(persist.executionTarget
                   ? { executionTarget: persist.executionTarget }
@@ -1640,7 +1671,9 @@ export async function streamChatTurn(
             // no page tools" is a different fact from "we do not know", and the
             // pane says something different about each.
             ...(pageToolsAtTurn ? { pageToolsAtTurn } : {}),
-            ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
+            ...(persist.eventAtTurn
+              ? { eventAtTurn: persist.eventAtTurn }
+              : {}),
           };
         })(),
         ...(persist.expectedVersion !== undefined
@@ -1648,7 +1681,9 @@ export async function streamChatTurn(
           : {}),
         // §3: chat-backed harness resume-state commit, applied atomically with
         // the transcript inside the ingest mutation.
-        ...(harnessSessionCommit ? { harnessSessionCommit } : {}),
+        ...(chatHarnessSessionCommit
+          ? { harnessSessionCommit: chatHarnessSessionCommit }
+          : {}),
         forwardHeaders: pickEnrichmentHeaders(c.req.raw.headers),
       };
       return await persistChatSessionToConvex(persistOptions, c);
@@ -1685,6 +1720,7 @@ export async function streamChatTurn(
     // suspended inserts its answer here, and the saved history must carry it.
     const directHistory = scrubMessages(modelMessages);
     return streamDirectChatWithLiveTrace({
+      ...traceContextOption,
       turnAuthorization: runtime.turnAuthorization,
       llmModel: provider.model,
       provider: prepare.modelDefinition.provider,
@@ -1853,6 +1889,7 @@ export async function streamChatTurn(
         );
       }
       return handleLocalOrgChatModel({
+        ...traceContextOption,
         turnAuthorization: runtime.turnAuthorization,
         maxSteps: orgMaxSteps,
         provider: orgRuntime.provider,
@@ -1909,6 +1946,7 @@ export async function streamChatTurn(
     }
 
     return handleHostedOrgChatModel({
+      ...traceContextOption,
       turnAuthorization: runtime.turnAuthorization,
       maxSteps: orgMaxSteps,
       projectId: persist.projectId,
@@ -2015,6 +2053,7 @@ export async function streamChatTurn(
   let stopCrossInstanceRpcLogPoll: (() => void) | undefined;
 
   return handleMCPJamFreeChatModel({
+    ...traceContextOption,
     messages: modelMessages,
     failureReporter,
     ...(persist.harness && plannedSkills && skillsSurface

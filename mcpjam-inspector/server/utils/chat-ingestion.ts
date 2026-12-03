@@ -867,17 +867,41 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+type SaveSkipReason = Extract<
+  PersistChatOutcome,
+  { outcome: "not-attempted" }
+>["reason"];
+
+/**
+ * Where a chat turn's save goes, or why it would not be attempted, from what
+ * is known before the turn runs; `persistChatSessionToConvex` answers
+ * `not-attempted` for exactly these reasons. `authorized` is whether the turn
+ * has an authorization source: the header itself is resolved after the turn,
+ * so a save this clears can still fail.
+ */
+export function chatSaveTarget(input: {
+  chatSessionId?: string;
+  authorized: boolean;
+}): { convexUrl: string } | { skipReason: SaveSkipReason } {
+  const convexUrl = process.env.CONVEX_HTTP_URL;
+  if (!convexUrl) return { skipReason: "no-convex-url" };
+  if (!input.chatSessionId) return { skipReason: "no-session-id" };
+  return input.authorized ? { convexUrl } : { skipReason: "no-auth" };
+}
+
 export async function persistChatSessionToConvex(
   options: PersistChatSessionOptions,
   c?: Context,
 ): Promise<PersistChatOutcome> {
-  const convexUrl = process.env.CONVEX_HTTP_URL;
-  if (!convexUrl) {
-    return { outcome: "not-attempted", reason: "no-convex-url" };
+  const target = chatSaveTarget({
+    chatSessionId: options.chatSessionId,
+    // A failed authorization is a failed save, reported below.
+    authorized: Boolean(options.authHeader || options.authorizationFailure),
+  });
+  if ("skipReason" in target) {
+    return { outcome: "not-attempted", reason: target.skipReason };
   }
-  if (!options.chatSessionId) {
-    return { outcome: "not-attempted", reason: "no-session-id" };
-  }
+  const { convexUrl } = target;
 
   const perAttemptTimeoutMs = options.timeoutMs ?? DEFAULT_INGEST_TIMEOUT_MS;
   const deadline =
@@ -911,7 +935,6 @@ export async function persistChatSessionToConvex(
   };
 
   if (options.authorizationFailure) return retain({ outcome: "failed", failureKind: "http_error", status: options.authorizationFailure.status });
-  if (!options.authHeader) return { outcome: "not-attempted", reason: "no-auth" };
 
   const logFailure = (detail: {
     failureKind: PersistChatFailureKind | "version_conflict";

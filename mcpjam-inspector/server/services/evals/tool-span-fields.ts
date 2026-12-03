@@ -30,6 +30,11 @@ export type ToolSpanCall = {
   startedAt: number;
   outcome: { result?: unknown; error?: unknown };
   abortSignal?: AbortSignal;
+  /**
+   * The `traceparent` the wrapper attached before the call. Decided before
+   * the call, by the wrapper alone, so it rides on the call record.
+   */
+  traceparent?: string;
 };
 
 export type ToolSpanFields = McpCallSpanFields & ToolSkillSpanField;
@@ -56,8 +61,14 @@ function mcpCallFields(call: ToolSpanCall): ToolSpanFields {
   });
 }
 
+/** The trace context sent to the server, so a reader can check its ids. */
+function traceparentField(call: ToolSpanCall): ToolSpanFields {
+  return call.traceparent ? { traceparent: call.traceparent } : {};
+}
+
 export const TOOL_SPAN_FIELD_SOURCES: readonly ToolSpanFieldSource[] = [
   mcpCallFields,
+  traceparentField,
   // The skill a skill tool addressed, and the server that served it.
   ({ tool, input }) => toolSkillSpanField(tool, input),
 ];

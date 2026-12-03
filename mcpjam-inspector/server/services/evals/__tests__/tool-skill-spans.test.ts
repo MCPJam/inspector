@@ -162,6 +162,8 @@ describe("finalizeAiSdkTraceOnFailure", () => {
       { execute: (input: unknown, options: unknown) => Promise<unknown> }
     >;
     void tools.loadSkill!.execute({}, { toolCallId: "c5", messages: [] });
+    // The wrapper registers the call once its trace context is attached.
+    await vi.waitFor(() => expect(ctx.openTools.has("c5")).toBe(true));
     finalizeAiSdkTraceOnFailure(ctx, runAt + 5, {
       completedStepCount: 0,
       lastStepEndedAt: runAt,

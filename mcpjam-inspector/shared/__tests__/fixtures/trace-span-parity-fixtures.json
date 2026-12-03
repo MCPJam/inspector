@@ -287,6 +287,22 @@
       }
     },
     {
+      "label": "MCP tool span carrying the trace context MCPJam sent the server",
+      "value": {
+        "id": "tool-call_w",
+        "name": "echo_meta",
+        "category": "tool",
+        "startMs": 800,
+        "endMs": 900,
+        "status": "ok",
+        "toolCallId": "call_w",
+        "toolName": "echo_meta",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "traceparent": "00-0314779cfdca14a9f7277cd4e3c053b5-f6a66155ff235b33-01"
+      }
+    },
+    {
       "label": "skill-tool span naming the skill and the MCP server that served it",
       "value": {
         "id": "span-skill-1",

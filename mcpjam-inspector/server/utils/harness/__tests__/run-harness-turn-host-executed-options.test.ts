@@ -200,6 +200,18 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
       content: [{ type: "text", text: "list the open issues" }],
     } as unknown as ModelMessage,
   ];
+  const evalOwner =
+    overrides.sourceType === undefined || overrides.sourceType === "eval"
+      ? {
+          evalIterationId: "iteration-1",
+          evalExecutionAttemptId: "attempt-1",
+          evalHostConfigId: "host-config-1",
+          harnessSandboxBinding: {
+            sandboxRowId: "sandbox-row-1",
+            sandboxId: "sandbox-1",
+          },
+        }
+      : {};
   return {
     messages,
     modelId: "openai/gpt-5",
@@ -215,6 +227,7 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     requireToolApproval: false,
     sourceType: "eval",
     harness: "codex",
+    ...evalOwner,
     ...overrides,
   };
 }
