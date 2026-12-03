@@ -6920,6 +6920,7 @@ const runHostedIterationWithBrowser = async (
    * which is what keeps an off run byte-equivalent.
    */
   const traceMessageHistory: ModelMessage[] = [];
+  const traceMessagePromptIndices = new Map<ModelMessage, number>();
   const toolsCalledByPrompt: ToolCall[][] = [];
   const runStartedAt = Date.now();
   const iterationMetadataBase: IterationMetadataBase = {};
@@ -7705,6 +7706,7 @@ const runHostedIterationWithBrowser = async (
     | { source?: "model" | "setup"; code?: string; httpStatus?: number }
     | undefined = undefined;
   const capturedSpans: EvalTraceSpan[] = [];
+  const capturedSpanPromptIndices = new Map<EvalTraceSpan, number>();
   const requestPayloads: LiveChatTraceRequestPayloadEntry[] = [];
   /** Each harness turn's MCP route, by promptIndex; empty on emulated runs. */
   const harnessMcpByPromptIndex = new Map<number, HarnessMcpAtTurn>();
@@ -7949,6 +7951,8 @@ const runHostedIterationWithBrowser = async (
       messageHistory,
       traceMessageHistory,
       capturedSpans,
+      traceMessagePromptIndices,
+      capturedSpanPromptIndices,
       requestPayloads,
       harnessMcpByPromptIndex,
       evidenceResults,
@@ -7992,7 +7996,11 @@ const runHostedIterationWithBrowser = async (
         ...(projectEnvironmentId ? { environmentId: projectEnvironmentId } : {}),
       }),
       inputAnswers: caseInputAnswers(test, mcpClientManager),
-      onClientDecision: (span) => capturedSpans.push(span),
+      onClientDecision: (span) => {
+        capturedSpans.push(span);
+        if (typeof span.promptIndex === "number")
+          capturedSpanPromptIndices.set(span, span.promptIndex);
+      },
       resolveDeniedToolServer: (step) =>
         resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),
       isAborted,
@@ -8227,6 +8235,7 @@ const runHostedIterationWithBrowser = async (
     // Keep executed pinned results in the persisted trace even when the
     // model-visible transcript applies a narrower result projection.
     messages: traceMessageHistory,
+    traceMessagePromptIndices,
     // The RESOLVED id, not `test.model`: `modelId` is what `executeTestCase`
     // canonicalized and what the hosted `/stream` call actually billed, so
     // attribution here agrees with the provider request. (This runner is never
@@ -8238,6 +8247,7 @@ const runHostedIterationWithBrowser = async (
       : {}),
     ...(skillsAtTurnForPersist ? { skillsAtTurn: skillsAtTurnForPersist } : {}),
     spans: capturedSpans,
+    capturedSpanPromptIndices,
     requestPayloads,
     nativeHarness: Boolean(resolvedExecution.harness),
     harnessMcpByPromptIndex,

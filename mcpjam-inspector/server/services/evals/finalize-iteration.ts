@@ -650,12 +650,14 @@ export function buildIterationFinishParams(args: {
   evaluation: { toolsCalled: ToolCallRecord[] } & Record<string, unknown>;
   usage: UsageTotals;
   messages: ModelMessage[];
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
   /** The model selected for this iteration, used for session attribution. */
   modelId?: string;
   /** Whose spend that model was; absent reads as MCPJam's. */
   modelSource?: EvalTraceModelSource;
   systemPrompt?: string;
   spans?: EvalTraceSpan[];
+  capturedSpanPromptIndices?: ReadonlyMap<EvalTraceSpan, number>;
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /** Each harness turn's MCP route, by promptIndex. */
   harnessMcpByPromptIndex?: ReadonlyMap<number, HarnessMcpAtTurn>;
@@ -814,9 +816,11 @@ export function buildIterationFinishParams(args: {
     evaluation,
     usage,
     messages,
+    traceMessagePromptIndices,
     modelId,
     systemPrompt,
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     skillsAtTurn,
@@ -998,10 +1002,12 @@ export function buildIterationFinishParams(args: {
     toolsCalled: evaluation.toolsCalled,
     usage,
     messages,
+    ...(traceMessagePromptIndices ? { traceMessagePromptIndices } : {}),
     ...(modelId ? { modelId } : {}),
     ...(args.modelSource ? { modelSource: args.modelSource } : {}),
     ...(systemPrompt ? { systemPrompt } : {}),
     ...(persistedSpans.length ? { spans: persistedSpans } : {}),
+    ...(capturedSpanPromptIndices ? { capturedSpanPromptIndices } : {}),
     ...(requestPayloads?.length ? { requestPayloads } : {}),
     ...(harnessMcpByPromptIndex?.size ? { harnessMcpByPromptIndex } : {}),
     ...(skillsAtTurn ? { skillsAtTurn } : {}),
@@ -1092,11 +1098,13 @@ export type FinalizeEvalIterationParams = {
   toolsCalled: ToolCallRecord[];
   usage: UsageTotals;
   messages: ModelMessage[];
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
   /** Effective model used by the iteration; persisted on the eval session. */
   modelId?: string;
   /** Whose spend that model was, on the eval session; absent is MCPJam's. */
   modelSource?: EvalTraceModelSource;
   spans?: EvalTraceSpan[];
+  capturedSpanPromptIndices?: ReadonlyMap<EvalTraceSpan, number>;
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /**
    * Each harness turn's MCP route, by promptIndex. Only the per-turn fanout
@@ -1247,9 +1255,11 @@ export async function finalizeEvalIteration(
     toolsCalled,
     usage,
     messages,
+    traceMessagePromptIndices,
     modelId,
     modelSource,
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     skillsAtTurn,
@@ -1395,9 +1405,11 @@ export async function finalizeEvalIteration(
     iterationId,
     iterationStartedAt: startedAt,
     messages,
+    traceMessagePromptIndices,
     ...(modelId ? { modelId } : {}),
     ...(modelSource ? { modelSource } : {}),
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     ...(skillsAtTurn ? { skillsAtTurn } : {}),

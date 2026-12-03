@@ -31,6 +31,12 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
 
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ToolCallStep } from "@/shared/steps";
+import type {
+  PromptTraceSummary,
+  SerializedBrowserInteractionStep,
+  SerializedWidgetRenderObservation,
+} from "@/shared/eval-trace";
+import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalHarnessSessionCommitPayload } from "../../../utils/harness/harness-session-state.js";
 import { getPromptIndex } from "../../../utils/live-chat-trace-stream.js";
 import { buildLiveEffectiveCapabilities } from "../../environments/effective-capabilities";
@@ -283,6 +289,8 @@ function baseParams(
       messageHistory: [],
       traceMessageHistory: [],
       capturedSpans: [],
+      traceMessagePromptIndices: new Map(),
+      capturedSpanPromptIndices: new Map(),
       accumulatedUsage: {},
       toolsCalledByPrompt: [],
     },
@@ -898,102 +906,251 @@ it("rebases engine spans when a native harness receives only the latest prompt",
   ]);
 });
 
-it("persists full-history widget follow-ups at their own user-message index", async () => {
-  const params = baseParams();
-  const inputs: ModelMessage[][] = [];
-  runAssistantTurnMock.mockImplementation(async (options) => {
-    inputs.push(options.messages);
-    const promptIndex = getPromptIndex(options.messages);
-    const assistantMessage: ModelMessage = {
-      role: "assistant",
-      content: `reply-${promptIndex}`,
-    };
-    return {
-      messages: [...options.messages, assistantMessage],
-      newMessages: [assistantMessage],
-      usage: {},
-      turnTrace: {
-        spans: [{
-          id: `engine-${promptIndex}`,
-          name: `engine-${promptIndex}`,
-          category: "step",
-          startMs: promptIndex,
-          endMs: promptIndex + 1,
-          promptIndex,
-          stepIndex: 0,
-        }],
-      },
-      turnResult: { state: "finished", dispatch: "not-started" },
-    };
-  });
+it.each([
+  ["full-history", undefined, [0, 1, 2]],
+  ["native latest-prompt-only", "claude-code", [0, 0, 0]],
+] as const)(
+  "persists authored prompt evidence together for %s execution",
+  async (_mode, harness, enginePromptIndices) => {
+    const params = baseParams({ harness });
+    const callerPromptIndices = [0, 0, 1];
+    const promptTexts = [
+      "authored prompt",
+      "widget follow-up",
+      "second authored prompt",
+    ];
+    const inputs: ModelMessage[][] = [];
+    runAssistantTurnMock.mockImplementation(async (options) => {
+      const callIndex = inputs.length;
+      inputs.push(options.messages);
+      const enginePromptIndex = getPromptIndex(options.messages);
+      const assistantMessage: ModelMessage = {
+        role: "assistant",
+        content: "reply-" + callIndex,
+      };
+      const requestPayload: LiveChatTraceRequestPayloadEntry = {
+        turnId: "request-" + callIndex,
+        promptIndex: enginePromptIndex,
+        stepIndex: 0,
+        payload: {
+          system: "system-" + callIndex,
+          tools: {
+            lookup: {
+              name: "lookup",
+              description: "Look up a record",
+              inputSchema: { type: "object" },
+            },
+          },
+          messages: options.messages,
+        },
+      };
+      return {
+        messages: [...options.messages, assistantMessage],
+        newMessages: [assistantMessage],
+        usage: {},
+        turnTrace: {
+          spans: [{
+            id: "engine-" + callIndex,
+            name: "engine-" + callIndex,
+            category: "step",
+            startMs: callIndex,
+            endMs: callIndex + 1,
+            promptIndex: enginePromptIndex,
+            stepIndex: 0,
+          }],
+          requestPayloads: [requestPayload],
+        },
+        turnResult: { state: "finished", dispatch: "not-started" },
+      };
+    });
 
-  await driveHostedEvalTurn({ ...params, promptIndex: 0, prompt: "authored prompt" });
-  await driveHostedEvalTurn(
-    { ...params, promptIndex: 0, prompt: "widget follow-up" },
-    "widget-follow-up",
-  );
-  await driveHostedEvalTurn({
-    ...params,
-    promptIndex: 1,
-    prompt: "second authored prompt",
-  });
+    for (let callIndex = 0; callIndex < promptTexts.length; callIndex++) {
+      await driveHostedEvalTurn(
+        {
+          ...params,
+          promptIndex: callerPromptIndices[callIndex]!,
+          prompt: promptTexts[callIndex]!,
+        },
+        callIndex === 1 ? "widget-follow-up" : "prompt",
+      );
+    }
 
-  expect(inputs.map(getPromptIndex)).toEqual([0, 1, 2]);
+    expect(inputs.map(getPromptIndex)).toEqual(enginePromptIndices);
+    expect(params.acc.requestPayloads?.map((entry) => entry.promptIndex)).toEqual(
+      callerPromptIndices,
+    );
+    expect(params.acc.capturedSpans.map((span) => span.promptIndex)).toEqual(
+      harness === "claude-code" ? callerPromptIndices : enginePromptIndices,
+    );
+    expect(
+      params.acc.traceMessageHistory.map((message) =>
+        params.acc.traceMessagePromptIndices?.get(message),
+      ),
+    ).toEqual([0, 0, 0, 0, 1, 1]);
+    expect(
+      params.acc.capturedSpans.map((span) =>
+        params.acc.capturedSpanPromptIndices?.get(span),
+      ),
+    ).toEqual(callerPromptIndices);
 
-  const convexClient = new ConvexHttpClient("https://convex.example.com");
-  const actionSpy = vi
-    .spyOn(convexClient, "action")
-    .mockResolvedValue({ skipped: false });
-  const persisted = await persistEvalTraceFanout({
-    convexClient,
-    iterationId: "iteration-1",
-    messages: params.acc.traceMessageHistory,
-    spans: params.acc.capturedSpans,
-    prompts: [],
-  });
-
-  expect(persisted).toEqual({ persisted: true, turnsWritten: 3 });
-  expect(actionSpy.mock.calls.map(([action]) => String(action))).toEqual([
-    "testSuites:appendEvalTurnTrace",
-    "testSuites:appendEvalTurnTrace",
-    "testSuites:appendEvalTurnTrace",
-  ]);
-  expect(actionSpy.mock.calls.map(([, payload]) => payload)).toEqual([
-    expect.objectContaining({
-      turn: expect.objectContaining({
+    const prompts: PromptTraceSummary[] = [
+      {
         promptIndex: 0,
-        spans: [expect.objectContaining({ id: "engine-0" })],
-        sessionMessages: expect.arrayContaining([
-          expect.objectContaining({ role: "user", content: "authored prompt" }),
-        ]),
-      }),
-    }),
-    expect.objectContaining({
-      turn: expect.objectContaining({
+        prompt: "authored prompt",
+        expectedToolCalls: [
+          { toolName: "lookup", arguments: { record: "parent" } },
+        ],
+        actualToolCalls: [],
+        passed: false,
+        missing: [
+          { toolName: "lookup", arguments: { record: "parent" } },
+        ],
+        unexpected: [],
+        argumentMismatches: [],
+      },
+      {
         promptIndex: 1,
-        spans: [expect.objectContaining({ id: "engine-1" })],
-        sessionMessages: expect.arrayContaining([
-          expect.objectContaining({ role: "user", content: "authored prompt" }),
-          expect.objectContaining({ role: "user", content: "widget follow-up" }),
-        ]),
+        prompt: "second authored prompt",
+        expectedToolCalls: [
+          { toolName: "lookup", arguments: { record: "second" } },
+        ],
+        actualToolCalls: [
+          { toolName: "lookup", arguments: { record: "second" } },
+        ],
+        passed: true,
+        missing: [],
+        unexpected: [],
+        argumentMismatches: [],
+      },
+    ];
+    const widgetRenderObservations: SerializedWidgetRenderObservation[] =
+      callerPromptIndices.map((promptIndex, callIndex) => ({
+        toolCallId: "widget-call-" + callIndex,
+        toolName: "create_view",
+        serverId: "drawing",
+        status: "rendered",
+        screenshotBlobId: "render-" + callIndex,
+        elapsedMs: 5,
+        ts: callIndex,
+        promptIndex,
+      }));
+    const browserInteractionSteps: SerializedBrowserInteractionStep[] =
+      callerPromptIndices.map((promptIndex, callIndex) => ({
+        toolCallId: "interaction-" + callIndex,
+        stepIndex: 0,
+        promptIndex,
+        action: "left_click",
+        coordinateX: 1,
+        coordinateY: 2,
+        screenshotBlobId: "interaction-shot-" + callIndex,
+        elapsedMs: 3,
+        ts: callIndex,
+      }));
+
+    const convexClient = new ConvexHttpClient("https://convex.example.com");
+    const capturedSpansBeforePersistence = params.acc.capturedSpans.map(
+      (span) => ({ ...span }),
+    );
+    const actionSpy = vi
+      .spyOn(convexClient, "action")
+      .mockResolvedValue({ skipped: false });
+    const persisted = await persistEvalTraceFanout({
+      convexClient,
+      iterationId: "iteration-1",
+      messages: params.acc.traceMessageHistory,
+      spans: params.acc.capturedSpans,
+      traceMessagePromptIndices: params.acc.traceMessagePromptIndices,
+      capturedSpanPromptIndices: params.acc.capturedSpanPromptIndices,
+      requestPayloads: params.acc.requestPayloads,
+      prompts,
+      widgetRenderObservations,
+      browserInteractionSteps,
+    });
+    expect(params.acc.capturedSpans).toEqual(capturedSpansBeforePersistence);
+
+    const spansForPrompt = (promptIndex: number) =>
+      params.acc.capturedSpans
+        .filter(
+          (span) =>
+            params.acc.capturedSpanPromptIndices?.get(span) === promptIndex,
+        )
+        .map((span) => ({ ...span, promptIndex }));
+    const requestPayloadsForPrompt = (promptIndex: number) =>
+      JSON.stringify(
+        params.acc.requestPayloads?.filter(
+          (entry) => entry.promptIndex === promptIndex,
+        ) ?? [],
+      );
+    const widgetObservationsForPrompt = (promptIndex: number) =>
+      widgetRenderObservations
+        .filter((observation) => observation.promptIndex === promptIndex)
+        .map((observation) => ({
+          toolCallId: observation.toolCallId,
+          toolName: observation.toolName,
+          serverId: observation.serverId,
+          status: observation.status,
+          screenshotBlobId: observation.screenshotBlobId,
+          elapsedMs: observation.elapsedMs,
+          ts: observation.ts,
+        }));
+    const interactionStepsForPrompt = (promptIndex: number) =>
+      browserInteractionSteps
+        .filter((step) => step.promptIndex === promptIndex)
+        .map((step) => ({
+          toolCallId: step.toolCallId,
+          stepIndex: step.stepIndex,
+          action: step.action,
+          coordinateX: step.coordinateX,
+          coordinateY: step.coordinateY,
+          screenshotBlobId: step.screenshotBlobId,
+          elapsedMs: step.elapsedMs,
+          ts: step.ts,
+        }));
+    const expectedTurns = [
+      expect.objectContaining({
+        turn: expect.objectContaining({
+          promptIndex: 0,
+          spans: spansForPrompt(0),
+          sessionMessages: [
+            expect.objectContaining({ role: "user", content: "authored prompt" }),
+            expect.objectContaining({ role: "assistant", content: "reply-0" }),
+            expect.objectContaining({ role: "user", content: "widget follow-up" }),
+            expect.objectContaining({ role: "assistant", content: "reply-1" }),
+          ],
+          requestPayloadsJson: requestPayloadsForPrompt(0),
+          prompts: [prompts[0]],
+          widgetRenderObservations: widgetObservationsForPrompt(0),
+          browserInteractionSteps: interactionStepsForPrompt(0),
+        }),
       }),
-    }),
-    expect.objectContaining({
-      turn: expect.objectContaining({
-        promptIndex: 2,
-        spans: [expect.objectContaining({ id: "engine-2" })],
-        sessionMessages: expect.arrayContaining([
-          expect.objectContaining({ role: "user", content: "authored prompt" }),
-          expect.objectContaining({ role: "user", content: "widget follow-up" }),
-          expect.objectContaining({
-            role: "user",
-            content: "second authored prompt",
-          }),
-        ]),
+      expect.objectContaining({
+        turn: expect.objectContaining({
+          promptIndex: 1,
+          spans: spansForPrompt(1),
+          sessionMessages: [
+            expect.objectContaining({ role: "user", content: "authored prompt" }),
+            expect.objectContaining({ role: "assistant", content: "reply-0" }),
+            expect.objectContaining({ role: "user", content: "widget follow-up" }),
+            expect.objectContaining({ role: "assistant", content: "reply-1" }),
+            expect.objectContaining({
+              role: "user",
+              content: "second authored prompt",
+            }),
+            expect.objectContaining({ role: "assistant", content: "reply-2" }),
+          ],
+          requestPayloadsJson: requestPayloadsForPrompt(1),
+          prompts: [prompts[1]],
+          widgetRenderObservations: widgetObservationsForPrompt(1),
+          browserInteractionSteps: interactionStepsForPrompt(1),
+        }),
       }),
-    }),
-  ]);
-});
+    ];
+    expect.soft(persisted).toEqual({ persisted: true, turnsWritten: 2 });
+    expect.soft(actionSpy.mock.calls.map(([, payload]) => payload)).toEqual(
+      expectedTurns,
+    );
+  },
+);
 
 describe("the turn's MCP routing record", () => {
   const route = (reason: string): HarnessMcpAtTurn => ({

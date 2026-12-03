@@ -528,6 +528,7 @@ export function buildHostedStepHandlers(
       acc.messageHistory.push(...recordedMessages);
       // Trace retains the execution result; model history carries its projection.
       acc.traceMessageHistory.push(...traceMessages);
+      traceMessages.forEach((message) => acc.traceMessagePromptIndices?.set(message, turnOrdinal));
       (acc.toolsCalledByPrompt[turnOrdinal] ??= []).push(
         ...accounting.toolCalls,
       );

@@ -397,6 +397,8 @@ export interface DriveHostedEvalTurnParams {
      */
     traceMessageHistory: ModelMessage[];
     capturedSpans: EvalTraceSpan[];
+    traceMessagePromptIndices?: Map<ModelMessage, number>;
+    capturedSpanPromptIndices?: Map<EvalTraceSpan, number>;
     requestPayloads?: LiveChatTraceRequestPayloadEntry[];
     /**
      * Each harness turn's MCP route (`turnTrace.harnessMcpAtTurn`), by eval
@@ -617,7 +619,12 @@ export async function driveHostedEvalTurn(
   // Mirrored into the trace transcript at the same site — the two histories
   // move together everywhere or the trace view drifts silently.
   acc.messageHistory.push({ role: "user", content: params.prompt });
-  acc.traceMessageHistory.push({ role: "user", content: params.prompt });
+  const tracePromptMessage: ModelMessage = {
+    role: "user",
+    content: params.prompt,
+  };
+  acc.traceMessageHistory.push(tracePromptMessage);
+  acc.traceMessagePromptIndices?.set(tracePromptMessage, params.promptIndex);
   let appContext: ReturnType<BrowserSessionContext["getModelContext"]>;
   const nativeSdkHarness =
     params.harness !== undefined &&
@@ -709,6 +716,9 @@ export async function driveHostedEvalTurn(
   const turnTimeoutFailure = (): HostedEvalTurnOutcome => {
     if (!turnSpansDrained) {
       acc.capturedSpans.push(...traceCtx.recordedSpans);
+      traceCtx.recordedSpans.forEach((span) =>
+        acc.capturedSpanPromptIndices?.set(span, params.promptIndex),
+      );
       turnSpansDrained = true;
     }
     const failure = {
@@ -770,9 +780,18 @@ export async function driveHostedEvalTurn(
     }
 
     acc.capturedSpans.push(...traceCtx.recordedSpans);
+    traceCtx.recordedSpans.forEach((span) =>
+      acc.capturedSpanPromptIndices?.set(span, params.promptIndex),
+    );
     // A web client run that stopped on its page still names the calls that
     // reached the server first.
-    if (error instanceof WebClientRunError) acc.capturedSpans.push(...(error.turnTrace?.spans ?? []));
+    if (error instanceof WebClientRunError) {
+      const spans = error.turnTrace?.spans ?? [];
+      acc.capturedSpans.push(...spans);
+      spans.forEach((span) =>
+        acc.capturedSpanPromptIndices?.set(span, params.promptIndex),
+      );
+    }
     let iterationError: string;
     let iterationErrorDetails: string | undefined;
     if (error instanceof Error) {
@@ -1150,6 +1169,9 @@ export async function driveHostedEvalTurn(
       : {}),
   });
   acc.capturedSpans.push(...evidence.spans);
+  evidence.spans.forEach((span) =>
+    acc.capturedSpanPromptIndices?.set(span, params.promptIndex),
+  );
   turnSpansDrained = true;
   (acc.requestPayloads ??= []).push(
     ...expandPersistedRequestPayloads(
@@ -1205,7 +1227,9 @@ export async function driveHostedEvalTurn(
   // The input prompt is already in the accumulator; append only the new turn
   // output so prior prompts and evidence remain available to step handlers.
   acc.messageHistory.push(...newMessages);
-  acc.traceMessageHistory.push(...(evidence.traceMessages ?? newMessages));
+  const traceMessages = evidence.traceMessages ?? newMessages;
+  acc.traceMessageHistory.push(...traceMessages);
+  traceMessages.forEach((message) => acc.traceMessagePromptIndices?.set(message, params.promptIndex));
 
   // Failure detection (ordered most-specific → least-specific). Three engine
   // failure shapes the runner must catch:
