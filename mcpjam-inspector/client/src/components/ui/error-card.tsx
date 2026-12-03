@@ -1,31 +1,59 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle,
   ArrowRight,
   Check,
   ChevronDown,
   ChevronRight,
-  CircleAlert,
   Copy,
   ExternalLink,
-  Info,
   RefreshCw,
   X,
 } from "lucide-react";
 import {
   describeError,
+  ERROR_CATALOG,
   isNormalizedError,
   originOf,
   type NormalizedError,
 } from "@mcpjam/sdk/browser";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
 import { copyToClipboard } from "@/lib/clipboard";
 import { WebApiError } from "@/lib/apis/web/base";
 import { withTechnicalDetails } from "@/lib/error-technical-details";
 import { useFeedbackReporter } from "@/components/support/FeedbackReporterContext";
+import { severityStyles } from "./error-card-severity";
+import { MonoBlock, SectionBody, SectionLabel } from "./error-card-sections";
+
+export { severityStyles } from "./error-card-severity";
 
 const DOCS_BASE_URL = "https://docs.mcpjam.com";
+const DOCS_ERROR_CODES_URL = `${DOCS_BASE_URL}/troubleshooting/error-codes`;
+const ERROR_DOCS_URLS = [
+  ...Object.values(ERROR_CATALOG).map(
+    ({ docsAnchor }) => `${DOCS_BASE_URL}${docsAnchor}`,
+  ),
+  `${DOCS_ERROR_CODES_URL}#credits-temporarily-held`,
+  `${DOCS_BASE_URL}/evaluate/troubleshooting`,
+];
+
+function errorDocsHref(anchor: string): string {
+  // The API value selects a known destination. Only trusted URLs reach href.
+  let requestedHref: string;
+  try {
+    requestedHref = new URL(anchor, DOCS_ERROR_CODES_URL).href;
+  } catch {
+    return DOCS_ERROR_CODES_URL;
+  }
+  return (
+    ERROR_DOCS_URLS.find((href) => href === requestedHref) ?? DOCS_ERROR_CODES_URL
+  );
+}
 
 export type ErrorCardProps = {
   /**
@@ -113,7 +141,7 @@ function resolveNormalized(input: unknown): NormalizedError {
   // before trusting it. `webPost` populates `WebApiError.normalized` from
   // any `typeof === "object"` value in the response body, so a partial
   // payload (older server, future schema drift, proxy mangling) would
-  // otherwise crash the render at `docsAnchor.startsWith` / `severity`.
+  // otherwise leave required fields such as docsAnchor or severity missing.
   if (input instanceof WebApiError && isNormalizedError(input.normalized)) {
     // The request id is read off the response HEADER, so a server-built
     // block never carries it — and for a hosted 5xx it is the only
@@ -125,62 +153,6 @@ function resolveNormalized(input: unknown): NormalizedError {
     return withTechnicalDetails(input.normalized, input, { stack: false });
   }
   return withTechnicalDetails(describeError(input), input);
-}
-
-/**
- * The app's severity palette, and the thing the design system's ErrorCard
- * node documents by name (Figma `Design System — MCPJam App`, node 119-2).
- *
- * Exported because that node is what product points at when it asks for "the
- * blue informational treatment" — `SwarmProductionNotice` reads `info` from
- * here rather than restating the class strings, so the palette has one home
- * and a change to it cannot leave a sibling surface behind. Consumers outside
- * this card want the STYLES only; the card's own error-reporting affordances
- * (details, copy, docs, `role="alert"`) are not part of the contract.
- *
- * Two treatments of one palette, because the two surfaces are doing different
- * jobs:
- *
- * - `container` is the FILLED panel. It suits a standing notice that is the
- *   only coloured thing on an otherwise healthy screen, which is exactly
- *   `SwarmProductionNotice`'s case.
- * - `accent` is a hairline left rule meant to sit on a NEUTRAL surface, and
- *   it is what this card wears. Filling the card put a saturated red box
- *   inside a server card that already showed a red status dot, a red "Failed"
- *   label and a red badge, so one recoverable state lit up four separate
- *   alarms and the surface read as broken rather than informative.
- *
- * Both are kept deliberately. Colour should answer "how bad" once per screen,
- * and which treatment does that depends on what else is already coloured
- * around it — that is the caller's knowledge, not the palette's.
- */
-export function severityStyles(severity: NormalizedError["severity"]) {
-  switch (severity) {
-    case "info":
-      return {
-        container:
-          "border-blue-300/40 bg-blue-500/10 text-blue-700 dark:text-blue-300",
-        accent: "border-l-blue-500/60",
-        icon: Info,
-        iconClass: "text-blue-600 dark:text-blue-400",
-      };
-    case "warning":
-      return {
-        container:
-          "border-amber-300/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-        accent: "border-l-amber-500/60",
-        icon: AlertTriangle,
-        iconClass: "text-amber-600 dark:text-amber-400",
-      };
-    case "error":
-    default:
-      return {
-        container: "border-destructive/20 bg-destructive/10 text-destructive",
-        accent: "border-l-destructive/60",
-        icon: CircleAlert,
-        iconClass: "text-destructive",
-      };
-  }
 }
 
 /**
@@ -324,47 +296,6 @@ function shouldShowRaw(normalized: NormalizedError): boolean {
   return raw !== normalized.oneLine.trim() && raw !== normalized.title.trim();
 }
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-      {children}
-    </div>
-  );
-}
-
-/**
- * One item is a statement; several are a list. Bulleting a single sentence
- * makes a definite answer look like the first of several guesses.
- */
-function SectionBody({ items }: { items: string[] }) {
-  if (items.length === 1) {
-    return <p className="mt-1 leading-relaxed text-foreground">{items[0]}</p>;
-  }
-  return (
-    <ul className="mt-1 list-disc space-y-1 pl-4 text-foreground">
-      {items.map((item, idx) => (
-        <li key={idx} className="leading-relaxed">
-          {item}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
- * `break-words`, never `break-all`. `break-all` splits inside words at the
- * exact column the box ends, which turned "Reconnect" into "R / econnect" and
- * made ordinary prose look like corrupted output.
- */
-function MonoBlock({ children }: { children: React.ReactNode }) {
-  // Ligatures off: a script's `!=` must not render as `≠`.
-  return (
-    <div className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted-foreground [font-variant-ligatures:none]">
-      {children}
-    </div>
-  );
-}
-
 export function ErrorCard({
   error,
   onRetry,
@@ -425,13 +356,10 @@ export function ErrorCard({
     if (copyResetTimer.current) clearTimeout(copyResetTimer.current);
     copyResetTimer.current = setTimeout(() => setCopyState("idle"), 2000);
   };
-  const styles = severityStyles(normalized.severity);
-  const Icon = styles.icon;
+  const { icon: Icon } = severityStyles(normalized.severity);
   const badge = originBadge(normalized);
 
-  const docsHref = normalized.docsAnchor.startsWith("/")
-    ? `${DOCS_BASE_URL}${normalized.docsAnchor}`
-    : normalized.docsAnchor;
+  const docsHref = errorDocsHref(normalized.docsAnchor);
 
   const isUnknown = normalized.slug === UNKNOWN_SLUG;
   const causes = isUnknown ? [] : normalized.likelyCauses;
@@ -643,29 +571,30 @@ export function ErrorCard({
 
   if (compact) {
     return (
-      <div
-        role="alert"
+      <Alert
+        layout="compact"
+        tone={normalized.severity}
         data-compact=""
         onPointerDown={(event) => event.stopPropagation()}
-        className={cn("text-xs select-text nodrag nopan", className)}
+        className={cn("select-text nodrag nopan", className)}
       >
         <div className="flex h-6.5 items-center gap-2">
           {/* The title is the disclosure: no separate glyph to hunt for at
               the far edge of the card. */}
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size={null}
             onClick={handleToggle}
             aria-expanded={isOpen}
             data-testid="error-card-details"
-            className="-mx-1.5 flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left transition-colors hover:bg-chrome-hover"
+            className="-mx-1.5 h-full min-w-0 flex-1 justify-start px-1.5 text-left"
           >
-            <Icon
-              className={cn("h-3.5 w-3.5 shrink-0", styles.iconClass)}
-            />
+            <Icon data-slot="alert-icon" className="size-3.5" />
             <span className="min-w-0 truncate font-medium leading-none text-foreground">
               {displayTitle(normalized)}
             </span>
-          </button>
+          </Button>
           {action ? (
             <Button
               type="button"
@@ -701,143 +630,136 @@ export function ErrorCard({
           ) : null}
         </div>
         {detailsPanel}
-      </div>
+      </Alert>
     );
   }
 
   return (
-    <div
-      role="alert"
+    <Alert
+      layout="detailed"
+      tone={normalized.severity}
       // dnd-kit server cards and ReactFlow nodes both eat the text selection
       // unless the card claims the gesture and opts out of their styles.
       onPointerDown={(event) => event.stopPropagation()}
-      className={cn(
-        "rounded-lg border border-l-2 border-border bg-muted/40 p-3 text-xs select-text nodrag nopan dark:bg-muted/20",
-        styles.accent,
-        className,
-      )}
+      className={cn("select-text nodrag nopan", className)}
     >
-      <div className="flex items-start gap-2.5">
-        <Icon
-          className={cn("mt-0.5 h-4 w-4 flex-shrink-0", styles.iconClass)}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-medium leading-tight text-foreground">
-                {displayTitle(normalized)}
-              </span>
-              {badge ? (
-                <span
-                  data-testid="error-card-origin-badge"
-                  className={cn(
-                    "rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none",
-                    badge.className,
-                  )}
-                >
-                  {badge.label}
-                </span>
-              ) : null}
-            </div>
-            {onDismiss ? (
-              <button
-                type="button"
-                onClick={onDismiss}
-                aria-label="Dismiss"
-                className="ml-2 flex-shrink-0 rounded p-0.5 text-muted-foreground hover:bg-chrome-hover hover:text-foreground"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </div>
-
-          <div className="mt-1 leading-relaxed text-muted-foreground">
-            {normalized.oneLine}
-          </div>
-
-          {badge?.note ? (
-            <div className="mt-1 leading-relaxed text-muted-foreground">
-              {badge.note}
-            </div>
-          ) : null}
-
-          {/* Collapsed face carries what FIXES the error, the way in to the
-              evidence, and Copy.
-              Copy stays out here deliberately: `copyText` serializes the whole
-              card including the collapsed rows, precisely so someone pasting
-              into an agent never has to expand anything first. Putting it
-              behind the disclosure would undo that. "Learn more" is reading,
-              not repair, so it sits in the panel with the rest of the detail. */}
-          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
-            {action ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={action.onClick}
-                data-testid="error-card-action"
-              >
-                {action.label}
-              </Button>
-            ) : null}
-            {onRetry ? (
-              <Button
-                type="button"
-                variant={action ? "ghost" : "secondary"}
-                size="sm"
-                onClick={onRetry}
-              >
-                <RefreshCw className="h-3 w-3" />
-                Retry
-              </Button>
-            ) : null}
-            {hasDetail ? (
-              <button
-                type="button"
-                onClick={handleToggle}
-                aria-expanded={isOpen}
-                className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {isOpen ? (
-                  <ChevronDown className="h-3 w-3" />
-                ) : (
-                  <ChevronRight className="h-3 w-3" />
+      <Icon data-slot="alert-icon" />
+      <div className="col-start-2 min-w-0">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <AlertTitle className="line-clamp-none min-h-0 font-bold leading-tight tracking-normal text-foreground">
+              {displayTitle(normalized)}
+            </AlertTitle>
+            {badge ? (
+              <span
+                data-testid="error-card-origin-badge"
+                className={cn(
+                  "rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none",
+                  badge.className,
                 )}
-                {isOpen ? "Hide details" : "Show details"}
-              </button>
-            ) : (
-              <a
-                href={docsHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
               >
-                <ExternalLink className="h-3 w-3" />
-                Learn more
-              </a>
-            )}
+                {badge.label}
+              </span>
+            ) : null}
+          </div>
+          {onDismiss ? (
             <button
               type="button"
-              onClick={handleCopy}
-              data-testid="error-card-copy"
+              onClick={onDismiss}
+              aria-label="Dismiss"
+              className="ml-2 flex-shrink-0 rounded p-0.5 text-muted-foreground hover:bg-chrome-hover hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
+        </div>
+
+        <AlertDescription className="mt-1 block text-xs leading-relaxed">
+          {normalized.oneLine}
+        </AlertDescription>
+
+        {badge?.note ? (
+          <div className="mt-1 leading-relaxed text-muted-foreground">
+            {badge.note}
+          </div>
+        ) : null}
+
+        {/* Collapsed face carries what FIXES the error, the way in to the
+            evidence, and Copy.
+            Copy stays out here deliberately: `copyText` serializes the whole
+            card including the collapsed rows, precisely so someone pasting
+            into an agent never has to expand anything first. Putting it
+            behind the disclosure would undo that. "Learn more" is reading,
+            not repair, so it sits in the panel with the rest of the detail. */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+          {action ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={action.onClick}
+              data-testid="error-card-action"
+            >
+              {action.label}
+            </Button>
+          ) : null}
+          {onRetry ? (
+            <Button
+              type="button"
+              variant={action ? "ghost" : "secondary"}
+              size="sm"
+              onClick={onRetry}
+            >
+              <RefreshCw className="h-3 w-3" />
+              Retry
+            </Button>
+          ) : null}
+          {hasDetail ? (
+            <button
+              type="button"
+              onClick={handleToggle}
+              aria-expanded={isOpen}
               className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
-              {copyState === "copied" ? (
-                <Check className="h-3 w-3" />
+              {isOpen ? (
+                <ChevronDown className="h-3 w-3" />
               ) : (
-                <Copy className="h-3 w-3" />
+                <ChevronRight className="h-3 w-3" />
               )}
-              {copyState === "copied"
-                ? "Copied"
-                : copyState === "failed"
-                  ? "Copy failed"
-                  : copyLabel}
+              {isOpen ? "Hide details" : "Show details"}
             </button>
-          </div>
-
-          {detailsPanel}
+          ) : (
+            <a
+              href={docsHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <ExternalLink className="h-3 w-3" />
+              Learn more
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={handleCopy}
+            data-testid="error-card-copy"
+            className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            {copyState === "copied" ? (
+              <Check className="h-3 w-3" />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
+            {copyState === "copied"
+              ? "Copied"
+              : copyState === "failed"
+                ? "Copy failed"
+                : copyLabel}
+          </button>
         </div>
+
+        {detailsPanel}
       </div>
-    </div>
+    </Alert>
   );
 }

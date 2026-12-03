@@ -45,6 +45,7 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
   judge: "suite grading model keys",
   lc: "canvas builder option strings",
   match: "suite grading model keys",
+  md: "Tailwind responsive class names",
   mode: "tool choice picker values",
   node: "Node built-in module specifiers in test fixtures",
   preset: "host capability catalog preset ids",
@@ -70,6 +71,8 @@ export const COVERED: Readonly<Record<string, string>> = {};
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "chatSessions:recordBrowserArtifacts":
+    "Writes the person's own Playground decisions onto their saved turn as they happen; agents read them with get_chat_session_trace",
   "projectAccessRequests:requestProjectAccess":
     "A person asks from the screen a project link shows when they lack access; agents work in projects they already belong to",
   "projectAccessRequests:getProjectAccessRequest":
@@ -96,6 +99,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Past iterations to try a custom judge draft on, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
   "customJudgePreview:previewCustomJudge":
     "Tries an unsaved custom judge draft on a past iteration, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
+  "swarmJudge:requestSwarmSessionAutomaticJudge":
+    "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
+  "swarmJudge:getSwarmSessionJudgeEligibility":
+    "Feeds the Inspector session grading controls; the agent interface has no per-session grading UI",
 };
 
 /**
@@ -104,4 +111,4 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
  * move it into `COVERED` or `NOT_EXPOSED`, then delete it here and lower this
  * number. It never goes up.
  */
-export const BACKLOG_MAX = 317;
+export const BACKLOG_MAX = 315;

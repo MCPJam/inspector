@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { CaniuseCapabilityPage } from "../CaniuseCapabilityPage";
+import { caniuseComparePath } from "../CaniuseSite";
 
 vi.mock("@/lib/host-compat/use-host-catalog", async () => {
   const { bundledHostCompatCatalog } = await import("@mcpjam/sdk/host-compat");
@@ -112,6 +113,15 @@ describe("CaniuseCapabilityPage", () => {
     expect(within(unsupported).getByRole("img", { name: /^Cursor\./ })).toBeVisible();
   });
 
+  it("identifies the standard protocol share as All versions", () => {
+    renderCapability("supported-protocol-versions");
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+
+    expect(screen.getByRole("img", { name: /Protocol versions · All versions/ })).toBeVisible();
+    const x = screen.getByRole<HTMLAnchorElement>("link", { name: "Post to X" });
+    expect(new URL(x.href).searchParams.get("url")).toBe("https://caniuse.dev/capabilities/supported-protocol-versions");
+  });
+
   it("shows Tasks without claiming any published results", () => {
     renderCapability("mcp-tasks");
     expect(
@@ -150,6 +160,22 @@ describe("CaniuseCapabilityPage", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/Last checked/);
     tap();
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("opens Capabilities on the first capability in the sidebar", () => {
+    renderCapability("sampling");
+    const browse = screen.getByRole("navigation", { name: "Browse capabilities" });
+    const first = within(browse).getAllByRole("link")[0];
+    expect(screen.getByRole("link", { name: "Capabilities" })).toHaveAttribute(
+      "href",
+      first.getAttribute("href"),
+    );
+  });
+
+  it("links Compare to the caniuse.dev root", () => {
+    expect(caniuseComparePath("caniuse.dev")).toBe("/");
+    expect(caniuseComparePath("www.caniuse.dev")).toBe("/");
+    expect(caniuseComparePath("app.mcpjam.com")).toBe("/compare");
   });
 
   it("retains navigation on a missing capability", () => {

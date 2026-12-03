@@ -13,6 +13,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   ],
   ping: ["request-control.ping"],
   "logging-set-level": ["request-control.logging-set-level"],
+  "logging-capability-declared": ["request-control.logging"],
   // Sends ref/prompt when the server has prompts, else ref/resource, and only
   // grades the values array, so a pass says nothing about which reference.
   "completion-complete": ["completion.result-shape"],
@@ -30,7 +31,6 @@ export const PROTOCOL_CHECK_FEATURES = {
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
-  "localhost-host-valid-accepted": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],
   "notification-post-accepted": ["transport.streamable-http"],
@@ -84,7 +84,6 @@ export const PROTOCOL_CHECK_FEATURES = {
     "subscriptions.acknowledged",
   ],
   "modern-subscription-filter-and-tagging": ["subscriptions.subscription-id"],
-  "modern-subscription-graceful-close": ["subscriptions.stream-end"],
   // Grades every message the run saw against the revision's schema; a failure
   // can come from any method, so it is not evidence for one feature.
   "wire-schema-valid": "excluded",

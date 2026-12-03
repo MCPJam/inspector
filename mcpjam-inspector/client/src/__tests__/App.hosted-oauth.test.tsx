@@ -871,6 +871,13 @@ describe("App hosted OAuth callback handling", () => {
       expect(screen.getByTestId("user-setup-error")).toBeInTheDocument();
     });
 
+    it("keeps app /compare on the startup screen during ensureUser", () => {
+      setup("/compare");
+      mockDbUserState.isEnsuringUser = true;
+      render(<App />);
+      expect(screen.queryByTestId("user-setup-error")).not.toBeInTheDocument();
+    });
+
     it("does not reload the hosted chat route", () => {
       setup("/servers", { keepScenario: true });
       render(<App />);

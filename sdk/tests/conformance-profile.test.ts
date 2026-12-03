@@ -32,13 +32,11 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 42 checks of v2026-11-28.1", () => {
-    // The pre-gap-program pool of 36, less Multiple POST Streams and No Session Id Minted, plus the
-    // eight gap-program checks the revision states as requirements. Adding a check without a profile bump
-    // keeps this green (the check lands pending, which is the intent);
-    // silently PROMOTING one moves the count and fails.
-    expect(PROFILE.version).toBe("2026-11-28.1");
-    expect(PROFILE.scored).toHaveLength(42);
+  it("scores exactly the 41 checks of v2026-12-03.1", () => {
+    // v2026-12-03.1 promotes the S005 logging capability declaration check.
+    expect(PROFILE.version).toBe("2026-12-03.1");
+    expect(PROFILE.scored).toHaveLength(41);
+    expect(PROFILE.scored).toContain("logging-capability-declared");
   });
 
   it("no longer scores the check that graded a client rule", () => {

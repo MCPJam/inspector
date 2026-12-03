@@ -1,8 +1,8 @@
 /**
  * Confirm step of the New swarm create flow.
  *
- * Persona list stays compact; click a row to expand it in the shared confirm
- * column with use-cases and goals. Nothing is persisted until "Create & launch".
+ * The persona list selects a review panel. Draft goals stay local until launch,
+ * and edits to an existing persona save explicitly.
  */
 import {
   useCallback,
@@ -15,6 +15,16 @@ import {
 } from "react";
 import { AlertTriangle, Loader2, Minus, Plus, Trash2 } from "lucide-react";
 import { useQuery } from "convex/react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@mcpjam/design-system/alert-dialog";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { PersonaPickerPopover } from "@/components/swarms/persona-picker-popover";
@@ -37,6 +47,11 @@ import { useOutOfCreditsReason } from "@/hooks/useCreditBalance";
 import { NewSwarmConfirmFooter } from "@/components/swarms/new-swarm-confirm-footer";
 import { NewSwarmJudgeRow } from "@/components/swarms/new-swarm-judge-row";
 import {
+  PersonaReviewChoice,
+  PersonaReviewSummary,
+  PersonaReviewWorkspace,
+} from "./new-swarm-persona-review";
+import {
   fundingPreviewRuns,
   fundingSplitOf,
   launchOutOfCreditsReason,
@@ -50,7 +65,6 @@ import { Alert, AlertDescription } from "@mcpjam/design-system/alert";
 import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
 import { type JourneyCriterion } from "@/shared/journey-rubric";
 import { toast } from "@/lib/toast";
-import { cn } from "@/lib/utils";
 
 /** A generated persona + journeys, still only in memory. */
 export type ProposedPersona = {
@@ -221,132 +235,6 @@ function journeyLabel(journey: { name?: string; goal: string }): string {
   return goal.length > 48 ? `${goal.slice(0, 47)}…` : goal;
 }
 
-function personaContext(notes?: string, role?: string): string {
-  return notes?.trim() || role?.trim() || "No use cases or context yet.";
-}
-
-/**
- * Collapsed persona card.
- *
- * `Edit` and `Remove` are always-visible buttons rather than a hover-only
- * overflow menu (BB-122): the whole point of this step is that the slate is
- * editable, and an affordance you have to hover to discover does not say so.
- * The card body stays clickable as a second route into the same expand.
- */
-function CompactPersonaCard({
-  seed,
-  name,
-  role,
-  description,
-  meta,
-  muted,
-  onSelect,
-  onRemove,
-  removeLabel,
-  editLabel,
-  viewOnly,
-  avatarShape,
-  avatarPalette,
-  footer,
-}: {
-  seed: string;
-  name: string;
-  role: string;
-  description: string;
-  meta: string;
-  /** Another card is expanded — this one recedes rather than competing. */
-  muted?: boolean;
-  onSelect: () => void;
-  /** Absent once the swarm's goals are set: there is nothing to remove. */
-  onRemove?: () => void;
-  removeLabel: string;
-  editLabel: string;
-  /** The card opens a read-only view, so its button says so. */
-  viewOnly?: boolean;
-  avatarShape?: number;
-  avatarPalette?: number;
-  /** Strip under the row: this persona's iterations and what they cost. */
-  footer?: ReactNode;
-}) {
-  return (
-    <li>
-      {/* A plain div, not `role="button"`: it holds the real Edit and Remove
-          buttons, and a widget that contains other widgets is exactly the
-          nesting assistive tech cannot describe — the row announced itself as
-          one button whose content was two more. The click handler stays, so
-          clicking anywhere on the card still expands it for pointer users;
-          keyboard users reach the same thing through Edit, which is a real
-          focusable control and names its persona. */}
-      <div
-        className={cn(
-          "overflow-hidden rounded-xl border border-border/50 bg-muted/15",
-          muted && "opacity-70",
-        )}
-      >
-        <div
-          data-testid="new-swarm-persona-compact"
-          onClick={onSelect}
-          className="flex w-full cursor-pointer items-start gap-4 p-4 text-left transition-colors hover:bg-muted/25"
-        >
-        <PersonaPixelAvatar
-          seed={seed}
-          shapeIndex={avatarShape}
-          paletteIndex={avatarPalette}
-          size="lg"
-        />
-        <div className="min-w-0 flex-1">
-          <p
-            className={cn(
-              "mb-1 line-clamp-1 text-sm font-semibold leading-5",
-              muted ? "text-muted-foreground" : "text-foreground"
-            )}
-          >
-            {role ? `${name} | ${role}` : name}
-          </p>
-          <p className="mb-1 line-clamp-2 text-sm leading-snug text-muted-foreground">
-            {description}
-          </p>
-          <p className="text-xs leading-snug text-muted-foreground">{meta}</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-7.5 px-2.5 text-xs"
-            aria-label={editLabel}
-            onClick={(event) => {
-              event.stopPropagation();
-              onSelect();
-            }}
-          >
-            {viewOnly ? "View" : "Edit"}
-          </Button>
-          {onRemove ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7.5 bg-background px-2.5 text-xs"
-              aria-label={removeLabel}
-              onClick={(event) => {
-                event.stopPropagation();
-                onRemove();
-              }}
-            >
-              Remove
-            </Button>
-          ) : null}
-        </div>
-        </div>
-        {footer ? (
-          <div className="border-t border-border/50 px-4 py-2.5">{footer}</div>
-        ) : null}
-      </div>
-    </li>
-  );
-}
-
 /**
  * The character just typed, found by comparing the field against what it
  * showed. `selectionStart` would say it directly, but reading it on a number
@@ -398,14 +286,14 @@ function PersonaIterationsRow({
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <div className="flex items-center gap-2">
         <label htmlFor={id} className="text-sm text-muted-foreground">
-          Iterations
+          Conversations per goal
         </label>
         <Button
           type="button"
           variant="outline"
           size="icon"
           className="size-7"
-          aria-label={`Fewer iterations for ${personaName}`}
+          aria-label={`Fewer conversations per goal for ${personaName}`}
           disabled={disabled || iterations <= MIN_SWARM_ITERATIONS}
           onClick={() => commit(iterations - 1)}
         >
@@ -457,7 +345,7 @@ function PersonaIterationsRow({
           variant="outline"
           size="icon"
           className="size-7"
-          aria-label={`More iterations for ${personaName}`}
+          aria-label={`More conversations per goal for ${personaName}`}
           disabled={disabled || iterations >= MAX_SWARM_ITERATIONS}
           onClick={() => commit(iterations + 1)}
         >
@@ -475,7 +363,7 @@ function PersonaIterationsRow({
         <strong className="font-semibold tabular-nums text-foreground">
           {iterations}
         </strong>{" "}
-        {iterations === 1 ? "iteration" : "iterations"} ={" "}
+        ={" "}
         <strong className="font-semibold tabular-nums text-foreground">
           {conversations}
         </strong>{" "}
@@ -588,7 +476,7 @@ function PersonaDetailPanel({
     <div
       ref={panelRef}
       tabIndex={-1}
-      className="rounded-xl border border-primary/50 bg-muted/30 outline-none ring-1 ring-primary/25"
+      className="outline-none"
       data-testid="new-swarm-persona-detail"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -821,71 +709,6 @@ function ReusedPersonaJourneyLoader({
 /**
  * Compact selectable row for an existing persona folded into this swarm.
  */
-function ReusedPersonaCard({
-  persona,
-  muted,
-  onSelect,
-  onRemove,
-  resolved,
-  iterations,
-  disabled,
-  onIterationsChange,
-}: {
-  persona: ReusedPersona;
-  muted?: boolean;
-  onSelect: () => void;
-  /** Absent once the swarm's goals are set. */
-  onRemove?: () => void;
-  resolved: ReusedResolved | undefined;
-  iterations: number;
-  disabled: boolean;
-  onIterationsChange: (value: number) => void;
-}) {
-  const goalCount = resolved?.goals.length;
-  // Set for THIS run, not written back: the journey belongs to whoever
-  // authored the persona, and resizing one launch must not resize every
-  // future run of a shared definition. Launch sends it as an override.
-  const targets = resolved?.targets ?? null;
-  const meta =
-    resolved == null || resolved.targets === null
-      ? "Loading goals…"
-      : [
-          `${goalCount} ${goalCount === 1 ? "goal" : "goals"}`,
-          "existing",
-          resolved.graded ? "own grading" : null,
-        ]
-          .filter(Boolean)
-          .join(" · ");
-
-  return (
-    <CompactPersonaCard
-      seed={persona._id}
-      name={persona.name}
-      role={persona.role}
-      description={personaContext(persona.notes, persona.role)}
-      meta={meta}
-      muted={muted}
-      onSelect={onSelect}
-      onRemove={onRemove}
-      editLabel={`Edit ${persona.name}`}
-      removeLabel={`Remove ${persona.name} from this swarm`}
-      avatarShape={persona.avatarShape}
-      avatarPalette={persona.avatarPalette}
-      footer={
-        targets != null ? (
-          <PersonaIterationsRow
-            goalCount={targets.length}
-            iterations={iterations}
-            personaName={persona.name}
-            disabled={disabled}
-            onChange={onIterationsChange}
-          />
-        ) : null
-      }
-    />
-  );
-}
-
 export function NewSwarmConfirmStep({
   proposed,
   onProposedChange,
@@ -971,6 +794,11 @@ export function NewSwarmConfirmStep({
   fundingNotice?: string | null;
 }) {
   const [selected, setSelected] = useState<SelectedPersona | null>(null);
+  const [focusedPersona, setFocusedPersona] = useState<SelectedPersona | null>(null);
+  const [pendingPersona, setPendingPersona] = useState<SelectedPersona | null>(
+    null,
+  );
+  const personaSwitchTrigger = useRef<HTMLButtonElement | null>(null);
   const [reusedResolved, setReusedResolved] = useState<
     Record<string, ReusedResolved>
   >({});
@@ -1060,6 +888,7 @@ export function NewSwarmConfirmStep({
       ],
     };
     onProposedChange([...proposed, next]);
+    setFocusedPersona({ kind: "proposed", key });
     setSelected({ kind: "proposed", key });
   };
   const addGoal = (personaKey: string) => {
@@ -1140,9 +969,7 @@ export function NewSwarmConfirmStep({
     ),
     environmentCount,
   });
-  const reusedCount = activeReusedTargets.length;
   const personaTotal = proposed.length + reusedPersonas.length;
-  const fanoutEnvironmentCount = Math.max(1, environmentCount);
   const canLaunch = journeyCount > 0 && !launching && !reusedPending;
 
   // The sponsored split. Every run it can be asked about has a goal id: the
@@ -1224,7 +1051,7 @@ export function NewSwarmConfirmStep({
     Record<string, ReusedPersonaDraft>
   >({});
   const [savingReusedId, setSavingReusedId] = useState<string | null>(null);
-  const [addExistingOpen, setAddExistingOpen] = useState(false);
+  const [addPersonaOpen, setAddPersonaOpen] = useState(false);
 
   const patchReusedDraft = useCallback(
     (
@@ -1318,11 +1145,13 @@ export function NewSwarmConfirmStep({
   const discardReused = useCallback(
     (persona: ReusedPersona, goals: ReusedGoal[]) => {
       const { dirty } = diffReusedDraft(reusedDrafts[persona._id], persona, goals);
-      if (dirty) {
+      if (reusedDrafts[persona._id]) {
         setReusedDrafts((drafts) => {
           const { [persona._id]: _discarded, ...rest } = drafts;
           return rest;
         });
+      }
+      if (dirty) {
         toast.info(`Discarded unsaved changes to ${persona.name}.`);
       }
       setSelected(null);
@@ -1339,6 +1168,160 @@ export function NewSwarmConfirmStep({
     [availablePersonas, reusedPersonas]
   );
 
+  function selectPersona(persona: SelectedPersona, trigger: HTMLButtonElement) {
+    if (selectedReused) {
+      if (persona.kind === "reused" && persona.id === selectedReused._id) return;
+      const goals = reusedResolved[selectedReused._id]?.goals ?? [];
+      const draft = reusedDrafts[selectedReused._id];
+      if (diffReusedDraft(draft, selectedReused, goals).dirty) {
+        personaSwitchTrigger.current = trigger;
+        setPendingPersona(persona);
+        return;
+      }
+      discardReused(selectedReused, goals);
+    } else {
+      setSelected(null);
+    }
+    setFocusedPersona(persona);
+  }
+
+  const focusedProposed =
+    focusedPersona?.kind === "proposed"
+      ? proposed.find((persona) => persona.key === focusedPersona.key)
+      : undefined;
+  const focusedReused =
+    focusedPersona?.kind === "reused"
+      ? reusedPersonas.find((persona) => persona._id === focusedPersona.id)
+      : undefined;
+  const activeProposed = selectedProposed ?? focusedProposed ??
+    (selectedReused || focusedReused ? undefined : proposed[0]);
+  const activeReused = activeProposed
+    ? undefined
+    : selectedReused ?? focusedReused ?? reusedPersonas[0];
+
+  let details: ReactNode = (
+    <p className="p-4 text-sm text-muted-foreground">Add a persona to review its goals.</p>
+  );
+  let conversations: ReactNode;
+  if (activeProposed) {
+    const persona = activeProposed;
+    const identity = {
+      seed: persona.key,
+      name: persona.name,
+      role: persona.role,
+      avatarShape: persona.avatarShape,
+      avatarPalette: persona.avatarPalette,
+    };
+    const goals = persona.journeys.map(({ key, goal }) => ({ key, label: goal }));
+    details = selectedProposed ? (
+      <PersonaDetailPanel
+        key={persona.key}
+        {...identity}
+        context={persona.notes ?? ""}
+        goals={goals}
+        draftEditable
+        readOnly={structureLocked}
+        onClose={() => setSelected(null)}
+        onRemoveGoal={structureLocked ? undefined : (goalKey) => removeJourney(persona.key, goalKey)}
+        onChangeName={(name) => patchProposed(persona.key, (current) => ({ ...current, name }))}
+        onChangeRole={(role) => patchProposed(persona.key, (current) => ({ ...current, role }))}
+        onChangeContext={(notes) => patchProposed(persona.key, (current) => ({ ...current, notes }))}
+        onChangeGoal={
+          structureLocked
+            ? undefined
+            : (goalKey, goal) => patchProposed(persona.key, (current) => ({
+                ...current,
+                journeys: current.journeys.map((journey) =>
+                  journey.key === goalKey ? { ...journey, goal } : journey,
+                ),
+              }))
+        }
+        onAddGoal={structureLocked ? undefined : () => addGoal(persona.key)}
+        onSave={() => setSelected(null)}
+      />
+    ) : (
+      <PersonaReviewSummary
+        {...identity}
+        context={persona.notes}
+        goals={goals}
+        readOnly={structureLocked}
+        editLabel={`${structureLocked ? "View" : "Edit"} persona ${persona.name}`}
+        onEdit={() => setSelected({ kind: "proposed", key: persona.key })}
+        removeLabel={`Remove persona ${persona.name}`}
+        onRemove={structureLocked ? undefined : () => removePersona(persona.key)}
+      />
+    );
+    conversations = (
+      <PersonaIterationsRow
+        key={persona.key}
+        goalCount={goals.filter(({ label }) => label.trim()).length}
+        iterations={iterationsFor(persona.key)}
+        personaName={persona.name}
+        disabled={launching || legacyIterationsLocked}
+        onChange={(value) => onIterationsChange(persona.key, value)}
+      />
+    );
+  } else if (activeReused) {
+    const persona = activeReused;
+    const resolved = reusedResolved[persona._id];
+    const goals = resolved?.goals ?? [];
+    const draft = reusedDrafts[persona._id];
+    const identity = {
+      seed: persona._id,
+      name: persona.name,
+      role: persona.role,
+      avatarShape: persona.avatarShape,
+      avatarPalette: persona.avatarPalette,
+    };
+    const goalRows = goals.map((goal) => ({ key: goal.journeyId, label: goal.goal }));
+    const loadingGoals = resolved?.targets == null;
+    details = selectedReused ? (
+      <PersonaDetailPanel
+        key={persona._id}
+        {...identity}
+        name={draft?.name ?? persona.name}
+        role={draft?.role ?? persona.role}
+        context={draft?.notes ?? persona.notes ?? ""}
+        goals={goalRows.map((goal) => ({ ...goal, label: draft?.goals[goal.key] ?? goal.label }))}
+        graded={resolved?.graded}
+        loadingGoals={loadingGoals}
+        onClose={() => discardReused(persona, goals)}
+        onChangeName={(name) => patchReusedDraft(persona, goals, { name })}
+        onChangeRole={(role) => patchReusedDraft(persona, goals, { role })}
+        onChangeContext={(notes) => patchReusedDraft(persona, goals, { notes })}
+        onChangeGoal={(journeyId, text) =>
+          patchReusedDraft(persona, goals, { goal: { journeyId, text } })
+        }
+        onSave={() => void saveReused(persona, goals)}
+        saving={savingReusedId === persona._id}
+      />
+    ) : (
+      <PersonaReviewSummary
+        {...identity}
+        context={persona.notes}
+        goals={goalRows}
+        graded={resolved?.graded}
+        loadingGoals={loadingGoals}
+        editLabel={`Edit ${persona.name}`}
+        onEdit={() => setSelected({ kind: "reused", id: persona._id })}
+        removeLabel={`Remove ${persona.name} from this swarm`}
+        onRemove={structureLocked ? undefined : () => removeReused(persona._id)}
+      />
+    );
+    if (resolved?.targets) {
+      conversations = (
+        <PersonaIterationsRow
+          key={persona._id}
+          goalCount={resolved.targets.length}
+          iterations={reusedIterationsFor(persona._id)}
+          personaName={persona.name}
+          disabled={launching || legacyIterationsLocked}
+          onChange={(value) => onIterationsChange(persona._id, value)}
+        />
+      );
+    }
+  }
+
   // Drop stale selection if the persona was removed elsewhere.
   useEffect(() => {
     if (selected?.kind === "proposed" && !selectedProposed) {
@@ -1354,27 +1337,37 @@ export function NewSwarmConfirmStep({
       className="flex h-full min-h-0 flex-col overflow-y-auto"
       data-testid="new-swarm-confirm-step"
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-8">
         {header}
         <div className="space-y-2">
-          <h2 className="text-2xl font-semibold tracking-[-0.02em] text-foreground">
-            Review your users and what they&rsquo;ll accomplish
-          </h2>
-          <p className="text-sm leading-relaxed text-foreground">
-            {structureLocked
-              ? "Select a user persona for details."
-              : "Select a user persona for details, or remove anything that doesn’t fit."}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-2xl font-medium tracking-[-0.02em] text-card-foreground">
+              Review personas and goals
+            </h2>
+            {!structureLocked ? (
+              <PersonaPickerPopover
+                personas={personasAvailableToAdd}
+                open={addPersonaOpen}
+                onOpenChange={setAddPersonaOpen}
+                groupLabel="Saved personas"
+                triggerLabel="Add persona"
+                triggerSize="sm"
+                triggerVariant="outline"
+                triggerTestId="new-swarm-add-persona-menu"
+                mode={{ kind: "add", onAdd: onAddReused, onCreate: addPersona }}
+              />
+            ) : null}
+          </div>
           {structureLocked ? (
             <p
-              className="text-sm leading-relaxed text-muted-foreground"
+              className="text-sm leading-relaxed text-foreground"
               data-testid="new-swarm-confirm-locked"
             >
               This swarm&rsquo;s goals are already set, so personas and goals
               can&rsquo;t be added or removed here.{" "}
               {legacyIterationsLocked
-                ? "This older draft keeps its original iterations."
-                : "You can still change the iterations."}{" "}
+                ? "This older draft keeps its original conversation counts."
+                : "You can still change conversations per goal."}{" "}
               To start a different mix, leave this swarm; goals it
               created stay in Goals.
             </p>
@@ -1398,253 +1391,112 @@ export function NewSwarmConfirmStep({
           ) : null}
         </div>
 
-        {proposed.length > 0 ? (
-          <ul className="space-y-2" data-testid="new-swarm-proposed-personas">
-            {proposed.map((persona) => {
-              const isSelected =
-                selected?.kind === "proposed" && selected.key === persona.key;
-              if (isSelected) {
-                return (
-                  <li key={persona.key}>
-                    <PersonaDetailPanel
+        {reusedPersonas.map((persona) => (
+          <ReusedPersonaJourneyLoader
+            key={persona._id}
+            persona={persona}
+            onResolved={handleReusedResolved}
+          />
+        ))}
+        <PersonaReviewWorkspace
+          choices={
+            <>
+              {proposed.length > 0 ? (
+                <ul className="space-y-1" data-testid="new-swarm-proposed-personas">
+                  {proposed.map((persona) => (
+                    <PersonaReviewChoice
+                      key={persona.key}
                       seed={persona.key}
                       name={persona.name}
                       role={persona.role}
-                      context={persona.notes ?? ""}
-                      goals={persona.journeys.map((journey) => ({
-                        key: journey.key,
-                        label: journey.goal,
-                      }))}
-                      draftEditable
-                      readOnly={structureLocked}
                       avatarShape={persona.avatarShape}
                       avatarPalette={persona.avatarPalette}
-                      onClose={() => setSelected(null)}
-                      onRemoveGoal={
-                        structureLocked
-                          ? undefined
-                          : (goalKey) => removeJourney(persona.key, goalKey)
-                      }
-                      onChangeName={(nextName) =>
-                        patchProposed(persona.key, (current) => ({
-                          ...current,
-                          name: nextName,
-                        }))
-                      }
-                      onChangeRole={(nextRole) =>
-                        patchProposed(persona.key, (current) => ({
-                          ...current,
-                          role: nextRole,
-                        }))
-                      }
-                      onChangeContext={(notes) =>
-                        patchProposed(persona.key, (current) => ({
-                          ...current,
-                          notes,
-                        }))
-                      }
-                      onChangeGoal={
-                        structureLocked
-                          ? undefined
-                          : (goalKey, goal) =>
-                              patchProposed(persona.key, (current) => ({
-                                ...current,
-                                journeys: current.journeys.map((journey) =>
-                                  journey.key === goalKey
-                                    ? { ...journey, goal }
-                                    : journey
-                                ),
-                              }))
-                      }
-                      onAddGoal={
-                        structureLocked
-                          ? undefined
-                          : () => addGoal(persona.key)
-                      }
-                      // In-memory edits already landed as they were typed, so
-                      // this only collapses the editor.
-                      onSave={() => setSelected(null)}
-                    />
-                  </li>
-                );
-              }
-              const goalCount = persona.journeys.length;
-              const launchableGoals = persona.journeys.filter((journey) =>
-                journey.goal.trim(),
-              ).length;
-              return (
-                <CompactPersonaCard
-                  key={persona.key}
-                  seed={persona.key}
-                  name={persona.name}
-                  role={persona.role}
-                  description={personaContext(persona.notes, persona.role)}
-                  meta={`${goalCount} ${
-                    goalCount === 1 ? "goal" : "goals"
-                  } · new`}
-                  muted={selected !== null}
-                  onSelect={() =>
-                    setSelected({ kind: "proposed", key: persona.key })
-                  }
-                  onRemove={
-                    structureLocked
-                      ? undefined
-                      : () => removePersona(persona.key)
-                  }
-                  viewOnly={structureLocked}
-                  editLabel={`${structureLocked ? "View" : "Edit"} persona ${
-                    persona.name
-                  }`}
-                  removeLabel={`Remove persona ${persona.name}`}
-                  avatarShape={persona.avatarShape}
-                  avatarPalette={persona.avatarPalette}
-                  footer={
-                    <PersonaIterationsRow
-                      goalCount={launchableGoals}
-                      iterations={iterationsFor(persona.key)}
-                      personaName={persona.name}
-                      disabled={launching || legacyIterationsLocked}
-                      onChange={(value) =>
-                        onIterationsChange(persona.key, value)
+                      active={persona.key === activeProposed?.key}
+                      disabled={savingReusedId !== null}
+                      onSelect={(trigger) =>
+                        selectPersona({ kind: "proposed", key: persona.key }, trigger)
                       }
                     />
-                  }
-                />
-              );
-            })}
-          </ul>
-        ) : null}
-
-        {reusedPersonas.length > 0 ? (
-          <>
-            {reusedPersonas.map((persona) => (
-              <ReusedPersonaJourneyLoader
-                key={`load-${persona._id}`}
-                persona={persona}
-                onResolved={handleReusedResolved}
-              />
-            ))}
-            <ul className="space-y-2" data-testid="new-swarm-reused-personas">
-              {reusedPersonas.map((persona) => {
-                const isSelected =
-                  selected?.kind === "reused" && selected.id === persona._id;
-                if (isSelected) {
-                  return (
-                    <li key={persona._id}>
-                      {(() => {
-                        const goals =
-                          reusedResolved[persona._id]?.goals ?? [];
-                        const draft = reusedDrafts[persona._id];
-                        const goalText = (goal: ReusedGoal) =>
-                          draft?.goals[goal.journeyId] ?? goal.goal;
-                        return (
-                          <PersonaDetailPanel
-                            seed={persona._id}
-                            name={draft?.name ?? persona.name}
-                            role={draft?.role ?? persona.role}
-                            context={draft?.notes ?? persona.notes ?? ""}
-                            goals={goals.map((goal) => ({
-                              key: goal.journeyId,
-                              label: goalText(goal),
-                            }))}
-                            graded={reusedResolved[persona._id]?.graded}
-                            loadingGoals={
-                              (reusedResolved[persona._id]?.targets ??
-                                null) === null
-                            }
-                            avatarShape={persona.avatarShape}
-                            avatarPalette={persona.avatarPalette}
-                            onClose={() => discardReused(persona, goals)}
-                            onChangeName={(name) =>
-                              patchReusedDraft(persona, goals, { name })
-                            }
-                            onChangeRole={(role) =>
-                              patchReusedDraft(persona, goals, { role })
-                            }
-                            onChangeContext={(notes) =>
-                              patchReusedDraft(persona, goals, { notes })
-                            }
-                            onChangeGoal={(journeyId, text) =>
-                              patchReusedDraft(persona, goals, {
-                                goal: { journeyId, text },
-                              })
-                            }
-                            onSave={() => void saveReused(persona, goals)}
-                            saving={savingReusedId === persona._id}
-                          />
-                        );
-                      })()}
-                    </li>
-                  );
-                }
-                return (
-                  <ReusedPersonaCard
-                    key={persona._id}
-                    persona={persona}
-                    muted={selected !== null}
-                    onSelect={() =>
-                      setSelected({ kind: "reused", id: persona._id })
-                    }
-                    onRemove={
-                      structureLocked
-                        ? undefined
-                        : () => removeReused(persona._id)
-                    }
-                    resolved={reusedResolved[persona._id]}
-                    iterations={reusedIterationsFor(persona._id)}
-                    disabled={launching || legacyIterationsLocked}
-                    onIterationsChange={(value) =>
-                      onIterationsChange(persona._id, value)
-                    }
-                  />
-                );
-              })}
-            </ul>
-          </>
-        ) : null}
-
-        <div className="flex flex-wrap items-center gap-3">
-          {structureLocked ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={addPersona}
-              data-testid="new-swarm-add-persona"
-            >
-              Add new persona
-            </Button>
-          )}
-          {!structureLocked && personasAvailableToAdd.length > 0 ? (
-            // Add-only: what is already attached is dropped from the list, and
-            // detaching is the card's own Remove.
-            <PersonaPickerPopover
-              personas={personasAvailableToAdd}
-              open={addExistingOpen}
-              onOpenChange={setAddExistingOpen}
-              groupLabel="Add existing persona"
-              triggerLabel="Add existing persona"
-              triggerSize="sm"
-              triggerTestId="new-swarm-confirm-add-existing"
-              showTriggerIcon={false}
-              mode={{ kind: "add", onAdd: onAddReused }}
-            />
-          ) : null}
-        </div>
-
-        <NewSwarmJudgeRow
-          projectId={projectId}
-          value={judgeConfig}
-          onChange={onJudgeConfigChange}
+                  ))}
+                </ul>
+              ) : null}
+              {reusedPersonas.length > 0 ? (
+                <ul className="space-y-1" data-testid="new-swarm-reused-personas">
+                  {reusedPersonas.map((persona) => (
+                    <PersonaReviewChoice
+                      key={persona._id}
+                      seed={persona._id}
+                      name={persona.name}
+                      role={persona.role}
+                      avatarShape={persona.avatarShape}
+                      avatarPalette={persona.avatarPalette}
+                      active={persona._id === activeReused?._id}
+                      disabled={savingReusedId !== null}
+                      onSelect={(trigger) =>
+                        selectPersona({ kind: "reused", id: persona._id }, trigger)
+                      }
+                    />
+                  ))}
+                </ul>
+              ) : null}
+            </>
+          }
+          details={details}
+          conversations={conversations}
         />
+
+        <AlertDialog
+          open={pendingPersona !== null}
+          onOpenChange={(open) => {
+            if (!open) setPendingPersona(null);
+          }}
+        >
+          <AlertDialogContent
+            onCloseAutoFocus={(event) => {
+              const trigger = personaSwitchTrigger.current;
+              personaSwitchTrigger.current = null;
+              if (trigger?.isConnected) {
+                event.preventDefault();
+                trigger.focus();
+              }
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>Discard persona changes?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Switching personas will discard your unsaved changes.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  if (!pendingPersona || !selectedReused) return;
+                  discardReused(
+                    selectedReused,
+                    reusedResolved[selectedReused._id]?.goals ?? [],
+                  );
+                  setFocusedPersona(pendingPersona);
+                }}
+              >
+                Discard changes
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         <NewSwarmConfirmFooter
           personaTotal={personaTotal}
-          environmentCount={fanoutEnvironmentCount}
-          reusedCount={reusedCount}
           conversationCount={launchSessionEstimate}
-          fundingState={fundingState}
-          requestedRuns={previewRuns?.length ?? 0}
-          pendingGoals={pendingGoals}
+          judge={
+            <NewSwarmJudgeRow
+              projectId={projectId}
+              value={judgeConfig}
+              onChange={onJudgeConfigChange}
+              embedded
+            />
+          }
+          sponsoredConversations={shownSplit?.sponsored ?? 0}
           fundingNotice={fundingNotice}
           errorMessage={errorMessage}
           launching={launching}
