@@ -47,6 +47,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Logging Set Level",
     description: "Server accepts logging/setLevel requests.",
   },
+  "logging-capability-declared": {
+    title: "Logging capability declared",
+    description:
+      "Servers that send log messages must declare the logging capability.",
+  },
   "completion-complete": {
     title: "Completion Complete",
     description: "Server responds to completion/complete requests.",

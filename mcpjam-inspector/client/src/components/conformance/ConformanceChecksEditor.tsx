@@ -8,6 +8,7 @@ import {
   type ProtocolVersionPin,
 } from "@/hooks/use-conformance-run";
 import {
+  LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   probeInputStatus,
   PROBE_KEYS,
@@ -67,7 +68,7 @@ export function ConformanceChecksEditor({
       ),
     [probes, probeTools.tools],
   );
-  // The advice's own log tool counts only while the logging check is picked.
+  // The advice's own log tool counts only while a logging check is picked.
   const usedProbes = protocolProbesFor(probes, selection.protocol);
   const overrideFor = (checkId: string) =>
     isTasksToolCheck(checkId)
@@ -228,6 +229,14 @@ export function ConformanceChecksEditor({
         }
         return undefined;
       }}
+      allowMissingDeselect={(suite, checkId) =>
+        suite === "protocol" &&
+        checkId === LOGGING_CAPABILITY_CHECK &&
+        Boolean(
+          probes.loggingCapabilityProbe &&
+            !probes.loggingCapabilityProbe.toolName.trim(),
+        )
+      }
       inputsSettling={inputsSettling}
       checkNotApplicable={(suite, checkId) =>
         outputCheckNotApplicable(suite, checkId)

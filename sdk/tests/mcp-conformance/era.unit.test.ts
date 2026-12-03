@@ -114,6 +114,7 @@ describe("CHECK_ERAS map", () => {
     ];
     const bothEras: MCPCheckId[] = [
       "capabilities-consistent",
+      "logging-capability-declared",
       // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.
       "localhost-host-rebinding-rejected",
       "post-response-content-type",
