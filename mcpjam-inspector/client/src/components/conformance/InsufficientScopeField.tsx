@@ -30,11 +30,14 @@ export function InsufficientScopeField({
   probe,
   checkTitle,
   onChange,
+  onValidChange,
 }: {
   tools: ProbeTools;
   probe: InsufficientScopeProbe | undefined;
   checkTitle?: string;
   onChange: (probe: InsufficientScopeProbe | undefined) => void;
+  /** False while the tool's Raw JSON arguments hold text that does not parse. */
+  onValidChange?: (valid: boolean) => void;
 }) {
   const scopeId = useId();
   const scope = probe?.scope ?? "";
@@ -55,6 +58,7 @@ export function InsufficientScopeField({
             ...(scope ? { scope } : {}),
           })
         }
+        onValidChange={onValidChange}
         forCheck={checkTitle}
       />
       <div className={FIELD_BOX}>

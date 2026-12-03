@@ -102,6 +102,10 @@ export function ConformanceChecksEditor({
   // own report.
   const blocking = Object.entries(probeValid).flatMap(([report, ok]) => {
     if (ok) return [];
+    // OAuth runs every check as one flow, so its field counts whenever the
+    // suite runs.
+    if (report === INSUFFICIENT_SCOPE_CHECK)
+      return selection.oauth !== false ? [report] : [];
     const at = report.indexOf("|");
     if (at < 0)
       return taskProbePartIsSelected(report, probes, selection.tasks)
@@ -232,6 +236,12 @@ export function ConformanceChecksEditor({
                     else delete all.insufficientScopeProbe;
                     onProbesChange(all);
                   }}
+                  onValidChange={(valid) =>
+                    setProbeValid((prev) => ({
+                      ...prev,
+                      [INSUFFICIENT_SCOPE_CHECK]: valid,
+                    }))
+                  }
                 />
               ) : null
           : undefined

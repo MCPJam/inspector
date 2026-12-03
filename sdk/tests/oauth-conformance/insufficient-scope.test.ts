@@ -109,7 +109,8 @@ async function signIn(
 function configFor(
   server: LazyAuthServer,
   probe: OAuthInsufficientScopeProbe | undefined,
-  protocolVersion: "2025-11-25" | "2026-07-28" = "2025-11-25"
+  protocolVersion: "2025-11-25" | "2026-07-28" = "2025-11-25",
+  overrides: { fetchFn?: typeof fetch; stepTimeout?: number } = {}
 ) {
   return normalizeOAuthConformanceConfig({
     serverUrl: server.url,
@@ -117,7 +118,16 @@ function configFor(
     registrationStrategy: "dcr",
     auth: { mode: "headless" },
     insufficientScopeProbe: probe,
+    ...overrides,
   });
+}
+
+/** The real fetch, except that the token endpoint answers `respond()`. */
+function withTokenAnswer(respond: () => Response | Promise<Response>) {
+  return ((input, init) =>
+    String(input instanceof Request ? input.url : input).endsWith("/token")
+      ? Promise.resolve(respond())
+      : fetch(input, init)) as typeof fetch;
 }
 
 const CANCEL = { toolName: "cancel_order", scope: "orders:write" };
@@ -255,6 +265,60 @@ describe("runInsufficientScopeCheck", () => {
     expect(outcome).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",
+    });
+  });
+
+  it.each([
+    ["null", "null"],
+    ["no access token", JSON.stringify({ token_type: "Bearer" })],
+    [
+      "a scope that is not a string",
+      JSON.stringify({ access_token: "t", scope: ["orders:read"] }),
+    ],
+  ])(
+    "could not run, and calls no tool, when the token answer is %s",
+    async (_name, body) => {
+      const server = await start();
+      const { state, grantedScope } = await signIn(server);
+      const outcome = await runInsufficientScopeCheck({
+        config: configFor(server, CANCEL, "2025-11-25", {
+          fetchFn: withTokenAnswer(
+            () =>
+              new Response(body, {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+              })
+          ),
+        }),
+        state,
+        grantedScope,
+      });
+      expect(outcome).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+      expect(server.requests.some((r) => r.rpcMethod === "tools/call")).toBe(
+        false
+      );
+    }
+  );
+
+  it("could not run when the token endpoint never answers", async () => {
+    const server = await start();
+    const { state, grantedScope } = await signIn(server);
+    const outcome = await runInsufficientScopeCheck({
+      config: configFor(server, CANCEL, "2025-11-25", {
+        // Ignores its signal, as a caller's own fetch may.
+        fetchFn: withTokenAnswer(() => new Promise<Response>(() => {})),
+        stepTimeout: 50,
+      }),
+      state,
+      grantedScope,
+    });
+    expect(outcome).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: expect.stringContaining("did not answer") },
     });
   });
 });

@@ -76,4 +76,37 @@ describe("InsufficientScopeField", () => {
     fireEvent.change(scope, { target: { value: "" } });
     expect(onChange).toHaveBeenLastCalledWith(undefined);
   });
+
+  it("reports a tool argument that does not parse", () => {
+    const onValidChange = vi.fn();
+    const schema = {
+      type: "object",
+      properties: { filter: { type: "object" } },
+    };
+    render(
+      <InsufficientScopeField
+        tools={{
+          status: "ready",
+          tools: [
+            {
+              name: "cancel_order",
+              readOnly: false,
+              destructive: true,
+              hasOutputSchema: false,
+              inputSchema: schema,
+              argProperties: schema.properties,
+            },
+          ],
+        }}
+        probe={{ toolName: "cancel_order", scope: "orders:write" }}
+        onChange={vi.fn()}
+        onValidChange={onValidChange}
+      />,
+    );
+    const box = screen.getByPlaceholderText("Enter object as JSON");
+    fireEvent.change(box, { target: { value: "{" } });
+    expect(onValidChange).toHaveBeenLastCalledWith(false);
+    fireEvent.change(box, { target: { value: '{"a":1}' } });
+    expect(onValidChange).toHaveBeenLastCalledWith(true);
+  });
 });

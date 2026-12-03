@@ -1,3 +1,4 @@
+import { awaitWithSignal } from "../../abort-signal.js";
 import { executeTokenRequest } from "../../oauth/browser-auth.js";
 import { resolveResourceIndicatorValue } from "../../oauth/resource-policy.js";
 import { resolveRequestedScopeValue } from "../../oauth/state-machines/shared/challenges.js";
@@ -116,48 +117,62 @@ export async function runInsufficientScopeCheck(
     );
   }
 
-  let narrowToken: {
-    access_token: string;
-    refresh_token?: string;
-    scope?: string;
-  };
+  // The step's own deadline: the request and its body read stop there even
+  // when the run's fetch ignores the signal.
+  const deadline = AbortSignal.timeout(config.stepTimeout);
+  let tokenResponse: unknown;
   try {
-    narrowToken = await executeTokenRequest(state.authorizationServerUrl, {
-      metadata: state.authorizationServerMetadata,
-      tokenRequestParams: new URLSearchParams(
-        clientCredentials
-          ? { grant_type: "client_credentials", scope: narrower.join(" ") }
-          : {
-              grant_type: "refresh_token",
-              refresh_token: state.refreshToken as string,
-              scope: narrower.join(" "),
-            }
-      ),
-      clientInformation: {
-        client_id: state.clientId,
-        ...(state.clientSecret ? { client_secret: state.clientSecret } : {}),
-        ...(state.tokenEndpointAuthMethod
-          ? { token_endpoint_auth_method: state.tokenEndpointAuthMethod }
-          : {}),
-      },
-      resource: resolveResourceIndicatorValue({
-        serverUrl: config.serverUrl,
-        prmResource: state.resourceMetadata?.resource,
-        resolved: state.resourceIndicator,
+    tokenResponse = await awaitWithSignal(
+      executeTokenRequest(state.authorizationServerUrl, {
+        metadata: state.authorizationServerMetadata,
+        tokenRequestParams: new URLSearchParams(
+          clientCredentials
+            ? { grant_type: "client_credentials", scope: narrower.join(" ") }
+            : {
+                grant_type: "refresh_token",
+                refresh_token: state.refreshToken as string,
+                scope: narrower.join(" "),
+              }
+        ),
+        clientInformation: {
+          client_id: state.clientId,
+          ...(state.clientSecret ? { client_secret: state.clientSecret } : {}),
+          ...(state.tokenEndpointAuthMethod
+            ? { token_endpoint_auth_method: state.tokenEndpointAuthMethod }
+            : {}),
+        },
+        resource: resolveResourceIndicatorValue({
+          serverUrl: config.serverUrl,
+          prmResource: state.resourceMetadata?.resource,
+          resolved: state.resourceIndicator,
+        }),
+        fetchFn: withCustomHeaders(config, deadline),
       }),
-      fetchFn: withCustomHeaders(config),
-    });
+      deadline
+    );
   } catch (error) {
+    config.signal?.throwIfAborted();
     return skip(
       "could-not-run",
-      `The token endpoint refused a token without "${dropScope}": ${errorMessage(error)}`
+      deadline.aborted
+        ? `The token endpoint did not answer in ${Math.round(config.stepTimeout / 1000)} seconds, so MCPJam has no token without "${dropScope}".`
+        : `The token endpoint refused a token without "${dropScope}": ${errorMessage(error)}`
     );
   }
+  // A 200 can still carry anything. Without a usable token the tool call
+  // would go out unauthenticated and its 401 would read as a failure.
+  const narrowToken = readTokenResponse(tokenResponse);
   const rotated =
-    narrowToken.refresh_token &&
-    narrowToken.refresh_token !== state.refreshToken
-      ? narrowToken.refresh_token
+    narrowToken.refreshToken && narrowToken.refreshToken !== state.refreshToken
+      ? narrowToken.refreshToken
       : undefined;
+  if (!narrowToken.accessToken || narrowToken.scope === null) {
+    return skip(
+      "could-not-run",
+      `The token endpoint's answer had no usable ${narrowToken.accessToken ? "scope" : "access token"}, so MCPJam has no token without "${dropScope}".`,
+      rotated
+    );
+  }
   if (splitScope(narrowToken.scope).includes(dropScope)) {
     return skip(
       "could-not-run",
@@ -179,7 +194,7 @@ export async function runInsufficientScopeCheck(
   const timeout = config.verification.timeout ?? 30_000;
   const serverConfig: HttpServerConfig = {
     url: config.serverUrl,
-    accessToken: narrowToken.access_token,
+    accessToken: narrowToken.accessToken,
     requestInit: config.customHeaders
       ? { headers: config.customHeaders }
       : undefined,
@@ -259,6 +274,34 @@ export async function runInsufficientScopeCheck(
   );
 }
 
+/**
+ * The fields the check reads from a token response, each only when it is a
+ * string. `scope` is `null` when present but not a string, and `undefined`
+ * when left out (RFC 6749 §5.1: the scope asked for was granted).
+ */
+function readTokenResponse(response: unknown): {
+  accessToken?: string;
+  refreshToken?: string;
+  scope?: string | null;
+} {
+  if (typeof response !== "object" || response === null) return {};
+  const { access_token, refresh_token, scope } = response as Record<
+    string,
+    unknown
+  >;
+  return {
+    ...(typeof access_token === "string" && access_token
+      ? { accessToken: access_token }
+      : {}),
+    ...(typeof refresh_token === "string" && refresh_token
+      ? { refreshToken: refresh_token }
+      : {}),
+    ...(scope === undefined
+      ? {}
+      : { scope: typeof scope === "string" ? scope : null }),
+  };
+}
+
 function splitScope(scope: string | undefined): string[] {
   return scope?.split(/\s+/).filter(Boolean) ?? [];
 }
@@ -291,7 +334,8 @@ function isToolsCall(body: unknown): boolean {
  * profile refresh sends them. `Authorization` is left to the token request.
  */
 function withCustomHeaders(
-  config: NormalizedOAuthConformanceConfig
+  config: NormalizedOAuthConformanceConfig,
+  signal: AbortSignal
 ): typeof fetch {
   return (url, init) => {
     const headers = new Headers(init?.headers);
@@ -300,6 +344,6 @@ function withCustomHeaders(
         headers.set(name, value);
       }
     }
-    return config.fetchFn(url, { ...init, headers });
+    return config.fetchFn(url, { ...init, headers, signal });
   };
 }

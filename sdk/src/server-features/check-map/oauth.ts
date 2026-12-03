@@ -31,6 +31,7 @@ export const OAUTH_CHECK_FEATURES = {
   oauth_unauthenticated_challenge: ["auth.oauth"],
   oauth_resource_metadata_challenge: ["auth.resource-metadata-challenge"],
   oauth_stale_session_rejection: ["transport-behavior.session-expiry"],
-  // The 403 for a token that lacks a scope is what step-up starts from.
-  oauth_insufficient_scope_403: ["auth.step-up"],
+  // Grades the status code alone. `auth.step-up` also needs the
+  // `insufficient_scope` challenge and its scopes, which this never reads.
+  oauth_insufficient_scope_403: "excluded",
 } as const satisfies OAuthCheckFeatureMap;

@@ -472,6 +472,9 @@ export function useConformanceRun({
       currentServer: ServerWithName,
       protocolVersion: McpProtocolVersion,
       readinessIds?: MCPOAuthReadinessId[],
+      // The run's snapshot, as the other suites get: a Settings change made
+      // while the run is pending does not reach it.
+      scopeProbe?: ConformanceProbes["insufficientScopeProbe"],
     ) => {
       if (!isHttpServer(currentServer) || !isRunActive(runToken, currentServer.name)) return;
 
@@ -503,7 +506,6 @@ export function useConformanceRun({
             }
           : undefined;
 
-        const scopeProbe = probesRef.current?.insufficientScopeProbe;
         const startResult = await startOAuthConformance({
           ...runBudget(),
           serverNameOrId: serverName,
@@ -691,7 +693,13 @@ export function useConformanceRun({
     if (httpServerNow) {
       if (picked?.oauth !== false && resolved) {
         promises.push(
-          runOAuth(runToken, currentServer, resolved, picked?.oauthAdvice),
+          runOAuth(
+            runToken,
+            currentServer,
+            resolved,
+            picked?.oauthAdvice,
+            probes.insufficientScopeProbe,
+          ),
         );
       } else if (!loginRequired) {
         setOAuth(NOT_SELECTED);
