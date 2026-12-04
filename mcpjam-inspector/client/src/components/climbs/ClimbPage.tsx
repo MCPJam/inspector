@@ -9,7 +9,13 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/lib/toast";
 import { Mountain } from "lucide-react";
 import { getClimb, getProjectServers, stopClimb } from "./climb-api";
-import { formatBaseline, plural, runPath, targetNoise } from "./climb-format";
+import {
+  bestSoFar,
+  formatTargetNumber,
+  plural,
+  runPath,
+  targetNoise,
+} from "./climb-format";
 import { STATE_WORD } from "./ClimbList";
 import { RoundDetail, RoundVerdict } from "./ClimbRound";
 
@@ -41,6 +47,7 @@ export function ClimbPage({
     changes.find((r) => r.number === picked) ?? changes[changes.length - 1];
   const server = servers?.find((s) => s._id === climb.serverId)?.name;
   const baselinePath = runPath(climb.suiteId, climb.baselineRunId);
+  const best = bestSoFar(climb, rounds);
 
   const onStop = async () => {
     try {
@@ -91,11 +98,18 @@ export function ClimbPage({
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {climb.targets.map((t) => {
             const noise = targetNoise(climb.noise, t);
+            const bestNumber = best?.numbers[t.key];
             return (
               <Card key={t.key} className="gap-1 px-4 py-3 shadow-none">
                 <span className="text-sm font-medium">{t.title}</span>
+                {best && bestNumber?.value !== undefined ? (
+                  <span className="text-sm">
+                    Best so far ({best.label}):{" "}
+                    <span>{formatTargetNumber(t, bestNumber)}</span>
+                  </span>
+                ) : null}
                 <span className="text-sm text-muted-foreground">
-                  {formatBaseline(t, baseline[t.key])}
+                  Baseline run: <span>{formatTargetNumber(t, baseline[t.key])}</span>
                 </span>
                 {noise !== undefined ? (
                   <span className="text-xs text-muted-foreground">

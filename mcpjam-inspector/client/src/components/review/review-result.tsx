@@ -29,11 +29,13 @@ export function ResultStep({
           {accepted.length} {accepted.length === 1 ? "finding" : "findings"} accepted
           {dismissed.length > 0 ? `, ${dismissed.length} dismissed` : ""}
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {noteCount === 1
-            ? "1 note stays on its session."
-            : `${noteCount} notes stay on their sessions.`}
-        </p>
+        {noteCount > 0 ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            {noteCount === 1
+              ? "1 note stays on its session."
+              : `${noteCount} notes stay on their sessions.`}
+          </p>
+        ) : null}
         <h3 className="mb-2 mt-6 text-sm font-semibold">Accepted</h3>
         {accepted.length > 0 ? (
           <ul className="divide-y divide-border/60 border-y border-border/60">

@@ -123,6 +123,18 @@ describe("ClimbList", () => {
     expect(screen.getByText("Round 1")).toBeTruthy();
   });
 
+  it("shows when each climb started, so two climbs of one run differ", () => {
+    const at = (h: number, m: number) => new Date(2026, 11, 4, h, m).getTime();
+    data["climbs:listForProject"] = [
+      { ...climb, _id: "c1", createdAt: at(14, 57), changeRounds: 1 },
+      { ...climb, _id: "c2", createdAt: at(15, 2), changeRounds: 1 },
+    ];
+    render(<ClimbList projectId="p1" />);
+    expect(screen.getByRole("columnheader", { name: "Started" })).toBeTruthy();
+    expect(screen.getByText("Dec 4, 14:57")).toBeTruthy();
+    expect(screen.getByText("Dec 4, 15:02")).toBeTruthy();
+  });
+
   it("names the baseline run and counts rounds from the list, with no query per climb", () => {
     data["climbs:listForProject"] = [{ ...climb, baselineRunNumber: 12, changeRounds: 3 }];
     render(<ClimbList projectId="p1" />);
@@ -145,6 +157,75 @@ describe("ClimbPage", () => {
     expect(screen.getByText("1,200 tokens")).toBeTruthy();
     expect(screen.getAllByText("Shorter tool names").length).toBeGreaterThan(0);
     expect(screen.getByText("Running")).toBeTruthy();
+  });
+
+  it("shows each target's best number so far beside the baseline run's", () => {
+    // hc-noise: 8 of 15 on the real server, 6 on the unchanged mock, then a
+    // kept round at 10 of 15 with the finding cleared.
+    const pair = [
+      { key: "pass_rate", kind: "pass_rate" as const, title: "Pass rate" },
+      { key: "finding:f1", kind: "finding" as const, title: "Unindexed repository" },
+    ];
+    const r0 = {
+      _id: "k0",
+      number: 0,
+      kind: "baseline" as const,
+      summary: "",
+      runId: "m0",
+      status: "settled" as const,
+      reasons: ["baseline_recorded"],
+      moves: [
+        { key: "pass_rate", before: 8, after: 6, beforeTotal: 15, afterTotal: 15, change: "same" as const },
+        { key: "finding:f1", before: 3, after: 3, beforeTotal: 3, afterTotal: 3, change: "same" as const },
+      ],
+    };
+    const r1 = {
+      ...r0,
+      _id: "k1",
+      number: 1,
+      kind: "change" as const,
+      summary: "Saved answer",
+      aimKey: "finding:f1",
+      runId: "m1",
+      verdict: "kept" as const,
+      reasons: ["kept_aim_better"],
+      moves: [
+        { key: "pass_rate", before: 6, after: 10, beforeTotal: 15, afterTotal: 15, change: "better" as const },
+        { key: "finding:f1", before: 3, after: 0, beforeTotal: 3, afterTotal: 3, change: "better" as const },
+      ],
+    };
+    const show = (bestRunId: string, rounds: ClimbDetail["rounds"]) => {
+      data["climbs:get"] = {
+        climb: { ...climb, targets: pair, bestRunId, bestRound: undefined },
+        baseline: { pass_rate: { value: 8, total: 15 }, "finding:f1": { value: 3, total: 3 } },
+        rounds,
+      };
+      return render(<ClimbPage climbId="c1" projectId="p1" />);
+    };
+    const cards = () => within(screen.getByRole("region", { name: "Climb for" }));
+
+    // Before the baseline round, the best is the baseline run itself.
+    let view = show("r0", []);
+    expect(cards().queryByText(/Best so far/)).toBeNull();
+    expect(cards().getByText("8 of 15 iterations").parentElement?.textContent).toBe(
+      "Baseline run: 8 of 15 iterations",
+    );
+    view.unmount();
+
+    // After it, rounds are compared with the unchanged mock's run.
+    view = show("m0", [r0]);
+    expect(cards().getByText("6 of 15 iterations").parentElement?.textContent).toBe(
+      "Best so far (baseline on the mock): 6 of 15 iterations",
+    );
+    view.unmount();
+
+    // Once a round is kept, with its own run's numbers.
+    show("m1", [r0, r1]);
+    expect(cards().getByText("10 of 15 iterations").parentElement?.textContent).toBe(
+      "Best so far (round 1): 10 of 15 iterations",
+    );
+    expect(cards().getByText("0 of 3 iterations fail")).toBeTruthy();
+    expect(cards().getByText("8 of 15 iterations")).toBeTruthy();
   });
 
   it("shows each target's own noise, and the next step without a round", () => {

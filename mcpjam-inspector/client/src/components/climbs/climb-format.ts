@@ -1,5 +1,5 @@
 import { buildEvaluatePath } from "@/lib/app-navigation";
-import type { ClimbDoc, ClimbTarget, Move, TargetNumber } from "./climb-api";
+import type { ClimbDoc, ClimbTarget, Move, Round, TargetNumber } from "./climb-api";
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const mean = (n: number) => (Math.round(n * 10) / 10).toLocaleString();
@@ -25,8 +25,29 @@ export function formatNumber(
   }
 }
 
-export const formatBaseline = (target: ClimbTarget, n?: TargetNumber) =>
+export const formatTargetNumber = (target: ClimbTarget, n?: TargetNumber) =>
   formatNumber(target.kind, n?.value, n?.total);
+
+/**
+ * The run every new round is compared with, once a round has settled: the
+ * baseline on the mock, or the last round kept. Each round's moves end at its
+ * own run's numbers. Undefined while the best is still the baseline run.
+ */
+export function bestSoFar(
+  climb: Pick<ClimbDoc, "bestRunId">,
+  rounds: Round[],
+): { label: string; numbers: Record<string, TargetNumber> } | undefined {
+  const round = rounds.find(
+    (r) => r.runId === climb.bestRunId && r.status === "settled",
+  );
+  if (!round) return undefined;
+  return {
+    label: round.kind === "baseline" ? "baseline on the mock" : `round ${round.number}`,
+    numbers: Object.fromEntries(
+      round.moves.map((m) => [m.key, { value: m.after, total: m.afterTotal }]),
+    ),
+  };
+}
 
 /**
  * The noise a count target's moves must beat, in iterations, once the

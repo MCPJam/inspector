@@ -10,6 +10,7 @@ import {
   TableRow,
 } from "@mcpjam/design-system/table";
 import { useAppNavigate } from "@/lib/app-navigation";
+import { formatDate } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import {
@@ -60,6 +61,7 @@ function ClimbRow({ climb, server }: { climb: ClimbListItem; server?: string }) 
             : `Run #${climb.baselineRunNumber}`}
         </a>
       </TableCell>
+      <TableCell>{formatDate(new Date(climb.createdAt), "MMM d, HH:mm")}</TableCell>
       <TableCell>
         <Badge variant="outline">{STATE_WORD[climb.state]}</Badge>
       </TableCell>
@@ -101,6 +103,7 @@ export function ClimbList({ projectId }: { projectId: string }) {
           <TableRow>
             <TableHead>Server</TableHead>
             <TableHead>Baseline</TableHead>
+            <TableHead>Started</TableHead>
             <TableHead>State</TableHead>
             <TableHead>Rounds</TableHead>
             <TableHead>Best round</TableHead>
