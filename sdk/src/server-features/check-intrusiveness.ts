@@ -110,6 +110,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-protocol-version-header-mismatch": "side-effecting",
   "modern-method-header-mismatch": "side-effecting",
   "modern-name-header-mismatch": "side-effecting",
+  // Calls one of the operator's tool fixtures (S120).
+  "modern-param-header-base64-decoded": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
   "modern-header-names-case-insensitive": "side-effecting",

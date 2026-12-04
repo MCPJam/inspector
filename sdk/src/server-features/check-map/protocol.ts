@@ -61,6 +61,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   ],
   "modern-method-header-mismatch": ["transport-behavior.method-name-headers"],
   "modern-name-header-mismatch": ["transport-behavior.method-name-headers"],
+  "modern-param-header-base64-decoded": ["transport-behavior.x-mcp-header"],
   "modern-unsupported-version-error": ["lifecycle.unsupported-version-error"],
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",

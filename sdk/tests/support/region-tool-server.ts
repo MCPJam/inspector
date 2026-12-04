@@ -2,11 +2,14 @@
  * A 2026-07-28 server with one tool, `hello-region`, whose `region` argument
  * is marked `x-mcp-header: "Region"`. Like a conforming server, it refuses a
  * `tools/call` whose `Mcp-Param-Region` header is missing or differs from the
- * body, with HTTP 400 and JSON-RPC `-32020`.
+ * body, with HTTP 400 and JSON-RPC `-32020`. A `=?base64?…?=` header is
+ * decoded before the comparison, as the spec requires.
  *
  * It is a plain function from a request to an answer, so a unit test can use
  * it as a scripted `fetch` and an integration test can put it behind a socket.
  */
+
+import { decodeMcpHeaderValue } from "../../src/mcp-client-manager/mcp-header-mirror.js";
 
 export const REGION_TOOL = "hello-region";
 
@@ -31,6 +34,11 @@ export interface RegionServerOptions {
    * the scripted `fetch` reject as a dropped connection would).
    */
   brokenListing?: { nth: number; how: "malformed" | "unreachable" };
+  /**
+   * Compare the header text with the body without decoding a
+   * `=?base64?…?=` value first, so a correctly encoded header is refused.
+   */
+  compareRaw?: boolean;
   /** Send one log notification along with every refusal. */
   logOnRefusal?: boolean;
   /**
@@ -174,7 +182,10 @@ export function createRegionServer(
         if (request.paramRegion === undefined) {
           return refuse("Missing Mcp-Param-Region header");
         }
-        if (request.paramRegion !== args?.region) {
+        const received = options.compareRaw
+          ? request.paramRegion
+          : decodeMcpHeaderValue(request.paramRegion).value;
+        if (received !== args?.region) {
           return refuse("Mcp-Param-Region header does not match");
         }
         return ok({
