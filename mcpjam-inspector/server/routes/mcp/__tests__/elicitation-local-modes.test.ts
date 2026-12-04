@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import type { MCPClientManager } from "@mcpjam/sdk";
+import { MCPClientManager } from "@mcpjam/sdk";
 import {
   initElicitationCallback,
   narrowElicitationToLocalSupport,
@@ -293,5 +293,43 @@ describe("in-process elicitation response routing", () => {
       await events.close();
       managed.dispose?.();
     }
+  });
+});
+
+/**
+ * The boot-time registration is what makes a 2025-era `initialize` declare
+ * `elicitation`: the SDK only advertises it when a handler exists at connect
+ * time. The standalone entry (`server/index.ts`) once skipped this call, so
+ * the capability was missing until something hit `/api/mcp/elicitation/*`.
+ */
+describe("initElicitationCallback — connect-time capability", () => {
+  const legacyConfig = {
+    url: "https://example.com/mcp",
+    mcpProtocolVersion: "2025-11-25",
+    clientCapabilities: { elicitation: { form: {} } },
+  };
+  // buildCapabilities is private; reach it the way the SDK's own tests do.
+  type WithBuildCapabilities = {
+    buildCapabilities(
+      serverId: string,
+      config: typeof legacyConfig,
+    ): Record<string, unknown>;
+  };
+  const capabilitiesFor = (manager: MCPClientManager) =>
+    (manager as unknown as WithBuildCapabilities).buildCapabilities(
+      "srv",
+      legacyConfig,
+    );
+
+  it("declares form elicitation on a 2025-11-25 connection once registered", () => {
+    const manager = new MCPClientManager();
+    initElicitationCallback(manager);
+    expect(capabilitiesFor(manager).elicitation).toEqual({ form: {} });
+  });
+
+  it("drops it on a manager that never registered the callback", () => {
+    expect(capabilitiesFor(new MCPClientManager())).not.toHaveProperty(
+      "elicitation",
+    );
   });
 });

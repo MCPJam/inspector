@@ -164,6 +164,7 @@ vi.mock("../needs-ephemeral-sandbox", async (importOriginal) => {
 import { withPluginExecutionServers } from "../plugin-execution-servers";
 import { PERSONAL, accountToolSet } from "./helpers/account-tools";
 import { HarnessToolNameCollisionError } from "../../../utils/harness/harness-tool-names";
+import type { SuiteRunRecorder } from "../recorder";
 import {
   createConcurrencyLimiter,
   defaultEvalExecutionBudgets,
@@ -803,6 +804,49 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     expect(streamTextMock).not.toHaveBeenCalled();
   });
 
+  it("stops local native work after the iteration start is refused", async () => {
+    const config = buildQuickRunConfig();
+    const refusal = new Error("Native iteration start was refused");
+    const recorder = {
+      runId: "quick-run",
+      suiteId: "suite-1",
+      startIteration: vi.fn(async () => "iter-native-local"),
+      finishIteration: vi.fn(async () => {}),
+      finalize: vi.fn(async () => {}),
+      nativeStartRefusalFor: vi.fn(() => refusal),
+    } satisfies SuiteRunRecorder;
+    const args = {
+      test: config.config.tests[0],
+      tools: {},
+      selectedServers: ["srv-1"],
+      mcpClientManager: config.mcpClientManager,
+      recorder,
+      modelApiKeys: config.modelApiKeys,
+      orgModelConfigTarget: { projectId: "project-1" },
+      convexHttpUrl: config.convexHttpUrl,
+      convexAuthToken: config.convexAuthToken,
+      convexClient: config.convexClient,
+      testCaseId: config.testCaseId,
+      suiteId: config.suiteId,
+      runId: null,
+      budgets: defaultEvalExecutionBudgets(),
+      harnessRuntimeVenue: "local" as const,
+      suiteHostConfig: { harness: "claude-code" },
+      emit: () => {},
+    } satisfies Parameters<typeof streamTestCase>[0];
+
+    await streamTestCase(args);
+
+    expect(recorder.startIteration).toHaveBeenCalledOnce();
+    expect(recorder.nativeStartRefusalFor).toHaveBeenCalledWith("iter-native-local");
+    expect(recorder.finishIteration).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "failed", error: refusal.message }),
+    );
+    expect(localVenueMocks.prepare).not.toHaveBeenCalled();
+    expect(generateTextMock).not.toHaveBeenCalled();
+    expect(streamTextMock).not.toHaveBeenCalled();
+  });
+
   describe("a hosted harness quick run never reaches a personal computer", () => {
     function hostedHarnessQuickRun() {
       const config = buildQuickRunConfig();
@@ -852,6 +896,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
 
     it("fails the iteration before its first turn when no box was booted", async () => {
       // A gap in the sandbox rule must not become a personal-computer run.
+      convexClient.query.mockResolvedValue({ status: "running", hostConfigId: "host-1" });
       sandboxNeedOverride.current = { needed: false, runtimeKind: "terminal" };
       await runEvalSuiteWithAiSdk(hostedHarnessQuickRun());
       const update = convexClient.action.mock.calls.find(
@@ -5079,6 +5124,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         result: "cancelled",
         metadata: { stopReason: "user_cancelled" },
       });
+      expect(cancelWrite?.[1]).not.toHaveProperty("attemptId");
       // The reason the person will read, carried from the abort itself.
       expect((cancelWrite?.[1] as any).error).toBe(
         "Eval stream aborted by the client",
