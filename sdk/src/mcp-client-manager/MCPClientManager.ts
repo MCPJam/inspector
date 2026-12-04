@@ -1703,11 +1703,20 @@ export class MCPClientManager {
     taskOptions?: TaskOptions
   ) {
     let request = this.normalizeExecuteToolRequest(options, taskOptions);
+    const lookupTimeout = request.request?.timeout;
+    const retryPolicy = request.retry ?? { retries: 0, retryDelayMs: 0 };
+    const toolOperation = authChallengeOperationKey("tools/call", toolName);
     const stopSignal = request.respectCancellationPolicy
       ? request.request?.signal
       : undefined;
     if (stopSignal) {
-      await this.ensureConnected(serverId, stopSignal);
+      await this.runRetriedOperation(
+        serverId,
+        request.request,
+        retryPolicy,
+        (signal) => this.ensureConnected(serverId, signal),
+        { authChallengeOperation: toolOperation }
+      );
       stopSignal.throwIfAborted();
       if (this.isToolCancellationSuppressed(serverId)) {
         // Keep the wire request alive until it settles. An owning proxy would
@@ -1746,7 +1755,8 @@ export class MCPClientManager {
         baseCallParams,
         request,
         mrtrCollect,
-        stopSignal
+        stopSignal,
+        lookupTimeout
       );
       return (
         this.unwrapCreatedTaskExt(serverId, request, mrtrResult) ?? mrtrResult
@@ -1768,9 +1778,7 @@ export class MCPClientManager {
       const setupSignal = stopSignal ?? signal;
       const schemaLookupOptions = {
         ...(setupSignal ? { signal: setupSignal } : {}),
-        ...(request.request?.timeout !== undefined
-          ? { timeout: request.request.timeout }
-          : {}),
+        ...(lookupTimeout !== undefined ? { timeout: lookupTimeout } : {}),
       };
 
       if (request.task !== undefined) {
@@ -1854,14 +1862,9 @@ export class MCPClientManager {
     return this.runRetriedOperation(
       serverId,
       request.request,
-      request.retry ?? { retries: 0, retryDelayMs: 0 },
+      retryPolicy,
       operation,
-      {
-        authChallengeOperation: authChallengeOperationKey(
-          "tools/call",
-          toolName
-        ),
-      }
+      { authChallengeOperation: toolOperation }
     );
   }
 
@@ -5117,13 +5120,18 @@ export class MCPClientManager {
     },
     request: ExecuteToolRequest,
     collect: MrtrInputCollector,
-    stopSignal?: AbortSignal
+    stopSignal: AbortSignal | undefined,
+    lookupTimeout: number | undefined
   ): Promise<CallToolResult> {
     const baseOptions = request.request;
     const retryPolicy = request.retry ?? { retries: 0, retryDelayMs: 0 };
     // The extension declaration depends on the negotiated wire, so the
     // connection must exist before the (immutable) MRTR params are built.
     const setupSignal = stopSignal ?? baseOptions?.signal;
+    const lookupOptions = {
+      ...(lookupTimeout !== undefined ? { timeout: lookupTimeout } : {}),
+      ...(setupSignal ? { signal: setupSignal } : {}),
+    };
     await this.ensureConnected(serverId, setupSignal);
     const mrtrParams = this.withTaskEligibilityDeclaration(
       serverId,
@@ -5138,12 +5146,7 @@ export class MCPClientManager {
       serverId,
       this.getClientOrThrow(serverId),
       callParams.name,
-      {
-        ...(setupSignal ? { signal: setupSignal } : {}),
-        ...(baseOptions?.timeout !== undefined
-          ? { timeout: baseOptions.timeout }
-          : {}),
-      }
+      lookupOptions
     );
     const sender: MrtrLegSender<CallToolResult> = (req, leg) =>
       this.runRetriedOperation(
@@ -5151,7 +5154,8 @@ export class MCPClientManager {
         baseOptions,
         retryPolicy,
         async (signal) => {
-          await this.ensureConnected(serverId, signal);
+          const legSetupSignal = baseOptions?.signal ? signal : stopSignal ?? signal;
+          await this.ensureConnected(serverId, legSetupSignal);
           const client = this.getClientOrThrow(serverId);
           const mergedOptions = this.withProgressHandler(serverId, baseOptions);
           // Caller-supplied headers win: an explicit override is a deliberate
@@ -5223,10 +5227,8 @@ export class MCPClientManager {
                 client,
                 callParams.name,
                 {
-                  ...(signal ? { signal } : {}),
-                  ...(baseOptions?.timeout !== undefined
-                    ? { timeout: baseOptions.timeout }
-                    : {}),
+                  ...lookupOptions,
+                  ...(legSetupSignal ? { signal: legSetupSignal } : {}),
                 }
               );
               if (fresh === undefined) throw error;
@@ -5250,7 +5252,18 @@ export class MCPClientManager {
       method: "tools/call",
       params: mrtrParams,
       sender,
-      collectInput: collect,
+      // Once a leg asks for input, there's no active upstream request to keep
+      // alive. Stop releases the local wait even if the collector stalls.
+      collectInput: stopSignal
+        ? (input) =>
+            this.awaitWithAbort(
+              Promise.resolve().then(() => {
+                stopSignal.throwIfAborted();
+                return collect(input);
+              }),
+              stopSignal
+            )
+        : collect,
       validateContent: this.mrtrElicitationContentValidator,
       selectFormSchema: this.mrtrFormSchemaSelectors.get(serverId),
       supportedElicitationModes: this.mrtrSupportedElicitationModes(serverId),
@@ -5258,7 +5271,7 @@ export class MCPClientManager {
         this.validateToolOutputSchema(serverId, callParams.name, result),
       requestOptions: baseOptions,
       maxRounds: this.mrtrMaxRounds,
-      signal: baseOptions?.signal,
+      signal: setupSignal,
     });
   }
 

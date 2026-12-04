@@ -886,6 +886,82 @@ describe("cancellation suppression", () => {
     expect(methods).not.toContain("tools/call");
   });
 
+  it.each([false, true])(
+    "uses the caller's schema discovery timeout with MRTR=%s and wire cancellation disabled",
+    async (mrtr) => {
+      served = await serveMultiPageFixtureOnPort({ holdToolsList: true });
+      manager = new MCPClientManager();
+      if (mrtr) {
+        manager.setMrtrInputCollector("fixture", vi.fn());
+      }
+      const stop = new AbortController();
+      const listTimedOut = vi.fn(() => stop.abort());
+      await manager.connectToServer("fixture", {
+        url: served.url,
+        mcpProtocolVersion: "2026-07-28",
+        toolCallCancellation: { modern: false },
+        baseFetch: async (input, init) => {
+          const request = new Request(input, init);
+          if (request.headers.get("mcp-method") === "tools/list") {
+            request.signal.addEventListener("abort", listTimedOut, { once: true });
+          }
+          return fetch(request);
+        },
+      });
+      const result = manager.executeTool("fixture", "tool-0", {}, {
+        respectCancellationPolicy: true,
+        request: { signal: stop.signal, timeout: 100 },
+      });
+      const settled = result.catch((error: unknown) => error);
+      try {
+        await vi.waitFor(() => expect(listTimedOut).toHaveBeenCalledOnce());
+        expect(await settled).toBeInstanceOf(Error);
+      } finally {
+        stop.abort();
+        await settled;
+      }
+    },
+  );
+
+  it("recovers a 401 while connecting before resolving wire cancellation policy", async () => {
+    served = await serveMultiPageFixtureOnPort();
+    manager = new MCPClientManager();
+    const refresh = vi.fn(async () => ({ accessToken: "refreshed" }));
+    let requireFreshToken = false;
+    const unauthorized = vi.fn();
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      toolCallCancellation: { modern: false },
+      disableSseFallback: true,
+      accessToken: "initial",
+      onUnauthorized: refresh,
+      baseFetch: async (input, init) => {
+        const request = new Request(input, init);
+        if (
+          requireFreshToken &&
+          request.headers.get("authorization") !== "Bearer refreshed"
+        ) {
+          unauthorized();
+          return new Response(null, { status: 401 });
+        }
+        return fetch(request);
+      },
+    });
+    await manager.disconnectServer("fixture");
+    requireFreshToken = true;
+
+    await expect(manager.executeTool("fixture", "tool-0", { message: "hi" }, {
+      respectCancellationPolicy: true,
+      request: { signal: new AbortController().signal },
+    })).resolves.toMatchObject({ content: [{ type: "text" }] });
+    expect(unauthorized).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(served.exchanges.filter(({ request }) =>
+      getWireField(request.json, "method") === "tools/call",
+    )).toHaveLength(1);
+  });
+
   async function abortSlowToolThroughAiSdk(
     connectOverrides: Record<string, unknown> = {},
     protocolVersion: "2026-07-28" | "2025-11-25" | undefined = "2026-07-28"
