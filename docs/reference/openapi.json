@@ -15581,7 +15581,11 @@
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
           "source": {
-            "$ref": "#/components/schemas/EvalCaseSource"
+            "description": "Where the case came from: a Markdown authoring source, or the session it was compiled from (`propose_eval_case`). A session source is checked as the app's own save is: the session must be one you may save as a case. The case records it on its first revision.",
+            "oneOf": [
+              { "$ref": "#/components/schemas/EvalCaseSource" },
+              { "$ref": "#/components/schemas/EvalCaseSessionSource" }
+            ]
           },
           "suppressedSuiteStandardCheckIds": {
             "$ref": "#/components/schemas/SuppressedSuiteStandardCheckIds",
@@ -16481,6 +16485,29 @@
           }
         }
       },
+      "EvalCaseSessionSource": {
+        "type": "object",
+        "description": "The session a case was compiled from, sent on create only. The platform checks that you may save the session as a case, as the app's own save does, and records it on the case's first revision. A User Testing session needs `contentTransferAcknowledged: true` where the platform enforces that acknowledgement.",
+        "required": ["chatSessionId"],
+        "additionalProperties": false,
+        "properties": {
+          "chatSessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "The session's id, or the chat's own `chatSessionId`."
+          },
+          "promptIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The prompt the case was compiled from, counting from 0."
+          },
+          "contentTransferAcknowledged": {
+            "type": "boolean",
+            "description": "The author's acknowledgement that a User Testing session's content may be copied into the case."
+          }
+        }
+      },
       "EvalCaseSource": {
         "type": "object",
         "description": "Where an AI-assisted Markdown case was authored from. Provenance only: the file, its hash, and the line range the extractor read, so a reader can trace a case back to its source document. It is not an import claim (see `EvalCaseImportClaim`) and carries no approval semantics.",
@@ -16904,7 +16931,11 @@
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
           "source": {
-            "$ref": "#/components/schemas/EvalCaseSource"
+            "description": "Where the case came from: a Markdown authoring source, or the session it was compiled from (`propose_eval_case`). A session source is checked as the app's own save is: the session must be one you may save as a case. The case records it on its first revision.",
+            "oneOf": [
+              { "$ref": "#/components/schemas/EvalCaseSource" },
+              { "$ref": "#/components/schemas/EvalCaseSessionSource" }
+            ]
           },
           "suppressedSuiteStandardCheckIds": {
             "$ref": "#/components/schemas/SuppressedSuiteStandardCheckIds",
@@ -18491,6 +18522,13 @@
                   "type": "object",
                   "description": "Optional `system`, `temperature`, `toolChoice` overrides. `reasoningEffort` is NOT accepted (`400`): nothing ever applied it. Save an effort as `models[].selection.settings.reasoningEffort` instead.",
                   "additionalProperties": true
+                },
+                "source": {
+                  "description": "The session the case was compiled from, or a Markdown authoring source, as on a single case create. `POST /eval-runs` inline tests take none.",
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/EvalCaseSource" },
+                    { "$ref": "#/components/schemas/EvalCaseSessionSource" }
+                  ]
                 },
                 "intent": {
                   "type": "string",

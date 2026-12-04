@@ -267,6 +267,8 @@ function defaultMutationImpl(name: string, args?: any) {
     return Promise.resolve(batchCreateResult(args));
   if (name === "testSuites:createTestCase")
     return Promise.resolve("case1xxxxxxxxxxxxxxxxxxxxxxxxxxx");
+  if (name === "testSuites:createTestSuite")
+    return Promise.resolve({ _id: "suitenewxxxxxxxxxxxxxxxxxxxxxxxx" });
   if (name === "testSuites:updateTestCase") return Promise.resolve(CASE_DOC);
   if (name === "testSuites:updateTestSuite") return Promise.resolve(SUITE_DOC);
   return Promise.resolve(null);
@@ -1828,6 +1830,72 @@ describe("v1 eval-edit routes", () => {
         toolApprovals: [{ tool: "book_flight", action: "approve", times: 0 }],
       });
       expect(refused.status).toBe(400);
+    });
+  });
+
+  describe("a case's source session", () => {
+    const SUITES = "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites";
+    const CASES = `${SUITES}/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/cases`;
+    const PROMPT = [{ id: "s1", kind: "prompt", prompt: "hi" }];
+    const SOURCE = {
+      chatSessionId: "cs_goal_run_1",
+      promptIndex: 0,
+      contentTransferAcknowledged: true,
+    };
+
+    it("POST /cases sends the session source to createTestCases", async () => {
+      const res = await request("POST", CASES, {
+        title: "from a session",
+        steps: PROMPT,
+        source: SOURCE,
+      });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs().source).toEqual(SOURCE);
+    });
+
+    it("POST /cases/batch sends each case's session source", async () => {
+      const res = await request("POST", `${CASES}/batch`, {
+        cases: [
+          { title: "a", steps: PROMPT, source: { chatSessionId: "cs_a" } },
+          { title: "b", steps: PROMPT },
+        ],
+      });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs(0).source).toEqual({ chatSessionId: "cs_a" });
+      expect(authoredCaseArgs(1)).not.toHaveProperty("source");
+    });
+
+    it("POST /eval-suites carries each test's session source past the run schema", async () => {
+      createAuthorizedManagerMock.mockResolvedValue({
+        manager: {
+          listServers: () => ["srv_1"],
+          disconnectAllServers: vi.fn().mockResolvedValue(undefined),
+        },
+        oauthServerUrls: {},
+        authenticatedUserId: null,
+      });
+      const res = await request("POST", SUITES, {
+        name: "From a run",
+        serverIds: ["srv_1"],
+        model: "anthropic/claude-haiku-4.5",
+        tests: [
+          { title: "a", steps: PROMPT, source: SOURCE },
+          { title: "b", steps: [{ id: "s1", kind: "prompt", prompt: "b" }] },
+        ],
+      });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs(0).source).toEqual(SOURCE);
+      expect(authoredCaseArgs(1)).not.toHaveProperty("source");
+    });
+
+    it("POST /cases refuses a source that is neither a session nor Markdown", async () => {
+      const res = await request("POST", CASES, {
+        title: "x",
+        steps: PROMPT,
+        source: { chatSessionId: "cs_1", extra: true },
+      });
+      expect(res.status).toBe(400);
+      expect(convexMutationMock).not.toHaveBeenCalled();
     });
   });
 

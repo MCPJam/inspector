@@ -21,6 +21,7 @@ import { singleCaseHarnessBoxRefusal } from "../../services/evals/needs-ephemera
 import { hostedBrowserAdvertisable } from "../../utils/computers/runtime-config.js";
 import { listBaseServers, managerAccountsAtRun } from "../../utils/mcp-connections.js";
 import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
+import type { CaseCreateSource } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
 import { ConvexHttpClient } from "convex/browser";
 import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@mcpjam/sdk";
@@ -1668,6 +1669,7 @@ function toCaseBatchItem(
     matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
     predicates?: import("@/shared/eval-matching").CasePredicates;
     suppressedSuiteStandardCheckIds?: string[];
+    source?: CaseCreateSource;
   },
   opts: { idempotencyKey?: string },
 ): EvalCaseBatchItem {
@@ -1700,6 +1702,9 @@ function toCaseBatchItem(
           suppressedSuiteStandardCheckIds:
             testCaseData.suppressedSuiteStandardCheckIds,
         }
+      : {}),
+    ...(testCaseData.source !== undefined
+      ? { source: testCaseData.source }
       : {}),
     ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
   };
@@ -1953,7 +1958,12 @@ export async function authorEvalSuite(args: {
     selectedServerIds?: string[];
   }>;
   convexClient: ReturnType<typeof createConvexClients>["convexClient"];
-  tests: RunEvalsRequest["tests"];
+  /**
+   * `source` is server-internal, like a run's origin: the suite-create route
+   * sets it from its own validated body, and `RunEvalsRequestSchema` names
+   * none, so `POST /eval-runs` cannot send one.
+   */
+  tests: Array<RunEvalsRequest["tests"][number] & { source?: CaseCreateSource }>;
   resolvedServerIds: string[];
   persistedServerRefs: string[];
   serverNames: string[] | undefined;
@@ -2037,6 +2047,7 @@ export async function authorEvalSuite(args: {
       matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
       predicates?: import("@/shared/eval-matching").CasePredicates;
       suppressedSuiteStandardCheckIds?: string[];
+      source?: CaseCreateSource;
     }
   >();
 
@@ -2061,6 +2072,7 @@ export async function authorEvalSuite(args: {
         matchOptions: test.matchOptions,
         predicates: test.predicates,
         suppressedSuiteStandardCheckIds: test.suppressedSuiteStandardCheckIds,
+        ...(test.source !== undefined ? { source: test.source } : {}),
       });
     }
     // Probe entries carry display-only model sentinels — never collect them
