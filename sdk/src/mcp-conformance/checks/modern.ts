@@ -819,8 +819,9 @@ async function collectCacheableResults(
  * The answers are recorded, and both checks grade every recorded result
  * once all families have run (`withRecordedResultTypes`), so a "task" from a
  * server that does not advertise the extension fails S041. A call answered
- * with a task gets one `tasks/get` for it, whose result must carry a
- * `resultType` too. A background run carries no fixtures and sends nothing.
+ * with a task gets one `tasks/get` and then a `tasks/cancel` for it
+ * (`readThenCancelTask`). A background run carries no fixtures and sends
+ * nothing.
  */
 async function callToolFixturesDeclaringTasks(
   ctx: RawHttpCheckContext,
@@ -844,20 +845,40 @@ async function callToolFixturesDeclaringTasks(
         })
       );
       if (call?.resultType === "task" && typeof call.taskId === "string") {
-        // `Mcp-Name` carries the task id here, as the client sends it
-        // (SEP-2663).
-        await modernProbe(ctx, {
-          id: 7800 + index,
-          method: "tasks/get",
-          params: { taskId: call.taskId },
-          name: call.taskId,
-          clientCapabilities,
-        });
+        await readThenCancelTask(ctx, call.taskId, 7800 + index * 2);
       }
     } catch {
       // A call that gets no answer leaves nothing to grade; the run goes on.
       ctx.config.signal?.throwIfAborted();
     }
+  }
+}
+
+/**
+ * One `tasks/get` for a task a fixture call started, then a `tasks/cancel`,
+ * so the run leaves nothing working on the server (as the tasks suite does).
+ * Both answers are results too, graded for `resultType` with the rest; the
+ * cancel is best effort. `Mcp-Name` carries the task id, as the client sends
+ * it (SEP-2663).
+ */
+async function readThenCancelTask(
+  ctx: RawHttpCheckContext,
+  taskId: string,
+  id: number
+): Promise<void> {
+  const request = {
+    params: { taskId },
+    name: taskId,
+    clientCapabilities: { extensions: { [MCP_TASKS_EXTENSION_ID]: {} } },
+  };
+  try {
+    await modernProbe(ctx, { ...request, id, method: "tasks/get" });
+  } finally {
+    await modernProbe(ctx, {
+      ...request,
+      id: id + 1,
+      method: "tasks/cancel",
+    }).catch(() => ctx.config.signal?.throwIfAborted());
   }
 }
 

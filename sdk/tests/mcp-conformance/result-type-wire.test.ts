@@ -209,17 +209,23 @@ describe("checks 23 and S041 grade every result off the wire", () => {
 });
 
 /**
- * A fixture `tools/call` answered with a task gets one `tasks/get` for it.
- * That result is a result too, so it must carry a supported `resultType`.
+ * A fixture `tools/call` answered with a task gets one `tasks/get` for it,
+ * then a `tasks/cancel`, so the run leaves nothing working on the server.
+ * Both answers are results too, so each must carry a supported `resultType`.
  */
-describe("the tasks/get for a task a fixture call started", () => {
-  async function runWithTask(getResultType: unknown) {
+describe("the task a fixture call started", () => {
+  const OMIT = Symbol("omit");
+  async function runWithTask(
+    options: { get?: unknown; cancel?: unknown; getUnanswered?: boolean } = {}
+  ) {
     const handler = createFixtureHandler();
     const sent: Array<{
       method: string;
       params: unknown;
       name: string | null;
     }> = [];
+    const withResultType = (value: unknown) =>
+      value === OMIT ? {} : { resultType: value ?? "complete" };
     const result = await new MCPConformanceTest({
       serverUrl: "http://localhost/mcp",
       protocolVersion: VERSION,
@@ -236,42 +242,34 @@ describe("the tasks/get for a task a fixture call started", () => {
           .clone()
           .json()
           .catch(() => undefined);
-        if (method === "tools/call" || method === "tasks/get") {
+        if (["tools/call", "tasks/get", "tasks/cancel"].includes(method)) {
           sent.push({
             method,
             params: body?.params,
             name: request.headers.get("Mcp-Name"),
           });
         }
+        const task = {
+          taskId: "task-1",
+          createdAt: "2026-12-04T00:00:00Z",
+          lastUpdatedAt: "2026-12-04T00:00:00Z",
+          ttlMs: null,
+        };
+        const reply = (result: Record<string, unknown>) =>
+          Response.json({ jsonrpc: "2.0", id: body.id, result });
         if (method === "tools/call") {
-          return Response.json({
-            jsonrpc: "2.0",
-            id: body.id,
-            result: {
-              resultType: "task",
-              taskId: "task-1",
-              status: "working",
-              createdAt: "2026-12-04T00:00:00Z",
-              lastUpdatedAt: "2026-12-04T00:00:00Z",
-              ttlMs: null,
-            },
-          });
+          return reply({ resultType: "task", status: "working", ...task });
         }
         if (method === "tasks/get") {
-          return Response.json({
-            jsonrpc: "2.0",
-            id: body.id,
-            result: {
-              ...(getResultType === undefined
-                ? {}
-                : { resultType: getResultType }),
-              taskId: "task-1",
-              status: "completed",
-              createdAt: "2026-12-04T00:00:00Z",
-              lastUpdatedAt: "2026-12-04T00:00:01Z",
-              ttlMs: null,
-            },
+          if (options.getUnanswered) throw new TypeError("fetch failed");
+          return reply({
+            ...withResultType(options.get),
+            status: "working",
+            ...task,
           });
+        }
+        if (method === "tasks/cancel") {
+          return reply(withResultType(options.cancel));
         }
         const response = await handler.fetch(request);
         if (method !== "server/discover") return response;
@@ -288,37 +286,59 @@ describe("the tasks/get for a task a fixture call started", () => {
     return { known: byId(ID), present: byId(PRESENT), sent };
   }
 
-  it("sends one tasks/get for the task, declaring the extension, and passes a complete one", async () => {
-    const { known, present, sent } = await runWithTask("complete");
-    const gets = sent.filter(({ method }) => method === "tasks/get");
-    expect(gets).toHaveLength(1);
-    expect(gets[0]?.name).toBe("task-1");
-    expect(gets[0]?.params).toMatchObject({
-      taskId: "task-1",
-      _meta: {
-        "io.modelcontextprotocol/clientCapabilities": {
-          extensions: { [TASKS_EXTENSION]: {} },
+  it("reads the task once, then cancels it, both naming the task and declaring the extension", async () => {
+    const { known, present, sent } = await runWithTask();
+    expect(sent.map(({ method }) => method)).toEqual([
+      "tools/call",
+      "tasks/get",
+      "tasks/cancel",
+    ]);
+    for (const request of sent.slice(1)) {
+      expect(request.name).toBe("task-1");
+      expect(request.params).toMatchObject({
+        taskId: "task-1",
+        _meta: {
+          "io.modelcontextprotocol/clientCapabilities": {
+            extensions: { [TASKS_EXTENSION]: {} },
+          },
         },
-      },
-    });
+      });
+    }
     expect([known.status, present.status]).toEqual(["passed", "passed"]);
     expect(known.details?.resultTypes).toMatchObject({
       "tools/call": "task",
       "tasks/get": "complete",
+      "tasks/cancel": "complete",
     });
   });
 
+  it("still cancels the task when the tasks/get gets no answer", async () => {
+    const { sent } = await runWithTask({ getUnanswered: true });
+    expect(sent.map(({ method }) => method)).toEqual([
+      "tools/call",
+      "tasks/get",
+      "tasks/cancel",
+    ]);
+  });
+
   it("fails S041 on a tasks/get result with an unsupported value", async () => {
-    const { known, present } = await runWithTask("partial");
+    const { known, present } = await runWithTask({ get: "partial" });
     expect(known.status).toBe("failed");
     expect(known.error?.message).toContain('tasks/get: "partial"');
     expect(present.status).toBe("passed");
   });
 
-  it("fails check 23 on a tasks/get result with no resultType", async () => {
-    const { known, present } = await runWithTask(undefined);
-    expect(present.status).toBe("failed");
-    expect(present.error?.message).toContain("tasks/get");
-    expect(known.status).toBe("passed");
-  });
+  it.each(["tasks/get", "tasks/cancel"] as const)(
+    "fails check 23 on a %s result with no resultType",
+    async (method) => {
+      const { known, present } = await runWithTask(
+        method === "tasks/get" ? { get: OMIT } : { cancel: OMIT }
+      );
+      expect(present.status).toBe("failed");
+      expect(present.error?.message).toBe(
+        `Modern results are missing the required wire member resultType: ${method}`
+      );
+      expect(known.status).toBe("passed");
+    }
+  );
 });
