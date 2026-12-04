@@ -3572,6 +3572,7 @@ platform:resetComputerOperation	app-internal
 platform:resetMockRunOperation	app-internal
 platform:resolveEnvironmentOperation	app-internal
 platform:resolveProject	app-internal
+platform:resolveSuiteHostTargets	app-internal
 platform:responsePermalinks	not-applicable undocumented
 platform:restoreEnvironmentOperation	not-applicable undocumented
 platform:resumeReadinessRunOperation	app-internal
