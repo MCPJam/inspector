@@ -242,6 +242,7 @@ import {
 import type { PinnedHostExecutionSpec } from "../../swarm-agent.js";
 import { provisionAttemptSandbox } from "../swarm-sandbox.js";
 import { harnessBoxHeartbeatIntervalMs } from "../../../utils/harness/harness-box.js";
+import { nativeMcpApprovalDriver } from "../../../utils/harness/scoped-native-approval.js";
 import { registerSwarmNativeWidgetPolicyCases } from "./swarm-runner-native-widget-policy.cases.js";
 
 const TURN_TRACE = {
@@ -1574,6 +1575,94 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
     });
     expect(terminalReports()[0]).toMatchObject({ status: "succeeded" });
   });
+
+  it.each([
+    { personaActions: false, sharedInterface: false },
+    { personaActions: false, sharedInterface: true },
+    { personaActions: true, sharedInterface: false },
+    { personaActions: true, sharedInterface: true },
+  ])(
+    "requires both approval gates for an Apps-enabled target ($personaActions/$sharedInterface)",
+    async ({ personaActions, sharedInterface }) => {
+      vi.stubEnv("MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS", String(personaActions));
+      sharedInterfaceEnabledMock.mockResolvedValueOnce(sharedInterface);
+      personaDrivesOneTurn();
+      const startWorkspace = vi.fn();
+      const performClientAction = vi.fn();
+      createBrowserSessionContextMock.mockImplementation(() => ({
+        ...fakeBrowserContext(),
+        startWorkspace,
+        performClientAction,
+        listPersonaAppControls: vi.fn(async () => []),
+      }));
+      const personaTurn = swarmPersonaNextTurnMock.getMockImplementation()!;
+      swarmPersonaNextTurnMock.mockImplementation((url, bearer, args) =>
+        args.clientAction?.kind === "approval"
+          ? Promise.resolve({
+              message: JSON.stringify({
+                action: args.clientAction.tool === "open_view_a" ? "approve" : "deny",
+              }),
+            })
+          : personaTurn(url, bearer, args),
+      );
+      const assistantTurn = runAssistantTurnMock.getMockImplementation()!;
+      const decisions: boolean[] = [];
+      runAssistantTurnMock.mockImplementation(async (options) => {
+        const approve = nativeMcpApprovalDriver();
+        if (!approve) throw new Error("Missing native approval driver");
+        decisions.push(
+          await approve({
+            serverId: "server-1",
+            toolName: "open_view_a",
+            invocationId: "call-a",
+            input: {},
+          }),
+          await approve({
+            serverId: "server-1",
+            toolName: "open_view_b",
+            invocationId: "call-b",
+            input: { transition: "from-app" },
+          }),
+        );
+        return assistantTurn(options);
+      });
+
+      await startJourneyRun(baseOpts({
+        harness: "codex",
+        modelId: "gpt-5-nano",
+        hostStyle: "codex-cli",
+        hostCapabilitiesOverride: { serverTools: true, message: true },
+        requireToolApproval: true,
+      }));
+
+      expect(sharedInterfaceEnabledMock).toHaveBeenCalledTimes(personaActions ? 1 : 0);
+      if (personaActions && sharedInterface) {
+        expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+        expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+        expect(startWorkspace).toHaveBeenCalledWith(
+          expect.objectContaining({ hasClientDecisions: true }),
+        );
+        expect(decisions).toEqual([true, false]);
+        expect(performClientAction).toHaveBeenCalledTimes(2);
+        const [terminal] = terminalReports();
+        expect(terminal.status, String(terminal.errorMessage)).toBe("succeeded");
+      } else {
+        expect(provisionJourneySandboxMock).not.toHaveBeenCalled();
+        expect(swarmPersonaNextTurnMock).not.toHaveBeenCalled();
+        expect(runAssistantTurnMock).not.toHaveBeenCalled();
+        expect(reportAttemptMock).not.toHaveBeenCalled();
+        expect(finalizePendingAttemptsMock).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.any(String),
+          expect.objectContaining({
+            targetId: "environment:env-1",
+            terminalStatus: "failed",
+            errorCode: "persona_approval_unavailable",
+          }),
+        );
+      }
+    },
+  );
 
   it("admits a BARE hosted model id (provider comes from the resolved definition)", async () => {
     // The mirror image of the BYOK case: deciding eligibility on the raw

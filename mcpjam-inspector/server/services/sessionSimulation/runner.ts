@@ -545,6 +545,8 @@ export interface SyntheticHostSessionAdapter {
   managerFactory: SimulationManagerFactory;
   abortSignal?: AbortSignal;
   enablePersonaAppClicks?: boolean;
+  /** The Swarm target's approval presentation passed rollout admission. */
+  personaApprovalPresentationAdmitted?: true;
   /** Surface persona driver: choose a simulated user message and optional app control. */
   nextPersonaTurn(
     transcriptSoFar: Array<{ role: "user" | "assistant"; content: string }>,
@@ -693,8 +695,10 @@ export async function runSyntheticHostSession(
     };
   }
 
-  const sharedWorkspaceEnabled = Boolean(nextPersonaClientAction || (!harness && runtime.clientWorkspaceHost)) &&
-    await sharedInterfaceEnabled(authHeader);
+  const sharedWorkspaceEnabled =
+    adapter.personaApprovalPresentationAdmitted ??
+    (Boolean(nextPersonaClientAction || (!harness && runtime.clientWorkspaceHost)) &&
+      await sharedInterfaceEnabled(authHeader));
   const presentClientDecisions = !!nextPersonaClientAction && sharedWorkspaceEnabled;
   const sessionStartedAt = Date.now();
   // The session's clock, nested under whatever the caller passed (the run's
