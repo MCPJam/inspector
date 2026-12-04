@@ -118,12 +118,36 @@ describe("prompt-image-data-base64", () => {
     }
   });
 
+  it("accepts large valid Base64 without overflowing the stack", async () => {
+    const data = "A".repeat(8 * 1024 * 1024);
+    const response = imageResponse(data);
+    const getPrompt = vi.fn(
+      async (
+        _serverId: string,
+        _params: unknown,
+        options?: { rawResponseCapture?: { record(response: unknown): void } },
+      ) => {
+        options?.rawResponseCapture?.record(response);
+        return response;
+      },
+    );
+
+    const result = await CHECK.run(
+      context({
+        promptGets: [{ promptName: "fixture" }],
+        getPrompt,
+      }),
+    );
+
+    expect(result.status).toBe("passed");
+  });
+
   it("uses only the keyed override when one is configured", async () => {
     const getPrompt = vi.fn().mockResolvedValue(imageResponse(""));
     const result = await CHECK.run(
       context({
         promptOverrides: {
-          [CHECK_ID]: { promptName: "selected-prompt", arguments: { size: "small" } },
+          [CHECK_ID]: { promptName: " selected-prompt ", arguments: { size: "small" } },
         },
         promptGets: [{ promptName: "legacy-fixture" }],
         getPrompt,
@@ -133,7 +157,7 @@ describe("prompt-image-data-base64", () => {
     expect(result.status).toBe("passed");
     expect(getPrompt).toHaveBeenCalledTimes(1);
     expect(getPrompt.mock.calls[0]?.[1]).toEqual({
-      name: "selected-prompt",
+      name: " selected-prompt ",
       arguments: { size: "small" },
     });
   });

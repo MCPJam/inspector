@@ -15,7 +15,27 @@ import {
 } from "./helpers.js";
 
 const PROMPT_IMAGE_DATA_CHECK_ID = "prompt-image-data-base64" as const;
-const BASE64_DATA = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function isStandardBase64(data: string): boolean {
+  if (data.length % 4 !== 0) return false;
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  const contentLength = data.length - padding;
+  for (let index = 0; index < contentLength; index += 1) {
+    const code = data.charCodeAt(index);
+    if (
+      !(
+        (code >= 0x41 && code <= 0x5a) ||
+        (code >= 0x61 && code <= 0x7a) ||
+        (code >= 0x30 && code <= 0x39) ||
+        code === 0x2b ||
+        code === 0x2f
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 type InvalidPromptImage = { promptName: string; messageIndex: number };
 type PromptRequestFailure = { promptName: string; message: string };
@@ -62,7 +82,7 @@ function inspectPromptResult(
       });
       return;
     }
-    if (!BASE64_DATA.test(content.data)) {
+    if (!isStandardBase64(content.data)) {
       invalidImages.push({ promptName, messageIndex });
       return;
     }
