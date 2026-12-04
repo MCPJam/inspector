@@ -81,6 +81,13 @@ import {
 import { registerLocalInstance } from "../../utils/harness/harness-model-broker.js";
 import { stopAllLocalHarnessSessions } from "../../utils/harness/local/session-registry.js";
 import { localEvalVenue } from "../../utils/harness/local/eval-venue.js";
+import {
+  compareLocalHarnessConsent,
+  isLocalHarnessConsentExpectations,
+  localHarnessConsentTerms,
+  LocalHarnessConsentContextChangedError,
+} from "../../utils/harness/local/consent-terms.js";
+import type { LocalHarnessConsentExpectations } from "../../../shared/local-harness-consent-terms.js";
 
 const localHarness = new Hono();
 
@@ -149,9 +156,18 @@ for (const path of ["/setup", "/readiness"] as const) {
     const body = await c.req.json().catch(() => null);
     if (!body || typeof body.projectId !== "string" || !body.projectId) return c.json({ error: "projectId is required" }, 400);
     if (path === "/setup" && body.accepted !== true) return c.json({ error: "Local execution authorization is required" }, 400);
+    if (path === "/setup" && body.workspacePath !== undefined) {
+      return c.json({ error: "Choose a folder to set up this client." }, 400);
+    }
     if (path === "/setup" && body.workspaceGrantId !== undefined &&
         (typeof body.workspaceGrantId !== "string" || body.workspaceGrantId.length === 0)) {
       return c.json({ error: "Choose a valid folder for setup." }, 400);
+    }
+    const claims: unknown = path === "/setup" ? body.expect : undefined;
+    const expectations = isLocalHarnessConsentExpectations(claims) ? claims : undefined;
+    if ((claims !== undefined && !expectations) ||
+        (path === "/setup" && body.workspaceGrantId !== undefined && !expectations)) {
+      return c.json({ error: "Review and authorize local setup again." }, 400);
     }
     const harnessId = await requestHarnessId(c);
     if (harnessId === null) return c.json({ error: "Unknown local harness" }, 400);
@@ -161,13 +177,15 @@ for (const path of ["/setup", "/readiness"] as const) {
         ? await setupLocalHarness({
             bearer, waitForInstall: false, projectId: body.projectId, harnessId,
             workspaceGrantId: body.workspaceGrantId,
-            workspacePath: typeof body.workspacePath === "string" ? body.workspacePath : undefined,
+            expect: expectations,
+            signal: c.req.raw.signal,
           })
         : await ensureLocalHarnessTarget({ bearer, waitForInstall: false, projectId: body.projectId, scope: "attended", harnessId });
       const { grantToken, actingUserId: _user, ...target } = ready.target;
       return c.json({ state: "ready", target: { ...target, harnessId }, serverAuthorized: true, expiresAt: ready.expiresAt, grantId: ready.grantId, workspaceDisplayRoot: ready.workspaceDisplayRoot, runtime: ready.runtime, grantedAt: new Date().toISOString() });
     } catch (error) {
       if (error instanceof LocalRuntimePreparingError) return c.json({ state: "installing" }, 202);
+      if (error instanceof LocalHarnessConsentContextChangedError) return c.json(error.responseBody(), 409);
       return c.json({ error: error instanceof Error ? error.message : `${harnessDisplayName(harnessId)} setup failed` }, 409);
     }
   });
@@ -593,13 +611,7 @@ localHarness.post("/consent/grant", async (c) => {
     harnessId?: unknown;
     projectId?: unknown;
     workspaceGrantId?: unknown;
-    expect?: {
-      machineId?: unknown;
-      packVersion?: unknown;
-      treeDigest?: unknown;
-      permissionProfile?: unknown;
-      policyVersion?: unknown;
-    };
+    expect?: Partial<Record<keyof LocalHarnessConsentExpectations, unknown>>;
   } | null;
   const projectId =
     typeof body?.projectId === "string" ? body.projectId : null;
@@ -678,6 +690,12 @@ localHarness.post("/consent/grant", async (c) => {
     );
   }
 
+  const conflict = compareLocalHarnessConsent(expected, localHarnessConsentTerms(machineId, {
+    packVersion: runtimeStatus.packVersion,
+    treeDigest: runtimeStatus.digest,
+  }));
+  if (conflict) return c.json(conflict.responseBody(), 409);
+
   // Register (or confirm) this installation's key with the backend. Done before
   // the grant is minted: a consent that promised local execution while the
   // machine had no registered key would mint a capability that no turn could
@@ -705,59 +723,6 @@ localHarness.post("/consent/grant", async (c) => {
     }
     keyId = registration.keyId;
     setRegisteredKeyId(keyId);
-  }
-
-  // ── The approved context, compared before anything is minted ─────────────
-  //
-  // The dialog shows a machine, a runtime version and digest, a permission
-  // profile and a policy version, and the user clicks Allow against THAT. The
-  // grant is minted later — after a download on a cold install, after a
-  // round trip on a warm one — and any of them can have changed in between: a
-  // server update expecting a new pack, a policy bump, a machine identity
-  // re-minted after a state reset.
-  //
-  // So the client sends back what it was shown, and this compares it against
-  // the authoritative values resolved above. A mismatch is a typed 409 and no
-  // grant, because minting one would bind the user's click to terms they were
-  // never shown — which is exactly the substitution the whole binding exists
-  // to prevent.
-  const authoritative = {
-    machineId,
-    packVersion: runtimeStatus.packVersion,
-    treeDigest: runtimeStatus.digest,
-    permissionProfile: "workspace-edits" satisfies LocalPermissionProfile,
-    policyVersion: LOCAL_HARNESS_POLICY_VERSION,
-  };
-  const changed = (
-    Object.keys(authoritative) as (keyof typeof authoritative)[]
-  ).filter((field) => {
-    const claimed = (expected as Record<string, unknown>)[field];
-    // An omitted expectation is not a mismatch: a caller that never captured
-    // one is asking for the terms rather than confirming them, which is what
-    // the response body is for.
-    if (claimed === undefined) return false;
-    return claimed !== authoritative[field];
-  });
-  if (changed.length > 0) {
-    return c.json(
-      {
-        error:
-          "what you approved is not what this machine would run now " +
-          `(${changed.join(", ")} changed). Review and authorize again.`,
-        reason: "consent-context-changed",
-        changed,
-        // The CURRENT terms, so the dialog can re-render without another
-        // round trip. No secret and no path among them.
-        current: {
-          machineId: authoritative.machineId,
-          packVersion: authoritative.packVersion,
-          treeDigest: authoritative.treeDigest,
-          permissionProfile: authoritative.permissionProfile,
-          policyVersion: authoritative.policyVersion,
-        },
-      },
-      409,
-    );
   }
 
   const binding: HarnessGrantBinding = {

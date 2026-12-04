@@ -37,6 +37,7 @@ import {
   runChatEngineLoop,
   type MCPJamHandlerOptions,
 } from "./mcpjam-stream-handler.js";
+import { assistantTurnModelOptions, type HostedTurnOptions } from "./context-compaction/hosted-runtime.js";
 import type { ChatOrigin, PersistedTurnTrace } from "./chat-ingestion.js";
 import { runHarnessTurn } from "./harness/run-harness-turn.js";
 import { getHarnessAdapter } from "./harness/registry.js";
@@ -81,7 +82,8 @@ export type RunAssistantTurnPersistMode = "handler" | "caller";
 
 export interface RunAssistantTurnOptions
   extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext">,
-    EvalHarnessTurnOptions {
+    EvalHarnessTurnOptions,
+    HostedTurnOptions {
   messages: ModelMessage[];
   projectId?: string;
   scenarioId?: string;
@@ -484,9 +486,7 @@ function buildHandlerOptions(
     };
 
   const handlerOptions: MCPJamHandlerOptions = {
-    messages: opts.messages,
-    modelId: String(opts.modelDefinition.id),
-    provider: opts.modelDefinition.provider,
+    ...assistantTurnModelOptions(opts),
     systemPrompt: opts.systemPrompt,
     ...(opts.serverInstructions
       ? { serverInstructions: opts.serverInstructions }

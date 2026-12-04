@@ -116,6 +116,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-result-type-present": {
     modern: `${MODERN_SPEC}/basic/index#result-responses`,
   },
+  "modern-result-type-known": {
+    modern: `${MODERN_SPEC}/basic/index#result-responses`,
+  },
   "modern-cacheable-result-hints": {
     modern: `${MODERN_SPEC}/server/utilities/caching#cacheable-results`,
   },

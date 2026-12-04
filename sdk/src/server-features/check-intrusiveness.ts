@@ -98,9 +98,10 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-server-discover": "read-only",
   // Reads the run's own list calls; sends nothing.
   "modern-declared-list-answered": "passive",
-  // Sends the operator's tool fixtures with the tasks extension declared
-  // (catalog 23.F2), so it may change server state.
+  // These two send the operator's tool fixtures with the tasks extension
+  // declared (catalog 23.F2), so they may change server state.
   "modern-result-type-present": "side-effecting",
+  "modern-result-type-known": "side-effecting",
   "modern-cacheable-result-hints": "read-only",
   // These two read the first listed resource, whatever it is, through the
   // conformance harness; no background run sends that read.
