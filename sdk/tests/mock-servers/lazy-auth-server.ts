@@ -176,6 +176,12 @@ export interface LazyAuthServerOptions {
    * refresh. Defaults to `true`.
    */
   issueRefreshTokens?: boolean;
+  /**
+   * A scope every request with a token needs, `initialize` included, as a
+   * server that checks the scope on every request. A valid token without it
+   * gets `insufficientScopeStatus` at connect. Unset by default.
+   */
+  scopeOnEveryRequest?: string;
 }
 
 export interface LazyAuthServer {
@@ -965,6 +971,13 @@ export async function startLazyAuthServer(
     const id = requestId(message);
 
     let outcome: HandlerOutcome;
+    const everyRequest = options.scopeOnEveryRequest;
+    const anyGrant = everyRequest ? validGrant(token) : undefined;
+    if (everyRequest && anyGrant && !anyGrant.scopes.includes(everyRequest)) {
+      return {
+        http: insufficientScopeDenial({ scope: everyRequest, signInMessage: "" }),
+      };
+    }
     const protection = protectionFor(rpcMethod, params);
     const grant = protection ? validGrant(token) : undefined;
     if (protection && !grant) {

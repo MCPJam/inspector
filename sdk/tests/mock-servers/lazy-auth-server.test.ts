@@ -609,6 +609,28 @@ describe("conformance QA options", () => {
     expect(body.access_token).toBeTruthy();
     expect(body).not.toHaveProperty("refresh_token");
   });
+
+  it("scopeOnEveryRequest: a valid token without the scope is refused at initialize", async () => {
+    const server = await start({
+      mode: "http401",
+      scopeOnEveryRequest: "orders:write",
+    });
+    const params = {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "t", version: "1" },
+    };
+    const narrow = server.mintAccessToken(["orders:read"]);
+    expect((await rpc(server.url, "initialize", params, narrow)).status).toBe(
+      403
+    );
+    const full = server.mintAccessToken(["orders:read", "orders:write"]);
+    expect((await rpc(server.url, "initialize", params, full)).status).toBe(
+      200
+    );
+    // No token is unchanged: `initialize` stays public.
+    expect((await rpc(server.url, "initialize", params)).status).toBe(200);
+  });
 });
 
 // ---------------------------------------------------------------------------
