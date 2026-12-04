@@ -5455,11 +5455,11 @@ export async function runHarnessTurn(
       finalPersistFailureRetainsHarnessLease = true;
       await markRetainedTurnUnknownAfterPersistFailure(outcome, markUnknown, reportMarkError);
     };
-    const reconcileInterruptedSave = async (outcome: PersistChatOutcome | void) => {
+    const reconcileInterruptedSave = async (outcome: PersistChatOutcome | void, afterLocalCleanup = false) => {
       // Saving history cannot settle a call still running on the server.
       if (hasUnsettledAction || !mustRetainHarnessLease(true)) return;
       if (outcome?.outcome === "saved" || (outcome?.outcome === "duplicate" && !capturedHarnessCommit)) {
-        if (!discardLocalState) await releaseHarnessLease?.();
+        if (!discardLocalState || afterLocalCleanup) await releaseHarnessLease?.();
       } else {
         await fenceFailedSave(outcome);
       }
@@ -5490,7 +5490,7 @@ export async function runHarnessTurn(
         !discardLocalState && !capturedHarnessCommit
           ? claimedHostedLease
           : undefined;
-      let interruptedOutcome: PersistChatOutcome | void;
+      let interruptedOutcome: PersistChatOutcome | void = undefined;
       try {
         const outcome = await onConversationComplete(
           presentNativeTranscript(messageHistory, nativePresentations),
@@ -5633,7 +5633,7 @@ export async function runHarnessTurn(
       );
     }
     if (localInterruptedRetry) {
-      void localInterruptedRetry.then(reconcileInterruptedSave).catch(reportMarkError);
+      void localInterruptedRetry.then((outcome) => reconcileInterruptedSave(outcome, true)).catch(reportMarkError);
     }
   };
 

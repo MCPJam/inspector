@@ -11,7 +11,7 @@ import { RevokedSessionCache, setRevokedSessionCacheForTests } from "../../../se
 import { completedTurnPersistence } from "../../../services/completed-turn-persistence.js";
 const localProjection = vi.hoisted(() => vi.fn(async () => ({ tools: {}, keyToServerId: {}, toolRegistry: new Map() })));
 vi.mock("../host-executed-mcp-tools.js", () => ({ projectSelectedMcpServersAsHostTools: localProjection }));
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../local/pack-bootstrap.js", () => ({ withLocalRuntimeBootstrap: async (adapter: unknown) => adapter }));
 // The registry is real; `endIfWaiting` records what a turn asks it to end.
 const parkRegistry = vi.hoisted(() => ({
@@ -985,7 +985,7 @@ describe("runHarnessTurn local continuity", () => {
     );
   });
 
-  it("saves the stopped local request and unresolved call while retaining its lane", async () => {
+  it.each([false, true])("recovers a stopped local request after cleanup (tool settled: %s)", async (settled) => {
     const stop = new AbortController();
     const messages: ModelMessage[] = [
       { role: "user", content: "First request" },
@@ -996,10 +996,10 @@ describe("runHarnessTurn local continuity", () => {
       { type: "tool-call", toolCallId: "write-note", toolName: "Write", input: { name: "notes" } },
       { type: "tool-result", toolCallId: "write-note", toolName: "Write", output: "later" },
     ];
-    const owner = { subject: "actor", projectId: "project-1", chatSessionId: "chat-1", turnId: "local-request-1" };
+    const owner = { subject: "actor", projectId: "project-1", chatSessionId: "chat-1", turnId: `local-request-${settled}` };
     vi.stubEnv("CONVEX_HTTP_URL", "https://test.convex.site");
     const savedBodies: string[] = [];
-    const authorizeFixture = vi.spyOn(bearerAuth, "bearerAuthMiddleware").mockImplementation(async (c, next) => {
+    vi.spyOn(bearerAuth, "bearerAuthMiddleware").mockImplementation(async (c, next) => {
       if (c.req.header("authorization") !== "Bearer fresh-actor") return c.json({ error: "expired" }, 401);
       c.set("authMethod", "authkit_jwt");
       c.set("workosUserId", owner.subject);
@@ -1020,23 +1020,28 @@ describe("runHarnessTurn local continuity", () => {
         ...owner, startedAt: 1, modelId: "model", modelSource: "mcpjam", origin: "playground",
         retryOwner: owner, authorizationFailure: { status: 401 }, turnTrace: trace, sessionMessages: history,
       }));
-    const onToolCall = vi.fn(() => stop.abort());
+    const onToolCall = vi.fn();
+    let partCount = 0;
+    harnessState.afterPart = () => {
+      if (++partCount === (settled ? 2 : 1)) stop.abort();
+    };
     const onStreamComplete = vi.fn();
     const result = await runHarnessTurn(localOptions({
-      messages, abortSignal: stop.signal, harnessStartupRequestId: "local-request-1",
+      messages, abortSignal: stop.signal, harnessStartupRequestId: owner.turnId,
       onToolCall, onConversationComplete, onStreamComplete,
     }), "ui");
     await result.response!.text();
     expect(onStreamComplete).toHaveBeenCalledOnce();
     expect(onConversationComplete).toHaveBeenCalledOnce();
     expect(harnessState.teardown).toHaveBeenCalledOnce();
+    expect(harnessState.discardState).toHaveBeenCalledOnce();
+    expect(releaseHarnessSessionState).not.toHaveBeenCalled();
     expect(savedBodies).toHaveLength(0);
     const { recover } = createStoppedTurnRecovery((url, init) => app.request(String(url), {
       ...init, headers: { "content-type": "application/json", authorization: "Bearer fresh-actor" },
     }), { open: () => undefined, failed: vi.fn() });
-    const [receipt] = await recover(owner, "local-request-1");
+    const [receipt] = await recover(owner, owner.turnId);
     transport.mockRestore();
-    authorizeFixture.mockRestore();
     expect(receipt).toMatchObject({ outcome: "saved", version: 2, turnId: owner.turnId });
     expect(savedBodies).toHaveLength(1);
     expect(savedBodies[0]).toContain("write-note");
@@ -1044,21 +1049,33 @@ describe("runHarnessTurn local continuity", () => {
     expect(onToolCall).toHaveBeenCalledOnce();
     expect(onConversationComplete).toHaveBeenCalledOnce();
     expect(onConversationComplete).toHaveBeenCalledWith(
-      [...messages, { role: "assistant", content: [
+      expect.arrayContaining([...messages, { role: "assistant", content: expect.arrayContaining([
         expect.objectContaining({ type: "tool-call", toolCallId: "write-note" }),
-      ] }],
-      expect.objectContaining({ turnId: "local-request-1", finishReason: "interrupted" }),
+      ]) }]),
+      expect.objectContaining({ turnId: owner.turnId, finishReason: "interrupted" }),
       undefined,
-      { state: "cancelled", dispatch: "unknown" },
+      { state: "cancelled", dispatch: settled ? "confirmed" : "unknown" },
     );
     const claim = vi.mocked(claimHarnessSessionState).mock.lastCall![0];
-    expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ owner: claim.owner, leaseId: claim.leaseId, requestId: "local-request-1" }),
-    );
+    if (settled) {
+      await vi.waitFor(() => expect(releaseHarnessSessionState).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ owner: claim.owner, leaseId: claim.leaseId }),
+      ));
+      expect(harnessState.discardState.mock.invocationCallOrder[0]!).toBeLessThan(
+        vi.mocked(releaseHarnessSessionState).mock.invocationCallOrder[0]!,
+      );
+      expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
+    } else {
+      expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ owner: claim.owner, leaseId: claim.leaseId, requestId: owner.turnId }),
+      );
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+    }
     expect(harnessState.teardown).toHaveBeenCalledOnce();
     expect(commitHarnessSessionState).not.toHaveBeenCalled();
-    expect(releaseHarnessSessionState).not.toHaveBeenCalled();
   });
+
+  afterAll(() => vi.restoreAllMocks());
 
   it("fences a stopped unfinished turn after model handover without an observed tool event", async () => {
     harnessState.exitOnAbort = "throw";
