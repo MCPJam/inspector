@@ -2533,18 +2533,22 @@ function parseCustomProviderName(modelId: string): string | undefined {
 
 const buildModelDefinition = (test: EvalTestCase): ModelDefinition => {
   const supportedModel = getModelById(test.model);
-  if (
-    supportedModel &&
-    supportedModel.provider.toLowerCase() === test.provider.toLowerCase()
-  ) {
+  if (supportedModel?.provider.toLowerCase() === test.provider.toLowerCase()) {
     return supportedModel;
   }
 
   const provider = test.provider as ModelProvider;
+  const contextModel = getModelById(
+    test.model.slice(test.model.indexOf("/") + 1),
+  );
   return {
     id: test.model,
     name: test.title || String(test.model),
     provider,
+    ...(contextModel?.contextLength !== undefined &&
+    getCanonicalModelId(String(contextModel.id), provider) === test.model
+      ? { contextLength: contextModel.contextLength }
+      : {}),
     ...(provider === "custom"
       ? { customProviderName: parseCustomProviderName(test.model) }
       : {}),
