@@ -5508,9 +5508,9 @@ export async function runHarnessTurn(
           // connection close while holding the lane for that bounded retry.
           const cleanupFinished = new Promise<void>((resolve) => { finishLocalCleanup = resolve; });
           localInterruptedRetry = finishPendingPersist(outcome, receiptWriter, receipt, undefined,
-            async (saved, bearer, signal) => {
+            async (saved, bearer) => {
               if (hasUnsettledAction || !mustRetainHarnessLease(true) || !interruptedSaveConfirmed(saved)) return;
-              await abortable(cleanupFinished, signal);
+              await cleanupFinished;
               await releaseHarnessLease?.(bearer);
             },
           ).catch((error): PersistChatOutcome => {

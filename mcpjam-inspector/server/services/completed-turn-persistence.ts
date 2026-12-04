@@ -16,7 +16,6 @@ const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const MAX_ACTOR_BYTES = 16 * 1024 * 1024;
 const MAX_RECORDS = 16;
 const MAX_ACTOR_RECORDS = 2;
-const LOCAL_RECOVERY_CLEANUP_TIMEOUT_MS = 15_000;
 export type CompletedTurnOwner = { subject: string; projectId: string };
 export function retryableIngest(outcome: PersistChatOutcome): boolean {
   if (outcome.outcome !== "failed") return false;
@@ -44,7 +43,6 @@ type InterruptedReceipt = {
 export type LocalRecoveryFinalizer = (
   outcome: PersistChatOutcome,
   bearer: string,
-  signal: AbortSignal,
 ) => Promise<void>;
 type RecordEntry = CompletedTurnOwner & {
   body: string;
@@ -253,16 +251,17 @@ export class CompletedTurnPersistence {
         // The retry deadline bounds ingest. Keep the confirmed receipt even if
         // the remaining local teardown runs past that deadline.
         record.finish(outcome);
-        if (record.finalizeRecovery && getRecoveryBearer &&
+        const finalizeRecovery = record.finalizeRecovery;
+        if (finalizeRecovery && getRecoveryBearer &&
           (outcome.outcome === "saved" || outcome.outcome === "duplicate")) {
-          const signal = AbortSignal.timeout(LOCAL_RECOVERY_CLEANUP_TIMEOUT_MS);
-          try {
-            await record.finalizeRecovery(outcome, await getRecoveryBearer(signal), signal);
-          } catch (error) {
-            logger.warn("[chat-session-persistence] local recovery cleanup failed", {
-              errorName: error instanceof Error ? error.name : typeof error,
+          const confirmed = outcome;
+          void getRecoveryBearer(AbortSignal.timeout(10_000))
+            .then((bearer) => finalizeRecovery(confirmed, bearer))
+            .catch((error) => {
+              logger.warn("[chat-session-persistence] local recovery cleanup failed", {
+                errorName: error instanceof Error ? error.name : typeof error,
+              });
             });
-          }
         }
       } else {
         record.finish(outcome);

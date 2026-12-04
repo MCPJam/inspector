@@ -985,7 +985,7 @@ describe("runHarnessTurn local continuity", () => {
     );
   });
 
-  it.each([false, true])("recovers a stopped local request after cleanup (tool settled: %s)", async (settled) => {
+  it.each([false, true])("recovers a stopped local request and releases only a settled lease (tool settled: %s)", async (settled) => {
     const stop = new AbortController();
     const messages: ModelMessage[] = [
       { role: "user", content: "First request" },
@@ -1025,7 +1025,8 @@ describe("runHarnessTurn local continuity", () => {
     harnessState.afterPart = () => {
       if (++partCount === (settled ? 2 : 1)) stop.abort();
     };
-    const onStreamComplete = vi.fn();
+    const cleanup = Promise.withResolvers<void>();
+    const onStreamComplete = vi.fn(() => settled ? cleanup.promise : undefined);
     const getCleanupAuthorization = vi.fn(async () => {
       if (settled) throw new Error("Original credential expired");
       return "Bearer original-actor";
@@ -1038,8 +1039,8 @@ describe("runHarnessTurn local continuity", () => {
         getCleanupAuthorization,
       },
     }), "ui");
-    await result.response!.text();
-    expect(onStreamComplete).toHaveBeenCalledOnce();
+    const response = result.response!.text();
+    await vi.waitFor(() => expect(onStreamComplete).toHaveBeenCalledOnce());
     expect(onConversationComplete).toHaveBeenCalledOnce();
     expect(harnessState.teardown).toHaveBeenCalledOnce();
     expect(harnessState.discardState).toHaveBeenCalledOnce();
@@ -1048,7 +1049,11 @@ describe("runHarnessTurn local continuity", () => {
     const { recover } = createStoppedTurnRecovery((url, init) => app.request(String(url), {
       ...init, headers: { "content-type": "application/json", authorization: "Bearer fresh-actor" },
     }), { open: () => undefined, failed: vi.fn() });
-    const [receipt] = await recover(owner, owner.turnId);
+    const [receipt] = await recover(owner, owner.turnId).finally(() => {
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+      cleanup.resolve();
+    });
+    await response;
     transport.mockRestore();
     expect(receipt).toMatchObject({ outcome: "saved", version: 2, turnId: owner.turnId });
     expect(savedBodies).toHaveLength(1);
