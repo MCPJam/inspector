@@ -940,7 +940,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "Provider failed, fallback not permitted",
     "The model's provider failed and this model selection does not allow a fallback provider, so the request stopped rather than running somewhere other than where it was asked to.",
     [
-      'The provider serving this model returned an error or was unreachable, and the selection\'s fallback policy is "none" — the default for evals, swarms and judges, so a result never silently comes from a different provider.',
+      "The provider serving this model returned an error or couldn't be reached, and the selection's fallback policy is \"none\". That is the default for evals, swarms and judges, so a result never silently comes from a different provider.",
     ],
     [
       "Retry — the provider's failure may be temporary.",
