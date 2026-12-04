@@ -3701,7 +3701,7 @@ const modelSelectionInput = z
     source: z
       .enum(MODEL_SELECTION_SOURCES)
       .describe(
-        "Whose credentials pay for and serve the call: `hosted` (MCPJam), `org` (an organization provider) or `local` (a provider on the user's own machine)."
+        "Whose credentials pay for and serve the call: `hosted` (MCPJam), `org` (an organization provider), `local` (a provider on the user's own machine) or `account` (the client runtime's own account, such as Cursor or a signed-in claude.ai)."
       ),
     connectionRef: z
       .union([

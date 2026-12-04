@@ -385,17 +385,22 @@ export function selectionReasoningEffort(
  * else the top-level `extraBodyFields.reasoningEffort` (where
  * `resolveTurnRuntime`'s hosted branch puts a turn's own effort, and which
  * `/stream` prefers), else the saved selection forwarded with the turn
- * (`extraBodyFields.modelSelection`). One reader for every harness check so a
- * turn-level effort cannot be dropped by one and refused by another.
+ * (`extraBodyFields.modelSelection`), else a typed `account` selection. One
+ * reader for every harness check so a turn-level effort cannot be dropped by
+ * one and refused by another.
  */
 export function turnReasoningEffortOf(args: {
   reasoningEffort?: ModelReasoningEffort;
   extraBodyFields?: Record<string, unknown>;
+  modelSelection?: unknown;
 }): ModelReasoningEffort | undefined {
   return (
     args.reasoningEffort ??
     readReasoningEffort(args.extraBodyFields?.reasoningEffort) ??
-    selectionReasoningEffort(args.extraBodyFields?.modelSelection)
+    selectionReasoningEffort(args.extraBodyFields?.modelSelection) ??
+    // Never forwarded to the backend, an `account` selection rides typed.
+    ((args.modelSelection as { source?: unknown } | undefined)?.source === "account"
+      ? selectionReasoningEffort(args.modelSelection) : undefined)
   );
 }
 
