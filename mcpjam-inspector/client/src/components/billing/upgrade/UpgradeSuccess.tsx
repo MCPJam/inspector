@@ -105,11 +105,10 @@ export function ProcessingPayment(props: { action: React.ReactNode }) {
       <Button className="w-full" size="lg" disabled>
         <ProcessingLabel />
       </Button>
-      <div className="text-xs text-foreground/80">
+      <div className="text-xs text-foreground/80" role="status">
         {slow ? (
           <p
             className="animate-in fade-in"
-            role="status"
             data-testid="upgrade-processing-slow"
           >
             Stripe hasn't confirmed your payment yet. You can leave this page;
