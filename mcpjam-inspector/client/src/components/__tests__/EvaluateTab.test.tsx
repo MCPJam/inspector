@@ -981,6 +981,27 @@ describe("EvaluateTab", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it.each([
+    ["srv-a", "server-a"],
+    ["removed-server", undefined],
+  ])(
+    "uses the create-suite form for a saved first-run link to %s",
+    (serverId, name) => {
+      mocks.route.current = { type: "eval-server", serverId };
+
+      render(<EvaluateTab projectId="ws-1" />);
+
+      expect(screen.getByTestId("create-suite-page")).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Evaluate" })).toBeNull();
+      expect(mocks.createSuitePage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          initialName: name,
+          initialServerId: serverId,
+        }),
+      );
+    },
+  );
+
   it("renders sdk-created suites instead of redirecting them away", () => {
     mocks.route.current = { type: "suite-overview", suiteId: "suite-sdk" };
     mocks.useEvalQueries.mockImplementation(

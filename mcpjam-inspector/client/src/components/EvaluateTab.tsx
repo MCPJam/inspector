@@ -1401,13 +1401,13 @@ function EvaluateTabContent({
     return isNestedDetail ? nestedPageLabel : suiteBreadcrumbLabel;
   };
 
-  const evalServer =
-    route.type === "eval-server"
-      ? (emptyHeroServers.find((server) => server.id === route.serverId) ?? {
-          id: route.serverId,
-          name: "Connected server",
-        })
-      : null;
+  // The connector card now opens Create suite. Saved first-run links should
+  // use the same form without starting a backend preparation.
+  const linkedServerId = route.type === "eval-server" ? route.serverId : null;
+  const isCreateRoute = route.type === "create" || route.type === "eval-server";
+  const linkedServerName = emptyHeroServers.find(
+    (server) => server.id === linkedServerId,
+  )?.name;
   const fromEvalServerId =
     route.type === "test-edit" ? route.fromEvalServer : undefined;
   const evalServerReturn = fromEvalServerId
@@ -1422,7 +1422,7 @@ function EvaluateTabContent({
   }, []);
 
   const renderSuitesBrowsePanel = () => {
-    const preparedServer = evalServer ?? evalServerReturn;
+    const preparedServer = evalServerReturn;
     if (preparedServer && projectId) {
       return (
         <PreparedEvalServerPage
@@ -1729,7 +1729,7 @@ function EvaluateTabContent({
       isDirectGuest={isDirectGuest}
       overlay={<EvaluateTour tour={evaluateTour} />}
       header={
-        route.type === "create" ? undefined : (
+        isCreateRoute ? undefined : (
           <EvalsHeader
             onSetupRun={() => setSuiteAction("run")}
             onAddCase={() => setSuiteAction("case")}
@@ -1777,7 +1777,7 @@ function EvaluateTabContent({
                 ? () => evaluateTour.open("replay")
                 : undefined
             }
-            isDetail={Boolean(hasDetailRoute) || route.type === "eval-server"}
+            isDetail={Boolean(hasDetailRoute)}
             parentCrumb={
               route.type === "test-edit" && route.fromEvalServer
                 ? {
@@ -1806,15 +1806,13 @@ function EvaluateTabContent({
                     : undefined
             }
           >
-            {route.type === "eval-server"
-              ? evalServer?.name
-              : route.type === "test-edit" && route.fromEvalServer
-                ? (previewCaseTitleFromDraft(
-                    route.fromEvalServer,
-                    route.suiteId,
-                    route.testId,
-                  ) ?? nestedPageLabel)
-                : renderPlaygroundBreadcrumb()}
+            {route.type === "test-edit" && route.fromEvalServer
+              ? (previewCaseTitleFromDraft(
+                  route.fromEvalServer,
+                  route.suiteId,
+                  route.testId,
+                ) ?? nestedPageLabel)
+              : renderPlaygroundBreadcrumb()}
           </EvalsHeader>
         )
       }
@@ -1826,15 +1824,17 @@ function EvaluateTabContent({
         {judgeRunIds.map((runId) => (
           <LaunchedCaseJudge key={runId} runId={runId} />
         ))}
-        {route.type === "create" ? (
+        {isCreateRoute ? (
           <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <CreateSuitePage
               onCancel={handleCancelCreateSuite}
               onSubmit={handleCreateSuite}
               hostsEnabled={hostsEnabled}
               projectId={projectId}
-              initialName={createSuitePrefillName}
-              initialServerId={createSuitePrefillServerId}
+              initialName={
+                linkedServerId ? linkedServerName : createSuitePrefillName
+              }
+              initialServerId={linkedServerId ?? createSuitePrefillServerId}
               existingSuiteNames={existingSuiteNames}
             />
           </div>
