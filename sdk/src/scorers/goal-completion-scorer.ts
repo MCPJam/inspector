@@ -26,6 +26,7 @@ import type {
 } from "../contract/types.js";
 import { authoredRequiredRole } from "../contract/policy-spelling.js";
 import { isRequiredRole } from "../predicates/policy.js";
+import { modelRejectsTemperature } from "../model-sampling-support.js";
 import { DEFAULT_SCORER_TIMEOUT_MS, type Scorer } from "./types.js";
 
 export type GoalCompletionScorerOptions = {
@@ -202,7 +203,7 @@ export function goalCompletionScorer(
         system: request.system,
         messages: [{ role: "user", content: request.content }],
         maxOutputTokens: limits.outputTokens,
-        temperature: 0,
+        ...(!modelRejectsTemperature(options.model) && { temperature: 0 }),
         maxRetries: 0,
         abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
