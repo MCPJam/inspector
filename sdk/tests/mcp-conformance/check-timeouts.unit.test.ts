@@ -145,16 +145,25 @@ describe("protocol checks that run out of time", () => {
   it.each(["passed", "failed"] as const)(
     "keeps counting across a %s check that only reads connection data",
     async (status) => {
-      const listTools = vi.fn().mockRejectedValue(requestTimeout);
+      // Prompts is declared, so Prompts List asks and times out. Tools is not,
+      // which is what the failed variant of Capabilities Consistent catches.
+      const listPrompts = vi.fn().mockRejectedValue(requestTimeout);
       serveManager({
         getManagedClient: vi.fn().mockReturnValue({
           setLoggingLevel: vi.fn().mockRejectedValue(requestTimeout),
+          // Capabilities Consistent asks for the listings this server did not
+          // declare; it has none of them, so each is Method not found.
+          requestWithSchema: vi
+            .fn()
+            .mockRejectedValue(
+              Object.assign(new Error("Method not found"), { code: -32601 })
+            ),
         }),
         getInitializationInfo: vi.fn().mockReturnValue({
           protocolVersion: "2025-11-25",
-          serverCapabilities: { logging: {} },
+          serverCapabilities: { logging: {}, prompts: {} },
         }),
-        listTools,
+        listPrompts,
       });
       if (status === "failed") {
         // A listed tool with no `tools` capability is a mismatch.
@@ -166,8 +175,8 @@ describe("protocol checks that run out of time", () => {
       const result = await run([
         "logging-set-level",
         "capabilities-consistent",
-        "tools-list",
-        "tools-input-schemas-valid",
+        "prompts-list",
+        "resources-list",
       ]);
 
       expect(result.checks[1]).toMatchObject({
@@ -180,10 +189,16 @@ describe("protocol checks that run out of time", () => {
         true,
         false,
       ]);
-      expect(result.checks[3]?.error?.message).toBe(
-        'Skipped because the server stopped responding ("Logging Set Level" and "Tools List" timed out).'
-      );
-      expect(listTools).toHaveBeenCalledTimes(1);
+      // Resources were never declared, so Resources List is not applicable,
+      // checked before the timeout streak: the server going quiet does not
+      // turn an undeclared capability into "could not run" (catalog 10.S1).
+      expect(result.checks[3]).toMatchObject({
+        id: "resources-list",
+        status: "skipped",
+        skipReason: "not-applicable",
+        error: { message: "Server does not advertise the resources capability" },
+      });
+      expect(listPrompts).toHaveBeenCalledTimes(1);
     }
   );
 
@@ -191,7 +206,10 @@ describe("protocol checks that run out of time", () => {
     const listTools = vi
       .fn()
       .mockRejectedValueOnce(requestTimeout)
-      .mockResolvedValueOnce({ tools: [] });
+      // A listed tool, so Tool Input Schemas Valid has a schema to pass.
+      .mockResolvedValueOnce({
+        tools: [{ name: "echo", inputSchema: { type: "object" } }],
+      });
     const listPrompts = vi.fn().mockRejectedValue(requestTimeout);
     const listResources = vi.fn().mockResolvedValue({ resources: [] });
     serveManager({ listTools, listPrompts, listResources });
@@ -213,6 +231,42 @@ describe("protocol checks that run out of time", () => {
     expect(listResources).toHaveBeenCalledTimes(1);
   });
 
+  it("resets the timeout count when the server refuses completion", async () => {
+    const listPrompts = vi.fn().mockResolvedValue({ prompts: [] });
+    serveManager({
+      getManagedClient: vi.fn().mockReturnValue({
+        setLoggingLevel: vi.fn().mockRejectedValue(requestTimeout),
+        complete: vi.fn().mockRejectedValue(
+          Object.assign(new Error("Missing context"), { code: -32602 })
+        ),
+      }),
+      getInitializationInfo: vi.fn().mockReturnValue({
+        protocolVersion: "2025-11-25",
+        serverCapabilities: {
+          logging: {},
+          completions: {},
+          resources: {},
+          tools: {},
+          prompts: {},
+        },
+      }),
+      listResourceTemplates: vi.fn().mockResolvedValue({
+        resourceTemplates: [{ uriTemplate: "users://{id}" }],
+      }),
+      listTools: vi.fn().mockRejectedValue(requestTimeout),
+      listPrompts,
+    });
+
+    const result = await run([
+      "logging-set-level", "completion-complete", "tools-list", "prompts-list",
+    ]);
+
+    expect(result.checks.map(isTimedOutCheck)).toEqual([true, false, true, false]);
+    expect(result.checks[1]?.skipReason).toBe("could-not-run");
+    expect(result.checks[3]?.status).toBe("passed");
+    expect(listPrompts).toHaveBeenCalledOnce();
+  });
+
   it("keeps counting across a check that skipped without asking the server", async () => {
     serveManager({
       getManagedClient: vi.fn().mockReturnValue({
@@ -220,7 +274,8 @@ describe("protocol checks that run out of time", () => {
       }),
       getInitializationInfo: vi.fn().mockReturnValue({
         protocolVersion: "2025-11-25",
-        serverCapabilities: { logging: {} },
+        // Tools is declared, so Tools List asks and runs out of time.
+        serverCapabilities: { logging: {}, tools: {} },
       }),
       listTools: vi.fn().mockImplementation(never),
     });

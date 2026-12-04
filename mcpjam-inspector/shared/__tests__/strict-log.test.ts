@@ -8,7 +8,12 @@ import catalog from "../telemetry-catalog.generated.json";
 import { expectTelemetryFields } from "./explain-telemetry";
 
 describe("strict log boundary", () => {
-  it.each(["timeout", "transport_failed", "model_reported_missing"])(
+  it.each([
+    "timeout",
+    "transport_failed",
+    "model_failed",
+    "model_reported_missing",
+  ])(
     "retains the bounded swarm setup reason %s",
     (setupReason) => {
       const row = buildLegacyLogRow(

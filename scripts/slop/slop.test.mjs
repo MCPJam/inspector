@@ -49,6 +49,16 @@ describe("isMeasuredFile", () => {
     assert.equal(isMeasuredFile("mcpjam-inspector/client/src/App.tsx"), true);
   });
 
+  it("measures hand-written Python", () => {
+    assert.equal(isMeasuredFile("python/src/mcpjam/_runtime/driver.py"), true);
+    assert.equal(isMeasuredFile("python/hatch_build.py"), true);
+  });
+
+  it("skips generated Python and Python tests", () => {
+    assert.equal(isMeasuredFile("python/src/mcpjam/_generated/protocol.py"), false);
+    assert.equal(isMeasuredFile("python/tests/test_driver.py"), false);
+  });
+
   it("skips tests, generated output and non-source", () => {
     for (const path of [
       "sdk/src/a.test.ts",
@@ -66,6 +76,13 @@ describe("isMeasuredFile", () => {
 });
 
 describe("rules", () => {
+  it("counts Python suppressions in Python files only", () => {
+    const text =
+      "a = 1  # type: ignore[attr-defined]\nb = 2  # pyright: ignore\nc = 3  # noqa\nd = 4  # noqa: BLE001 - why\n";
+    assert.equal(count(text, "python/src/mcpjam/a.py")["py-suppression"], 3);
+    assert.equal(count(text, "sdk/src/a.ts")["py-suppression"], 0);
+  });
+
   it("counts type escapes", () => {
     const counts = count(
       "const a = b as any;\nfunction f(x: any): any {}\nconst c = d as unknown as E;\n",
@@ -136,6 +153,79 @@ describe("rules", () => {
     const server = count(text, "mcpjam-inspector/server/a.ts");
     assert.equal(server["client-effect"], 0);
     assert.equal(server["client-timer"], 0);
+  });
+
+  it("counts literal colors in client code, not comments or host palettes", () => {
+    const text = [
+      'const style = { color: "#fff", border: "1px solid #E4E4E7" };',
+      'const ring = "rgba(0, 0, 0, 0.5)", fill = "oklch(0.6 0.1 155)";',
+      'const shadow = "shadow-[0_1px_2px_rgba(0,0,0,0.28)] bg-[#303030]";',
+      'const css = `--hp-host-bg: #000;`;',
+      'const token = "hsl(var(--primary))", link = "https://x.dev/#a1";',
+      "<p>What is the status of order #4521?</p>",
+      "// Matches ChatGPT #212121 and rgb(33, 33, 33).",
+      "/* Was a literal `#ae5630`. */",
+    ].join("\n");
+    // `#fff` and `#E4E4E7` in the style object, two functions, the shadow's
+    // rgba and `bg-[#303030]`, and the CSS custom property.
+    assert.equal(
+      count(text, "mcpjam-inspector/client/src/a.tsx")["client-color-literal"],
+      7,
+    );
+    for (const path of [
+      "mcpjam-inspector/server/a.ts",
+      "mcpjam-inspector/client/src/config/chatgpt-client-context.ts",
+      "mcpjam-inspector/client/src/lib/client-styles/built-ins.ts",
+      "mcpjam-inspector/client/src/lib/host-ui-metadata.ts",
+    ]) {
+      assert.equal(count(text, path)["client-color-literal"], 0, path);
+    }
+  });
+
+  it("counts a hex only where a color goes, not in links or copy", () => {
+    const path = "mcpjam-inspector/client/src/a.tsx";
+    const colors = (line) => count(line, path)["client-color-literal"];
+    for (const line of [
+      '<path fill="#fff" />;',
+      'const COLORS = { ok: "#0f0" };',
+      '<div style={{ backgroundColor: "#abcdef80" }} />;',
+      'const cls = cn("text-[#fff]");',
+      'const termBg = dark ? "#1a1916" : null;',
+      'const TONES = { slate: { dark: "#22262b" } };',
+      'theme.color = "#fff";',
+    ]) {
+      assert.equal(colors(line), 1, line);
+    }
+    for (const line of [
+      '<a href="#feed">Feed</a>;',
+      'const label = "Order: #4521";',
+      '<p title={"Order: #4521"}>Order #4521</p>;',
+      'const color = "#12345";',
+      'navigate({ to: "#add" });',
+      'const theme = { href: "#feed" };',
+    ]) {
+      assert.equal(colors(line), 0, line);
+    }
+  });
+
+  it("counts Tailwind palette classes in client code, not role classes", () => {
+    const text = [
+      'cn("bg-red-500/10 text-red-600 dark:text-red-400", "hover:border-zinc-200");',
+      'const ok = "bg-gradient-to-b from-card to-blue-50/40 ring-offset-slate-950";',
+      'const roles = "bg-destructive/10 text-muted-foreground border-border";',
+      'const scale = "text-2xl bg-white my-red-500 text-red-500x";',
+      "// Was text-zinc-400.",
+      'const open = "/*", cls = "bg-red-500", close = "*/";',
+      "const example = <code>bg-red-500</code>;",
+    ].join("\n");
+    assert.equal(
+      count(text, "mcpjam-inspector/client/src/a.tsx")["client-palette-class"],
+      7,
+    );
+    assert.equal(
+      count(text, "mcpjam-inspector/server/a.ts")["client-palette-class"],
+      0,
+    );
   });
 
   it("counts effects and timers only in executable code", () => {
@@ -253,6 +343,173 @@ describe("rules", () => {
       ].join("\n"),
     );
     assert.equal(counts["history-comment"], 1);
+  });
+
+  it("counts workaround comments, not ones that explain a decision", () => {
+    const counts = count(
+      [
+        "// Hack: the picker reads stale props.",
+        "/* Same vendor declaration workaround as schema.ts. */",
+        "// Yield one frame so React can flush the status update.",
+        "/** Wait for React to paint the new screen before measuring. */",
+        "// `requestAnimationFrame` defers the scroll one paint so it wins.",
+        "// For some reason the second call returns null.",
+        "const hack = workaround();",
+        "// Deliberately not cached: the token rotates.",
+        "// The retry is not a workaround for a flaky server.",
+        "// Renders a hackathon banner.",
+      ].join("\n"),
+    );
+    assert.equal(counts["workaround-comment"], 6);
+  });
+
+  // Each compromise pattern with a comment it should catch and the nearest
+  // neutral wording it must not.
+  const COMPROMISE_CASES = [
+    [
+      "belt-and-braces",
+      "// Belt and braces: the lister already drops symlinks.",
+      "// Digesting first is not belt-and-braces: timingSafeEqual throws.",
+    ],
+    [
+      "defensive guard",
+      "// Validators reject empty locators; defensive guard.",
+      "// Defensive copy so a caller mutating its array does not leak in.",
+    ],
+    [
+      "Defensive:",
+      "// Defensive: every disabled reason should be covered above.",
+      "// Read defensively: older hosts return a bare string.",
+    ],
+    [
+      "defensive check for a case that cannot happen",
+      "// Defensive check for null; it should never be null here.",
+      "// Defensive check for null",
+    ],
+    [
+      "defensive fallback just in case",
+      "// Defensive fallback just in case the API returns garbage.",
+      "// Defensive: skip if already defined (another runtime ran first).",
+    ],
+    [
+      "deliberately swallowed",
+      "// Deliberately swallowed, see the docblock.",
+      "// Deliberately not swallowed into state: the page shows it.",
+    ],
+    [
+      "deliberately loose",
+      " * Deliberately loose wire schema; zod validates later.",
+      " * Deliberately looser than the sk_ budget of 60/min.",
+    ],
+    [
+      "intentionally lossy",
+      " * Intentionally lossy: images are dropped.",
+      " * Intentionally narrow so the engine stays decoupled.",
+    ],
+    [
+      "deliberately duplicated",
+      " * Deliberately duplicated rather than imported.",
+      " * Deliberately a loopback allowlist rather than a denylist.",
+    ],
+    [
+      "deliberately ignore the error",
+      "// We deliberately ignore the error and keep the cached value.",
+      "// The server deliberately ignores client-sent price fields.",
+    ],
+    [
+      "swallowed on purpose",
+      "// Failures are swallowed on purpose.",
+      "// A failure is reported rather than swallowed.",
+    ],
+    [
+      "leading swallow",
+      "// swallow: analytics must not block the success path",
+      " * swallow every click in silence, which reads as broken.",
+    ],
+  ];
+
+  // A ` * ` line is only a comment inside a block comment.
+  const inComment = (line) =>
+    line.startsWith(" *") ? `/**\n${line}\n */` : line;
+
+  for (const [name, positive, negative] of COMPROMISE_CASES) {
+    it(`counts a "${name}" comment and skips its neutral neighbour`, () => {
+      const counts = (line) => count(inComment(line))["workaround-comment"];
+      assert.equal(counts(positive), 1, positive);
+      assert.equal(counts(negative), 0, negative);
+    });
+  }
+
+  it("does not count a workaround the comment says is avoided", () => {
+    const avoided =
+      "// Prevent a common logging workaround from becoming necessary.";
+    assert.equal(count(avoided)["workaround-comment"], 0);
+    const used = "// A common logging workaround: print and continue.";
+    assert.equal(count(used)["workaround-comment"], 1);
+  });
+
+  it("reads only real comments, not a // line inside a template", () => {
+    const template = "const s = `\n// hack around the parser\n`;\n";
+    assert.equal(count(template)["workaround-comment"], 0);
+    const jsx = "const v = <p>\n  // hack around the parser\n</p>;\n";
+    assert.equal(count(jsx, "sdk/src/a.tsx")["workaround-comment"], 0);
+    const closing = "function f() {\n  go();\n  // hack around the parser\n}\n";
+    assert.equal(count(closing)["workaround-comment"], 1);
+    const afterToken = [
+      'switch (a) {\n  case "b":\n    // hack around the parser\n    break;\n}',
+      "const o = {\n  a: 1,\n  // hack around the parser\n  b: 2,\n};\n",
+    ].join("\n");
+    assert.equal(count(afterToken)["workaround-comment"], 2);
+  });
+
+  it("exempts only a link to one upstream bug, not a tracker's docs", () => {
+    const docs =
+      "// Hack around the vendor bug: https://bugs.vendor.example/docs\n";
+    assert.equal(count(docs)["workaround-comment"], 1);
+    for (const link of [
+      "https://bugs.vendor.example/show_bug.cgi?id=4521",
+      "https://gitlab.com/vendor/lib/-/issues/88",
+      "https://crbug.com/40123",
+    ]) {
+      const exempt = `// Hack around the vendor bug: ${link}\n`;
+      assert.equal(count(exempt)["workaround-comment"], 0, link);
+    }
+    const queryId =
+      "// Hack around the vendor bug: https://bugs.vendor.example/docs?id=4521\n";
+    assert.equal(count(queryId)["workaround-comment"], 1);
+  });
+
+  it("matches only the comment text, not code after it on the line", () => {
+    const string = '/* Note. */ const label = "hack";\n';
+    assert.equal(count(string)["workaround-comment"], 0);
+    const link =
+      '/* Hack around the parser. */ const u = "https://github.com/a/b/issues/1";\n';
+    assert.equal(count(link)["workaround-comment"], 1);
+  });
+
+  it("matches each line alone, so a claim split over two lines does not count", () => {
+    const split =
+      "// Defensive check for a missing state.\n// This cannot happen.\n";
+    assert.equal(count(split)["workaround-comment"], 0);
+    const joined =
+      "// Defensive check for a missing state; this cannot happen.\n";
+    assert.equal(count(joined)["workaround-comment"], 1);
+  });
+
+  it("does not count a workaround that links an upstream issue", () => {
+    const counts = count(
+      [
+        "// Workaround for a Radix focus bug:",
+        "// https://github.com/radix-ui/primitives/issues/1234",
+        "useThing();",
+        "// Workaround until our own fix lands:",
+        "// https://github.com/MCPJam/inspector/issues/99",
+        "useThing();",
+        "/* Wait for the browser to paint first; see",
+        " * https://crbug.com/40123 */",
+      ].join("\n"),
+    );
+    assert.equal(counts["workaround-comment"], 1);
   });
 
   it("counts suppressions", () => {
@@ -385,7 +642,28 @@ describe("copy review", () => {
   const git = (...args) =>
     execFileSync("git", args, { cwd: repo, encoding: "utf8" });
   const ui = "mcpjam-inspector/client/src/A.tsx";
+  const catalog = "sdk/src/error-describer/catalog.ts";
+  const policyCatalog = "sdk/src/error-describer/org-policy-catalog.ts";
+  const catalogBefore = `const entries = {
+  "test/save": entry(
+    "test/save",
+    "Save interrupted",
+    "The server stopped before saving.",
+    ["The connection closed."],
+    ["Try again."],
+    "save-interrupted",
+  ),
+  "test/open": entry(
+    "test/open",
+    "Connection interrupted",
+    "The server stopped before opening.",
+    ["The connection closed."],
+    ["Try again."],
+    "open-interrupted",
+  ),
+};`;
   mkdirSync(join(repo, "mcpjam-inspector/client/src"), { recursive: true });
+  mkdirSync(join(repo, "sdk/src/error-describer"), { recursive: true });
   mkdirSync(join(repo, ".agents/skills/ui-copy"), { recursive: true });
   writeFileSync(
     join(repo, ".agents/skills/ui-copy/SKILL.md"),
@@ -419,6 +697,7 @@ describe("copy review", () => {
     env: { ...process.env, GITHUB_STEP_SUMMARY: "" },
   });
   writeFileSync(join(repo, ui), '<p>Try again</p>\n');
+  writeFileSync(join(repo, catalog), catalogBefore);
   git("init", "-q");
   git("config", "user.email", "test@example.com");
   git("config", "user.name", "test");
@@ -466,6 +745,52 @@ describe("copy review", () => {
       { id: 1, path: ui, line: 2, text: "Something went wrong", source: 'toast.error("Something went wrong");' },
       { id: 2, path: ui, line: 3, text: "Saved ${name} to your project", source: "toast.error(`Saved ${name} to your project`);" },
     ]);
+  });
+
+  it("reviews edited catalog copy and new policy entries from the trusted checkout", () => {
+    writeFileSync(join(repo, catalog), catalogBefore
+      .replace('"Save interrupted"', '"Interrupted"')
+      .replace('"Try again."', '"Check the server; then try again."'));
+    writeFileSync(join(repo, policyCatalog), `const entries = {
+  "org/save": entry(
+    "org/save",
+    "Couldn't save the server",
+    "The server is outside this organization's project.",
+    ["The organization changed."],
+    ["Open the server from its own project."],
+    "save-outside-org",
+    "warning",
+  ),
+};`);
+    try {
+      const items = inRepo(() => collectAdded("HEAD")).filter(item => item.path !== ui);
+      assert.deepEqual(items.map(({ path, line, text }) => [path, line, text]), [
+        [catalog, 4, "Interrupted"],
+        [catalog, 7, "Check the server; then try again."],
+        [policyCatalog, 4, "Couldn't save the server"],
+        [policyCatalog, 5, "The server is outside this organization's project."],
+        [policyCatalog, 6, "The organization changed."],
+        [policyCatalog, 7, "Open the server from its own project."],
+      ]);
+      const result = runSparse();
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /8 new strings, none matched a pattern/);
+    } finally {
+      writeFileSync(join(repo, catalog), catalogBefore);
+      rmSync(join(repo, policyCatalog));
+    }
+  });
+
+  it("points duplicated catalog copy to the newly edited occurrence", () => {
+    writeFileSync(join(repo, catalog), catalogBefore.replace('"Save interrupted"', '"Connection interrupted"'));
+    try {
+      const edits = inRepo(() => collectAdded("HEAD")).filter(item => item.path === catalog);
+      assert.deepEqual(edits.map(({ line, text }) => [line, text]), [
+        [4, "Connection interrupted"],
+      ]);
+    } finally {
+      writeFileSync(join(repo, catalog), catalogBefore);
+    }
   });
 
   it("turns a rewrite into a one-line suggestion when the copy sits on one line", () => {

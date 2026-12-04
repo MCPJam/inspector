@@ -632,6 +632,12 @@ describe("launchJourneyRun", () => {
       "a markup-bearing structured message",
       JSON.stringify({ message: "<script>alert(1)</script>" }),
     ],
+    // A string `error` is held to the same policy as an object's message.
+    ["an oversized string error", JSON.stringify({ error: "x".repeat(1000) })],
+    [
+      "a markup-bearing string error",
+      JSON.stringify({ error: "<script>alert(1)</script>" }),
+    ],
     [
       "a multi-line structured message",
       JSON.stringify({ error: { message: "boom\n  at thing" } }),
@@ -666,6 +672,26 @@ describe("launchJourneyRun", () => {
     await expect(launchJourneyRun(DEPS, INPUT)).rejects.toMatchObject({
       status: 400,
       message: "journey exceeds the maximum host count",
+    });
+  });
+
+  it("keeps the sentence of a body whose `error` is a plain string", async () => {
+    // The run route answers a refusal written as a bare string this way, and a
+    // member who creates a run for a stopped swarm run is told why.
+    createRunMock.mockRejectedValue(
+      new SwarmAgentError(
+        400,
+        JSON.stringify({
+          ok: false,
+          code: "invalid_request",
+          error: "This swarm run was stopped. Resume it to start the rest.",
+        }),
+        "nope"
+      )
+    );
+    await expect(launchJourneyRun(DEPS, INPUT)).rejects.toMatchObject({
+      status: 400,
+      message: "This swarm run was stopped. Resume it to start the rest.",
     });
   });
 

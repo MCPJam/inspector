@@ -72,9 +72,8 @@ describe("check intrusiveness", () => {
     for (const id of [
       "completion-complete",
       "logging-set-level",
+      "logging-capability-declared",
       "localhost-host-rebinding-rejected",
-      // Both send their own initialize, which opens a session.
-      "localhost-host-valid-accepted",
       "protocol-invalid-method-error",
       "modern-protocol-version-header-mismatch",
       "modern-method-header-mismatch",

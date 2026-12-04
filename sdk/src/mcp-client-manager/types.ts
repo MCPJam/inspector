@@ -797,11 +797,11 @@ export interface MCPClientManagerOptions {
    * an embedder whose tracer changes spans per operation gets the current one
    * without reconnecting.
    *
-   * Propagation only. Returning `undefined` — the default, since MCPJam runs
-   * no OpenTelemetry tracer — means the keys are ABSENT on the wire; the
-   * manager never mints a trace or span id to fill them. Injection happens on
-   * the modern era only, and a malformed value is dropped rather than
-   * forwarded. See `trace-context.ts`.
+   * Propagation only. Returning `undefined` (the default) adds no key; the
+   * manager derives no ids for this provider. Injection happens on the
+   * modern era only, and a malformed value is dropped rather than
+   * forwarded. See `trace-context.ts`. A per-call value goes in
+   * `ExecuteToolRequest.metadata` instead, on every revision.
    */
   traceContextProvider?: TraceContextProvider;
   /** Default retry policy for retryable manager operations */
@@ -947,7 +947,11 @@ export type MCPListTasksResult = BaseListTasksResult;
  * per-call cache disposition; ignored by verbs that are not cacheable (e.g.
  * `callTool`). See {@link CacheMode}.
  */
-export type ClientRequestOptions = RequestOptions & { cacheMode?: CacheMode };
+export type ClientRequestOptions = RequestOptions & {
+  cacheMode?: CacheMode;
+  /** Observe a list error before the manager normalizes an unavailable method to an empty list. */
+  onMethodUnavailable?: (error: unknown) => void;
+};
 export type CallToolOptions = RequestOptions;
 export type ListResourcesParams = Parameters<Client["listResources"]>[0];
 export type ListResourceTemplatesParams = Parameters<
@@ -1008,6 +1012,8 @@ export interface Tool extends BaseTool {
     _serverId: string;
     [key: string]: unknown;
   };
+  /** The call's connection and wire facts, read by `describeMcpCall`. */
+  _mcpCallFacts?: import("./mcp-call-target.js").McpCallFactsReader;
 }
 
 // Re-export base type for users who need it
