@@ -23,7 +23,6 @@ import {
   safeResolveMatchOptions,
   type CaseScorecard,
 } from "../case-scorecard/case-scorecard-model";
-import { EvalAddDrawer } from "../case-spine/assertion-drawer";
 import {
   canRemoveAction,
   deleteActionPlan,
@@ -36,6 +35,7 @@ import { RemoveStepDialog } from "./remove-step-dialog";
 import { removeStepById } from "../simple-case/simple-case-model";
 import { assertionSummary } from "./assertion-summary";
 import { CaseAfterRun } from "./case-after-run";
+import { CaseEvaluatorPicker } from "./case-evaluator-picker";
 import { RepliesSection } from "./replies-section";
 import { ActionCard, AssertionEditor, PromptBox } from "./case-step-body";
 import { AgentStepCard } from "./agent-step-card";
@@ -48,8 +48,6 @@ import {
   type DraftEdit,
 } from "./case-step-edits";
 import {
-  ADD_SMALL,
-  ADD_WIDE,
   NonBlockingChip,
   ProposedChips,
   RemoveProposed,
@@ -328,17 +326,8 @@ export function CaseStepsEditor({
                     </>
                   ) : null}
                   {readOnly ? null : (
-                    <EvalAddDrawer
-                      triggerLabel="Add assertion"
-                      ariaLabel={`Add assertion after step ${n}`}
-                      title="Add an assertion"
-                      description={`Graded after step ${n}.`}
-                      filter={(entry) =>
-                        entry.choice.kind === "widget-check" ||
-                        (entry.choice.kind === "check" &&
-                          entry.scope === "inline")
-                      }
-                      className={ADD_SMALL}
+                    <CaseEvaluatorPicker
+                      placement={{ kind: "step", number: n }}
                       authorableKinds={suite.authorableKinds}
                       onSelect={(choice) => {
                         const result = addAssertionAt(
@@ -363,11 +352,11 @@ export function CaseStepsEditor({
               }
               dashed
             >
-              <EvalAddDrawer
-                triggerLabel="Add actions or assertions"
-                allowRouteChecks
-                agentSteps
-                className={ADD_WIDE}
+              <CaseEvaluatorPicker
+                placement={{
+                  kind: "rail",
+                  lastStep: groups.steps.at(-1)?.ordinal,
+                }}
                 authorableKinds={suite.authorableKinds}
                 onSelect={(choice) => {
                   const result = addAnything(choice, {

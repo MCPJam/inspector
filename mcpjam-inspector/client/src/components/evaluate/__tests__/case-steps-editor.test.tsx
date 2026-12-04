@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -18,7 +18,16 @@ import {
   type CaseStepsDraft,
 } from "../case-steps/case-steps-editor";
 
-vi.mock("posthog-js/react", () => ({ useFeatureFlagEnabled: () => false }));
+const flags = vi.hoisted(() => ({ library: false, code: false }));
+vi.mock("posthog-js/react", () => ({
+  useFeatureFlagEnabled: (flag: string) =>
+    (flag === "evaluator-library" && flags.library) ||
+    (flag === "eval-code-evaluators" && flags.code),
+}));
+afterEach(() => {
+  flags.library = false;
+  flags.code = false;
+});
 
 const sketch: TestStep[] = [
   { id: "p1", kind: "prompt", prompt: "Sketch a tiny flow" },
@@ -511,5 +520,65 @@ describe("CaseStepsEditor review fixes", () => {
     const next = onChange.mock.lastCall![0];
     expect(next.matchOptions).toEqual({ argumentMatching: "exact" });
     expect(next.steps[1].assertion.args.argumentMatching).toBeUndefined();
+  });
+});
+
+describe("Case evaluator library", () => {
+  it("opens the shared catalog and keeps action insertion separate", async () => {
+    flags.library = true;
+    flags.code = true;
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={base({ steps: [] })} onChange={onChange} />);
+
+    const addEvaluator = screen.getByRole("button", { name: "Add evaluator", exact: true });
+    await user.click(addEvaluator);
+    const library = within(await screen.findByRole("dialog", { name: "Evaluator library" }));
+    expect(library.getByRole("group", { name: "Evaluator categories" })).toBeVisible();
+    expect(library.getByRole("button", { name: "Assertions" })).toBeEnabled();
+    expect(library.getByRole("button", { name: "Decision questions" })).toBeDisabled();
+    expect(library.getByRole("button", { name: "Judge prompt" })).toBeDisabled();
+    expect(library.getByRole("button", { name: "Code" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(addEvaluator).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Add action", exact: true }));
+    const actions = within(await screen.findByRole("dialog", { name: "Add an action" }));
+    expect(actions.queryByTestId("add-step-item-check:noToolErrors")).toBeNull();
+    await user.click(actions.getByTestId("add-step-item-prompt"));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        steps: [expect.objectContaining({ kind: "prompt", prompt: "" })],
+      }),
+    );
+  });
+
+  it("only offers assertions valid at a scoped placement and opens the new check", async () => {
+    flags.library = true;
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={base({ steps: [sketch[0]!] })} onChange={onChange} />);
+
+    await user.click(screen.getByRole("button", { name: "Add evaluator after step 1" }));
+    const step = within(await screen.findByRole("dialog", { name: "Assertions" }));
+    expect(step.queryByTestId("add-step-item-route:noTools")).toBeNull();
+    await user.click(step.getByTestId("add-step-item-check:responseContains"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onChange.mock.lastCall?.[0].steps).toEqual([
+      sketch[0],
+      expect.objectContaining({
+        kind: "assert",
+        assertion: expect.objectContaining({ type: "responseContains" }),
+      }),
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Add evaluator after the run" }));
+    const afterRun = within(await screen.findByRole("dialog", { name: "Assertions" }));
+    expect(afterRun.queryByTestId("add-step-item-check:responseContains")).toBeNull();
+    await user.click(afterRun.getByTestId("add-step-item-route:noTools"));
+    expect(onChange.mock.lastCall?.[0].toolsChoice).toBe("noTool");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

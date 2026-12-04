@@ -10,11 +10,10 @@ import { CheckRow } from "@/components/evals/checks-section";
 import type { AvailableTool } from "@/components/evals/step-fields";
 import { ROUTE_CHECK_LABELS } from "@/components/evals/eval-add-catalog";
 import type { ScorecardRow } from "../case-scorecard/case-scorecard-model";
-import { EvalAddDrawer } from "../case-spine/assertion-drawer";
 import { assertionSummary } from "./assertion-summary";
+import { CaseEvaluatorPicker } from "./case-evaluator-picker";
 import type { AfterRunSection } from "./case-steps-model";
 import {
-  ADD_SMALL,
   InheritedLock,
   NonBlockingChip,
   ScopeChip,
@@ -280,14 +279,9 @@ export function CaseAfterRun({
       </div>
       {readOnly ? null : (
         <div className="mt-3">
-          <EvalAddDrawer
-            triggerLabel="Add after-run assertion"
-            title="Add an after-run assertion"
-            description="Graded once, over the finished transcript."
-            allowRouteChecks
+          <CaseEvaluatorPicker
+            placement={{ kind: "afterRun" }}
             authorableKinds={authorableKinds}
-            filter={(entry) => entry.scope === "whole-run"}
-            className={ADD_SMALL}
             onSelect={(choice) => {
               const result = addAfterRun(
                 choice,
