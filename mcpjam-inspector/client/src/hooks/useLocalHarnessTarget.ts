@@ -467,8 +467,10 @@ export function useLocalHarnessController(
    * A stored consent can still supply the new project's folder.
    */
   const workspaceScope = useRef(scopeToken);
-  const setupAbort = useRef<{ scope: typeof scopeToken; controller: AbortController } | null>(null);
+  const mountedSetupScope = useRef<typeof scopeToken | null>(null);
+  const setupAbort = useRef<AbortController | null>(null);
   useEffect(() => {
+    mountedSetupScope.current = scopeToken;
     if (workspaceScope.current !== scopeToken) {
       workspaceScope.current = scopeToken;
       workspaceRef.current = null;
@@ -479,13 +481,15 @@ export function useLocalHarnessController(
       observedAttemptRef.current = null;
     }
     return () => {
-      if (setupAbort.current?.scope === scopeToken) setupAbort.current.controller.abort();
+      mountedSetupScope.current = null;
+      setupAbort.current?.abort();
+      setupAbort.current = null;
     };
   }, [scopeToken]);
   const beginSetup = useCallback(() => {
-    if (currentScope.current !== scopeToken) return AbortSignal.abort();
+    if (mountedSetupScope.current !== scopeToken || currentScope.current !== scopeToken) return AbortSignal.abort();
     const controller = new AbortController();
-    setupAbort.current = { scope: scopeToken, controller };
+    setupAbort.current = controller;
     return controller.signal;
   }, [scopeToken]);
 

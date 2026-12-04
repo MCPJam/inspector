@@ -5119,6 +5119,7 @@ export function PlaygroundMain({
       }
       if (!convexProjectId || localHarnessPreparingRef.current) return false;
       const signal = action === "setup" ? localHarness.beginSetup() : undefined;
+      if (signal?.aborted) return false;
       localHarnessPreparingRef.current = true;
       setLocalHarnessPreparing(true);
       try {

@@ -1359,6 +1359,15 @@ describe("a Codex controller is its own harness", () => {
     expect(result.current.beginSetup().aborted).toBe(false);
   });
 
+  it("cancels first-time setup on unmount and refuses to start it afterward", () => {
+    const { result, unmount } = render();
+    const begin = result.current.beginSetup;
+    const signal = begin();
+    unmount();
+    expect(signal.aborted).toBe(true);
+    expect(begin().aborted).toBe(true);
+  });
+
   it("watches Codex's own install attempt after switching from Claude Code's", async () => {
     fetchAvailabilityMock.mockImplementation(async (_project: string, harness?: string) => ({
       ok: true,
