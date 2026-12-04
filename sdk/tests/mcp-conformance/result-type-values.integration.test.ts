@@ -1,6 +1,6 @@
 /**
- * Check 23 (`modern-result-type-present`) grades the `resultType` VALUE, not
- * only its presence (catalog 23.F2, new bug 32).
+ * S041 (`modern-result-type-known`) grades the `resultType` VALUE; check 23
+ * (`modern-result-type-present`) grades only that the member is there.
  *
  * 2026-07-28 basic/index.mdx:83-84: "The set of supported `ResultType` values
  * **MUST** be created from the set defined in the core protocol and include
@@ -10,9 +10,10 @@
  * `input_required`; `task` comes from the tasks extension, so a server that
  * does not advertise it may not send it.
  *
- * A task result only shows up on a `tools/call`, and check 23 sends no tool
- * call of its own (it stays read-only). It reads the `tools/call` answers the
- * run's other checks got, here the output-schema check's `toolCalls` fixture.
+ * A task result only shows up on a `tools/call`. In an explicit run the two
+ * checks send the operator's `toolCalls` fixture once, with the tasks
+ * extension declared, and also read the `tools/call` answers the run's other
+ * checks got, here the output-schema check's call to the same fixture.
  */
 
 import { describe, expect, it } from "vitest";
@@ -28,7 +29,8 @@ import {
 } from "../../src/server-features/check-intrusiveness.js";
 import { checkRef } from "../../src/server-features/check-map/index.js";
 
-const ID: MCPCheckId = "modern-result-type-present";
+const ID: MCPCheckId = "modern-result-type-known";
+const PRESENT: MCPCheckId = "modern-result-type-present";
 const OUTPUT_SCHEMA: MCPCheckId = "modern-tool-output-schema-conformant";
 const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
 
@@ -38,28 +40,41 @@ function byId(checks: MCPCheckResult[], id: MCPCheckId): MCPCheckResult {
   return found;
 }
 
+const verdict = (check: MCPCheckResult) =>
+  check.status === "skipped" ? check.skipReason : check.status;
+
 /**
  * Run against the dual-era fixture, rewriting answers on the way back.
- * `resultTypes` sets `result.resultType` per method; `tasksExtension`
- * advertises the tasks extension in `server/discover`. With `fixture`, the
- * run carries the operator's `toolCalls` fixture, so check 23 sends it with
- * the tasks extension declared; `withOutputSchema` also selects the
- * output-schema check, whose own call to the fixture declares nothing.
- * `declared` records, per `tools/call`, whether it declared the extension.
+ * `resultTypes` sets `result.resultType` per method (`omit` deletes it on
+ * every result); `tasksExtension` advertises the tasks extension in
+ * `server/discover`. With `fixture`, the run carries the operator's
+ * `toolCalls` fixture; `withOutputSchema` also selects the output-schema
+ * check, whose own call to the fixture declares nothing. `declared` records,
+ * per `tools/call`, whether it declared the extension.
  */
 async function run(options: {
+  ids?: MCPCheckId[];
   resultTypes?: Record<string, unknown>;
+  omit?: boolean;
   tasksExtension?: boolean;
   fixture?: boolean;
   withOutputSchema?: boolean;
-}): Promise<{ check: MCPCheckResult; declared: boolean[] }> {
+  status?: number;
+  protocolVersion?: string;
+}): Promise<{
+  check: MCPCheckResult;
+  present: MCPCheckResult | undefined;
+  declared: boolean[];
+}> {
   const handler = createFixtureHandler();
   const declared: boolean[] = [];
+  const ids = options.ids ?? [ID, PRESENT];
   const result = await new MCPConformanceTest({
     serverUrl: "http://localhost/mcp",
-    protocolVersion: "2026-07-28",
-    checkIds: options.withOutputSchema ? [ID, OUTPUT_SCHEMA] : [ID],
+    protocolVersion: options.protocolVersion ?? "2026-07-28",
+    checkIds: options.withOutputSchema ? [...ids, OUTPUT_SCHEMA] : ids,
     readinessIds: [],
+    checkTimeout: 5_000,
     ...(options.fixture || options.withOutputSchema
       ? {
           fixtures: {
@@ -70,6 +85,12 @@ async function run(options: {
     fetchFn: async (input, init) => {
       const request = new Request(input, init);
       const method = request.headers.get("Mcp-Method") ?? "";
+      if (options.status) {
+        return Response.json(
+          { error: "unauthorized" },
+          { status: options.status }
+        );
+      }
       if (method === "tools/call") {
         const sent = await request.clone().json();
         const extensions =
@@ -78,16 +99,15 @@ async function run(options: {
         declared.push(TASKS_EXTENSION in extensions);
       }
       const response = await handler.fetch(request);
-      const resultType = options.resultTypes?.[method];
-      const advertise =
-        options.tasksExtension && method === "server/discover";
-      if (!(method in (options.resultTypes ?? {})) && !advertise) {
-        return response;
-      }
+      const rewrite = method in (options.resultTypes ?? {});
+      const advertise = options.tasksExtension && method === "server/discover";
+      if (!rewrite && !advertise && !options.omit) return response;
       const answer = await response.json();
-      if (method in (options.resultTypes ?? {})) {
-        answer.result.resultType = resultType;
+      if (!answer.result) {
+        return Response.json(answer, { headers: response.headers });
       }
+      if (options.omit) delete answer.result.resultType;
+      if (rewrite) answer.result.resultType = options.resultTypes?.[method];
       if (advertise) {
         answer.result.capabilities.extensions = {
           ...answer.result.capabilities.extensions,
@@ -97,34 +117,113 @@ async function run(options: {
       return Response.json(answer, { headers: response.headers });
     },
   }).run();
-  return { check: byId(result.checks, ID), declared };
+  return {
+    check: byId(result.checks, ID),
+    present: result.checks.find((check) => check.id === PRESENT),
+    declared,
+  };
 }
 
-describe("check 23 grades the resultType value", () => {
-  it("passes core values on discovery and the lists", async () => {
-    const { check, declared } = await run({});
+describe("S041 grades the resultType value (2026-07-28)", () => {
+  it("P1: passes core values on discovery and the lists", async () => {
+    const { check, present, declared } = await run({});
     expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
+    expect(check.details?.resultTypes).toMatchObject({
+      "server/discover": "complete",
+      "tools/list": "complete",
+    });
+    expect(present?.status).toBe("passed");
     // A run with no fixture sends no tool call: background runs stay read-only.
     expect(declared).toEqual([]);
   });
 
-  it("fails a list result whose resultType is not a known value (23.F2)", async () => {
-    const { check } = await run({ resultTypes: { "tools/list": "partial" } });
+  it("F1: fails a list result whose resultType is not a known value, and check 23 passes it", async () => {
+    const { check, present } = await run({
+      resultTypes: { "tools/list": "partial" },
+    });
     expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain('tools/list: "partial"');
+    expect(check.error?.message).toContain(
+      'tools/list: "partial" is not a value the server supports'
+    );
+    // The member is there; only its value is wrong, and that is S041's rule.
+    expect(present?.status).toBe("passed");
   });
 
   it("fails task on a list even when the tasks extension is advertised", async () => {
-    const { check } = await run({
+    const { check, present } = await run({
       tasksExtension: true,
       resultTypes: { "tools/list": "task" },
     });
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("only a tools/call may return");
+    expect(present?.status).toBe("passed");
+  });
+
+  it("fails an unknown resultType on server/discover, and check 23 passes it", async () => {
+    const { check, present } = await run({
+      resultTypes: { "server/discover": "partial" },
+    });
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain(
+      'server/discover: "partial" is not a value the server supports'
+    );
+    expect(present?.status).toBe("passed");
+  });
+
+  it("fails input_required on server/discover, which the spec forbids there", async () => {
+    const { check } = await run({
+      resultTypes: { "server/discover": "input_required" },
+    });
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain(
+      'server/discover: "input_required", which server/discover may not return'
+    );
+  });
+
+  it("S1: is not applicable when no result carries a resultType, and check 23 fails that", async () => {
+    const { check, present } = await run({ omit: true });
+    expect(verdict(check)).toBe("not-applicable");
+    expect(check.error?.message).toContain(
+      "No result the run got carries a resultType"
+    );
+    expect(present?.status).toBe("failed");
+  });
+
+  it("grades the values that are there when some results leave it out", async () => {
+    const { check, present } = await run({
+      resultTypes: { "tools/list": undefined, "prompts/list": "partial" },
+    });
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain('prompts/list: "partial"');
+    expect(check.error?.message).not.toContain("tools/list");
+    expect(present?.status).toBe("failed");
+  });
+
+  it("W1: could not run behind a login wall", async () => {
+    const { check } = await run({ status: 401 });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.details?.httpStatus).toBe(401);
+  });
+
+  it.each(["2025-11-25", "2025-06-18", "2025-03-26"])(
+    "is not applicable on %s",
+    async (protocolVersion) => {
+      const { check } = await run({ protocolVersion });
+      expect(verdict(check)).toBe("not-applicable");
+    }
+  );
+
+  it("runs alone", async () => {
+    const { check, present } = await run({
+      ids: [ID],
+      resultTypes: { "tools/list": "partial" },
+    });
+    expect(check.status).toBe("failed");
+    expect(present).toBeUndefined();
   });
 });
 
-describe("check 23 and tool results", () => {
+describe("S041 and tool results", () => {
   it("sends the fixture with the tasks extension declared, and passes a task when the server advertises it (23.P3)", async () => {
     const { check, declared } = await run({
       fixture: true,
@@ -136,8 +235,13 @@ describe("check 23 and tool results", () => {
     expect(check.details?.resultTypes).toMatchObject({ "tools/call": "task" });
   });
 
-  it("fails a task answer from a server that does not advertise the extension (23.F2, caps=-tasks)", async () => {
-    const { check, declared } = await run({
+  it("sends the fixture once when it runs alone", async () => {
+    const { declared } = await run({ ids: [ID], fixture: true });
+    expect(declared).toEqual([true]);
+  });
+
+  it("fails a task answer from a server that does not advertise the extension (caps=-tasks)", async () => {
+    const { check, present, declared } = await run({
       fixture: true,
       resultTypes: { "tools/call": "task" },
     });
@@ -146,6 +250,7 @@ describe("check 23 and tool results", () => {
     expect(check.error?.message).toContain(
       'tools/call: "task", but the server does not advertise the tasks extension'
     );
+    expect(present?.status).toBe("passed");
   });
 
   it("fails a task answer to a tools/call that did not declare the extension, even when advertised", async () => {
@@ -170,23 +275,34 @@ describe("check 23 and tool results", () => {
     });
   });
 
-  it("fails a tool result with no resultType", async () => {
-    const { check } = await run({
+  it("leaves a tool result with no resultType to check 23", async () => {
+    const { check, present } = await run({
       fixture: true,
       resultTypes: { "tools/call": "" },
     });
-    expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain("tools/call");
+    expect(check.status).toBe("passed");
+    expect(present?.status).toBe("failed");
+    expect(present?.error?.message).toContain("tools/call");
   });
 
-  it("fails a resultType that is not a string, and still returns the report", async () => {
-    // `String()` on this object throws; the value is shown as JSON instead.
+  it("grades a tool result's value even when no other result carries one", async () => {
     const { check } = await run({
+      fixture: true,
+      omit: true,
+      resultTypes: { "tools/call": "partial" },
+    });
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain('tools/call: "partial"');
+  });
+
+  it("check 23 fails a resultType that is not a string, and still returns the report", async () => {
+    // `String()` on this object throws; the value is shown as JSON instead.
+    const { present } = await run({
       fixture: true,
       resultTypes: { "tools/call": { toString: null } },
     });
-    expect(check.status).toBe("failed");
-    expect(check.details?.resultTypes).toMatchObject({
+    expect(present?.status).toBe("failed");
+    expect(present?.details?.resultTypes).toMatchObject({
       "tools/call": '{"toString":null}',
     });
   });
@@ -194,7 +310,7 @@ describe("check 23 and tool results", () => {
 
 /**
  * The server canvas runs only passive and read-only checks in the
- * background. Check 23 calls the operator's tool fixtures, so it is
+ * background. Both checks call the operator's tool fixtures, so they are
  * side-effecting, and a background selection must send no tool call even
  * when fixtures are configured.
  */
@@ -206,6 +322,7 @@ describe("a background-safe selection with tool fixtures", () => {
       Object.keys(PROTOCOL_CHECK_INTRUSIVENESS) as MCPCheckId[]
     ).filter((id) => isBackgroundSafeCheck(checkRef("protocol", id)));
     expect(backgroundSafe).not.toContain(ID);
+    expect(backgroundSafe).not.toContain(PRESENT);
 
     await new MCPConformanceTest({
       serverUrl: "http://localhost/mcp",

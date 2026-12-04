@@ -96,9 +96,8 @@ import {
 import { scanXMcpHeaderDeclarations } from "../../mcp-client-manager/mcp-header-mirror.js";
 import { MCP_TASKS_EXTENSION_ID } from "../../mcp-client-manager/tasks-dispatch.js";
 import {
-  advertisesTasks,
-  resultTypeFailureMessage,
-  resultTypeProblem,
+  runResultTypeCheck,
+  runResultTypeKnownCheck,
 } from "./result-type.js";
 import {
   templateMayMatch,
@@ -234,7 +233,14 @@ const MODERN_CHECK_METADATA = {
     category: "protocol",
     title: "Modern Result Type",
     description:
-      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
+      "Every modern result carries the wire member resultType. Tool results the run already got are read too.",
+  },
+  "modern-result-type-known": {
+    id: "modern-result-type-known",
+    category: "protocol",
+    title: "Known Result Types",
+    description:
+      "Every modern resultType is a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     id: "modern-cacheable-result-hints",
@@ -524,6 +530,12 @@ interface ModernRunState {
    * is not zero, `toolsWalk` is newer than the client's own snapshot.
    */
   toolsRelisted: number;
+  /**
+   * Whether the operator's tool fixtures were already sent with the tasks
+   * extension declared. Both resultType checks need those answers; one call
+   * per fixture is enough for both.
+   */
+  toolFixturesSentDeclaringTasks?: boolean;
 }
 
 /** One raw `tools/list` walk, recorded like every other probe. */
@@ -796,18 +808,20 @@ async function collectCacheableResults(
 }
 
 /**
- * In an explicit run, check 23 sends the operator's `toolCalls` fixtures with
- * the tasks extension declared, the one request a server may answer with
- * `resultType: "task"` (tasks.md:61). The answers are recorded, and check 23
- * grades every recorded `tools/call` once all families have run
- * (`withRecordedToolCallResultTypes`), so a "task" from a server that does not
- * advertise the extension fails it (catalog 23.F2). A background run carries
- * no fixtures and sends nothing here.
+ * In an explicit run, the resultType checks (23 and S041) send the operator's
+ * `toolCalls` fixtures with the tasks extension declared, the one request a
+ * server may answer with `resultType: "task"` (tasks.md:61), once per run.
+ * The answers are recorded, and both checks grade every recorded `tools/call`
+ * once all families have run (`withRecordedToolCallResultTypes`), so a "task"
+ * from a server that does not advertise the extension fails S041. A
+ * background run carries no fixtures and sends nothing here.
  */
 async function callToolFixturesDeclaringTasks(
   ctx: RawHttpCheckContext,
   state: ModernRunState
 ): Promise<void> {
+  if (state.toolFixturesSentDeclaringTasks) return;
+  state.toolFixturesSentDeclaringTasks = true;
   for (const [index, fixture] of ctx.config.fixtures.toolCalls.entries()) {
     try {
       await modernToolCall(ctx, state, {
@@ -822,52 +836,6 @@ async function callToolFixturesDeclaringTasks(
       ctx.config.signal?.throwIfAborted();
     }
   }
-}
-
-function runResultTypeCheck(
-  probes: Array<{ method: string; result: RawHttpResult }>,
-  startedAt: number
-): MCPCheckResult {
-  const meta = MODERN_CHECK_METADATA["modern-result-type-present"];
-  const missing: string[] = [];
-  const invalid: Array<{ method: string; problem: string }> = [];
-  const observed: Record<string, unknown> = {};
-  // Whether a tools/call may answer "task" depends on what discovery
-  // advertises; discovery and the lists only ever take the core values.
-  const discover = probes.find(({ method }) => method === "server/discover");
-  const tasksAdvertised = advertisesTasks(
-    discover ? advertisedCapabilities(discover.result) : {}
-  );
-
-  for (const { method, result } of probes) {
-    const payload = jsonRpcResult(result);
-    if (!payload) {
-      continue;
-    }
-    const resultType = payload.resultType;
-    observed[method] = resultType;
-    if (method === "server/discover") requireCompleteDiscovery(payload);
-    const problem = resultTypeProblem(resultType, { method, tasksAdvertised });
-    if (problem === "missing") missing.push(method);
-    else if (problem) invalid.push({ method, problem });
-  }
-
-  if (Object.keys(observed).length === 0) {
-    return couldNotRunResult(
-      meta,
-      "No modern result could be obtained to inspect for resultType"
-    );
-  }
-
-  const details = { resultTypes: observed, tasksAdvertised };
-  return missing.length > 0 || invalid.length > 0
-    ? failedResult(
-        meta,
-        Date.now() - startedAt,
-        resultTypeFailureMessage(missing, invalid),
-        details
-      )
-    : passedResult(meta, Date.now() - startedAt, details);
 }
 
 function runCacheHintsCheck(
@@ -2269,6 +2237,7 @@ async function runResourceNotFoundCheck(
         meta,
         Date.now() - startedAt,
         `Reading an unknown resource was not rejected as required: ${problems.join(
+
           "; "
         )}`,
         details
@@ -2346,7 +2315,6 @@ function unavailableLogProbe(
   }
   return undefined;
 }
-
 
 async function runLogLevelCheck(
   ctx: RawHttpCheckContext,
@@ -2888,10 +2856,31 @@ async function runModernCheck(
       return await runServerDiscoverCheck(ctx, state);
     case "modern-result-type-present": {
       const result = blamedOnDiscover(
-        runResultTypeCheck(await cacheableProbes(), startedAt),
+        runResultTypeCheck(
+          MODERN_CHECK_METADATA["modern-result-type-present"],
+          await cacheableProbes(),
+          startedAt
+        ),
         state
       );
       if (result.status === "passed" || result.status === "failed") {
+        await callToolFixturesDeclaringTasks(ctx, state);
+      }
+      return result;
+    }
+    case "modern-result-type-known": {
+      const result = blamedOnDiscover(
+        runResultTypeKnownCheck(
+          MODERN_CHECK_METADATA["modern-result-type-known"],
+          await cacheableProbes(),
+          startedAt
+        ),
+        state
+      );
+      if (
+        result.status !== "skipped" ||
+        result.skipReason !== "could-not-run"
+      ) {
         await callToolFixturesDeclaringTasks(ctx, state);
       }
       return result;
@@ -3159,8 +3148,14 @@ export async function runModernChecks(
       );
     } catch (error) {
       ctx.config.signal?.throwIfAborted();
-      if (error instanceof DiscoveryResultError && id !== "modern-result-type-present") {
-        results.push(couldNotRunResult(MODERN_CHECK_METADATA[id], error.message));
+      if (
+        error instanceof DiscoveryResultError &&
+        id !== "modern-result-type-present" &&
+        id !== "modern-result-type-known"
+      ) {
+        results.push(
+          couldNotRunResult(MODERN_CHECK_METADATA[id], error.message)
+        );
         continue;
       }
       results.push(
