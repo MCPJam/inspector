@@ -160,6 +160,7 @@ export const ToolCalls: Story = {
       <ToolCallsPayloadInspector
         expected={expectedCalls}
         actual={observedCalls}
+        comparisonOptions={{ argumentMatching: "exact" }}
         traceMessages={[
           {
             role: "tool",

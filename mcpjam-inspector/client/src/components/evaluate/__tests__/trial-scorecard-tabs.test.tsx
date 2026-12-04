@@ -311,6 +311,31 @@ describe("TrialScorecard inspector and chain views", () => {
     );
   });
 
+  it("uses the failed evaluator and reason in the iteration banner", () => {
+    const reason = "The run never called get_me.";
+    renderInspector({
+      authored: authoredWithEvaluators,
+      steps: evaluatorSteps,
+      iteration: {
+        ...iteration(),
+        result: "failed",
+        metadata: {
+          stepResults: [
+            { stepId: "a1", stepIndex: 1, kind: "assert", status: "fail", reason },
+          ],
+        },
+      },
+    });
+
+    const banner = screen.getByTestId("iteration-verdict-band");
+    expect(banner).toHaveTextContent(reason);
+    expect(banner.querySelector("svg")).toHaveClass("lucide-circle-x");
+    const failedRow = screen.getAllByTestId("evaluator-result-option")
+      .find((option) => option.getAttribute("data-result-state") === "failed");
+    expect(failedRow).toHaveAccessibleName(/Failed/);
+    expect(failedRow?.querySelector("svg")).toHaveClass("lucide-circle-x");
+  });
+
   it("keeps not-applicable stage state explicit in the chain strip", async () => {
     const user = userEvent.setup();
     renderInspector({ chain: chain("notApplicable") });

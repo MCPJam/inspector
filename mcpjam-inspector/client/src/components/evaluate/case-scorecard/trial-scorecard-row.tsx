@@ -19,10 +19,10 @@ import {
   CircleHelp,
   Loader2,
   MinusCircle,
-  XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ResultBadge } from "@mcpjam/design-system/result-badge";
+import { OUTCOME_GLYPHS } from "@/components/evals/eval-outcome-banner";
 import { RoleChip } from "@/components/evals/scorer-role-control";
 import { BUILT_IN_BADGE } from "@/components/evals/runner-checks";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
@@ -45,10 +45,10 @@ export function resultGlyph(
 ): Glyph {
   switch (result.state) {
     case "passed":
-      return { Icon: CheckCircle2, cls: "text-success", label: "Passed", badgeTone: "passed" };
+      return { ...OUTCOME_GLYPHS.passed, label: "Passed", badgeTone: "passed" };
     case "failed":
       if (role === "required") {
-        return { Icon: XCircle, cls: "text-destructive", label: "Failed", badgeTone: "failed" };
+        return { ...OUTCOME_GLYPHS.failed, label: "Failed", badgeTone: "failed" };
       }
       // One advisory glyph. Warn and Report differed only by this icon and
       // its colour, and neither changed the iteration's verdict.
