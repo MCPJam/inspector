@@ -8,7 +8,7 @@ export function CreditRecoveryButton({
   organizationId,
   surface,
 }: {
-  organizationId?: string;
+  organizationId: string;
   surface?: MCPJamLimitSurface;
 }) {
   return (

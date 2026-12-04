@@ -43,7 +43,10 @@ import {
 import { SWARM_QUERIES } from "@/lib/swarm-api";
 import { useSwarmFundingPreview } from "@/hooks/use-swarm-funding-preview";
 import { useSwarmSponsorshipAllowance } from "@/hooks/use-swarm-sponsorship-allowance";
-import { useOutOfCreditsReason } from "@/hooks/useCreditBalance";
+import {
+  useCreditOrganizationId,
+  useOutOfCreditsReason,
+} from "@/hooks/useCreditBalance";
 import { NewSwarmConfirmFooter } from "@/components/swarms/new-swarm-confirm-footer";
 import { NewSwarmJudgeRow } from "@/components/swarms/new-swarm-judge-row";
 import {
@@ -1021,7 +1024,8 @@ export function NewSwarmConfirmStep({
   const previewSettling = structureLocked && fundingState.status === "loading";
   // Out of credits, a launch with no sponsored conversation could only be
   // refused, so Continue says so before the click.
-  const outOfCreditsReason = useOutOfCreditsReason(organizationId);
+  const creditOrganizationId = useCreditOrganizationId(organizationId);
+  const outOfCreditsReason = useOutOfCreditsReason(creditOrganizationId);
   const sponsorshipAllowance = useSwarmSponsorshipAllowance(
     outOfCreditsReason !== null,
   );
@@ -1503,7 +1507,7 @@ export function NewSwarmConfirmStep({
           errorMessage={errorMessage}
           launching={launching}
           launchBlockedReason={launchBlockedReason}
-          organizationId={organizationId}
+          organizationId={creditOrganizationId}
           launchDisabled={!canLaunch || previewSettling}
           onBack={onBack}
           onContinue={() =>

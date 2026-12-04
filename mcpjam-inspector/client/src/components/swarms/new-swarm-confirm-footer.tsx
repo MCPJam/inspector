@@ -105,7 +105,7 @@ export function NewSwarmConfirmFooter({
         >
           Back
         </Button>
-        {launchBlockedReason && !launching && (
+        {launchBlockedReason && organizationId && !launching && (
           <CreditRecoveryButton organizationId={organizationId} surface="swarm" />
         )}
         <DisabledReasonTooltip reason={launchBlockedReason} variant="muted">

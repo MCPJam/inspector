@@ -197,6 +197,13 @@ export function isOutOfCredits(
   return balance.freeDailyCreditsRemaining <= 0 && paidRemaining <= 0;
 }
 
+export function useCreditOrganizationId(
+  organizationId?: string | null,
+): string | undefined {
+  const { user } = useAuth();
+  return organizationId ?? readStoredActiveOrganizationId(user?.id ?? null);
+}
+
 /**
  * Convenience hook over useCreditBalance that returns just the "out of
  * credits" boolean for the active organization — used to gray out
@@ -207,9 +214,7 @@ export function isOutOfCredits(
  * locks immediately instead of waiting for the balance query to catch up.
  */
 export function useOutOfCredits(organizationId?: string | null): boolean {
-  const { user } = useAuth();
-  const resolvedOrganizationId =
-    organizationId ?? (user ? readStoredActiveOrganizationId(user.id) : null);
+  const resolvedOrganizationId = useCreditOrganizationId(organizationId);
   const { balance } = useCreditBalance({
     organizationId: resolvedOrganizationId,
     includeGuests: true,
@@ -266,11 +271,10 @@ export function useOutOfCredits(organizationId?: string | null): boolean {
 export function useOutOfCreditsReason(
   organizationId?: string | null,
 ): string | null {
-  const outOfCredits = useOutOfCredits(organizationId);
-  const { user } = useAuth();
+  const resolvedOrganizationId = useCreditOrganizationId(organizationId);
+  const outOfCredits = useOutOfCredits(resolvedOrganizationId);
   const { balance } = useCreditBalance({
-    organizationId:
-      organizationId ?? (user ? readStoredActiveOrganizationId(user.id) : null),
+    organizationId: resolvedOrganizationId,
     includeGuests: true,
   });
   if (!outOfCredits) return null;

@@ -572,11 +572,14 @@ export function SuiteRunReviewContent({
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            {!blockedReason && scopedPreflight?.outOfCreditsReason && !starting && (
-              <CreditRecoveryButton
-                organizationId={scopedPreflight.organizationId}
-              />
-            )}
+            {!blockedReason &&
+              scopedPreflight?.outOfCreditsReason &&
+              scopedPreflight.organizationId &&
+              !starting && (
+                <CreditRecoveryButton
+                  organizationId={scopedPreflight.organizationId}
+                />
+              )}
             <Button
               className="flex-1"
               disabled={

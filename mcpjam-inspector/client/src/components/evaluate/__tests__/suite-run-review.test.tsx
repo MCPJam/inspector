@@ -56,6 +56,14 @@ describe("suite run review", () => {
     }));
     expect(props.onStart).not.toHaveBeenCalled();
     expect(props.onClose).not.toHaveBeenCalled();
+    rerender(
+      <SuiteRunReviewContent
+        {...props}
+        preflight={{ ...props.preflight, organizationId: undefined }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "See credit options" })).toBeNull();
     rerender(<SuiteRunReviewContent {...props} disabledReason="A run is already in progress." />);
     expect(screen.queryByRole("button", { name: "See credit options" })).toBeNull();
     notifyLimitHit.mockRestore();
