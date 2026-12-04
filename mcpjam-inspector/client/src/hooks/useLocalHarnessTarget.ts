@@ -1103,8 +1103,12 @@ export function useLocalHarnessController(
   // closure. A transport built before Allow, before a sign-out, or before an
   // expiry holds a value that was true then; the send has to know what is true
   // now.
+  const ownershipUnprovableRef = useRef(false);
+  ownershipUnprovableRef.current = availability?.status === "ownership-unprovable";
   const resolveSendTarget = useCallback(() => {
-    if (!offerable || !inScope || !projectId || availability?.preferredVenue === "hosted") return null;
+    if (!offerable || !inScope || !projectId ||
+        availability?.preferredVenue === "hosted" ||
+        ownershipUnprovableRef.current) return null;
     if (userKey === null || userKey === undefined) return null;
     const fresh = parseStoredLocalHarnessConsent(
       readLocalHarnessConsentSnapshot(projectId, harnessId),

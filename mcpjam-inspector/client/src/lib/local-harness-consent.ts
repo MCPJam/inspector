@@ -739,11 +739,11 @@ export async function stopAllLocalHarnessSessions(): Promise<boolean> {
 }
 
 /** Durable authorization lives on the server; this cache is only a launch credential. */
-export async function ensureLocalHarnessReady(projectId: string, setup = false, signal?: AbortSignal, onProgress?: (message: string) => void, harnessId: LocalHarnessClientId = DEFAULT_LOCAL_HARNESS_ID): Promise<StoredLocalHarnessConsent> {
+export async function ensureLocalHarnessReady(projectId: string, setup = false, signal?: AbortSignal, onProgress?: (message: string) => void, harnessId: LocalHarnessClientId = DEFAULT_LOCAL_HARNESS_ID, workspaceGrantId?: string): Promise<StoredLocalHarnessConsent> {
   const name = LOCAL_HARNESS_CLIENT_NAMES[harnessId];
   const response = await authFetch(`/api/mcp/local-harness/${setup ? "setup" : "readiness"}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ projectId, ...(harnessId !== DEFAULT_LOCAL_HARNESS_ID ? { harnessId } : {}), ...(setup ? { accepted: true } : {}) }),
+    body: JSON.stringify({ projectId, ...(harnessId !== DEFAULT_LOCAL_HARNESS_ID ? { harnessId } : {}), ...(setup ? { accepted: true, workspaceGrantId } : {}) }),
     signal,
   });
   const result = await response.json();

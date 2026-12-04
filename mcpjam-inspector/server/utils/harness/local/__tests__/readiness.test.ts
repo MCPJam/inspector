@@ -3,6 +3,8 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(), actor: vi.fn(), authorization: vi.fn(), grant: vi.fn(), rollout: vi.fn(),
   status: vi.fn(), install: vi.fn(), register: vi.fn(), rolloutAnswer: vi.fn(),
   workspace: vi.fn(async () => ({ ok: true, grant: { workspaceGrantId: "set-up-workspace" } })),
+  resolveWorkspace: vi.fn(),
+  authorize: vi.fn(),
   background: vi.fn(async () => ({ kind: "started" })), policy: vi.fn(() => "auto"),
   refresh: vi.fn(async () => ({ state: "skipped", list: null })),
 }));
@@ -11,7 +13,7 @@ vi.mock("convex/browser", () => ({ ConvexHttpClient: class { setAuth() {} query 
 const killSwitch = vi.hoisted(() => ({ enabled: true }));
 vi.mock("../../../../config.js", () => ({ HOSTED_MODE: false, get LOCAL_HARNESS_ENABLED() { return killSwitch.enabled; } }));
 vi.mock("../acting-user.js", () => ({ resolveLocalHarnessActor: mocks.actor }));
-vi.mock("../authorization.js", () => ({ readLocalHarnessAuthorization: mocks.authorization, authorizeLocalHarness: vi.fn() }));
+vi.mock("../authorization.js", () => ({ readLocalHarnessAuthorization: mocks.authorization, authorizeLocalHarness: mocks.authorize }));
 vi.mock("../../../analytics.js", () => ({ evaluateLocalHarnessRollout: mocks.rollout, localHarnessRolloutAnswer: mocks.rolloutAnswer }));
 const flagSource = vi.hoisted(() => ({ kind: "posthog" as "posthog" | "off" | "file" }));
 vi.mock("../../../feature-flag-source.js", async (original) => ({
@@ -29,7 +31,7 @@ const grantStore = vi.hoisted(() => ({
 vi.mock("../grants.js", () => ({
   getLocalMachineId: async () => "machine", grantLocalHarnessConsent: mocks.grant,
   localHarnessStateRoot: () => "/unused", registerWorkspaceGrant: mocks.workspace,
-  resolveWorkspaceGrant: async () => ({ ok: true, canonicalPath: "/workspace" }),
+  resolveWorkspaceGrant: mocks.resolveWorkspace,
   hashGrantBinding: (binding: unknown) => JSON.stringify(binding),
   verifyLocalHarnessGrant: grantStore.verify,
 }));
@@ -54,6 +56,7 @@ beforeEach(() => {
   mocks.query.mockImplementation(async (name: string) => name === "projects:getMyProjects" ? [{ _id: "project" }] : { externalId: "user" });
   mocks.rollout.mockResolvedValue(true);
   mocks.authorization.mockResolvedValue({ workspaceGrantId: "saved-workspace" });
+  mocks.resolveWorkspace.mockResolvedValue({ ok: true, canonicalPath: "/workspace" });
   mocks.status.mockResolvedValue({ state: "ready", runtimeRoot: "/runtime", packVersion: "1" });
   mocks.register.mockResolvedValue({ ok: true, keyId: "registered" });
   mocks.grant.mockResolvedValue({ grantId: "fresh-grant", token: "fresh-token", expiresAt: "2099-01-01" });
@@ -313,6 +316,37 @@ describe("a turn never waits on a download it does not need", () => {
     mocks.install.mockResolvedValue({ state: "ready", runtimeRoot: "/runtime", packVersion: "1", digest: "sha256:new" });
     await setupLocalHarness({ bearer: "session", projectId: "project", workspacePath: "/workspace" });
     expect(mocks.install).toHaveBeenCalledWith({ harnessId: "claude-code", trigger: "gesture" });
+  });
+
+  it("repairs a missing pack using the custom folder in the existing authorization", async () => {
+    mocks.authorization.mockResolvedValue({ workspaceGrantId: "custom-folder" });
+    mocks.status.mockResolvedValue({ state: "absent", packVersion: "1" });
+    mocks.install.mockResolvedValue({ state: "ready", runtimeRoot: "/runtime", packVersion: "1", digest: "sha256:new" });
+    const ready = await ensureLocalHarnessTarget({ bearer: "session", projectId: "project", scope: "attended" });
+    expect(ready.target.workspaceGrantId).toBe("custom-folder");
+    expect(mocks.resolveWorkspace).toHaveBeenCalledWith("custom-folder");
+    expect(mocks.authorize).not.toHaveBeenCalled();
+    expect(mocks.workspace).not.toHaveBeenCalled();
+  });
+
+  it("persists the selected folder during first-time setup", async () => {
+    mocks.authorization.mockResolvedValue({ workspaceGrantId: "chosen-workspace" });
+    const ready = await setupLocalHarness({ bearer: "session", projectId: "project", workspaceGrantId: "chosen-workspace" });
+    expect(mocks.resolveWorkspace).toHaveBeenCalledWith("chosen-workspace");
+    expect(mocks.authorize).toHaveBeenCalledWith({
+      userId: "authkit:user", machineId: "machine", projectId: "project",
+      workspaceGrantId: "chosen-workspace", harnessId: "claude-code",
+    });
+    expect(mocks.workspace).not.toHaveBeenCalled();
+    expect(ready.target.workspaceGrantId).toBe("chosen-workspace");
+  });
+
+  it("refuses an unavailable folder before granting setup", async () => {
+    mocks.resolveWorkspace.mockResolvedValueOnce({ ok: false, message: "The folder is no longer available." });
+    await expect(setupLocalHarness({ bearer: "session", projectId: "project", workspaceGrantId: "stale" }))
+      .rejects.toThrow("The folder is no longer available.");
+    expect(mocks.authorize).not.toHaveBeenCalled();
+    expect(mocks.install).not.toHaveBeenCalled();
   });
 
   it("installs nothing under an administrator's manual update policy", async () => {

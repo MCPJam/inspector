@@ -89,22 +89,36 @@ export class LocalAutoApproveConsentRequiredError extends Error {
   constructor() { super("Allow commands without asking before turning Tool Approval off on this computer."); }
 }
 
-export async function setupLocalHarness(args: { bearer: string; projectId: string; workspacePath?: string; waitForInstall?: boolean; harnessId?: SupportedLocalHarnessId }) {
+export async function setupLocalHarness(args: { bearer: string; projectId: string; workspacePath?: string; workspaceGrantId?: string; waitForInstall?: boolean; harnessId?: SupportedLocalHarnessId }) {
   const harnessId = args.harnessId ?? DEFAULT_LOCAL_HARNESS_ID;
   const actor = await verifyLocalHarnessMember(args.bearer, args.projectId, undefined, harnessId);
   const machineId = await getLocalMachineId();
-  let path = args.workspacePath;
-  if (!path) {
-    path = join(homedir(), ".mcpjam", "harness-workspaces", createHash("sha256").update(args.projectId).digest("hex").slice(0, 24));
-    await mkdir(path, { recursive: true, mode: 0o700 });
+  let workspaceGrantId = args.workspaceGrantId;
+  if (workspaceGrantId !== undefined) {
+    const workspace = await resolveWorkspaceGrant(workspaceGrantId);
+    if (!workspace.ok) throw new Error(workspace.message);
+  } else {
+    let path = args.workspacePath;
+    if (!path) {
+      path = join(homedir(), ".mcpjam", "harness-workspaces", createHash("sha256").update(args.projectId).digest("hex").slice(0, 24));
+      await mkdir(path, { recursive: true, mode: 0o700 });
+    }
+    const workspace = await registerWorkspaceGrant(path);
+    if (!workspace.ok) throw new Error(workspace.message);
+    workspaceGrantId = workspace.grant.workspaceGrantId;
   }
-  const workspace = await registerWorkspaceGrant(path);
-  if (!workspace.ok) throw new Error(workspace.message);
   // Persist intent before downloading so reload/restart can safely finish setup.
-  await authorizeLocalHarness({ userId: actor.userId, machineId, projectId: args.projectId, workspaceGrantId: workspace.grant.workspaceGrantId, harnessId });
+  await authorizeLocalHarness({ userId: actor.userId, machineId, projectId: args.projectId, workspaceGrantId, harnessId });
   // Setup is the user's explicit gesture: it never backs off the way a
   // background readiness check does after a failed attempt.
-  return ensureLocalHarnessTarget({ ...args, harnessId, scope: "attended", trigger: "gesture" });
+  return ensureLocalHarnessTarget({
+    bearer: args.bearer,
+    projectId: args.projectId,
+    waitForInstall: args.waitForInstall,
+    harnessId,
+    scope: "attended",
+    trigger: "gesture",
+  });
 }
 
 export async function ensureLocalHarnessTarget(args: {

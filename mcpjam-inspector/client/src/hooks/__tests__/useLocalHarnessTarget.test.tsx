@@ -419,17 +419,20 @@ describe("phases", () => {
       runtimeRoot: "C:\\runtime",
       digest: DIGEST,
     } as const;
+    const cachedGrant = storedConsent({ serverAuthorized: true, token: "" });
+    localStorage.setItem(localHarnessConsentStorageKey(PROJECT), JSON.stringify(cachedGrant));
     fetchAvailabilityMock
       .mockResolvedValueOnce({
         ok: true,
         availability: {
           ...windowsWithoutOwnershipProof,
+          preferredVenue: "local",
           runtimeStatus: { state: "verifying", packVersion: "3.4.0" },
         },
       })
       .mockResolvedValue({
         ok: true,
-        availability: { ...windowsWithoutOwnershipProof, runtimeStatus: ready },
+        availability: { ...windowsWithoutOwnershipProof, preferredVenue: "local", runtimeStatus: ready },
       });
     fetchRuntimeStatusMock.mockResolvedValue({ ok: true, status: ready });
 
@@ -439,8 +442,28 @@ describe("phases", () => {
       timeout: 4_000,
     });
     expect(fetchAvailabilityMock).toHaveBeenCalledTimes(2);
+    expect(result.current.requestedTarget).toBe("local-native");
+    expect(result.current.runtimeStatus).toEqual(ready);
+    expect(result.current.consent).toMatchObject(cachedGrant);
     expect(result.current.reason).toBe(windowsWithoutOwnershipProof.message);
     expect(result.current.resolveSendTarget()).toBeNull();
+
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: { ...AVAILABILITY, platform: "win32", runtimeStatus: ready },
+    });
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.phase).toBe("ready"));
+    const resolveFromReady = result.current.resolveSendTarget;
+    expect(resolveFromReady()).toMatchObject({ target: cachedGrant.target });
+
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: { ...windowsWithoutOwnershipProof, preferredVenue: "local", runtimeStatus: ready },
+    });
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.phase).toBe("unavailable"));
+    expect(resolveFromReady()).toBeNull();
   });
 
   it("asks for sign-in on a 401, not 'unavailable'", async () => {
