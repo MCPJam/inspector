@@ -9,9 +9,10 @@ import { useEffect, useRef, useState } from "react";
  * Shows the exact host the user is on and the one env var that unblocks it, so
  * they can self-serve rather than dead-end.
  *
- * Rendered from the bootstrap catch in `main.tsx` BEFORE the app/providers
- * mount, so it is intentionally self-contained: inline styles (no dependency
- * on app CSS having applied) and no router/provider context.
+ * Rendered from the bootstrap catch in `app-bootstrap.tsx` BEFORE the
+ * app/providers mount, so it is intentionally self-contained: inline styles
+ * and no router/provider context. The app CSS, Tailwind's preflight included,
+ * is already loaded, so the logo is a block box and needs auto margins.
  */
 export function NetworkAccessError() {
   // `host` includes the port (what the user typed); the allowlist compares on
