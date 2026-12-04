@@ -79,7 +79,7 @@ function ToolOutput({ call, isLoading }: { call: ToolCallPayloadItem; isLoading:
               aria-pressed={showFullRecord}
               onClick={() => setShowFullRecord((value) => !value)}
             >
-              Full record
+              Full payload
             </Button>
           )}
         </div>

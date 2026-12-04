@@ -116,7 +116,7 @@ describe("ToolCallsPayloadInspector", () => {
     expect(within(outputPane).getByTestId("json-editor")).not.toHaveTextContent(
       "second output",
     );
-    const fullRecord = within(outputPane).getByRole("button", { name: "Full record" });
+    const fullRecord = within(outputPane).getByRole("button", { name: "Full payload" });
     expect(fullRecord).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(fullRecord);
     expect(fullRecord).toHaveAttribute("aria-pressed", "true");
@@ -125,7 +125,7 @@ describe("ToolCallsPayloadInspector", () => {
 
     fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Tool result" }));
     const secondOutputPane = within(cards[1]).getByTestId("tool-call-output-pane");
-    expect(within(secondOutputPane).getByRole("button", { name: "Full record" }))
+    expect(within(secondOutputPane).getByRole("button", { name: "Full payload" }))
       .toHaveAttribute("aria-pressed", "false");
     expect(within(secondOutputPane).getByTestId("json-editor")).toHaveTextContent(
       "second output",
@@ -163,7 +163,7 @@ describe("ToolCallsPayloadInspector", () => {
     const card = screen.getByTestId("tool-call-payload-card");
     fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
     const outputPane = within(card).getByTestId("tool-call-output-pane");
-    const fullRecord = within(outputPane).getByRole("button", { name: "Full record" });
+    const fullRecord = within(outputPane).getByRole("button", { name: "Full payload" });
     const editor = within(outputPane).getByTestId("json-editor");
     const primaryText = editor.textContent ?? "";
     expect(primaryText).toContain("canonical result");
@@ -234,7 +234,7 @@ describe("ToolCallsPayloadInspector", () => {
     const outputPane = within(card).getByTestId("tool-call-output-pane");
     expect(within(outputPane).getByText("No output recorded for this call.")).toBeInTheDocument();
     expect(within(outputPane).queryByTestId("json-editor")).toBeNull();
-    expect(within(outputPane).queryByRole("button", { name: "Full record" })).toBeNull();
+    expect(within(outputPane).queryByRole("button", { name: "Full payload" })).toBeNull();
     expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent(
       "Execution status unavailable",
     );
@@ -287,7 +287,7 @@ describe("ToolCallsPayloadInspector", () => {
     );
     fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
     const outputPane = within(card).getByTestId("tool-call-output-pane");
-    const fullRecord = within(outputPane).getByRole("button", { name: "Full record" });
+    const fullRecord = within(outputPane).getByRole("button", { name: "Full payload" });
     const editor = within(outputPane).getByTestId("json-editor");
     expect(editor).toHaveTextContent("stored failure payload");
     fireEvent.click(fullRecord);
