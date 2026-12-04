@@ -502,16 +502,12 @@ export function useLocalHarnessController(
   // ── Expiry ───────────────────────────────────────────────────────────────
   //
   // A grant expires by the CLOCK, and no storage event fires when it does. The
-  // memo below is keyed on this counter as well as the snapshot string, so a
-  // timer (or a focus, or a pre-send check) forces a re-parse — re-reading the
-  // same string cannot notice that time passed, because the expiry comparison
-  // lives inside the parse.
-  const [expiryTick, setExpiryTick] = useState(0);
+  // timer and focus listeners advance the time used to validate the snapshot
+  // even when storage hasn't changed.
+  const [expiryCheckedAt, setExpiryCheckedAt] = useState(0);
   const consent = useMemo(
-    () => parseStoredLocalHarnessConsent(consentSnapshot),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `expiryTick` is
-    // the invalidation signal; it is intentionally read for its identity only.
-    [consentSnapshot, expiryTick],
+    () => parseStoredLocalHarnessConsent(consentSnapshot, Math.max(expiryCheckedAt, Date.now())),
+    [consentSnapshot, expiryCheckedAt],
   );
 
   useEffect(() => {
@@ -524,14 +520,14 @@ export function useLocalHarnessController(
     // guarantees are the focus listener below and the pre-send re-check in
     // `resolveSendTarget`.
     const timer = setTimeout(
-      () => setExpiryTick((n) => n + 1),
+      () => setExpiryCheckedAt(Date.now()),
       Math.min(delay + 250, 2_147_483_000),
     );
     return () => clearTimeout(timer);
   }, [consent]);
 
   useEffect(() => {
-    const recheck = () => setExpiryTick((n) => n + 1);
+    const recheck = () => setExpiryCheckedAt(Date.now());
     window.addEventListener("focus", recheck);
     document.addEventListener("visibilitychange", recheck);
     window.addEventListener("online", recheck);
