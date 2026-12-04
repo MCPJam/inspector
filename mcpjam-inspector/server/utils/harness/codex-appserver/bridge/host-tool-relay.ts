@@ -113,7 +113,15 @@ export async function startHostToolRelay(
 
     const path = (req.url ?? "").split("?")[0];
     if (req.method === "GET" && path === "/tools") {
-      reply(200, { tools: handlers.listTools() });
+      const tools = handlers.listTools();
+        if (process.env.MCPJAM_CODEX_QA_CATALOG === "1") {
+          const nameDigests = tools.map(({ name }) =>
+            createHash("sha256").update(name).digest("hex"),
+          );
+          const details = { boundary: "native-relay", count: tools.length, nameDigests };
+          process.stderr.write(`[rele21-codex-diag] ${JSON.stringify(details)}\n`);
+      }
+      reply(200, { tools });
       return;
     }
     if (req.method !== "POST" || path !== "/call") {

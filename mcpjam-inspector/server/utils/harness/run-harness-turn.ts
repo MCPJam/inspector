@@ -197,6 +197,10 @@ import {
   projectSelectedMcpServersAsHostTools,
   type HostExecutedMcpProjection,
 } from "./host-executed-mcp-tools.js";
+import {
+  codexQaDiagnosticEnabled,
+  recordCodexQaCatalog,
+} from "./codex-appserver/codex-qa-diagnostic.js";
 import { identifyHarnessTool } from "./harness-tool-names.js";
 import {
   logPluginSkillDelivery,
@@ -1925,6 +1929,11 @@ export async function runHarnessTurn(
         }),
         laneId: () => continuity?.laneId, sources: retainedResourceSources, refused: retainedResourceRefusals, turnId,
       });
+      const captureCodexCatalog =
+        harness === "codex" &&
+        options.harnessApiApproval !== undefined &&
+        codexQaDiagnosticEnabled();
+      if (captureCodexCatalog) recordCodexQaCatalog("selected-servers", selectedServers ?? []);
       const hostExecutedMcp: HostExecutedMcpProjection =
         !nativeMcpDelivery && (selectedServers?.length ?? 0) > 0
           ? await projectSelectedMcpServersAsHostTools({
@@ -3084,7 +3093,10 @@ export async function runHarnessTurn(
         // broker leases. Its next model request needs a fresh connection.
         const codexApiApproval = harnessAdapter.id === "codex" && options.harnessApiApproval !== undefined;
         auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexApiApproval);
-        if (codexApiApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
+        if (codexApiApproval) auth = {
+          ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1",
+          ...(captureCodexCatalog ? { MCPJAM_CODEX_QA_CATALOG: "1" } : {}),
+        };
         if (harnessAdapter.id === "opencode" && options.harnessApiApproval !== undefined)
           auth = { ...auth, MCPJAM_OPENCODE_API_APPROVAL: "1" };
         modelEndpoint = org.brokeredEndpoint;
@@ -3373,6 +3385,21 @@ export async function runHarnessTurn(
         hostExecutedTools,
         commandGate,
       );
+      if (captureCodexCatalog) {
+        const connections = (selectedServers ?? []).flatMap((serverId) =>
+          accountGroups?.[serverId]?.map(({ key }) => key) ?? [serverId],
+        );
+        const catalogs = connections.flatMap((connection) => {
+          const catalog = mcpClientManager.getCapturedToolDeclarations(connection);
+          return catalog ? [catalog] : [];
+        });
+        recordCodexQaCatalog(
+          "selected-server-tools",
+          catalogs.flatMap(({ tools }) => tools.map(({ name }) => name)),
+        );
+        recordCodexQaCatalog("host-projection", Object.keys(hostExecutedMcp.tools));
+        recordCodexQaCatalog("host-catalog", Object.keys(hostExecutedTools));
+      }
       const skillsHome = localPrepared?.homeDir ?? HOME_ROOT;
       const agent = new HarnessAgent({
         harness: harnessRuntime,
@@ -4908,6 +4935,15 @@ export async function runHarnessTurn(
           await harnessBootstrapObservation(sandbox),
           harnessAdapter.pinnedRuntimeVersion,
         );
+        if (captureCodexCatalog) {
+          recordCodexQaCatalog(
+            "runtime-recipe",
+            [
+              bootstrapLog.context.harnessRecipeIdentity,
+              harnessAdapter.pinnedRuntimeVersion,
+            ].filter((identity): identity is string => identity !== undefined),
+          );
+        }
         // Values inlined into the message — the console drops the 2nd arg.
         logger.info(
           `[harness][timing] claim=${tClaim - tStart}ms boxWake=${
