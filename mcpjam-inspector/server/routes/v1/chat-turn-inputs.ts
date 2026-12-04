@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { makeFunctionReference } from "convex/server";
 import type { CallToolResult } from "@modelcontextprotocol/client";
-import { resumeInputRequiredOperation } from "@mcpjam/sdk";
+import { describeMcpCall, resumeInputRequiredOperation } from "@mcpjam/sdk";
 import { z } from "zod";
 import { WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import { selectLocalMrtrSchema, validateLocalMrtrAnswer } from "../mcp/local-mrtr-forms.js";
@@ -176,7 +176,8 @@ async function driveFormRound(c: Context, target: ResumeTarget, input: z.infer<t
         try {
           await manager.assertMrtrToolOutputSchema(serverId, name, leg.result);
           return leg;
-        } catch {
+        } catch (error) {
+          if (describeMcpCall({ error }).errorType !== "output_schema_error") throw error;
           // The server completed this call. Deliver a tool error on the same
           // call instead of saving the invalid payload or retrying a write.
           return {

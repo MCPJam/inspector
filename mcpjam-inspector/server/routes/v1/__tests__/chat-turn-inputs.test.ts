@@ -89,7 +89,6 @@ afterEach(() => {
 
 function fixture(resumeTurn = vi.fn(async () => new Response(null, { status: 200 }))) {
   const app = new Hono();
-  app.onError((error) => { throw error; });
   registerApiTurnInputs(app, resumeTurn);
   return app;
 }
@@ -167,10 +166,16 @@ describe("API turn form inputs", () => {
       };
       if (request.method === "server/discover")
         return Response.json({ jsonrpc: "2.0", id: request.id, result });
-      if (request.method === "tools/call")
+      if (request.method === "tools/call") {
+        const reply = request.params.requestState === "opaque-state"
+          ? { resultType: "input_required", requestState: "wire-only /+=" }
+          : request.params.requestState === "wire-only /+="
+            ? { ...resultPayload, resultType: "complete" }
+            : { content: [], structuredContent: { written: 1 }, resultType: "complete" };
         return Response.json({
-          jsonrpc: "2.0", id: request.id, result: { ...resultPayload, resultType: "complete" },
+          jsonrpc: "2.0", id: request.id, result: reply,
         });
+      }
       return Response.json({
         jsonrpc: "2.0", id: request.id,
         result: { ...result, tools: [{
@@ -199,6 +204,9 @@ describe("API turn form inputs", () => {
     let fingerprint: string;
     try {
       await original.listTools("server");
+      const originalClient = await original.ensureManagedClient("server");
+      if (!originalClient) throw new Error("Missing original MCP client");
+      await originalClient.callTool({ name: "input", arguments: { region: "west" } });
       originalInfo = original.getInitializationInfo("server");
       fingerprint = computeMrtrBindingFingerprint({
         serverId: target.serverId, negotiatedEra: target.negotiatedEra,
@@ -242,9 +250,11 @@ describe("API turn form inputs", () => {
       }: Parameters<typeof import("../../../utils/mrtr-hosted-collector.js").resumeMrtrContinuationLeg>[0]) => {
         replacementInfo = manager.getInitializationInfo("server");
         if (!("responses" in submission)) throw new Error("Missing form response");
-        const leg = await driveLeg(operation, {
+        const stateOnly = await driveLeg(operation, {
           profile: { action: "accept", content: { name: "Ada" } },
         });
+        if (stateOnly.status !== "input_required") throw new Error("Missing state-only reply");
+        const leg = await driveLeg(stateOnly.state, {});
         if (written === 1) {
           expect(leg).toMatchObject({ status: "complete", result: resultPayload });
         } else {
@@ -294,17 +304,23 @@ describe("API turn form inputs", () => {
       if (typeof init?.body !== "string") return [];
       const request = JSON.parse(init.body);
       return request.method === "tools/call"
-        ? [{ params: request.params, region: new Headers(init.headers).get("Mcp-Param-Region") }]
+        ? [{ id: request.id, params: request.params, region: new Headers(init.headers).get("Mcp-Param-Region") }]
         : [];
     });
-    expect(resumedWire).toEqual([{
-      params: {
-        ...operation.originalParams,
-        requestState: "opaque-state",
-        inputResponses: { profile: { action: "accept", content: { name: "Ada" } } },
+    expect(resumedWire).toMatchObject([
+      { params: operation.originalParams },
+      {
+        params: {
+          ...operation.originalParams,
+          requestState: "opaque-state",
+          inputResponses: { profile: { action: "accept", content: { name: "Ada" } } },
+        },
+        region: "west",
       },
-      region: "west",
-    }]);
+      { params: { ...operation.originalParams, requestState: "wire-only /+=" }, region: "west" },
+    ]);
+    expect(resumedWire[2].params).not.toHaveProperty("inputResponses");
+    expect(new Set(resumedWire.map(({ id }) => id)).size).toBe(3);
     expect(drive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       apiForm: true,
       bindingFingerprint: fingerprint,
