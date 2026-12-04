@@ -211,6 +211,15 @@ const oauthOptions = {
     .optional(),
   oauthConformanceChecks: z.boolean().optional(),
   readinessIds: z.array(z.enum(MCP_OAUTH_READINESS_IDS)).optional(),
+  /** The tool and the scope to leave out for `oauth_insufficient_scope_403`. */
+  insufficientScopeProbe: z
+    .object({
+      toolName: z.string().optional(),
+      scope: z.string().optional(),
+      arguments: record.optional(),
+    })
+    .strict()
+    .optional(),
   /** Called with each progress message; not waited on. */
   onProgress: callbackRef.optional(),
 };

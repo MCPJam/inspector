@@ -210,6 +210,8 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_resource_metadata_challenge: "read-only",
   // Sends a made-up Mcp-Session-Id.
   oauth_stale_session_rejection: "side-effecting",
+  // Refreshes the token and calls a tool the user picked.
+  oauth_insufficient_scope_403: "side-effecting",
 } as const satisfies Record<OAuthConformanceCheckId, DirectoryIntrusiveness>;
 
 export const CHECK_INTRUSIVENESS: Readonly<

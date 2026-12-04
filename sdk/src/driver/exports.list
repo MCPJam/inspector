@@ -3016,6 +3016,36 @@ host-config:supportedReasoningEfforts	not-applicable undocumented
 host-config:surfaceMayDeclareTasks	not-applicable undocumented
 host-config:taskModeForSurface	not-applicable undocumented
 host-config:validateModelSelection	not-applicable undocumented
+internal/context-compaction:CONTEXT_COMPACTION_ENABLED_ENV	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_EVENT_NAME	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_SPAN_NAME	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_SUMMARY_INSTRUCTION	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_SYSTEM_PROMPT_LINE	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_THRESHOLD_ENV	app-internal
+internal/context-compaction:DEFAULT_CONTEXT_COMPACTION_THRESHOLD	app-internal
+internal/context-compaction:MAX_CONTEXT_COMPACTIONS_PER_TURN	app-internal
+internal/context-compaction:buildCompactedContextView	app-internal
+internal/context-compaction:buildContextCompactionSummaryBlock	app-internal
+internal/context-compaction:buildContextCompactionSummaryInput	app-internal
+internal/context-compaction:buildContextCompactionSummaryRequest	app-internal
+internal/context-compaction:canCompactThisTurn	app-internal
+internal/context-compaction:contextCompactionRecordNonce	app-internal
+internal/context-compaction:contextCompactionSystemPromptLine	app-internal
+internal/context-compaction:contextCompactionTrigger	app-internal
+internal/context-compaction:createContextCompactionRecord	app-internal
+internal/context-compaction:digestContextCompactionPrefix	app-internal
+internal/context-compaction:findCompactionCut	app-internal
+internal/context-compaction:findLatestRecord	app-internal
+internal/context-compaction:findLatestUsage	app-internal
+internal/context-compaction:findLatestUserMessageIndex	app-internal
+internal/context-compaction:isContextCompactionRecord	app-internal
+internal/context-compaction:isContextCompactionUsage	app-internal
+internal/context-compaction:readContextCompactionSettings	app-internal
+internal/context-compaction:shouldCompactForUsage	app-internal
+internal/context-compaction:signContextCompactionRecord	app-internal
+internal/context-compaction:stripContextCompactionMetadata	app-internal
+internal/context-compaction:toolsWithoutExecution	app-internal
+internal/context-compaction:verifyContextCompactionRecord	app-internal
 internal/deployment:MCPJAM_CLOUD_API_URL	app-internal
 internal/deployment:McpjamDeploymentError	app-internal
 internal/deployment:backendFetch	app-internal
