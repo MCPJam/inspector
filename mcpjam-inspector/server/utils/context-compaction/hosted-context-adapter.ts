@@ -11,7 +11,6 @@ import {
 } from "@mcpjam/sdk/internal/context-compaction";
 import { attachContextCompactionMetadata } from "./history-metadata.js";
 import {
-  hostedContextCompactionFailureTelemetry,
   hostedContextCompactionTelemetry,
   type HostedContextCompactionController,
   type HostedContextCompactionResult,
@@ -62,7 +61,8 @@ export function recordHostedContextCompactionFailure(
   trigger: "refusal" | "usage",
   startedAt: number,
 ): void {
-  const telemetry = hostedContextCompactionFailureTelemetry({
+  const telemetry = hostedContextCompactionTelemetry({
+    outcome: "failure",
     trigger,
     modelId: context.modelId,
     turnId: context.traceTurn.turnId,
@@ -138,6 +138,7 @@ function recordHostedContextCompaction(args: {
   emit: (event: LiveChatTraceEvent) => void;
 }): void {
   const telemetry = hostedContextCompactionTelemetry({
+    outcome: "success",
     result: args.result,
     modelId: args.modelId,
     turnId: args.trace.turnId,

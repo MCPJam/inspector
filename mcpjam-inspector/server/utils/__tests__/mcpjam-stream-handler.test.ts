@@ -10,6 +10,7 @@ import {
   STEP_LIMIT_NOTE,
 } from "../mcpjam-stream-handler";
 import { handleHostedOrgChatModel } from "../org-model-stream-handler";
+import * as hostedContextCompaction from "../context-compaction/hosted-runtime.js";
 import { buildPageTools } from "../chat-v2-orchestration";
 import { serializeToolsForConvex } from "../mcpjam-tool-helpers";
 import { createHostedRpcLogCollector } from "../../routes/web/hosted-rpc-logs.js";
@@ -182,6 +183,10 @@ describe("mcpjam-stream-handler", () => {
     ["anthropic/claude-sonnet-4.5", "claude-sonnet-4-5", "anthropic"],
     ["azure/my-deployment", "my-deployment", "azure"],
   ])("org delegation preserves %s and its native model on every step", async (modelId, nativeModelId, providerKey) => {
+    const createCompaction = vi.spyOn(
+      hostedContextCompaction,
+      "createHostedTurnContextCompactionForOptions",
+    );
     const modelSelection = { modelId, nativeModelId, source: "org" as const,
       connectionRef: { kind: "orgProvider" as const, id: "conn-selected" },
       fallback: { provider: "none" as const, model: "none" as const },
@@ -189,12 +194,17 @@ describe("mcpjam-stream-handler", () => {
     vi.mocked(hasUnresolvedToolCalls).mockReturnValue(true);
     await handleHostedOrgChatModel({
       projectId: "project-1", modelId, nativeModelId: "stale-native", providerKey, modelSelection,
+      contextWindowTokens: 128_000,
       messages: [{ role: "user", content: "go" }], systemPrompt: "", tools: {},
       reasoningEffort: "high", maxSteps: 2, heartbeatIntervalMs: 0,
       mcpClientManager: { getAllToolsMetadata: vi.fn().mockReturnValue({}) } as never,
       extraBodyFields: { model: "wrong", providerKey: "wrong", nativeModelId: "wrong",
         modelSelection: { ...modelSelection, connectionRef: { kind: "orgProvider", id: "wrong" } } },
     });
+    expect(createCompaction).toHaveBeenCalledWith(expect.objectContaining({
+      options: expect.objectContaining({ contextWindowTokens: 128_000 }),
+    }));
+    createCompaction.mockRestore();
     await lastExecution;
     expect(global.fetch).toHaveBeenCalledTimes(2);
     for (const [url, init] of vi.mocked(global.fetch).mock.calls) {

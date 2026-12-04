@@ -1962,6 +1962,7 @@ export async function streamChatTurn(
       failureReporter,
       providerKey: orgRuntime.providerKey,
       modelId,
+      contextWindowTokens: prepare.modelDefinition.contextLength,
       ...(prepare.routingSelection?.source === "org"
         ? { modelSelection: { ...prepare.routingSelection, source: "org" as const }, modelSelectionOrigin: prepare.routingSelectionOrigin }
         : {}),

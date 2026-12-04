@@ -18,6 +18,7 @@ import {
   retryHostedContextCompaction,
   retryHostedStreamFailure,
   streamHostedRequestWithContextRetry,
+  type HostedContextCompactionStepContext,
 } from "../hosted-runtime.js";
 
 const history: ModelMessage[] = [
@@ -48,6 +49,27 @@ function createController(
     summarize,
     ...overrides,
   });
+}
+
+function retryContext(
+  contextCompaction: ReturnType<typeof createController>,
+  messageHistory: ModelMessage[] = history,
+  overrides: Partial<HostedContextCompactionStepContext> = {},
+): HostedContextCompactionStepContext {
+  return {
+    contextCompaction,
+    messageHistory,
+    firstStep: true,
+    modelId: "test-model",
+    stepIndex: 0,
+    traceTurn: {
+      turnId: "turn-1",
+      promptIndex: 0,
+      turnStartedAt: Date.now(),
+      turnSpans: [],
+    },
+    ...overrides,
+  };
 }
 
 describe("hosted context compaction", () => {
@@ -232,10 +254,14 @@ describe("hosted context compaction", () => {
     const summarize = vi.fn(async () => ({ text: "summary" }));
     const controller = createController(summarize);
 
-    const result = await controller.onRefusal(history, true, {
-      error: { code: "context_length_exceeded" },
-      message: "Context length exceeded",
-      status: 400,
+    const result = await retryHostedContextCompaction({
+      context: retryContext(controller),
+      refusal: {
+        error: { code: "context_length_exceeded" },
+        message: "Context length exceeded",
+        status: 400,
+      },
+      retry: async (prepared) => prepared,
     });
 
     expect(result?.trigger).toBe("refusal");
@@ -251,10 +277,21 @@ describe("hosted context compaction", () => {
       status: 400,
     };
 
-    const first = await controller.onRefusal(history, true, refusal);
-    const second = await controller.onRefusal(history, true, refusal);
+    const context = retryContext(controller);
+    const retry = async (prepared: HostedContextCompactionResult) =>
+      prepared.trigger;
+    const first = await retryHostedContextCompaction({
+      context,
+      refusal,
+      retry,
+    });
+    const second = await retryHostedContextCompaction({
+      context,
+      refusal,
+      retry,
+    });
 
-    expect(first?.trigger).toBe("refusal");
+    expect(first).toBe("refusal");
     expect(second).toBeUndefined();
     expect(summarize).toHaveBeenCalledTimes(1);
   });
@@ -277,11 +314,7 @@ describe("hosted context compaction", () => {
       firstRecord ??= prepared.record;
       return "retried";
     });
-    const firstContext = {
-      contextCompaction: controller,
-      messageHistory: messages,
-      firstStep: true,
-    };
+    const firstContext = retryContext(controller, messages);
 
     await expect(
       retryHostedContextCompaction({
@@ -441,6 +474,14 @@ describe("hosted context compaction", () => {
           contextCompaction: createController(summarize),
           messageHistory: history,
           firstStep: true,
+          modelId: "test-model",
+          stepIndex: 0,
+          traceTurn: {
+            turnId: "turn-1",
+            promptIndex: 0,
+            turnStartedAt: Date.now(),
+            turnSpans: [],
+          },
         },
         refusal: {
           error: { code: "context_length_exceeded" },
@@ -467,6 +508,14 @@ describe("hosted context compaction", () => {
       contextCompaction: createController(summarize),
       messageHistory: history,
       firstStep: true,
+      modelId: "test-model",
+      stepIndex: 0,
+      traceTurn: {
+        turnId: "turn-1",
+        promptIndex: 0,
+        turnStartedAt: Date.now(),
+        turnSpans: [],
+      },
     };
 
     await expect(

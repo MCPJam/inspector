@@ -211,47 +211,31 @@ export function createHostedTurnContextCompactionForOptions(args: {
   });
 }
 
-type HostedContextCompactionRetryContext = Pick<
-  HostedContextCompactionStepContext,
-  "contextCompaction" | "messageHistory" | "firstStep" | "abortSignal"
-> &
-  Partial<
-    Pick<
-      HostedContextCompactionStepContext,
-      "modelId" | "stepIndex" | "writer" | "traceTurn"
-    >
-  >;
+type HostedContextCompactionRetryContext = HostedContextCompactionStepContext;
 
 export async function retryHostedContextCompaction<T>(args: {
   context: HostedContextCompactionRetryContext;
   refusal: ContextLengthRefusal;
   retry: (prepared: HostedContextCompactionResult) => Promise<T>;
 }): Promise<T | undefined> {
+  const controller = args.context.contextCompaction;
+  if (
+    !controller?.recognizesRefusal(
+      args.refusal,
+      args.context.messageHistory.length,
+    )
+  ) {
+    return undefined;
+  }
   let prepared: HostedContextCompactionResult | undefined;
   const startedAt = Date.now();
   try {
-    prepared = await args.context.contextCompaction?.onRefusal(
+    prepared = await controller.onRefusal(
       args.context.messageHistory,
       args.context.firstStep === true,
-      args.refusal,
     );
   } catch (error) {
-    if (
-      args.context.modelId !== undefined &&
-      args.context.stepIndex !== undefined &&
-      args.context.traceTurn
-    ) {
-      recordHostedContextCompactionFailure(
-        {
-          modelId: args.context.modelId,
-          stepIndex: args.context.stepIndex,
-          writer: args.context.writer,
-          traceTurn: args.context.traceTurn,
-        },
-        "refusal",
-        startedAt,
-      );
-    }
+    recordHostedContextCompactionFailure(args.context, "refusal", startedAt);
     if (args.context.abortSignal?.aborted || isAbortError(error)) throw error;
     return undefined;
   }

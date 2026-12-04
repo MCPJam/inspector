@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { ModelMessage } from "ai";
 import {
   parseModelCallCostEvidence,
@@ -22,44 +21,17 @@ import {
   CONTEXT_COMPACTION_SYSTEM_PROMPT_LINE,
   type ContextCompactionRecord,
   type ContextCompactionSettings,
-  type ContextCompactionSigningKey,
   type ContextCompactionUsage,
   type ContextLengthRefusal,
 } from "@mcpjam/sdk/internal/context-compaction";
 import { hostedContextCompactionSettings } from "./hosted-settings.js";
 import { isRecord, latestUsageAfterRecord } from "./history-metadata.js";
 import { TOOL_OUTPUT_TRUST_NOTE } from "../history-provenance.js";
-import {
-  HISTORY_PROVENANCE_SECRET_ENV,
-  resolveSigningKeyRing,
-} from "../signing-keys.js";
 import { summarizeForCompaction } from "./summary-failure.js";
+import { contextCompactionSigningKeys } from "./hosted-signing.js";
 
-export {
-  hostedContextCompactionFailureTelemetry,
-  hostedContextCompactionTelemetry,
-} from "./hosted-telemetry.js";
-
-const CONTEXT_COMPACTION_KEY_LABEL = "mcpjam/context-compaction/v1";
-
-export function contextCompactionSigningKeys(
-  environment: NodeJS.ProcessEnv = process.env,
-): { current?: ContextCompactionSigningKey; accepted: ContextCompactionSigningKey[] } {
-  const ring = resolveSigningKeyRing({
-    secretEnv: HISTORY_PROVENANCE_SECRET_ENV,
-    label: CONTEXT_COMPACTION_KEY_LABEL,
-    env: environment,
-  });
-  if (!ring) return { accepted: [] };
-  const key = (value: Buffer): ContextCompactionSigningKey => ({
-    id: createHash("sha256").update(value).digest("hex").slice(0, 16),
-    secret: value.toString("base64url"),
-  });
-  return {
-    current: key(ring.signing),
-    accepted: ring.accepted.map(key),
-  };
-}
+export { contextCompactionSigningKeys };
+export { hostedContextCompactionTelemetry } from "./hosted-telemetry.js";
 
 export interface HostedContextCompactionSummary {
   text: string;
@@ -190,7 +162,6 @@ export interface HostedContextCompactionController {
   onRefusal(
     messages: ModelMessage[],
     firstStep: boolean,
-    refusal: ContextLengthRefusal,
   ): Promise<HostedContextCompactionResult | undefined>;
 }
 
@@ -395,8 +366,7 @@ export function createHostedContextCompactionController(args: {
       }
       return trigger ? compact(messages, firstStep, trigger, null) : undefined;
     },
-    async onRefusal(messages, firstStep, refusal) {
-      if (!recognizesRefusal(refusal, messages.length)) return undefined;
+    async onRefusal(messages, firstStep) {
       lastRefusalAttemptMessageCount = messages.length;
       return compact(messages, firstStep, "refusal");
     },
