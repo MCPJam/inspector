@@ -78,8 +78,10 @@ function selectCompletionReference(ctx: Parameters<
 
 function rpcErrorCode(error: unknown): number | undefined {
   const code = (error as { code?: unknown } | null)?.code;
-  if (typeof code === "number") return code;
+  return typeof code === "number" ? code : undefined;
+}
 
+function s006HttpRpcErrorCode(error: unknown): number | undefined {
   if (!(error instanceof SdkHttpError) || typeof error.data.text !== "string") {
     return undefined;
   }
@@ -89,22 +91,6 @@ function rpcErrorCode(error: unknown): number | undefined {
     return isJSONRPCErrorResponse(response) ? response.error.code : undefined;
   } catch {
     return undefined;
-  }
-}
-
-function isServerAnsweredError(error: unknown): boolean {
-  if (error instanceof ProtocolError && !isRequestTimeoutError(error)) {
-    return true;
-  }
-
-  if (!(error instanceof SdkHttpError) || typeof error.data.text !== "string") {
-    return false;
-  }
-
-  try {
-    return isJSONRPCErrorResponse(JSON.parse(error.data.text));
-  } catch {
-    return false;
   }
 }
 
@@ -479,11 +465,15 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
 
         return passedResult(this, Date.now() - startedAt, details);
       } catch (error) {
-        const errorCode = rpcErrorCode(error);
+        const httpErrorCode = s006HttpRpcErrorCode(error);
+        const errorCode = rpcErrorCode(error) ?? httpErrorCode;
+        const serverAnswered =
+          (error instanceof ProtocolError && !isRequestTimeoutError(error)) ||
+          httpErrorCode !== undefined;
         const errorDetails = {
           ...details,
           errorCode,
-          ...(isServerAnsweredError(error) ? { serverAnswered: true } : {}),
+          ...(serverAnswered ? { serverAnswered: true } : {}),
         };
         if (capabilityDeclared) {
           return notApplicableResult(

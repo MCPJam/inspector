@@ -10,11 +10,19 @@ import { MCPConformanceTest } from "../../src/mcp-conformance/index.js";
 const MODERN = "2026-07-28" as const;
 const closers: Array<() => Promise<void>> = [];
 
-function createCompletionErrorHandler(errorCode: number): McpHttpHandler {
+function createCompletionErrorHandler(
+  errorCode: number,
+  config: { declareCompletions?: boolean; status?: number } = {}
+): McpHttpHandler {
   const handler = createMcpHandler(() => {
     const server = new McpServer(
       { name: "s006-modern-http-fixture", version: "1.0.0" },
-      { capabilities: { prompts: {} } }
+      {
+        capabilities: {
+          prompts: {},
+          ...(config.declareCompletions ? { completions: {} } : {}),
+        },
+      }
     );
     server.registerPrompt(
       "hello-prompt",
@@ -36,7 +44,7 @@ function createCompletionErrorHandler(errorCode: number): McpHttpHandler {
 
   return {
     ...handler,
-    fetch: async (request, options) => {
+    fetch: async (request, fetchOptions) => {
       if (request.method === "POST") {
         const body: unknown = await request.clone().json();
         if (
@@ -51,11 +59,11 @@ function createCompletionErrorHandler(errorCode: number): McpHttpHandler {
               id: "id" in body ? body.id : null,
               error: { code: errorCode, message: "Completion request failed" },
             },
-            { status: errorCode === -32601 ? 404 : 200 }
+            { status: config.status ?? (errorCode === -32601 ? 404 : 200) }
           );
         }
       }
-      return handler.fetch(request, options);
+      return handler.fetch(request, fetchOptions);
     },
   };
 }
@@ -173,5 +181,53 @@ describe("S006 modern HTTP method-not-found", () => {
         serverAnswered: true,
       },
     });
+  });
+
+  it("preserves completion-complete grading for modern HTTP -32602", async () => {
+    const serverUrl = await serve(
+      createCompletionErrorHandler(-32602, {
+        declareCompletions: true,
+        status: 404,
+      })
+    );
+    const completionResponses: Array<{
+      status: number;
+      body: unknown;
+    }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+      const requestBody: unknown = await request.clone().json();
+      const response = await fetch(request);
+      if (
+        typeof requestBody === "object" &&
+        requestBody !== null &&
+        "method" in requestBody &&
+        requestBody.method === "completion/complete"
+      ) {
+        completionResponses.push({
+          status: response.status,
+          body: await response
+            .clone()
+            .json()
+            .catch(() => undefined),
+        });
+      }
+      return response;
+    };
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: MODERN,
+      checkIds: ["completion-complete"],
+      fetchFn,
+      checkTimeout: 10_000,
+    }).run();
+
+    const check = result.checks.find(({ id }) => id === "completion-complete");
+    expect(completionResponses).toHaveLength(1);
+    expect(completionResponses[0]).toMatchObject({
+      status: 404,
+      body: { error: { code: -32602 } },
+    });
+    expect(check).toMatchObject({ status: "failed" });
   });
 });
