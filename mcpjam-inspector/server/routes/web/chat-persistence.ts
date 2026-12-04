@@ -81,6 +81,7 @@ routes.post("/", async (c) => {
             };
       },
       !body.retryHandle,
+      authorize,
     );
     if (result === "missing") {
       // Another recovery can settle and close the handle after our lookup.

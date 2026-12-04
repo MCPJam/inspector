@@ -1026,9 +1026,17 @@ describe("runHarnessTurn local continuity", () => {
       if (++partCount === (settled ? 2 : 1)) stop.abort();
     };
     const onStreamComplete = vi.fn();
+    const getCleanupAuthorization = vi.fn(async () => {
+      if (settled) throw new Error("Original credential expired");
+      return "Bearer original-actor";
+    });
     const result = await runHarnessTurn(localOptions({
       messages, abortSignal: stop.signal, harnessStartupRequestId: owner.turnId,
       onToolCall, onConversationComplete, onStreamComplete,
+      turnAuthorization: {
+        start() {}, dispose() {}, getAuthorization: async () => "Bearer original-actor",
+        getCleanupAuthorization,
+      },
     }), "ui");
     await result.response!.text();
     expect(onStreamComplete).toHaveBeenCalledOnce();
@@ -1059,7 +1067,7 @@ describe("runHarnessTurn local continuity", () => {
     const claim = vi.mocked(claimHarnessSessionState).mock.lastCall![0];
     if (settled) {
       await vi.waitFor(() => expect(releaseHarnessSessionState).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ owner: claim.owner, leaseId: claim.leaseId }),
+        expect.objectContaining({ owner: claim.owner, leaseId: claim.leaseId, bearer: "fresh-actor" }),
       ));
       expect(harnessState.discardState.mock.invocationCallOrder[0]!).toBeLessThan(
         vi.mocked(releaseHarnessSessionState).mock.invocationCallOrder[0]!,

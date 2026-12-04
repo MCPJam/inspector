@@ -25,6 +25,7 @@ import {
 import { harnessAppTools } from "./app-tools";
 import { HOSTED_MODE } from "../../config.js";
 import type { InterruptedTurnLease } from "../../services/hosted-interrupted-chat-save.js";
+import { abortable } from "../../services/sessionSimulation/target-discovery.js";
 import { harnessStartupPart } from "@/shared/harness-startup";
 import { withRetainedResourceSource } from "@/shared/retained-app-resources";
 import { retainedResourceExecutor, type RetainedResourcePresentation } from "./forwarding/retained-resources";
@@ -1160,7 +1161,7 @@ export async function runHarnessTurn(
   // Copies the CLI's session files off the box once the commit has landed.
   let saveSnapshotAfterCommit: (() => void) | undefined;
   let sandboxWorkDir: string | undefined;
-  let releaseHarnessLease: (() => Promise<void>) | undefined;
+  let releaseHarnessLease: ((recoveryBearer?: string) => Promise<void>) | undefined;
   let claimedHostedLease: InterruptedTurnLease | undefined;
   let markClaimedTurnUnknown: (() => Promise<void>) | undefined;
   // Broker-delivery run identity, set after the lease is installed into E2B's
@@ -2438,8 +2439,8 @@ export async function runHarnessTurn(
           // Bounded: every caller of this is on the terminal path, and a
           // stalled release would hold the turn open exactly like the broker
           // revoke did. A missed release is recovered by the lane's lease TTL.
-          releaseHarnessLease = () =>
-            cleanupAuthorization()
+          releaseHarnessLease = (recoveryBearer) =>
+            (recoveryBearer ? Promise.resolve(recoveryBearer) : cleanupAuthorization())
               .then((bearer) =>
                 releaseHarnessSessionState({
               owner,
@@ -5455,16 +5456,19 @@ export async function runHarnessTurn(
       finalPersistFailureRetainsHarnessLease = true;
       await markRetainedTurnUnknownAfterPersistFailure(outcome, markUnknown, reportMarkError);
     };
-    const reconcileInterruptedSave = async (outcome: PersistChatOutcome | void, afterLocalCleanup = false) => {
+    const interruptedSaveConfirmed = (outcome: PersistChatOutcome | void) =>
+      outcome?.outcome === "saved" || (outcome?.outcome === "duplicate" && !capturedHarnessCommit);
+    const reconcileInterruptedSave = async (outcome: PersistChatOutcome | void) => {
       // Saving history cannot settle a call still running on the server.
       if (hasUnsettledAction || !mustRetainHarnessLease(true)) return;
-      if (outcome?.outcome === "saved" || (outcome?.outcome === "duplicate" && !capturedHarnessCommit)) {
-        if (!discardLocalState || afterLocalCleanup) await releaseHarnessLease?.();
+      if (interruptedSaveConfirmed(outcome)) {
+        if (!discardLocalState) await releaseHarnessLease?.();
       } else {
         await fenceFailedSave(outcome);
       }
     };
     let localInterruptedRetry: Promise<PersistChatOutcome | void> | undefined;
+    const cleanupFinished = Promise.withResolvers<void>();
     if (interruptedSaveContext) {
       const {
         requestId: interruptedRequestId,
@@ -5499,16 +5503,21 @@ export async function runHarnessTurn(
           capturedTurnResult,
           ...(recoverableLease ? [recoverableLease] : []),
         );
-        const pending = finishPendingPersist(outcome, receiptWriter, receipt);
         if (!HOSTED_MODE && receiptWriter && outcome?.outcome === "failed" && outcome.retryHandle) {
           // The recovery request returns its own receipt. Let the UI stream and
           // connection close while holding the lane for that bounded retry.
-          localInterruptedRetry = pending.catch((error): PersistChatOutcome => {
+          localInterruptedRetry = finishPendingPersist(outcome, receiptWriter, receipt, undefined,
+            async (saved, bearer, signal) => {
+              if (hasUnsettledAction || !mustRetainHarnessLease(true) || !interruptedSaveConfirmed(saved)) return;
+              await abortable(cleanupFinished.promise, signal);
+              await releaseHarnessLease?.(bearer);
+            },
+          ).catch((error): PersistChatOutcome => {
             reportMarkError(error);
             return { outcome: "failed", failureKind: "exception" };
           });
         } else {
-          interruptedOutcome = await pending;
+          interruptedOutcome = await finishPendingPersist(outcome, receiptWriter, receipt);
           if (interruptedOutcome) writePersistReceipt(receiptWriter, interruptedOutcome, receipt);
         }
       } catch (error) {
@@ -5633,7 +5642,10 @@ export async function runHarnessTurn(
       );
     }
     if (localInterruptedRetry) {
-      void localInterruptedRetry.then((outcome) => reconcileInterruptedSave(outcome, true)).catch(reportMarkError);
+      cleanupFinished.resolve();
+      void localInterruptedRetry.then(async (outcome) => {
+        if (!hasUnsettledAction && !interruptedSaveConfirmed(outcome)) await fenceFailedSave(outcome);
+      }).catch(reportMarkError);
     }
   };
 

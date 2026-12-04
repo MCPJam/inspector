@@ -39,6 +39,11 @@ type InterruptedReceipt = {
   expiresAt: number;
   pending?: { lease?: InterruptedTurnLease };
 };
+export type LocalRecoveryFinalizer = (
+  outcome: PersistChatOutcome,
+  bearer: string,
+  signal: AbortSignal,
+) => Promise<void>;
 type RecordEntry = CompletedTurnOwner & {
   body: string;
   bytes: number;
@@ -50,6 +55,7 @@ type RecordEntry = CompletedTurnOwner & {
   finish: (outcome: PersistChatOutcome) => void;
   timer: ReturnType<typeof setTimeout>;
   controller: AbortController;
+  finalizeRecovery?: LocalRecoveryFinalizer;
 };
 const unavailable = (): PersistChatOutcome => ({
   outcome: "failed",
@@ -176,8 +182,11 @@ export class CompletedTurnPersistence {
     return id;
   }
 
-  wait(id: string): Promise<PersistChatOutcome> {
-    return this.records.get(id)?.result ?? Promise.resolve(unavailable());
+  wait(id: string, finalizeRecovery?: LocalRecoveryFinalizer): Promise<PersistChatOutcome> {
+    const record = this.records.get(id);
+    if (!record) return Promise.resolve(unavailable());
+    if (finalizeRecovery) record.finalizeRecovery = finalizeRecovery;
+    return record.result;
   }
 
   cancel(id: string): void {
@@ -189,6 +198,7 @@ export class CompletedTurnPersistence {
     owner: CompletedTurnOwner & { chatSessionId: string; turnId: string },
     persist: (body: string, signal: AbortSignal) => Promise<PersistChatOutcome>,
     interrupted = false,
+    getRecoveryBearer?: (signal: AbortSignal) => Promise<string>,
   ): Promise<PersistChatOutcome | "missing" | "busy" | "pending"> {
     if (id.startsWith(HOSTED_PERSIST_RETRY_PREFIX)) {
       const ticket = readCompletedTurnTicket(id, owner);
@@ -231,14 +241,17 @@ export class CompletedTurnPersistence {
       record.busy = false;
       if (record.closed) this.records.delete(id);
     };
-    // A non-cooperative callback remains charged to capacity until it settles.
-    void work.then(settled, settled);
     try {
       let outcome = await abortable(work, record.controller.signal);
       const previous = this.interruptedEntry(owner)?.outcome;
       if (interrupted || (previous?.outcome === "failed" && previous.retryHandle === id)) {
         outcome = preserveCommitEvidence(outcome, previous);
         if (retryableIngest(outcome)) return outcome;
+        const signal = record.controller.signal;
+        if (record.finalizeRecovery && getRecoveryBearer &&
+          (outcome.outcome === "saved" || outcome.outcome === "duplicate")) {
+          await record.finalizeRecovery(outcome, await getRecoveryBearer(signal), signal);
+        }
         await this.rememberInterrupted(owner, outcome);
       }
       record.finish(outcome);
@@ -247,6 +260,10 @@ export class CompletedTurnPersistence {
       if (record.controller.signal.aborted) return unavailable();
       record.finish(unavailable());
       throw error;
+    } finally {
+      // Keep the handle busy through settlement and charge a non-cooperative
+      // ingest to capacity until it finishes.
+      void work.then(settled, settled);
     }
   }
 }
