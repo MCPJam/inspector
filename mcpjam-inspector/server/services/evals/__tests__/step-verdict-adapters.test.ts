@@ -6,6 +6,7 @@ import {
   buildStepResultRecords,
   buildStepScriptedCheckFailures,
 } from "../step-verdict-adapters";
+import { buildHostedScoreContract } from "../score-rows.js";
 
 describe("buildStepResultRecords", () => {
   const steps: TestStep[] = [
@@ -141,6 +142,75 @@ describe("buildStepCheckResults", () => {
     expect(results).toHaveLength(2);
     expect(results[0]!.scope).toEqual({ kind: "turn", promptIndex: 0 });
     expect(results[1]!.scope).toEqual({ kind: "turn", promptIndex: 1 });
+  });
+
+  it("declares a check the failure skipped, so the case's grading config does not change", () => {
+    const evaluation = {
+      passed: true,
+      toolsCalled: [],
+      turnCount: 2,
+      failedTurnCount: 0,
+      expectedToolCalls: [],
+      missing: [],
+      unexpected: [],
+      argumentMismatches: [],
+    };
+    const first = {
+      stepId: "a0",
+      stepIndex: 1,
+      passed: true,
+      reason: "...",
+      predicateResult: {
+        predicate: { type: "responseContains", needle: "ok" },
+        passed: true,
+        reason: "contains ok",
+      },
+    };
+    const finished = buildStepCheckResults(
+      {
+        assertionResults: [
+          first,
+          {
+            stepId: "a1",
+            stepIndex: 3,
+            passed: true,
+            reason: "...",
+            predicateResult: {
+              predicate: { type: "responseContains", needle: "done" },
+              passed: true,
+              reason: "contains done",
+            },
+          },
+        ],
+        skippedSteps: [],
+      } as any,
+      steps,
+    );
+    // The second turn's model call failed: fail-fast skipped the rest.
+    const failed = buildStepCheckResults(
+      {
+        assertionResults: [first],
+        skippedSteps: [
+          { stepId: "p1", stepIndex: 2, kind: "prompt", reason: "step 2 errored" },
+          { stepId: "a1", stepIndex: 3, kind: "assert", reason: "step 2 errored" },
+        ],
+      } as any,
+      steps,
+    );
+
+    expect(failed[1]).toMatchObject({
+      predicate: { type: "responseContains", needle: "done" },
+      passed: false,
+      status: "error",
+      scope: { kind: "turn", promptIndex: 1 },
+    });
+    expect(
+      buildHostedScoreContract({ predicateResults: failed, evaluation })
+        .evaluationConfig.hash,
+    ).toBe(
+      buildHostedScoreContract({ predicateResults: finished, evaluation })
+        .evaluationConfig.hash,
+    );
   });
 
   it("excludes widget DOM-assert results (no predicateResult)", () => {
