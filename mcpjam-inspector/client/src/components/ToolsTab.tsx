@@ -1205,7 +1205,13 @@ export function ToolsTab({
         const tagName = target.tagName;
         const isEditable = target.isContentEditable;
 
-        if (tagName === "INPUT" || tagName === "TEXTAREA" || isEditable) {
+        if (
+          tagName === "INPUT" ||
+          tagName === "TEXTAREA" ||
+          isEditable ||
+          (typeof target.closest === "function" &&
+            target.closest('[role="dialog"]'))
+        ) {
           return;
         }
 

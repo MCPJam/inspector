@@ -6,6 +6,7 @@ import {
   fireEvent,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ToolsTab } from "../ToolsTab";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
 
@@ -319,6 +320,75 @@ describe("ToolsTab", () => {
       expect(screen.getByText("No Server Selected")).toBeInTheDocument();
     });
   });
+  it("does not rerun the tool when Enter closes an expired elicitation", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi
+      .mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-expired-enter",
+        requestId: "req-expired-enter",
+        request: { message: "Choose a date" },
+        timestamp: "2026-12-04T00:00:00Z",
+      })
+      .mockResolvedValue({
+        status: "completed",
+        result: { content: [{ type: "text", text: "Unexpected rerun" }] },
+      });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-expired-enter",
+            requestId: "req-expired-enter",
+          }),
+        }),
+      ),
+    );
+
+    const close = await screen.findByTestId("elicitation-close");
+    const closeClick = vi.fn();
+    close.addEventListener("click", closeClick);
+    close.focus();
+    const user = userEvent.setup();
+    await user.keyboard("{Enter}");
+
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(closeClick).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
+  });
+
 
   describe("tool fetching", () => {
     it("fetches tools when server is configured", async () => {
