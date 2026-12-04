@@ -18,7 +18,7 @@ async function openElicitationEvents(app: Hono) {
   const decoder = new TextDecoder();
   let buffer = "";
   return {
-    next: async () => {
+    next: async (expectedType = "elicitation_request") => {
       while (true) {
         const separator = buffer.indexOf("\n\n");
         if (separator >= 0) {
@@ -30,8 +30,8 @@ async function openElicitationEvents(app: Hono) {
               type?: string;
               requestId?: string;
             };
-            if (event.type === "elicitation_request" && event.requestId) {
-              return { requestId: event.requestId };
+            if (event.type === expectedType && event.requestId) {
+              return { type: event.type, requestId: event.requestId };
             }
           }
           continue;
@@ -289,6 +289,52 @@ describe("in-process elicitation response routing", () => {
         action: "accept",
         content: { date: "2027-01-15" },
       });
+    } finally {
+      await events.close();
+      managed.dispose?.();
+    }
+  });
+
+  it("broadcasts an abort event when a managed elicitation is cancelled", async () => {
+    const app = new Hono();
+    const appManager = {
+      setElicitationCallback: () => {},
+      getPendingElicitations: () => new Map(),
+      respondToElicitation: () => false,
+    } as unknown as MCPClientManager;
+    app.onError((error) => {
+      throw error;
+    });
+    app.use("*", async (c, next) => {
+      (c as unknown as { mcpClientManager: MCPClientManager }).mcpClientManager =
+        appManager;
+      await next();
+    });
+    app.route("/api/mcp/elicitation", elicitationRoute);
+    const abortController = new AbortController();
+    const managed = resolveManagedElicitation({
+      hosted: false,
+      clientCapabilities: { elicitation: { form: {} } },
+      abortSignal: abortController.signal,
+    });
+    const events = await openElicitationEvents(app);
+
+    try {
+      const pending = managed.callback!({
+        requestId: "managed-request",
+        serverId: "server-1",
+        message: "Choose a date",
+        schema: { type: "object" },
+      });
+      pending.catch(() => {});
+      const request = await events.next();
+      abortController.abort();
+
+      await expect(events.next("elicitation_aborted")).resolves.toEqual({
+        type: "elicitation_aborted",
+        requestId: request.requestId,
+      });
+      await expect(pending).rejects.toThrow("managed turn ended");
     } finally {
       await events.close();
       managed.dispose?.();

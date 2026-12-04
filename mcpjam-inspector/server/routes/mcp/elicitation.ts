@@ -186,6 +186,10 @@ function createLocalElicitationCallback(
         if (pendingElicitationResponders.get(responseId) === responder) {
           pendingElicitationResponders.delete(responseId);
         }
+        broadcastElicitation({
+          type: "elicitation_aborted",
+          requestId: responseId,
+        });
         reject(new Error("The managed turn ended before elicitation completed"));
       });
       broadcastElicitation({

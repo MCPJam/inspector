@@ -163,6 +163,7 @@ import {
   ElicitationRequestDialog,
   UrlElicitationRequiredDialog,
 } from "@/components/elicitation/ElicitationRequestDialog";
+import { PlaygroundLocalElicitation } from "./PlaygroundLocalElicitation";
 import { HostedMrtrHost } from "@/components/elicitation/HostedMrtrHost";
 import { MrtrElicitationHost } from "@/components/elicitation/MrtrElicitationHost";
 import {
@@ -8281,6 +8282,7 @@ export function PlaygroundMain({
         }))}
         loading={elicitationResponding}
       />
+      <PlaygroundLocalElicitation enabled={!HOSTED_MODE} />
       <UrlElicitationRequiredDialog
         key={urlElicitationRequired[0]?.toolCallId ?? "no-url-required"}
         event={urlElicitationRequired[0] ?? null}

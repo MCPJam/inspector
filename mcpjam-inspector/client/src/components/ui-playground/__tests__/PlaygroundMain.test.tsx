@@ -1026,6 +1026,32 @@ describe("PlaygroundMain", () => {
     compareSetup.error = undefined;
   });
 
+  it("owns one local elicitation listener for the Playground", () => {
+    const sources: Array<{ onmessage: ((event: MessageEvent) => void) | null; close: () => void }> = [];
+    class TestEventSource {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+      constructor() {
+        sources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", TestEventSource);
+    mockUseChatSession.multiModelEnabled = true;
+    const view = render(<PlaygroundMain {...defaultProps} enableMultiModelChat />);
+
+    expect(sources).toHaveLength(1);
+    act(() => sources[0].onmessage?.({ data: JSON.stringify({
+      type: "elicitation_request",
+      requestId: "local:playground-request",
+      message: "Choose a date",
+      schema: { type: "object", properties: {} },
+    }) } as MessageEvent));
+    expect(screen.getAllByText("Choose a date")).toHaveLength(1);
+
+    view.unmount();
+    vi.unstubAllGlobals();
+  });
+
   it("changes the event agent scope when the same model uses another provider connection", () => {
     const original = mockUseChatSession.selectedModel;
     try {

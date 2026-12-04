@@ -10,7 +10,10 @@ import { addTokenToUrl } from "@/lib/session-token";
  * Per MCP Tasks spec (2025-11-25): when a task is in input_required status,
  * the server sends elicitations with relatedTaskId in the metadata.
  */
-export function useTaskElicitation(enabled: boolean = true) {
+export function useTaskElicitation(
+  enabled: boolean = true,
+  scope: "task" | "playground" = "task",
+) {
   const [elicitation, setElicitation] = useState<TaskElicitationRequest | null>(
     null,
   );
@@ -19,7 +22,7 @@ export function useTaskElicitation(enabled: boolean = true) {
   const eventSourceRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || typeof EventSource === "undefined") {
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
         eventSourceRef.current = null;
@@ -34,7 +37,14 @@ export function useTaskElicitation(enabled: boolean = true) {
       try {
         const data = JSON.parse(ev.data);
 
-        if (data?.type === "elicitation_request" && data.relatedTaskId) {
+        if (
+          data?.type === "elicitation_request" &&
+          ((scope === "task" && data.relatedTaskId) ||
+            (scope === "playground" &&
+              !data.relatedTaskId &&
+              typeof data.requestId === "string" &&
+              data.requestId.startsWith("local:")))
+        ) {
           setElicitation({
             requestId: data.requestId,
             message: data.message,
@@ -42,7 +52,10 @@ export function useTaskElicitation(enabled: boolean = true) {
             timestamp: data.timestamp || new Date().toISOString(),
             relatedTaskId: data.relatedTaskId,
           });
-        } else if (data?.type === "elicitation_complete") {
+        } else if (
+          data?.type === "elicitation_complete" ||
+          data?.type === "elicitation_aborted"
+        ) {
           setElicitation((current) =>
             current && (!data.requestId || data.requestId === current.requestId)
               ? null
@@ -62,7 +75,7 @@ export function useTaskElicitation(enabled: boolean = true) {
       es.close();
       eventSourceRef.current = null;
     };
-  }, [enabled]);
+  }, [enabled, scope]);
 
   const respond = useCallback(
     async (
