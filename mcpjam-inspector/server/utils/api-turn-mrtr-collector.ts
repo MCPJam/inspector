@@ -37,7 +37,8 @@ export function createApiTurnMrtrRegistration(args: {
       if (
         Object.values(request.inputRequests).some(
           (input) =>
-            input.method !== "elicitation/create" || input.params.mode !== "form",
+            input.method !== "elicitation/create" ||
+            (input.params.mode ?? "form") !== "form",
         )
       ) {
         throw new Error("This API turn only supports form-mode MRTR input.");

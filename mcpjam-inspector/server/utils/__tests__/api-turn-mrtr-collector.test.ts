@@ -3,7 +3,7 @@ import { createApiTurnMrtrRegistration } from "../api-turn-mrtr-collector.js";
 import { MrtrSuspendedSignal } from "../mrtr-hosted-collector.js";
 
 describe("public API MRTR registration", () => {
-  it("resolves the negotiated binding lazily and captures only safe correlation", async () => {
+  it.each(["form", undefined] as const)("captures form mode %s and resolves the binding lazily", async (mode) => {
     const create = vi.fn(async () => ({
       ok: true as const,
       continuationId: "continuation-1",
@@ -50,7 +50,7 @@ describe("public API MRTR registration", () => {
         details: {
           method: "elicitation/create",
           params: {
-            mode: "form",
+            ...(mode === undefined ? {} : { mode }),
             message: "Details",
             requestedSchema: { type: "object", properties: { name: { type: "string" } } },
           },
