@@ -206,11 +206,15 @@ export function ElicitationDialog({
     const submittedValues = Object.assign(emptyFieldMap(), values);
     for (const field of fields) {
       if (standardMrtr && field.format === "date-time") {
-        if (!validLocalDateTime(values[field.name])) {
+        const value = values[field.name];
+        if (!validLocalDateTime(value)) {
           nextErrors[field.name] = `${fieldLabel(field)} must be a valid date and time`;
           continue;
         }
-        submittedValues[field.name] = rfc3339(values[field.name]);
+        submittedValues[field.name] =
+          typeof value === "string" && /([Zz]|[+-]\d{2}:\d{2})$/.test(value)
+            ? value
+            : rfc3339(value);
       }
       const error = validateField(
         field,
