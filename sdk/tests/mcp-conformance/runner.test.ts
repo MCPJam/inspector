@@ -56,7 +56,7 @@ describe("MCPConformanceTest", () => {
       expect(
         result.readiness.every((item) => item.severity === "warning"),
       ).toBe(true);
-      expect(result.categorySummary.core.passed).toBe(5);
+      expect(result.categorySummary.core.passed).toBe(6);
       // `protocol-invalid-method-error` plus `wire-schema-valid`: the schema
       // check is era-neutral, so it runs and passes on this legacy fixture too.
       expect(result.categorySummary.protocol.passed).toBe(2);
@@ -66,27 +66,25 @@ describe("MCPConformanceTest", () => {
       expect(result.categorySummary.security.passed).toBe(1);
       expect(result.categorySummary.transport.passed).toBe(6);
 
-      // The run stamps WHICH questions it asked. Every check in today's pool is
-      // scored by the frozen profile, so nothing is pending and the score is
-      // computed over the full applicable set — the state PR 1 must preserve.
+      // The run stamps which checks remain outside the frozen scoring profile.
       const profile = conformanceProfile("mcp-protocol");
       expect(result.profile).toMatchObject({
         profileId: "mcp-protocol",
         profileVersion: profile.version,
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
-        // Every gap-program check ran (or era-skipped) and reported a real
-        // verdict. v2026-11-02.1 scores every one of them.
-        pendingCheckIds: [],
+        pendingCheckIds: ["completions-capability-declared"],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(0);
-      // Nothing is pending. Checks needing absent probes are nonblocking and
-      // do not enter the score; other legacy-applicable checks are scored.
+      expect(score.pending).toBe(1);
+      // The new check remains pending; checks needing absent probes are
+      // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(
         (check) =>
-          appliesToThisServer(check.id) && check.skipReason !== "could-not-run",
+          appliesToThisServer(check.id) &&
+          check.id !== "completions-capability-declared" &&
+          check.skipReason !== "could-not-run",
       ).length;
       expect(score.applicable).toBe(legacyScored);
     } finally {

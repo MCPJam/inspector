@@ -23,6 +23,9 @@
       "@repo/assets/*": ["./src/assets/*"],
       "@mcpjam/sdk": ["../../sdk/src/index.ts"],
       "@mcpjam/sdk/browser": ["../../sdk/src/browser.ts"],
+      "@mcpjam/sdk/internal/context-compaction": [
+        "../../sdk/src/context-compaction/index.ts"
+      ],
       "@mcpjam/sdk/*": ["../../sdk/src/*"],
       "@mcpjam/chat-ui": ["../../chat-ui/src/index.ts"],
       "@mcpjam/chat-ui/json-tokens": ["../../chat-ui/src/json-tokens.ts"],

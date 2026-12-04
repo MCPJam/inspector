@@ -14,8 +14,8 @@ import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 const handlers = vi.hoisted(() => ({
   mcpjamFree: vi.fn(async (_options: unknown) => new Response("mcpjam")),
-  hostedOrg: vi.fn(async () => new Response("org-hosted")),
-  localOrg: vi.fn(async () => new Response("org-local")),
+  hostedOrg: vi.fn(async (_options: unknown) => new Response("org-hosted")),
+  localOrg: vi.fn(async (_options: unknown) => new Response("org-local")),
   direct: vi.fn((_options: unknown) => new Response("direct")),
 }));
 
@@ -101,6 +101,7 @@ function args(
     provider: string;
     name?: string;
     hosted?: boolean;
+    contextLength?: number;
   },
   /** `null` = a non-harness host. */
   harness: "claude-code" | null = "claude-code",
@@ -488,6 +489,7 @@ describe("streamWebChatTurn model dispatch", () => {
     await streamWebChatTurn({
       ...turn,
       persist: { ...turn.persist, setupEnvironment: environment, setupConnectionPolicyIncomplete: true },
+      runtime: { ...turn.runtime, hostedMode: true, isGuest: false },
     } as never);
     expect(handlers.hostedOrg).toHaveBeenCalledTimes(1);
     expect(handlers.mcpjamFree).not.toHaveBeenCalled();
@@ -499,6 +501,8 @@ describe("streamWebChatTurn model dispatch", () => {
     });
     expect(handlers.hostedOrg.mock.lastCall?.[0]).toMatchObject({
       maxSteps: 30,
+      hostedMode: true,
+      isGuest: false,
     });
     capture.mockRestore();
   });
@@ -729,9 +733,13 @@ describe("streamWebChatTurn model dispatch", () => {
       expect("reasoningEffort" in opts).toBe(false);
     });
 
-    it("org cloud: forwards the effort to the hosted org handler", async () => {
+    it("org cloud: forwards the context window and effort to the hosted org handler", async () => {
       await streamWebChatTurn(
-        args({ id: "gpt-4.1-mini-custom", provider: "openai" }, null, {
+        args({
+          id: "gpt-4.1-mini-custom",
+          provider: "openai",
+          contextLength: 128_000,
+        }, null, {
           reasoningEffort: "low",
         }) as never,
       );
@@ -739,6 +747,7 @@ describe("streamWebChatTurn model dispatch", () => {
         string,
         unknown
       >;
+      expect(opts.contextWindowTokens).toBe(128_000);
       expect(opts.reasoningEffort).toBe("low");
     });
 

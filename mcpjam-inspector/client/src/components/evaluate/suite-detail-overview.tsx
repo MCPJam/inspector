@@ -1,3 +1,4 @@
+import { EvalsRunInCi } from "@/components/ci-cd/evals-run-in-ci";
 import { useRunGroupSummaries } from "../evals/use-run-group-summaries";
 import type { EvalSuiteRunListItem } from "@/components/evals/types";
 import {
@@ -831,6 +832,11 @@ export function SuiteDetailOverview({
           review={resumeImportButton}
           onExportSdk={onSetupSdk}
           onOpenSettings={openSettings}
+          runInCi={
+            projectId && !runBlockedReason ? (
+              <EvalsRunInCi projectId={projectId} suiteId={suite._id} />
+            ) : undefined
+          }
           ciLocked={configLocked}
           onDuplicate={onDuplicateSuite}
           cancel={cancelButton}
@@ -901,6 +907,9 @@ export function SuiteDetailOverview({
             ) : null}
             {cancelButton}
             {share}
+            {projectId && !runBlockedReason ? (
+              <EvalsRunInCi projectId={projectId} suiteId={suite._id} />
+            ) : null}
             {runDisabled && runBlockedReason ? (
               <Tooltip>
                 <TooltipTrigger asChild>
