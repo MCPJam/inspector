@@ -12,20 +12,42 @@ so every async method has a blocking twin with the same signature.
 from typing import Any
 
 from ._api import has_tool_call, step_count_is
-from ._generated.protocol import EvalRunReporterInput, RunSuiteFileOptions
+from ._generated.protocol import EvalRunReporterInput, OAuthReportOptions, RunConformanceConfig, RunSuiteFileOptions
 from ._generated.sync_api import (
+    ConformanceReport,
+    ConformanceResult,
     EvalExecutionContext,
     EvalRunReporter,
     EvalSuite,
     EvalTest,
+    EventsConformanceReceiver,
+    EventsCoordinator,
+    EventsPushPort,
+    EventsPushRuntime,
+    EventsPushStream,
     HostExecutor,
     HostRunner,
+    MCPAppsConformanceSuite,
+    MCPAppsConformanceTest,
     MCPClientManager,
+    MCPConformanceSuite,
+    MCPConformanceTest,
+    MCPTasksConformanceTest,
+    MemoryEventInbox,
+    OAuthConformanceSuite,
+    OAuthConformanceTest,
     PromptResult,
     StructuredRunReport,
     ToolList,
     all_gating_evaluators_passed,
+    apply_subscription_patch,
+    compute_binding_key,
     create_custom_provider,
+    create_manager_push_port,
+    derive_server_requirements,
+    detect_host_compat_bridge_from_meta,
+    evaluate_all_hosts,
+    evaluate_host_compat,
     evaluate_tool_calls,
     parse_llm_string,
     reasoning_effort_provider_options,
@@ -33,13 +55,41 @@ from ._generated.sync_api import (
     report_eval_results,
     report_eval_results_safely,
     resolve_match_options,
+    run_event_step,
+    run_events_conformance,
+    scan_widget_meta,
+    scan_widget_source,
+    start_events_conformance_receiver,
     supported_reasoning_efforts,
     trace_message_part_indicates_tool_failure,
     upload_eval_artifact,
 )
+from ._generated.sync_api import run_conformance as _run_conformance
 from ._generated.sync_api import run_suite_file as _run_suite_file
 from ._runtime.remote import default_driver_sync
 from .suite_files import is_call_tool_result_error, mint_case_id
+
+
+def run_conformance(config: RunConformanceConfig | dict[str, Any]) -> dict[str, Any]:
+    """Runs the requested suites; ``result["reports"]`` maps each to a sync ``ConformanceReport``."""
+    result: dict[str, Any] = _run_conformance(config)
+    driver = default_driver_sync()
+    result["reports"] = {kind: ConformanceReport(report, driver) for kind, report in result["reports"].items()}
+    return result
+
+
+def to_conformance_report(
+    result: ConformanceResult, options: OAuthReportOptions | dict[str, Any] | None = None
+) -> ConformanceReport:
+    return result.to_report(options)
+
+
+def render_conformance_report_json(report: ConformanceReport) -> Any:
+    return report.render_json()
+
+
+def render_conformance_report_junit_xml(report: ConformanceReport) -> str:
+    return str(report.render_junit_xml())
 
 
 def run_suite_file(source_text: str, options: RunSuiteFileOptions | dict[str, Any]) -> dict[str, Any]:
@@ -71,19 +121,41 @@ def create_eval_run_reporter(input: EvalRunReporterInput | dict[str, Any]) -> Ev
 
 
 __all__ = [
+    "ConformanceReport",
+    "ConformanceResult",
     "EvalExecutionContext",
     "EvalRunReporter",
     "EvalSuite",
     "EvalTest",
+    "EventsConformanceReceiver",
+    "EventsCoordinator",
+    "EventsPushPort",
+    "EventsPushRuntime",
+    "EventsPushStream",
     "HostExecutor",
     "HostRunner",
     "MCPClientManager",
+    "MCPAppsConformanceSuite",
+    "MCPAppsConformanceTest",
+    "MCPConformanceSuite",
+    "MCPConformanceTest",
+    "MCPTasksConformanceTest",
+    "MemoryEventInbox",
+    "OAuthConformanceSuite",
+    "OAuthConformanceTest",
     "PromptResult",
     "StructuredRunReport",
     "ToolList",
     "all_gating_evaluators_passed",
+    "apply_subscription_patch",
+    "compute_binding_key",
     "create_custom_provider",
     "create_eval_run_reporter",
+    "create_manager_push_port",
+    "derive_server_requirements",
+    "detect_host_compat_bridge_from_meta",
+    "evaluate_all_hosts",
+    "evaluate_host_compat",
     "evaluate_tool_calls",
     "format_local_eval_run_summary",
     "has_tool_call",
@@ -92,15 +164,24 @@ __all__ = [
     "parse_llm_string",
     "reasoning_effort_provider_options",
     "release_mcpjam_model_leases",
+    "render_conformance_report_json",
+    "render_conformance_report_junit_xml",
     "render_structured_run_html",
     "render_structured_run_json",
     "render_structured_run_junit_xml",
     "report_eval_results",
     "report_eval_results_safely",
     "resolve_match_options",
+    "run_conformance",
+    "run_event_step",
+    "run_events_conformance",
     "run_suite_file",
+    "scan_widget_meta",
+    "scan_widget_source",
+    "start_events_conformance_receiver",
     "step_count_is",
     "supported_reasoning_efforts",
+    "to_conformance_report",
     "trace_message_part_indicates_tool_failure",
     "upload_eval_artifact",
 ]

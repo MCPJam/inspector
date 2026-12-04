@@ -1,6 +1,10 @@
 import { z } from "zod";
 
+import { conformanceMethods } from "./conformance.js";
+import { appsTasksConformanceMethods } from "./conformance-apps-tasks.js";
 import { evalMethods } from "./evals.js";
+import { eventsMethods } from "./events.js";
+import { hostCompatMethods } from "./host-compat.js";
 import { gateMethods } from "./gates.js";
 import { functionMethods } from "./functions.js";
 import { reportingMethods } from "./reporting.js";
@@ -44,10 +48,14 @@ export const protocolMethods = {
   ...mcpClientManagerMethods,
   ...hostRunnerMethods,
   ...evalMethods,
+  ...eventsMethods,
+  ...hostCompatMethods,
   ...gateMethods,
   ...functionMethods,
   ...reportingMethods,
   ...suiteFileMethods,
+  ...conformanceMethods,
+  ...appsTasksConformanceMethods,
 } as const;
 
 export type ProtocolMethod = keyof typeof protocolMethods;

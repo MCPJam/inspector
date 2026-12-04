@@ -75,7 +75,9 @@ jobs:
             // Only the tip can be released, so everything below is gathered for
             // it alone; decideRelease turns the empty defaults into the reason.
             const unpublished = isTip
-              ? unpublishedVersions((path) => JSON.parse(readFileSync(`${workspace}/${path}`, "utf8")))
+              ? unpublishedVersions((path) => JSON.parse(readFileSync(`${workspace}/${path}`, "utf8")), undefined, {
+                  python: true,
+                })
               : [];
             const label = unpublished.length > 0 ? releaseLabel(unpublished) : "";
 

@@ -3,6 +3,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { githubReleaseExists, needsInspectorArtifacts, planRelease } from "./release-plan.mjs";
+import { pypiFiles, unpublishedVersions } from "./unpublished-versions.mjs";
 
 const inspector = (newVersion = "3.15.0") => ({ name: "@mcpjam/inspector", newVersion });
 
@@ -86,4 +87,48 @@ test("tells a missing GitHub release from an error it cannot read", () => {
   // Fails closed: an unreadable answer never reads as "missing", which would
   // start a desktop-only release for a version that already has one.
   assert.throws(() => githubReleaseExists("v3.15.0", broken), /Could not tell/);
+});
+
+test("a Python-only release publishes to PyPI and runs no npm job", () => {
+  const plan = planRelease({
+    unpublished: [{ name: "@mcpjam/python", newVersion: "1.0.0-beta.1" }],
+    inspectorVersion: "3.14.0",
+    inspectorReleaseExists: true,
+  });
+  assert.equal(plan.scope, "python-only");
+  assert.equal(plan.publish_python, "true");
+  assert.equal(plan.publish_any, "false");
+  assert.equal(plan.build_inspector_artifacts, "false");
+});
+
+test("a retry after a PyPI failure publishes only the Python files that didn't land", () => {
+  // npm got 3.15.0 and the GitHub release exists; PyPI took the sdist and one wheel.
+  const readJson = (path) =>
+    ({
+      "package.json": { workspaces: ["mcpjam-inspector"] },
+      "mcpjam-inspector/package.json": { name: "@mcpjam/inspector", version: "3.15.0" },
+      "python/package.json": { name: "@mcpjam/python", version: "1.0.0-beta.1", private: true },
+    })[path];
+  const npm = () => ({ status: 0, stdout: JSON.stringify("3.15.0") });
+  const landed = pypiFiles("1.0.0b1").filter((name) => name.endsWith(".tar.gz") || name.includes("win_amd64"));
+  const pypiFetch = () => ({ status: 200, body: JSON.stringify({ urls: landed.map((filename) => ({ filename })) }) });
+  const plan = planRelease({
+    unpublished: unpublishedVersions(readJson, npm, { python: true, pypiFetch }),
+    inspectorVersion: "3.15.0",
+    inspectorReleaseExists: true,
+  });
+  assert.equal(plan.scope, "python-only");
+  assert.equal(plan.publish_python, "true");
+  assert.equal(plan.publish_any, "false");
+});
+
+test("a Python version rides along with an npm release", () => {
+  const plan = planRelease({
+    unpublished: [inspector(), { name: "@mcpjam/python", newVersion: "1.0.0-beta.2" }],
+    inspectorVersion: "3.15.0",
+    inspectorReleaseExists: false,
+  });
+  assert.equal(plan.publish_python, "true");
+  assert.equal(plan.publish_inspector, "true");
+  assert.equal(plan.scope, "inspector-only");
 });
