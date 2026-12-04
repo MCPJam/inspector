@@ -93,7 +93,11 @@ export function useToolElicitationResponse({
           return;
         }
         handlerRef.current?.(response, elicitation);
-        if ("status" in response && response.status === "completed") {
+        if (
+          ("status" in response && response.status === "completed") ||
+          ("terminalExecutionFailure" in response &&
+            response.terminalExecutionFailure === true)
+        ) {
           clearExecution(elicitation.executionId);
         }
       } catch (error) {

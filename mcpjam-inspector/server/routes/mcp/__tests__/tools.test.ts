@@ -349,6 +349,7 @@ describe("POST /api/mcp/tools/execute", () => {
       const response = await responsePromise;
       expect(response.status).toBe(500);
       await expectJson(response);
+      expect(response.headers.get("x-mcp-tools-terminal-failure")).toBe("true");
 
       expect(mockBroadcastElicitation).not.toHaveBeenCalledWith(
         expect.objectContaining({

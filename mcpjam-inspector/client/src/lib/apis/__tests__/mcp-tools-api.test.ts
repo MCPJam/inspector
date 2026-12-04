@@ -285,6 +285,46 @@ describe("respondToElicitationApi (SEP-2350 step-up on resume)", () => {
     ).toMatchObject({ title: "Insufficient scope" });
   });
 
+  it("preserves terminal-failure and auth metadata from response HTTP", async () => {
+    const authChallenge = {
+      source: "http_401",
+      effectiveAuth: "oauth",
+      facets: {
+        challengeHeader: "bearer",
+        hasResourceMetadata: false,
+        hasScope: false,
+        hasErrorParams: false,
+      },
+    };
+    authFetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: "tool failed after response",
+          mcpError: { authChallenge },
+        }),
+        {
+          status: 500,
+          headers: {
+            "Content-Type": "application/json",
+            "X-MCP-Tools-Terminal-Failure": "true",
+          },
+        },
+      ),
+    );
+
+    const result = await respondToElicitationApi("exec-1", "req-1", {
+      action: "accept",
+      content: {},
+    });
+
+    expect(result).toMatchObject({
+      error: "tool failed after response",
+      status: 500,
+      terminalExecutionFailure: true,
+      authChallenge,
+    });
+  });
+
   it("omits insufficientScope when a resume failure carries no challenge", async () => {
     authFetchMock.mockResolvedValue(
       new Response(JSON.stringify({ error: "boom" }), {

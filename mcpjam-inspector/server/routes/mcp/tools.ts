@@ -526,13 +526,18 @@ tools.post("/respond", async (c) => {
     resetExecution(context, () =>
       c.mcpClientManager.clearElicitationHandler(context.serverId),
     );
-    if (context.finalError) context.resultDelivered = true;
+    const terminalExecutionFailure = context.finalError !== undefined;
+    if (terminalExecutionFailure) context.resultDelivered = true;
     publishFinishedExecution(context, broadcastElicitation);
     stampErrorAuthChallenge(
       error,
       connectionEffectiveAuth(c.mcpClientManager, context.serverId),
     );
-    return jsonError(c, error, 500);
+    const response = jsonError(c, error, 500);
+    if (terminalExecutionFailure) {
+      response.headers.set("x-mcp-tools-terminal-failure", "true");
+    }
+    return response;
   }
 });
 

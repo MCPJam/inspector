@@ -568,10 +568,15 @@ export async function respondToElicitationApi(
     const insufficientScope = parseInsufficientScopeChallenge(
       body?.mcpError?.insufficientScope,
     );
+    const authChallenge = parseAuthChallenge(body?.mcpError?.authChallenge);
+    const terminalExecutionFailure =
+      res.headers.get("x-mcp-tools-terminal-failure") === "true";
     return {
       error: message,
       ...(normalized ? { normalized } : {}),
       ...(insufficientScope ? { insufficientScope } : {}),
+      ...(authChallenge ? { authChallenge } : {}),
+      ...(terminalExecutionFailure ? { terminalExecutionFailure: true } : {}),
       status: res.status,
     } as ToolExecutionResponse;
   }
