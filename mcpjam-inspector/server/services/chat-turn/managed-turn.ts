@@ -689,6 +689,8 @@ export async function handleManagedChatTurn(
         runtime: {
           turnAuthorization,
           turnTiming: timing,
+          isGuest: Boolean(c.get("guestId")),
+          hostedMode: HOSTED_MODE,
           ...(executionBinding ? { executionBinding } : {}),
           authHeader: c.req.header("authorization"),
           clientIp: getSpendClientIp(c),

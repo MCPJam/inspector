@@ -49,10 +49,13 @@ const NONE = "__none__";
 /** What the SDK asks for when the operator picks no level. */
 const DEFAULT_LOG_LEVEL: MCPLogLevel = "warning";
 
-const PROBE_COPY: Record<
-  ConformanceProbeKey,
-  { label: string; hint: string; unsetHint?: string }
-> = {
+export interface ProbeCopy {
+  label: string;
+  hint: string;
+  unsetHint?: string;
+}
+
+const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
   logProbe: {
     label: "Tool that emits logs",
     hint: "Pick a tool that writes logs and is safe to call repeatedly. It is called up to 3 times.",
@@ -149,7 +152,7 @@ export function useProbeTools(server: ServerWithName | null): ProbeTools {
   return { ...taskTools, status, truncated: Boolean(data?.nextCursor) };
 }
 
-const FIELD_BOX =
+export const FIELD_BOX =
   "space-y-2 rounded-md border border-border/60 bg-muted/20 p-3";
 
 /**
@@ -320,14 +323,18 @@ function ToolOptionLabel({
 
 export function ConformanceProbeField({
   probeKey,
+  copy: copyOverride,
   tools: { tools: allTools, status, truncated },
   probe,
   onChange,
   onValidChange,
   showLevel = false,
   forCheck,
-}: {
-  probeKey: ConformanceProbeKey;
+}: (
+  | { probeKey: ConformanceProbeKey; copy?: never }
+  // A field outside the protocol and Tasks probes brings its own words.
+  | { probeKey?: never; copy: ProbeCopy }
+) & {
   tools: ProbeTools;
   probe: ConformanceProbe | undefined;
   onChange: (probe: ConformanceProbe | undefined) => void;
@@ -339,6 +346,8 @@ export function ConformanceProbeField({
   forCheck?: string;
 }) {
   const id = useId();
+  // The props require one of the two.
+  const copy = copyOverride ?? PROBE_COPY[probeKey!];
   // A tool with no output schema gives the output check nothing to grade.
   const options =
     probeKey === "toolCallProbe"
@@ -347,7 +356,7 @@ export function ConformanceProbeField({
   // With no output schema declared at all, the editor shades the output check
   // and shows no field, so this field never has to say it does not apply.
   const unsetHint =
-    PROBE_COPY[probeKey].unsetHint ??
+    copy.unsetHint ??
     "Without a tool, this check reports that it could not run.";
   // The editor reports validity from an effect keyed on this callback, so it
   // must keep one identity while the parent re-renders.
@@ -367,7 +376,6 @@ export function ConformanceProbeField({
   // Look in every tool, not just the offered ones: a saved tool that lost its
   // output schema is still called, so it keeps its warning and arguments.
   const selected = allTools.find((tool) => tool.name === toolName);
-  const copy = PROBE_COPY[probeKey];
 
   const level = probe?.level ? { level: probe.level } : {};
   const answers = probe?.inputResponses

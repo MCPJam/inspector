@@ -193,6 +193,30 @@ describe("POST /api/mcp/conformance tasks and oauth advice picks", () => {
     );
   });
 
+  it("forwards the insufficient-scope tool and scope to the OAuth run", async () => {
+    const insufficientScopeProbe = {
+      toolName: "cancel_order",
+      scope: "orders:write",
+      arguments: { order_id: "ord_1" },
+    };
+    await post("oauth/start", {
+      callbackOrigin: "http://localhost:5173",
+      insufficientScopeProbe,
+    });
+    expect(
+      startOAuthConformanceMock.mock.calls[0]![0].insufficientScopeProbe,
+    ).toEqual(insufficientScopeProbe);
+  });
+
+  it("rejects an unknown field on the insufficient-scope probe", async () => {
+    const res = await post("oauth/start", {
+      callbackOrigin: "http://localhost:5173",
+      insufficientScopeProbe: { toolName: "cancel_order", extra: true },
+    });
+    expect(res.status).toBe(400);
+    expect(startOAuthConformanceMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["tasks", { readinessIds: ["readiness-log-level-filtering"] }],
     [
