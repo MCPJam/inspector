@@ -2909,6 +2909,7 @@ export function useChatSession(
   );
 
   const paidFallbackNotices = useRef(new Set<string>());
+  const hasLocalElicitationConsumer = !!options.onLocalElicitationEvent;
   const {
     handleDataPart: handleLocalElicitationDataPart,
     disposeOwners: disposeLocalElicitationOwners,
@@ -4435,7 +4436,7 @@ export function useChatSession(
               ? { reasoningEffort: requestEffort }
               : { temperature }),
           systemPrompt,
-          ...(!HOSTED_MODE && localElicitationEventHandlerRef.current
+          ...(!HOSTED_MODE && hasLocalElicitationConsumer
             ? { localPlaygroundMrtrVersion: LOCAL_PLAYGROUND_MRTR_VERSION }
             : {}),
           ...(shouldUseOrgAwareChatApi
@@ -4635,6 +4636,7 @@ export function useChatSession(
     getAzureBaseUrl,
     hostStyle,
     chatFetch,
+    hasLocalElicitationConsumer,
     // Local computer engine: rebuild the transport when the resolved engine or
     // consent token changes, so the header/body reflect a grant or toggle on
     // the very next turn.
