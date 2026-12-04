@@ -915,6 +915,9 @@ export function SuiteDetailOverview({
             ) : null}
             {cancelButton}
             {share}
+            {projectId ? (
+              <EvalsRunInCi projectId={projectId} suiteId={suite._id} />
+            ) : null}
             {runDisabled && runBlockedReason ? (
               <Tooltip>
                 <TooltipTrigger asChild>
