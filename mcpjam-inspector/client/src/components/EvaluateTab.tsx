@@ -30,8 +30,6 @@ import {
   MODULE_LOAD_ERROR_COPY,
 } from "@/lib/module-load-error";
 import { EvalsEmptyHero } from "./evaluate/evals-empty-hero";
-import { PreparedEvalServerPage } from "./evaluate/prepared-eval-server-page";
-import { savePreparedEvalSuites } from "./evaluate/launch-prepared-evals";
 import {
   EvalServerCaseEditPage,
   previewCaseTitleFromDraft,
@@ -1413,29 +1411,16 @@ function EvaluateTabContent({
   const linkedServer = emptyHeroServers.find(
     (server) => server.id === linkedServerId,
   );
-  // A deployment with the legacy preparation API can opt into remote
-  // drafts. The release backend has no preparation endpoints to probe.
-  const preparedServer =
-    import.meta.env.VITE_MCPJAM_LEGACY_EVAL_PREPARATIONS === "true" &&
-    projectId &&
-    linkedServerId
-      ? (linkedServer ?? {
-          id: linkedServerId,
-          name: "Connected server",
-        })
-      : null;
   const cachedCaseTitle =
     route.type === "test-edit" && fromEvalServerId && linkedServer
       ? previewCaseTitleFromDraft(fromEvalServerId, route.suiteId, route.testId)
       : null;
   const waitingForDraftServer =
     isPreparedCaseEdit &&
-    !preparedServer &&
     (isProjectServersLoading || areProjectServersBootstrapping);
   const isCreateRoute =
     route.type === "create" ||
     (Boolean(linkedServerId) &&
-      !preparedServer &&
       !waitingForDraftServer &&
       cachedCaseTitle === null);
 
@@ -1444,66 +1429,6 @@ function EvaluateTabContent({
   }, []);
 
   const renderSuitesBrowsePanel = () => {
-    if (preparedServer && projectId) {
-      return (
-        <PreparedEvalServerPage
-          key={`${projectId}:${preparedServer.id}:${route.type}`}
-          projectId={projectId}
-          server={preparedServer}
-          onExit={() => navigatePlaygroundEvalsRoute({ type: "list" })}
-          onReconnect={
-            ensureServersReady
-              ? async () => {
-                  await ensureServersReady([preparedServer.name]);
-                }
-              : undefined
-          }
-          editTarget={
-            route.type === "test-edit"
-              ? { suiteId: route.suiteId, caseId: route.testId }
-              : undefined
-          }
-          onBack={() => handleBackToEvalServer(preparedServer.id)}
-          onOpenCase={(target) =>
-            playgroundNavigation.toTestEdit(target.suiteId, target.caseId, {
-              fromEvalServer: preparedServer.id,
-            })
-          }
-          onRun={async (input) => {
-            if (!guardEvalIterationQuota())
-              throw new Error(
-                "Eval usage is unavailable. Check your usage limit before retrying.",
-              );
-            const suites = await savePreparedEvalSuites({
-              ...input,
-              projectId,
-              server: preparedServer,
-              mutate: (name, args) => convex.mutation(name as any, args),
-              environmentSuites:
-                environmentCapabilities?.createSuiteWithEnvironments === true,
-            });
-            for (const suite of suites) {
-              const launch = await handlers.handleRerun(suite, {
-                stayOnPage: true,
-                iterationOverride: input.iterationsPerCase,
-                idempotencyKey: `prepared:${input.reviewKey}:${suite._id}`,
-              });
-              if (!launch || launch.failedCount > 0) {
-                throw new Error(
-                  "Some evaluations could not start. Retry to launch the remaining clients.",
-                );
-              }
-            }
-            if (suites[0])
-              navigatePlaygroundEvalsRoute({
-                type: "suite-overview",
-                suiteId: suites[0]._id,
-              });
-          }}
-        />
-      );
-    }
-
     if (route.type === "test-edit" && linkedServer && cachedCaseTitle !== null) {
       return (
         <EvalServerCaseEditPage
@@ -1843,9 +1768,7 @@ function EvaluateTabContent({
                     : undefined
             }
           >
-            {route.type === "eval-server"
-              ? preparedServer?.name
-              : (cachedCaseTitle ?? renderPlaygroundBreadcrumb())}
+            {cachedCaseTitle ?? renderPlaygroundBreadcrumb()}
           </EvalsHeader>
         )
       }
