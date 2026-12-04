@@ -232,7 +232,7 @@ describe("useUpgradeCheckout", () => {
       outcome = await result.current.start();
     });
 
-    expect(outcome!).toEqual({ redirected: false });
+    expect(outcome!).toEqual({ redirected: false, shouldDismiss: false });
     expect(openUpgradePage).not.toHaveBeenCalled();
   });
 
@@ -254,7 +254,7 @@ describe("useUpgradeCheckout", () => {
       outcome = await result.current.start();
     });
 
-    expect(outcome!).toEqual({ redirected: false });
+    expect(outcome!).toEqual({ redirected: false, shouldDismiss: false });
     expect(openUpgradePage).not.toHaveBeenCalled();
   });
 
@@ -273,7 +273,7 @@ describe("useUpgradeCheckout", () => {
       outcome = await result.current.start();
     });
 
-    expect(outcome!).toEqual({ redirected: true });
+    expect(outcome!).toEqual({ redirected: true, shouldDismiss: false });
     expect(openUpgradePage).toHaveBeenCalledWith(
       expect.stringMatching(
         /^\/upgrade\?plan=team&interval=annual&source=credits/,
@@ -300,7 +300,10 @@ describe("useUpgradeCheckout", () => {
       outcome = await result.current.start();
     });
 
-    expect(outcome!).toEqual({ redirected: true });
+    expect(outcome!).toEqual({ redirected: true, shouldDismiss: true });
+    expect(toastInfo).toHaveBeenCalledWith(
+      "Finish checkout in your browser. Your new plan unlocks here automatically.",
+    );
     expect(openUpgradePage).toHaveBeenCalledWith(
       expect.stringMatching(
         /^\/upgrade\?plan=team&interval=annual&source=credits/,

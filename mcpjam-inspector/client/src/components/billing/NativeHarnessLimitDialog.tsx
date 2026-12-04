@@ -113,7 +113,11 @@ function NativeHarnessUpgradeDialog({
     });
   };
   const startUpgrade = async () => {
-    await upgrade.start();
+    // Checkout can outlast its notice: one that replaced it stays open.
+    const { noticeSerial } = useNativeHarnessLimitDialogStore.getState();
+    const result = await upgrade.start();
+    if (result.shouldDismiss)
+      useNativeHarnessLimitDialogStore.getState().closeNotice(noticeSerial);
   };
   const switchClients = async () => {
     if (!switchProjectId) return;

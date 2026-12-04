@@ -417,8 +417,9 @@ function PlanLimitWall() {
   ]);
 
   const handleUpgrade = useCallback(async () => {
-    await upgrade.start();
-  }, [upgrade]);
+    const result = await upgrade.start();
+    if (result.shouldDismiss) close();
+  }, [close, upgrade]);
 
   if (
     !isOpen ||

@@ -200,9 +200,14 @@ interface UseUpgradeCheckoutParams {
   limitKind: string;
 }
 
-/** Whether the browser is on its way to /upgrade. */
+/**
+ * Whether the browser is on its way to /upgrade, and whether the caller's
+ * dialog should close: the desktop app pays in the system browser, so nothing
+ * here navigates away from the dialog.
+ */
 export interface UpgradeStartResult {
   redirected: boolean;
+  shouldDismiss: boolean;
 }
 
 export function resolveUpgradeInterval(
@@ -323,12 +328,12 @@ export function useUpgradeCheckout({
   );
 
   const start = useCallback(async (): Promise<UpgradeStartResult> => {
-    if (!organizationId) return { redirected: false };
+    if (!organizationId) return { redirected: false, shouldDismiss: false };
     // The catalog is a separate query from billingStatus, so the CTA can be
     // live while prices and interval support are still unknown. Never send
     // anyone to checkout on a price we haven't shown them.
     if (isLoadingPlanCatalog || !teamEntry) {
-      return { redirected: false };
+      return { redirected: false, shouldDismiss: false };
     }
     const checkoutInterval = resolveUpgradeInterval(
       interval,
@@ -349,7 +354,7 @@ export function useUpgradeCheckout({
         annual_supported: annualSupported,
         monthly_supported: monthlySupported,
       });
-      return { redirected: false };
+      return { redirected: false, shouldDismiss: false };
     }
 
     const back = new URL(window.location.href);
@@ -387,7 +392,13 @@ export function useUpgradeCheckout({
         returnTo: `${back.pathname}${back.search}${back.hash}`,
       }),
     );
-    return { redirected: true };
+    if (window.isElectron) {
+      toast.info(
+        "Finish checkout in your browser. Your new plan unlocks here automatically.",
+      );
+      return { redirected: true, shouldDismiss: true };
+    }
+    return { redirected: true, shouldDismiss: false };
   }, [
     annualSupported,
     canManageBilling,

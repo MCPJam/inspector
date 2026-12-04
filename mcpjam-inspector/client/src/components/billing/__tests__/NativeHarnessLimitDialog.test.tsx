@@ -146,7 +146,7 @@ describe("NativeHarnessLimitDialog", () => {
   });
 
   it("starts checkout for a billing manager", async () => {
-    upgradeState.start.mockResolvedValue({ redirected: true });
+    upgradeState.start.mockResolvedValue({ redirected: true, shouldDismiss: false });
     useNativeHarnessLimitDialogStore.getState().open({});
     render(<NativeHarnessLimitDialog />);
 
@@ -155,6 +155,15 @@ describe("NativeHarnessLimitDialog", () => {
     expect(upgradeState.start).toHaveBeenCalledTimes(1);
   });
 
+  it("closes once the desktop app hands checkout to the browser", async () => {
+    upgradeState.start.mockResolvedValue({ redirected: true, shouldDismiss: true });
+    useNativeHarnessLimitDialogStore.getState().open({});
+    render(<NativeHarnessLimitDialog />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 
   it("gives a member the request to the owners", () => {
     upgradeState.canManageBilling = false;
