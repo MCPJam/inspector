@@ -83,7 +83,10 @@ const CONNECT = `${PANE} >> role=button[name="Connect"s] >> nth=-1`;
  * Leaving the page before the dialog closes drops the add. Every added
  * connector starts "Not connected". With `handoff`, Continue (or Connect,
  * with `handoffAt: "connect"`) hands the account to a person instead: a
- * consent redirect off the page, or a password form in the dialog.
+ * consent redirect off the page, or a password form in the dialog. The
+ * dialog asks for the name and URL together (`layout: "combined"`, found by
+ * placeholder), or for the URL first and the name, prefilled, on its second
+ * step (`layout: "split"`, found by label), as claude.ai has shown both.
  */
 function claudeConnectors(
   rows: ConnectorRow[],
@@ -94,6 +97,7 @@ function claudeConnectors(
     closeDelay?: number;
     handoff?: "consent" | "password";
     handoffAt?: "continue" | "connect";
+    layout?: "combined" | "split";
   } = {},
 ): PageDriver {
   let url = "https://claude.ai/new";
@@ -106,6 +110,9 @@ function claudeConnectors(
   let closingReads = 0;
   let dialogReads = 0;
   const form = { name: "", url: "" };
+  const split = options.layout === "split";
+  const field = (selector: string, label: string, placeholder: string) =>
+    selector === `role=dialog >> role=textbox[name="${label}"s]` ? split : selector === `role=dialog >> [placeholder="${placeholder}"]` && !split;
   const listed = () => page === "list" && listReads > (options.listDelay ?? 0);
   /** The connector whose `${action} <name>` button the selector names, exactly or by pattern. */
   const rowFor = (selector: string, action: string) => {
@@ -158,21 +165,25 @@ function claudeConnectors(
           return dialogShown();
         case 'input[type="password"]':
           return password ? "" : undefined;
-        case "role=dialog >> text=Step 2 of 2":
-        case 'role=dialog >> role=button[name="Add"]':
+        case "role=dialog >> text=/Step 2 of/":
+        case 'role=dialog >> role=button[name="Add"s]':
           return dialogState === "step2" ? "Step 2 of 2" : undefined;
+        case 'role=dialog >> role=button[name="Continue"s]':
+          return dialogState === "form" ? "Continue" : undefined;
       }
+      if (field(selector, "Name", "Name")) return (split ? dialogState === "step2" : dialogState === "form") ? form.name : undefined;
+      if (field(selector, "Server URL", "MCP server URL")) return dialogState === "form" ? form.url : undefined;
       const row = rowFor(selector, "View");
       return row && `View ${row.name}`;
     },
     type: vi.fn(async (selector: string, value: string) => {
-      if (selector.endsWith('[placeholder="Name"]')) form.name = value;
-      if (selector.endsWith('[placeholder="MCP server URL"]')) form.url = value;
+      if (field(selector, "Name", "Name")) form.name = value;
+      if (field(selector, "Server URL", "MCP server URL")) form.url = value;
     }),
     click: vi.fn(async (selector: string) => {
       const handsOff =
         options.handoff !== undefined &&
-        selector === ((options.handoffAt ?? "continue") === "continue" ? 'role=dialog >> role=button[name="Continue"]' : CONNECT);
+        selector === ((options.handoffAt ?? "continue") === "continue" ? 'role=dialog >> role=button[name="Continue"s]' : CONNECT);
       if (handsOff && options.handoff === "consent") {
         url = "https://claude.ai/oauth/authorize?client_id=connector";
         page = "other";
@@ -194,11 +205,15 @@ function claudeConnectors(
         rows.splice(rows.indexOf(removing), 1);
       }
       if (selector === `${PANE} >> role=button[name=/^Add( connector)?$/]` && listed()) dialogState = "form";
-      if (selector === 'role=dialog >> role=button[name="Continue"]') {
-        if (options.steps === 1) add();
-        else dialogState = "step2";
+      if (selector === 'role=dialog >> role=button[name="Continue"s]') {
+        if (options.steps === 1 && !split) add();
+        else {
+          dialogState = "step2";
+          // The new form fills the name in from the server.
+          if (split) form.name = "Excalidraw";
+        }
       }
-      if (selector === 'role=dialog >> role=button[name="Add"]') {
+      if (selector === 'role=dialog >> role=button[name="Add"s]') {
         dialogState = "closing";
         closingReads = options.closeDelay ?? 0;
       }
@@ -581,8 +596,45 @@ describe("claude.ai", () => {
       const rows: ConnectorRow[] = [];
       const driver = claudeConnectors(rows, () => ADD_FORM, { steps: 1 });
       await claudeWebPageModule.ensureConnector(driver, connector, ctx);
-      expect(driver.click).not.toHaveBeenCalledWith('role=dialog >> role=button[name="Add"]');
+      expect(driver.click).not.toHaveBeenCalledWith('role=dialog >> role=button[name="Add"s]');
       expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("adds through the form that asks for the URL first and fills the name in itself, under MCPJam's name", async () => {
+      const rows: ConnectorRow[] = [];
+      const driver = claudeConnectors(rows, () => "Add custom connector Step 1 of 2. Server URL.", { layout: "split" });
+      await claudeWebPageModule.ensureConnector(driver, connector, ctx);
+      // claude.ai's own name for the server ("Excalidraw") is replaced: the turn finds its connector by name.
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+      expect(driver.type).toHaveBeenCalledWith('role=dialog >> role=textbox[name="Name"s]', connector.name);
+      // "Add" by its exact name, never "Add extra header".
+      expect(driver.click).toHaveBeenCalledWith('role=dialog >> role=button[name="Add"s]');
+    });
+
+    it("waits for the form claude.ai draws after the add dialog's Loading state", async () => {
+      const rows: ConnectorRow[] = [];
+      const driver = claudeConnectors(rows, () => ADD_FORM);
+      const readText = driver.readText.bind(driver);
+      // The dialog is up, but its fields come a moment later.
+      let loadingUntil = 0;
+      driver.readText = async (selector) => {
+        const field = selector.startsWith("role=dialog >> ") && /textbox|placeholder/.test(selector);
+        if (field && !loadingUntil) loadingUntil = Date.now() + 300;
+        if (field && Date.now() < loadingUntil) return undefined;
+        return readText(selector);
+      };
+      await claudeWebPageModule.ensureConnector(driver, connector, { timeoutMs: 3_000 });
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("stops as a changed page when the add form has no server URL field", async () => {
+      const driver = claudeConnectors([], () => "Add custom connector", { layout: "split" });
+      const readText = driver.readText.bind(driver);
+      driver.readText = async (selector) =>
+        /Server URL|MCP server URL|placeholder\^="https/.test(selector) ? undefined : readText(selector);
+      await expect(claudeWebPageModule.ensureConnector(driver, connector, ctx)).rejects.toMatchObject({
+        failure: { kind: "page_changed", step: "connector" },
+      });
     });
 
     it("stops as needs_sign_in when adding or connecting hands the account to a person", async () => {
