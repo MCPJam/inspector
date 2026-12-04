@@ -89,6 +89,7 @@ describe("SwarmJudgeSection", () => {
         status: "failed",
         swarmPartialFindings: {
           outcome: "partial",
+          reasonCodes: ["unresolved_receiver"],
           findings: [
             {
               criterion: "Open App A",
@@ -113,7 +114,10 @@ describe("SwarmJudgeSection", () => {
     );
     expect(checkRunsMock).toHaveBeenCalledWith({ chatSessionId: "session-1" });
     expect(screen.getByText("Ungraded")).toBeVisible();
-    await userEvent.click(screen.getByText("Supported findings (2)"));
+    expect(
+      screen.getByText("The judge couldn’t verify which tool call received the handoff."),
+    ).toBeVisible();
+    await userEvent.click(screen.getByText("Criteria with cited evidence (2)"));
     expect(screen.getByText("Open App A")).toBeVisible();
     expect(screen.getByText("spans[0]")).toBeVisible();
     expect(screen.getByText("Dispatch App B once")).toBeVisible();
@@ -127,7 +131,8 @@ describe("SwarmJudgeSection", () => {
       />,
     );
     expect(screen.getByText("Ungraded")).toBeVisible();
-    expect(screen.queryByText("Supported findings (2)")).not.toBeInTheDocument();
+    expect(screen.getByText("The judge couldn’t produce a grade.")).toBeVisible();
+    expect(screen.queryByText("Criteria with cited evidence (2)")).not.toBeInTheDocument();
     expect(screen.queryByText("Open App A")).not.toBeInTheDocument();
   });
 

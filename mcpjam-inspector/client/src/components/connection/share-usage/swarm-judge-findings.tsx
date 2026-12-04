@@ -27,9 +27,7 @@ export function useSwarmJudgeFindings(
       row.status === "failed" &&
       classifyCheckRun(row) === "judge",
   )?.swarmPartialFindings;
-  return partial?.outcome === "partial" && partial.findings.length
-    ? partial.findings
-    : undefined;
+  return partial?.outcome === "partial" ? partial : undefined;
 }
 
 export function SwarmJudgeFindings({
@@ -41,7 +39,7 @@ export function SwarmJudgeFindings({
     <details className="group">
       <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm py-1 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-3.5 group-open:rotate-90" aria-hidden />
-        Supported findings ({findings.length})
+        Criteria with cited evidence ({findings.length})
       </summary>
       <ul className="max-h-48 space-y-2 overflow-y-auto border-t border-border/50 py-2">
         {findings.map(({ criterion, citations }, index) => (

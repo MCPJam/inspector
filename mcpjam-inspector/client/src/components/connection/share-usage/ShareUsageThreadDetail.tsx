@@ -105,7 +105,7 @@ export function SwarmJudgeSection({
   } =
     useSwarmJudgeRequest({ threadId, goalScore, automatic });
 
-  const findings = useSwarmJudgeFindings(
+  const partial = useSwarmJudgeFindings(
     threadId,
     goalScore?.status === "failed" ? goalScore.generationId : undefined,
   );
@@ -190,7 +190,9 @@ export function SwarmJudgeSection({
             />
             <span className="font-medium">Ungraded</span>
             <span className="min-w-0 flex-1 text-muted-foreground">
-              The judge couldn’t produce a grade.
+              {partial?.reasonCodes.includes("unresolved_receiver")
+                ? "The judge couldn’t verify which tool call received the handoff."
+                : "The judge couldn’t produce a grade."}
             </span>
             {!requestError && (
               <Button
@@ -205,8 +207,11 @@ export function SwarmJudgeSection({
               </Button>
             )}
           </div>
-          {findings && (
-            <SwarmJudgeFindings findings={findings} key={goalScore.generationId} />
+          {partial && partial.findings.length > 0 && (
+            <SwarmJudgeFindings
+              findings={partial.findings}
+              key={goalScore.generationId}
+            />
           )}
         </div>
       ) : null}

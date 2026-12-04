@@ -40,6 +40,7 @@ export interface SessionCheckRun {
   error?: string;
   swarmPartialFindings?: {
     outcome: "partial";
+    reasonCodes: string[];
     findings: SwarmPartialFinding[];
   };
   generation?: number;
