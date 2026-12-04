@@ -512,11 +512,19 @@ function createSchemaFor(surface: Surface) {
 }
 
 /** The per-target count off a parsed body, whichever surface parsed it. */
-function iterationsOf(body: {
-  iterations?: number;
-  sessionsPerTarget?: number;
-}): number | undefined {
-  return body.iterations ?? body.sessionsPerTarget;
+function iterationsOf(body: object): number | undefined {
+  // Each surface keys the count by its own name, so the parsed type names
+  // neither; read whichever is there.
+  if ("iterations" in body && typeof body.iterations === "number") {
+    return body.iterations;
+  }
+  if (
+    "sessionsPerTarget" in body &&
+    typeof body.sessionsPerTarget === "number"
+  ) {
+    return body.sessionsPerTarget;
+  }
+  return undefined;
 }
 
 const CREATE_SCHEMAS = {

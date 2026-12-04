@@ -88,6 +88,9 @@ export type GoalLineage = {
   possibleGap?: boolean;
 };
 
+/** Both create and PATCH values; other keys are dropped. */
+const lineageArgsSchema = z.object(goalLineageUpdateShape);
+
 type LineageInput = {
   judgeNote?: string | null;
   sources?: GoalSource[] | null;
@@ -100,12 +103,18 @@ type LineageInput = {
  * mutation fingerprints its arguments, so a defaulted key would turn a
  * retried create into a refused key reuse.
  */
-export function goalLineageArgs(body: LineageInput): LineageInput {
+export function goalLineageArgs(body: object): LineageInput {
+  // The route schemas add these fields on one surface only, so their parsed
+  // type does not name them. The body is already validated: this only picks
+  // the fields out, typed.
+  const lineage = lineageArgsSchema.parse(body);
   return {
-    ...(body.judgeNote !== undefined ? { judgeNote: body.judgeNote } : {}),
-    ...(body.sources !== undefined ? { sources: body.sources } : {}),
-    ...(body.possibleGap !== undefined
-      ? { possibleGap: body.possibleGap }
+    ...(lineage.judgeNote !== undefined
+      ? { judgeNote: lineage.judgeNote }
+      : {}),
+    ...(lineage.sources !== undefined ? { sources: lineage.sources } : {}),
+    ...(lineage.possibleGap !== undefined
+      ? { possibleGap: lineage.possibleGap }
       : {}),
   };
 }
