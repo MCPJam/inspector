@@ -19,6 +19,7 @@ import {
   stampNativeMcpCall,
 } from "./native-mcp.js";
 import { sessionSkillsAndTools } from "./session-skills.js";
+import { readCopilotAppHandoff } from "./app-handoff.js";
 
 const { values } = parseArgs({
   options: {
@@ -140,6 +141,7 @@ await runBridge<Start>({
       start.tools ?? [],
     );
     const nativeServers = parseNativeMcpServers(start.nativeMcpServers);
+    let handoffToolCallId: string | undefined;
     const { mcpServers, mcpToolPatterns } =
       nativeMcpSessionConfig(nativeServers);
     const nativeMcp = createNativeMcpCalls({
@@ -157,11 +159,20 @@ await runBridge<Start>({
       // The host's needsApproval gate owns dispatch. MCP calls ask through
       // `nativeMcp.permission`; every other CLI request is denied.
       skipPermission: true,
-      handler: async (input: unknown) => {
+      handler: async (input: unknown, invocation: { toolCallId: string }) => {
         turn.abortSignal.throwIfAborted();
+        if (handoffToolCallId) throw new Error("App follow-up is queued.");
         const result = await callHostTool(
           { turn, aliasToCanonical },
           { toolName: name, input },
+          aliasToCanonical.get(name) === "widget_call_tool"
+            ? (output) => {
+                const handoff = readCopilotAppHandoff(output);
+                if (!handoff) return output;
+                if (handoff.queued) handoffToolCallId ??= invocation.toolCallId;
+                return handoff.result;
+              }
+            : undefined,
         );
         return convertMcpCallToolResult(toMcpToolResult(result));
       },
@@ -198,7 +209,7 @@ await runBridge<Start>({
       },
       onPermissionRequest: (
         request: Parameters<typeof nativeMcp.permission>[0],
-      ) => nativeMcp.permission(request),
+      ) => nativeMcp.permission(request, () => handoffToolCallId !== undefined),
     };
     const resume = threadId ?? start.resumeThreadId;
     const session = resume
@@ -222,8 +233,24 @@ await runBridge<Start>({
       failTurn = reject;
     });
     let reply: { messageId: string; content: string } | undefined;
+    let yieldedToApp = false;
     const unlisten = session.on((event) => {
       if (turn.abortSignal.aborted) return;
+      // Let the CLI record the widget result before ending the active prompt.
+      // The SDK's abort keeps this session valid for the next user message.
+      if (
+        !yieldedToApp &&
+        event.type === "tool.execution_complete" &&
+        event.data.toolCallId === handoffToolCallId
+      ) {
+        yieldedToApp = true;
+        turn.bridgeLog({
+          level: "info",
+          subsystem: "apps",
+          message: "Ending the active Copilot prompt for a queued App message.",
+        });
+        void session.abort().then(finishTurn, failTurn);
+      }
       if (nativeMcp.translate(event)) return;
       if (event.type === "assistant.message_delta" && event.data.deltaContent) {
         const id = event.data.messageId;
@@ -236,7 +263,7 @@ await runBridge<Start>({
       } else if (event.type === "assistant.message") {
         reply = event.data;
         closeText(event.data.messageId);
-      } else if (event.type === "session.idle") {
+      } else if (event.type === "session.idle" && !yieldedToApp) {
         finishTurn();
       } else if (event.type === "session.error") {
         failTurn(new Error(event.data.message));
@@ -249,7 +276,7 @@ await runBridge<Start>({
       }
     });
     const abort = () => {
-      void session.abort().then(finishTurn, failTurn);
+      if (!yieldedToApp) void session.abort().then(finishTurn, failTurn);
     };
     turn.abortSignal.addEventListener("abort", abort, { once: true });
     try {
@@ -267,7 +294,11 @@ await runBridge<Start>({
       }
       const finishReason = {
         unified: turn.abortSignal.aborted ? "other" : "stop",
-        raw: turn.abortSignal.aborted ? "aborted" : "idle",
+        raw: turn.abortSignal.aborted
+          ? "aborted"
+          : yieldedToApp
+            ? "app-handoff"
+            : "idle",
       };
       for (const id of openText) closeText(id);
       const usage = {

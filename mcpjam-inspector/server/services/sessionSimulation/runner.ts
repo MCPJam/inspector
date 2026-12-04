@@ -1250,6 +1250,8 @@ export async function runSyntheticHostSession(
       // deterministic and never enable it.
       enableComputerUse: true,
       enableViewTools: true,
+      yieldCopilotTurnOnAppMessage:
+        nativeSwarmAppActions && harness === "copilot-cli",
       mcpClientManager: manager,
       ...(manager &&
         (clientDriver || nativeSwarmAppActions)

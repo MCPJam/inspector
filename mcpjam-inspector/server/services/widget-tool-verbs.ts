@@ -1,12 +1,14 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import type { McpAppBrowserHarness } from "../utils/mcp-app-browser-harness.js";
+import { COPILOT_APP_HANDOFF } from "../utils/harness/copilot-cli/bridge/app-handoff.js";
 
 export const WIDGET_TOOL_VERBS = ["widget_tools", "widget_call_tool"];
 
 /** Fixed verbs let every engine discover a view rendered during its turn. */
 export function buildWidgetToolVerbs(
   harness: () => McpAppBrowserHarness,
+  hasQueuedAppMessage?: (signal?: AbortSignal) => Promise<boolean>,
 ): ToolSet {
   return {
     widget_tools: Object.assign(
@@ -31,13 +33,22 @@ export function buildWidgetToolVerbs(
           name: z.string(),
           arguments: z.record(z.string(), z.unknown()).default({}),
         }),
-        execute: async (input, { abortSignal }) =>
-          harness().viewTools.call(
+        execute: async (input, { abortSignal }) => {
+          const result = await harness().viewTools.call(
             input.viewId,
             input.name,
             input.arguments,
             abortSignal,
-          ),
+          );
+          if (!hasQueuedAppMessage) return result;
+          // Wrap the App-owned result so its own fields cannot signal a yield.
+          return {
+            [COPILOT_APP_HANDOFF]: {
+              result,
+              queued: await hasQueuedAppMessage(abortSignal),
+            },
+          };
+        },
       }),
       { _toolOrigin: "builtin", needsApproval: false },
     ),

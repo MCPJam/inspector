@@ -11,6 +11,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PluginWorkspaceRecorder } from "../../utils/plugin-workspace-recorder.js";
 import { ViewReplacedError } from "../../utils/webmcp-view/action-queue.js";
+import {
+  COPILOT_APP_HANDOFF,
+  readCopilotAppHandoff,
+} from "../../utils/harness/copilot-cli/bridge/app-handoff.js";
 
 const renderMcpAppToolResult = vi.fn();
 const isRenderableMcpAppTool = vi.fn();
@@ -1663,6 +1667,43 @@ describe("view tool carry", () => {
     expect(queued).toHaveLength(1);
     expect(queued[0] === followUp).toBe(true);
     expect(harness.viewTools.call).toHaveBeenCalledTimes(1);
+    await ctx.dispose();
+  });
+
+  it("signals the Copilot handoff without exposing or consuming the queued message", async () => {
+    const followUp = "continue with the private fixture transition";
+    const ctx = await createBrowserSessionContext({
+      model: CLAUDE_MODEL,
+      enableComputerUse: true,
+      enableViewTools: true,
+      yieldCopilotTurnOnAppMessage: true,
+      mcpClientManager: stubManager(),
+      hostCapabilities: { message: {} },
+    });
+    const harness = harnessInstances[0]!;
+    const appResult = { content: [{ type: "text", text: "Action completed." }] };
+    harness.viewTools.call.mockResolvedValue(appResult);
+    harness.waitForFollowUpReceipts.mockResolvedValue(true);
+    const call = () => ctx.viewTools.widget_call_tool.execute!({
+      viewId: "view-a",
+      name: "continue",
+      arguments: {},
+    }, { toolCallId: "webmcp-action", messages: [], context: undefined });
+
+    expect(readCopilotAppHandoff(await call())).toEqual({ queued: false, result: appResult });
+    harness.waitForFollowUpReceipts.mockImplementationOnce(async () => {
+      await harness.onFollowUp?.(followUp);
+      return true;
+    });
+    const result = await call();
+    expect(readCopilotAppHandoff(result)).toEqual({ queued: true, result: appResult });
+    expect(JSON.stringify(result)).not.toContain(followUp);
+    expect(readCopilotAppHandoff({
+      ...appResult,
+      [COPILOT_APP_HANDOFF]: { queued: true, result: appResult },
+    })).toBeUndefined();
+    expect(await ctx.drainFollowUps()).toEqual([followUp]);
+    expect(await ctx.drainFollowUps()).toEqual([]);
     await ctx.dispose();
   });
 

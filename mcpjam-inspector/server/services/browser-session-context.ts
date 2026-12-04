@@ -286,6 +286,7 @@ export interface CreateBrowserSessionContextParams {
    *  model-capabilities.ts), the computer tools are advertised. */
   enableComputerUse?: boolean;
   enableViewTools?: boolean;
+  yieldCopilotTurnOnAppMessage?: boolean;
   callWidgetTool?: McpAppBrowserHarnessOptions["callTool"];
   mcpClientManager: MCPClientManager;
   injectOpenAiCompat?: boolean;
@@ -888,7 +889,16 @@ export async function createBrowserSessionContext(
   // Gate Computer Use tools on the harness's live mount — the SAME source
   // `getActiveToolCallId` reads — so the model only sees `computer` /
   // `finish_widget` when an action can actually target a widget.
-  const viewTools = params.enableViewTools ? secrets.scrubResults(buildWidgetToolVerbs(ensureWidgetHarness)) : {};
+  const viewTools = params.enableViewTools
+    ? secrets.scrubResults(buildWidgetToolVerbs(
+        ensureWidgetHarness,
+        params.yieldCopilotTurnOnAppMessage
+          ? async (signal) =>
+              await ensureWidgetHarness().waitForFollowUpReceipts(signal) &&
+              capturedFollowUps.length > 0
+          : undefined,
+      ))
+    : {};
   const prepareAdvertisedTools: PrepareAdvertisedTools | undefined = params.enableViewTools
     ? async ({ defaultToolNames }) => {
         const harness = widgetHarnessRef.current;

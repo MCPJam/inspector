@@ -112,6 +112,20 @@ describe("the CLI's own permission prompt", () => {
     await expect(withReason.permission(mcp())).resolves.toEqual({ kind: "reject", feedback: "Not this order." });
   });
 
+  it("blocks new and pending dispatches once the active prompt is yielding to an App message", async () => {
+    let queued = false;
+    const ask = vi.fn(async () => {
+      queued = true;
+      return { approved: true };
+    });
+    const { calls: native } = calls(ask);
+
+    await expect(native.permission(mcp(), () => queued)).resolves.toEqual({ kind: "reject" });
+    await expect(native.permission(mcp({ toolCallId: "call_2" }), () => queued)).resolves.toEqual({ kind: "reject" });
+    expect(ask).toHaveBeenCalledOnce();
+    await expect(calls().calls.permission(mcp(), () => queued)).resolves.toEqual({ kind: "reject" });
+  });
+
   it("names the call once, whichever of the prompt and the execution start comes first", async () => {
     const { parts, calls: native } = calls(async () => ({ approved: true }));
     await native.permission(mcp());
