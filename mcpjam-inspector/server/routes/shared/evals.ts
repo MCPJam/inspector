@@ -23,7 +23,6 @@ import { listBaseServers, managerAccountsAtRun } from "../../utils/mcp-connectio
 import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
 import { ConvexHttpClient } from "convex/browser";
-import { makeFunctionReference } from "convex/server";
 import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@mcpjam/sdk";
 import { parseResumeSelection, readTasksPolicy } from "@mcpjam/sdk";
 import {
