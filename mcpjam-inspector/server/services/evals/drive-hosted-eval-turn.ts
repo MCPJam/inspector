@@ -629,6 +629,7 @@ export async function driveHostedEvalTurn(
     role: "user",
     content: params.prompt,
   };
+  const traceMessageOffset = acc.traceMessageHistory.length;
   acc.traceMessageHistory.push(tracePromptMessage);
   acc.traceMessagePromptIndices?.set(tracePromptMessage, params.promptIndex);
   let appContext: ReturnType<BrowserSessionContext["getModelContext"]>;
@@ -1158,9 +1159,20 @@ export async function driveHostedEvalTurn(
   // ones being pushed here, and annotating a copy the accumulator already
   // holds would leave the persisted trace unprovenanced while the in-memory
   // one looked right.
+  // Native SDK harnesses index a turn starting with one input message. The
+  // trace starts that same message after all earlier prompts and results.
   const engineSpans = (turnResult.turnTrace?.spans ?? []).map((span) =>
     nativeSdkHarness
-      ? { ...span, promptIndex: params.promptIndex }
+      ? {
+          ...span,
+          promptIndex: params.promptIndex,
+          ...(span.messageStartIndex !== undefined
+            ? { messageStartIndex: span.messageStartIndex + traceMessageOffset }
+            : {}),
+          ...(span.messageEndIndex !== undefined
+            ? { messageEndIndex: span.messageEndIndex + traceMessageOffset }
+            : {}),
+        }
       : span,
   );
   const turnSpans = [...traceCtx.recordedSpans, ...engineSpans];

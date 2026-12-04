@@ -352,12 +352,30 @@ describe("Cursor Eval native session continuity", () => {
         providerOptions: mergeMcpToolOriginMetadata(undefined, "receipts"),
       }],
     };
-    runAssistantTurnMock.mockImplementationOnce(async (options) => {
-      const result = completedAssistantTurnResult(options);
-      return { ...result, messages: [...result.messages, serverResult] };
-    });
-    runAssistantTurnMock.mockImplementationOnce(async (options) =>
-      completedAssistantTurnResult(options));
+    const replies = ["First reply", "Second reply"];
+    for (const [index, content] of replies.entries()) {
+      runAssistantTurnMock.mockImplementationOnce(async (options) => {
+        const result = completedAssistantTurnResult(options);
+        const reply: ModelMessage = { role: "assistant", content };
+        return {
+          ...result,
+          messages: [...options.messages, reply, ...(index === 0 ? [serverResult] : [])],
+          turnTrace: {
+            spans: [{
+              id: `model-${index}`,
+              name: "Cursor",
+              category: "llm",
+              startMs: 0,
+              endMs: 1,
+              promptIndex: 0,
+              status: "ok",
+              messageStartIndex: options.messages.length,
+              messageEndIndex: options.messages.length,
+            }],
+          },
+        };
+      });
+    }
 
     const first = await driveHostedEvalTurn(params);
     const second = await driveHostedEvalTurn({
@@ -394,6 +412,24 @@ describe("Cursor Eval native session continuity", () => {
     expect(params.acc.traceMessageHistory).toContainEqual(serverResult);
     expect(params.acc.traceMessageHistory).toContainEqual({ role: "user", content: "Recall the receipt" });
     expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
+
+    const convexClient = new ConvexHttpClient("https://convex.example.com");
+    const action = vi.spyOn(convexClient, "action").mockResolvedValue({ skipped: false });
+    await persistEvalTraceFanout({
+      convexClient,
+      iterationId: "iteration-1",
+      messages: params.acc.traceMessageHistory,
+      spans: params.acc.capturedSpans,
+      traceMessagePromptIndices: params.acc.traceMessagePromptIndices,
+      capturedSpanPromptIndices: params.acc.capturedSpanPromptIndices,
+      prompts: [],
+    });
+    expect(action).toHaveBeenCalledTimes(2);
+    expect(action.mock.calls.map(([, payload]) => {
+      const { spans, sessionMessages } = payload!.turn;
+      const [span] = spans;
+      return sessionMessages.slice(span.messageStartIndex, span.messageEndIndex + 1);
+    })).toEqual(replies.map((content) => [{ role: "assistant", content }]));
   });
 });
 
