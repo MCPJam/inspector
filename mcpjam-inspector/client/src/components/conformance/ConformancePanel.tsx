@@ -56,9 +56,6 @@ import {
 } from "@/hooks/use-conformance-run";
 import { ConformanceRunHeader } from "./ConformanceRunHeader";
 import { conformanceCiTarget } from "@/components/ci-cd/conformance-run-in-ci";
-
-/** In the order of `[protocol, apps, tasks, oauth]`. */
-const CI_SUITE_KINDS = ["protocol", "apps", "tasks", "oauth"] as const;
 import { useConformanceRunCompleted } from "./use-conformance-run-completed";
 import {
   ConformanceRunButton,
@@ -536,10 +533,9 @@ export function ConformanceContent({
             persist?.serverId && hasStarted && !isRunning && !isConnecting
               ? conformanceCiTarget(
                   server,
-                  CI_SUITE_KINDS.filter(
-                    (_, index) =>
-                      ![protocol, apps, tasks, oauth][index].notSelected,
-                  ),
+                  Object.entries({ protocol, apps, tasks, oauth })
+                    .filter(([, suite]) => !suite.notSelected)
+                    .map(([kind]) => kind),
                   snapshot.resolvedProtocolVersion,
                 )
               : null

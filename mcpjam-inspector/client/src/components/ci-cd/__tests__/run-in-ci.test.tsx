@@ -6,6 +6,10 @@ import {
   ConformanceRunInCi,
 } from "../conformance-run-in-ci";
 import type { ServerWithName } from "@/hooks/use-app-state";
+import {
+  buildConformanceWorkflow,
+  CI_CLI_VERSION,
+} from "@/lib/ci-cd/ci-workflows";
 
 vi.mock("@/components/evals/sdk-eval-quickstart", () => ({
   CreateApiKeyStep: ({
@@ -125,11 +129,92 @@ describe("ConformanceRunInCi", () => {
   it.each([
     "http://localhost:3000/mcp",
     "http://127.0.0.1:3000/mcp",
+    "http://10.0.0.5/mcp",
+    "http://172.20.1.1/mcp",
+    "http://192.168.1.10/mcp",
+    "http://169.254.169.254/mcp",
+    "http://[fd12:3456::1]/mcp",
+    "http://[fe80::1]/mcp",
     "https://user:pass@mcp.example.com/mcp",
     "https://mcp.example.com/mcp?token=abc",
     "https://mcp.example.com/${{ secrets.X }}",
   ])("is unavailable for a URL CI cannot use safely: %s", (url) => {
     expect(conformanceCiTarget(server({ url }), ["protocol"])).toBe(null);
+  });
+
+  it.each([
+    ["an OAuth login", { oauthTokens: { access_token: "a" } }],
+    ["OAuth turned on", { useOAuth: true }],
+  ])("is unavailable for a server with %s", (_, fields) => {
+    expect(
+      conformanceCiTarget(
+        {
+          ...server({ url: "https://mcp.example.com/mcp" }),
+          ...fields,
+        } as ServerWithName,
+        ["protocol"],
+      ),
+    ).toBe(null);
+  });
+
+  it("is unavailable for a saved refresh token", () => {
+    expect(
+      conformanceCiTarget(
+        server({
+          url: "https://mcp.example.com/mcp",
+          refreshToken: "r",
+          clientId: "c",
+        }),
+        ["protocol"],
+      ),
+    ).toBe(null);
+  });
+
+  it.each([{ "X-Auth-Token": "x" }, { "X-API-Key": "x", Cookie: "c" }])(
+    "is unavailable for headers it can't carry: %o",
+    (headers) => {
+      expect(
+        conformanceCiTarget(
+          server({
+            url: "https://mcp.example.com/mcp",
+            requestInit: { headers },
+          }),
+          ["protocol"],
+        ),
+      ).toBe(null);
+    },
+  );
+
+  it("is unavailable for saved headers the browser can't see", () => {
+    expect(
+      conformanceCiTarget(
+        {
+          ...server({ url: "https://mcp.example.com/mcp" }),
+          hasHeaders: true,
+        } as ServerWithName,
+        ["protocol"],
+      ),
+    ).toBe(null);
+  });
+
+  it("pins the CLI and setup-node, and drops an unknown protocol version", () => {
+    const pinned = conformanceCiTarget(
+      server({ url: "https://mcp.example.com/mcp" }),
+      ["protocol"],
+      "2025-06-18",
+    );
+    expect(pinned?.protocolVersion).toBe("2025-06-18");
+    const yaml = buildConformanceWorkflow(pinned!).yaml;
+    expect(yaml).toContain(`@mcpjam/cli@${CI_CLI_VERSION} conformance run`);
+    expect(yaml).toContain('--protocol-version "2025-06-18"');
+    expect(yaml).toMatch(/actions\/setup-node@[0-9a-f]{40} /);
+    expect(
+      conformanceCiTarget(
+        server({ url: "https://mcp.example.com/mcp" }),
+        ["protocol"],
+        "2025-06-18; rm -rf /",
+      )?.protocolVersion,
+    ).toBeUndefined();
   });
 
   it("is unavailable for a stdio server", () => {

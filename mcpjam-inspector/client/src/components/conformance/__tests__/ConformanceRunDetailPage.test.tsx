@@ -128,28 +128,11 @@ describe("ConformanceRunDetailPage", () => {
   });
 
   it("shows a version refusal above the saved score using the existing report fetch", async () => {
-    fetchArtifactMock.mockResolvedValue(
-      reportBody([
-        {
-          id: "completion-complete",
-          title: "Completion",
-          status: "failed",
-          error:
-            'MCP server "bart" doesn\'t support MCP protocol version 2026-07-28, which this client is pinned to. It offers 2025-06-18.',
-        },
-      ]),
-    );
-    useArtifactQueryMock.mockReturnValue(
-      run(
-        [report({ outcome: "failed", status: "failed", passed: 0, failed: 1 })],
-        { targetKey: "bart", protocolVersion: "2026-07-28", outcome: "failed" },
-      ),
-    );
+    fetchArtifactMock.mockResolvedValue(reportBody([{ id: "completion-complete", title: "Completion", status: "failed", error: 'MCP server "bart" doesn\'t support MCP protocol version 2026-07-28, which this client is pinned to. It offers 2025-06-18.' }]));
+    useArtifactQueryMock.mockReturnValue(run([report({ outcome: "failed", status: "failed", passed: 0, failed: 1 })], { targetKey: "bart", protocolVersion: "2026-07-28", outcome: "failed" }));
     render(<ConformanceRunDetailPage runId="run_1" />);
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(
-      "bart doesn’t support 2026-07-28. Checks requiring that version could not run.",
-    );
+    expect(alert).toHaveTextContent("bart doesn’t support 2026-07-28. Checks requiring that version could not run.");
     expect(fetchArtifactMock).toHaveBeenCalledTimes(1);
     fireEvent.click(suiteHeader("protocol"));
     expect(alert).toBeInTheDocument();
@@ -157,71 +140,22 @@ describe("ConformanceRunDetailPage", () => {
   });
 
   it("does not show a mismatch banner for an intentional unsupported-version probe", async () => {
-    fetchArtifactMock.mockResolvedValue(
-      reportBody([
-        {
-          id: "modern-unsupported-version-error",
-          title: "Unsupported version probe",
-          status: "failed",
-          error:
-            'MCP server "bart" doesn\'t support MCP protocol version 2026-07-28, which this client is pinned to.',
-        },
-      ]),
-    );
-    useArtifactQueryMock.mockReturnValue(
-      run([report({ outcome: "failed", status: "failed" })], {
-        protocolVersion: "2026-07-28",
-      }),
-    );
+    fetchArtifactMock.mockResolvedValue(reportBody([{ id: "modern-unsupported-version-error", title: "Unsupported version probe", status: "failed", error: 'MCP server "bart" doesn\'t support MCP protocol version 2026-07-28, which this client is pinned to.' }]));
+    useArtifactQueryMock.mockReturnValue(run([report({ outcome: "failed", status: "failed" })], { protocolVersion: "2026-07-28" }));
     render(<ConformanceRunDetailPage runId="run_1" />);
     await screen.findByText("Unsupported version probe");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("reads new evidence when the saved report artifact changes", async () => {
-    fetchArtifactMock
-      .mockResolvedValueOnce(
-        reportBody([
-          {
-            id: "completion-complete",
-            title: "Completion",
-            status: "failed",
-            error: "Connection timed out",
-          },
-        ]),
-      )
-      .mockResolvedValueOnce(
-        reportBody([
-          {
-            id: "completion-complete",
-            title: "Completion",
-            status: "failed",
-            error:
-              'MCP server "bart" doesn\'t support MCP protocol version 2026-07-28, which this client is pinned to.',
-          },
-        ]),
-      );
-    useArtifactQueryMock.mockReturnValue(
-      run([report({ outcome: "failed", status: "failed" })], {
-        protocolVersion: "2026-07-28",
-      }),
-    );
+    fetchArtifactMock.mockResolvedValueOnce(reportBody([{ id: "completion-complete", title: "Completion", status: "failed", error: "Connection timed out" }]))
+      .mockResolvedValueOnce(reportBody([{ id: "completion-complete", title: "Completion", status: "failed", error: 'MCP server "bart" doesn\'t support MCP protocol version 2026-07-28, which this client is pinned to.' }]));
+    useArtifactQueryMock.mockReturnValue(run([report({ outcome: "failed", status: "failed" })], { protocolVersion: "2026-07-28" }));
     const { rerender } = render(<ConformanceRunDetailPage runId="run_1" />);
     await screen.findByRole("button", { name: /Completion/ });
     expect(screen.getByText("Connection timed out")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
-    useArtifactQueryMock.mockReturnValue(
-      run(
-        [
-          report({
-            outcome: "failed",
-            status: "failed",
-            reportUrl: "https://artifacts.test/final.json",
-          }),
-        ],
-        { protocolVersion: "2026-07-28" },
-      ),
-    );
+    useArtifactQueryMock.mockReturnValue(run([report({ outcome: "failed", status: "failed", reportUrl: "https://artifacts.test/final.json" })], { protocolVersion: "2026-07-28" }));
     rerender(<ConformanceRunDetailPage runId="run_2" />);
     await screen.findByRole("alert");
     expect(fetchArtifactMock).toHaveBeenCalledTimes(2);
@@ -463,56 +397,46 @@ describe("ConformanceRunDetailPage", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Run again" }));
     expect(navigateMock).toHaveBeenLastCalledWith("/conformance?run=Weather");
-    rerender(
-      <ConformanceRunDetailPage runId="run_1" serverNames={new Map()} />,
-    );
+    rerender(<ConformanceRunDetailPage runId="run_1" serverNames={new Map()} />);
     fireEvent.click(screen.getByRole("button", { name: "Run again" }));
     expect(navigateMock).toHaveBeenLastCalledWith("/conformance");
   });
 
-  it.each([false, true])(
-    "waits for all Settings saves before Back (failure: %s)",
-    async (fail) => {
-      useArtifactQueryMock.mockReturnValue(run([report()]));
-      let finishFirst!: () => void;
-      let finishSecond!: () => void;
-      const save = vi
-        .fn()
-        .mockImplementationOnce(
-          () =>
-            new Promise<void>((resolve) => {
-              finishFirst = resolve;
-            }),
-        )
-        .mockImplementationOnce(
-          () =>
-            new Promise<void>((resolve, reject) => {
-              finishSecond = () =>
-                fail ? reject(new Error("Save failed")) : resolve();
-            }),
-        );
-      render(
-        <ConformanceRunDetailPage
-          runId="run_1"
-          serverNames={new Map([["srv_1", "Weather"]])}
-          serverSettings={{ defaults: { Weather: {} }, loaded: true, save }}
-        />,
+  it.each([false, true])("waits for all Settings saves before Back (failure: %s)", async (fail) => {
+    useArtifactQueryMock.mockReturnValue(run([report()]));
+    let finishFirst!: () => void;
+    let finishSecond!: () => void;
+    const save = vi
+      .fn()
+      .mockImplementationOnce(
+        () => new Promise<void>((resolve) => { finishFirst = resolve; }),
+      )
+      .mockImplementationOnce(
+        () => new Promise<void>((resolve, reject) => {
+          finishSecond = () => fail ? reject(new Error("Save failed")) : resolve();
+        }),
       );
-      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-      fireEvent.click(screen.getByRole("checkbox", { name: "Run Tasks" }));
-      fireEvent.click(screen.getByRole("checkbox", { name: "Run OAuth" }));
-      expect(save).toHaveBeenCalledTimes(2);
-      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
-      fireEvent.click(screen.getByRole("button", { name: "Back" }));
-      expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
-      await act(async () => finishFirst());
-      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
-      await act(async () => finishSecond());
-      expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
-      fireEvent.click(screen.getByRole("button", { name: "Back" }));
-      expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
-    },
-  );
+    render(
+      <ConformanceRunDetailPage
+        runId="run_1"
+        serverNames={new Map([["srv_1", "Weather"]])}
+        serverSettings={{ defaults: { Weather: {} }, loaded: true, save }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Run Tasks" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Run OAuth" }));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
+    await act(async () => finishFirst());
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+    await act(async () => finishSecond());
+    expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
+  });
 
   it("marks a suite a finished run never heard back from as NO RESULT", () => {
     useArtifactQueryMock.mockReturnValue(
@@ -574,11 +498,9 @@ describe("ConformanceRunDetailPage", () => {
   });
 
   it("shows absent Apps as not applying, without a percentage", () => {
-    useArtifactQueryMock.mockReturnValue(
-      run([
-        report({ suiteKind: "apps", score: null, applicable: 0, passed: 0 }),
-      ]),
-    );
+    useArtifactQueryMock.mockReturnValue(run([
+      report({ suiteKind: "apps", score: null, applicable: 0, passed: 0 }),
+    ]));
     render(<ConformanceRunDetailPage runId="run_1" />);
     const header = screen.getByText("Apps").closest("button")!;
     expect(within(header).getByText("NOT APPLICABLE")).toBeInTheDocument();
@@ -637,34 +559,27 @@ describe("ConformanceRunDetailPage", () => {
     expect(within(oauth).getByText("NOT APPLICABLE")).toBeInTheDocument();
   });
 
-  it.each(["oauth", "apps"])(
-    "keeps the skipped %s reason and not-run note",
-    (suiteKind) => {
-      useArtifactQueryMock.mockReturnValue(
-        run([
-          report(),
-          report({
-            suiteKind,
-            status: "skipped",
-            score: null,
-            applicable: 0,
-            passed: 0,
-            incompleteReason: `${suiteKind} was skipped.`,
-          }),
-        ]),
-      );
-      render(<ConformanceRunDetailPage runId="run_1" />);
+  it.each(["oauth", "apps"])("keeps the skipped %s reason and not-run note", (suiteKind) => {
+    useArtifactQueryMock.mockReturnValue(
+      run([
+        report(),
+        report({
+          suiteKind,
+          status: "skipped",
+          score: null,
+          applicable: 0,
+          passed: 0,
+          incompleteReason: `${suiteKind} was skipped.`,
+        }),
+      ]),
+    );
+    render(<ConformanceRunDetailPage runId="run_1" />);
 
-      const oauth = screen
-        .getByText(`${suiteKind} was skipped.`)
-        .closest("button")!;
-      fireEvent.click(oauth);
-      expect(
-        screen.getByText(/checks in this suite\. Not run\./),
-      ).toBeInTheDocument();
-      expect(screen.queryByText(/None apply to this server/)).toBeNull();
-    },
-  );
+    const oauth = screen.getByText(`${suiteKind} was skipped.`).closest("button")!;
+    fireEvent.click(oauth);
+    expect(screen.getByText(/checks in this suite\. Not run\./)).toBeInTheDocument();
+    expect(screen.queryByText(/None apply to this server/)).toBeNull();
+  });
 
   it("opens a failed suite and loads its checks from the report", async () => {
     fetchArtifactMock.mockResolvedValue(
@@ -772,8 +687,7 @@ describe("ConformanceRunDetailPage", () => {
       const row = await screen.findByRole("button", {
         name: /Result Type Discipline/,
       });
-      const hint =
-        "Select a tool that creates a task in setup, then run again.";
+      const hint = "Select a tool that creates a task in setup, then run again.";
       expect(within(row).queryByText(hint)).toBeNull();
       fireEvent.click(row);
       expect(screen.getByText(hint).closest("[inert]")).toBeNull();
@@ -823,14 +737,11 @@ describe("ConformanceRunDetailPage", () => {
   });
 
   it("shows the advice once a suite's retried report loads", async () => {
-    fetchArtifactMock
-      .mockResolvedValueOnce({ ok: false, status: 503 })
+    fetchArtifactMock.mockResolvedValueOnce({ ok: false, status: 503 })
       .mockResolvedValue({
         ok: true,
         json: async () => ({
-          groups: [
-            { cases: [{ id: "ping", title: "Ping", status: "passed" }] },
-          ],
+          groups: [{ cases: [{ id: "ping", title: "Ping", status: "passed" }] }],
           advisories: [
             {
               id: "readiness-tool-order-deterministic",

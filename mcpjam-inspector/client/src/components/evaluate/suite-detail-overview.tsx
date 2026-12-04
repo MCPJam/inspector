@@ -833,7 +833,7 @@ export function SuiteDetailOverview({
           onExportSdk={onSetupSdk}
           onOpenSettings={openSettings}
           runInCi={
-            projectId ? (
+            projectId && !runBlockedReason ? (
               <EvalsRunInCi projectId={projectId} suiteId={suite._id} />
             ) : undefined
           }
@@ -915,7 +915,7 @@ export function SuiteDetailOverview({
             ) : null}
             {cancelButton}
             {share}
-            {projectId ? (
+            {projectId && !runBlockedReason ? (
               <EvalsRunInCi projectId={projectId} suiteId={suite._id} />
             ) : null}
             {runDisabled && runBlockedReason ? (

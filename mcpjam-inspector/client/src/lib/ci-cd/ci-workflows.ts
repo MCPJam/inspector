@@ -1,3 +1,5 @@
+import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
+
 /**
  * GitHub Actions workflows the "Run in CI/CD" drawer hands out. Each one runs
  * what the user just ran in MCPJam, on every pull request.
@@ -6,6 +8,10 @@
 export const CI_DOCS_URL = "https://docs.mcpjam.com/run-tests-in-ci-cd";
 export const EVALS_API_KEY_SECRET = "MCPJAM_API_KEY";
 export const SERVER_TOKEN_SECRET = "MCP_SERVER_TOKEN";
+/** Pinned because the conformance job holds the server's token. */
+export const CI_CLI_VERSION = "7.1.0";
+const SETUP_NODE_ACTION =
+  "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4";
 
 /** Where the server reads its credential. Authorization takes a bearer token. */
 export type ServerTokenHeader = "Authorization" | "X-API-Key" | "Cookie";
@@ -72,7 +78,7 @@ export function buildConformanceWorkflow({
 }: {
   url: string;
   suites: readonly string[];
-  protocolVersion?: string;
+  protocolVersion?: McpProtocolVersion;
   tokenHeader: ServerTokenHeader | null;
 }): CiWorkflow {
   const tokenArgs =
@@ -82,9 +88,9 @@ export function buildConformanceWorkflow({
         ? [`--header "${tokenHeader}: $${SERVER_TOKEN_SECRET}"`]
         : [];
   const args = [
-    'npx -y @mcpjam/cli@latest conformance run --url "$MCP_SERVER_URL"',
+    `npx -y @mcpjam/cli@${CI_CLI_VERSION} conformance run --url "$MCP_SERVER_URL"`,
     ...suites.map((suite) => `--suite ${suite}`),
-    ...(protocolVersion ? [`--protocol-version ${protocolVersion}`] : []),
+    ...(protocolVersion ? [`--protocol-version "${protocolVersion}"`] : []),
     ...tokenArgs,
     "--format human",
   ];
@@ -100,7 +106,7 @@ export function buildConformanceWorkflow({
     ...(tokenHeader ? SAME_REPO_GUARD : []),
     "    runs-on: ubuntu-latest",
     "    steps:",
-    "      - uses: actions/setup-node@v4",
+    `      - uses: ${SETUP_NODE_ACTION}`,
     "        with:",
     "          node-version: '24'",
     "      - name: Run MCPJam conformance",
