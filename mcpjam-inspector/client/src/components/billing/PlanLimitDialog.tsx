@@ -319,13 +319,19 @@ function PlanLimitWall() {
     }
     if (upgrade.isLoadingBilling || isPricingV2 || impressionTrackedRef.current)
       return;
-    if (showRequest && isLoadingRequestRecipients) return;
+    if (
+      (showRequest && isLoadingRequestRecipients) ||
+      (showUpgrade && upgrade.isLoadingPrices)
+    ) {
+      return;
+    }
 
     impressionTrackedRef.current = true;
     track("plan_limit_dialog_shown", {
       location: "plan_limit_dialog",
       organization_id: organizationId,
       wall_kind: "eval_iterations",
+      entry_point: "evals",
       limit_kind: limit.kind,
       origin: limit.origin,
       used: limit.used,
@@ -343,7 +349,7 @@ function PlanLimitWall() {
             ? "request_owner"
             : "none",
       request_recipient_count: requestRecipients.length,
-      billing_interval: upgrade.interval,
+      billing_interval: showUpgrade ? upgrade.interval : null,
       annual_supported: upgrade.annualSupported,
       monthly_supported: upgrade.monthlySupported,
     });
@@ -363,6 +369,7 @@ function PlanLimitWall() {
     upgrade.effectivePlan,
     upgrade.interval,
     upgrade.isLoadingBilling,
+    upgrade.isLoadingPrices,
     upgrade.monthlySupported,
   ]);
 

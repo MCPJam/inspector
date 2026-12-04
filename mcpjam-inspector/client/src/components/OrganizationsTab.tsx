@@ -83,6 +83,11 @@ import {
   isGateAccessDenied,
 } from "@/lib/billing-entitlements";
 import type { CheckoutIntentWithOrganization } from "@/lib/billing-deep-link";
+import {
+  buildPlansEntryPath,
+  usePlansEntryPoint,
+  type BillingEntryPoint,
+} from "@/lib/billing-entry-point";
 import type { OrganizationRouteSection } from "@/lib/app-navigation";
 import { SettingsPageShell } from "@/components/settings/SettingsPageShell";
 import { SettingsStatePanel } from "@/components/settings/SettingsStatePanel";
@@ -653,6 +658,7 @@ interface CheckoutNavigationOptions {
   navigation?: "new-tab" | "same-tab";
   onBeforeNavigate?: () => void;
   source?: "billing_page" | "plans_page" | "pricing_deep_link";
+  entryPoint?: BillingEntryPoint;
 }
 
 type SeatPaymentSurface = "billing_page" | "plans_page" | "members_page";
@@ -776,6 +782,12 @@ function OrganizationPage({
                     : "overview";
   const sharedBillingSource =
     activeSection === "plans" ? "plans_page" : "billing_page";
+  const plansEntryPoint = usePlansEntryPoint();
+  const entryPoint = checkoutIntent
+    ? "pricing_deep_link"
+    : activeSection === "plans"
+      ? plansEntryPoint
+      : "billing_page";
   const trackBillingEvent = useCallback(
     (
       event: Parameters<typeof track>[0],
@@ -819,6 +831,7 @@ function OrganizationPage({
       effective_plan: billingStatus.effectivePlan ?? billingStatus.plan,
       can_manage_billing: billingStatus.canManageBilling,
       has_checkout_intent: checkoutIntent !== null,
+      entry_point: entryPoint,
       requested_plan: checkoutIntent?.plan ?? null,
       requested_interval: checkoutIntent?.interval ?? null,
     });
@@ -826,6 +839,7 @@ function OrganizationPage({
     activeSection,
     billingStatus,
     checkoutIntent,
+    entryPoint,
     isLoadingBilling,
     isLoadingPlanCatalog,
     organization._id,
@@ -1620,12 +1634,14 @@ function OrganizationPage({
     options: CheckoutNavigationOptions = {},
   ) => {
     const source = options.source ?? "billing_page";
+    const entryPoint = options.entryPoint ?? source;
     const navigation = options.navigation ?? "new-tab";
     const reservedTab = navigation === "new-tab" ? reserveBillingTab() : null;
     trackBillingEvent("billing_flow_started", {
       location: "organization_billing",
       flow: "plan_change",
       source,
+      entry_point: entryPoint,
       current_plan: billingStatus?.plan ?? "unknown",
       target_plan: tier,
       target_interval: billingInterval,
@@ -1684,6 +1700,8 @@ function OrganizationPage({
         source,
         outcome:
           result.kind === "checkout" ? "checkout_handoff" : "portal_handoff",
+        entry_point: entryPoint,
+        billing_interval: billingInterval,
         current_plan: billingStatus?.plan ?? "unknown",
         target_plan: tier,
         target_interval: billingInterval,
@@ -1694,6 +1712,7 @@ function OrganizationPage({
         location: "organization_billing",
         flow: "plan_change",
         source,
+        entry_point: entryPoint,
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
         target_plan: tier,
@@ -1833,6 +1852,7 @@ function OrganizationPage({
               organizationId={organization._id}
               showCredits={activeSection === "billing"}
               showPlanComparison={activeSection === "plans"}
+              entryPoint={entryPoint}
               billingStatus={billingStatus}
               organizationName={organization.name}
               canManageCredits={canEdit || organization.isCreator === true}
@@ -1843,9 +1863,10 @@ function OrganizationPage({
               pendingPlanChangeTarget={pendingPlanChangeTarget}
               isOpeningPortal={isOpeningPortal}
               onDowngradePlan={handleDowngradePlan}
-              onStartPlanChange={(tier, billingInterval) =>
+              onStartPlanChange={(tier, billingInterval, offerEntryPoint) =>
                 handlePlanChange(tier, billingInterval, {
                   source: sharedBillingSource,
+                  entryPoint: offerEntryPoint,
                 })
               }
               checkoutIntent={checkoutIntent}
@@ -1859,7 +1880,11 @@ function OrganizationPage({
                         variant="link"
                         size="sm"
                         className="h-auto p-0"
-                        onClick={() => navigateToSection("plans")}
+                        onClick={() =>
+                          appNavigate(
+                            buildPlansEntryPath(organization._id, "billing_page"),
+                          )
+                        }
                       >
                         Compare plans
                       </Button>

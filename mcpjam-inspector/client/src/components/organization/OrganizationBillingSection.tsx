@@ -7,6 +7,8 @@ import {
   canCheckoutPlanEntry,
   formatCatalogPrice,
 } from "@/lib/pricing-catalog";
+import type { BillingEntryPoint } from "@/lib/billing-entry-point";
+import { usePlansIntervalAnalytics } from "@/hooks/use-plans-interval-analytics";
 import {
   Fragment,
   useEffect,
@@ -832,7 +834,9 @@ interface OrganizationBillingSectionProps {
   onStartPlanChange: (
     plan: "pro" | "team",
     billingInterval: BillingInterval,
+    entryPoint: BillingEntryPoint,
   ) => Promise<void>;
+  entryPoint?: BillingEntryPoint;
   checkoutIntent?: CheckoutIntentWithOrganization | null;
   onCheckoutIntentConsumed?: () => void;
   /** Rendered below the credit usage card (above payments history). */
@@ -854,6 +858,7 @@ export function OrganizationBillingSection({
   isOpeningPortal,
   onDowngradePlan,
   onStartPlanChange,
+  entryPoint = showPlanComparison ? "plans_page" : "billing_page",
   checkoutIntent = null,
   onCheckoutIntentConsumed,
   currentPlanPanel,
@@ -868,8 +873,14 @@ export function OrganizationBillingSection({
   const [arrivedForPlans, setArrivedForPlans] = useState(false);
   const plansHeadingRef = useRef<HTMLDivElement | null>(null);
   const deepLinkHandledForKeyRef = useRef<string | null>(null);
-  const [billingInterval, setBillingInterval] =
-    useState<BillingInterval>("annual");
+  const [chosenInterval, setBillingInterval] = useState<BillingInterval | null>(
+    null,
+  );
+  const billingInterval =
+    checkoutIntent?.interval ??
+    chosenInterval ??
+    billingStatus?.billingInterval ??
+    "annual";
   const annualDiscounts = (["pro", "team"] as const)
     .filter((plan) => planCatalog?.plans[plan])
     .map((plan) => getAnnualDiscountPercent(planCatalog, plan))
@@ -885,7 +896,16 @@ export function OrganizationBillingSection({
   const [pendingPlanChange, setPendingPlanChange] = useState<{
     plan: "pro" | "team";
     interval: BillingInterval;
+    entryPoint: BillingEntryPoint;
   } | null>(null);
+  const trackIntervalSwitch = usePlansIntervalAnalytics({
+    interval: billingInterval,
+    billingStatus,
+    entryPoint,
+    organizationId,
+    visible: showPlanComparison,
+    ready: Boolean(planCatalog) && !isLoadingBilling && !isLoadingPlanCatalog,
+  });
 
   // One-shot: consume the flag so a reload doesn't scroll the page again.
   useEffect(() => {
@@ -900,21 +920,6 @@ export function OrganizationBillingSection({
       block: "start",
     });
   }, [arrivedForPlans]);
-
-  useEffect(() => {
-    if (checkoutIntent?.interval) {
-      setBillingInterval(checkoutIntent.interval);
-    }
-  }, [checkoutIntent?.interval]);
-
-  useEffect(() => {
-    if (checkoutIntent) return;
-    if (billingStatus?.billingInterval === "annual") {
-      setBillingInterval("annual");
-    } else if (billingStatus?.billingInterval === "monthly") {
-      setBillingInterval("monthly");
-    }
-  }, [billingStatus?.billingInterval, checkoutIntent]);
 
   useEffect(() => {
     if (!checkoutIntent) {
@@ -992,10 +997,12 @@ export function OrganizationBillingSection({
     setPendingPlanChange({
       plan: checkoutIntent.plan,
       interval: checkoutIntent.interval,
+      entryPoint: "pricing_deep_link",
     });
     track("plans_upgrade_confirm_shown", {
       location: "billing_deep_link",
       organization_id: organizationId,
+      entry_point: "pricing_deep_link",
       target_plan: checkoutIntent.plan,
       billing_interval: checkoutIntent.interval,
       current_plan: billingStatus.plan ?? "free",
@@ -1038,10 +1045,11 @@ export function OrganizationBillingSection({
     plan: "pro" | "team",
     targetBillingInterval: BillingInterval,
   ) => {
-    setPendingPlanChange({ plan, interval: targetBillingInterval });
+    setPendingPlanChange({ plan, interval: targetBillingInterval, entryPoint });
     track("plans_upgrade_confirm_shown", {
       location: "org_plans",
       organization_id: organizationId,
+      entry_point: entryPoint,
       target_plan: plan,
       billing_interval: targetBillingInterval,
       current_plan: currentPlan,
@@ -1056,17 +1064,18 @@ export function OrganizationBillingSection({
 
   const handleConfirmPlanChange = async () => {
     if (!pendingPlanChange || isStaffPlan) return;
-    const { plan, interval } = pendingPlanChange;
+    const { plan, interval, entryPoint: offerEntryPoint } = pendingPlanChange;
     track("plans_upgrade_confirm_submitted", {
       location: "org_plans",
       organization_id: organizationId,
+      entry_point: offerEntryPoint,
       target_plan: plan,
       billing_interval: interval,
       price_cents: planCatalog?.plans[plan]?.prices[interval] ?? null,
       current_plan: currentPlan,
     });
     try {
-      await onStartPlanChange(plan, interval);
+      await onStartPlanChange(plan, interval, offerEntryPoint);
     } finally {
       // The checkout redirect leaves this page, but a failure or an in-place
       // plan update does not: either way the confirmation is spent.
@@ -1161,6 +1170,7 @@ export function OrganizationBillingSection({
             track("plans_upgrade_confirm_dismissed", {
               location: "org_plans",
               organization_id: organizationId,
+              entry_point: pendingPlanChange.entryPoint,
               target_plan: pendingPlanChange.plan,
               billing_interval: pendingPlanChange.interval,
               current_plan: currentPlan,
@@ -1172,8 +1182,9 @@ export function OrganizationBillingSection({
           currency={planCatalog.currency}
           interval={pendingPlanChange.interval}
           onIntervalChange={(nextInterval) => {
+            if (nextInterval === pendingPlanChange.interval) return;
             setPendingPlanChange({
-              plan: pendingPlanChange.plan,
+              ...pendingPlanChange,
               interval: nextInterval,
             });
             // Keep the comparison table showing the interval that is about to
@@ -1182,7 +1193,9 @@ export function OrganizationBillingSection({
             track("plans_upgrade_confirm_interval_selected", {
               location: "org_plans",
               organization_id: organizationId,
+              entry_point: pendingPlanChange.entryPoint,
               target_plan: pendingPlanChange.plan,
+              previous_billing_interval: pendingPlanChange.interval,
               billing_interval: nextInterval,
               price_cents: pendingPlanEntry.prices[nextInterval] ?? null,
               current_plan: currentPlan,
@@ -1319,7 +1332,10 @@ export function OrganizationBillingSection({
                       size="sm"
                       className="shrink-0 self-start sm:self-center"
                       billingInterval={billingInterval}
-                      onChange={setBillingInterval}
+                      onChange={(nextInterval) => {
+                        setBillingInterval(nextInterval);
+                        trackIntervalSwitch(nextInterval);
+                      }}
                       annualDiscount={compareAnnualDiscount}
                     />
                   </div>

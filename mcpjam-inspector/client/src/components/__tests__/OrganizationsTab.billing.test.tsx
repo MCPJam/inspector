@@ -1108,6 +1108,7 @@ describe("OrganizationsTab billing", () => {
         billingStatus: billingStatusFixture({
           plan: "free",
           effectivePlan: "free",
+          billingInterval: null,
         }),
       }),
     );
@@ -1116,6 +1117,31 @@ describe("OrganizationsTab billing", () => {
       <OrganizationsTab organizationId="org-1" section="plans" />,
     );
     view.rerender(<OrganizationsTab organizationId="org-1" section="plans" />);
+    expect(
+      trackMock.mock.calls.filter(([event]) => event === "billing_interval_shown"),
+    ).toEqual([
+      [
+        "billing_interval_shown",
+        expect.objectContaining({
+          entry_point: "plans_page",
+          billing_interval: "annual",
+          can_manage_billing: true,
+        }),
+      ],
+    ]);
+    fireEvent.click(
+      within(screen.getByTestId("compare-plans-card")).getByRole("radio", {
+        name: /Monthly/,
+      }),
+    );
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_interval_switched",
+      expect.objectContaining({
+        entry_point: "plans_page",
+        previous_billing_interval: "annual",
+        billing_interval: "monthly",
+      }),
+    );
 
     await waitFor(() => {
       const impressions = trackMock.mock.calls.filter(
@@ -3385,6 +3411,15 @@ describe("OrganizationsTab billing", () => {
     expect(startPlanChange).not.toHaveBeenCalled();
     expect(navigateBillingInSameTab).not.toHaveBeenCalled();
     expect(openSpy).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Monthly/ }));
+    expect(trackMock).toHaveBeenCalledWith(
+      "plans_upgrade_confirm_interval_selected",
+      expect.objectContaining({
+        entry_point: "pricing_deep_link",
+        previous_billing_interval: "annual",
+        billing_interval: "monthly",
+      }),
+    );
     await waitFor(() => {
       expect(
         screen.queryByTestId("billing-deep-link-redirect"),
@@ -3396,10 +3431,18 @@ describe("OrganizationsTab billing", () => {
       expect(startPlanChange).toHaveBeenCalledWith(
         expect.stringContaining("/organizations/org-1/billing"),
         "team",
-        "annual",
+        "monthly",
         { confirmPaidPlanChange: true },
       );
     });
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_handoff_succeeded",
+      expect.objectContaining({
+        entry_point: "pricing_deep_link",
+        billing_interval: "monthly",
+        outcome: "checkout_handoff",
+      }),
+    );
     expect(openSpy).toHaveBeenCalledWith("", "_blank");
     expect(reservedTab.location.href).toBe("https://stripe.test/checkout");
     openSpy.mockRestore();
