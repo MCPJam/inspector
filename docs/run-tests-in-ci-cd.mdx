@@ -271,7 +271,7 @@ Run `npm run test:mcp` locally, then commit the test file, `package.json`, and `
     ```
   </Tab>
   <Tab title="GitLab CI">
-    Add `MCPJAM_API_KEY` as a [protected GitLab project variable](/cli/ci#add-cicd-variables) and protect your default branch. Add this job to `.gitlab-ci.yml`. It runs on the protected default branch, not on merge requests, and saves the report as a job artifact.
+    Add `MCPJAM_API_KEY` as a [protected GitLab project variable](/cli/ci#add-gitlab-ci-variables) and protect your default branch. Add this job to `.gitlab-ci.yml`. It runs on the protected default branch, not on merge requests, and saves the report as a job artifact.
 
     ```yaml .gitlab-ci.yml
     mcpjam-hosted-eval:

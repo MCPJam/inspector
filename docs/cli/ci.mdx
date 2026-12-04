@@ -260,7 +260,7 @@ mcp-health:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
 ```
 
-### Add CI/CD variables
+### Add GitLab CI variables
 
 - **Where to add them.** In your GitLab project, open **Settings → CI/CD → Variables → Add variable**. Enter each key used by your job, such as `MCP_API_KEY`, and its value. Use the **Variable** type, leave the environment scope at **All** for these jobs, and set secrets to **Masked** or **Masked and hidden**. Don't put secret values in `.gitlab-ci.yml`.
 - **Which jobs get secrets.** Enable **Protect variable** for credentials and protect your default branch. The secret-backed jobs below run only on the protected default branch. A merge request rule schedules a job but does not grant it access to protected variables. On GitLab 18.1 and later, that access also requires the project setting to allow it, both branches to be protected and in the same project, and the triggering user to have push or merge access to the target branch. Fork merge request pipelines can't use protected variables.
