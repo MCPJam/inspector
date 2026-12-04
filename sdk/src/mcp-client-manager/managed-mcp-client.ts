@@ -239,10 +239,8 @@ export interface ManagedMcpClient {
   ): Promise<GetPromptResult>;
 
   // ---- Completions ----
-  // Used by the conformance suite's `completion-complete` check. Passthrough
-  // to upstream `Client.complete`; self-skips when the server does not
-  // advertise the optional completions capability, so this is never invoked
-  // against a server that lacks it.
+  // Used by the conformance suite's completion checks. Passthrough to
+  // upstream `Client.complete`; capability gating belongs to each check.
   complete(
     params: CompleteRequest["params"],
     options?: RequestOptions

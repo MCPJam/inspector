@@ -58,6 +58,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
         arguments: { count: 2 },
         level: "info",
       },
+      loggingCapabilityProbe: { toolName: "capability-logs" },
       inputRequiredProbe: { toolName: "ask-user" },
       toolCallProbe: { toolName: "weather" },
     });
@@ -71,6 +72,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
           arguments: { count: 2 },
           level: "info",
         },
+        loggingCapabilityProbe: { toolName: "capability-logs" },
         inputRequiredProbe: { toolName: "ask-user" },
         toolCallProbe: { toolName: "weather" },
       }),
@@ -104,6 +106,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
     await postProtocol({});
     const input = runProtocolConformanceMock.mock.calls[0]![0];
     expect(input.logProbe).toBeUndefined();
+    expect(input.loggingCapabilityProbe).toBeUndefined();
     expect(input.logLevelFilteringProbe).toBeUndefined();
     expect(input.inputRequiredProbe).toBeUndefined();
     expect(input.toolCallProbe).toBeUndefined();

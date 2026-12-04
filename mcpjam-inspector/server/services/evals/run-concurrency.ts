@@ -1,4 +1,4 @@
-import { withAbort } from "../../utils/harness/forwarding/execution-gate";
+import { createAdmissionLine } from "./admission-line";
 
 /**
  * Max render-check (`widget_probe`) cases that may execute at once. Each one
@@ -13,55 +13,26 @@ export const MAX_CONCURRENT_RENDER_CHECKS = (() => {
 })();
 
 /**
- * Minimal async concurrency limiter: returns a function that runs at most
- * `max` thunks concurrently and queues the rest. A slot is released when its
- * thunk SETTLES (resolve or reject), including when the work throws.
+ * Async concurrency limiter: returns a function that runs at most `max`
+ * thunks concurrently and queues the rest, first in, first out. A slot is
+ * released when its thunk SETTLES (resolve or reject), including when the work
+ * throws. Queued work never starts after its optional `signal` aborts.
  */
 export function createConcurrencyLimiter(max: number) {
-  const limit = Math.max(1, max);
-  let active = 0;
-  const queue: Array<() => void> = [];
-  const pump = () => {
-    while (active < limit && queue.length > 0) {
-      active++;
-      queue.shift()!();
-    }
-  };
-  return <T>(thunk: () => Promise<T>): Promise<T> =>
-    new Promise<T>((resolve, reject) => {
-      const run = async () => {
-        try {
-          resolve(await thunk());
-        } catch (err) {
-          reject(err);
-        } finally {
-          active--;
-          pump();
-        }
-      };
-      queue.push(run);
-      pump();
-    });
+  const lane = createAdmissionLine(max).join();
+  return <T>(thunk: () => Promise<T>, signal?: AbortSignal): Promise<T> =>
+    lane.admit(thunk, signal);
 }
 
-const limitWorkspaces = createConcurrencyLimiter(MAX_CONCURRENT_RENDER_CHECKS);
+const workspaceSlots = createAdmissionLine(MAX_CONCURRENT_RENDER_CHECKS).join();
 
 export async function acquireRunWorkspaceSlot(signal?: AbortSignal): Promise<() => void> {
-  signal?.throwIfAborted();
-  let enter!: () => void;
-  let release!: () => void;
-  const acquired = new Promise<void>((resolve) => { enter = resolve; });
-  const released = new Promise<void>((resolve) => { release = resolve; });
-  void limitWorkspaces(async () => {
-    enter();
-    await released;
-  });
+  const release = await workspaceSlots.acquire(signal);
   try {
-    await (signal ? withAbort(acquired, signal) : acquired);
     signal?.throwIfAborted();
-    return release;
   } catch (error) {
     release();
     throw error;
   }
+  return release;
 }

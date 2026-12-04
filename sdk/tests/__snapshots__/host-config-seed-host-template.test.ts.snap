@@ -6197,6 +6197,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/trace-context": {
+          "toolCalls": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "goose-desktop",
@@ -6446,6 +6451,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "name": "MCP-UI Host",
             "version": "1.0.0",
           },
+        },
+      },
+      "extensions": {
+        "com.mcpjam/trace-context": {
+          "toolCalls": true,
         },
       },
       "initialize": {
@@ -6758,6 +6768,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "push": true,
           "webhook": true,
         },
+        "com.mcpjam/trace-context": {
+          "toolCalls": true,
+        },
       },
       "initialize": {
         "clientInfo": {
@@ -6957,6 +6970,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "poll": true,
           "push": true,
           "webhook": true,
+        },
+        "com.mcpjam/trace-context": {
+          "toolCalls": true,
         },
       },
       "initialize": {
@@ -8463,6 +8479,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
         },
       },
+      "extensions": {
+        "com.mcpjam/trace-context": {
+          "toolCalls": true,
+        },
+      },
       "initialize": {
         "clientInfo": {
           "name": "Visual Studio Code",
@@ -8733,6 +8754,11 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "name": "Visual Studio Code",
             "version": "1.148.0",
           },
+        },
+      },
+      "extensions": {
+        "com.mcpjam/trace-context": {
+          "toolCalls": true,
         },
       },
       "initialize": {
