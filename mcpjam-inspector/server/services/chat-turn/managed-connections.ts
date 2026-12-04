@@ -61,6 +61,7 @@ import {
   hostDeclaresElicitation,
   resolveElicitationGate,
 } from "../../routes/web/hosted-elicitation.js";
+import { resolveManagedElicitation } from "../../routes/mcp/elicitation.js";
 import { HostedMrtrBridge } from "../../utils/mrtr-hosted-bridge.js";
 import {
   resolveMrtrChatResume,
@@ -177,9 +178,6 @@ export async function prepareManagedConnections(args: {
       )
     : undefined;
 
-  // Registering the callback is what makes the SDK advertise `elicitation`,
-  // so "who declares it" and "may we honor it" are one decision — see
-  // `resolveElicitationGate` for why scenario turns must not read the body.
   const { effectiveClientCapabilities, enabled: elicitationEnabled } =
     resolveElicitationGate({
       hostAuthoritative: isHostAuthoritative,
@@ -312,7 +310,7 @@ export async function prepareManagedConnections(args: {
   resources.own(async () => {
     await connectedManager?.disconnectAllServers();
   });
-  const elicitationBridge = elicitationEnabled
+  const elicitationBridge = HOSTED_MODE && elicitationEnabled
     ? new HostedElicitationBridge({
         convexBearer: convexBearer!,
         projectId: hostedBody.projectId,
@@ -325,7 +323,11 @@ export async function prepareManagedConnections(args: {
   resources.own(async () => {
     await elicitationBridge?.dispose();
   });
-
+  const managedElicitation = resolveManagedElicitation({
+    hosted: HOSTED_MODE, clientCapabilities: effectiveClientCapabilities,
+    hostedCallback: elicitationBridge?.callback, abortSignal: c.req.raw.signal,
+  });
+  if (managedElicitation.dispose) resources.own(managedElicitation.dispose);
   const inputHostId = isHostAuthoritative ? hostRuntimeConfig?.hostId : hostId;
   const harnessInput =
     elicitationBridge &&
@@ -576,12 +578,12 @@ export async function prepareManagedConnections(args: {
     // wire matches what we're prepared to honor.
     // OpenAI form extensions are claimed only with a handler installed.
     installedFormClientCapabilities(
-      effectiveClientCapabilities && pluginExtensions
+      managedElicitation.clientCapabilities && pluginExtensions
         ? applyPluginExtensionsToClientCapabilities(
-            effectiveClientCapabilities,
+            managedElicitation.clientCapabilities,
             pluginExtensions,
           )
-        : effectiveClientCapabilities,
+        : managedElicitation.clientCapabilities,
       // Auto connections need both form claims when they negotiate modern MCP.
       // The SDK withholds the collector's claims on legacy connections.
       {
@@ -615,11 +617,9 @@ export async function prepareManagedConnections(args: {
       // per-server configured) — without it the builder 500s rather than
       // connecting tokenless.
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
+      ...(managedElicitation.callback ? { elicitationCallback: managedElicitation.callback } : {}),
       ...(elicitationBridge
-        ? {
-            elicitationCallback: elicitationBridge.callback,
-            elicitationTimeoutExtensionMs: ELICITATION_TIMEOUT_EXTENSION_MS,
-          }
+        ? { elicitationTimeoutExtensionMs: ELICITATION_TIMEOUT_EXTENSION_MS }
         : {}),
       // Registered SYNCHRONOUSLY inside createAuthorizedManager (before the
       // connect microtask) so `buildCapabilities` advertises `elicitation`

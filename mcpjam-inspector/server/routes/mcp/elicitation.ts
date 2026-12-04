@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import type { ElicitResult } from "@modelcontextprotocol/client";
-import type { MCPClientManager } from "@mcpjam/sdk";
+import type { ElicitationCallback, MCPClientManager } from "@mcpjam/sdk";
 import { reportRouteFailure, readRequestJson } from "../../utils/route-error-report.js";
 
 const elicitation = new Hono();
@@ -26,6 +27,10 @@ function broadcastElicitation(event: unknown) {
 
 // Track which manager instances have had their callback registered
 const registeredManagers = new WeakSet<MCPClientManager>();
+const pendingElicitationResponders = new Map<
+  string,
+  (response: ElicitResult) => boolean
+>();
 
 /**
  * Initialize the global elicitation callback on the MCPClientManager.
@@ -115,6 +120,134 @@ export function narrowElicitationToLocalSupport(
     return rest;
   }
   return { ...capabilities, elicitation: narrowed };
+}
+
+type InProcessElicitationLifecycle = {
+  pending: Map<string, () => void>;
+  isDisposed: () => boolean;
+};
+
+function createLocalElicitationCallback(
+  lifecycle: InProcessElicitationLifecycle,
+): ElicitationCallback {
+  const pendingRequestIds = new Set<string>();
+  return ({ requestId, serverId, message, schema, relatedTaskId, mode }) => {
+    // BACKSTOP for the one case the connect-time narrowing cannot cover.
+    //
+    // `narrowElicitationToLocalSupport` keeps `elicitation.url` for any
+    // connection that *can* land modern, which includes the unpinned
+    // auto-negotiating one — and auto lands legacy against a legacy server.
+    // Capabilities are declared before the era is knowable, so such a
+    // connection advertises url and then gets fulfilled by THIS form-only
+    // bridge. The SDK's own mode gate (`assertElicitationModeDeclared`)
+    // checks the request against what was advertised, so it passes url
+    // through here: we said url was fine.
+    //
+    // Refusing is the honest answer. Resolving `{action:"decline"}` would
+    // fabricate a user decision that no user made; an error tells the server
+    // its request could not be handled, which is what a client that cannot
+    // render the consent surface owes it.
+    if (mode === "url") {
+      return Promise.reject(
+        new Error(
+          "URL-mode elicitation is not supported on this connection: it " +
+            "negotiated a pre-2026 protocol revision, whose inbound " +
+            "elicitation bridge is form-only. URL mode is available on " +
+            "2026-07-28 connections, where it is served over MRTR.",
+        ),
+      );
+    }
+    if (lifecycle.isDisposed()) {
+      return Promise.reject(new Error("The managed turn has ended"));
+    }
+    const scopedRequestId = serverId === undefined
+      ? undefined
+      : JSON.stringify([serverId, requestId]);
+    if (scopedRequestId && pendingRequestIds.has(scopedRequestId)) {
+      return Promise.reject(
+        new Error("An elicitation with this requestId is already pending"),
+      );
+    }
+
+    if (scopedRequestId) pendingRequestIds.add(scopedRequestId);
+    const responseId = `local:${randomUUID()}`;
+    let responder: ((response: ElicitResult) => boolean) | undefined;
+    const pending = new Promise<ElicitResult>((resolve, reject) => {
+      let settled = false;
+      responder = (response) => {
+        if (settled) return false;
+        settled = true;
+        resolve(response);
+        return true;
+      };
+      pendingElicitationResponders.set(responseId, responder);
+      lifecycle.pending.set(responseId, () => {
+        if (settled) return;
+        if (pendingElicitationResponders.get(responseId) === responder) {
+          pendingElicitationResponders.delete(responseId);
+        }
+        reject(new Error("The managed turn ended before elicitation completed"));
+      });
+      broadcastElicitation({
+        type: "elicitation_request",
+        requestId: responseId,
+        serverId,
+        message,
+        schema,
+        timestamp: new Date().toISOString(),
+        relatedTaskId,
+      });
+    });
+    return pending.finally(() => {
+      if (responder && pendingElicitationResponders.get(responseId) === responder) {
+        pendingElicitationResponders.delete(responseId);
+      }
+      lifecycle.pending.delete(responseId);
+      if (scopedRequestId) pendingRequestIds.delete(scopedRequestId);
+    });
+  };
+}
+
+function createInProcessElicitationSession(signal?: AbortSignal) {
+  const pending = new Map<string, () => void>();
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    signal?.removeEventListener("abort", dispose);
+    for (const cancel of pending.values()) cancel();
+    pending.clear();
+  };
+  signal?.addEventListener("abort", dispose, { once: true });
+  if (signal?.aborted) dispose();
+
+  return {
+    callback: createLocalElicitationCallback({
+      pending,
+      isDisposed: () => disposed,
+    }),
+    dispose,
+  };
+}
+
+export function resolveManagedElicitation({
+  hosted,
+  clientCapabilities,
+  hostedCallback,
+  abortSignal,
+}: {
+  hosted: boolean;
+  clientCapabilities?: Record<string, unknown>;
+  hostedCallback?: ElicitationCallback;
+  abortSignal?: AbortSignal;
+}) {
+  if (hosted) return { clientCapabilities, callback: hostedCallback };
+  const session = createInProcessElicitationSession(abortSignal);
+  return {
+    clientCapabilities: narrowElicitationToLocalSupport(clientCapabilities),
+    callback: session.callback,
+    dispose: session.dispose,
+  };
 }
 
 export function initElicitationCallback(manager: MCPClientManager): void {
@@ -270,10 +403,14 @@ elicitation.post("/respond", async (c) => {
         ? { action: "accept", content: content ?? {} }
         : { action };
 
-    const ok = c.mcpClientManager.respondToElicitation(requestId, response);
+    const pendingResponder = pendingElicitationResponders.get(requestId);
+    const ok = pendingResponder
+      ? pendingResponder(response)
+      : c.mcpClientManager.respondToElicitation(requestId, response);
     if (!ok) {
       return c.json({ error: "Unknown or expired requestId" }, 404);
     }
+    pendingElicitationResponders.delete(requestId);
 
     // Optional: notify completion
     broadcastElicitation({ type: "elicitation_complete", requestId });

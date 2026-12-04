@@ -1,8 +1,52 @@
 import { describe, expect, it } from "vitest";
+import { Hono } from "hono";
+import type { MCPClientManager } from "@mcpjam/sdk";
 import {
   initElicitationCallback,
   narrowElicitationToLocalSupport,
+  resolveManagedElicitation,
 } from "../elicitation.js";
+import elicitationRoute from "../elicitation.js";
+
+async function openElicitationEvents(app: Hono) {
+  const controller = new AbortController();
+  const response = await app.request("/api/mcp/elicitation/stream", {
+    signal: controller.signal,
+  });
+  if (!response.body) throw new Error("Missing elicitation event stream");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  return {
+    next: async () => {
+      while (true) {
+        const separator = buffer.indexOf("\n\n");
+        if (separator >= 0) {
+          const frame = buffer.slice(0, separator);
+          buffer = buffer.slice(separator + 2);
+          const data = frame.split("\n").find((line) => line.startsWith("data: "));
+          if (data) {
+            const event = JSON.parse(data.slice(6)) as {
+              type?: string;
+              requestId?: string;
+            };
+            if (event.type === "elicitation_request" && event.requestId) {
+              return { requestId: event.requestId };
+            }
+          }
+          continue;
+        }
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error("Elicitation event stream closed");
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+    },
+    close: async () => {
+      controller.abort();
+      await reader.cancel().catch(() => {});
+    },
+  };
+}
 
 /**
  * The local SSE bridge is form-only. These lock "advertise = enforce" on that
@@ -191,5 +235,63 @@ describe("initElicitationCallback — url mode on the legacy bridge", () => {
       Promise.resolve("pending"),
     ]);
     expect(settled).toBe("pending");
+  });
+});
+
+describe("in-process elicitation response routing", () => {
+  it("responds to a managed callback instead of the app manager", async () => {
+    let appManagerResponded = false;
+    const appManager = {
+      setElicitationCallback: () => {},
+      getPendingElicitations: () => new Map(),
+      respondToElicitation: () => {
+        appManagerResponded = true;
+        return false;
+      },
+    } as unknown as MCPClientManager;
+    const app = new Hono();
+    app.onError((error) => {
+      throw error;
+    });
+    app.use("*", async (c, next) => {
+      (c as unknown as { mcpClientManager: MCPClientManager }).mcpClientManager =
+        appManager;
+      await next();
+    });
+    app.route("/api/mcp/elicitation", elicitationRoute);
+
+    const managed = resolveManagedElicitation({
+      hosted: false,
+      clientCapabilities: { elicitation: { form: {} } },
+    });
+    const events = await openElicitationEvents(app);
+    try {
+      const pending = managed.callback!({
+        requestId: "managed-request",
+        serverId: "server-1",
+        message: "Choose a date",
+        schema: { type: "object" },
+      });
+      const event = await events.next();
+      const response = await app.request("/api/mcp/elicitation/respond", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          requestId: event.requestId,
+          action: "accept",
+          content: { date: "2027-01-15" },
+        }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(appManagerResponded).toBe(false);
+      await expect(pending).resolves.toEqual({
+        action: "accept",
+        content: { date: "2027-01-15" },
+      });
+    } finally {
+      await events.close();
+      managed.dispose?.();
+    }
   });
 });

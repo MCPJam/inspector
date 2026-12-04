@@ -1,0 +1,319 @@
+import http from "node:http";
+import { randomUUID } from "node:crypto";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { ElicitResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Hono } from "hono";
+import { describe, expect, it } from "vitest";
+import { MCPClientManager } from "@mcpjam/sdk";
+import type { ElicitationCallback } from "@mcpjam/sdk";
+import elicitationRoute, {
+  initElicitationCallback,
+  resolveManagedElicitation,
+} from "../../../routes/mcp/elicitation.js";
+
+const clientCapabilities = { elicitation: { form: {} } };
+const requestedSchema = {
+  type: "object",
+  properties: { date: { type: "string" } },
+  required: ["date"],
+};
+
+async function createSyntheticMcpFixture() {
+  const sessions = new Map<
+    string,
+    { transport: StreamableHTTPServerTransport; mcp: McpServer }
+  >();
+  const server = http.createServer(async (req, res) => {
+    const sessionId = req.headers["mcp-session-id"];
+    const existing =
+      typeof sessionId === "string" ? sessions.get(sessionId) : undefined;
+    if (existing) {
+      await existing.transport.handleRequest(req, res);
+      return;
+    }
+    if (req.method !== "POST") {
+      res.writeHead(405).end();
+      return;
+    }
+    const mcp = new McpServer(
+      { name: "synthetic-elicitation", version: "1" },
+      { capabilities: { tools: {} } },
+    );
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: (id) => sessions.set(id, { transport, mcp }),
+    });
+    mcp.registerTool("ask", {}, async () => {
+      const result = await mcp.server.request(
+        {
+          method: "elicitation/create",
+          params: { mode: "form", message: "Choose a date", requestedSchema },
+        },
+        ElicitResultSchema,
+      );
+      return { content: [], structuredContent: result };
+    });
+    await mcp.connect(transport);
+    await transport.handleRequest(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string")
+    throw new Error("Missing synthetic MCP fixture port");
+  return {
+    url: `http://127.0.0.1:${address.port}/mcp`,
+    close: async () => {
+      await Promise.all(
+        Array.from(sessions.values()).map(async ({ mcp, transport }) => {
+          await mcp.close();
+          await transport.close();
+        }),
+      );
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+async function connectSyntheticServer(
+  url: string,
+  callback?: ElicitationCallback,
+) {
+  const initializations: Record<string, unknown>[] = [];
+  const baseFetch: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const body = (await request.clone().json().catch(() => undefined)) as
+      | { method?: string; params?: { capabilities?: Record<string, unknown> } }
+      | undefined;
+    if (body?.method === "initialize" && body.params?.capabilities) {
+      initializations.push(body.params.capabilities);
+    }
+    return fetch(request);
+  };
+  const manager = new MCPClientManager({}, { lazyConnect: true, baseFetch });
+  if (callback) {
+    initElicitationCallback(manager);
+    manager.setElicitationCallback(callback);
+  }
+  await manager.connectToServer("synthetic", {
+    url,
+    timeout: 5_000,
+    mcpProtocolVersion: "2025-11-25",
+    clientCapabilities,
+  });
+
+  return { manager, initializations };
+}
+
+function responseApp(manager: MCPClientManager) {
+  const app = new Hono();
+  app.use("*", async (c, next) => {
+    (c as unknown as { mcpClientManager: MCPClientManager }).mcpClientManager =
+      manager;
+    await next();
+  });
+  app.route("/api/mcp/elicitation", elicitationRoute);
+  return app;
+}
+
+async function openElicitationEvents(app: Hono) {
+  const controller = new AbortController();
+  const response = await app.request("/api/mcp/elicitation/stream", {
+    signal: controller.signal,
+  });
+  if (!response.body) throw new Error("Missing elicitation event stream");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  return {
+    next: async () => {
+      while (true) {
+        const separator = buffer.indexOf("\n\n");
+        if (separator >= 0) {
+          const frame = buffer.slice(0, separator);
+          buffer = buffer.slice(separator + 2);
+          const data = frame.split("\n").find((line) => line.startsWith("data: "));
+          if (data) {
+            const event = JSON.parse(data.slice(6)) as {
+              type?: string;
+              requestId?: string;
+            };
+            if (event.type === "elicitation_request" && event.requestId) {
+              return { type: event.type, requestId: event.requestId };
+            }
+          }
+          continue;
+        }
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error("Elicitation event stream closed");
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+    },
+    close: async () => {
+      controller.abort();
+      await reader.cancel().catch(() => {});
+    },
+  };
+}
+
+function respond(
+  app: Hono,
+  requestId: string,
+  action: "accept" | "decline" | "cancel",
+  content?: Record<string, unknown>,
+) {
+  return app.request("/api/mcp/elicitation/respond", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ requestId, action, content }),
+  });
+}
+
+describe("managed elicitation through MCPClientManager and synthetic MCP transport", () => {
+  it("advertises form on initial and fixed managed connects, and routes each outcome once", async () => {
+    const served = await createSyntheticMcpFixture();
+    const initial = resolveManagedElicitation({
+      hosted: false,
+      clientCapabilities,
+    });
+    const managed = resolveManagedElicitation({ hosted: false, clientCapabilities });
+    let initialConnection: Awaited<ReturnType<typeof connectSyntheticServer>> | undefined;
+    let beforeFix: Awaited<ReturnType<typeof connectSyntheticServer>> | undefined;
+    let fixed: Awaited<ReturnType<typeof connectSyntheticServer>> | undefined;
+    let events: Awaited<ReturnType<typeof openElicitationEvents>> | undefined;
+
+    try {
+      initialConnection = await connectSyntheticServer(served.url, initial.callback);
+      beforeFix = await connectSyntheticServer(served.url);
+      fixed = await connectSyntheticServer(served.url, managed.callback);
+      expect(initialConnection.initializations[0]).toMatchObject({
+        elicitation: { form: {} },
+      });
+      expect(beforeFix.initializations[0]).not.toHaveProperty("elicitation");
+      expect(fixed.initializations[0]).toMatchObject({ elicitation: { form: {} } });
+
+      const app = responseApp(fixed.manager);
+      events = await openElicitationEvents(app);
+      let callbackCount = 0;
+      const callback = managed.callback;
+      fixed.manager.setElicitationCallback((request) => {
+        callbackCount++;
+        return callback!(request);
+      });
+
+      for (const action of ["accept", "decline", "cancel"] as const) {
+        const result = fixed.manager.executeTool("synthetic", "ask", {});
+        const event = await events.next();
+        const response = await respond(
+          app,
+          event.requestId,
+          action,
+          action === "accept" ? { date: "2027-01-15" } : undefined,
+        );
+        expect(response.status).toBe(200);
+        await expect(result).resolves.toMatchObject({
+          structuredContent:
+            action === "accept"
+              ? { action, content: { date: "2027-01-15" } }
+              : { action },
+        });
+        const duplicate = await respond(app, event.requestId, action);
+        expect(duplicate.status).toBe(404);
+      }
+      expect(callbackCount).toBe(3);
+    } finally {
+      await events?.close();
+      managed.dispose?.();
+      initial.dispose?.();
+      await Promise.all([
+        initialConnection?.manager.disconnectAllServers(),
+        beforeFix?.manager.disconnectAllServers(),
+        fixed?.manager.disconnectAllServers(),
+      ]);
+      await served.close();
+    }
+  });
+
+  it("isolates connection-scoped IDs and removes responders on abort or disconnect", async () => {
+    const appManager = new MCPClientManager({}, { lazyConnect: true });
+    initElicitationCallback(appManager);
+    const app = responseApp(appManager);
+    const events = await openElicitationEvents(app);
+    const collision = resolveManagedElicitation({
+      hosted: false,
+      clientCapabilities,
+    });
+    const request = {
+      requestId: "collision-request",
+      serverId: "server-1",
+      message: "Choose a date",
+      schema: requestedSchema,
+    };
+    const controller = new AbortController();
+    const managed = resolveManagedElicitation({
+      hosted: false,
+      clientCapabilities,
+      abortSignal: controller.signal,
+    });
+    const disconnected = resolveManagedElicitation({
+      hosted: false,
+      clientCapabilities,
+    });
+
+    try {
+      const first = collision.callback!(request);
+      const firstEvent = await events.next();
+      await expect(collision.callback!(request)).rejects.toThrow("already pending");
+      const answer = await respond(app, firstEvent.requestId, "cancel");
+      expect(answer.status).toBe(200);
+      await expect(first).resolves.toEqual({ action: "cancel" });
+      expect((await respond(app, firstEvent.requestId, "cancel")).status).toBe(404);
+
+      const sameConnectionRequest = {
+        ...request,
+        requestId: "same-protocol-id",
+      };
+      const firstSessionRequest = collision.callback!(sameConnectionRequest);
+      const firstSessionEvent = await events.next();
+      const secondSessionRequest = disconnected.callback!(sameConnectionRequest);
+      const secondSessionEvent = await events.next();
+      expect(firstSessionEvent.requestId).not.toBe(secondSessionEvent.requestId);
+      expect((await respond(app, firstSessionEvent.requestId, "accept", { date: "2027-01-15" })).status).toBe(200);
+      expect((await respond(app, secondSessionEvent.requestId, "decline")).status).toBe(200);
+      await expect(firstSessionRequest).resolves.toEqual({
+        action: "accept",
+        content: { date: "2027-01-15" },
+      });
+      await expect(secondSessionRequest).resolves.toEqual({ action: "decline" });
+
+      const pending = managed.callback!({
+        requestId: "aborted-request",
+        serverId: "server-1",
+        message: "Choose a date",
+        schema: requestedSchema,
+      });
+      const abortedEvent = await events.next();
+      controller.abort();
+      await expect(pending).rejects.toThrow("managed turn ended");
+      expect((await respond(app, abortedEvent.requestId, "accept")).status).toBe(404);
+
+      const pendingDisconnect = disconnected.callback!({
+        requestId: "disconnect-request",
+        serverId: "server-1",
+        message: "Choose a date",
+        schema: requestedSchema,
+      });
+      const disconnectEvent = await events.next();
+      disconnected.dispose?.();
+      await expect(pendingDisconnect).rejects.toThrow("managed turn ended");
+      expect((await respond(app, disconnectEvent.requestId, "accept")).status).toBe(404);
+    } finally {
+      await events.close();
+      collision.dispose?.();
+      managed.dispose?.();
+      disconnected.dispose?.();
+      await appManager.disconnectAllServers();
+    }
+  });
+});
