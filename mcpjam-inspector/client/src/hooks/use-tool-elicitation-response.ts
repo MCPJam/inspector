@@ -10,6 +10,11 @@ export type ElicitationResponseHandler = (
   elicitation: ActiveElicitation,
 ) => void;
 
+type RecoveredTerminalExecution = Pick<
+  ActiveElicitation,
+  "executionId" | "requestId" | "executionGeneration"
+>;
+
 function normalizeContent(
   parameters?: Record<string, unknown>,
 ): ElicitResult["content"] | undefined {
@@ -53,6 +58,26 @@ export function useToolElicitationResponse({
 }) {
   const [loading, setLoading] = useState(false);
   const loadingRequestIdRef = useRef<string | null>(null);
+  const recoveredTerminalExecutionRef =
+    useRef<RecoveredTerminalExecution | null>(null);
+
+  const markRecoveredTerminalResult = useCallback(
+    (execution: RecoveredTerminalExecution) => {
+      const active = activeElicitationRef.current;
+      if (
+        loadingRequestIdRef.current !== execution.requestId ||
+        !active ||
+        active.executionId !== execution.executionId ||
+        active.requestId !== execution.requestId ||
+        active.executionGeneration !== execution.executionGeneration ||
+        executionGenerationRef.current !== execution.executionGeneration
+      ) {
+        return;
+      }
+      recoveredTerminalExecutionRef.current = execution;
+    },
+    [activeElicitationRef, executionGenerationRef],
+  );
 
   const respond = useCallback(
     async (
@@ -67,6 +92,14 @@ export function useToolElicitationResponse({
 
       loadingRequestIdRef.current = elicitation.requestId;
       setLoading(true);
+      const hasRecoveredTerminalResult = () => {
+        const recovered = recoveredTerminalExecutionRef.current;
+        return (
+          recovered?.executionId === elicitation.executionId &&
+          recovered.requestId === elicitation.requestId &&
+          recovered.executionGeneration === elicitation.executionGeneration
+        );
+      };
       try {
         const content = normalizeContent(parameters);
         const response = await respondToElicitationApi(
@@ -85,6 +118,7 @@ export function useToolElicitationResponse({
         ) {
           return;
         }
+        if ("error" in response && hasRecoveredTerminalResult()) return;
         if (
           "error" in response &&
           (response.status === 404 || response.status === 410)
@@ -114,7 +148,8 @@ export function useToolElicitationResponse({
           activeElicitationRef.current?.executionId ===
             elicitation.executionId &&
           activeElicitationRef.current.requestId === elicitation.requestId &&
-          elicitation.executionGeneration === executionGenerationRef.current
+          elicitation.executionGeneration === executionGenerationRef.current &&
+          !hasRecoveredTerminalResult()
         ) {
           setError(message);
         }
@@ -142,5 +177,5 @@ export function useToolElicitationResponse({
     setLoading(false);
   }, []);
 
-  return { loading, respond, resetLoading };
+  return { loading, respond, resetLoading, markRecoveredTerminalResult };
 }

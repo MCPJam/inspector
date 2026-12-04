@@ -249,6 +249,7 @@ export function ToolsTab({
     loading: elicitationLoading,
     respond: handleElicitationResponse,
     resetLoading: resetElicitationLoading,
+    markRecoveredTerminalResult,
   } = useToolElicitationResponse({
       activeElicitationRef,
       executionGenerationRef,
@@ -1118,6 +1119,7 @@ export function ToolsTab({
         activeElicitationRef.current.requestId !== execution.requestId)
     )
       return;
+    markRecoveredTerminalResult(execution);
     handleExecutionResponse(
       response,
       execution.toolName,

@@ -642,6 +642,120 @@ describe("ToolsTab", () => {
     expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["a rejected network promise", "a resolved transient HTTP error"] as const)(
+    "keeps recovered output when Submit later fails with %s",
+    async (failureMode) => {
+      const eventSources: MockEventSource[] = [];
+      class MockEventSource {
+        onopen: ((event: Event) => void) | null = null;
+        onerror: ((event: Event) => void) | null = null;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        close = vi.fn();
+
+        constructor(_url: string) {
+          eventSources.push(this);
+        }
+      }
+      vi.stubGlobal("EventSource", MockEventSource);
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "book_table",
+            description: "Book a table",
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+      });
+      mockExecuteToolApi.mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-recovered-before-submit-failure",
+        requestId: "req-recovered-before-submit-failure",
+        request: { message: "Choose a date" },
+        timestamp: "2026-12-04T00:00:00Z",
+      });
+      type SubmittedResponse =
+        | {
+            status: "completed";
+            result: { content: { type: "text"; text: string }[] };
+          }
+        | { error: string; status: number };
+      const recoveredResult = deferred<{
+        status: "completed";
+        result: { content: { type: "text"; text: string }[] };
+      }>();
+      const submittedResponse = deferred<SubmittedResponse>();
+      let rejectSubmit!: (error: unknown) => void;
+      const rejectedSubmit = new Promise<SubmittedResponse>((_, reject) => {
+        rejectSubmit = reject;
+      });
+      mockGetToolExecutionResultApi.mockReturnValueOnce(recoveredResult.promise);
+      mockRespondToElicitationApi.mockReturnValueOnce(
+        failureMode === "a rejected network promise"
+          ? rejectedSubmit
+          : submittedResponse.promise,
+      );
+
+      render(
+        <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+      );
+      await screen.findByText("book_table");
+      fireEvent.click(screen.getByText("book_table"));
+      fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+      await screen.findByTestId("elicitation-accept");
+      const answer = screen.getByTestId("elicitation-answer");
+      await userEvent.setup().type(answer, "July 2");
+      await waitFor(() => expect(eventSources).toHaveLength(1));
+
+      act(() => eventSources[0].onopen?.(new Event("open")));
+      await waitFor(() =>
+        expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1),
+      );
+      fireEvent.click(screen.getByTestId("elicitation-accept"));
+      await waitFor(() =>
+        expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1),
+      );
+
+      await act(async () => {
+        recoveredResult.resolve({
+          status: "completed",
+          result: {
+            content: [
+              { type: "text", text: "Recovered while Submit was pending" },
+            ],
+          },
+        });
+        await recoveredResult.promise;
+      });
+      expect(answer).toHaveValue("July 2");
+      expect(answer).toBeDisabled();
+      await userEvent.setup().click(screen.getByRole("tab", { name: "Results" }));
+      expect(
+        await screen.findByText(/Recovered while Submit was pending/),
+      ).toBeVisible();
+
+      await act(async () => {
+        if (failureMode === "a rejected network promise") {
+          rejectSubmit(new TypeError("network down"));
+        } else {
+          submittedResponse.resolve({
+            error: "temporarily unavailable",
+            status: 503,
+          });
+        }
+        await Promise.resolve();
+      });
+
+      expect(
+        screen.getAllByText(/Recovered while Submit was pending/),
+      ).toHaveLength(1);
+      expect(screen.queryByText(/temporarily unavailable|network down/)).toBeNull();
+      expect(answer).toHaveValue("July 2");
+      expect(screen.getByTestId("elicitation-close")).toBeInTheDocument();
+      expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+      expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("does not expire a newer request when an older response returns 410", async () => {
     mockListTools.mockResolvedValue({
       tools: [
