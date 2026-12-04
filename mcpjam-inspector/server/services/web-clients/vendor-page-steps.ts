@@ -8,8 +8,9 @@
  * matched inside that frame only, and the browser acts on the node's ref. A
  * CSS or test-id locator can't cross the vendor's frames, so it fails with a
  * reason rather than guessing. Each action and assertion is recorded as a
- * scripted browser step with a picture of the page after it; the picture
- * before the first step is the reply's own capture (`evidence/capture.ts`).
+ * scripted browser step with a picture of the page after it, when the page
+ * may be captured (the module's `captureSafe`); the picture before the
+ * first step is the reply's own capture (`evidence/capture.ts`).
  * Calls MCPJam forwarded while a step ran are the step's widget tool calls.
  */
 import type {
@@ -25,24 +26,19 @@ import {
   widgetAssertionToStepAssertion,
   type WidgetStepOutcome,
 } from "../browser-session-context.js";
-import { nodeWords, parseA11yTree, walkA11y, type A11yNode } from "../../utils/harness/real-ui/a11y-tree.js";
-import { PageDriverError, type PageDriver } from "../../utils/harness/real-ui/page-driver.js";
+import { nodeWords, walkA11y, type A11yNode } from "../../utils/harness/real-ui/a11y-tree.js";
+import type { PageDriver } from "../../utils/harness/real-ui/page-driver.js";
 import type { RealUiPageModule, VendorApp } from "../../utils/harness/real-ui/page-module.js";
 import { logger } from "../../utils/logger.js";
+import { APP_WAIT_MS, waitForNewestApp } from "./vendor-app-wait.js";
 
 /** How long a step waits for the App and the vendor to react before the picture. */
 const SETTLE_MS = 1_000;
 const SCROLL_PX = 100;
-/**
- * How long the first step waits for the App to draw. claude.ai shows the
- * tool's card with the reply and loads the App into it after, so a step
- * right after the reply can find the card still empty.
- */
-const APP_WAIT_MS = 20_000;
 
 export type VendorPageStepsInput = {
   driver: PageDriver;
-  module: Pick<RealUiPageModule, "appFrames">;
+  module: Pick<RealUiPageModule, "appFrames" | "captureSafe">;
   turnId: string;
   promptIndex: number;
   /** Calls MCPJam forwarded for this turn between two times. */
@@ -61,23 +57,10 @@ export function createVendorPageSteps(input: VendorPageStepsInput) {
   const calledDuringSteps: EvalTraceWidgetToolCall[] = [];
 
   const findApp = async (toolName: string): Promise<Found> => {
-    if (!driver.accessibilityTree || !module.appFrames) {
-      return { ok: false, reason: "Steps can't run on this vendor's page yet." };
-    }
-    const readTree = driver.accessibilityTree.bind(driver);
-    const appFrames = module.appFrames.bind(module);
-    let apps: VendorApp[] = [];
-    const drawn = async () => {
-      apps = appFrames(parseA11yTree(await readTree()));
-      return (apps[apps.length - 1]?.root.children.length ?? 0) > 0;
-    };
-    try {
-      await driver.waitFor(drawn, { timeoutMs: input.appWaitMs ?? APP_WAIT_MS, what: "the vendor's App to draw" });
-    } catch (error) {
-      // Not drawn in time: the step fails below on what the page shows.
-      if (!(error instanceof PageDriverError && error.code === "timeout")) throw error;
-    }
-    const app = apps[apps.length - 1];
+    // Not drawn in time: the step fails below on what the page shows.
+    const shown = await waitForNewestApp(driver, module, { timeoutMs: input.appWaitMs ?? APP_WAIT_MS });
+    if (!shown) return { ok: false, reason: "Steps can't run on this vendor's page yet." };
+    const app = shown.apps[shown.apps.length - 1];
     if (!app) return { ok: false, reason: `no App for tool "${toolName}" on the vendor's page` };
     // The newest App, as a step on MCPJam's own render targets the mounted one.
     if (app.toolName && app.toolName !== toolName) {
@@ -88,7 +71,10 @@ export function createVendorPageSteps(input: VendorPageStepsInput) {
 
   const picture = async (): Promise<string | undefined> => {
     try {
-      const shot = await driver.screenshot?.();
+      if (!driver.screenshot) return undefined;
+      // As the reply's own capture: only the chat page, with the account's chrome hidden.
+      if (!(await module.captureSafe(driver))) return undefined;
+      const shot = await driver.screenshot();
       return shot ? Buffer.from(shot.data).toString("base64") : undefined;
     } catch (error) {
       // A step without its picture still has its verdict.
