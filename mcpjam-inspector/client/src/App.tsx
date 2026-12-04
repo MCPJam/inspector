@@ -686,6 +686,7 @@ import { ScoreRunnerPage } from "@/components/score/ScoreRunnerPage";
 import { ScoreResultsPage } from "@/components/score/ScoreResultsPage";
 import { BenchRunnerPage } from "@/components/score/BenchRunnerPage";
 import { BenchResultsPage } from "@/components/score/BenchResultsPage";
+import { AnalyticsConsentFooter } from "@/components/legal/AnalyticsConsent";
 
 /**
  * The no-router render path.
@@ -6874,6 +6875,7 @@ export default function App() {
           )}
         </AppRouteReactContext.Provider>
       </div>
+      <AnalyticsConsentFooter />
     </div>
   );
 
