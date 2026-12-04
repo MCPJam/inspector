@@ -33,7 +33,7 @@ describe("Scorecard report", () => {
     expect(screen.getAllByText("End-to-end latency ≤ 30s")).toHaveLength(1);
     expect(screen.getByText("Actual")).toBeVisible();
     expect(screen.getByText("Passed")).toHaveClass(
-      "bg-success/15",
+      "bg-success/50",
       "text-foreground",
     );
     expect(screen.getByText("Passed")).not.toHaveClass("text-success");
