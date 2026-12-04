@@ -1,4 +1,6 @@
+import type { GetPromptResult } from "@modelcontextprotocol/client";
 import { Ajv, addFormats } from "@modelcontextprotocol/client/validators/ajv";
+import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
 import type { MCPClientCheckDefinition } from "../types.js";
 import {
   AUTHORIZATION_REQUIRED_MESSAGE,
@@ -20,6 +22,8 @@ import {
 
 const PROMPT_RESOURCE_URI_CHECK_ID =
   "prompt-embedded-resource-uri-valid" as const;
+const PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID =
+  "prompt-embedded-resource-mime-type" as const;
 
 // The spec defines a resource URI by RFC 3986, and every schema revision marks
 // `uri` as `format: uri`. ajv-formats checks exactly that; `new URL()` follows
@@ -271,6 +275,126 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
         "Select a prompt that returns an embedded resource to check its URI.",
         { prompts },
       );
+    },
+  },
+  {
+    id: PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID,
+    category: "prompts",
+    capability: "prompts",
+    ...PROTOCOL_CHECK_CATALOG[PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID],
+    async run(ctx) {
+      const startedAt = Date.now();
+      const credentials = {
+        accessToken: ctx.config.accessToken,
+        headers: ctx.config.customHeaders,
+      };
+      const listError = ctx.listingErrors?.get("prompts");
+      if (listError && isAuthorizationRefusal(listError)) {
+        return couldNotRunResult(
+          this,
+          AUTHORIZATION_REQUIRED_MESSAGE,
+          loginRequiredDetails(listError, credentials),
+        );
+      }
+
+      const capabilityMissing = undeclaredCapabilityResult(
+        this,
+        ctx.initializationInfo?.serverCapabilities,
+        "prompts",
+      );
+      if (capabilityMissing) return capabilityMissing;
+
+      const selected =
+        ctx.config.promptOverrides?.[PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID];
+      const promptGets = selected ? [selected] : ctx.config.fixtures.promptGets;
+      if (promptGets.length === 0) {
+        return couldNotRunResult(
+          this,
+          "Select a prompt for this check, then run again.",
+          needsSetupDetails("promptSelection"),
+        );
+      }
+
+      const promptNames = promptGets.map(({ promptName }) => promptName);
+      let embeddedResourceCount = 0;
+      const missingMimeType: Array<{
+        promptName: string;
+        messageIndex: number;
+      }> = [];
+      const unreadPromptNames: string[] = [];
+      let authorizationRefusal: unknown;
+
+      for (const prompt of promptGets) {
+        let result: GetPromptResult;
+        try {
+          result = await ctx.manager.getPrompt(
+            ctx.serverId,
+            {
+              name: prompt.promptName,
+              ...(prompt.arguments ? { arguments: prompt.arguments } : {}),
+            },
+            { cacheMode: "bypass", signal: ctx.config.signal },
+          );
+        } catch (error) {
+          if (isAuthorizationRefusal(error)) {
+            authorizationRefusal ??= error;
+            continue;
+          }
+          // Any other failure, including a reply the client's schema rejects,
+          // leaves this prompt unread; schema errors are the wire check's job.
+          unreadPromptNames.push(prompt.promptName);
+          continue;
+        }
+        result.messages.forEach((message, messageIndex) => {
+          if (message.content.type !== "resource") return;
+          const mimeType = message.content.resource.mimeType;
+          embeddedResourceCount += 1;
+          if (typeof mimeType !== "string" || mimeType.trim().length === 0) {
+            missingMimeType.push({
+              promptName: prompt.promptName,
+              messageIndex,
+            });
+          }
+        });
+      }
+
+      if (authorizationRefusal !== undefined) {
+        return couldNotRunResult(
+          this,
+          AUTHORIZATION_REQUIRED_MESSAGE,
+          loginRequiredDetails(authorizationRefusal, credentials),
+        );
+      }
+
+      if (missingMimeType.length > 0) {
+        return failedResult(
+          this,
+          Date.now() - startedAt,
+          "Add a nonblank MIME type to each embedded resource listed below.",
+          { missingMimeType },
+        );
+      }
+
+      if (unreadPromptNames.length > 0) {
+        return couldNotRunResult(
+          this,
+          "Could not read every selected prompt to check its embedded resources.",
+          { unreadPromptNames },
+        );
+      }
+
+      if (embeddedResourceCount === 0) {
+        return notApplicableResult(
+          this,
+          "Successful prompt results contained no embedded resource block.",
+          { promptNames },
+        );
+      }
+
+      return passedResult(this, Date.now() - startedAt, {
+        promptNames,
+        embeddedResourceCount,
+      });
     },
   },
 ];

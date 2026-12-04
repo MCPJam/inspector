@@ -16,6 +16,7 @@ describe("MCPConformanceTest", () => {
   const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
   const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
+  const PROMPT_MIME_CHECK = "prompt-embedded-resource-mime-type";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
 
@@ -39,7 +40,8 @@ describe("MCPConformanceTest", () => {
         const expectedStatus =
           applies &&
           check.id !== LOGGING_CAPABILITY_CHECK &&
-          check.id !== PROMPT_RESOURCE_URI_CHECK
+          check.id !== PROMPT_RESOURCE_URI_CHECK &&
+          check.id !== PROMPT_MIME_CHECK
             ? "passed"
             : "skipped";
         expect([check.id, check.status]).toEqual([
@@ -59,6 +61,13 @@ describe("MCPConformanceTest", () => {
       // gap: it could not run, but it does not hold the verdict back.
       expect(
         result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK),
+      ).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { missingInput: "promptSelection" },
+      });
+      expect(
+        result.checks.find((check) => check.id === PROMPT_MIME_CHECK),
       ).toMatchObject({
         status: "skipped",
         skipReason: "could-not-run",

@@ -78,6 +78,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "prompt-embedded-resource-uri-valid": bothEras(
     "/server/prompts#embedded-resources"
   ),
+  "prompt-embedded-resource-mime-type": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
   "resources-list": bothEras("/server/resources#listing-resources"),
   "protocol-invalid-method-error": {
     legacy: `${LEGACY_SPEC}/basic/index#error-responses`,

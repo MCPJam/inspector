@@ -80,6 +80,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "tools-x-mcp-header-declarations-valid": "passive",
   "prompts-list": "read-only",
   "prompt-embedded-resource-uri-valid": "read-only",
+  // Calls the operator-selected prompt fixture rather than a background list.
+  "prompt-embedded-resource-mime-type": "side-effecting",
   "resources-list": "read-only",
   // On the legacy era it sends its own initialize first, which opens a session
   // it never closes.
