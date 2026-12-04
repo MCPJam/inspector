@@ -3346,9 +3346,10 @@ export function TestTemplateEditor({
   // single-model flow streams into the right-pane Preview instead (see run
   // start). Kept for the compare path + route deep-links.
   const openRunView = useCallback(
-    (source: "run_compare" | "config_toggle") => {
+    (source: "run_compare" | "config_toggle", keepSavedLink: boolean) => {
       setEditorMode("run");
-      onSelectTab?.("runs");
+      // Navigating to the Runs tab drops the saved iteration from the URL.
+      if (!keepSavedLink) onSelectTab?.("runs");
       setMobileVisibleModelValue((current) =>
         current && selectedModelValues.includes(current)
           ? current
@@ -4040,7 +4041,10 @@ export function TestTemplateEditor({
       setMissingAppEvidenceStepId(null);
       if (selectedModelValues.length > 1) {
         // Multi-model compare keeps the dedicated side-by-side grid view.
-        openRunView("run_compare");
+        openRunView(
+          "run_compare",
+          openCompareFromRoute && compareAnchorIterationId != null,
+        );
       } else {
         // Single-model: stream the run into the right-pane Preview instead of
         // switching views. Pin this run's model and surface the live conversation.

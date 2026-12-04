@@ -543,6 +543,7 @@ describe("TestTemplateEditor run view from route", () => {
       caseDoc?: typeof caseDoc;
       routeExecutionSummaries?: QuickRunExecutionSummaryEntry[];
       openCompareFromRoute?: boolean;
+      onSelectTab?: (tab: "edit" | "runs") => void;
       expectedStreamCount?: number;
       startWithoutRun?: boolean;
       projectId?: string;
@@ -647,6 +648,7 @@ describe("TestTemplateEditor run view from route", () => {
         ensureServersReady={options.ensureServersReady}
         openCompareFromRoute={options.openCompareFromRoute}
         openCompareIterationId={routeAnchor?._id}
+        onSelectTab={options.onSelectTab}
       />,
     );
     await waitFor(() => {
@@ -3116,6 +3118,7 @@ describe("TestTemplateEditor run view from route", () => {
   });
 
   it("retries a reopened environment row using its persisted environment and revision", async () => {
+    const onSelectTab = vi.fn();
     convexClientMock.query.mockResolvedValue({
       servers: [{ serverId: "server-1", name: "srv" }],
     });
@@ -3141,12 +3144,14 @@ describe("TestTemplateEditor run view from route", () => {
         startWithoutRun: true,
         projectId: "project-1",
         ensureServersReady,
+        onSelectTab,
       },
     );
     const user = userEvent.setup();
     await user.click(within(getCompareCard("GPT-4")).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(1));
     expect(ensureServersReady).not.toHaveBeenCalled();
+    expect(onSelectTab).not.toHaveBeenCalled();
     expect(streamEvalTestCaseMock.mock.calls[0]?.[0]).toMatchObject({
       compareRunId: "compare-saved",
       environmentId: "env-original",
