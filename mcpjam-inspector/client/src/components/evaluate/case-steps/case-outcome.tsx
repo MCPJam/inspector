@@ -41,6 +41,8 @@ export function CaseOutcome({
 }) {
   const facts = card.judge.judge;
   const judgeOff = facts?.suiteMode === "off";
+  const judgeReportsOnly =
+    facts?.suiteMode !== "manual" && card.judge.role === "advisory";
   return (
     <StepSection
       marker={ordinal}
@@ -78,7 +80,7 @@ export function CaseOutcome({
                 <span className="text-xs text-muted-foreground">
                   {facts?.suiteMode === "manual"
                     ? "On request"
-                    : card.judge.role === "advisory"
+                    : judgeReportsOnly
                       ? "Report only"
                       : "Must pass"}
                 </span>
@@ -89,7 +91,9 @@ export function CaseOutcome({
                 ? "Judge is off for this suite."
                 : facts?.skippedForCase
                   ? "Judge is skipped for this case."
-                  : facts && RUBRIC_SOURCE_HINT[facts.rubricSource]}
+                  : judgeReportsOnly
+                    ? "See how well the response met the goal, separately from the case verdict."
+                    : facts && RUBRIC_SOURCE_HINT[facts.rubricSource]}
             </p>
           </div>
         </div>

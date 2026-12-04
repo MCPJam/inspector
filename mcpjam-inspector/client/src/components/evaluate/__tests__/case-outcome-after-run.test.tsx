@@ -104,6 +104,11 @@ describe("CaseOutcome", () => {
       screen.getByRole("textbox", { name: "Expected outcome" }),
     ).toHaveValue("Two workspaces");
     expect(
+      screen.getByRole("textbox", { name: "Expected outcome" }),
+    ).toHaveAccessibleDescription(
+      "See how well the response met the goal, separately from the case verdict.",
+    );
+    expect(
       screen.getByText("Report only"),
     ).toBeTruthy();
     expect(
