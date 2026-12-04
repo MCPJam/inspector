@@ -162,7 +162,12 @@ export class CompletedTurnPersistence {
     void work.then(settled, settled);
     try {
       const outcome = await abortable(work, record.controller.signal);
-      if (!interrupted || !retryableIngest(outcome)) record.finish(outcome);
+      const previous = this.interruptedOutcome(owner);
+      if (interrupted || (previous?.outcome === "failed" && previous.retryHandle === id)) {
+        if (retryableIngest(outcome)) return outcome;
+        this.rememberInterrupted(owner, outcome);
+      }
+      record.finish(outcome);
       return outcome;
     } catch (error) {
       if (record.controller.signal.aborted) return unavailable();

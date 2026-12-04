@@ -48,19 +48,21 @@ export function createStoppedTurnRecovery(
     const body = JSON.stringify({ projectId: scope.projectId, chatSessionId: scope.chatSessionId, turnId });
     let backoffMs = 250;
     while (!signal.aborted && Date.now() < expiresAt) {
-      const response = await fetcher("/api/web/chat-persistence", {
-        method: "POST", headers: { "content-type": "application/json" }, body, signal,
-      }).catch((error: unknown) => {
-        if (error instanceof TypeError || signal.aborted) return undefined;
-        throw error;
-      });
-      if (response && response.status !== 202 && response.status !== 401 && response.status !== 409 &&
-          response.status !== 429 && response.status < 500) {
-        if (!response.ok) return;
-        const part = { type: "data-persist-receipt", data: await response.json() };
-        if (isPersistReceiptDataPart(part) && part.data.chatSessionId === scope.chatSessionId &&
-            part.data.turnId === turnId) return part.data;
-        return;
+      try {
+        const response = await fetcher("/api/web/chat-persistence", {
+          method: "POST", headers: { "content-type": "application/json" }, body, signal,
+        });
+        if (response.status !== 202 && response.status !== 401 && response.status !== 409 &&
+            response.status !== 429 && response.status < 500) {
+          if (!response.ok) return;
+          const part = { type: "data-persist-receipt", data: await response.json() };
+          if (isPersistReceiptDataPart(part) && part.data.chatSessionId === scope.chatSessionId &&
+              part.data.turnId === turnId) return part.data;
+          return;
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        if (!(error instanceof TypeError)) throw error;
       }
       await delay(Math.min(backoffMs, Math.max(0, expiresAt - Date.now())));
       backoffMs = Math.min(4_000, backoffMs * 2);

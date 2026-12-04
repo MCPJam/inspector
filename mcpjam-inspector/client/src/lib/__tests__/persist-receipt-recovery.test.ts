@@ -45,10 +45,16 @@ it("recovers only the stopped request in the same signed-in tab after a reload a
     expect(oldFetch).toHaveBeenCalledOnce();
     expect(window.sessionStorage.length).toBeGreaterThan(0);
     const receipt = { outcome: "saved", chatSessionId: "chat", turnId: "original-request", version: 4 };
+    const unreadableReceipt = new Response(new ReadableStream({
+      start(stream) {
+        stream.error(new TypeError("Connection lost after headers"));
+      },
+    }));
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockRejectedValueOnce(new TypeError("Network disconnected"))
       .mockResolvedValueOnce(Response.json({ pending: true }, { status: 202 }))
+      .mockResolvedValueOnce(unreadableReceipt)
       .mockResolvedValueOnce(Response.json(receipt));
     const newPage = createStoppedTurnRecovery(fetcher, storage);
     await newPage.recoverProject({ ...scope, subject: "different-member" });
@@ -58,10 +64,10 @@ it("recovers only the stopped request in the same signed-in tab after a reload a
     const resumed = newPage.recover(scope);
     await vi.advanceTimersByTimeAsync(250);
     expect(window.sessionStorage.length).toBeGreaterThan(0);
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(4_000);
     expect(await resumed).toEqual([receipt]);
     await resumedProject;
-    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(fetcher).toHaveBeenCalledTimes(5);
     for (const [url, init] of fetcher.mock.calls) {
       expect(url).toBe("/api/web/chat-persistence");
       expect(JSON.parse(String(init?.body))).toEqual({ projectId: "project", chatSessionId: "chat", turnId: "original-request" });

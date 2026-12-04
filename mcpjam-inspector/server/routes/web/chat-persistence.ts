@@ -86,10 +86,8 @@ routes.post("/", async (c) => {
       return c.json({ error: "This reply can no longer be saved here." }, 404);
     if (result === "busy")
       return c.json({ error: "This reply is already being saved." }, 409);
-    if (!body.retryHandle) {
-      if (retryableIngest(result)) return c.json({ pending: true }, 202);
-      completedTurnPersistence.rememberInterrupted(owner, result);
-    }
+    if (!body.retryHandle && retryableIngest(result))
+      return c.json({ pending: true }, 202);
     return c.json(buildPersistReceiptData(result, body));
   } catch (error) {
     reportRouteFailure("Failed to save a completed chat turn", error, {

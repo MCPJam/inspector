@@ -270,6 +270,31 @@ it("returns a terminal receipt without ingest when the stopped request skipped i
   expect(bodies).toHaveLength(0);
 });
 
+it("returns the explicit save receipt on later stopped-turn lookups without reingesting", async () => {
+  const scope = { projectId: "project", chatSessionId: "chat", turnId: "stopped-explicit-save" };
+  const owner = { ...scope, subject: "actor" };
+  const retryHandle = completedTurnPersistence.register(owner, "{}", scope.chatSessionId, scope.turnId);
+  expect(retryHandle).toBeDefined();
+  completedTurnPersistence.rememberInterrupted(owner, {
+    outcome: "failed", failureKind: "http_error", retryHandle,
+  });
+  const request = (body: typeof scope & { retryHandle?: string }, actor = owner.subject) =>
+    app.request("/api/web/chat-persistence", {
+      method: "POST",
+      headers: { authorization: `Bearer fresh-${actor}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const fromRetry = await request({ ...scope, retryHandle });
+  expect(fromRetry.status).toBe(200);
+  const receipt = await fromRetry.json();
+  expect(receipt).toMatchObject({ outcome: "saved", version: 2 });
+  const fromLookup = await request(scope);
+  expect(fromLookup.status).toBe(200);
+  expect(await fromLookup.json()).toEqual(receipt);
+  expect((await request(scope, "other")).status).toBe(202);
+  expect(bodies).toHaveLength(1);
+});
+
 it("recovers an interrupted local write with fresh browser auth and the request ID after its response was cancelled", async () => {
   const identity = { projectId: "project", chatSessionId: "chat", turnId: "stopped-local" };
   const request = (actor: string, scope = identity) => app.request("/api/web/chat-persistence", {
