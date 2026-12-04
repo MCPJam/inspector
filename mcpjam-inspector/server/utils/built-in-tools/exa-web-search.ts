@@ -34,12 +34,13 @@ import {
 import type { FailureCapture, FailureFacts } from "../agent-failure-capture.js";
 import { reportRouteFailure } from "../route-error-report.js";
 import { getServiceCredential } from "../../services/service-credential.js";
+import { authHeaderNow, type AuthHeaderSource } from "../run-bearer.js";
 
 export const WEB_SEARCH_TOOL_NAME = "web_search";
 
 export interface ExaWebSearchToolOptions {
   /** Bearer authorization header forwarded to Convex (already in scope). */
-  authHeader: string;
+  authHeader: AuthHeaderSource;
   /** Current project — required by Convex for billing authorization. */
   projectId: string;
   /** Optional chat session, used by Convex for idempotency namespacing. */
@@ -176,24 +177,28 @@ function refusedSearchMessage(recovery: CreditRecovery): string {
  * be told to.
  */
 async function readCreditRefusalMessage(res: Response): Promise<string> {
+  const planNeutral =
+    "Out of MCPJam credits for web search. Add credits or upgrade your plan in MCPJam to keep using it.";
+  let body: unknown;
   try {
-    const body: unknown = await res.clone().json();
-    const recovery = creditRecoveryOfRefusal(body);
-    if (recovery) {
-      return refusedSearchMessage(recovery);
-    }
-    if (
-      body &&
-      typeof body === "object" &&
-      (body as { code?: unknown }).code === "WALLET_LOCKED"
-    ) {
-      return "Web search is unavailable because this organization's MCPJam wallet is locked. Contact MCPJam support to resolve it.";
-    }
+    body = await res.clone().json();
   } catch {
-    // Body was not JSON (a proxy error page, say); fall through to the
-    // plan-neutral line, which is safe for any plan.
+    // Not JSON (a proxy error page, say): the plan-neutral line is safe for
+    // any plan.
+    return planNeutral;
   }
-  return "Out of MCPJam credits for web search. Add credits or upgrade your plan in MCPJam to keep using it.";
+  const recovery = creditRecoveryOfRefusal(body);
+  if (recovery) {
+    return refusedSearchMessage(recovery);
+  }
+  if (
+    body &&
+    typeof body === "object" &&
+    (body as { code?: unknown }).code === "WALLET_LOCKED"
+  ) {
+    return "Web search is unavailable because this organization's MCPJam wallet is locked. Contact MCPJam support to resolve it.";
+  }
+  return planNeutral;
 }
 
 /**
@@ -366,7 +371,7 @@ export function buildExaWebSearchTool(
           const res = await fetch(`${convexUrl}${searchPath}`, {
             method: "POST",
             headers: {
-              Authorization: opts.authHeader,
+              Authorization: authHeaderNow(opts.authHeader),
               "Content-Type": "application/json",
               ...(serviceToken
                 ? { "x-inspector-service-token": serviceToken }

@@ -408,15 +408,10 @@ describe("runHarnessTurn local continuity", () => {
   });
 
   it("never asks a local runtime for a quiet start: the person's CLI settings stand", async () => {
-    vi.stubEnv("MCPJAM_HARNESS_QUIET_CLAUDE_STARTUP", "true");
-    try {
-      await runHarnessTurn(baseOptions() as any, "none");
-      expect(harnessState.createRuntime).toHaveBeenCalled();
-      for (const [args] of harnessState.createRuntime.mock.calls as unknown as [Record<string, unknown>][]) {
-        expect(args).not.toHaveProperty("quietStartup");
-      }
-    } finally {
-      vi.unstubAllEnvs();
+    await runHarnessTurn(baseOptions() as any, "none");
+    expect(harnessState.createRuntime).toHaveBeenCalled();
+    for (const [args] of harnessState.createRuntime.mock.calls as unknown as [Record<string, unknown>][]) {
+      expect(args).not.toHaveProperty("quietStartup");
     }
   });
 
@@ -823,9 +818,20 @@ describe("runHarnessTurn local continuity", () => {
 
   it("keeps an explicit user Stop quiet", async () => {
     harnessState.exitOnAbort = "throw";
+    vi.mocked(claimHarnessSessionState).mockImplementation(async ({ leaseId }) => ({
+      ok: true,
+      leaseId,
+      stateVersion: 1,
+      state: null,
+      fingerprintChanged: false,
+    }));
     const stop = new AbortController();
     const onEngineError = vi.fn();
-    const result = await runHarnessTurn(baseOptions({ abortSignal: stop.signal, onEngineError }) as never, "ui");
+    const onConversationComplete = vi.fn(async () => ({ outcome: "saved" as const }));
+    const result = await runHarnessTurn(
+      baseOptions({ abortSignal: stop.signal, onEngineError, onConversationComplete }) as never,
+      "ui",
+    );
     const body = result.response!.text();
     await vi.waitFor(() => expect(harnessState.streamStarted).toHaveBeenCalledOnce());
     stop.abort(new DOMException("Stopped", "AbortError"));
@@ -833,6 +839,22 @@ describe("runHarnessTurn local continuity", () => {
     expect(text).not.toContain('"type":"error"');
     expect(onEngineError).not.toHaveBeenCalled();
     expect(harnessState.streamStarted).toHaveBeenCalledOnce();
+    expect(onConversationComplete).not.toHaveBeenCalled();
+    expect(commitHarnessSessionState).not.toHaveBeenCalled();
+
+    const claim = vi.mocked(claimHarnessSessionState).mock.calls[0]![0];
+    const claimResult = await vi.mocked(claimHarnessSessionState).mock.results[0]!.value;
+    expect(result.harnessRequestId).toBeTypeOf("string");
+    expect(claim.requestId).toBe(result.harnessRequestId);
+    expect(claimResult).toMatchObject({ ok: true, leaseId: claim.leaseId });
+    expect(releaseHarnessSessionState).toHaveBeenCalledOnce();
+    const release = vi.mocked(releaseHarnessSessionState).mock.calls[0]![0];
+    expect(release.owner).toEqual(claim.owner);
+    expect(release.leaseId).toBe(claimResult.ok ? claimResult.leaseId : undefined);
+    expect(harnessState.discardState).toHaveBeenCalledOnce();
+    expect(harnessState.discardState.mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(releaseHarnessSessionState).mock.invocationCallOrder[0]!,
+    );
   });
 
   it("does not relabel a user Stop when lease loss arrives during teardown", async () => {

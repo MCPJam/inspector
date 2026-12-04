@@ -113,6 +113,24 @@ describe("describeSwarmAttemptFailure", () => {
     expect(error.oneLine).toBe("Runner stopped.");
     expect(error.rawCode).toBe("execution_failed");
   });
+  it("scopes unfinished-turn guidance to the view and preserves raw details", () => {
+    const rawMessage =
+      "Harness session synthetic-session has an unfinished turn and must be continued before accepting a new prompt.";
+    const error = describeSwarmAttemptFailure(
+      rawMessage,
+      "session_failed",
+      "Your provider",
+    );
+
+    expect(error).toMatchObject({
+      title: "Unfinished turn",
+      oneLine:
+        "The session stopped with an unfinished turn. This view cannot resume it. Select Show details to read the error.",
+      nextSteps: [],
+      rawMessage,
+      rawCode: "session_failed",
+    });
+  });
 });
 
 it.each([
@@ -588,6 +606,24 @@ describe("describeSwarmAttemptFailure provider_not_allowlisted", () => {
     expect(result.slug).toBe("provider/not_allowlisted");
     expect(result.oneLine).toBe(
       "The provider is not enabled on MCPJam's gateway. Retrying or changing your API key won't help.",
+    );
+  });
+});
+
+describe("describeSwarmAttemptFailure context_length_exceeded", () => {
+  const sentence =
+    "This chat is too long for the model's context window. Reset the chat, have the tool return less, or choose a model with a larger context window.";
+
+  it.each([
+    ["its stored code", "context_length_exceeded"],
+    ["its sentence alone", null],
+  ] as const)("cards a chat too long for the model from %s", (_how, code) => {
+    const result = describeSwarmAttemptFailure(sentence, code, "Anthropic");
+
+    expect(result.slug).toBe("provider/context_length_exceeded");
+    expect(result.title).toBe("Chat too long for this model");
+    expect(result.nextSteps).toContain(
+      "Choose a model with a larger context window.",
     );
   });
 });

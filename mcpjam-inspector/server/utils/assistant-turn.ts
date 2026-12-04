@@ -49,6 +49,7 @@ import {
 } from "./harness/harness-availability.js";
 import type { HarnessSessionCommitPayload } from "./harness/harness-session-state.js";
 import { logger } from "./logger.js";
+import type { TurnAuthorization } from "../services/turn-authorization.js";
 
 /**
  * Authentication context for `runAssistantTurn`.
@@ -61,6 +62,8 @@ export type RunAssistantTurnAuthContext = {
   kind: "user_bearer";
   /** Full `authorization` header value, e.g. `"Bearer …"`. */
   token: string;
+  /** Read on every model step instead of `token`, for a bearer that renews. */
+  turnAuthorization?: TurnAuthorization;
   /** Originating client IP for the per-IP guest spend cap. */
   clientIp?: string | null;
 };
@@ -80,6 +83,8 @@ export interface RunAssistantTurnOptions
 
   modelDefinition: ModelDefinition;
   systemPrompt: string;
+  /** See `MCPJamHandlerOptions.serverInstructions`. */
+  serverInstructions?: string;
   temperature?: number;
   /**
    * The reasoning effort this turn asked for (else the one on the selection in
@@ -277,7 +282,7 @@ export interface RunAssistantTurnOptions
   /** The turn's skill plan. Pass-through to `runHarnessTurn`, which carries it
    *  out. */
   skillPlan?: MCPJamHandlerOptions["skillPlan"];
-
+  harnessApiApproval?: MCPJamHandlerOptions["harnessApiApproval"];
 
   /**
    * The disposable box this session already owns (B-isolation phase 6).
@@ -287,6 +292,8 @@ export interface RunAssistantTurnOptions
    * personal path unchanged.
    */
   harnessSandboxBinding?: MCPJamHandlerOptions["harnessSandboxBinding"];
+  /** Web clients: the eval run's owner and frozen accounts. */
+  webClientRun?: MCPJamHandlerOptions["webClientRun"];
 
   /**
    * MCPJam's SERVER-EXECUTED built-ins (`web_search`, …) for the harness path.
@@ -373,6 +380,7 @@ export interface RunAssistantTurnResult {
    * the harness lease is never committed/released and the next turn 409s.
    */
   harnessSessionCommit?: HarnessSessionCommitPayload;
+  harnessRequestId?: string;
   /**
    * A harness turn whose wait for Claude Code background agents was ended by
    * a Stop or the caller's deadline AFTER its answer was delivered. The turn
@@ -380,7 +388,6 @@ export interface RunAssistantTurnResult {
    */
   backgroundDrainEnded?: true;
 }
-
 function extractAssistantMessages(
   messages: ModelMessage[],
 ): AssistantModelMessage[] {
@@ -491,10 +498,16 @@ function buildHandlerOptions(
     modelId: String(opts.modelDefinition.id),
     provider: opts.modelDefinition.provider,
     systemPrompt: opts.systemPrompt,
+    ...(opts.serverInstructions
+      ? { serverInstructions: opts.serverInstructions }
+      : {}),
     tools: opts.tools,
     mcpClientManager: opts.mcpClientManager,
     unavailableServerIds: opts.unavailableServerIds,
     authHeader: opts.authContext.token,
+    ...(opts.authContext.turnAuthorization
+      ? { turnAuthorization: opts.authContext.turnAuthorization }
+      : {}),
     ...(opts.temperature !== undefined
       ? { temperature: opts.temperature }
       : {}),
@@ -536,8 +549,9 @@ function buildHandlerOptions(
     ...(opts.journeyRunId ? { journeyRunId: opts.journeyRunId } : {}),
     ...(opts.hostId ? { hostId: opts.hostId } : {}),
     ...harnessSkillOptions(opts),
-    // The attempt's own disposable box. Absent ⇒ the harness reserves the
-    // personal computer, exactly as before.
+    ...(opts.webClientRun ? { webClientRun: opts.webClientRun } : {}),
+    // A bound box belongs to this attempt.
+    ...(opts.harnessApiApproval ? { harnessApiApproval: opts.harnessApiApproval } : {}),
     ...(opts.harnessSandboxBinding
       ? { harnessSandboxBinding: opts.harnessSandboxBinding }
       : {}),
@@ -751,7 +765,6 @@ export async function runAssistantTurn(
   // resolved). For streamSink: "ui" the trace populates the wrapped
   // onConversationComplete callback after the response body is drained.
   const turnTrace = capturedTrace ?? engineResult.turnTrace;
-
   const result: RunAssistantTurnResult = {
     messages,
     assistantMessages,
@@ -768,6 +781,7 @@ export async function runAssistantTurn(
     ...(capturedHarnessCommit
       ? { harnessSessionCommit: capturedHarnessCommit }
       : {}),
+    ...(engineResult.harnessRequestId ? { harnessRequestId: engineResult.harnessRequestId } : {}),
     ...(engineResult.backgroundDrainEnded
       ? { backgroundDrainEnded: true as const }
       : {}),
