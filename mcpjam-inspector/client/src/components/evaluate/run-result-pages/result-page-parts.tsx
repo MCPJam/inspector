@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
-import { Badge } from "@mcpjam/design-system/badge";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { Button } from "@mcpjam/design-system/button";
-import { cn } from "@mcpjam/design-system/cn";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { outcomeLabel } from "./outcome";
 
@@ -34,23 +33,20 @@ export function ResultPageTitle({
   );
 }
 
-export function IterationResultBadge({ result }: { result: string }) {
+export function IterationResultBadge({
+  result,
+  label = outcomeLabel(result),
+  ...props
+}: { result: string; label?: string; "data-testid"?: string }) {
+  const tone = result === "passed"
+    ? "passed"
+    : ["failed", "timed_out", "setup_failed"].includes(result)
+      ? "failed"
+      : result === "pending"
+        ? "warning"
+        : "neutral";
   return (
-    <Badge
-      variant="outline"
-      className={cn(
-        "rounded-full text-[10px] font-semibold uppercase tracking-wide",
-        result === "passed"
-          ? "border-success/30 bg-success/10 text-success"
-          : result === "failed" || result === "timed_out"
-            ? "border-destructive/30 bg-destructive/10 text-destructive"
-            : result === "pending"
-              ? "border-pending/30 bg-pending/10 text-pending"
-              : "border-border bg-muted text-muted-foreground",
-      )}
-    >
-      {outcomeLabel(result)}
-    </Badge>
+    <ResultBadge tone={tone} {...props}>{label}</ResultBadge>
   );
 }
 

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { CheckCircle2, CircleHelp, XCircle } from "lucide-react";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
+import { IterationResultBadge } from "../run-result-pages/result-page-parts";
 import {
   Tabs,
   TabsContent,
@@ -96,11 +97,6 @@ export function TrialScorecardTabs({
   const verdictFailed = ["failed", "timed_out", "setup_failed"].includes(
     verdict.result,
   );
-  const VerdictIcon = verdictPassed
-    ? CheckCircle2
-    : verdictFailed
-      ? XCircle
-      : CircleHelp;
   const verdictTone = verdictPassed
     ? "border-success/30 bg-success/5"
     : verdictFailed
@@ -152,17 +148,13 @@ export function TrialScorecardTabs({
           data-testid="iteration-verdict-band"
           data-verdict={verdict.result}
         >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <VerdictIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
-            <div>
-              <p className="text-xs text-muted-foreground">Iteration verdict</p>
-              <p
-                className="text-lg font-semibold text-foreground"
-                data-testid="iteration-verdict-label"
-              >
-                {verdict.label}
-              </p>
-            </div>
+          <div className="flex min-w-0 items-center gap-2">
+            <p className="text-xs text-muted-foreground">Iteration verdict</p>
+            <IterationResultBadge
+              result={verdict.result}
+              label={verdict.label}
+              data-testid="iteration-verdict-label"
+            />
           </div>
           <div className="min-w-0 sm:text-right">
             <p
@@ -201,7 +193,6 @@ export function TrialScorecardTabs({
                     hidden ? { state: "notMeasured" } : row.result,
                     row.role,
                   );
-                  const Icon = glyph.Icon;
                   return (
                     <li key={key}>
                       <button
@@ -219,10 +210,6 @@ export function TrialScorecardTabs({
                         aria-pressed={selected?.key === key}
                         onClick={() => setSelection({ iterationId, key })}
                       >
-                        <Icon
-                          className={`h-4 w-4 shrink-0 ${glyph.cls}`}
-                          aria-hidden="true"
-                        />
                         <span className="min-w-0 flex-1 truncate text-foreground">
                           {row.label}
                           <span className="ml-2 text-xs font-normal text-muted-foreground">
@@ -230,9 +217,9 @@ export function TrialScorecardTabs({
                           </span>
                         </span>
                         <ProvenanceChip provenance={row.provenance} />
-                        <span className="shrink-0 text-xs text-muted-foreground">
+                        <ResultBadge tone={glyph.badgeTone ?? "neutral"}>
                           {hidden ? "Hidden" : glyph.label}
-                        </span>
+                        </ResultBadge>
                       </button>
                     </li>
                   );

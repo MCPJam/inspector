@@ -3,6 +3,9 @@ import { Syringe, Wrench } from "lucide-react";
 import { CheckRow } from "@/components/evals/evaluator-library/check-row";
 import { ScorecardEvaluatorCard } from "@/components/evals/evaluator-library/scorecard-evaluator-card";
 import { VerdictPill } from "@/components/evals/evaluator-library/verdict-pill";
+import { StepStatusBadge } from "@/components/evals/step-status-badge";
+import { ToolCallsPayloadInspector } from "@/components/evals/tool-calls-payload-inspector";
+import { IterationResultBadge } from "@/components/evaluate/run-result-pages/result-page-parts";
 import { Grid, Specimen } from "./_frame";
 
 /** Scorecard: verdicts, check rows and cards. */
@@ -16,7 +19,7 @@ type Story = StoryObj<typeof meta>;
 export const Verdicts: Story = {
   render: () => (
     <Grid>
-      <Specimen label="verdict pill · md" width={760}>
+      <Specimen label="Evaluator results" width={760}>
         <div className="flex flex-wrap gap-2">
           {(
             [
@@ -33,13 +36,51 @@ export const Verdicts: Story = {
           ))}
         </div>
       </Specimen>
-      <Specimen label="sm · score label" width={760}>
+      <Specimen label="Evaluator scores" width={760}>
         <div className="flex flex-wrap gap-2">
           <VerdictPill size="sm" status="passed" label="0.91" />
           <VerdictPill size="sm" status="failed" label="0.42" />
         </div>
       </Specimen>
+      <Specimen label="Step results" width={760}>
+        <div className="flex flex-wrap gap-2">
+          <StepStatusBadge status="ok" assertion={false} />
+          <StepStatusBadge status="ok" assertion />
+          <StepStatusBadge status="fail" assertion />
+          <StepStatusBadge status="skipped" assertion={false} />
+        </div>
+      </Specimen>
     </Grid>
+  ),
+};
+
+export const ToolCalls: Story = {
+  render: () => (
+    <div className="max-w-5xl space-y-3">
+      <div className="flex items-center gap-2">
+        <h2 className="font-semibold">Iteration 2</h2>
+        <IterationResultBadge result="failed" />
+      </div>
+      <ToolCallsPayloadInspector
+        expected={[
+          { toolName: "lookup_order", arguments: { id: "ORD-20" } },
+          { toolName: "lookup_order", arguments: { id: "ORD-21" } },
+        ]}
+        actual={[
+          { toolName: "lookup_order", arguments: { id: "ORD-20" }, toolCallId: "first" },
+          { toolName: "lookup_order", arguments: { id: "ORD-12" }, toolCallId: "second" },
+        ]}
+        traceMessages={[
+          {
+            role: "tool",
+            content: [
+              { type: "tool-result", toolCallId: "first", output: { status: "shipped" } },
+              { type: "tool-result", toolCallId: "second", output: { status: "processing" } },
+            ],
+          },
+        ]}
+      />
+    </div>
   ),
 };
 

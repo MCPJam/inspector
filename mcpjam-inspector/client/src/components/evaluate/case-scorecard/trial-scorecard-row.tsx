@@ -22,6 +22,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { RoleChip } from "@/components/evals/scorer-role-control";
 import { BUILT_IN_BADGE } from "@/components/evals/runner-checks";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
@@ -33,6 +34,7 @@ import { isRequiredRole } from "@mcpjam/sdk/predicates";
 type Glyph = {
   Icon: typeof CheckCircle2;
   cls: string;
+  badgeTone?: "passed" | "failed";
   /** Read out on hover and by a screen reader; never only a colour. */
   label: string;
 };
@@ -43,10 +45,10 @@ export function resultGlyph(
 ): Glyph {
   switch (result.state) {
     case "passed":
-      return { Icon: CheckCircle2, cls: "text-success", label: "Passed" };
+      return { Icon: CheckCircle2, cls: "text-success", label: "Passed", badgeTone: "passed" };
     case "failed":
       if (role === "required") {
-        return { Icon: XCircle, cls: "text-destructive", label: "Failed" };
+        return { Icon: XCircle, cls: "text-destructive", label: "Failed", badgeTone: "failed" };
       }
       // One advisory glyph. Warn and Report differed only by this icon and
       // its colour, and neither changed the iteration's verdict.
@@ -213,27 +215,9 @@ export function TrialScorecardRow({
               </span>
             ) : null}
           </h4>
-          <span
-            className={cn(
-              "shrink-0 rounded px-2 py-1 text-[10px] font-semibold uppercase",
-              withheld
-                ? "bg-muted text-muted-foreground"
-                : cn(
-                    row.result.state === "passed"
-                      ? "bg-success/15"
-                      : row.result.state === "failed" && tone === "required"
-                        ? "bg-destructive/10"
-                        : "bg-muted",
-                    // Success stays in the tint; small text needs the reading
-                    // foreground rather than the low-contrast icon colour.
-                    row.result.state === "passed"
-                      ? "text-foreground"
-                      : glyph.cls.replace("animate-spin", "").trim(),
-                  ),
-            )}
-          >
+          <ResultBadge tone={glyph.badgeTone ?? "neutral"}>
             {withheld ? "Hidden" : glyph.label}
-          </span>
+          </ResultBadge>
         </div>
         {withheld ? (
           <p
@@ -326,10 +310,14 @@ export function TrialScorecardRow({
       <div className="flex items-center gap-2 px-2.5 py-1.5">
         <RowMarker row={row} />
         <ProvenanceChip provenance={row.provenance} />
-        <glyph.Icon
-          className={cn("h-3.5 w-3.5 shrink-0", glyph.cls)}
-          aria-label={glyph.label}
-        />
+        {glyph.badgeTone ? (
+          <ResultBadge tone={glyph.badgeTone}>{glyph.label}</ResultBadge>
+        ) : (
+          <glyph.Icon
+            className={cn("h-3.5 w-3.5 shrink-0", glyph.cls)}
+            aria-label={glyph.label}
+          />
+        )}
         <span className="min-w-0 flex-1 truncate text-xs text-foreground">
           {row.label}
           {withheld ? (

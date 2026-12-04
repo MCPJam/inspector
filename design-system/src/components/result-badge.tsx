@@ -1,0 +1,38 @@
+import type { ComponentProps } from "react";
+import { cn } from "../cn";
+import { Badge } from "./badge";
+
+export const RESULT_BADGE_BASE =
+  "inline-flex shrink-0 items-center whitespace-nowrap rounded-sm px-1.5 py-0.5 text-[10px] font-semibold uppercase";
+
+export const RESULT_BADGE_TONE = {
+  passed: "bg-success/15 text-foreground",
+  failed: "bg-destructive/15 text-foreground",
+  warning: "bg-warning/20 text-foreground",
+  neutral: "bg-muted text-muted-foreground",
+} as const;
+
+/** A text-only result. Color reinforces the label. */
+export function ResultBadge({
+  tone,
+  children,
+  accessiblePrefix,
+  className,
+  ...props
+}: Omit<ComponentProps<"span">, "children"> & {
+  tone: keyof typeof RESULT_BADGE_TONE;
+  children: string;
+  accessiblePrefix?: string;
+}) {
+  return (
+    <Badge
+      variant="outline"
+      data-slot="result-badge"
+      className={cn("border-0", RESULT_BADGE_BASE, RESULT_BADGE_TONE[tone], className)}
+      {...props}
+    >
+      {accessiblePrefix && <span className="sr-only">{accessiblePrefix}</span>}
+      {children}
+    </Badge>
+  );
+}

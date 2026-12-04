@@ -23,11 +23,10 @@ import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { cn } from "@/lib/utils";
 import {
   EVAL_DESTRUCTIVE_BUTTON_CLASS,
-  EVAL_FAILED_BADGE_CLASS,
   EVAL_LOW_PASS_RATE_TEXT_CLASS,
 } from "./constants";
 import { ImportClaimBadge } from "./import-claim-badge";
-import { ITERATION_RESULT_BADGE_BASE } from "./iteration-result-presentation";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { computeIterationResult } from "./pass-criteria";
 import {
   formatRelativeTime,
@@ -864,24 +863,14 @@ export function TestCasesOverview({
                     : null;
                   const caseTitle = testCase.title || "Untitled test case";
                   const passBadge = (
-                    <span
-                      className="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-success/50 text-foreground"
-                      aria-label="Passed"
-                    >
+                    <ResultBadge tone="passed" aria-label="Passed">
                       Passed
-                    </span>
+                    </ResultBadge>
                   );
                   const failBadge = (
-                    <span
-                      className={cn(
-                        ITERATION_RESULT_BADGE_BASE,
-                        "tracking-wider",
-                        EVAL_FAILED_BADGE_CLASS
-                      )}
-                      aria-label="Failed"
-                    >
+                    <ResultBadge tone="failed" aria-label="Failed">
                       Failed
-                    </span>
+                    </ResultBadge>
                   );
                   const lastRunSummary = lastRunIteration ? (
                     <>
