@@ -62,6 +62,7 @@ import {
 } from "./turn-windows.js";
 import type { WebClientEnvironment, WebTurnOutcome } from "./web-client-environment.js";
 import { matchWebToolCalls, type WebToolCall } from "./web-client-trace.js";
+import { captureReplyEvidence, type WebTurnEvidence } from "./evidence/capture.js";
 
 /** The approval this turn applies, from the turn's policy (`turnApprovalPolicy`). */
 export type WebTurnApproval = {
@@ -107,6 +108,8 @@ export type WebClientTurnInput = {
    * the turn lets go of its browser, so nothing after it delays the reply.
    */
   onReply?: (reply: WebTurnReply) => void;
+  /** Capture the vendor's page after the reply, for an eval's judge. Off by default. */
+  evidence?: boolean;
 };
 
 export type WebTurnReply = { replyText: string; toolCalls: WebToolCall[] };
@@ -154,6 +157,8 @@ export type WebClientTurnResult =
       endedAt: number;
       page: RealUiTurnResult;
       toolCalls: WebToolCall[];
+      /** Present when the turn asked for evidence. */
+      evidence?: WebTurnEvidence;
     }
   | {
       ok: false;
@@ -337,6 +342,11 @@ export async function runWebClientTurn(
         message: error instanceof Error ? error.message : String(error),
       });
     }
+    // After the reply is out and before the window closes. Never throws, so
+    // a capture can't resend the prompt or start recovery.
+    const evidence = input.evidence
+      ? await captureReplyEvidence({ driver: browser.driver, module, ...(input.signal ? { signal: input.signal } : {}) })
+      : undefined;
     await closeAll();
     await report({ ok: true, webAccountId: account.webAccountId, account: page.account });
     return {
@@ -346,6 +356,7 @@ export async function runWebClientTurn(
       endedAt: Date.now(),
       page,
       toolCalls: wireCalls(page.conversation.toolCalls),
+      ...(evidence ? { evidence } : {}),
     };
   } catch (error) {
     // A Stop goes up as the run's own cancellation: no page failed, and an

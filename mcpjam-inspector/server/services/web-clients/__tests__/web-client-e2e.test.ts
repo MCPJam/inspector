@@ -228,6 +228,37 @@ describe.skipIf(!ENDPOINT_MERGED)(
       expect(result.turnTrace?.spans.find((span) => span.category === "tool")?.toolCallId).toBe(input!.toolCallId);
     });
 
+    it("hands an eval turn a picture of the vendor's page after the reply, and takes none in the Playground", async () => {
+      const turn = (over: Record<string, unknown>) =>
+        runHarnessTurn(
+          {
+            messages: [{ role: "user", content: "say hello" }],
+            modelId: "anthropic/claude-sonnet-4.5",
+            systemPrompt: "",
+            tools: {},
+            mcpClientManager: new MCPClientManager(),
+            harness: "claude-web",
+            projectId: "project-1",
+            selectedServers: ["orders"],
+            ...over,
+          } as never,
+          "none",
+        );
+      const handed: Array<{ captures: Array<{ screenshot: { data: Uint8Array } }>; unavailable: string[] }> = [];
+      const result = await turn({
+        sourceType: "eval",
+        evalIterationId: "iteration-evidence",
+        onWebTurnEvidence: (event: (typeof handed)[number]) => handed.push(event),
+      });
+      expect(handed).toHaveLength(1);
+      expect(handed[0]).toMatchObject({ turnId: result.turnTrace?.turnId, promptIndex: 0, unavailable: [] });
+      expect([...handed[0]!.captures[0]!.screenshot.data.slice(0, 2)]).toEqual([0xff, 0xd8]);
+
+      const playground: unknown[] = [];
+      await turn({ sourceType: "playground", chatSessionId: "chat-evidence", onWebTurnEvidence: (event: unknown) => playground.push(event) });
+      expect(playground).toEqual([]);
+    });
+
     it("refuses a tool call outside a turn, so nothing reaches the server", async () => {
       const before = upstream.received.filter((r) => r.method === "tools/call").length;
       const response = await fetch(`${endpointUrl}/mcp/${CONNECTOR_ID}`, {
