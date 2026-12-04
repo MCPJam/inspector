@@ -11,6 +11,7 @@
 import type { ResolvedEvalSuiteFile } from "@mcpjam/sdk";
 import { suiteFilePointer } from "@mcpjam/sdk";
 import {
+  isPlatformApiError,
   resolveEnvironmentOperation,
   resolveSuiteHostTargets,
   type PlatformApiClient,
@@ -238,8 +239,11 @@ export async function resolveValidationTargets(
   // The launch reads each selector against the suite's attachments
   // (`resolveSuiteHostTargets`): a host attached directly runs its own config,
   // and a host reached only through an attached environment runs that
-  // environment. A run with --host changes neither attachment before it
-  // launches, so the suite as it stands now is the one the launch reads.
+  // environment. The file sync before it keeps the attachments but writes
+  // `target.servers` as a server group: every environment the suite already
+  // runs moves to it, and a suite the sync creates gets one environment, on
+  // the project's default client, with it. So a selected environment is
+  // checked against the file's servers, not the group attached now.
   if (knobs.host?.length) {
     const suite = await fileOwnedSuite(
       client,
@@ -247,6 +251,18 @@ export async function resolveValidationTargets(
       params.resolved.suite,
       params.signal
     );
+    const fileGroup = target.servers?.length
+      ? await fileServersTarget(inventory, target.servers)
+      : undefined;
+    if (!suite && fileGroup) {
+      return fileClientTargets(
+        client,
+        projectId,
+        knobs.host,
+        fileGroup,
+        params.signal
+      );
+    }
     const selected = await resolveSuiteHostTargets(
       client,
       params.project,
@@ -262,7 +278,8 @@ export async function resolveValidationTargets(
           projectId,
           { id: environment.id },
           inventory,
-          params.signal
+          params.signal,
+          fileGroup
         )
       ),
       ...selected.hosts.map((host) =>
@@ -347,6 +364,14 @@ export async function resolveValidationTargets(
     );
   }
 
+  return [await fileServersTarget(inventory, fileServers)];
+}
+
+/** The file's `target.servers`, located where the file names each one. */
+async function fileServersTarget(
+  inventory: ServerInventory,
+  fileServers: NonNullable<ResolvedEvalSuiteFile["target"]["servers"]>
+): Promise<ImportValidationTarget> {
   const selectors = fileServers.map((server) => server.id ?? server.name);
   const pathFor = (index: number) => ["target", "servers", index];
   const { servers, unresolved } = await resolveServersByName(
@@ -355,16 +380,48 @@ export async function resolveValidationTargets(
     "binding",
     pathFor
   );
-  return [
-    {
-      label: "the file's target.servers",
-      servers,
-      unresolved: unresolved.map((index) => ({
-        selector: selectors[index],
-        path: pathFor(index),
-      })),
-    },
-  ];
+  return {
+    label: "the file's target.servers",
+    servers,
+    unresolved: unresolved.map((index) => ({
+      selector: selectors[index],
+      path: pathFor(index),
+    })),
+  };
+}
+
+/**
+ * `--host` on a file whose suite does not exist yet. The sync creates the
+ * suite with one environment on the project's default client running the
+ * file's servers, and the launch resolves the selector to it.
+ *
+ * The API does not say which client is the default, so any client the
+ * selector names is taken as it. Naming another one passes here and is
+ * refused by the launch after the sync, before a run starts.
+ */
+async function fileClientTargets(
+  client: PlatformApiClient,
+  projectId: string,
+  selectors: string[],
+  fileGroup: ImportValidationTarget,
+  signal: AbortSignal | undefined
+): Promise<ImportValidationTarget[]> {
+  const clients = (await client.listClients({ projectId }, { signal })).items;
+  return selectors.map((selector) => {
+    const resolved = resolveHostSelector(clients, selector);
+    if (resolved.kind === "ambiguous" || !resolved.host) {
+      throw cliError(
+        "TOOL_DISCOVERY_UNAVAILABLE",
+        `Client "${selector}" ${
+          resolved.kind === "ambiguous"
+            ? "matches more than one client in this project"
+            : "is not in this project"
+        }, so the run's target could not be checked. Nothing was written.`,
+        IMPORT_VALIDATION_EXIT_CODE
+      );
+    }
+    return { ...fileGroup, label: `host ${resolved.host.name}` };
+  });
 }
 
 /**
@@ -487,7 +544,9 @@ async function environmentTarget(
   projectId: string,
   environment: { selector: string } | { id: string },
   inventory: ServerInventory,
-  signal: AbortSignal | undefined
+  signal: AbortSignal | undefined,
+  /** The server group the file sync moves this environment to, if any. */
+  group?: ImportValidationTarget
 ): Promise<ImportValidationTarget> {
   // The SAME resolve launch runs, so the closed server set validated here is
   // the one the run connects — including servers contributed by pinned plugin
@@ -514,8 +573,10 @@ async function environmentTarget(
   // is healed to live ids, so a host server deleted and re-added appears there
   // under an id `selectedServerIds` does not carry.
   const selectedIds = new Set(resolvedEnvironment.selectedServerIds);
+  // A group from the file replaces every non-plugin server, so only the
+  // plugin servers remain from the resolve.
   const pluginServerIds =
-    resolvedEnvironment.serverAttachmentId === undefined
+    group !== undefined || resolvedEnvironment.serverAttachmentId === undefined
       ? new Set(
           resolvedEnvironment.effectiveServerIds.filter(
             (id) => !selectedIds.has(id)
@@ -530,17 +591,20 @@ async function environmentTarget(
   );
   return {
     label: `environment ${resolvedEnvironment.environment.name}`,
-    servers: resolvedEnvironment.servers
-      .filter((server) => pluginServerIds?.has(server.serverId) ?? true)
-      .map((server) => {
-        const enabled = enabledById.get(server.serverId);
-        return {
-          id: server.serverId,
-          name: server.name,
-          ...(enabled !== undefined ? { enabled } : {}),
-        };
-      }),
-    unresolved: [],
+    servers: [
+      ...(group?.servers ?? []),
+      ...resolvedEnvironment.servers
+        .filter((server) => pluginServerIds?.has(server.serverId) ?? true)
+        .map((server) => {
+          const enabled = enabledById.get(server.serverId);
+          return {
+            id: server.serverId,
+            name: server.name,
+            ...(enabled !== undefined ? { enabled } : {}),
+          };
+        }),
+    ],
+    unresolved: group?.unresolved ?? [],
   };
 }
 
@@ -563,10 +627,19 @@ async function fileOwnedSuite(
   for (const candidates of [named, others]) {
     const details = await Promise.all(
       candidates.map((suite) =>
-        client.getEvalSuite({ projectId, suiteId: suite.id }, { signal })
+        client
+          .getEvalSuite({ projectId, suiteId: suite.id }, { signal })
+          .catch((error: unknown) => {
+            // Deleted since the listing. Had it been the file's suite, the
+            // sync would create a new one, so it is absent either way.
+            if (isPlatformApiError(error) && error.status === 404) {
+              return undefined;
+            }
+            throw error;
+          })
       )
     );
-    const owned = details.find((detail) => detail.declaredId === declared.id);
+    const owned = details.find((detail) => detail?.declaredId === declared.id);
     if (owned) return owned;
   }
   return undefined;
