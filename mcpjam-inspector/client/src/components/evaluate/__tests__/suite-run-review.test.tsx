@@ -435,4 +435,25 @@ describe("suite run review", () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(onEditSettings).toHaveBeenCalledOnce();
   });
+
+  it("keeps Suite settings on the row naming the servers", () => {
+    render(
+      <SuiteRunReview
+        suite={{ ...suite, projectId: undefined }}
+        cases={cases}
+        environments={environments}
+        hostNamesById={names}
+        preflight={{ disconnected: [], removed: [], refused: [], disabledProviders: [],
+          serverNames: ["everything"], serverName: (ref) => ref }}
+        onStart={vi.fn()}
+        onClose={vi.fn()}
+        onEditSettings={vi.fn()}
+      />,
+    );
+    const servers = screen.getByTestId("run-review-servers");
+    expect(servers).toHaveTextContent("everything");
+    expect(servers.parentElement).toContainElement(
+      screen.getByRole("button", { name: "Suite settings" }),
+    );
+  });
 });
