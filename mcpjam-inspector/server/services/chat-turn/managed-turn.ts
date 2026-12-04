@@ -175,6 +175,7 @@ export async function handleManagedChatTurn(
     timing.mark("turnAuthorization");
     const connections = await prepareManagedConnections({
       c,
+      localIngress,
       rawBody,
       bearerToken,
       rpcCollector,

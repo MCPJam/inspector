@@ -20,10 +20,8 @@ import { PluginInvocationError } from "../plugin-host/invocation.js";
 import { describePluginError } from "../../../shared/plugin-diagnostics.js";
 import { pluginHostBindingDigest } from "../plugin-host/bindings.js";
 import { createModelMrtrAdapter } from "../plugin-host/model-mrtr.js";
-import { parseMrtrChatResumeRequest } from "@/shared/mrtr-continuation";
 import {
   chatPluginFormPlan,
-  pluginModelMrtrEnabled,
   chatPluginToolExecutor,
 } from "../../routes/web/chat-v2-plugin-forms.js";
 import {
@@ -57,7 +55,10 @@ import {
   hostDeclaresElicitation,
   resolveElicitationGate,
 } from "../../routes/web/hosted-elicitation.js";
-import { resolveTurnElicitationBridges } from "./managed-elicitation.js";
+import {
+  resolveManagedMrtrRouting,
+  resolveTurnElicitationBridges,
+} from "./managed-elicitation.js";
 import { createManagedMrtrCollectorSelection } from "./managed-mrtr-collector-selection.js";
 import { HostedMrtrBridge } from "../../utils/mrtr-hosted-bridge.js";
 import { narrowElicitationToLocalSupport } from "../../routes/mcp/elicitation.js";
@@ -65,7 +66,6 @@ import {
   resolveMrtrChatResume,
   type MrtrEngineResume,
 } from "../../utils/mrtr-hosted-chat.js";
-import { HOSTED_MRTR_VERSION } from "@/shared/mrtr-continuation";
 import {
   parseScopeStepUpCancelRequest,
   parseScopeStepUpResumeRequest,
@@ -105,6 +105,7 @@ type ManagedSetup = Extract<
   { value: unknown }
 >["value"];
 export async function prepareManagedConnections(args: {
+  localIngress?: boolean;
   c: Context;
   rawBody: Record<string, unknown>;
   bearerToken: string;
@@ -200,54 +201,20 @@ export async function prepareManagedConnections(args: {
     sink: tasksSink,
   });
 
-  // ── Hosted MRTR (input_required, §12.5) gate + resume parse ─────────────
-  // Standard elicitation and saved OpenAI plugin Forms are independent
-  // declarations. Either installed consumer can drive MRTR; both require
-  // the browser version handshake so stale clients fail closed. The plugin
-  // workspace is admitted below before a manager is created. Emulated only:
-  // BYOK (AI-SDK-owned loop) and harness (separate MCP plane) do not route a
-  // suspend through this manager, so registering the collector there could
-  // strand a round. `respectToolVisibility` is preserved across the retry
-  // because the SAME manager (same advertised/gated tool set) drives it.
-  const isEmulatedMcpjam =
-    Boolean(modelDefinition.id) &&
-    turnRail === "hosted" &&
-    !resolvedExecution.harness &&
-    !resolvedExecution.agentLoop;
-  const rawMrtrVersion = (rawBody as Record<string, unknown>).hostedMrtrVersion;
-  const mrtrEnabled =
-    isEmulatedMcpjam &&
-    rawMrtrVersion === HOSTED_MRTR_VERSION &&
-    ((elicitationEnabled &&
-      hostDeclaresElicitation(effectiveClientCapabilities)) ||
-      pluginModelMrtrEnabled({
-        emulated: isEmulatedMcpjam,
-        workspace: !!pluginWorkspace && turnMode === "interactive",
-        forms: pluginExtensions?.capabilities.forms,
-        serviceCredential: hasServiceCredential(),
-        elicitationHandshake:
-          hostedBody.hostedElicitationVersion === HOSTED_ELICITATION_VERSION,
-        mrtrHandshake: rawMrtrVersion === HOSTED_MRTR_VERSION,
-      }));
-
-  const rawMrtrResume = (rawBody as Record<string, unknown>).mrtrResume;
-  const mrtrResumeRequest = parseMrtrChatResumeRequest(rawMrtrResume);
-  if (rawMrtrResume !== undefined && !mrtrResumeRequest) {
-    throw new WebRouteError(
-      400,
-      ErrorCode.VALIDATION_ERROR,
-      "Malformed mrtrResume descriptor",
-    );
-  }
-  if (mrtrResumeRequest && !mrtrEnabled) {
-    // A resume for a continuation this turn cannot drive (version mismatch /
-    // wrong engine) must fail fast rather than silently drop it.
-    throw new WebRouteError(
-      409,
-      ErrorCode.VALIDATION_ERROR,
-      "This turn cannot resume an MRTR continuation (version or engine mismatch)",
-    );
-  }
+  const { localPlaygroundMrtr, mrtrEnabled, mrtrResumeRequest } =
+    resolveManagedMrtrRouting(rawBody, {
+      usesMcpjamModel: Boolean(modelDefinition.id) && turnRail === "hosted",
+      inProcessTools:
+        !resolvedExecution.harness &&
+        !resolvedExecution.agentLoop,
+      localIngress: args.localIngress === true && !HOSTED_MODE,
+      interactive: turnMode === "interactive",
+      standardForms:
+        elicitationEnabled && hostDeclaresElicitation(effectiveClientCapabilities),
+      pluginWorkspace: !!pluginWorkspace,
+      pluginForms: pluginExtensions?.capabilities.forms,
+      hostedElicitationVersion: hostedBody.hostedElicitationVersion,
+    });
   const rawScopeStepUpResume = (rawBody as Record<string, unknown>)
     .scopeStepUpResume;
   const scopeStepUpResumeRequest =
@@ -325,6 +292,13 @@ export async function prepareManagedConnections(args: {
       rawBody,
       hostedChatSessionId: hostedBody.chatSessionId,
     });
+  // Managed local Playground stays on its original stream; the hosted
+  // continuation bridge would publish the round to a different surface.
+  const localMrtrCollector =
+    localPlaygroundMrtr &&
+    hostDeclaresElicitation(managedElicitation.clientCapabilities)
+      ? managedElicitation.collectorForServer
+      : undefined;
   const inputHostId = isHostAuthoritative ? hostRuntimeConfig?.hostId : hostId;
   const harnessInputModes = harnessElicitationModes(effectiveClientCapabilities);
   const harnessInput =
@@ -579,6 +553,7 @@ export async function prepareManagedConnections(args: {
         ? harnessInput?.collectMrtrForServer(serverId)
         : undefined,
     harnessUrlCapable: harnessInputModes.includes("url"),
+    localForm: localMrtrCollector,
   });
 
   const {

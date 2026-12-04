@@ -170,6 +170,7 @@ function createLocalElicitationCallback(
   lifecycle: InProcessElicitationLifecycle,
   owner: LocalElicitationOwner,
   emitEvent?: (event: LocalPlaygroundElicitationEvent) => void,
+  origin?: "mrtr",
 ): ElicitationCallback {
   const pendingRequestIds = new Set<string>();
   return ({ requestId, serverId, message, schema, relatedTaskId, mode }, requestSignal) => {
@@ -247,7 +248,16 @@ function createLocalElicitationCallback(
       if (!settled) {
         const timestamp = new Date().toISOString();
         if (emitEvent) {
-          emitEvent({ kind: "request", requestId: responseId, serverId, message, schema, timestamp, owner });
+          emitEvent({
+            kind: "request",
+            requestId: responseId,
+            serverId,
+            message,
+            schema,
+            timestamp,
+            owner,
+            ...(origin ? { origin } : {}),
+          });
         } else {
           broadcastElicitation({
             type: "elicitation_request",
@@ -290,11 +300,12 @@ function createInProcessElicitationSession(
   signal?.addEventListener("abort", dispose, { once: true });
   if (signal?.aborted) dispose();
 
+  const lifecycle = { pending, isDisposed: () => disposed };
   return {
-    callback: createLocalElicitationCallback({
-      pending,
-      isDisposed: () => disposed,
-    }, owner, emitEvent),
+    callback: createLocalElicitationCallback(lifecycle, owner, emitEvent),
+    requestMrtrForm: emitEvent
+      ? createLocalElicitationCallback(lifecycle, owner, emitEvent, "mrtr")
+      : undefined,
     dispose,
   };
 }
@@ -340,6 +351,7 @@ export function resolveManagedElicitation({
         }
       : {}),
     callback: session.callback,
+    requestMrtrForm: session.requestMrtrForm,
     dispose: session.dispose,
   };
 }
