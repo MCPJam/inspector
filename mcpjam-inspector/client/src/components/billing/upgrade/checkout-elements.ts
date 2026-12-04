@@ -5,7 +5,6 @@ type CheckoutElement = {
   destroy?: () => void;
 };
 
-/** The parts of Stripe's live session state the summary reads. */
 type CheckoutAmount = { amount?: string; minorUnitsAmount?: number };
 
 export type CheckoutSessionState = {
@@ -26,7 +25,6 @@ export type CheckoutActions = {
   getSession: () => CheckoutSessionState;
 };
 
-/** Clover's `stripe.initCheckout` result (Checkout Sessions, custom UI). */
 export type CheckoutElementsSession = {
   createBillingAddressElement: () => CheckoutElement;
   createTaxIdElement: () => CheckoutElement;

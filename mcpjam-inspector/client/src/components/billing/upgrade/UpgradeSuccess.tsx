@@ -96,7 +96,6 @@ export function ProcessingLabel() {
 
 /** After a redirect-based payment, until the org reads the new plan. */
 export function ProcessingPayment(props: { action: React.ReactNode }) {
-  // Mounted only once the first note fades out, so screen readers hear one.
   const [slow, setSlow] = useState(false);
   return (
     <section className="space-y-3" data-testid="upgrade-processing">
