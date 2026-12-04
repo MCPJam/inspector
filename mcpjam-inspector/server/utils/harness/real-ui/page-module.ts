@@ -12,6 +12,7 @@
  * about the server was measured when the page could not be driven.
  */
 import type { ModelReasoningEffort } from "@mcpjam/sdk/host-config/internal";
+import type { WebConnectorAuth } from "@/shared/web-clients";
 import type { A11yNode } from "./a11y-tree.js";
 import type {
   PendingStep,
@@ -141,7 +142,7 @@ export interface RealUiPageModule {
    */
   ensureConnector(
     driver: PageDriver,
-    connector: { name: string; url: string },
+    connector: RealUiConnector,
     ctx: StepContext,
     keep?: readonly string[],
   ): Promise<void>;
@@ -223,6 +224,13 @@ export interface RealUiPageModule {
   appFrames?(tree: readonly A11yNode[]): VendorApp[];
 }
 
+/**
+ * A connector the turn adds to the vendor's app. `auth` says how the vendor
+ * proves it may use it: `capability` means the URL itself is the credential,
+ * so the vendor must not look for OAuth there.
+ */
+export type RealUiConnector = { name: string; url: string; auth?: WebConnectorAuth };
+
 /** One App on the vendor's page: its frame's tree, and the tool that drew it. */
 export type VendorApp = { toolName?: string; root: A11yNode };
 
@@ -245,10 +253,16 @@ export type CapturablePages = {
    * with no account data on its chat page.
    */
   accountChrome: readonly string[];
+  /**
+   * The account's own elements as this site's markup needs them read, in
+   * place of `ACCOUNT_ELEMENTS`: chatgpt.com keeps closed dialogs in the
+   * page, so it names only the ones shown.
+   */
+  accountElements?: readonly string[];
 };
 
 /** Anything on a page that belongs to the account rather than the chat. */
-const ACCOUNT_ELEMENTS = [
+export const ACCOUNT_ELEMENTS = [
   '[role="dialog"]',
   '[role="alertdialog"]',
   'input[type="password"]',
@@ -273,7 +287,7 @@ export async function captureSafeOn(
     if (/^\/plugins(\/|$)/.test(url.pathname)) return false;
     if (!pages.newChatPaths.includes(url.pathname) && !pages.chatPath.test(url.pathname)) return false;
     if (await pages.blocker(driver)) return false;
-    for (const selector of ACCOUNT_ELEMENTS) {
+    for (const selector of pages.accountElements ?? ACCOUNT_ELEMENTS) {
       if ((await driver.readText(selector)) !== undefined) return false;
     }
     return await accountChromeHidden(driver, pages.accountChrome, picture);

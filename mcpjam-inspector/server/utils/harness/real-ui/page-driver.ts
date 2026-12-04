@@ -83,6 +83,11 @@ export interface PageDriver {
   click(selector: string): Promise<void>;
   /** Replaces the field's text with `text`. */
   type(selector: string, text: string): Promise<void>;
+  /**
+   * Adds `text` after what the field already holds, such as a mention the
+   * site put there. Absent where this browser can only replace a field.
+   */
+  typeAtEnd?(selector: string, text: string): Promise<void>;
   press(key: string, selector?: string): Promise<void>;
   /** The first match's text, or `undefined` when nothing matches. */
   readText(selector: string): Promise<string | undefined>;
@@ -109,6 +114,8 @@ export interface PageDriver {
    * Absent where this browser can't record its own page.
    */
   recordScreen?(options: ScreenRecordingOptions): ScreenRecording;
+  /** Picks the option labeled `label` in a select or listbox. Absent where this browser can't. */
+  choose?(selector: string, label: string): Promise<void>;
 }
 
 /** Polls `condition` until it holds; the shared `waitFor` both drivers use. */
