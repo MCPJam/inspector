@@ -129,7 +129,9 @@ describe("first-run connection failure card", () => {
     submit("https://mcp.example.com/mcp");
     fail("Upstream said no in an unfamiliar way");
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Connection failed");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't connect to the server",
+    );
     expect(
       screen.getByText("Upstream said no in an unfamiliar way"),
     ).toBeVisible();

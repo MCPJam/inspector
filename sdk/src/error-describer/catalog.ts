@@ -569,7 +569,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
   "transport/spawn_failed": entry(
     "transport/spawn_failed",
     "Command could not start",
-    "MCPJam could not start the server command, so no server process ran.",
+    "MCPJam could not start the server command, so nothing ran.",
     [
       "The program is not installed or not on your PATH.",
       "The command has a typo.",
@@ -1146,8 +1146,8 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
   // `internal/unknown`, so the reader sees what the server actually said.
   "connect/unclassified": entry(
     "connect/unclassified",
-    "Connection failed",
-    "MCPJam could not connect to the server, and the error did not match a known cause.",
+    "Couldn't connect to the server",
+    "Couldn't connect to the server, and the cause is unknown. Check the server's logs, then try again.",
     [
       "The server returned an error MCPJam does not recognize.",
       "A proxy or network device between MCPJam and the server rejected the request.",

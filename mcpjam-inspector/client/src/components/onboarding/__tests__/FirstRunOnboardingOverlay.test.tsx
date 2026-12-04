@@ -1427,7 +1427,9 @@ describe("FirstRunOnboardingOverlay", () => {
       screen.getByRole("button", { name: "Connect my own server" })
         .parentElement,
     ).toHaveClass("flex", "justify-center");
-    expect(screen.getByRole("alert")).toHaveTextContent("Connection failed");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't connect to the server",
+    );
     expect(screen.getByText("Service unavailable")).toBeVisible();
     // The demo screen's own retry is its one primary action.
     expect(screen.queryByTestId("error-card-action")).not.toBeInTheDocument();
