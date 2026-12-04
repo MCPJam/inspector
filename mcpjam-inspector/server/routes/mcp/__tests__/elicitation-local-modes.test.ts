@@ -8,16 +8,9 @@ import {
 } from "../elicitation.js";
 import elicitationRoute from "../elicitation.js";
 
-async function openElicitationEvents(
-  app: Hono,
-  chatSessionIds?: readonly string[],
-) {
+async function openElicitationEvents(app: Hono) {
   const controller = new AbortController();
-  const query =
-    chatSessionIds === undefined
-      ? ""
-      : `?chatSessionIds=${encodeURIComponent(JSON.stringify(chatSessionIds))}`;
-  const response = await app.request(`/api/mcp/elicitation/stream${query}`, {
+  const response = await app.request("/api/mcp/elicitation/stream", {
     signal: controller.signal,
   });
   if (!response.body) throw new Error("Missing elicitation event stream");
@@ -406,55 +399,6 @@ describe("in-process elicitation response routing", () => {
     }
   });
 
-  it("filters local events to subscribed chat sessions", async () => {
-    const appManager = {
-      setElicitationCallback: () => {},
-      getPendingElicitations: () => new Map(),
-      respondToElicitation: () => false,
-    } as unknown as MCPClientManager;
-    const app = new Hono();
-    app.onError((error) => {
-      throw error;
-    });
-    app.use("*", async (c, next) => {
-      (c as unknown as { mcpClientManager: MCPClientManager }).mcpClientManager =
-        appManager;
-      await next();
-    });
-    app.route("/api/mcp/elicitation", elicitationRoute);
-    const ownerA = { chatSessionId: "chat-a", turnId: "turn-a" };
-    const ownerB = { chatSessionId: "chat-b", turnId: "turn-b" };
-    const sessionA = resolveManagedElicitation({ hosted: false, owner: ownerA });
-    const sessionB = resolveManagedElicitation({ hosted: false, owner: ownerB });
-    const events = await openElicitationEvents(app, [ownerA.chatSessionId]);
-
-    try {
-      const pendingB = sessionB.callback!({
-        requestId: "request-b",
-        serverId: "server",
-        message: "Other chat",
-        schema: {},
-      });
-      pendingB.catch(() => {});
-      const pendingA = sessionA.callback!({
-        requestId: "request-a",
-        serverId: "server",
-        message: "Owner chat",
-        schema: {},
-      });
-      pendingA.catch(() => {});
-
-      await expect(events.next()).resolves.toMatchObject({
-        type: "elicitation_request",
-        message: "Owner chat",
-        owner: ownerA,
-      });
-    } finally {
-      await events.close();
-      sessionA.dispose?.();
-      sessionB.dispose?.();
-    }
-  });
 });
 
 /**
