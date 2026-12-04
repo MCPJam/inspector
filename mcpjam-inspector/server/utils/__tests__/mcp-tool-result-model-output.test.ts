@@ -1063,3 +1063,52 @@ describe("mapMcpImageToolOutputs", () => {
     expect(readLinkedResource).not.toHaveBeenCalled();
   });
 });
+describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-1007)", () => {
+  const raw = {
+    content: [{ type: "text", text: "VIS-CONTENT" }],
+    structuredContent: {
+      token: "VIS-STRUCTURED",
+      _meta: { token: "VIS-USER-STRUCTURED-META" },
+    },
+    _meta: { token: "VIS-META" },
+  };
+  const history = (): ModelMessage[] =>
+    [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "probe",
+            result: raw,
+            output: {
+              type: "json",
+              value: { type: "json", value: raw },
+            },
+          },
+        ],
+      },
+    ] as unknown as ModelMessage[];
+
+  it("replays an earlier result the way the first turn saw it", async () => {
+    const mapped = (await mapMcpImageToolOutputsForTest(history(), {
+      modelVisibleMcpToolResults: { structuredContent: "fallback" },
+    })) as any[];
+    expect(mapped[0].content[0].output).toEqual({
+      type: "text",
+      value: "VIS-CONTENT",
+    });
+    expect(JSON.stringify(mapped[0].content[0].output)).not.toContain("VIS-META");
+  });
+
+  it("strips protocol metadata without a rule and preserves structured data", async () => {
+    const mapped = (await mapMcpImageToolOutputsForTest(history(), {})) as any[];
+    const output = JSON.stringify(mapped[0].content[0].output);
+    expect(output).toContain("VIS-CONTENT");
+    expect(output).toContain("VIS-STRUCTURED");
+    expect(output).toContain("VIS-USER-STRUCTURED-META");
+    expect(output).not.toContain("VIS-META");
+    expect(mapped[0].content[0]).not.toHaveProperty("result");
+  });
+});
