@@ -1,4 +1,9 @@
 import { useUnlimitedCredits } from "@/hooks/useCreditBalance";
+import {
+  buildUpgradeHref,
+  upgradeTierFor,
+} from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { SettingsPageDescription } from "@/components/settings/SettingsPageDescription";
 import {
   DataManagementSettings,
@@ -1360,7 +1365,6 @@ function OrganizationPage({
       `${buildOrganizationPath(organization._id, "discord")}?tab=${tab}`,
     );
   };
-  const handleViewBilling = () => navigateToSection("billing");
 
   const openBillingUrl = useCallback(
     async (
@@ -1995,7 +1999,22 @@ function OrganizationPage({
                                 type="button"
                                 size="sm"
                                 className="mt-1"
-                                onClick={handleViewBilling}
+                                onClick={() => {
+                                  const tier = upgradeTierFor(
+                                    memberInviteGate.upgradePlan,
+                                  );
+                                  if (!tier)
+                                    return navigateToSection("billing");
+                                  openUpgradePage(
+                                    buildUpgradeHref({
+                                      tier,
+                                      interval: "annual",
+                                      source: "member_invite",
+                                      organizationId: organization._id,
+                                      returnTo: window.location.pathname,
+                                    }),
+                                  );
+                                }}
                               >
                                 {memberUpsellCtaLabel}
                               </Button>

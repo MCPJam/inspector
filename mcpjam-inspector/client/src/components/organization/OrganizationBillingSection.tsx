@@ -1,3 +1,9 @@
+import { buildOrganizationPath } from "@/lib/app-navigation";
+import {
+  buildUpgradeHref,
+  isInstantUpgrade,
+} from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import {
   isV2PlanCatalog,
   isLegacyTeamEntry,
@@ -74,7 +80,6 @@ import { cn } from "@/lib/utils";
 import { buildComparePlanSectionsFromCatalog } from "@/components/organization/billing-compare-view-model";
 import { type ComparePlanCell } from "@/components/organization/compare-plan-marketing";
 import { PlanChangeConfirmDialog } from "@/components/organization/PlanChangeConfirmDialog";
-import { SidebarProConfirmDialog } from "@/components/sidebar/sidebar-pro-upgrade-prompt";
 import { BillingIntervalToggle } from "@/components/organization/BillingIntervalToggle";
 import { CreditBalanceCard } from "@/components/billing/CreditBalanceCard";
 import { PaymentsHistorySection } from "@/components/billing/PaymentsHistorySection";
@@ -986,21 +991,18 @@ export function OrganizationBillingSection({
       return;
     }
 
-    // The deep link pre-selects the plan; the buyer still confirms it (and
-    // may switch interval) before anything reaches Stripe.
-    setBillingInterval(checkoutIntent.interval);
-    setPendingPlanChange({
-      plan: checkoutIntent.plan,
-      interval: checkoutIntent.interval,
-    });
-    track("plans_upgrade_confirm_shown", {
-      location: "billing_deep_link",
-      organization_id: organizationId,
-      target_plan: checkoutIntent.plan,
-      billing_interval: checkoutIntent.interval,
-      current_plan: billingStatus.plan ?? "free",
-    });
+    // A pricing-page link lands on /upgrade: the checklist and payment sit
+    // side by side, and the buyer can still switch interval there.
     onCheckoutIntentConsumed?.();
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: checkoutIntent.plan,
+        interval: checkoutIntent.interval,
+        source: "pricing_page",
+        organizationId,
+        returnTo: buildOrganizationPath(organizationId, "billing"),
+      }),
+    );
   }, [
     billingStatus,
     checkoutIntent,
@@ -1034,10 +1036,45 @@ export function OrganizationBillingSection({
     ? planCatalog?.plans[pendingPlanChange.plan]
     : undefined;
 
+  // Upgrades are bought on /upgrade; renewal-time changes and per-seat plans
+  // (set up by support there) keep this page's confirmation.
+  const opensUpgradePage = (
+    plan: "pro" | "team",
+    targetBillingInterval: BillingInterval,
+  ) =>
+    planCatalog?.plans[plan]?.billingModel !== "per_seat" &&
+    (billingStatus?.source !== "subscription" ||
+      isInstantUpgrade(
+        {
+          plan: billingStatus.plan,
+          interval: billingStatus.billingInterval ?? null,
+        },
+        plan,
+        targetBillingInterval,
+      ));
+
+  const openUpgradeFor = (
+    plan: "pro" | "team",
+    targetBillingInterval: BillingInterval,
+  ) =>
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: plan,
+        interval: targetBillingInterval,
+        source: "plans_page",
+        organizationId,
+        returnTo: buildOrganizationPath(organizationId, "billing"),
+      }),
+    );
+
   const requestPlanChange = (
     plan: "pro" | "team",
     targetBillingInterval: BillingInterval,
   ) => {
+    if (opensUpgradePage(plan, targetBillingInterval)) {
+      openUpgradeFor(plan, targetBillingInterval);
+      return;
+    }
     setPendingPlanChange({ plan, interval: targetBillingInterval });
     track("plans_upgrade_confirm_shown", {
       location: "org_plans",
@@ -1057,6 +1094,12 @@ export function OrganizationBillingSection({
   const handleConfirmPlanChange = async () => {
     if (!pendingPlanChange || isStaffPlan) return;
     const { plan, interval } = pendingPlanChange;
+    // Switching to annual in the dialog turns a renewal change into an upgrade.
+    if (opensUpgradePage(plan, interval)) {
+      setPendingPlanChange(null);
+      openUpgradeFor(plan, interval);
+      return;
+    }
     track("plans_upgrade_confirm_submitted", {
       location: "org_plans",
       organization_id: organizationId,
@@ -1256,7 +1299,6 @@ export function OrganizationBillingSection({
 
       {showPlanComparison ? (
         <>
-          <SidebarProConfirmDialog organizationId={organizationId} />
           {checkoutIntent ? (
             <div
               className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm text-muted-foreground"

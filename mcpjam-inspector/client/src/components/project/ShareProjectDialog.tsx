@@ -1,4 +1,10 @@
 import { SettingsPageDescription } from "@/components/settings/SettingsPageDescription";
+import {
+  buildUpgradeHref,
+  upgradeTierFor,
+} from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
+import { useAppNavigate } from "@/lib/app-navigation";
 import { useSettingsDraft } from "../settings/SettingsDraftProvider";
 import {
   MemberSearch,
@@ -75,7 +81,6 @@ import {
 import { resolveProjectIcon } from "@/components/project/ProjectEmojiPicker";
 import type { Project, ProjectVisibility } from "@/state/app-types";
 import type { User } from "@workos-inc/authkit-react";
-import { useAppNavigate } from "@/lib/app-navigation";
 
 interface ShareProjectDialogProps {
   embedded?: boolean;
@@ -686,12 +691,23 @@ export function ShareProjectDialog({
                     size="sm"
                     className="mt-1"
                     onClick={() => {
-                      if (selectedProject.organizationId) {
-                        appNavigate(
-                          `/organizations/${selectedProject.organizationId}/billing`,
+                      const organizationId = selectedProject.organizationId;
+                      if (!organizationId) return;
+                      const tier = upgradeTierFor(memberInviteGate.upgradePlan);
+                      if (tier) {
+                        openUpgradePage(
+                          buildUpgradeHref({
+                            tier,
+                            interval: "annual",
+                            source: "member_invite",
+                            organizationId,
+                            returnTo: window.location.pathname,
+                          }),
                         );
-                        onClose();
+                      } else {
+                        appNavigate(`/organizations/${organizationId}/billing`);
                       }
+                      onClose();
                     }}
                   >
                     {memberUpsellCtaLabel}

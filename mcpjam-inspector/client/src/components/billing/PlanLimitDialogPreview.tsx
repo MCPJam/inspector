@@ -56,7 +56,6 @@ const SHARED = {
   annualSupported: true,
   monthlySupported: true,
   teamName: "Team",
-  isStarting: false,
 };
 
 const VARIANTS: PreviewVariant[] = [

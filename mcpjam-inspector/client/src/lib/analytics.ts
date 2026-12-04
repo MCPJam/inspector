@@ -18,7 +18,6 @@ const ORGANIZATION_GROUP_ONLY_EVENTS: ReadonlySet<ClientAnalyticsEventName> =
     "upgrade_page_viewed",
     "upgrade_interval_changed",
     "upgrade_payment_submitted",
-    "upgrade_3ds_shown",
     "upgrade_payment_failed",
     "upgrade_completed",
     "upgrade_page_left",

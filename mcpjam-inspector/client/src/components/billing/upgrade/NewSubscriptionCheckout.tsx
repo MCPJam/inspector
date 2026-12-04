@@ -20,7 +20,11 @@ import {
   type UpgradeReturnTicket,
 } from "./upgrade-storage";
 import { buildStripeAppearance } from "./stripe-appearance";
-import { buildUpgradeSearch, type UpgradeTier } from "./upgrade-params";
+import {
+  buildUpgradeSearch,
+  carryUpgradeContext,
+  type UpgradeTier,
+} from "./upgrade-params";
 import type { useUpgradeTracker } from "./upgrade-analytics";
 import { ProcessingLabel } from "./UpgradeSuccess";
 
@@ -103,13 +107,15 @@ export function NewSubscriptionCheckout(props: {
       let cancelled = false;
       const { organizationId, tier, interval, source, onTotals } =
         latest.current;
-      const returnUrl = `${window.location.origin}/upgrade${buildUpgradeSearch({
-        tier,
-        interval,
-        source,
-        returned: true,
-      })}&org=${encodeURIComponent(organizationId)}`;
-      const key = { organizationId, tier, interval };
+      const back = carryUpgradeContext(
+        new URLSearchParams(window.location.search),
+        new URLSearchParams(
+          buildUpgradeSearch({ tier, interval, source, returned: true }),
+        ),
+      );
+      back.set("org", organizationId);
+      const returnUrl = `${window.location.origin}/upgrade?${back.toString()}`;
+      const key = { organizationId, tier, interval, returnUrl };
       // Reuse the open session: the checkout limiter allows 5 a minute, and
       // each interval switch remounts this component.
       const start = async (stored: StoredCheckoutSession | null) => {
@@ -215,6 +221,7 @@ export function NewSubscriptionCheckout(props: {
       organizationId: props.organizationId,
       tier: props.tier,
       fromPlan: props.currentPlan,
+      fromInterval: null,
       paid: totalsFrom(checkout.getSession()) ?? undefined,
       session: sessionRef.current ?? undefined,
     };
