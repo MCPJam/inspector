@@ -1335,6 +1335,56 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     });
   });
 
+  it.each([
+    ["codex", "complete"],
+    ["codex", "stop"],
+    ["copilot-cli", "complete"],
+    ["copilot-cli", "stop"],
+  ] as const)("holds a queued App input while %s is active (%s)", async (client, terminalEvent) => {
+    const browser = buildFakeBrowserContext({ computerUse: true });
+    createBrowserSessionContextMock.mockReturnValue(browser);
+    const controller = new AbortController();
+    const queued = Promise.withResolvers<void>();
+    const terminal = Promise.withResolvers<void>();
+    const appInput = "App A handoff";
+    const adapter = baseAdapter({ runtime: { agentLoop: client } });
+    const ordinaryTurn = runAssistantTurnMock.getMockImplementation()!;
+    runAssistantTurnMock.mockImplementationOnce(async (options: RunAssistantTurnOptions) => {
+      browser.drainFollowUps.mockImplementationOnce(async (signal?: AbortSignal) =>
+        signal?.aborted ? [] : [appInput],
+      );
+      queued.resolve();
+      await terminal.promise;
+      return ordinaryTurn(options);
+    });
+
+    const run = runSyntheticHostSession({ ...adapter, maxTurns: 2, abortSignal: controller.signal });
+    try {
+      await Promise.race([queued.promise, run.then((result) => {
+        throw new Error("Turn ended before the App message: " + (result.errorMessage ?? result.outcome));
+      })]);
+      expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+      expect(browser.drainFollowUps).not.toHaveBeenCalled();
+      expect(persistChatSessionToConvexMock).not.toHaveBeenCalled();
+      expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
+      if (terminalEvent === "stop") controller.abort(new Error("monitor stopped the native turn"));
+    } finally {
+      terminal.resolve();
+      await run;
+    }
+    if (terminalEvent === "complete") {
+      expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+      const followUpMessages = runAssistantTurnMock.mock.calls[1]?.[0].messages;
+      expect(followUpMessages.at(-1)).toEqual({ role: "user", content: appInput });
+      expect(followUpMessages.filter((message: ModelMessage) => message.content === appInput)).toHaveLength(1);
+    } else {
+      expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+      expect(persistChatSessionToConvexMock.mock.calls.flatMap(([save]) =>
+        save.sessionMessages.filter((message: ModelMessage) => message.content === appInput),
+      )).toEqual([]);
+    }
+  });
+
   it("does not claim a recursive native turn when its checkpoint save fails", async () => {
     const fake = buildFakeBrowserContext({ computerUse: true });
     fake.drainFollowUps.mockResolvedValueOnce(["native follow-up"]);

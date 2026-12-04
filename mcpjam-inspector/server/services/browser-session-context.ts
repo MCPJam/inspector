@@ -286,7 +286,7 @@ export interface CreateBrowserSessionContextParams {
    *  model-capabilities.ts), the computer tools are advertised. */
   enableComputerUse?: boolean;
   enableViewTools?: boolean;
-  yieldCopilotTurnOnAppMessage?: boolean;
+  yieldNativeTurnOnAppMessage?: boolean;
   callWidgetTool?: McpAppBrowserHarnessOptions["callTool"];
   mcpClientManager: MCPClientManager;
   injectOpenAiCompat?: boolean;
@@ -827,6 +827,7 @@ export async function createBrowserSessionContext(
         // Hosted paths serialize tool defs to flat JSON for the Convex
         // `/stream` request; the provider-native factory can't ride that wire.
         wireFormat: true,
+        trackAppFollowUps: params.yieldNativeTurnOnAppMessage,
         // One browserInteractionStep per executeAction. The screenshot stays
         // base64 here; the persisters upload it (finalizeEvalIteration for
         // evals, the per-turn artifact write for synthetic sessions).
@@ -892,11 +893,7 @@ export async function createBrowserSessionContext(
   const viewTools = params.enableViewTools
     ? secrets.scrubResults(buildWidgetToolVerbs(
         ensureWidgetHarness,
-        params.yieldCopilotTurnOnAppMessage
-          ? async (signal) =>
-              await ensureWidgetHarness().waitForFollowUpReceipts(signal) &&
-              capturedFollowUps.length > 0
-          : undefined,
+        params.yieldNativeTurnOnAppMessage,
       ))
     : {};
   const prepareAdvertisedTools: PrepareAdvertisedTools | undefined = params.enableViewTools

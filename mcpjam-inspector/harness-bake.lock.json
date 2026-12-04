@@ -20,25 +20,25 @@
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "c8276aa94fd3ec11",
+      "identity": "9a30c929c1fc0e20",
       "runtimeVersion": "0.163.0"
     },
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "999379bbd2e3e104",
+      "identity": "fc671efcdbc25e22",
       "runtimeVersion": "0.163.0"
     },
     {
       "harnessId": "copilot-cli",
       "bootstrapDir": ".harness-bootstrap/copilot-cli",
-      "identity": "ebba171a69d73cb7",
+      "identity": "c3f390020f801585",
       "runtimeVersion": "1.0.92"
     },
     {
       "harnessId": "copilot-cli",
       "bootstrapDir": ".harness-bootstrap/copilot-cli",
-      "identity": "b48f2ba342fb07ab",
+      "identity": "9789036b90bf2ebe",
       "runtimeVersion": "1.0.92"
     },
     {

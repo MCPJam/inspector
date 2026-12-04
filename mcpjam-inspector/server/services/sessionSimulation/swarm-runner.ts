@@ -2,7 +2,10 @@ import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch.js";
 import { resolveToolTaskSeam } from "../../utils/task-seam.js";
 import { describeError, originOf, readTasksPolicy } from "@mcpjam/sdk";
-import { resolveBrowserHostCapabilities } from "../../utils/browser-host-capabilities.js";
+import {
+  DEFAULT_BROWSER_HOST_CAPABILITIES,
+  resolveBrowserHostCapabilities,
+} from "../../utils/browser-host-capabilities.js";
 import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
 import { orgKeyHarnessName } from "@/shared/org-key-surfaces";
@@ -1023,7 +1026,8 @@ async function runJourneyFanOut(
             !webClientTarget &&
             appliedToolApproval("synthetic", target.requireToolApproval) &&
             hasSelectedMcpServersForAdmission(target) &&
-            resolveBrowserHostCapabilities(target)?.serverTools,
+            (resolveBrowserHostCapabilities(target) ?? DEFAULT_BROWSER_HOST_CAPABILITIES)
+              .serverTools,
         );
         // The target asked for a harness but its configuration can never yield a
         // box — no computer attached, or the environment pins no usable image. That

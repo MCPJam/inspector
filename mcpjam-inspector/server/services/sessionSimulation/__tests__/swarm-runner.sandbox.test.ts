@@ -1560,9 +1560,9 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
   // the session carries on. Launched on every runtime that can pause, with or
   // without (plugin) servers.
   it.each([
-    ["Codex with MCP servers", { harness: "codex", modelId: "gpt-5-nano", serverIds: ["server-1"] }],
-    ["Claude Code with MCP servers", { harness: "claude-code", serverIds: ["server-1"] }],
-    ["Claude Code plugin-only", { harness: "claude-code", serverIds: [], pluginServerIds: ["plugin-server-1"] }],
+    ["Codex with App server tools disabled", { harness: "codex", modelId: "gpt-5-nano", serverIds: ["server-1"], hostCapabilitiesOverride: { serverTools: false } }],
+    ["Claude Code with App server tools disabled", { harness: "claude-code", serverIds: ["server-1"], hostCapabilitiesOverride: { serverTools: false } }],
+    ["Claude Code plugin-only with App server tools disabled", { harness: "claude-code", serverIds: [], pluginServerIds: ["plugin-server-1"], hostCapabilitiesOverride: { serverTools: false } }],
     ["Claude Code with no MCP servers", { harness: "claude-code", serverIds: [], pluginServerIds: [] }],
   ] as const)("runs an approval-on target, denying what it asks (%s)", async (_label, target) => {
     personaDrivesOneTurn();
@@ -1574,6 +1574,23 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
       approvalMode: "auto-deny",
     });
     expect(terminalReports()[0]).toMatchObject({ status: "succeeded" });
+  });
+
+  it("requires persona approvals for mounted App server tools with no saved capability profile", async () => {
+    vi.stubEnv("MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS", "false");
+    await startJourneyRun(baseOpts({
+      harness: "codex",
+      modelId: "gpt-5-nano",
+      serverIds: ["server-1"],
+      requireToolApproval: true,
+    }));
+
+    expect(provisionJourneySandboxMock).not.toHaveBeenCalled();
+    expect(finalizePendingAttemptsMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.objectContaining({ errorCode: "persona_approval_unavailable" }),
+    );
   });
 
   it.each([

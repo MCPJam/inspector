@@ -568,7 +568,20 @@ describe("MCP result shaping", () => {
 
   it("carries a structured value in both encodings", () => {
     const shaped = toMcpToolResult({ temperature: 21 });
-    expect(shaped.content[0]?.text).toBe('{"temperature":21}');
+    expect(shaped.content).toEqual([{ type: "text", text: '{"temperature":21}' }]);
     expect(shaped.structuredContent).toEqual({ temperature: 21 });
+  });
+
+  it("exposes a mounted computer screenshot as an image block", () => {
+    expect(toMcpToolResult({
+      type: "content",
+      value: [
+        { type: "image-data", data: "aW1hZ2U=", mediaType: "image/png" },
+        { type: "text", text: "Action completed." },
+      ],
+    })).toEqual({ content: [
+      { type: "image", data: "aW1hZ2U=", mimeType: "image/png" },
+      { type: "text", text: "Action completed." },
+    ] });
   });
 });

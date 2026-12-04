@@ -144,6 +144,18 @@ export function createNativeMcpCalls(input: {
   };
 
   return {
+    finishInterrupted() {
+      for (const [toolCallId, toolName] of open) {
+        emit({
+          type: "tool-result",
+          toolCallId,
+          toolName,
+          result: { status: "inProgress", note: "still running when the turn ended" },
+          isError: true,
+        });
+      }
+      open.clear();
+    },
     /** Tool parts for configured servers' calls; true when the event was one. */
     translate(event: SessionEvent): boolean {
       if (event.type === "tool.execution_start") {
