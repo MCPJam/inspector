@@ -95,73 +95,58 @@ function prepareHostedSummaryMessages(args: {
 }
 
 function createHostedTurnContextCompaction(args: {
-  options: {
-    contextWindowTokens?: number;
-    isGuest?: boolean;
-    hostedMode?: boolean;
-    clientSuppliedHistory?: boolean;
-    turnAuthorization?: { getAuthorization: () => Promise<string> };
-  };
-  authHeader?: string;
-  projectId?: string;
-  chatSessionId?: string;
-  modelId: string;
+  options: HostedTurnContextCompactionOptions;
   endpointPath: string;
   prepareMessages: (messages: ModelMessage[]) => ModelMessage[];
-  extraHeaders?: Record<string, string>;
   extraBodyFields: Record<string, unknown>;
-  scenarioId?: string;
-  accessVersion?: number;
-  sourceType?: string;
   trace: { turnId: string; promptIndex: number };
-  temperature?: number;
-  signal?: AbortSignal;
 }): HostedContextCompactionController {
   let summaryStep = 0;
+  const options = args.options;
   return createHostedContextCompactionController({
     environment: process.env,
-    signal: args.signal,
-    contextWindowTokens: args.options.contextWindowTokens,
-    isGuest: args.options.isGuest,
+    signal: options.abortSignal,
+    contextWindowTokens: options.contextWindowTokens,
+    isGuest: options.isGuest,
     sponsored:
       "billingFeature" in args.extraBodyFields &&
       args.extraBodyFields.billingFeature !== undefined,
-    hostedMode: args.options.hostedMode,
-    hostedHistory: args.options.clientSuppliedHistory,
-    projectId: args.projectId,
-    chatSessionId: args.chatSessionId,
+    hostedMode: options.hostedMode,
+    hostedHistory: options.clientSuppliedHistory,
+    projectId: options.projectId,
+    chatSessionId: options.chatSessionId,
     summarize: async (messages, summaryNonce) => {
-      const authorization = args.options.turnAuthorization
-        ? await args.options.turnAuthorization.getAuthorization()
-        : args.authHeader;
+      const authorization = options.turnAuthorization
+        ? await options.turnAuthorization.getAuthorization()
+        : options.authHeader;
       return requestHostedContextSummary({
         messages: args.prepareMessages(messages),
-        modelId: args.modelId,
+        modelId: options.modelId,
         endpointPath: args.endpointPath,
         headers: {
           ...(authorization ? { authorization } : {}),
-          ...(args.extraHeaders ?? {}),
+          ...(options.extraHeaders ?? {}),
           ...inspectorAiRequestHeaders("stream"),
-          ...(args.scenarioId ? serviceCredentialHeaders() : {}),
+          ...(options.scenarioId ? serviceCredentialHeaders() : {}),
         },
         extraBodyFields: {
           ...args.extraBodyFields,
-          ...(args.scenarioId ? { scenarioId: args.scenarioId } : {}),
-          ...(args.scenarioId && Number.isFinite(args.accessVersion)
-            ? { accessVersion: args.accessVersion }
+          ...(options.scenarioId ? { scenarioId: options.scenarioId } : {}),
+          ...(options.scenarioId && Number.isFinite(options.accessVersion)
+            ? { accessVersion: options.accessVersion }
             : {}),
-          ...(args.projectId ? { projectId: args.projectId } : {}),
-          ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
-          ...(args.sourceType ? { sourceType: args.sourceType } : {}),
+          ...(options.projectId ? { projectId: options.projectId } : {}),
+          ...(options.chatSessionId ? { chatSessionId: options.chatSessionId } : {}),
+          ...(options.sourceType ? { sourceType: options.sourceType } : {}),
         },
         turnId: args.trace.turnId,
         promptIndex: args.trace.promptIndex,
         stepIndex: summaryStep++,
         ...(summaryNonce ? { summaryNonce } : {}),
-        ...(args.temperature !== undefined
-          ? { temperature: args.temperature }
+        ...(options.temperature !== undefined
+          ? { temperature: options.temperature }
           : {}),
-        ...(args.signal ? { signal: args.signal } : {}),
+        ...(options.abortSignal ? { signal: options.abortSignal } : {}),
       });
     },
   });
@@ -174,20 +159,16 @@ export function createHostedTurnContextCompactionForOptions(args: {
   trace: { turnId: string; promptIndex: number };
   scrubMessages: (messages: ModelMessage[]) => ModelMessage[];
 }): HostedContextCompactionController {
-  const { tools, ...options } = args.options;
   return createHostedTurnContextCompaction({
-    ...options,
     options: args.options,
     endpointPath: args.endpointPath,
     prepareMessages: (messages) => prepareHostedSummaryMessages({
-      ...options,
+      ...args.options,
       messages,
       scrub: args.scrubMessages,
-      tools,
     }),
     extraBodyFields: args.extraBodyFields,
     trace: args.trace,
-    signal: options.abortSignal,
   });
 }
 

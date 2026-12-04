@@ -187,36 +187,41 @@ export function attachUiMessageCompactionMetadata(
         ? [{ type: "text", text: message.content }]
         : [];
     let metadata: UiMessageCompactionMetadata | undefined;
-    let markerRemoved = false;
     const strippedContent = content.flatMap((part) => {
       if (!isRecord(part) || typeof part.text !== "string") return [part];
       let text = part.text;
       for (const [marker, markerMetadata] of markers) {
         if (!text.includes(marker)) continue;
-        markerRemoved = true;
         metadata = { ...metadata, ...markerMetadata };
         text = text.replaceAll(marker, "");
       }
       if (text === part.text) return [part];
       return text.length > 0 ? [{ ...part, text }] : [];
     });
-    if (!markerRemoved) return message;
+    if (!metadata) return message;
     const messageContent = strippedContent as Extract<
       ModelMessage,
       { role: "assistant" }
     >["content"];
-    if (!metadata) {
-      return { ...message, content: messageContent };
-    }
     if (strippedContent.length === 0) {
+      const messageOptions = isRecord(message.providerOptions)
+        ? message.providerOptions
+        : {};
+      const mcpjam = isRecord(messageOptions.mcpjam)
+        ? messageOptions.mcpjam
+        : {};
       return {
         ...message,
-        providerOptions: mergeMcpjamMetadata(message.providerOptions, {
-          ...(metadata.compaction
-            ? { compaction: { ...metadata.compaction } }
-            : {}),
-          ...(metadata.usage ? { usage: { ...metadata.usage } } : {}),
-        }) as Extract<ModelMessage, { role: "assistant" }>["providerOptions"],
+        providerOptions: {
+          ...messageOptions,
+          mcpjam: {
+            ...mcpjam,
+            ...(metadata.compaction
+              ? { compaction: { ...metadata.compaction } }
+              : {}),
+            ...(metadata.usage ? { usage: { ...metadata.usage } } : {}),
+          },
+        },
         content: messageContent,
       };
     }
