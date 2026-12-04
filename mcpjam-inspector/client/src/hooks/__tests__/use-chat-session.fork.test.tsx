@@ -1,10 +1,13 @@
 import type { UIMessage } from "@ai-sdk/react";
+import { DbUserReadyProvider } from "@/contexts/db-user-ready-context";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatSession } from "../use-chat-session";
 import { invalidateChatHistoryPrefetch } from "@/components/chat-v2/history/chat-history-prefetch";
 
 const mockState = vi.hoisted(() => ({
+  stoppedOwnerCheck: undefined as boolean | undefined,
+  readBranchOwner: vi.fn(),
   sendMessage: vi.fn(),
   stop: vi.fn(),
   status: "ready" as "submitted" | "streaming" | "ready" | "error",
@@ -136,14 +139,15 @@ vi.mock("convex/react", async () =>
   (await import("@/test/mocks/convex-use-queries")).withUseQueries({
   // useChatSession resolves the Convex client to submit elicitation answers
   // straight to the rendezvous table (the blocked replica isn't addressable).
-  useConvex: () => ({ mutation: vi.fn().mockResolvedValue({ ok: true }) }),
+  useConvex: () => ({ mutation: vi.fn().mockResolvedValue({ ok: true }), query: mockState.readBranchOwner }),
   useConvexAuth: () => ({
     isAuthenticated: true,
     isLoading: false,
   }),
   // useChatSession reads the credit balance (to lock free models at 0
   // credits); no balance in these tests → outOfCredits resolves false.
-  useQuery: () => undefined,
+  useQuery: (name: string) => name === "users:getCurrentUser" ? { isAnonymous: false } :
+    name === "harnessApprovalCancellation:stoppedTurnBlocksSend" ? mockState.stoppedOwnerCheck : undefined,
 }));
 
 vi.mock("@ai-sdk/react", async () => {
@@ -620,7 +624,11 @@ describe("useChatSession fork preservation", () => {
         {
           id: "seed-assistant",
           role: "assistant",
-          parts: [{ type: "text", text: "seeded reply" }],
+          parts: [
+            { type: "text", text: "seeded reply" },
+            { type: "dynamic-tool", toolName: "write", toolCallId: "old-action", state: "approval-responded",
+              input: {}, approval: { id: "source-only", approved: true } },
+          ],
         } as any,
       ]);
     });
@@ -956,6 +964,67 @@ describe("useChatSession fork preservation", () => {
     });
   });
 
+  it("carries each reopened turn's event onto the trace envelope", async () => {
+    // A trigger's thread as `/direct-chat/detail` returns it: three turns, the
+    // second of them started by an event.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify([
+            { role: "user", content: "first" },
+            { role: "assistant", content: "one" },
+            { role: "user", content: "event message" },
+            { role: "assistant", content: "two" },
+            { role: "user", content: "third" },
+            { role: "assistant", content: "three" },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+    const event = {
+      name: "comment.created",
+      eventId: "evt_1",
+      receivedAt: 1_500,
+      delivery: "poll" as const,
+      origin: "server" as const,
+      subscriptionId: "esub_1",
+      triggerId: "trg_1",
+    };
+    const { result } = renderHook(() =>
+      useChatSession({
+        selectedServers: [],
+        hostedContext: { projectId: "project-1", selectedServerIds: [] },
+      }),
+    );
+
+    act(() => {
+      void result.current.loadChatSession({
+        chatSessionId: "event-trigger-trg_1",
+        messagesBlobUrl: "https://storage.test/thread.json",
+        version: 3,
+        turnTraces: [
+          { turnId: "t0", promptIndex: 0, startedAt: 1_000, endedAt: 1_100 },
+          {
+            turnId: "t1",
+            promptIndex: 1,
+            startedAt: 2_000,
+            endedAt: 2_100,
+            eventAtTurn: event,
+          },
+          { turnId: "t2", promptIndex: 2, startedAt: 3_000, endedAt: 3_100 },
+        ],
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.liveTraceEnvelope?.turnEvents).toEqual([
+        { promptIndex: 1, turnStartedAtMs: 2_000, event },
+      ]);
+    });
+  });
+
   it("restores empty sessions even when the transcript blob URL is missing", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -999,6 +1068,49 @@ describe("useChatSession fork preservation", () => {
     expect(result.current.resumedVersion).toBe(3);
     expect(result.current.systemPrompt).toBe("Restored prompt");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to copy a fenced origin before detaching or sending", async () => {
+    mockState.stoppedOwnerCheck = true;
+    const { result } = renderHook(() => useChatSession({
+      selectedServers: [], hostedContext: { projectId: "project-1", selectedServerIds: [] },
+      harnessModelTarget: { harnessId: "claude-code" },
+    }), {wrapper: ({children}) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>});
+    const transcript: UIMessage[] = [{ id: "action", role: "assistant", parts: [
+      { type: "dynamic-tool", toolName: "write", toolCallId: "call", state: "approval-responded",
+        input: {}, approval: { id: "allowed", approved: true } },
+    ] }];
+    act(() => result.current.setMessages(transcript));
+    const source = result.current.chatSessionId;
+    const onBeforeBranch = vi.fn();
+    expect(await result.current.branchFromThread({ text: "continue", onBeforeBranch })).toBeNull();
+    expect(await result.current.detachToLocalFork(transcript)).toBeNull();
+    expect(result.current.chatSessionId).toBe(source);
+    expect(result.current.messages).toEqual(transcript);
+    expect(onBeforeBranch).not.toHaveBeenCalled();
+    expect(mockState.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("waits for the new branch owner before sending (blocked %s)", async (blocked) => {
+    mockState.stoppedOwnerCheck = false;
+    const { result } = renderHook(() => useChatSession({
+      selectedServers: [], hostedContext: { projectId: "project-1", selectedServerIds: [] },
+      harnessModelTarget: { harnessId: "claude-code" },
+    }), {wrapper: ({children}) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>});
+    act(() => result.current.setMessages([{id: "branch-origin", role: "user", parts: [{type: "text", text: "original"}]}]));
+    const original = result.current.chatSessionId;
+    let resolveOwner!: (value: boolean) => void;
+    mockState.readBranchOwner.mockReturnValueOnce(new Promise<boolean>(resolve => { resolveOwner = resolve; }));
+    const branch = result.current.rewindToMessage({
+      messageId: "branch-origin", text: "edited",
+      onBeforeBranch: () => { mockState.stoppedOwnerCheck = undefined; },
+    });
+    await waitFor(() => expect(result.current.chatSessionId).not.toBe(original));
+    expect(mockState.sendMessage).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockState.readBranchOwner).toHaveBeenCalled());
+    resolveOwner(blocked);
+    expect(Boolean(await branch)).toBe(!blocked);
+    expect(mockState.sendMessage).toHaveBeenCalledTimes(blocked ? 0 : 1);
   });
 
   it("branches to a new session and only sends once the new id is live", async () => {

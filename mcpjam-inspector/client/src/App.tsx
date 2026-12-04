@@ -2,10 +2,12 @@ import {
   consumeCallbackProjectReturn,
   useCallbackProjectReturnRecovery,
 } from "./lib/callback-project-return";
+import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
 import { PricingFeatureSignInGate } from "./components/billing/PricingFeatureSignInGate";
 import { useCurrentPathname } from "./lib/app-navigation";
+import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
 import { SettingsDraftProvider } from "./components/settings/SettingsDraftProvider";
 import { SettingsNavigation } from "./components/settings/SettingsNavigation";
 import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
@@ -31,8 +33,10 @@ import { MCPJamLimitDialog } from "./components/mcpjam-limit-dialog";
 import { PlanLimitDialog } from "./components/billing/PlanLimitDialog";
 import { AccountCreatedToast } from "./components/sidebar/sidebar-guest-signup-prompt";
 import { TrialDecisionDialog } from "./components/billing/TrialDecisionDialog";
+import { ReturningGuestDialog } from "./components/auth/returning-guest-prompt";
 import { AnnouncementQueueProvider } from "./components/announcement-slot";
 import { StdioCommandApprovalDialog } from "./components/connection/StdioCommandApprovalDialog";
+import { AutoOAuthAuthorizationDialog } from "./components/connection/AutoOAuthAuthorizationDialog";
 import { LauncherProjectChoiceDialog } from "./components/connection/LauncherProjectChoiceDialog";
 import { useLauncherAttach } from "./hooks/use-launcher-attach";
 import { isSignOutInProgress } from "./lib/auth/sign-out-latch";
@@ -41,6 +45,7 @@ import { PendingOrganizationDeletions } from "./components/organization/PendingO
 import { UnavailableOrganizationDialog } from "./components/organization/UnavailableOrganizationDialog";
 import { SessionRefreshBanner } from "./components/session-refresh-banner";
 import { GuestSessionRefusedBanner } from "./components/guest-session-refused-banner";
+import { PastDueBanner } from "./components/billing/PastDueBanner";
 import {
   getGuestSessionRefusal,
   subscribeGuestSessionChanges,
@@ -178,7 +183,8 @@ import {
   type HeaderSurface,
 } from "./hooks/useHiddenHeaderServers";
 import { hasDebuggerHeaderServers } from "./lib/debugger-header-servers";
-import { usePostHog, useFeatureFlagEnabled } from "posthog-js/react";
+import { usePostHog } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { usePostHogIdentify } from "./hooks/usePostHogIdentify";
 import { useSessionRecordingPathGuard } from "./hooks/useSessionRecordingPathGuard";
 import { useSessionPrivacy } from "./hooks/useSessionPrivacy";
@@ -2516,6 +2522,7 @@ export function TasksRoute() {
 }
 
 export function EventsRoute() {
+  const fallback = useCurrentSearchParam("fallback");
   const {
     selectedMCPConfig,
     appState,
@@ -2526,7 +2533,14 @@ export function EventsRoute() {
   } = useAppRouteContext();
   const eventsEnabled = useEventsEnabledState();
   if (eventsEnabled === false) {
-    return <ScopedNavigate to={routePaths.servers} replace />;
+    return (
+      <ScopedNavigate
+        to={
+          fallback === "playground" ? routePaths.playground : routePaths.servers
+        }
+        replace
+      />
+    );
   }
   if (eventsEnabled === undefined) return null;
   return (
@@ -2542,6 +2556,9 @@ export function EventsRoute() {
         localProjectId={activeProjectId ?? null}
         activeHostId={activeHostId ?? null}
         activeHost={activeHost ?? null}
+        serverSignedIn={serverHasSignIn(
+          appState.servers[appState.selectedServer],
+        )}
       />
     </div>
   );
@@ -2945,8 +2962,13 @@ export function ServersRedirectRoute() {
 }
 
 export function HomeRoute() {
-  const { activeProjectId, homeOrganizationId, isHomeContextResolving } =
-    useAppRouteContext();
+  const {
+    activeProject,
+    activeProjectId,
+    convexProjectId,
+    homeOrganizationId,
+    isHomeContextResolving,
+  } = useAppRouteContext();
   return (
     <HomeTab
       // Membership-validated org for `/home` (the route carries none, so it is
@@ -2954,6 +2976,13 @@ export function HomeRoute() {
       // App). Null → the welcome "Get started" state.
       organizationId={homeOrganizationId ?? null}
       projectId={activeProjectId ?? null}
+      shareTarget={
+        activeProject && {
+          projectId: convexProjectId,
+          resourceName: activeProject.name,
+          path: routePaths.home,
+        }
+      }
       isContextLoading={isHomeContextResolving}
     />
   );
@@ -3164,7 +3193,13 @@ export default function App() {
   const isConformanceSharedRoute =
     barePathname === routePaths.conformanceShared ||
     barePathname.startsWith(`${routePaths.conformanceShared}/`);
+  const isCaniuseSite =
+    (barePathname === "/" && isCaniuseLandingHost(window.location.hostname)) ||
+    barePathname === routePaths.caniuseCompare ||
+    barePathname === routePaths.capabilities ||
+    barePathname.startsWith(`${routePaths.capabilities}/`);
   const isBareCaniuseRoute =
+    isCaniuseSite ||
     barePathname === routePaths.embedHostCompare ||
     barePathname === routePaths.embedScore ||
     barePathname === routePaths.embedBench ||
@@ -3175,8 +3210,7 @@ export default function App() {
     barePathname.startsWith(`${routePaths.benchResults}/`) ||
     barePathname.startsWith(`${routePaths.scoreResults}/`) ||
     isConformanceSharedRoute ||
-    barePathname.startsWith(`${routePaths.evalsShared}/`) ||
-    barePathname.startsWith(`${routePaths.capabilities}/`);
+    barePathname.startsWith(`${routePaths.evalsShared}/`);
   // The WorkOS Initiate Login URL, where an IdP-initiated login (the Okta app
   // tile) is parked for the instant it takes `LoginInitiationRoute` to start a
   // fresh sign-in. `/login` is not a known tab segment, so it resolves to the
@@ -3194,6 +3228,10 @@ export default function App() {
     return "home";
   }, []);
   const isHostedChatRoute = isScenarioChatRoute;
+  // Public pages render without the app's startup screens.
+  const skipsAppStartup =
+    isHostedChatRoute ||
+    (isCaniuseSite && isCaniuseLandingHost(window.location.hostname));
   const locationContext = useContext(UNSAFE_LocationContext);
   const routeOrganizationId = currentOrgRoute?.orgId;
   const routeOrganizationSection = currentOrgRoute?.orgSection;
@@ -3681,7 +3719,7 @@ export default function App() {
     selectedServerEntry,
     isSelectedServerSyncing,
     handleConnect,
-    handleDisconnect,
+    handleDisconnect: disconnectRuntimeServer,
     handleRuntimeDisconnect,
     clearAutoOAuthEscalation,
     handleReconnect,
@@ -3719,7 +3757,6 @@ export default function App() {
     // Connect-screen inspector commands (`ui_add_server` & co) delegate to
     // these — the same handles the Connect screen's own buttons use.
     connectServerWithResult,
-    handleDisconnect: handleDisconnectAction,
     handleRemoveServer: handleRemoveServerAction,
     activeMcpProfile,
     activeHost,
@@ -3743,6 +3780,10 @@ export default function App() {
       void signIn();
     },
   });
+  const handleDisconnect = useCallback(
+    (name: string) => disconnectRuntimeServer(name, { notifyOtherTabs: true }),
+    [disconnectRuntimeServer],
+  );
   const activeProject = projects[activeProjectId];
   const convexProjectId = activeProject?.sharedProjectId ?? null;
   const { serversById } = useProjectServers({
@@ -3769,7 +3810,7 @@ export default function App() {
     const serverNames = Object.keys(appState.servers);
     const cleanupPromise = Promise.allSettled([
       Promise.allSettled(
-        serverNames.map((serverName) => handleDisconnect(serverName)),
+        serverNames.map((serverName) => disconnectRuntimeServer(serverName)),
       ),
       disconnectAllRuntimeServers(),
     ]);
@@ -3788,7 +3829,7 @@ export default function App() {
         window.clearTimeout(timeoutId);
       }
     }
-  }, [appState.servers, handleDisconnect]);
+  }, [appState.servers, disconnectRuntimeServer]);
   useAuthExitCleanup(disconnectRuntimeServersForAuthExit);
   const handleInspectorScopeStepUp = useCallback(
     (event: {
@@ -3894,8 +3935,8 @@ export default function App() {
   // down and re-register on every render these identities change.
   const connectServerWithResultRef = useRef(connectServerWithResult);
   connectServerWithResultRef.current = connectServerWithResult;
-  const handleDisconnectRef = useRef(handleDisconnectAction);
-  handleDisconnectRef.current = handleDisconnectAction;
+  const handleDisconnectRef = useRef(handleDisconnect);
+  handleDisconnectRef.current = handleDisconnect;
   const handleRemoveServerRef = useRef(handleRemoveServerAction);
   handleRemoveServerRef.current = handleRemoveServerAction;
   const getInspectorServerState = useCallback((serverName: string) => {
@@ -3978,7 +4019,7 @@ export default function App() {
     activeTab === "home" || activeTab === "servers" || activeTab === "clients";
   const shouldHoldHostedDefaultRouteForAuth =
     HOSTED_MODE &&
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     isHostedDefaultRoute &&
     hostedShellGateState === "auth-loading";
   // Auth is done and nobody is signed in: the guest was refused, its
@@ -3990,7 +4031,7 @@ export default function App() {
     !isWorkOsLoading && !workOsUser && !isAuthLoading && !isAuthenticated;
   const shouldHoldHostedHomeRouteForAppReady =
     HOSTED_MODE &&
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     activeTab === "home" &&
     effectiveHostedShellGateState === "ready" &&
     !isSettledSignedOut &&
@@ -4920,6 +4961,8 @@ export default function App() {
     projectPremiumness,
     selectFreeAfterTrial,
     isSelectingFreeAfterTrial,
+    openPortal: openShellBillingPortal,
+    isOpeningPortal: isOpeningShellBillingPortal,
   } = useOrganizationBilling(isAuthenticated ? billingOrganizationId : null, {
     projectId: billingProjectId,
   });
@@ -6341,7 +6384,7 @@ export default function App() {
     return <LoadingScreen />;
   }
 
-  if (isLoading && !isHostedChatRoute && !isFirstRunOAuthReturnActive) {
+  if (isLoading && !skipsAppStartup && !isFirstRunOAuthReturnActive) {
     return <StartupScreen />;
   }
 
@@ -6360,7 +6403,7 @@ export default function App() {
   }
 
   if (
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     isAuthenticated &&
     !isFirstRunOAuthReturnActive &&
     (currentUser === undefined ||
@@ -6635,6 +6678,7 @@ export default function App() {
     "billing",
   ].includes(activeTab);
   const announcementsEnabled =
+    !isBareCaniuseRoute &&
     !isWorkOsLoading &&
     !isAuthLoading &&
     effectiveHostedShellGateState === "ready" &&
@@ -6706,6 +6750,17 @@ export default function App() {
           surface. `bg-sidebar` overrides the primitive's `bg-background`. */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-row has-[[data-agent-dock=bottom]]:flex-col">
           <SidebarInset className="bg-sidebar flex flex-col min-h-0">
+            <PastDueBanner
+              billingStatus={shellBillingStatus}
+              viewerRole={
+                effectiveOrganizations.find(
+                  (org) => org._id === billingOrganizationId,
+                )?.myRole
+              }
+              hidden={shouldShowBillingHandoffOverlay || isGuestProjectActor}
+              openPortal={openShellBillingPortal}
+              isOpeningPortal={isOpeningShellBillingPortal}
+            />
             <AppChromeHeader
               // "make nux clean" (#2868) hid this on Home for everyone, but that
               // also hid guests' only Sign in / Create account affordance there
@@ -6799,6 +6854,7 @@ export default function App() {
             </Button>
           </DialogFooter>
         </TrialDecisionDialog>
+        <ReturningGuestDialog enabled={announcementsEnabled} />
       </SidebarProvider>
     </SettingsDraftProvider>
   );
@@ -6899,6 +6955,7 @@ export default function App() {
             <PlanLimitDialog />
             <AccountCreatedToast />
             <StdioCommandApprovalDialog />
+            <AutoOAuthAuthorizationDialog />
             <LauncherProjectChoiceDialog />
             <UnavailableOrganizationDialog
               isAuthenticated={isAuthenticated}
@@ -7005,7 +7062,7 @@ export default function App() {
   );
 
   return (
-    <AnnouncementQueueProvider enabled={announcementsEnabled}>
+    <AnnouncementQueueProvider enabled={isCaniuseSite || announcementsEnabled}>
       {shell}
     </AnnouncementQueueProvider>
   );

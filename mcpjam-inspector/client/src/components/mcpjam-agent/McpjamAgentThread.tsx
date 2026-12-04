@@ -42,6 +42,7 @@ import { Thread } from "@/components/chat-v2/thread";
 import { MarkdownLinkBaseProvider } from "@/components/chat-v2/thread/memomized-markdown";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
 import { LoadingIndicatorContent } from "@/components/chat-v2/shared/loading-indicator-content";
+import { formatErrorMessage } from "@/components/chat-v2/shared/chat-helpers";
 import { UserMessageBubble } from "@/components/chat-v2/thread/user-message-bubble";
 import {
   ScenarioHostStyleProvider,
@@ -286,8 +287,10 @@ export function McpjamAgentThread({
   const contentColumnClassName = isSidebar
     ? "min-w-0 w-full px-4 pt-6 pb-8 space-y-6"
     : "min-w-0 w-full max-w-4xl mx-auto px-4 pt-6 pb-8 space-y-6";
+  // The composer applies these to its bordered box, so the sidebar gets a
+  // margin (matching the empty chat's composer), not a full-width box.
   const composerColumnClassName = isSidebar
-    ? "w-full mb-4 px-3"
+    ? "mx-4 mb-4 w-auto px-3"
     : "mx-auto w-full max-w-4xl mb-6 px-4";
   const themeMode = usePreferencesStore((state) => state.themeMode);
   const shellStyle = getScenarioShellStyle("mcpjam", themeMode);
@@ -551,7 +554,7 @@ export function McpjamAgentThread({
                 {/* Ask MCPJam is MCPJam-paid, so its own refusals come
                     first: they are about MCPJam's budget, not the reader's
                     credits, and the credits copy would be wrong twice over.
-                    The raw body is the last resort — it reads as a crash. */}
+                    A raw JSON body is never shown — it reads as a crash. */}
                 {tooLarge
                   ? CONVERSATION_TOO_LARGE_MESSAGE
                   : (describeAgentRefusalMessage(session.error.message) ??
@@ -560,7 +563,10 @@ export function McpjamAgentThread({
                     // backend's sentence, never its JSON envelope.
                     orgKeysRefusalSentence(session.error.message) ??
                     describeMCPJamLimitMessage(session.error.message) ??
-                    session.error.message ??
+                    // Any other route error: its own `message`, never the
+                    // envelope with its RPC logs. Plain text over 400
+                    // characters is cut, as in the Playground.
+                    formatErrorMessage(session.error)?.message ??
                     "Something went wrong.")}
                 {tooLarge && (
                   <Button

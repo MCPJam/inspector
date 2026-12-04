@@ -1,4 +1,4 @@
-import { withAbortSignalFetch } from "../abort-signal.js";
+import { awaitWithSignal, withAbortSignalFetch } from "../abort-signal.js";
 /**
  * Raw observation of a long-lived `subscriptions/listen` stream (Phase 7
  * §15.3, subscription MUSTs).
@@ -38,10 +38,7 @@ export const SUBSCRIPTION_ACK_METHOD =
   "notifications/subscriptions/acknowledged";
 
 /**
- * Change-notification methods a subscription can carry, mapped to the filter
- * member that requests them. A method outside this map is neither a change
- * notification nor the ack, so the filter assertion ignores it (a server may
- * legitimately carry unrelated protocol traffic on the stream).
+ * Change-notification methods mapped to the filter member that requests them.
  */
 export const SUBSCRIPTION_NOTIFICATION_FILTER_KEYS = {
   "notifications/tools/list_changed": "toolsListChanged",
@@ -149,7 +146,7 @@ export function subscriptionTagOf(message: Record<string, unknown>): unknown {
 export function isSubscriptionNotificationMethod(
   method: string
 ): method is SubscriptionNotificationMethod {
-  return method in SUBSCRIPTION_NOTIFICATION_FILTER_KEYS;
+  return Object.hasOwn(SUBSCRIPTION_NOTIFICATION_FILTER_KEYS, method);
 }
 
 /** Whether `filter` asked for `method` (URI-aware for resource updates). */
@@ -165,6 +162,99 @@ export function filterRequests(
     );
   }
   return Boolean(filter[SUBSCRIPTION_NOTIFICATION_FILTER_KEYS[method]]);
+}
+
+/** Compare every data notification on the listen stream with the requested filter. */
+export function checkSubscriptionFilter(observation: ListenObservation) {
+  const notificationMethods: string[] = [];
+  const unrequested: string[] = [];
+  for (const message of observation.messages) {
+    const { method } = message;
+    if (
+      typeof method !== "string" ||
+      "id" in message ||
+      method === SUBSCRIPTION_ACK_METHOD
+    ) {
+      continue;
+    }
+    notificationMethods.push(method);
+    if (
+      method === "notifications/cancelled" &&
+      getWireField(message, "params.requestId") === observation.subscriptionId
+    ) {
+      continue;
+    }
+    if (
+      !isSubscriptionNotificationMethod(method) ||
+      !filterRequests(
+        observation.requestedFilter,
+        method,
+        getWireField(message, "params.uri")
+      )
+    ) {
+      unrequested.push(method);
+    }
+  }
+  return { notificationMethods, unrequested };
+}
+
+/** What comparing the acknowledged filter with the requested one found. */
+export interface AcknowledgedFilterComparison {
+  /** The filter the server confirmed, as it sent it. */
+  acknowledgedFilter: Record<string, unknown>;
+  /** Requested but left out of the acknowledgement: the server will not send these. */
+  notAcknowledged: Record<string, unknown>;
+  /** Acknowledged but never requested. */
+  acknowledgedNotRequested: Record<string, unknown>;
+}
+
+/**
+ * The members of `filter` that `other` does not have: a flag that is `true`
+ * only in `filter`, and the entries of a list that are missing from `other`'s.
+ */
+function filterDifference(
+  filter: Record<string, unknown>,
+  other: Record<string, unknown>
+): Record<string, unknown> {
+  const difference: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(filter)) {
+    if (value === true && other[key] !== true) {
+      difference[key] = true;
+    } else if (Array.isArray(value)) {
+      const others = Array.isArray(other[key]) ? other[key] : [];
+      const missing = value.filter((entry) => !others.includes(entry));
+      if (missing.length > 0) difference[key] = missing;
+    }
+  }
+  return difference;
+}
+
+/**
+ * Compare the filter the server acknowledged with the one the probe asked
+ * for. A client SHOULD do this (2026-07-28 subscriptions.mdx, Acknowledgment):
+ * the acknowledgement holds the subset the server agreed to honor, so a type
+ * missing from it will never arrive on the stream.
+ *
+ * Returns `undefined` when the stream carried no acknowledgement.
+ */
+export function compareAcknowledgedFilter(
+  observation: Pick<ListenObservation, "messages" | "requestedFilter">
+): AcknowledgedFilterComparison | undefined {
+  const ack = observation.messages.find(
+    (message) => message.method === SUBSCRIPTION_ACK_METHOD
+  );
+  if (!ack) return undefined;
+  const acknowledgedFilter =
+    asRecord(getWireField(ack, ["params", "notifications"])) ?? {};
+  const requestedFilter = { ...observation.requestedFilter };
+  return {
+    acknowledgedFilter,
+    notAcknowledged: filterDifference(requestedFilter, acknowledgedFilter),
+    acknowledgedNotRequested: filterDifference(
+      acknowledgedFilter,
+      requestedFilter
+    ),
+  };
 }
 
 /**
@@ -195,22 +285,33 @@ export async function observeListenStream(
   }
 
   const controller = new AbortController();
-  const response = await withAbortSignalFetch(ctx.fetchFn, ctx.config.signal)(
-    ctx.serverUrl,
-    {
-      method: "POST",
-      headers,
-      body: JSON.stringify(
-        modernRequestBody({
-          id: options.id,
-          method: LISTEN_METHOD,
-          params: { notifications: options.filter },
-          protocolVersion: options.protocolVersion,
-        })
-      ),
-      signal: controller.signal,
-    }
-  );
+  const headerTimer = setTimeout(() => {
+    controller.abort(
+      new DOMException("Subscription headers timed out", "TimeoutError")
+    );
+  }, ctx.config.checkTimeout);
+  let response: Response;
+  try {
+    const request = withAbortSignalFetch(ctx.fetchFn, ctx.config.signal)(
+      ctx.serverUrl,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify(
+          modernRequestBody({
+            id: options.id,
+            method: LISTEN_METHOD,
+            params: { notifications: options.filter },
+            protocolVersion: options.protocolVersion,
+          })
+        ),
+        signal: controller.signal,
+      }
+    );
+    response = await awaitWithSignal(request, controller.signal);
+  } finally {
+    clearTimeout(headerTimer);
+  }
 
   const base = {
     status: response.status,
@@ -219,6 +320,8 @@ export async function observeListenStream(
     subscriptionId: options.id,
     requestedFilter: options.filter,
   };
+
+  ctx.recorder?.recordResponseHeaders(LISTEN_METHOD, base.headers);
 
   if (!base.contentType.includes("text/event-stream") || !response.body) {
     let text = "";
@@ -293,7 +396,7 @@ export async function observeListenStream(
       if (!message) continue;
       messages.push(message);
       const result = asRecord(message.result);
-      if (message.id === options.id && result) {
+      if (message.id === options.id && result?.resultType === "complete") {
         completionResult = result;
         outcome = "completed";
       }

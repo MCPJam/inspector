@@ -4,10 +4,8 @@
  * WHY THIS EXISTS. Before it, "everything this run observed" was not a thing
  * that existed anywhere. The raw check families (`protocol`, `security`,
  * `transport`, `modern`) run concurrently, each building its own requests and
- * reading its own responses; `ModernRunState.observed` was the closest thing
- * to a shared view and it covers exactly one family. So a check that has to
- * reason about EVERY message — which is what schema validation is — had no
- * input to read. This is that input.
+ * reading its own responses. This recorder gives schema checks and header
+ * advice a shared view of those responses.
  *
  * TWO FEEDS, NO OVERLAP.
  *   - The raw path records at one seam, inside `rawRequest`, so every raw
@@ -31,6 +29,8 @@
  * it.
  */
 
+import { CLIENT_CAPABILITIES_META_KEY } from "@modelcontextprotocol/client";
+import { MCP_TASKS_EXTENSION_ID } from "../mcp-client-manager/tasks-dispatch.js";
 import type { RawExchange } from "./raw-capture.js";
 
 /** A JSON-RPC id as it appeared on the wire — including illegal values. */
@@ -71,6 +71,20 @@ export interface ObservedWireMessage {
    * pairing cannot silently absorb a real defect.
    */
   idEchoMismatch?: { sent: string | number; echoed: string | number };
+  /**
+   * Set when the request this message answers declared the tasks extension in
+   * its `_meta` client capabilities. On 2026-07-28 only such a `tools/call`
+   * may be answered with `resultType: "task"` (tasks.md:61).
+   */
+  requestDeclaresTasks?: true;
+  /**
+   * Set when the message carries a non-null id that is not the id of the
+   * request it came back to, including an id on the answer to a frame that
+   * had none (a notification). Such a response cannot be tied to the request
+   * it answers. A `null` id is left alone: JSON-RPC answers with it when the
+   * request id could not be detected.
+   */
+  unmatchedId?: true;
   /** Human-readable provenance, e.g. `POST tools/list`. Never a verdict. */
   origin: string;
 }
@@ -81,11 +95,37 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/** Whether a request's `_meta` client capabilities declare the tasks extension. */
+function declaresTasks(request: Record<string, unknown> | undefined): boolean {
+  const meta = asRecord(asRecord(request?.params)?._meta);
+  const extensions = asRecord(asRecord(meta?.[CLIENT_CAPABILITIES_META_KEY])?.extensions);
+  return extensions !== undefined && MCP_TASKS_EXTENSION_ID in extensions;
+}
+
+/**
+ * An HTTP error answer to GET or DELETE whose body is not JSON-RPC. Those
+ * requests carry no JSON-RPC message, and the spec sets no rule for the body
+ * of their error answer ("The server MAY respond to this request with HTTP 405
+ * Method Not Allowed", 2025-11-25 transports.mdx:219), so a `{"detail": ...}`
+ * there is not a message to grade (catalog 44.P5). A body that says it is
+ * JSON-RPC is still graded.
+ */
+function isNonJsonRpcErrorBody(exchange: RawExchange): boolean {
+  const { request, response } = exchange;
+  if (request.method !== "GET" && request.method !== "DELETE") return false;
+  if (response.status >= 200 && response.status < 300) return false;
+  if (response.sse) return false;
+  const body = asRecord(response.json);
+  return body === undefined || !("jsonrpc" in body);
+}
+
 /** Every JSON-RPC message an exchange's response carried, JSON body or SSE. */
 function responseMessages(exchange: RawExchange): unknown[] {
   const { response } = exchange;
+  if (isNonJsonRpcErrorBody(exchange)) return [];
   if (response.sse) {
     return response.sse
+      .filter((event) => event.terminated)
       .map((event) => event.json)
       .filter((json): json is unknown => json !== undefined);
   }
@@ -127,6 +167,15 @@ function idEchoMismatchOf(
 export class WireObservationRecorder {
   private readonly entries: ObservedWireMessage[] = [];
 
+  /** First response with a session header. Keep the method, never the ID itself. */
+  sessionIdObservedOn?: string;
+
+  recordResponseHeaders(method: string, headers: Record<string, string>): void {
+    if (headers["mcp-session-id"] !== undefined) {
+      this.sessionIdObservedOn ??= method;
+    }
+  }
+
   /**
    * Record one bounded request/response exchange. The request side is read for
    * correlation only — the check judges what the SERVER sent, never what we
@@ -136,6 +185,7 @@ export class WireObservationRecorder {
     const request = asRecord(exchange.request.json);
     const requestMethod =
       typeof request?.method === "string" ? request.method : undefined;
+    this.recordResponseHeaders(requestMethod ?? exchange.request.method, exchange.response.headers);
     const requestId = request?.id as ObservedRequestId;
     // A body that did not parse, or parsed without an `id`, gives the server
     // nothing to echo. `null` counts as undeterminable too: it is what a
@@ -161,7 +211,19 @@ export class WireObservationRecorder {
         requestMethod !== undefined
           ? { requestMethod }
           : {}),
+        ...(record !== undefined &&
+        "id" in record &&
+        sameId(id, requestId) &&
+        declaresTasks(request)
+          ? { requestDeclaresTasks: true as const }
+          : {}),
         ...(record !== undefined && "id" in record ? { id } : {}),
+        ...(record !== undefined &&
+        "id" in record &&
+        id !== null &&
+        !sameId(id, requestId)
+          ? { unmatchedId: true as const }
+          : {}),
         ...(record !== undefined && "id" in record && sameId(id, requestId)
           ? (() => {
               const mismatch = idEchoMismatchOf(requestId, id);
@@ -198,6 +260,12 @@ export class WireObservationRecorder {
           ? { requestMethod: options.requestMethod }
           : {}),
         ...(record !== undefined && "id" in record ? { id } : {}),
+        ...(record !== undefined &&
+        "id" in record &&
+        id !== null &&
+        !sameId(id, options.requestId)
+          ? { unmatchedId: true as const }
+          : {}),
         ...(record !== undefined &&
         "id" in record &&
         sameId(id, options.requestId)

@@ -18,8 +18,12 @@ const state = vi.hoisted(() => ({
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (name: string) =>
-    name === "testSuites:getTestSuite" ? state.suite : state.cases,
+  useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
+  useQueries: () => ({}),
+  useQuery: (name: string, args?: unknown) => {
+    if (args === "skip") return undefined;
+    return name === "testSuites:getTestSuite" ? state.suite : state.cases;
+  },
   useMutation: (name: string) =>
     name === "testSuites:updateTestCase"
       ? state.update
@@ -143,6 +147,23 @@ describe("CaseStepsPage", () => {
     expect(state.update.mock.lastCall![0].steps[0].prompt).toBe(
       "List my workspaces now",
     );
+  });
+
+  it("keeps the case's replies and approval rules when it saves another edit", async () => {
+    const inputAnswers = [{ action: "cancel" as const }];
+    const toolApprovals = [{ tool: "book_flight", action: "deny" as const }];
+    state.cases = [{ ...storedCase, inputAnswers, toolApprovals }];
+    renderPage();
+    const prompt = await screen.findByRole("textbox", {
+      name: "What does the user ask?",
+    });
+    const user = userEvent.setup();
+    await user.type(prompt, " now");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(state.update.mock.lastCall![0]).toMatchObject({
+      inputAnswers,
+      toolApprovals,
+    });
   });
 
   it("saves pending edits before opening Test Case Evaluators", async () => {
@@ -478,6 +499,7 @@ describe("opensInStepsEditor", () => {
     [{ type: "test-edit", testId: "draft:prompt" }, true],
     [{ type: "test-edit", testId: "draft:describe" }, false],
     [{ type: "test-edit", testId: "draft:record" }, false],
+    [{ type: "test-edit", testId: "draft:session" }, true],
     [
       { type: "test-edit", testId: "draft:prompt", fromEvalServer: "srv" },
       false,
