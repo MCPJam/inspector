@@ -1,4 +1,7 @@
-import { findLatestUserMessageIndex } from "./cut.js";
+import {
+  assertSafeCompactionCut,
+  findLatestUserMessageIndex,
+} from "./cut.js";
 import type {
   ContextCompactionMessage,
   ContextCompactionRecord,
@@ -18,6 +21,7 @@ export function buildCompactedContextView<
   ) {
     throw new RangeError("Compaction covers must name a message prefix.");
   }
+  assertSafeCompactionCut(messages, record.covers);
   const latestUserIndex = findLatestUserMessageIndex(messages);
   const repeatedUser =
     latestUserIndex >= 0 && latestUserIndex < record.covers
@@ -41,6 +45,7 @@ export function buildContextCompactionSummaryInput<
   if (!Number.isSafeInteger(covers) || covers < 1 || covers > messages.length) {
     throw new RangeError("Compaction covers must name a message prefix.");
   }
+  assertSafeCompactionCut(messages, covers);
   if (!validatedPreviousRecord) return messages.slice(0, covers);
   if (
     !Number.isSafeInteger(validatedPreviousRecord.covers) ||
@@ -49,6 +54,7 @@ export function buildContextCompactionSummaryInput<
   ) {
     throw new RangeError("A new summary cut must extend the previous record.");
   }
+  assertSafeCompactionCut(messages, validatedPreviousRecord.covers);
   return [
     createSummaryMessage(validatedPreviousRecord),
     ...messages.slice(validatedPreviousRecord.covers, covers),

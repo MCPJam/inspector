@@ -41,6 +41,12 @@ describe("context compaction records", () => {
           text: "A different ephemeral context.",
           providerOptions: { mcpjam: { ephemeralPluginContext: true } },
         },
+        {
+          type: "image",
+          image: new Uint8Array([1, 2, 3]),
+          mediaType: "image/png",
+          providerOptions: { mcpjam: { ephemeralPluginContext: true } },
+        },
       ],
     };
     expect(
@@ -99,6 +105,102 @@ describe("context compaction records", () => {
     expect(
       await digestContextCompactionPrefix(changedToolOutput, 5)
     ).toBe(withToolOutput);
+  });
+
+  it("fingerprints byte-valued images and tagged file data", async () => {
+    const imageDigest = (image: Uint8Array) =>
+      digestContextCompactionPrefix(
+        [
+          {
+            role: "user",
+            content: [{ type: "image", image, mediaType: "image/png" }],
+          },
+        ],
+        1,
+      );
+    const fileDigest = (data: Uint8Array) =>
+      digestContextCompactionPrefix(
+        [
+          {
+            role: "user",
+            content: [
+              {
+                type: "file",
+                mediaType: "image/png",
+                data: { type: "data", data },
+              },
+            ],
+          },
+        ],
+        1,
+      );
+
+    expect(await imageDigest(new Uint8Array([1, 2, 3]))).not.toBe(
+      await imageDigest(new Uint8Array([1, 2, 4])),
+    );
+    expect(await fileDigest(new Uint8Array([1, 2, 3]))).not.toBe(
+      await fileDigest(new Uint8Array([1, 2, 4])),
+    );
+  });
+
+  it("preserves text and media ordering in the user prefix digest", async () => {
+    const image = new Uint8Array([1, 2, 3]);
+    const before = await digestContextCompactionPrefix(
+      [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "before" },
+            { type: "image", image, mediaType: "image/png" },
+            { type: "text", text: "after" },
+          ],
+        },
+      ],
+      1,
+    );
+    const after = await digestContextCompactionPrefix(
+      [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "before" },
+            { type: "text", text: "after" },
+            { type: "image", image, mediaType: "image/png" },
+          ],
+        },
+      ],
+      1,
+    );
+    expect(after).not.toBe(before);
+  });
+
+  it("includes typed UI tool names and call IDs in assistant digests", async () => {
+    const digest = (part: unknown) =>
+      digestContextCompactionPrefix(
+        [{ role: "assistant", parts: [part] }],
+        1,
+      );
+    const original = {
+      type: "tool-search",
+      toolCallId: "call-1",
+      state: "output-available",
+      input: { query: "source" },
+    };
+
+    expect(await digest(original)).not.toBe(
+      await digest({ ...original, type: "tool-fetch" }),
+    );
+    expect(await digest(original)).not.toBe(
+      await digest({ ...original, toolCallId: "call-2" }),
+    );
+    const dynamicTool = {
+      type: "dynamic-tool",
+      toolName: "search",
+      toolCallId: "call-1",
+    };
+    expect(await digest(dynamicTool)).not.toBe(
+      await digest({ ...dynamicTool, toolName: "fetch" }),
+    );
   });
 
   it("creates a record for a whole leading prefix", async () => {

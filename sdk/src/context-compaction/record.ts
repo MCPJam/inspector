@@ -1,6 +1,10 @@
 import { sha256Hex } from "../host-config/hash.js";
-import { digestableUserMedia } from "./media-fingerprint.js";
 import {
+  digestableUserMedia,
+  isEphemeralPluginContext,
+} from "./media-fingerprint.js";
+import {
+  contextCompactionToolCall,
   isContextCompactionObject,
   isContextCompactionRecord,
   isContextCompactionUsage,
@@ -60,16 +64,6 @@ function recordsInMessage(
   return records;
 }
 
-function isEphemeralPluginContext(value: unknown): boolean {
-  const object = asObject(value);
-  if (!object) return false;
-  for (const key of ["providerOptions", "providerMetadata"] as const) {
-    const mcpjam = asObject(asObject(object[key])?.mcpjam);
-    if (mcpjam?.ephemeralPluginContext === true) return true;
-  }
-  return false;
-}
-
 function digestableUserText(message: ContextCompactionMessage): string {
   if (isEphemeralPluginContext(message)) return "";
   if (typeof message.content === "string") return message.content;
@@ -91,17 +85,12 @@ function digestableToolCalls(message: ContextCompactionMessage): {
   toolName: string;
 }[] {
   return messageParts(message).flatMap((part) => {
-    const object = asObject(part);
-    if (
-      typeof object?.toolCallId !== "string" ||
-      typeof object.toolName !== "string"
-    ) {
-      return [];
-    }
+    const toolCall = contextCompactionToolCall(part);
+    if (!toolCall) return [];
     return [
       {
-        toolCallId: object.toolCallId,
-        toolName: object.toolName,
+        toolCallId: toolCall.toolCallId,
+        toolName: toolCall.toolName,
       },
     ];
   });
@@ -114,12 +103,16 @@ async function digestableMessage(
   const media =
     role === "user"
       ? await digestableUserMedia(message)
-      : { fingerprints: [], unverifiable: false };
+      : { fingerprints: [], unverifiable: false, ordered: [] };
+  const mixedUserContent =
+    media.ordered.some((part) => part.type === "text") &&
+    media.ordered.some((part) => part.type === "media");
   return {
     value: JSON.stringify({
       role,
       userText: role === "user" ? digestableUserText(message) : "",
       ...(media.fingerprints.length > 0 ? { userMedia: media.fingerprints } : {}),
+      ...(mixedUserContent ? { userContent: media.ordered } : {}),
       toolCalls: role === "assistant" ? digestableToolCalls(message) : [],
     }),
     unverifiableUserMedia: media.unverifiable,

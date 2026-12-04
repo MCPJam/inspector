@@ -13,7 +13,7 @@ import type {
 const record: ContextCompactionRecord = {
   v: 1,
   summary: "The user compared options.",
-  covers: 4,
+  covers: 3,
   digest: "a".repeat(64),
 };
 
@@ -33,6 +33,90 @@ describe("context compaction cuts and views", () => {
     expect(
       findCompactionCut(contextCompactionFixtureMessages, true)
     ).toBe(5);
+  });
+
+  it("rejects cuts that separate a tool call from its result", () => {
+    const messages: ContextCompactionMessage[] = [
+      { role: "user", content: "Find the source." },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "call-1",
+            toolName: "search",
+            input: { query: "source" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "search",
+            output: "source result",
+          },
+        ],
+      },
+      { role: "assistant", content: "Here is the result." },
+    ];
+    const createSummary = (value: ContextCompactionRecord) => ({
+      role: "user",
+      content: value.summary,
+    });
+
+    expect(findCompactionCut(messages, false)).toBe(1);
+    expect(() =>
+      buildCompactedContextView(
+        messages,
+        { ...record, covers: 2 },
+        createSummary,
+      ),
+    ).toThrow("cannot separate a tool call from its result");
+    expect(() =>
+      buildContextCompactionSummaryInput(
+        messages,
+        undefined,
+        2,
+        createSummary,
+      ),
+    ).toThrow("cannot separate a tool call from its result");
+    expect(() =>
+      buildContextCompactionSummaryInput(
+        messages,
+        { ...record, covers: 2 },
+        3,
+        createSummary,
+      ),
+    ).toThrow("cannot separate a tool call from its result");
+    expect(
+      buildContextCompactionSummaryInput(messages, undefined, 3, createSummary),
+    ).toEqual(messages.slice(0, 3));
+  });
+
+  it("treats typed UI tool parts as cut barriers", () => {
+    const messages: ContextCompactionMessage[] = [
+      { role: "user", content: "Find the source." },
+      {
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-search",
+            toolCallId: "call-1",
+            state: "input-available",
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [{ type: "tool-result", toolCallId: "call-1" }],
+      },
+      { role: "assistant", content: "Here is the result." },
+    ];
+
+    expect(findCompactionCut(messages, false)).toBe(1);
   });
 
   it("preserves the newest user message when it is inside the summarized prefix", () => {
@@ -80,9 +164,13 @@ describe("context compaction cuts and views", () => {
         content: value.summary,
       })
     );
-    expect(view).toHaveLength(1 + contextCompactionFixtureMessages.length - 4);
+    expect(view).toHaveLength(
+      1 + contextCompactionFixtureMessages.length - record.covers,
+    );
     expect(view[0].content).toBe("The user compared options.");
-    expect(view[1]).toBe(contextCompactionFixtureMessages[4]);
+    expect(view[1]).toBe(
+      contextCompactionFixtureMessages[record.covers],
+    );
   });
 
   it("rejects a cut that cannot name a leading prefix", () => {

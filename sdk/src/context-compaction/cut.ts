@@ -1,5 +1,8 @@
 import type { ContextCompactionMessage } from "./types.js";
-import { isContextCompactionObject } from "./types.js";
+import {
+  contextCompactionToolCall,
+  isContextCompactionObject,
+} from "./types.js";
 
 function partsOf(message: ContextCompactionMessage): unknown[] {
   if (Array.isArray(message.content)) return message.content;
@@ -9,12 +12,34 @@ function partsOf(message: ContextCompactionMessage): unknown[] {
 
 function hasToolCall(message: ContextCompactionMessage): boolean {
   if (message.role !== "assistant") return false;
-  return partsOf(message).some((part) => {
-    if (!isContextCompactionObject(part)) return false;
-    return (
-      typeof part.toolCallId === "string" && typeof part.toolName === "string"
-    );
-  });
+  return partsOf(message).some((part) => contextCompactionToolCall(part));
+}
+
+export function assertSafeCompactionCut(
+  messages: readonly ContextCompactionMessage[],
+  covers: number,
+): void {
+  const pendingToolCalls = new Set<string>();
+  for (const message of messages.slice(0, covers)) {
+    if (message.role === "assistant") {
+      for (const part of partsOf(message)) {
+        const toolCall = contextCompactionToolCall(part);
+        if (toolCall && !toolCall.completed) {
+          pendingToolCalls.add(toolCall.toolCallId);
+        }
+      }
+    } else if (message.role === "tool") {
+      for (const part of partsOf(message)) {
+        const object = isContextCompactionObject(part) ? part : undefined;
+        if (typeof object?.toolCallId === "string") {
+          pendingToolCalls.delete(object.toolCallId);
+        }
+      }
+    }
+  }
+  if (pendingToolCalls.size > 0) {
+    throw new RangeError("Compaction cut cannot separate a tool call from its result.");
+  }
 }
 
 export function findLatestUserMessageIndex(

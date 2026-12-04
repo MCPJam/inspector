@@ -34,6 +34,39 @@ export function isContextCompactionObject(
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export function contextCompactionToolCall(
+  value: unknown,
+): { toolCallId: string; toolName: string; completed: boolean } | undefined {
+  if (!isContextCompactionObject(value) || typeof value.toolCallId !== "string") {
+    return undefined;
+  }
+  const type = typeof value.type === "string" ? value.type : "";
+  const hasUiState = typeof value.state === "string";
+  const uiTool = type.startsWith("tool-") && hasUiState;
+  const dynamicUiTool = type === "dynamic-tool" && hasUiState;
+  const toolName =
+    typeof value.toolName === "string"
+      ? value.toolName
+      : uiTool
+        ? type.slice("tool-".length)
+        : undefined;
+  if (
+    !toolName ||
+    (type !== "tool-call" && type !== "dynamic-tool" && !uiTool)
+  ) {
+    return undefined;
+  }
+  return {
+    toolCallId: value.toolCallId,
+    toolName,
+    completed:
+      (uiTool || dynamicUiTool) &&
+      ["output-available", "output-error", "output-denied"].includes(
+        String(value.state),
+      ),
+  };
+}
+
 export function isContextCompactionRecord(
   value: unknown
 ): value is ContextCompactionRecord {
