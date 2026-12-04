@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import http from "node:http";
-import { toNodeHandler } from "@modelcontextprotocol/node";
-import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
@@ -20,7 +21,23 @@ const requestedSchema = {
 
 async function createSyntheticMcpFixture() {
   let cancelRequest: (() => void) | undefined;
-  const handler = createMcpHandler(() => {
+  const sessions = new Map<
+    string,
+    { transport: NodeStreamableHTTPServerTransport }
+  >();
+  const server = http.createServer(async (req, res) => {
+    const sessionId = req.headers["mcp-session-id"];
+    if (typeof sessionId === "string") {
+      const session = sessions.get(sessionId);
+      if (!session) {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      await session.transport.handleRequest(req, res);
+      return;
+    }
+
     const mcp = new McpServer(
       { name: "synthetic-elicitation", version: "1" },
       { capabilities: { tools: {} } },
@@ -35,9 +52,17 @@ async function createSyntheticMcpFixture() {
       );
       return { content: [], structuredContent: result };
     });
-    return mcp;
+    const transport = new NodeStreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+    });
+    const session = { transport };
+    transport.onclose = () => {
+      if (transport.sessionId) sessions.delete(transport.sessionId);
+    };
+    await mcp.connect(transport);
+    await transport.handleRequest(req, res);
+    if (transport.sessionId) sessions.set(transport.sessionId, session);
   });
-  const server = http.createServer(toNodeHandler(handler));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string")
@@ -46,6 +71,9 @@ async function createSyntheticMcpFixture() {
     url: `http://127.0.0.1:${address.port}/mcp`,
     cancelRequest: () => cancelRequest?.(),
     close: async () => {
+      await Promise.all(
+        [...sessions.values()].map(({ transport }) => transport.close()),
+      );
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
@@ -98,11 +126,18 @@ function responseApp(manager: MCPClientManager) {
   return app;
 }
 
-async function openElicitationEvents(app: Hono) {
+async function openElicitationEvents(
+  app: Hono,
+  chatSessionIds: readonly string[],
+) {
   const controller = new AbortController();
-  const response = await app.request("/api/mcp/elicitation/stream", {
-    signal: controller.signal,
+  const query = new URLSearchParams({
+    chatSessionIds: JSON.stringify(chatSessionIds),
   });
+  const response = await app.request(
+    `/api/mcp/elicitation/stream?${query.toString()}`,
+    { signal: controller.signal },
+  );
   if (!response.body) throw new Error("Missing elicitation event stream");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -179,7 +214,7 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
       expect(fixed.initializations[0]).toMatchObject({ elicitation: { form: {} } });
 
       const app = responseApp(fixed.manager);
-      events = await openElicitationEvents(app);
+      events = await openElicitationEvents(app, [owner.chatSessionId]);
       let callbackCount = 0;
       const callback = managed.callback;
       fixed.manager.setElicitationCallback((request) => {
@@ -227,7 +262,7 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
     const managed = resolveManagedElicitation({ hosted: false, clientCapabilities, owner });
     const connection = await connectSyntheticServer(served.url, managed.callback);
     const app = responseApp(connection.manager);
-    const events = await openElicitationEvents(app);
+    const events = await openElicitationEvents(app, [owner.chatSessionId]);
     try {
       const tool = connection.manager.executeTool("synthetic", "ask", {}).catch(() => undefined);
       const request = await events.next();
@@ -252,7 +287,11 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
     const appManager = new MCPClientManager({}, { lazyConnect: true });
     initElicitationCallback(appManager);
     const app = responseApp(appManager);
-    const events = await openElicitationEvents(app);
+    const events = await openElicitationEvents(app, [
+      "collision-chat",
+      "managed-chat",
+      "disconnected-chat",
+    ]);
     const collision = resolveManagedElicitation({
       hosted: false,
       clientCapabilities,
@@ -280,6 +319,10 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
     try {
       const first = collision.callback!(request);
       const firstEvent = await events.next();
+      expect(firstEvent.owner).toMatchObject({
+        chatSessionId: "collision-chat",
+        turnId: "collision-turn",
+      });
       await expect(collision.callback!(request)).rejects.toThrow("already pending");
       const answer = await respond(app, firstEvent.requestId, "cancel", undefined, firstEvent.owner);
       expect(answer.status).toBe(200);
