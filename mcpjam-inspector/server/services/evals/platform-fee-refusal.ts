@@ -32,10 +32,11 @@ const PLATFORM_FEE_REFUSALS = new Map<string, string>([
 export function platformFeeRefusalError(error: unknown): WebRouteError | null {
   const data = (error as { data?: unknown } | null)?.data;
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
-  const { code, message, recovery } = data as {
+  const { code, message, recovery, idempotentReplay } = data as {
     code?: unknown;
     message?: unknown;
     recovery?: unknown;
+    idempotentReplay?: unknown;
   };
   if (typeof code !== "string") return null;
   const fallback = PLATFORM_FEE_REFUSALS.get(code);
@@ -45,7 +46,13 @@ export function platformFeeRefusalError(error: unknown): WebRouteError | null {
     403,
     ErrorCode.FORBIDDEN,
     typeof message === "string" && message.trim() ? message : fallback,
-    { reason: code, ...(parsedRecovery ? { recovery: parsedRecovery } : {}) },
+    {
+      reason: code,
+      ...(parsedRecovery ? { recovery: parsedRecovery } : {}),
+      // Present only on a refusal returned as a value: true when the key was
+      // already refused, so the caller offers no second replay.
+      ...(typeof idempotentReplay === "boolean" ? { idempotentReplay } : {}),
+    },
   );
 }
 

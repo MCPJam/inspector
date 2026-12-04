@@ -60,10 +60,19 @@ export function creditRefusalOf(
       ? error.details?.resume
       : undefined;
   if (!isResumeInstruction(resume)) return { creditRecovery: recovery };
-  // A stopped run's resume keeps its `resumeFromRunId` when refused, and a
-  // refused launch's replay is the offered call made as given, same
-  // `idempotencyKey` included. Offering either again would send the agent
-  // round once more with nothing changed.
+  // The backend says whether this call replayed a key it had already
+  // refused: then it was the offered resume, and offering it again would
+  // send the agent round once more with nothing changed.
+  const idempotentReplay = error.details?.idempotentReplay;
+  if (typeof idempotentReplay === "boolean") {
+    return idempotentReplay
+      ? { creditRecovery: recovery, stillBlocked: true }
+      : { creditRecovery: recovery, resume };
+  }
+  // Without that signal (an older backend), a stopped run's resume keeps its
+  // `resumeFromRunId` when refused, and a refused launch's replay is the
+  // offered call made as given, same `idempotencyKey` included, so either is
+  // taken as the resume refused again.
   return resume.arguments.resumeFromRunId === undefined &&
     canonicalJson(resume.arguments) !== canonicalJson(input)
     ? { creditRecovery: recovery, resume }
