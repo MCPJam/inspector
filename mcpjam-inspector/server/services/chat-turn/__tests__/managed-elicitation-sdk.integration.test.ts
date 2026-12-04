@@ -553,7 +553,7 @@ describe("authorized managed MRTR configuration over HTTP", () => {
       harness: () => undefined,
       harnessUrlCapable: false,
     });
-    const authorizedIds = ["url", "form", "inline-form", "no-collector"];
+    const authorizedIds = ["url", "form", "inline-form", "no-collector", "no-collector-auto"];
     let authorizationUrl = served.url;
     const responseFor = (ids: string[]) =>
       Response.json({
@@ -581,6 +581,30 @@ describe("authorized managed MRTR configuration over HTTP", () => {
     );
 
     const wireCapabilities = new Map<string, Record<string, unknown>>();
+    const wireRequests: Array<{
+      serverId: string; requestId?: string | number; method?: string;
+      protocolVersion: string | null; capabilities?: Record<string, unknown>;
+    }> = [];
+    const wireRequestsFor = (serverId: string) =>
+      wireRequests.filter((request) => request.serverId === serverId &&
+        ["server/discover", "tools/list", "tools/call"].includes(request.method ?? ""));
+    const wireRequest = (serverId: string, method: string) =>
+      wireRequests.find((request) => request.serverId === serverId && request.method === method);
+    const expectModernWireCapabilities = (
+      serverId: string,
+      elicitation?: Record<string, unknown>,
+    ) => {
+      const requests = wireRequestsFor(serverId);
+      expect(requests.map((request) => request.method)).toEqual(
+        expect.arrayContaining(["server/discover", "tools/list", "tools/call"]),
+      );
+      for (const request of requests) {
+        expect(request.requestId).toBeDefined(); expect(request.protocolVersion).toBe("2026-07-28");
+        expect(request.capabilities).toBeDefined();
+        if (elicitation) expect(request.capabilities?.elicitation).toEqual(elicitation);
+        else expect(request.capabilities).not.toHaveProperty("elicitation");
+      }
+    };
     const connect = async (
       manager: MCPClientManager,
       ids: string[],
@@ -593,8 +617,9 @@ describe("authorized managed MRTR configuration over HTTP", () => {
           const request = new Request(input, init);
           const body = (await request.clone().json().catch(() => undefined)) as
             | {
-                method?: string;
+                id?: string | number; method?: string;
                 params?: {
+                  protocolVersion?: string;
                   _meta?: Record<string, unknown>;
                   capabilities?: Record<string, unknown>;
                   clientCapabilities?: Record<string, unknown>;
@@ -609,8 +634,12 @@ describe("authorized managed MRTR configuration over HTTP", () => {
               : undefined) ??
             body?.params?.clientCapabilities ??
             body?.params?.capabilities;
+          const response = await nativeFetch(request);
+          wireRequests.push({ serverId: id, requestId: body?.id, method: body?.method,
+            protocolVersion: request.headers.get("MCP-Protocol-Version") ?? body?.params?.protocolVersion,
+            capabilities });
           if (capabilities) wireCapabilities.set(id, capabilities);
-          return nativeFetch(request);
+          return response;
         };
         await manager.connectToServer(id, { ...config, baseFetch });
       }
@@ -666,6 +695,9 @@ describe("authorized managed MRTR configuration over HTTP", () => {
           topic: "no-collector",
         }),
       ).rejects.toThrow();
+      await expect(managedManager.executeTool("no-collector-auto", "confirm", {
+        topic: "no-collector-auto",
+      })).rejects.toThrow();
       expect(wireCapabilities.get("no-collector")).toMatchObject({
         roots: { listChanged: true },
       });
@@ -687,7 +719,7 @@ describe("authorized managed MRTR configuration over HTTP", () => {
         managed.clientCapabilities,
         {
           lazyConnect: true,
-          elicitationCallback: managed.callback,
+          elicitationCallback: async () => ({ action: "accept", content: { date: "2025-04-30" } }),
           markMrtrUnsupportedWithoutCollector: true,
           mrtrInputCollectorForServer: () => undefined,
         },
@@ -706,6 +738,15 @@ describe("authorized managed MRTR configuration over HTTP", () => {
       expect(wireCapabilities.get("native")).toMatchObject({
         elicitation: { form: {} },
       });
+      const nativeDiscovery = wireRequest("native", "server/discover");
+      const nativeInitialize = wireRequest("native", "initialize");
+      expect(nativeDiscovery?.requestId).toBeDefined();
+      expect(nativeDiscovery?.protocolVersion).toBe("2026-07-28");
+      expect(nativeDiscovery?.capabilities).not.toHaveProperty("elicitation");
+      expect(nativeInitialize?.requestId).toBeDefined();
+      expect(nativeInitialize?.protocolVersion).toBe("2025-11-25");
+      expect(nativeInitialize?.capabilities).toMatchObject({ elicitation: { form: {} } });
+      expect(JSON.stringify(await nativeManager.executeTool("native", "ask", {}))).toContain("2025-04-30");
       expect(
         forwardingAdmission({
           manager: nativeManager,
@@ -795,6 +836,15 @@ describe("authorized managed MRTR configuration over HTTP", () => {
       expect(handled).not.toHaveBeenCalledWith(
         expect.objectContaining({ serverId: "optout" }),
       );
+      for (const id of ["no-collector", "no-collector-auto"]) {
+        expect(managedManager.getNegotiatedProtocolVersion(id)).toBe("2026-07-28");
+        expectModernWireCapabilities(id);
+      }
+      expect(optOutManager.getNegotiatedProtocolVersion("optout")).toBe("2026-07-28");
+      expectModernWireCapabilities("optout");
+      expectModernWireCapabilities("form", { form: {} });
+      expectModernWireCapabilities("inline-form", { form: {} });
+      expectModernWireCapabilities("url", { form: {}, url: {} });
     } finally {
       await managedManager?.disconnectAllServers();
       await nativeManager?.disconnectAllServers();
