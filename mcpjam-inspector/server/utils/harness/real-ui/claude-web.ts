@@ -16,6 +16,11 @@ import {
   WEB_CLIENT_SITES,
   WEB_CONNECTOR_PATH_PREFIX,
 } from "@/shared/web-clients";
+import {
+  CLAUDE_WEB_EFFORT_NAMES,
+  claudeWebModel,
+  isClaudeWebModelId,
+} from "@/shared/claude-web-models";
 import { nodeWords, type A11yNode } from "./a11y-tree.js";
 import { PageDriverError, type PageDriver } from "./page-driver.js";
 import {
@@ -80,14 +85,20 @@ const regexText = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")
 const MODEL_PICKER = '[data-testid="model-selector-dropdown"]';
 const MODEL_NAME = /\b(?:Fable|Opus|Sonnet|Haiku) \d+(?:\.\d+)?\b/;
 const MORE_MODELS = "role=menuitem[name=/^More models/]";
+const MENU = '[role="menu"]';
+const EFFORT_NAME = /\b(?:Low|Medium|High|Extra|Max)\b/;
+/** Where the effort menu opens from, when it isn't in the model menu itself. */
+const EFFORT_SUBMENU = "role=menuitem[name=/^(?:Effort|Low|Medium|High|Extra|Max)\\b/]";
 
 /**
- * claude.ai's name for an Anthropic model id: `claude-opus-5-5` or MCPJam's
- * `claude-opus-5.5` (with or without a provider prefix or a date) is
- * "Opus 5.5". Older ids that put the version first (`claude-3-5-sonnet`),
- * and `claude-web/default` (the site's own pick), have no name here.
+ * claude.ai's name for a model id: a Claude web id (`claude-web/opus-5.5`,
+ * and `claude-web/default`, which runs on a fixed model) by its catalog, and
+ * an Anthropic id (`claude-opus-5-5` or MCPJam's `claude-opus-5.5`, with or
+ * without a provider prefix or a date) as "Opus 5.5". Older ids that put the
+ * version first (`claude-3-5-sonnet`) have no name here.
  */
 export function claudeWebModelName(modelId: string): string | undefined {
+  if (isClaudeWebModelId(modelId)) return claudeWebModel(modelId)?.name;
   const match = /(?:^|\/)claude-(fable|opus|sonnet|haiku)-(\d+)(?:[-.](\d{1,2}))?(?:-\d{8})?$/.exec(modelId);
   if (!match) return undefined;
   const family = match[1]!;
@@ -125,9 +136,11 @@ async function selectClaudeModel(driver: PageDriver, name: string, ctx: StepCont
     found = await showsSoon(driver, item, ctx);
   }
   if (!found) {
+    const offered = [...new Set((await driver.readText(MENU))?.match(new RegExp(MODEL_NAME, "g")) ?? [])];
     await driver.press("Escape");
     await driver.press("Escape");
-    throw pageChanged("new_chat", `claude.ai's model menu doesn't offer ${name}, the run's model. Pick a model it offers, then run again.`);
+    const offers = offered.length ? ` It offers ${offered.join(", ")}.` : "";
+    throw pageChanged("new_chat", `claude.ai's model menu doesn't offer ${name}, the run's model.${offers} Pick a model it offers, then run again.`);
   }
   await driver.click(item);
   try {
@@ -144,6 +157,51 @@ async function selectClaudeModel(driver: PageDriver, name: string, ctx: StepCont
       message: `claude.ai didn't switch this chat to ${name}, the run's model; this account's plan may not include it. Nothing was sent.`,
     });
   }
+}
+
+/** The effort the open chat is set to, as the picker shows it after the model. */
+async function pickedEffort(driver: PageDriver): Promise<string | undefined> {
+  const shown = (await driver.readText(MODEL_PICKER)) ?? "";
+  return EFFORT_NAME.exec(shown.replace(MODEL_NAME, ""))?.[0];
+}
+
+/**
+ * Sets the open chat's effort to `name` ("Extra" is MCPJam's xhigh) and
+ * checks the picker shows it, before anything is sent. A model whose menu
+ * has no such effort stops the turn.
+ */
+async function selectClaudeEffort(driver: PageDriver, name: string, ctx: StepContext): Promise<void> {
+  await waitVisible(driver, MODEL_PICKER, ctx, "the model picker", "new_chat");
+  if ((await pickedEffort(driver)) === name) return;
+  const item = `role=menuitemradio[name=/^${regexText(name)}\\b/]`;
+  await driver.click(MODEL_PICKER);
+  let found = await showsSoon(driver, item, ctx);
+  if (!found && (await driver.readText(EFFORT_SUBMENU)) !== undefined) {
+    await driver.press("ArrowRight", EFFORT_SUBMENU);
+    found = await showsSoon(driver, item, ctx);
+  }
+  if (!found) {
+    await driver.press("Escape");
+    await driver.press("Escape");
+    throw pageChanged("new_chat", `claude.ai doesn't offer the ${name} effort for this chat's model, the run's effort. Pick another effort, then run again.`);
+  }
+  await driver.click(item);
+  try {
+    await driver.waitFor(async () => (await pickedEffort(driver)) === name, {
+      timeoutMs: Math.min(ctx.timeoutMs, 10_000),
+      signal: ctx.signal,
+      what: `the chat to switch to ${name} effort`,
+    });
+  } catch (error) {
+    if (!(error instanceof PageDriverError && error.code === "timeout")) throw error;
+    throw new RealUiError({
+      kind: "plan_limit",
+      step: "new_chat",
+      message: `claude.ai didn't switch this chat to ${name} effort, the run's effort; this account's plan may not include it. Nothing was sent.`,
+    });
+  }
+  // The effort menu can stay open after the pick; close it before the composer.
+  if ((await driver.readText(MENU)) !== undefined) await driver.press("Escape");
 }
 
 /**
@@ -540,6 +598,9 @@ export const claudeWebPageModule: RealUiPageModule = {
   modelNameFor: claudeWebModelName,
   currentModel: pickedModel,
   selectModel: selectClaudeModel,
+  effortNameFor: (effort) => CLAUDE_WEB_EFFORT_NAMES[effort],
+  currentEffort: pickedEffort,
+  selectEffort: selectClaudeEffort,
 
   async enableConnector(driver, name, ctx) {
     const toggle = `role=menuitemcheckbox[name="${cssString(name)}"]`;

@@ -11,6 +11,7 @@
  * Every one is a failure of the run, never of the project's server: nothing
  * about the server was measured when the page could not be driven.
  */
+import type { ModelReasoningEffort } from "@mcpjam/sdk/host-config/internal";
 import type { A11yNode } from "./a11y-tree.js";
 import type {
   PendingStep,
@@ -157,6 +158,12 @@ export interface RealUiPageModule {
    * the turn when the site doesn't offer it or won't switch to it.
    */
   selectModel?(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
+  /** The vendor's name for an effort level ("xhigh" is claude.ai's "Extra"). */
+  effortNameFor?(effort: ModelReasoningEffort): string | undefined;
+  /** The effort the open chat is set to, as the site names it. */
+  currentEffort?(driver: PageDriver): Promise<string | undefined>;
+  /** Sets the open chat's effort to `name`, like {@link selectModel}. */
+  selectEffort?(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
   enableConnector(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
   /** Sends `prompt` once; resolves with the chat it landed in, when known. */
   send(

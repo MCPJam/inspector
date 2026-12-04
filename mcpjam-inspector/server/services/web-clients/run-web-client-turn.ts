@@ -13,6 +13,7 @@
  * measured. Each turn opens a new chat, so an eval iteration never inherits
  * the last one's conversation.
  */
+import type { ModelReasoningEffort } from "@mcpjam/sdk/host-config/internal";
 import { createHash, randomUUID } from "node:crypto";
 import {
   decideToolPolicyFromSnapshot,
@@ -87,6 +88,8 @@ export type WebClientTurnInput = {
   prompt: string;
   /** The run's model, by MCPJam's id; the chat is set to it where the vendor's page allows. */
   modelId?: string;
+  /** The run's effort; the chat is set to it where the vendor's page allows. */
+  reasoningEffort?: ModelReasoningEffort;
   runId: string;
   /** The eval iteration the turn belongs to, so a sign-in request names it. */
   iterationId?: string;
@@ -361,6 +364,7 @@ export async function runWebClientTurn(
       connectors,
       prompt: input.prompt,
       ...(input.modelId ? { modelId: input.modelId } : {}),
+      ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
       journal: env.journal,
       turnKey: turnId,
       ...(account.accountEmail ? { expectedEmail: account.accountEmail } : {}),

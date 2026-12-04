@@ -1010,7 +1010,9 @@ describe("every harness adapter either applies an effort or declares none", () =
     );
     // An adapter that lists an effort must accept it through createHarness
     // (its own runtime option). Today every adapter lists none, so this proves
-    // itself the day one starts to.
+    // itself the day one starts to. A web client starts no runtime; its page
+    // module sets the effort in the chat (`claude-model-picker.test.ts`).
+    if (adapter.webAccount) return;
     for (const reasoningEffort of adapter.supportedReasoningEfforts) {
       expect(() =>
         adapter.createHarness({

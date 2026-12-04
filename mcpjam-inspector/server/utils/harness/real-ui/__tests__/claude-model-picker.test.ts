@@ -5,7 +5,9 @@
  *
  * Evidence: real Chromium against a stand-in picker built from a read-only
  * probe of the live one (button `model-selector-dropdown`, items
- * `menuitemradio`, a "More models" submenu); no live site.
+ * `menuitemradio`, a "More models" submenu); no live site. The effort
+ * submenu's levels come from a screenshot of claude.ai's; its markup and how
+ * it opens are this stand-in's guess until a live run checks them.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser } from "playwright";
@@ -26,9 +28,15 @@ describe("claude.ai's name for the run's model", () => {
     expect(claudeWebModelName("anthropic/claude-opus-4.7")).toBe("Opus 4.7");
   });
 
-  it("has no name for another vendor's model or an old-style id", () => {
+  it("names Claude web's own ids by claude.ai's catalog, and its default by Sonnet 5.5", () => {
+    expect(claudeWebModelName("claude-web/opus-5.5")).toBe("Opus 5.5");
+    expect(claudeWebModelName("claude-web/fable-5.2")).toBe("Fable 5.2");
+    expect(claudeWebModelName("claude-web/default")).toBe("Sonnet 5.5");
+  });
+
+  it("has no name for another vendor's model, an old-style id or an unknown Claude web id", () => {
     expect(claudeWebModelName("gpt-5")).toBeUndefined();
-    expect(claudeWebModelName("claude-web/default")).toBeUndefined();
+    expect(claudeWebModelName("claude-web/opus-9")).toBeUndefined();
     expect(claudeWebModelName("claude-3-5-sonnet-20241022")).toBeUndefined();
   });
 });
@@ -50,12 +58,25 @@ const PICKER = `<body>
     <div id="more" role="menu" hidden>
       <div role="menuitemradio" aria-checked="false" onclick="pick('Opus 4.1')">Opus 4.1 · Previous model</div>
     </div>
+    <div role="menuitem" aria-haspopup="menu" tabindex="0"
+      onkeydown="if (event.key === 'ArrowRight') document.getElementById('effort').hidden = false">Effort</div>
+    <div id="effort" role="menu" hidden>
+      <div role="menuitemradio" aria-checked="false" onclick="effort('Low')">Low</div>
+      <div role="menuitemradio" aria-checked="true" onclick="effort('Medium')">Medium Recommended</div>
+      <div role="menuitemradio" aria-checked="false" onclick="effort('High')">High</div>
+      <div role="menuitemradio" aria-checked="false" onclick="effort('Extra')">Extra</div>
+      <div role="menuitemradio" aria-checked="false">Max 3.5× or more usage</div>
+    </div>
   </div>
   <script>
-    function pick(name) {
-      document.querySelector('[data-testid="model-selector-dropdown"]').innerHTML = name + '<br>Medium';
-      document.getElementById('menu').hidden = true;
+    const button = () => document.querySelector('[data-testid="model-selector-dropdown"]');
+    let model = 'Haiku 5.5', level = 'Medium';
+    function show() {
+      button().innerHTML = model + '<br>' + level;
+      for (const id of ['menu', 'more', 'effort']) document.getElementById(id).hidden = true;
     }
+    function pick(name) { model = name; show(); }
+    function effort(name) { level = name; show(); }
   </script>
 </body>`;
 
@@ -103,10 +124,29 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("claude.ai's model picker", { timeout: 60_0
     await context.close();
   });
 
-  it("stops before any send when the menu doesn't offer the model", async () => {
+  it("stops before any send when the menu doesn't offer the model, and says which it does", async () => {
     const { context, driver } = await pickerPage();
-    await expect(module.selectModel?.(driver, "Sonnet 5.5", ctx)).rejects.toMatchObject({
-      failure: { kind: "page_changed", step: "new_chat" },
+    const stopped = module.selectModel?.(driver, "Sonnet 5.5", ctx);
+    await expect(stopped).rejects.toMatchObject({ failure: { kind: "page_changed", step: "new_chat" } });
+    await expect(stopped).rejects.toThrow(/It offers Opus 5\.5, Haiku 5\.5, Fable 5\.2/);
+    await context.close();
+  });
+
+  it("reads the chat's effort and sets it from the effort submenu", async () => {
+    const { context, driver } = await pickerPage();
+    expect(module.effortNameFor?.("xhigh")).toBe("Extra");
+    expect(await module.currentEffort?.(driver)).toBe("Medium");
+    await module.selectModel?.(driver, "Opus 5.5", ctx);
+    await module.selectEffort?.(driver, "Extra", ctx);
+    expect(await module.currentModel?.(driver)).toBe("Opus 5.5");
+    expect(await module.currentEffort?.(driver)).toBe("Extra");
+    await context.close();
+  });
+
+  it("stops at the plan's limit when the effort won't switch", async () => {
+    const { context, driver } = await pickerPage();
+    await expect(module.selectEffort?.(driver, "Max", ctx)).rejects.toMatchObject({
+      failure: { kind: "plan_limit", step: "new_chat" },
     });
     await context.close();
   });
