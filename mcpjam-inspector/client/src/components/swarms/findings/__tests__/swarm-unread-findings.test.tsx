@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SwarmFindingsTab } from "../swarm-findings-tab";
-import { groupRunsIntoSwarmWaves } from "../../swarm-overview-panel";
+import { waveOf } from "../../__tests__/swarm-run-fixtures";
 import {
   brokenWire,
   WIRE_PERSONA,
@@ -28,7 +28,7 @@ const run: SwarmOverviewRun = {
   goalScoreSummary: { gradedCount: 4, passedCount: 1, avgScore: 0.2 },
 };
 const props = {
-  wave: groupRunsIntoSwarmWaves([run])[0]!,
+  wave: waveOf([run]),
   waveSignals: null,
   personas: [],
 };

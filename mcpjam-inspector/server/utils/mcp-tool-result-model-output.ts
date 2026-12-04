@@ -7,15 +7,21 @@ import {
   pluginMentionModelText,
 } from "@/shared/plugin-mentions";
 import { convertToModelMessages } from "ai";
+import { isCallToolResult } from "@modelcontextprotocol/client";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import {
   type McpLinkedResourceReader,
   type McpModelVisibleToolResultPolicy,
   mcpCallToolResultToModelOutput,
   mcpCallToolResultToModelOutputWithLinkedResources,
+  projectMcpToolResultForModel,
+  projectToolResultByRule,
   readModelOutputImage,
+  scrubMetaFromToolResult,
+  structuredContentRuleOf,
 } from "@mcpjam/sdk";
 import {
+  hasMcpToolResultSignature,
   readMcpToolOriginServerId,
   stripMcpToolOriginMetadata,
 } from "@/shared/mcp-tool-origin-metadata";
@@ -34,6 +40,11 @@ export type McpToolResultModelOutputOptions =
       toolCallId?: string;
       toolName?: string;
     }) => string | undefined | Promise<string | undefined>;
+    resolveToolMetadata?: (params: {
+      serverId: string;
+      toolCallId?: string;
+      toolName: string;
+    }) => unknown | undefined | Promise<unknown | undefined>;
     abortSignal?: AbortSignal;
   };
 
@@ -110,6 +121,10 @@ function readRawMcpResultFromPart(part: unknown): unknown | undefined {
   return result && typeof result === "object" && !Array.isArray(result)
     ? result
     : undefined;
+}
+
+function readRawResultSiblingFromPart(part: unknown): unknown {
+  return isObjectRecord(part) ? part.result : undefined;
 }
 
 function hasImageResourceLinkCandidate(result: unknown): boolean {
@@ -259,6 +274,27 @@ function stripInternalProviderOptions(part: unknown): unknown {
   return providerOptions ? { ...rest, providerOptions } : rest;
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function stripPrivateMcpToolResultPart(part: unknown): unknown {
+  if (!isObjectRecord(part) || part.type !== "tool-result") return part;
+  const rawOutput = unwrapToolOutputEnvelope(part.output, 5).value;
+  const rawResult = unwrapToolOutputEnvelope(part.result, 5).value;
+  const hasRawMcpResult = isCallToolResult(rawResult);
+  const output = isCallToolResult(rawOutput)
+    ? { type: "json", value: scrubMetaFromToolResult(rawOutput) }
+    : part.output;
+  if (!hasRawMcpResult && output === part.output) return part;
+  const safePart = { ...part };
+  if (hasRawMcpResult) delete safePart.result;
+  return {
+    ...safePart,
+    ...(output === part.output ? {} : { output }),
+  };
+}
+
 export async function mapMcpImageToolOutputs(
   messages: ModelMessage[],
   options: McpToolResultModelOutputOptions = {},
@@ -291,23 +327,171 @@ export async function mapMcpImageToolOutputs(
         continue;
       }
 
-      const rawResultValue = readRawMcpResultFromPart(part);
-      if (
-        part.type !== "tool-result" ||
-        (!rawResultValue && part.output?.type !== "json")
-      ) {
+      if (part.type !== "tool-result") {
         const stripped = stripInternalProviderOptions(part);
         if (stripped !== part) didChange = true;
         content.push(stripped);
         continue;
       }
 
-      const rawOutputValue =
-        rawResultValue ?? unwrapToolOutputEnvelope(part.output, 5).value;
-      const strippedPart = stripInternalProviderOptions(part);
+      let serverId =
+        readServerIdFromToolResultPart(part) ??
+        (toolCallId ? serverIdByToolCallId.get(toolCallId) : undefined);
+      const rawResultValue = readRawMcpResultFromPart(part);
+      const outputEnvelope = unwrapToolOutputEnvelope(part.output, 5);
+      const resultEnvelope = unwrapToolOutputEnvelope(
+        readRawResultSiblingFromPart(part),
+        5,
+      );
+      const outputValue = outputEnvelope.value;
+      if (
+        serverId &&
+        (outputEnvelope.status === "limit_exceeded" ||
+          resultEnvelope.status === "limit_exceeded")
+      ) {
+        const safeOutput = {
+          type: "text",
+          value: "[tool result omitted: nesting limit exceeded]",
+        };
+        const strippedPart = stripInternalProviderOptions(part);
+        if (!isObjectRecord(strippedPart)) {
+          didChange = true;
+          content.push(strippedPart);
+          continue;
+        }
+        didChange = true;
+        const safePart: Record<string, unknown> = {
+          ...strippedPart,
+          output: safeOutput,
+        };
+        delete safePart.result;
+        content.push(safePart);
+        continue;
+      }
+      const rawMcpResult = isCallToolResult(rawResultValue)
+        ? rawResultValue
+        : isCallToolResult(resultEnvelope.value)
+          ? resultEnvelope.value
+          : isCallToolResult(outputValue)
+            ? outputValue
+            : undefined;
+      if (!rawMcpResult) {
+        const replayedModelOutput = readReplayableImageModelOutput(
+          outputValue,
+          { allowMedia: canReplaySourcelessImageMedia(options) },
+        );
+        if (replayedModelOutput) {
+          didChange = true;
+          content.push({
+            ...(stripInternalProviderOptions(part) as Record<string, unknown>),
+            output: replayedModelOutput,
+          });
+          continue;
+        }
+        const stripped = stripInternalProviderOptions(part);
+        if (
+          serverId &&
+          outputEnvelope.status === "ok" &&
+          outputValue !== part.output &&
+          hasMcpToolResultSignature(
+            isObjectRecord(part) ? part.providerOptions : undefined,
+          ) &&
+          isObjectRecord(outputValue) &&
+          (outputValue.type === "text" || outputValue.type === "error-text") &&
+          typeof outputValue.value === "string" &&
+          isObjectRecord(stripped)
+        ) {
+          didChange = true;
+          content.push({ ...stripped, output: outputValue });
+          continue;
+        }
+        if (stripped !== part) didChange = true;
+        content.push(stripped);
+        continue;
+      }
+
+      if (
+        !serverId &&
+        hasImageResourceLinkCandidate(rawMcpResult)
+      ) {
+        serverId = await options.resolveLinkedResourceServerId?.({
+          toolCallId,
+          toolName: readToolName(part),
+        });
+      }
+
+      const toolName = readToolName(part);
+      const toolMetadata =
+        serverId && toolName
+          ? await options.resolveToolMetadata?.({
+              serverId,
+              toolCallId,
+              toolName,
+            })
+          : undefined;
+      if (isObjectRecord(toolMetadata)) {
+        const modelOutput = await projectMcpToolResultForModel(
+          rawMcpResult,
+          toolMetadata,
+          {
+            modelVisibleMcpToolResults: options.modelVisibleMcpToolResults,
+            readResource: linkedResourceReaderForPart(part, serverId, options),
+            abortSignal: options.abortSignal,
+          },
+        );
+        const strippedPart = stripPrivateMcpToolResultPart(
+          stripInternalProviderOptions(part),
+        );
+        if (!isObjectRecord(strippedPart)) {
+          didChange = true;
+          content.push(strippedPart);
+          continue;
+        }
+        didChange = true;
+        content.push({
+          ...strippedPart,
+          output: modelOutput,
+        });
+        continue;
+      }
+
+      if (!serverId) {
+        const stripped = stripInternalProviderOptions(part);
+        if (stripped !== part) didChange = true;
+        content.push(stripped);
+        continue;
+      }
+
+      const rawOutputValue = scrubMetaFromToolResult(rawMcpResult);
+      const strippedPart = stripPrivateMcpToolResultPart(
+        stripInternalProviderOptions(part),
+      );
       if (rawOutputValue == null || typeof rawOutputValue !== "object") {
         if (strippedPart !== part) didChange = true;
         content.push(strippedPart);
+        continue;
+      }
+
+      // Earlier turns replay under the host's client rule, so a second turn
+      // sees no more of a result than the first one did.
+      const rule = structuredContentRuleOf(options.modelVisibleMcpToolResults);
+      if (
+        rule &&
+        Array.isArray((rawOutputValue as { content?: unknown }).content)
+      ) {
+        didChange = true;
+        content.push({
+          ...(strippedPart as Record<string, unknown>),
+          output: await projectToolResultByRule(
+            rawOutputValue as Parameters<typeof projectToolResultByRule>[0],
+            rule,
+            {
+              modelVisibleMcpToolResults: options.modelVisibleMcpToolResults,
+              readResource: linkedResourceReaderForPart(part, serverId, options),
+              abortSignal: options.abortSignal,
+            },
+          ),
+        });
         continue;
       }
 
@@ -324,21 +508,9 @@ export async function mapMcpImageToolOutputs(
         continue;
       }
 
-      const toolName = readToolName(part);
-      const metadataServerId = toolCallId
-        ? serverIdByToolCallId.get(toolCallId)
-        : undefined;
-      const resolvedServerId =
-        metadataServerId ??
-        (hasImageResourceLinkCandidate(rawOutputValue)
-          ? await options.resolveLinkedResourceServerId?.({
-              toolCallId,
-              toolName,
-            })
-          : undefined);
       const readResource = linkedResourceReaderForPart(
         part,
-        resolvedServerId,
+        serverId,
         options,
       );
       const modelOutput = readResource
@@ -437,12 +609,17 @@ export async function convertToMcpjamModelMessages(
   messages: Parameters<typeof convertToModelMessages>[0],
   options: McpToolResultModelOutputOptions = {},
 ): Promise<ModelMessage[]> {
+  const replayOptions = {
+    ...options,
+    readLinkedResource: undefined,
+    resolveLinkedResourceServerId: undefined,
+  };
   return mapMcpImageToolOutputs(
     wireSafeFileData(
       (await convertToModelMessages(messages, {
         convertDataPart: convertMcpjamDataPart as never,
       })) as ModelMessage[],
     ),
-    options,
+    replayOptions,
   );
 }

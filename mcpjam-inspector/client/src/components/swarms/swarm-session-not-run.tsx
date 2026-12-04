@@ -135,6 +135,31 @@ export function SwarmSessionNotRun({
   );
 }
 
+export function SwarmSessionAttemptFailure({
+  errorCode,
+  errorMessage,
+  modelId,
+}: {
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  modelId?: string;
+}) {
+  return (
+    <div
+      className="shrink-0 px-4 pt-2"
+      data-testid="swarm-session-attempt-failure"
+    >
+      <ErrorCard
+        error={describeSwarmAttemptFailure(
+          errorMessage,
+          errorCode,
+          providerLabelForModelId(modelId),
+        )}
+      />
+    </div>
+  );
+}
+
 /**
  * Why a wave's sessions never ran, in one sentence, for the Findings summary.
  *
