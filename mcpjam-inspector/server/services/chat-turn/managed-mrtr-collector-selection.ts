@@ -9,6 +9,7 @@ type ManagedMrtrCollectorSources = {
     organizationId?: string | null,
   ) => MrtrInputCollector | undefined;
   harnessUrlCapable: boolean;
+  localForm?: (serverId: string) => MrtrInputCollector | undefined;
 };
 
 export function createManagedMrtrCollectorSelection(
@@ -44,7 +45,7 @@ export function createManagedMrtrCollectorSelection(
         return harnessCollector;
       }
       urlCapabilityByConnection.delete(key);
-      return undefined;
+      return sources.localForm?.(serverId);
     },
     urlCapableForConnection(serverId: string, connectionId?: string) {
       return urlCapabilityByConnection.get(connectionId ?? serverId) === true;

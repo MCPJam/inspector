@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import http from "node:http";
-import { NodeStreamableHTTPServerTransport, toNodeHandler } from "@modelcontextprotocol/node";
-import { McpServer } from "@modelcontextprotocol/server";
+import {
+  NodeStreamableHTTPServerTransport,
+  toNodeHandler,
+} from "@modelcontextprotocol/node";
+import {
+  createMcpHandler,
+  inputRequired,
+  McpServer,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -26,10 +33,65 @@ import {
 
 const clientCapabilities = { elicitation: { form: {} } };
 const requestedSchema = {
-  type: "object",
+  type: "object" as const,
   properties: { date: { type: "string" } },
   required: ["date"],
 };
+
+const wireRequestState = "test+opaque/= \u2603\n";
+
+async function createJulyFixture() {
+  const legs: unknown[] = [];
+  const handler = createMcpHandler(() => {
+    const mcp = new McpServer(
+      { name: "july-elicitation", version: "1" },
+      { capabilities: { tools: {} } },
+    );
+    mcp.registerTool("ask", {}, async ({ mcpReq }) => {
+      if (mcpReq.inputResponses) {
+        return { content: [{ type: "text" as const, text: "One result" }] };
+      }
+      return inputRequired({
+        requestState: wireRequestState,
+        inputRequests: {
+          "first/input": inputRequired.elicit({
+            message: "Choose a date",
+            requestedSchema,
+          }),
+          "second:input": inputRequired.elicit({
+            message: "Confirm the date",
+            requestedSchema,
+          }),
+        },
+      });
+    });
+    return mcp;
+  });
+  const server = http.createServer(
+    toNodeHandler({
+      async fetch(request, options) {
+        if (request.method === "POST") {
+          const message = await request.clone().json();
+          if (message.method === "tools/call") legs.push(message.params);
+        }
+        return handler.fetch(request, options);
+      },
+    }),
+  );
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string")
+    throw new Error("Missing July fixture port");
+  return {
+    legs,
+    url: `http://127.0.0.1:${address.port}/mcp`,
+    close: async () => {
+      await handler.close();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
 
 async function createSyntheticMcpFixture() {
   let cancelRequest: (() => void) | undefined;
@@ -260,6 +322,103 @@ function respond(
 }
 
 describe("managed elicitation through MCPClientManager and synthetic MCP transport", () => {
+  it.each([undefined, "2026-07-28"])(
+    "drives private July forms over HTTP and continues only once (pin: %s)",
+    async (mcpProtocolVersion) => {
+      const served = await createJulyFixture();
+      const owner = { chatSessionId: "a", turnId: "turn-a", compareId: "left" };
+      const turn = createManagedElicitationTurn(owner);
+      const other = createManagedElicitationTurn({
+        ...owner,
+        compareId: "right",
+      });
+      const manager = new MCPClientManager();
+      const responderApp = responseApp(manager);
+      const collector = turn.managed.collectorForServer?.("synthetic");
+      if (!collector) throw new Error("Missing private form collector");
+      manager.setMrtrInputCollector("synthetic", collector);
+      try {
+        await manager.connectToServer("synthetic", {
+          url: served.url,
+          mcpProtocolVersion,
+          clientCapabilities,
+        });
+        expect(manager.getInitializationInfo("synthetic")?.protocolVersion).toBe(
+          "2026-07-28",
+        );
+        const tool = manager.executeTool("synthetic", "ask", {});
+        // Observe immediately so a failing connection cannot reject unhandled
+        // while this test is waiting on the stream.
+        const result = tool.then((value) => value, (error: unknown) => error);
+        const first = (await turn.parts.next()).data;
+        if (first.kind !== "request") throw new Error("Expected first form");
+        expect(first).toMatchObject({ owner, origin: "mrtr", message: "Choose a date" });
+        expect(first).not.toHaveProperty("requestState");
+        expect(served.legs).toHaveLength(1);
+        expect(served.legs[0]).not.toHaveProperty("inputResponses");
+        expect(other.parts.events).toHaveLength(0);
+        for (const wrongOwner of [
+          { ...owner, chatSessionId: "b" },
+          { ...owner, turnId: "turn-b" },
+          { ...owner, compareId: "right" },
+        ]) {
+          expect((await respond(responderApp, first.requestId, "decline", undefined, wrongOwner)).status).toBe(404);
+        }
+        expect((await respond(responderApp, first.requestId, "accept", { date: "2027-01-15" }, owner)).status).toBe(200);
+        expect((await respond(responderApp, first.requestId, "cancel", undefined, owner)).status).toBe(404);
+        expect((await turn.parts.next()).data).toMatchObject({ kind: "completed" });
+        const second = (await turn.parts.next()).data;
+        if (second.kind !== "request") throw new Error("Expected sibling form");
+        expect(second).toMatchObject({ owner, origin: "mrtr", message: "Confirm the date" });
+        expect(second.requestId).not.toBe(first.requestId);
+        expect(served.legs).toHaveLength(1);
+        expect((await respond(responderApp, second.requestId, "decline", undefined, owner)).status).toBe(200);
+
+        expect(await result).toMatchObject({ content: [{ type: "text", text: "One result" }] });
+        expect(served.legs).toHaveLength(2);
+        expect(served.legs[1]).toMatchObject({
+          name: "ask",
+          requestState: wireRequestState,
+          inputResponses: {
+            "first/input": { action: "accept", content: { date: "2027-01-15" } },
+            "second:input": { action: "decline" },
+          },
+        });
+        expect((await turn.parts.next()).data).toMatchObject({
+          kind: "completed",
+          requestId: second.requestId,
+          owner,
+        });
+        expect(turn.parts.events.map(({ data }) => data.kind)).toEqual([
+          "request", "completed", "request", "completed",
+        ]);
+
+        const interruptedResult = manager.executeTool("synthetic", "ask", {}).then(
+          (value) => value,
+          (error: unknown) => error,
+        );
+        const interrupted = (await turn.parts.next()).data;
+        if (interrupted.kind !== "request") throw new Error("Expected a new form");
+        await turn.resources.dispose();
+        expect((await turn.parts.next()).data).toMatchObject({
+          kind: "aborted",
+          requestId: interrupted.requestId,
+          owner,
+        });
+        expect((await respond(responderApp, interrupted.requestId, "cancel", undefined, owner)).status).toBe(404);
+        expect(await interruptedResult).toBeInstanceOf(Error);
+        expect(served.legs).toHaveLength(3);
+        expect(served.legs[2]).not.toHaveProperty("inputResponses");
+        expect(other.parts.events).toHaveLength(0);
+      } finally {
+        await turn.resources.dispose();
+        await other.resources.dispose();
+        await manager.disconnectAllServers();
+        await served.close();
+      }
+    },
+  );
+
   it("advertises form on initial and fixed managed connects, and routes each outcome once", async () => {
     const served = await createSyntheticMcpFixture();
     const initial = resolveManagedElicitation({
