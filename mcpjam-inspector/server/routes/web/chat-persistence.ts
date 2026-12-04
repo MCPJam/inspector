@@ -1,4 +1,4 @@
-import { isPersistRetryHandle, MAX_PERSIST_RETRY_HANDLE_CHARS } from "../../../shared/persist-receipt.js";
+import { HOSTED_PERSIST_RETRY_PREFIX, isPersistRetryHandle, MAX_PERSIST_RETRY_HANDLE_CHARS } from "../../../shared/persist-receipt.js";
 import { abortable } from "../../services/sessionSimulation/target-discovery.js";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -46,6 +46,8 @@ routes.post("/", async (c) => {
       return token;
     };
     let handle = body.retryHandle;
+    if (handle?.startsWith(HOSTED_PERSIST_RETRY_PREFIX))
+      await authorize(AbortSignal.timeout(10_000));
     if (!handle) {
       await authorize(AbortSignal.timeout(10_000));
       const outcome = await completedTurnPersistence.findInterrupted(owner);
@@ -80,11 +82,18 @@ routes.post("/", async (c) => {
       },
       !body.retryHandle,
     );
-    if (result === "missing")
+    if (result === "missing") {
+      // Another recovery can settle and close the handle after our lookup.
+      if (!body.retryHandle) {
+        const settled = await completedTurnPersistence.findInterrupted(owner);
+        if (settled && (settled.outcome !== "failed" || !settled.retryHandle))
+          return c.json(buildPersistReceiptData(settled, body));
+      }
       return c.json({ error: "This reply can no longer be saved here." }, 404);
+    }
     if (result === "busy")
       return c.json({ error: "This reply is already being saved." }, 409);
-    if (!body.retryHandle && retryableIngest(result))
+    if (result === "pending" || (!body.retryHandle && retryableIngest(result)))
       return c.json({ pending: true }, 202);
     return c.json(buildPersistReceiptData(result, body));
   } catch (error) {

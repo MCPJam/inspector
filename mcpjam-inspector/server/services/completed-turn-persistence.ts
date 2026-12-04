@@ -22,7 +22,23 @@ export function retryableIngest(outcome: PersistChatOutcome): boolean {
   return status === undefined || status < 400 || status >= 500 || [401, 408, 425, 429].includes(status);
 }
 
+function preserveCommitEvidence(outcome: PersistChatOutcome, previous?: PersistChatOutcome): PersistChatOutcome {
+  if (!previous || !("commitDisposition" in previous)) return outcome;
+  const earlierCommit = previous.commitDisposition;
+  if ((earlierCommit === "committed" || earlierCommit === "unknown") &&
+    (outcome.outcome === "failed" || outcome.outcome === "conflict" || outcome.outcome === "skipped") &&
+    outcome.commitDisposition !== "committed") {
+    return { ...outcome, commitDisposition: earlierCommit };
+  }
+  return outcome;
+}
+
 export type InterruptedTurnOwner = CompletedTurnOwner & { chatSessionId: string; turnId: string };
+type InterruptedReceipt = {
+  outcome: PersistChatOutcome;
+  expiresAt: number;
+  pending?: { lease?: InterruptedTurnLease };
+};
 type RecordEntry = CompletedTurnOwner & {
   body: string;
   bytes: number;
@@ -46,7 +62,7 @@ export class CompletedTurnPersistence {
   private hostedRetries = new Set<string>();
   // Local recovery stays with this process. Hosted recovery also publishes the
   // receipt to the shared backend so the same request ID works on any replica.
-  private interrupted = new Map<string, { outcome: PersistChatOutcome; expiresAt: number }>();
+  private interrupted = new Map<string, InterruptedReceipt>();
 
   async rememberInterrupted(owner: InterruptedTurnOwner, outcome: PersistChatOutcome, lease?: InterruptedTurnLease) {
     const key = JSON.stringify([owner.subject, owner.projectId, owner.chatSessionId, owner.turnId]);
@@ -57,7 +73,12 @@ export class CompletedTurnPersistence {
       const oldest = this.interrupted.keys().next();
       if (!oldest.done) this.interrupted.delete(oldest.value);
     }
-    this.interrupted.set(key, { outcome, expiresAt: Date.now() + COMPLETED_TURN_RETRY_TTL_MS });
+    const entry: InterruptedReceipt = {
+      outcome,
+      expiresAt: Date.now() + COMPLETED_TURN_RETRY_TTL_MS,
+      ...(HOSTED_MODE ? { pending: { lease } } : {}),
+    };
+    this.interrupted.set(key, entry);
     if (HOSTED_MODE) {
       // Hosted tickets carry the encrypted ingest. Cap how many remain in memory.
       let retained = 0;
@@ -65,21 +86,35 @@ export class CompletedTurnPersistence {
         if (entry.outcome.outcome !== "failed" || !entry.outcome.retryHandle) continue;
         if (++retained > MAX_RECORDS) {
           const { retryHandle, retryProjectId, ...failure } = entry.outcome;
-          this.interrupted.set(id, { ...entry, outcome: failure });
+          this.interrupted.set(id, { outcome: failure, expiresAt: entry.expiresAt });
         }
       }
-      await writeHostedInterruptedSave(owner, outcome, lease);
+      const registered = await this.publishInterrupted(owner, entry);
+      // The browser may poll another replica. Retry registration here before
+      // relying on a later poll to repair a transient failure.
+      if (!registered && outcome.outcome === "failed" && outcome.retryHandle)
+        return this.publishInterrupted(owner, entry);
+      return registered;
     }
+    return true;
   }
 
   async findInterrupted(owner: InterruptedTurnOwner) {
-    return (HOSTED_MODE ? await readHostedInterruptedSave(owner) : undefined)
-      ?? this.interruptedOutcome(owner);
+    const entry = this.interruptedEntry(owner);
+    if (!HOSTED_MODE) return entry?.outcome;
+    if (entry?.pending && !(await this.publishInterrupted(owner, entry))) return;
+    return readHostedInterruptedSave(owner);
   }
 
-  private interruptedOutcome(owner: InterruptedTurnOwner): PersistChatOutcome | undefined {
+  private async publishInterrupted(owner: InterruptedTurnOwner, entry: InterruptedReceipt) {
+    const confirmed = await writeHostedInterruptedSave(owner, entry.outcome, entry.pending?.lease);
+    if (confirmed) entry.pending = undefined;
+    return confirmed;
+  }
+
+  private interruptedEntry(owner: InterruptedTurnOwner): InterruptedReceipt | undefined {
     const entry = this.interrupted.get(JSON.stringify([owner.subject, owner.projectId, owner.chatSessionId, owner.turnId]));
-    return entry && entry.expiresAt > Date.now() ? entry.outcome : undefined;
+    return entry && entry.expiresAt > Date.now() ? entry : undefined;
   }
 
   register(
@@ -87,8 +122,9 @@ export class CompletedTurnPersistence {
     body: string,
     chatSessionId: string,
     turnId: string,
+    interrupted = false,
   ): string | undefined {
-    if (HOSTED_MODE) return createCompletedTurnTicket({ ...owner, chatSessionId, turnId }, body);
+    if (HOSTED_MODE) return createCompletedTurnTicket({ ...owner, chatSessionId, turnId }, body, interrupted);
     const bytes = Buffer.byteLength(body);
     const records = [...this.records.values()];
     const own = records.filter((record) => record.subject === owner.subject);
@@ -153,23 +189,23 @@ export class CompletedTurnPersistence {
     owner: CompletedTurnOwner & { chatSessionId: string; turnId: string },
     persist: (body: string, signal: AbortSignal) => Promise<PersistChatOutcome>,
     interrupted = false,
-  ): Promise<PersistChatOutcome | "missing" | "busy"> {
+  ): Promise<PersistChatOutcome | "missing" | "busy" | "pending"> {
     if (id.startsWith(HOSTED_PERSIST_RETRY_PREFIX)) {
-      const body = readCompletedTurnTicket(id, owner);
-      if (body === undefined) return "missing";
+      const ticket = readCompletedTurnTicket(id, owner);
+      if (!ticket) return "missing";
       if (this.hostedRetries.has(id)) return "busy";
       this.hostedRetries.add(id);
       try {
         const cached = await this.findInterrupted(owner);
+        const recovering = interrupted || ticket.interrupted;
+        if (recovering && !cached) return "pending";
+        if (cached?.outcome === "saved" || cached?.outcome === "duplicate") return cached;
         const previous = cached?.outcome === "failed" && cached.retryHandle === id ? cached : undefined;
-        let outcome = await persist(body, AbortSignal.timeout(10_000));
-        const earlierCommit = previous?.commitDisposition;
-        if (earlierCommit && earlierCommit !== "not-committed" &&
-          (outcome.outcome === "failed" || outcome.outcome === "conflict" || outcome.outcome === "skipped") &&
-          outcome.commitDisposition !== "committed") {
-          outcome = { ...outcome, commitDisposition: earlierCommit };
-        }
-        if ((interrupted || previous) && !retryableIngest(outcome)) await this.rememberInterrupted(owner, outcome);
+        const outcome = preserveCommitEvidence(
+          await persist(ticket.body, AbortSignal.timeout(10_000)), previous,
+        );
+        if ((recovering || previous) && !retryableIngest(outcome) &&
+            !(await this.rememberInterrupted(owner, outcome))) return "pending";
         return outcome;
       } finally {
         this.hostedRetries.delete(id);
@@ -198,9 +234,10 @@ export class CompletedTurnPersistence {
     // A non-cooperative callback remains charged to capacity until it settles.
     void work.then(settled, settled);
     try {
-      const outcome = await abortable(work, record.controller.signal);
-      const previous = this.interruptedOutcome(owner);
+      let outcome = await abortable(work, record.controller.signal);
+      const previous = this.interruptedEntry(owner)?.outcome;
       if (interrupted || (previous?.outcome === "failed" && previous.retryHandle === id)) {
+        outcome = preserveCommitEvidence(outcome, previous);
         if (retryableIngest(outcome)) return outcome;
         await this.rememberInterrupted(owner, outcome);
       }

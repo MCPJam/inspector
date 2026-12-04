@@ -274,58 +274,83 @@ it("returns a terminal receipt without ingest when the stopped request skipped i
   expect(bodies).toHaveLength(0);
 });
 
-it("recovers a hosted stop by request ID on a different Inspector replica", async () => {
-  mocks.hosted = true;
-  vi.stubEnv("HISTORY_PROVENANCE_SECRET", "a-hosted-history-secret-for-cross-replica-retry-tests");
-  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "a-hosted-service-token-for-retry-tests");
-  const sharedReceipts = new Map<string, object>();
-  const fetchService = vi.fn<typeof fetch>(async (input, init) => {
-    if (String(input).endsWith("/internal/v1/interrupted-chat-save")) {
-      expect(new Headers(init?.headers).get("x-inspector-service-token")).toBe("a-hosted-service-token-for-retry-tests");
-      const body = JSON.parse(String(init?.body));
-      const key = JSON.stringify(body.owner);
-      if (body.operation === "write") sharedReceipts.set(key, body.receipt);
-      return body.operation === "read" && sharedReceipts.has(key)
-        ? Response.json(sharedReceipts.get(key))
-        : new Response(null, { status: 204 });
+it.each(["none", "before commit", "after commit"] as const)(
+  "recovers a hosted stop on a different replica with lost settlement acknowledgment: %s",
+  async (lostSettlement) => {
+    mocks.hosted = true;
+    vi.stubEnv("HISTORY_PROVENANCE_SECRET", "a-hosted-history-secret-for-cross-replica-retry-tests");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "a-hosted-service-token-for-retry-tests");
+    const sharedReceipts = new Map<string, object>();
+    let loseRegistration = true;
+    let loseSettlement = lostSettlement !== "none";
+    const fetchService = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input).endsWith("/internal/v1/interrupted-chat-save")) {
+        expect(new Headers(init?.headers).get("x-inspector-service-token")).toBe("a-hosted-service-token-for-retry-tests");
+        const body = JSON.parse(String(init?.body));
+        const key = JSON.stringify(body.owner);
+        if (body.operation === "write") {
+          if (body.receipt.outcome === "failed" && loseRegistration)
+            return new Response(null, { status: 503 });
+          if (body.receipt.outcome === "saved" && loseSettlement) {
+            loseSettlement = false;
+            if (lostSettlement === "after commit") sharedReceipts.set(key, body.receipt);
+            throw new TypeError("response lost");
+          }
+          sharedReceipts.set(key, body.receipt);
+        }
+        return body.operation === "read" && sharedReceipts.has(key)
+          ? Response.json(sharedReceipts.get(key))
+          : new Response(null, { status: 204 });
+      }
+      if (String(input).endsWith("/web/authorize-project")) {
+        return mocks.membership
+          ? Response.json({ chatEnvironments: true })
+          : Response.json({ error: "No access" }, { status: 403 });
+      }
+      expect(input).toBe("https://convex.test/ingest-chat");
+      bodies.push(String(init?.body));
+      return Response.json({ version: 2 });
+    });
+    vi.stubGlobal("fetch", fetchService);
+    const scope = { projectId: "project", chatSessionId: "chat", turnId: "hosted-cross-replica" };
+    const owner = { subject: "actor", ...scope };
+    const origin = new CompletedTurnPersistence();
+    const retryHandle = origin.register(owner, '{"scrubbed":"turn body"}', scope.chatSessionId, scope.turnId, true);
+    expect(retryHandle).toBeDefined();
+    const initialReceipt = { outcome: "failed", failureKind: "http_error", status: 401, retryHandle } as const;
+    expect(await origin.rememberInterrupted(owner, initialReceipt)).toBe(false);
+    const recover = (actor: string, handle?: string) => app.request("/api/web/chat-persistence", {
+      method: "POST",
+      headers: { authorization: `Bearer fresh-${actor}`, "content-type": "application/json" },
+      body: JSON.stringify({ ...scope, retryHandle: handle }),
+    });
+    expect((await recover(owner.subject)).status).toBe(202);
+    expect((await recover(owner.subject, retryHandle)).status).toBe(202);
+    expect(bodies).toHaveLength(0);
+    loseRegistration = false;
+    expect(await origin.findInterrupted(owner)).toMatchObject(initialReceipt);
+    const other = await recover("another-actor");
+    expect(other.status, await other.text()).toBe(202);
+    mocks.membership = false;
+    fetchService.mockClear();
+    expect((await recover(owner.subject)).status).toBe(403);
+    expect(fetchService).toHaveBeenCalledTimes(1);
+    expect(bodies).toHaveLength(0);
+    mocks.membership = true;
+    const attempt = await recover(owner.subject);
+    if (lostSettlement !== "none") {
+      expect(attempt.status).toBe(202);
+      expect(await attempt.json()).toEqual({ pending: true });
     }
-    if (String(input).endsWith("/web/authorize-project")) {
-      return mocks.membership
-        ? Response.json({ chatEnvironments: true })
-        : Response.json({ error: "No access" }, { status: 403 });
-    }
-    expect(input).toBe("https://convex.test/ingest-chat");
-    bodies.push(String(init?.body));
-    return Response.json({ version: 2 });
-  });
-  vi.stubGlobal("fetch", fetchService);
-  const scope = { projectId: "project", chatSessionId: "chat", turnId: "hosted-cross-replica" };
-  const owner = { subject: "actor", ...scope };
-  const origin = new CompletedTurnPersistence();
-  const retryHandle = origin.register(owner, '{"scrubbed":"turn body"}', scope.chatSessionId, scope.turnId);
-  expect(retryHandle).toBeDefined();
-  await origin.rememberInterrupted(owner, { outcome: "failed", failureKind: "http_error", status: 401, retryHandle });
-  const recover = (actor: string) => app.request("/api/web/chat-persistence", {
-    method: "POST",
-    headers: { authorization: `Bearer fresh-${actor}`, "content-type": "application/json" },
-    body: JSON.stringify(scope),
-  });
-  const other = await recover("another-actor");
-  expect(other.status, await other.text()).toBe(202);
-  mocks.membership = false;
-  fetchService.mockClear();
-  expect((await recover(owner.subject)).status).toBe(403);
-  expect(fetchService).toHaveBeenCalledTimes(1);
-  expect(bodies).toHaveLength(0);
-  mocks.membership = true;
-  const result = await recover(owner.subject);
-  expect(result.status).toBe(200);
-  expect(await result.json()).toMatchObject({ outcome: "saved", version: 2 });
-  expect(await (await recover(owner.subject)).json()).toMatchObject({ outcome: "saved" });
-  expect(bodies).toEqual(['{"scrubbed":"turn body"}']);
-});
+    const result = lostSettlement === "none" ? attempt : await recover(owner.subject);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ outcome: "saved", version: 2 });
+    expect(await (await recover(owner.subject)).json()).toMatchObject({ outcome: "saved" });
+    expect(bodies).toEqual(['{"scrubbed":"turn body"}']);
+  },
+);
 
-it("returns the explicit save receipt on later stopped-turn lookups without reingesting", async () => {
+it("returns the explicit save receipt on concurrent and later stopped-turn lookups without reingesting", async () => {
   const scope = { projectId: "project", chatSessionId: "chat", turnId: "stopped-explicit-save" };
   const owner = { ...scope, subject: "actor" };
   const retryHandle = completedTurnPersistence.register(owner, "{}", scope.chatSessionId, scope.turnId);
@@ -339,9 +364,19 @@ it("returns the explicit save receipt on later stopped-turn lookups without rein
       headers: { authorization: `Bearer fresh-${actor}`, "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-  const fromRetry = await request({ ...scope, retryHandle });
-  expect(fromRetry.status).toBe(200);
-  const receipt = await fromRetry.json();
+  const lookup = completedTurnPersistence.findInterrupted.bind(completedTurnPersistence);
+  const saveWhileReading = vi.spyOn(completedTurnPersistence, "findInterrupted")
+    .mockImplementationOnce(async (id) => {
+      const staleReceipt = await lookup(id);
+      const fromRetry = await request({ ...scope, retryHandle });
+      expect(fromRetry.status).toBe(200);
+      expect(await fromRetry.json()).toMatchObject({ outcome: "saved", version: 2 });
+      return staleReceipt;
+    });
+  const concurrent = await request(scope);
+  saveWhileReading.mockRestore();
+  expect(concurrent.status).toBe(200);
+  const receipt = await concurrent.json();
   expect(receipt).toMatchObject({ outcome: "saved", version: 2 });
   const fromLookup = await request(scope);
   expect(fromLookup.status).toBe(200);
@@ -399,6 +434,19 @@ it("reauthorizes a hosted interrupted ingest and saves the same bytes after disc
 it("recovers a hosted Stop by its request ID after the save authorization refresh fails", async () => {
   mocks.hosted = true;
   vi.stubEnv("HISTORY_PROVENANCE_SECRET", "fixture shared hosted signing key long enough");
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture shared Inspector service token");
+  const originalFetch = vi.mocked(fetch).getMockImplementation()!;
+  const receipts = new Map<string, unknown>();
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    if (!String(input).endsWith("/internal/v1/interrupted-chat-save"))
+      return originalFetch(input, init);
+    const body = JSON.parse(String(init?.body));
+    const key = JSON.stringify(body.owner);
+    if (body.operation === "write") receipts.set(key, body.receipt);
+    if (body.operation === "read" && receipts.has(key))
+      return Response.json(receipts.get(key));
+    return new Response(null, { status: 204 });
+  });
   const scope = { projectId: "project", chatSessionId: "chat", turnId: "stopped-hosted-refresh-failed" };
   const refreshInterruptedAuthorization = vi.fn(async () => {
     throw new Error("Refresh unavailable");

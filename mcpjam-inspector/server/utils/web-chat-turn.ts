@@ -2217,10 +2217,12 @@ export async function streamChatTurn(
     abortSignal: runtime.abortSignal,
     onConversationComplete,
     ...(interruptedSaveOwner ? {
-      onInterruptedSaveSkipped: (turnId: string) => completedTurnPersistence.rememberInterrupted(
-        { ...interruptedSaveOwner, turnId },
-        { outcome: "skipped" },
-      ),
+      onInterruptedSaveSkipped: async (turnId: string) => {
+        await completedTurnPersistence.rememberInterrupted(
+          { ...interruptedSaveOwner, turnId },
+          { outcome: "skipped" },
+        );
+      },
     } : {}),
     onStreamComplete: async (turnResult) => {
       if (turnResult?.state === "awaiting") {

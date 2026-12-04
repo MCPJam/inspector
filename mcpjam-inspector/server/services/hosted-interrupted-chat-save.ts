@@ -49,7 +49,7 @@ async function call(
         receipt: z.infer<typeof receipt>;
         lease?: InterruptedTurnLease;
       },
-): Promise<PersistChatOutcome | undefined> {
+): Promise<PersistChatOutcome | true | undefined> {
   const convexUrl = process.env.CONVEX_HTTP_URL;
   const serviceToken = getServiceCredential();
   if (!convexUrl || !serviceToken) return;
@@ -67,8 +67,9 @@ async function call(
         signal: AbortSignal.timeout(3_000),
       },
     );
-    if (response.status === 204) return;
+    if (response.status === 204) return request.operation === "write" ? true : undefined;
     if (!response.ok) throw new Error(`Backend returned ${response.status}`);
+    if (request.operation === "write") throw new Error("Unexpected receipt write response");
     const result = receipt.parse(await response.json());
     return result.outcome === "failed" && result.retryHandle
       ? { ...result, retryProjectId: request.owner.projectId }
@@ -84,21 +85,23 @@ async function call(
   }
 }
 
-export function readHostedInterruptedSave(owner: InterruptedTurnOwner) {
-  return call({ operation: "read", owner });
+export async function readHostedInterruptedSave(owner: InterruptedTurnOwner) {
+  const result = await call({ operation: "read", owner });
+  return result === true ? undefined : result;
 }
 
 export async function writeHostedInterruptedSave(
   owner: InterruptedTurnOwner,
   outcome: PersistChatOutcome,
   lease?: InterruptedTurnLease,
-): Promise<void> {
-  if (outcome.outcome !== "not-attempted") {
-    await call({
+): Promise<boolean> {
+  if (outcome.outcome === "not-attempted") return true;
+  return (
+    (await call({
       operation: "write",
       owner,
       receipt: receipt.parse(outcome),
       lease,
-    });
-  }
+    })) === true
+  );
 }

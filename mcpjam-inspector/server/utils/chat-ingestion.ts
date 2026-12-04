@@ -982,7 +982,7 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
         });
       }
     }
-    const retryHandle = completedTurnPersistence.register(options.retryOwner, body, options.chatSessionId, options.turnTrace.turnId);
+    const retryHandle = completedTurnPersistence.register(options.retryOwner, body, options.chatSessionId, options.turnTrace.turnId, options.turnTrace.finishReason === "interrupted");
     return retryHandle ? { ...outcome, retryHandle, retryProjectId: options.retryOwner.projectId } : outcome;
   };
 

@@ -5455,6 +5455,16 @@ export async function runHarnessTurn(
       finalPersistFailureRetainsHarnessLease = true;
       await markRetainedTurnUnknownAfterPersistFailure(outcome, markUnknown, reportMarkError);
     };
+    const reconcileInterruptedSave = async (outcome: PersistChatOutcome | void) => {
+      // Saving history cannot settle a call still running on the server.
+      if (hasUnsettledAction || !mustRetainHarnessLease(true)) return;
+      if (outcome?.outcome === "saved" || (outcome?.outcome === "duplicate" && !capturedHarnessCommit)) {
+        if (!discardLocalState) await releaseHarnessLease?.();
+      } else {
+        await fenceFailedSave(outcome);
+      }
+    };
+    let localInterruptedRetry: Promise<PersistChatOutcome | void> | undefined;
     if (interruptedSaveContext) {
       const {
         requestId: interruptedRequestId,
@@ -5489,10 +5499,18 @@ export async function runHarnessTurn(
           capturedTurnResult,
           ...(recoverableLease ? [recoverableLease] : []),
         );
-        // Stop ended generation. The separate, bounded transcript retry may
-        // still receive fresh authorization while the browser reads its receipt.
-        interruptedOutcome = await finishPendingPersist(outcome, receiptWriter, receipt);
-        if (interruptedOutcome) writePersistReceipt(receiptWriter, interruptedOutcome, receipt);
+        const pending = finishPendingPersist(outcome, receiptWriter, receipt);
+        if (!HOSTED_MODE && receiptWriter && outcome?.outcome === "failed" && outcome.retryHandle) {
+          // The recovery request returns its own receipt. Let the UI stream and
+          // connection close while holding the lane for that bounded retry.
+          localInterruptedRetry = pending.catch((error): PersistChatOutcome => {
+            reportMarkError(error);
+            return { outcome: "failed", failureKind: "exception" };
+          });
+        } else {
+          interruptedOutcome = await pending;
+          if (interruptedOutcome) writePersistReceipt(receiptWriter, interruptedOutcome, receipt);
+        }
       } catch (error) {
         interruptedOutcome = { outcome: "failed", failureKind: "exception" };
         writePersistReceipt(receiptWriter, interruptedOutcome, receipt);
@@ -5500,18 +5518,7 @@ export async function runHarnessTurn(
           errorName: error instanceof Error ? error.name : typeof error,
         });
       }
-      // Saving history cannot settle a call still running on the server.
-      if (!hasUnsettledAction && mustRetainHarnessLease(true)) {
-        const persistProvesCommit =
-          interruptedOutcome?.outcome === "saved" ||
-          (interruptedOutcome?.outcome === "duplicate" &&
-            !capturedHarnessCommit);
-        if (!persistProvesCommit) {
-          await fenceFailedSave(interruptedOutcome);
-        } else if (!discardLocalState) {
-          await releaseHarnessLease?.();
-        }
-      }
+      if (!localInterruptedRetry) await reconcileInterruptedSave(interruptedOutcome);
     }
 
     // A turn paused on approval is saved like a completed one (the emulated
@@ -5611,7 +5618,7 @@ export async function runHarnessTurn(
     // on BOTH stream paths (UI onFinish + inline finally). Idempotent, and a no-op
     // on non-continuity turns (releaseHarnessLease is undefined).
     if ((!sessionEstablished || (discardLocalState && !localStateCommitted)) &&
-      !mustRetainHarnessLease()) {
+      (!localInterruptedRetry || !mustRetainHarnessLease(true)) && !mustRetainHarnessLease()) {
       await releaseHarnessLease?.();
     }
     // Mirror the emulated engine (mcpjam-stream-handler.ts): a cleanup/teardown
@@ -5624,6 +5631,9 @@ export async function runHarnessTurn(
         "[harness] error while running stream cleanup",
         cleanupError,
       );
+    }
+    if (localInterruptedRetry) {
+      void localInterruptedRetry.then(reconcileInterruptedSave).catch(reportMarkError);
     }
   };
 

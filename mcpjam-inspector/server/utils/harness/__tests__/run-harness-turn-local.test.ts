@@ -1021,13 +1021,16 @@ describe("runHarnessTurn local continuity", () => {
         retryOwner: owner, authorizationFailure: { status: 401 }, turnTrace: trace, sessionMessages: history,
       }));
     const onToolCall = vi.fn(() => stop.abort());
+    const onStreamComplete = vi.fn();
     const result = await runHarnessTurn(localOptions({
       messages, abortSignal: stop.signal, harnessStartupRequestId: "local-request-1",
-      onToolCall, onConversationComplete,
+      onToolCall, onConversationComplete, onStreamComplete,
     }), "ui");
-    await result.response!.body!.cancel();
-    await vi.waitFor(() => expect(onConversationComplete).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(harnessState.teardown).toHaveBeenCalledOnce());
+    await result.response!.text();
+    expect(onStreamComplete).toHaveBeenCalledOnce();
+    expect(onConversationComplete).toHaveBeenCalledOnce();
+    expect(harnessState.teardown).toHaveBeenCalledOnce();
+    expect(savedBodies).toHaveLength(0);
     const { recover } = createStoppedTurnRecovery((url, init) => app.request(String(url), {
       ...init, headers: { "content-type": "application/json", authorization: "Bearer fresh-actor" },
     }), { open: () => undefined, failed: vi.fn() });
