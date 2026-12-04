@@ -67,6 +67,7 @@ export const MCP_CHECK_IDS = [
   "modern-server-discover",
   "modern-declared-list-answered",
   "modern-result-type-present",
+  "modern-result-type-known",
   "modern-cacheable-result-hints",
   // The caching utility as SHIPPED in 2026-07-28, which is deeper than the
   // original SEP-2549 reading `modern-cacheable-result-hints` encodes: six
@@ -101,10 +102,9 @@ export const MCP_CHECK_IDS = [
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
   // The one check whose subject is the RUN rather than a probe of its own: it
-  // sends nothing and grades every message the other families already made the
-  // server say against the revision's published JSON Schema. Both eras — each
-  // revision ships its own schema, so the requirement is the same statement on
-  // either wire and only the document changes.
+  // sends nothing and grades every message the other families made the server
+  // say against the revision's published JSON Schema. Both eras: each revision
+  // ships its own schema, so only the document changes.
   "wire-schema-valid",
 ] as const;
 
@@ -215,10 +215,9 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "capabilities-consistent": ["legacy", "modern"],
   "server-sse-polling-session": ["legacy"],
   "server-sse-streams-functional": ["legacy"],
-  // Client-to-server notifications, the GET stream endpoint, and sessions were
-  // all removed by 2026-07-28 (the revision even states that header
-  // requirements for a notification POST are undefined), so these three have
-  // nothing to assert on a modern run.
+  // Client-to-server notifications, the GET stream endpoint and sessions were
+  // all removed by 2026-07-28 (which leaves notification POST headers
+  // undefined), so these three have nothing to assert on a modern run.
   "notification-post-accepted": ["legacy"],
   "get-stream-or-405": ["legacy"],
   "session-id-visible-ascii": ["legacy"],
@@ -242,6 +241,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-server-discover": ["modern"],
   "modern-declared-list-answered": ["modern"],
   "modern-result-type-present": ["modern"],
+  "modern-result-type-known": ["modern"],
   "modern-cacheable-result-hints": ["modern"],
   "modern-cache-hint-coverage": ["modern"],
   "modern-cache-hint-values-valid": ["modern"],
