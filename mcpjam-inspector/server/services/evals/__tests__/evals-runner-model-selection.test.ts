@@ -268,27 +268,15 @@ describe("eval runner reads saved model selections", () => {
   }
 
   /**
-   * A refused case fails the way a missing API key always has: the case
-   * rejects before any iteration starts, and the suite counts it as failed.
+   * A refused case rejects before any iteration starts and the suite counts
+   * it as failed. A configuration refusal (the org's AI-key policy, a missing
+   * key or connection, a model that can't do what the case asks) is the
+   * user's to fix, so it is logged as a warning and never paged.
    */
-  async function expectRefused(pending: Promise<unknown>, code: string) {
-    const errorSpy = vi.spyOn(logger, "error");
-    await pending;
-    const refusal = errorSpy.mock.calls.find(
-      ([message]) => message === "[evals] Test case failed:",
-    )?.[1] as { name?: string; code?: string; message?: string } | undefined;
-    errorSpy.mockRestore();
-    expect(refusal?.name).toBe("ModelResolutionRefusalError");
-    expect(refusal?.code).toBe(code);
-    expect(refusal?.message).toMatch(new RegExp(`^${code}: `));
-  }
-
-  /**
-   * A refusal by the organization's AI-key policy fails the case the same
-   * way, but is logged as a warning: the org's own configuration working as
-   * designed is never paged.
-   */
-  async function expectPolicyRefused(pending: Promise<unknown>, code: string) {
+  async function expectConfigurationRefused(
+    pending: Promise<unknown>,
+    code: string,
+  ) {
     const errorSpy = vi.spyOn(logger, "error");
     const warnSpy = vi.spyOn(logger, "warn");
     await pending;
@@ -441,7 +429,7 @@ describe("eval runner reads saved model selections", () => {
 
   describe("scenario 4: org connection gone after save", () => {
     it("refuses credential_missing and never runs on MCPJam's key", async () => {
-      await expectRefused(
+      await expectConfigurationRefused(
         run(
           { model: SAME_ID, provider: "openrouter", selection: ORG_OPENROUTER },
           {
@@ -459,7 +447,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses credential_missing when the run has no organization to resolve it in", async () => {
-      await expectRefused(
+      await expectConfigurationRefused(
         run(
           { model: SAME_ID, provider: "openrouter", selection: ORG_OPENROUTER },
           { modelApiKeys: { openrouter: "sk-or-local" } },
@@ -578,7 +566,7 @@ describe("eval runner reads saved model selections", () => {
     };
 
     it("refuses the case once, before any /stream/org call, and does not page", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: AZURE_CATALOG.modelId,
@@ -634,7 +622,7 @@ describe("eval runner reads saved model selections", () => {
     };
 
     it("refuses an unlabelled case once, before any /stream/org call", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: AZURE_CATALOG.modelId,
@@ -652,7 +640,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses a case with a legacy selection once, before any /stream/org call", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: AZURE_CATALOG.modelId,
@@ -686,7 +674,7 @@ describe("eval runner reads saved model selections", () => {
     it("still refuses an unlabelled case when the organization's config failed to load", async () => {
       // The launch routes log a failed config read and pass none: an unknown
       // config is not a known absence of the Azure connection.
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           { model: AZURE_CATALOG.modelId, provider: "azure" },
           { orgModelConfigTarget: { projectId: "project-1" } },
@@ -715,7 +703,7 @@ describe("eval runner reads saved model selections", () => {
     it("refuses on the key policy first when the Azure connection isn't eligible", async () => {
       // `resolveLocalModelSelection`'s order: adding a deployment wouldn't
       // let this case run, so the deployment is not what it is refused for.
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           { model: AZURE_CATALOG.modelId, provider: "azure" },
           {
@@ -806,7 +794,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses a hosted selection with org_keys_required before any provider call", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           { model: SAME_ID, provider: "anthropic", selection: HOSTED },
           {
@@ -821,7 +809,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses a local selection even with the request's own key", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: "openai/gpt-4o",
@@ -847,7 +835,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses an org connection the backend calls ineligible", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           { model: SAME_ID, provider: "openrouter", selection: ORG_OPENROUTER },
           {
@@ -861,7 +849,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses an org connection the backend sent no verdict for (an older backend)", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           { model: "openai/gpt-5-mini", provider: "openai", selection: ORG_OPENAI },
           {
@@ -921,7 +909,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("refuses a legacy hosted-catalog case instead of running it on /stream", async () => {
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           { model: SAME_ID, provider: "anthropic" },
           {
@@ -953,7 +941,7 @@ describe("eval runner reads saved model selections", () => {
             )
           : createBackendStreamResponse(),
       );
-      await expectPolicyRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: "custom:acme:llama-3",
@@ -1060,7 +1048,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("without the local key: credential_missing, not the org key or the hosted twin", async () => {
-      await expectRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: "openai/gpt-4o",
@@ -1393,7 +1381,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("local: an effort the model has no control for fails the case, it does not run without it", async () => {
-      await expectRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: "openai/gpt-4o",
@@ -1411,7 +1399,7 @@ describe("eval runner reads saved model selections", () => {
     });
 
     it("a stored advancedConfig.reasoningEffort is refused, never run as if applied", async () => {
-      await expectRefused(
+      await expectConfigurationRefused(
         run(
           {
             model: "openai/gpt-5",

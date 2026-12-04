@@ -4945,8 +4945,8 @@ export const runEvalSuiteWithAiSdk = async ({
         ) {
           throw result.reason;
         }
-        // Test failed entirely - log error but continue. A refusal the
-        // organization fixes in its own settings is recorded, never paged.
+        // Test failed entirely - log error but continue. A refusal the user
+        // or organization fixes in its own settings is recorded, never paged.
         if (
           result.reason instanceof ModelResolutionRefusalError &&
           isOrgConfigurationRefusal(result.reason)
