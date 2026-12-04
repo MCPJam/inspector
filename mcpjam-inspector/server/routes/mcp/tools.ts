@@ -39,6 +39,7 @@ import {
   publishFinishedExecution,
   registerCompletedExecutionResultRoute,
   serializeTerminalExecutionError,
+  storeCompletedExecutionResult,
   type FinishedExecutionContext,
 } from "./completed-execution-results.js";
 
@@ -489,7 +490,18 @@ tools.post("/respond", async (c) => {
     if (next.kind === "done") {
       context.responseInProgress = false;
       context.resultDelivered = true;
-      deleteCompletedExecutionResult(context.id);
+      if (context.ownerSession) {
+        storeCompletedExecutionResult(context.id, {
+          ownerSession: context.ownerSession,
+          response: {
+            status: "completed",
+            result: next.result,
+            durationMs: getExecutionDurationMs(context),
+          },
+          serverId: context.serverId,
+          toolName: context.toolName,
+        });
+      }
       resetExecution(context, () =>
         c.mcpClientManager.clearElicitationHandler(context.serverId),
       );
@@ -526,8 +538,19 @@ tools.post("/respond", async (c) => {
     resetExecution(context, () =>
       c.mcpClientManager.clearElicitationHandler(context.serverId),
     );
-    const terminalExecutionFailure = context.finalError !== undefined;
-    if (terminalExecutionFailure) context.resultDelivered = true;
+    const finalError = context.finalError;
+    const terminalExecutionFailure = finalError !== undefined;
+    if (finalError) {
+      context.resultDelivered = true;
+      if (context.ownerSession) {
+        storeCompletedExecutionResult(context.id, {
+          ownerSession: context.ownerSession,
+          response: finalError,
+          serverId: context.serverId,
+          toolName: context.toolName,
+        });
+      }
+    }
     publishFinishedExecution(context, broadcastElicitation);
     stampErrorAuthChallenge(
       error,

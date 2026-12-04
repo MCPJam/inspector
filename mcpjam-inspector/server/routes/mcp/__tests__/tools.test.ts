@@ -314,55 +314,95 @@ describe("POST /api/mcp/tools/execute", () => {
       expect(manager.clearElicitationHandler).toHaveBeenCalledTimes(1);
     });
 
-    it("does not rebroadcast a terminal failure returned by response HTTP", async () => {
-      type Result = { content: { type: "text"; text: string }[] };
-      let failExecution!: (error: Error) => void;
-      manager.executeTool.mockImplementation(
-        () =>
-          new Promise<Result>((_resolve, reject) => {
-            failExecution = reject;
+    it.each(["completed", "failed"] as const)(
+      "retains a direct %s outcome for reconnect after the /respond reply is lost",
+      async (outcome) => {
+        type Result = { content: { type: "text"; text: string }[] };
+        let failExecution!: (error: Error) => void;
+        let finishExecution!: (result: Result) => void;
+        manager.executeTool.mockImplementation(
+          () =>
+            new Promise<Result>((resolve, reject) => {
+              finishExecution = resolve;
+              failExecution = reject;
+            }),
+        );
+        const ownerSession = "tab-response-error";
+        const executeResponsePromise = app.request("/api/mcp/tools/execute", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-MCP-Tools-Session": ownerSession,
+          },
+          body: JSON.stringify({
+            serverId: "test-server",
+            toolName: "book_table",
           }),
-      );
-      const ownerSession = "tab-response-error";
-      const executeResponsePromise = app.request("/api/mcp/tools/execute", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-MCP-Tools-Session": ownerSession,
-        },
-        body: JSON.stringify({ serverId: "test-server", toolName: "book_table" }),
-      });
-      await vi.waitFor(() => expect(manager.setElicitationHandler).toHaveBeenCalled());
-      const handler = manager.setElicitationHandler.mock.calls[0][1];
-      const pendingAnswer = handler({ message: "Choose a date" });
-      const executeResponse = await executeResponsePromise;
-      const { data } = await expectJson(executeResponse);
-      expect(executeResponse.status).toBe(202);
+        });
+        await vi.waitFor(() =>
+          expect(manager.setElicitationHandler).toHaveBeenCalled(),
+        );
+        const handler = manager.setElicitationHandler.mock.calls[0][1];
+        const pendingAnswer = handler({ message: "Choose a date" });
+        const executeResponse = await executeResponsePromise;
+        const { data } = await expectJson(executeResponse);
+        expect(executeResponse.status).toBe(202);
 
-      const responsePromise = postJson(app, "/api/mcp/tools/respond", {
-        executionId: data.executionId,
-        requestId: data.requestId,
-        response: { action: "accept", content: { date: "2027-01-15" } },
-      });
-      await expect(pendingAnswer).resolves.toMatchObject({ action: "accept" });
-      failExecution(new Error("tool failed after response"));
-      const response = await responsePromise;
-      expect(response.status).toBe(500);
-      await expectJson(response);
-      expect(response.headers.get("x-mcp-tools-terminal-failure")).toBe("true");
-
-      expect(mockBroadcastElicitation).not.toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "tool_execution_finished",
+        const responsePromise = postJson(app, "/api/mcp/tools/respond", {
           executionId: data.executionId,
-        }),
-      );
-      const cachedResult = await app.request(
-        `/api/mcp/tools/execution/${data.executionId}/result`,
-        { headers: { "X-MCP-Tools-Session": ownerSession } },
-      );
-      expect(cachedResult.status).toBe(404);
-    });
+          requestId: data.requestId,
+          response: { action: "accept", content: { date: "2027-01-15" } },
+        });
+        await expect(pendingAnswer).resolves.toMatchObject({ action: "accept" });
+        if (outcome === "completed") {
+          finishExecution({ content: [{ type: "text", text: "Booked" }] });
+        } else {
+          failExecution(new Error("tool failed after response"));
+        }
+        const directReply = await responsePromise;
+        expect(directReply.status).toBe(outcome === "completed" ? 200 : 500);
+        if (outcome === "failed") {
+          expect(
+            directReply.headers.get("x-mcp-tools-terminal-failure"),
+          ).toBe("true");
+        }
+
+        expect(mockBroadcastElicitation).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "tool_execution_finished",
+            executionId: data.executionId,
+          }),
+        );
+        const resultPath =
+          "/api/mcp/tools/execution/" + data.executionId + "/result";
+        const lostGet = await app.request(resultPath, {
+          headers: { "X-MCP-Tools-Session": ownerSession },
+        });
+        expect(lostGet.status).toBe(200);
+        const recoverable = await app.request(resultPath, {
+          headers: { "X-MCP-Tools-Session": ownerSession },
+        });
+        expect(recoverable.status).toBe(200);
+        const body = await recoverable.json();
+        expect(body).toMatchObject(
+          outcome === "completed"
+            ? {
+                status: "completed",
+                result: { content: [{ text: "Booked" }] },
+              }
+            : { status: "failed", error: "tool failed after response" },
+        );
+        const repeated = await app.request(resultPath, {
+          headers: { "X-MCP-Tools-Session": ownerSession },
+        });
+        expect(repeated.status).toBe(200);
+        expect(await repeated.json()).toEqual(body);
+        const otherOwner = await app.request(resultPath, {
+          headers: { "X-MCP-Tools-Session": "another-tab" },
+        });
+        expect(otherOwner.status).toBe(404);
+      },
+    );
 
     it("returns a late terminal result only to its originating tool session", async () => {
       type Result = { content: { type: "text"; text: string }[] };

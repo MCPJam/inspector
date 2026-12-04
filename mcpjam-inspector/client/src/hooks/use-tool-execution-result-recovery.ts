@@ -196,7 +196,9 @@ export function useToolExecutionResultRecovery(handlerRef: {
     [handlerRef],
   );
   const retrievePending = useCallback((signal?: AbortSignal) => {
+    if (!signal || signal.aborted) return;
     for (const executionId of pending.current.keys()) {
+      retryAttempts.current.delete(executionId);
       void retrieve(executionId, signal);
     }
   }, [retrieve]);
