@@ -16,6 +16,12 @@ const mockState = vi.hoisted(() => ({
   getGuestSessionRefusal: vi.fn(() => null as { until: number } | null),
   reportCaught: vi.fn(),
   hostedMode: false,
+  runtimeWorkosApiHostname: undefined as string | undefined,
+}));
+
+vi.mock("@/lib/runtime-config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/runtime-config")>()),
+  getRuntimeWorkosApiHostname: () => mockState.runtimeWorkosApiHostname,
 }));
 
 vi.mock("@workos-inc/authkit-react", () => ({
@@ -51,6 +57,7 @@ describe("useUnifiedConvexAuth", () => {
     mockState.getCachedGuestSession.mockReturnValue(null);
     mockState.getGuestSessionRefusal.mockReturnValue(null);
     mockState.hostedMode = false;
+    mockState.runtimeWorkosApiHostname = undefined;
     useSessionRefreshStore.setState({
       status: "idle",
       kind: null,
@@ -754,6 +761,43 @@ describe("useUnifiedConvexAuth", () => {
         },
       );
       expect(onLocalServerUnreachable).toHaveBeenCalledTimes(1);
+    });
+
+    // With a WorkOS API hostname configured, AuthKit skips the local proxy and
+    // calls WorkOS directly, so a rejected fetch is a network or CORS failure
+    // against WorkOS, not the local server going away.
+    it("keeps a WorkOS refresh sent to a remote API hostname on the default policy", async () => {
+      mockState.runtimeWorkosApiHostname = "auth.mcpjam.com";
+      mockState.workos.user = { id: "user-1" };
+      mockState.workos.getAccessToken.mockRejectedValue(
+        new TypeError("Failed to fetch"),
+      );
+      const onLocalServerUnreachable = vi.fn();
+
+      const result = await mountGuest();
+
+      let pending: Promise<string | null>;
+      await act(async () => {
+        pending = result.current.fetchAccessToken({ onLocalServerUnreachable });
+        await vi.advanceTimersByTimeAsync(500 + 1500 + 3000);
+      });
+
+      await act(async () => {
+        await expect(pending).resolves.toBeNull();
+      });
+      expect(mockState.reportCaught).toHaveBeenCalledWith(
+        new Error("workos_token_refresh failed"),
+        {
+          source: "workos_token_refresh",
+          level: "warning",
+          extra: {
+            attempts: 4,
+            errorName: "TypeError",
+            code: "guest_session/unreachable",
+          },
+        },
+      );
+      expect(onLocalServerUnreachable).not.toHaveBeenCalled();
     });
 
     // authkit also throws without a status when another tab holds the refresh

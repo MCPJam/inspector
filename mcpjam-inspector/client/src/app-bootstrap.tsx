@@ -47,7 +47,6 @@ import {
 import { useUnifiedConvexAuth } from "./lib/unified-convex-auth";
 import {
   getRuntimeConvexUrl,
-  getRuntimeWorkosApiHostname,
   getRuntimeWorkosClientId,
 } from "./lib/runtime-config";
 import {
@@ -90,7 +89,7 @@ import { DbUserReadyProvider } from "./contexts/db-user-ready-context";
 import { LegalAcceptanceGate } from "./components/legal/LegalAcceptanceGate";
 import {
   clearLegacyWorkosRefreshTokenStorage,
-  resolveWorkosClientOptions,
+  resolveAppWorkosClientOptions,
   WORKOS_DEV_MODE,
 } from "./lib/workos-authkit-config";
 
@@ -235,10 +234,7 @@ if (isInIframe) {
     getRuntimeWorkosClientId() ??
     (import.meta.env.VITE_WORKOS_CLIENT_ID as string | undefined) ??
     "";
-  const handoffRuntimeApiHostname = getRuntimeWorkosApiHostname();
-  const handoffWorkosOptions = handoffRuntimeApiHostname
-    ? { apiHostname: handoffRuntimeApiHostname }
-    : resolveWorkosClientOptions(import.meta.env, window.location, HOSTED_MODE);
+  const handoffWorkosOptions = resolveAppWorkosClientOptions();
   root.render(
     <StrictMode>
       <AuthKitProvider
@@ -375,17 +371,7 @@ if (isInIframe) {
     );
   }
 
-  // A runtime hostname takes the same precedence an explicit
-  // `VITE_WORKOS_API_HOSTNAME` has inside `resolveWorkosClientOptions`: it
-  // overrides the local-proxy derivation rather than merging with it.
-  const runtimeWorkosApiHostname = getRuntimeWorkosApiHostname();
-  const workosClientOptions = runtimeWorkosApiHostname
-    ? { apiHostname: runtimeWorkosApiHostname }
-    : resolveWorkosClientOptions(
-        import.meta.env,
-        typeof window === "undefined" ? undefined : window.location,
-        HOSTED_MODE,
-      );
+  const workosClientOptions = resolveAppWorkosClientOptions();
   clearLegacyWorkosRefreshTokenStorage();
 
   // INVARIANT: this MUST stay below the `refreshBufferInterval` passed to

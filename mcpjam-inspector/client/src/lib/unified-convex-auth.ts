@@ -13,6 +13,10 @@ import { pauseQueriesBeforeAuthClear } from "@/lib/auth/pause-queries-before-aut
 import { reportCaught } from "@/lib/error-reporting";
 import { useSessionRefreshStore } from "@/stores/session-refresh-store";
 import {
+  authkitTargetsPageOrigin,
+  resolveAppWorkosClientOptions,
+} from "@/lib/workos-authkit-config";
+import {
   forceRefreshGuestSessionOrThrow,
   getCachedGuestSession,
   getOrCreateGuestSessionOrThrow,
@@ -123,24 +127,30 @@ async function fetchTokenWithRetry(
   try {
     const failure = guestFailureExtra(lastError);
     // A throw with no status never got an answer. On a self-hosted install
-    // both refreshes go to this tab's own loopback server (the guest mint, and
-    // AuthKit through the server's `/user_management` proxy unless a WorkOS
-    // API hostname overrides it, which npx installs do not), so that is the
-    // local inspector process being gone (npx killed, laptop asleep), not the
-    // guest authority or WorkOS failing: still a Sentry event, but a `routine`
-    // one the paging rule skips, in its own issue so the real ones keep their
-    // "new" and "regressed" transitions. AuthKit also throws without a status
-    // when its cross-tab refresh lock times out, so a WorkOS failure counts
-    // only when `fetch` itself rejected.
+    // the guest mint goes to this tab's own loopback server, and so does
+    // AuthKit when it is pointed at that server's `/user_management` proxy,
+    // so that is the local inspector process being gone (npx killed, laptop
+    // asleep), not the guest authority or WorkOS failing: still a Sentry
+    // event, but a `routine` one the paging rule skips, in its own issue so
+    // the real ones keep their "new" and "regressed" transitions. AuthKit
+    // calls WorkOS directly when a hostname is configured or the page is on
+    // a loopback address the proxy default does not cover, and it throws
+    // without a status when its cross-tab refresh lock times out, so a WorkOS
+    // failure counts only when `fetch` itself rejected against this origin.
     const unanswered =
       lastError !== undefined && failure.httpStatus === undefined;
     const localServerUnreachable =
       unanswered &&
-      (opts.mode === "guest" ||
-        (opts.mode === "workos" && thrownName(lastError) === "TypeError")) &&
       !HOSTED_MODE &&
       typeof window !== "undefined" &&
-      isLoopbackOAuthUrl(window.location.origin);
+      isLoopbackOAuthUrl(window.location.origin) &&
+      (opts.mode === "guest" ||
+        (opts.mode === "workos" &&
+          thrownName(lastError) === "TypeError" &&
+          authkitTargetsPageOrigin(
+            resolveAppWorkosClientOptions(),
+            window.location,
+          )));
     if (localServerUnreachable) opts.request?.onLocalServerUnreachable?.();
     reportCaught(
       new Error(`${opts.source} ${lastError ? "failed" : "returned no token"}`),

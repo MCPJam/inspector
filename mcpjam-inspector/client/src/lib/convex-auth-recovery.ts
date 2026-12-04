@@ -192,7 +192,9 @@ export function installConvexAuthRecovery(client: ConvexReactClient): void {
               }
             },
             onLocalServerUnreachable: () => {
-              if (isCurrent() && episode) episode.localServerUnreachable = true;
+              if (isCurrent() && !superseded() && episode) {
+                episode.localServerUnreachable = true;
+              }
             },
           });
         } catch {
