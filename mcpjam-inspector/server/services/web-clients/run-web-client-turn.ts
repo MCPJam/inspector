@@ -37,10 +37,8 @@ import {
   type HarnessPolicyBlockRecord,
 } from "../../utils/harness/harness-proxy-policy-enforcement.js";
 import { chatgptWebPageModule } from "../../utils/harness/real-ui/chatgpt-web.js";
-import {
-  MCPJAM_CONNECTOR_PREFIX,
-  claudeWebPageModule,
-} from "../../utils/harness/real-ui/claude-web.js";
+import { claudeWebPageModule } from "../../utils/harness/real-ui/claude-web.js";
+import { MCPJAM_CONNECTOR_PREFIX } from "../../utils/harness/real-ui/mcpjam-connector.js";
 import {
   driveRealUiTurn,
   type RealUiTurnResult,
@@ -49,6 +47,7 @@ import {
   RealUiError,
   type PendingStep,
   type RealUiFailure,
+  type RealUiConnector,
   type RealUiPageModule,
 } from "../../utils/harness/real-ui/page-module.js";
 import type { PageDriver } from "../../utils/harness/real-ui/page-driver.js";
@@ -341,9 +340,9 @@ export async function runWebClientTurn(
     webAccountId = account.webAccountId;
     const recalled = input.thread && threads.recall(input.thread, account.webAccountId);
     const continueUrl = recalled && "conversationUrl" in recalled ? recalled.conversationUrl : undefined;
-    const connectors: Array<{ name: string; url: string }> = [];
+    const connectors: RealUiConnector[] = [];
     for (const serverId of input.serverIds) {
-      const { connectorId } = await env.ensureConnector({
+      const { connectorId, auth } = await env.ensureConnector({
         projectId: input.projectId,
         webAccountId: account.webAccountId,
         serverId,
@@ -353,6 +352,7 @@ export async function runWebClientTurn(
       connectors.push({
         name: webConnectorName(serverId),
         url: new URL(webConnectorPath(connectorId), env.publicBaseUrl).href,
+        ...(auth ? { auth } : {}),
       });
     }
     // One deadline for both waits, so a busy local profile never adds its own

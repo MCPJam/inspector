@@ -663,9 +663,16 @@ describe("chatgpt.com", () => {
         [`/backend-api/conversation/${id}`]: {
           mapping: {
             a: { message: { author: { role: "user" }, content: { content_type: "text", parts: ["say hello"] }, create_time: 1 } },
-            b: { message: { author: { role: "assistant" }, recipient: "fixture.echo", content: { parts: [""] }, create_time: 2 } },
+            b: {
+              message: {
+                author: { role: "assistant" },
+                recipient: "api_tool.call_tool",
+                content: { content_type: "code", text: JSON.stringify({ path: "/MCPJam orders 1a2b3c4d/link_1/echo", args: {} }) },
+                create_time: 2,
+              },
+            },
             c: { message: { author: { role: "tool" }, content: { parts: ["echo: hello"] }, create_time: 3 } },
-            d: { message: { author: { role: "assistant" }, recipient: "all", content: { parts: ["It said hello."] }, create_time: 4 } },
+            d: { message: { author: { role: "assistant" }, recipient: "all", content: { content_type: "text", parts: ["It said hello."] }, create_time: 4 } },
           },
         },
       },
@@ -686,9 +693,9 @@ describe("chatgpt.com", () => {
         url: `https://chatgpt.com/c/${id}`,
         // The hosted browser reads an element's text, as the Playwright one does.
         texts: {
-          '[data-message-author-role="user"]': "say hello",
-          '[data-message-author-role="assistant"]': "Calling echo",
-          '[data-message-author-role="assistant"] >> nth=-1': 'It said "hello".',
+          '[data-message-author-role="user"], [data-user-message-bubble="true"]': "say hello",
+          '[data-message-author-role="assistant"], [data-chatgpt-assistant-response]': "Calling echo",
+          '[data-message-author-role="assistant"], [data-chatgpt-assistant-response] >> nth=-1': 'It said "hello".',
         },
       }),
       kind: "hosted",
@@ -719,7 +726,7 @@ describe("chatgpt.com", () => {
       kind: "hosted",
       canEvaluate: false,
       async readText(selector) {
-        if (selector === '[data-message-author-role="assistant"] >> nth=-1') {
+        if (selector === '[data-message-author-role="assistant"], [data-chatgpt-assistant-response] >> nth=-1') {
           await base.navigate(`https://chatgpt.com/c/${other}`);
           return "the other chat's reply";
         }
@@ -834,12 +841,6 @@ describe("chatgpt.com's connector step", () => {
   const connector = { name: "MCPJam orders", url: "https://inspector.example/mcp/abc" };
   const composer = '[contenteditable="true"][aria-label="Ask ChatGPT"]';
   const current = { [composer]: "" };
-  const installed = 'role=link[name="MCPJam orders"s]';
-  const pluginSettings = {
-    ...current, [installed]: connector.name,
-    'role=button[name="Add"s]': "Add", 'role=link[name="Settings"s]': "Settings",
-    'role=link[name="View details"s]': "View details",
-  };
 
   it("reads the hosted account email from Settings with the sidebar collapsed", async () => {
     const email = "review@example.org";
@@ -862,63 +863,43 @@ describe("chatgpt.com's connector step", () => {
     expect(await driver.url()).toBe("https://chatgpt.com/");
   });
 
-  it("checks the installed plugin address in Settings before reusing it", async () => {
-    const shown = `main >> text="${connector.url}"`;
-    const driver = cannedDriver({ url: "https://chatgpt.com/", texts: { ...pluginSettings, [shown]: connector.url } });
-    await chatgptWebPageModule.ensureConnector(driver, connector, { timeoutMs: 500 });
-    expect(driver.click).toHaveBeenCalledWith('role=link[name="Settings"s]');
-    expect(driver.type).not.toHaveBeenCalled();
-    const other = cannedDriver({ url: "https://chatgpt.com/", texts: pluginSettings });
-    await expect(chatgptWebPageModule.ensureConnector(other, connector, { timeoutMs: 500 }))
-      .rejects.toMatchObject({ failure: { kind: "connector_failed" } });
-  });
-
-  it("leaves ChatGPT's trust checkbox for the person setting up the server", async () => {
-    const driver = cannedDriver({ url: "https://chatgpt.com/", texts: {
-      ...current, 'role=button[name="Add"s]': "Add",
-      'role=menuitem[name="Add custom MCP server"s]': "Add custom MCP server",
-      'role=dialog >> role=textbox[name="Name"s]': "",
-      'role=dialog >> role=checkbox[name="I understand and want to continue"s][checked=false]': "",
-    } });
-    await expect(chatgptWebPageModule.ensureConnector(driver, connector, { timeoutMs: 500 }))
-      .rejects.toMatchObject({ failure: { kind: "needs_sign_in", reason: "consent" } });
-    expect(driver.type).toHaveBeenLastCalledWith('role=dialog >> role=textbox[name="Server URL"s]', connector.url);
-    expect(driver.click).toHaveBeenCalledTimes(2);
-  });
-
-  it("selects the named plugin in the current composer", async () => {
+  it("mentions the named plugin in the current composer, and stops when no mention shows", async () => {
     const item = 'role=button[name="MCPJam orders MCPJam orders"s]';
-    const driver = cannedDriver({ url: "https://chatgpt.com/", texts: { ...current, [item]: connector.name } });
+    const mention = `${composer} [app-mention-display-name="MCPJam orders"]`;
+    const driver = cannedDriver({ url: "https://chatgpt.com/", texts: { ...current, [item]: connector.name, [mention]: connector.name } });
     await chatgptWebPageModule.enableConnector(driver, connector.name, { timeoutMs: 500 });
     expect(vi.mocked(driver.click).mock.calls).toEqual([['role=button[name="Add files and more"s]'], [item]]);
+    const unmentioned = cannedDriver({ url: "https://chatgpt.com/", texts: { ...current, [item]: connector.name } });
+    // A timed-out wait, which the turn reports as a changed page.
+    await expect(chatgptWebPageModule.enableConnector(unmentioned, connector.name, { timeoutMs: 300 })).rejects.toThrow(
+      /the plugin's mention in the composer/,
+    );
   });
 
-  it("adds one through Plugins, then Add custom MCP server, and waits for it to install", async () => {
-    const installed = 'role=link[name="MCPJam orders"s]';
-    const create = 'role=dialog >> role=button[name="Create as a plugin"s]';
-    const fixture = cannedDriver({ url: "https://chatgpt.com/", texts: {
-      ...current, 'role=button[name="Add"s]': "Add",
-      'role=menuitem[name="Add custom MCP server"s]': "Add custom MCP server",
-      'role=dialog >> role=textbox[name="Name"s]': "",
-    } });
-    let created = false;
-    const driver: PageDriver = {
-      ...fixture,
-      click: vi.fn(async (target: string) => {
-        if (target === create) created = true;
-      }),
-      readText: async (target) => (created && target === installed ? connector.name : fixture.readText(target)),
-    };
-    await chatgptWebPageModule.ensureConnector(driver, connector, { timeoutMs: 1_000 });
-    expect(vi.mocked(driver.click).mock.calls.map(([selector]) => selector)).toEqual([
-      'role=button[name="Add"s]',
-      'role=menuitem[name="Add custom MCP server"s]',
-      create,
-    ]);
-    expect(vi.mocked(fixture.type).mock.calls).toEqual([
-      ['role=dialog >> role=textbox[name="Name"s]', connector.name],
-      ['role=dialog >> role=textbox[name="Server URL"s]', connector.url],
-    ]);
+  it("refuses a browser that can only replace a field, before any plugin on the account changes", async () => {
+    const driver = cannedDriver({ url: "https://chatgpt.com/", texts: current });
+    await expect(chatgptWebPageModule.ensureConnector(driver, connector, { timeoutMs: 500 })).rejects.toMatchObject({
+      failure: { kind: "driver", step: "connector" },
+    });
+    expect(await driver.url()).toBe("https://chatgpt.com/");
+    expect(driver.click).not.toHaveBeenCalled();
+  });
+
+  it("types the prompt after the plugins' mentions, and checks the composer ends with it", async () => {
+    const fixture = cannedDriver({ url: "https://chatgpt.com/", texts: { [composer]: "@\nMCPJam orders say hello" } });
+    const typeAtEnd = vi.fn(async () => undefined);
+    const driver: PageDriver = { ...fixture, typeAtEnd, url: async () => "https://chatgpt.com/c/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" };
+    const userMessage = '[data-message-author-role="user"], [data-user-message-bubble="true"]';
+    const sent: PageDriver = { ...driver, readText: async (target) => (target === userMessage ? "MCPJam orders say hello" : fixture.readText(target)) };
+    await chatgptWebPageModule.send(sent, "say hello", { timeoutMs: 1_000 });
+    expect(typeAtEnd).toHaveBeenCalledWith(composer, "say hello");
+    expect(fixture.type).not.toHaveBeenCalled();
+    // "hello" alone ends the same text but isn't the whole prompt.
+    const partial = cannedDriver({ url: "https://chatgpt.com/", texts: { [composer]: "MCPJam orders xsay hello" } });
+    await expect(chatgptWebPageModule.send({ ...partial, typeAtEnd }, "say hello", { timeoutMs: 500 })).rejects.toMatchObject({
+      failure: { kind: "page_changed", step: "send" },
+    });
+    expect(partial.click).not.toHaveBeenCalled();
   });
 
   it("sends with the composer's Send button and waits for the chat to open", async () => {
@@ -932,13 +913,27 @@ describe("chatgpt.com's connector step", () => {
       }),
       url: async () => (sent ? chat : "https://chatgpt.com/"),
       readText: async (target) =>
-        sent && target === '[data-message-author-role="user"]' ? "say hello" : fixture.readText(target),
+        (sent && target === '[data-message-author-role="user"], [data-user-message-bubble="true"]') ||
+        target === composer
+          ? "say hello"
+          : fixture.readText(target),
     };
     await expect(chatgptWebPageModule.send(driver, "say hello", { timeoutMs: 1_000 })).resolves.toEqual({
       conversationUrl: chat,
     });
     expect(fixture.type).toHaveBeenCalledWith(composer, "say hello");
-    expect(vi.mocked(driver.click).mock.calls).toEqual([['role=button[name="Send"s]']]);
+    // The live composer's button is aria-label "Send".
+    expect(vi.mocked(driver.click).mock.calls).toEqual([
+      ['[data-testid="send-button"], button[aria-label="Send prompt"], button[aria-label="Send"]'],
+    ]);
+  });
+
+  it("sends nothing when the composer didn't take the exact prompt", async () => {
+    const fixture = cannedDriver({ url: "https://chatgpt.com/", texts: { [composer]: "say hel" } });
+    await expect(chatgptWebPageModule.send(fixture, "say hello", { timeoutMs: 1_000 })).rejects.toMatchObject({
+      failure: { kind: "page_changed", step: "send" },
+    });
+    expect(fixture.click).not.toHaveBeenCalled();
   });
 });
 
