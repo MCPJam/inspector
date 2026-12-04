@@ -29776,6 +29776,10 @@
         "properties": {
           "retry": {
             "$ref": "#/components/schemas/SwarmJudgeRetry"
+          },
+          "limitationExplained": {
+            "type": "boolean",
+            "description": "On a completed grade: whether the session said correctly that the server cannot do what was asked. Beside the verdict, never part of it. Absent on grades made before the mark."
           }
         }
       },

@@ -56,5 +56,11 @@ export interface PlatformSwarmJudgeRetry {
 /** A session's goal-completion grade. Keys other than these are undocumented. */
 export interface PlatformSessionGoalScore {
   retry?: PlatformSwarmJudgeRetry;
+  /**
+   * On a completed grade: whether the session said correctly that the server
+   * cannot do what was asked. Beside the verdict, never part of it. Absent on
+   * grades made before the mark.
+   */
+  limitationExplained?: boolean;
   [key: string]: unknown;
 }
