@@ -36,9 +36,12 @@ export interface PlatformClimb {
 
 export interface PlatformClimbMove {
   key: string;
-  before: number | null;
-  after: number | null;
-  total?: number;
+  /** Left out when the run has no number for the target. */
+  before?: number;
+  after?: number;
+  /** Iterations counted in each run, for the rate targets. */
+  beforeTotal?: number;
+  afterTotal?: number;
   change: "better" | "worse" | "same" | "not_compared";
 }
 

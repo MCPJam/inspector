@@ -29,7 +29,7 @@ export const formatBaseline = (target: ClimbTarget, n?: TargetNumber) =>
   formatNumber(target.kind, n?.value, n?.total);
 
 export const formatMove = (target: ClimbTarget, m: Move, side: "before" | "after") =>
-  formatNumber(target.kind, m[side], m.total);
+  formatNumber(target.kind, m[side], side === "before" ? m.beforeTotal : m.afterTotal);
 
 export const CHANGE_WORD: Record<Move["change"], string> = {
   better: "Better",

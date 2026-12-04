@@ -35,7 +35,10 @@ export type Move = {
   key: string;
   before?: number;
   after?: number;
-  total?: number;
+  // Iterations counted in the run before and after; they differ when a run
+  // loses iterations to errors.
+  beforeTotal?: number;
+  afterTotal?: number;
   change: "better" | "worse" | "same" | "not_compared";
 };
 

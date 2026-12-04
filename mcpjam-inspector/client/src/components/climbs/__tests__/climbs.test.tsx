@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import type { ClimbDetail, ClimbDoc } from "../climb-api";
@@ -70,8 +70,8 @@ const detail: ClimbDetail = {
       reasons: ["other_target_worse"],
       decidedBy: "rule",
       moves: [
-        { key: "pass_rate", before: 75, after: 70, total: 90, change: "worse" },
-        { key: "finding:f1", before: 5, after: 2, total: 90, change: "better" },
+        { key: "pass_rate", before: 75, after: 70, beforeTotal: 90, afterTotal: 88, change: "worse" },
+        { key: "finding:f1", before: 5, after: 2, beforeTotal: 90, afterTotal: 88, change: "better" },
         { key: "tokens", change: "not_compared" },
       ],
     },
@@ -144,6 +144,10 @@ describe("ClimbPage", () => {
     expect(screen.getByText("Better")).toBeTruthy();
     expect(screen.getByText("Not compared")).toBeTruthy();
     expect(screen.getByText(/Another watched target got worse/)).toBeTruthy();
+    // Each side shows its own run's count of iterations.
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText("75 of 90 iterations")).toBeTruthy();
+    expect(table.getByText("70 of 88 iterations")).toBeTruthy();
   });
 
   it.each([
