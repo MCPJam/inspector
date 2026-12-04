@@ -40,6 +40,7 @@ import {
   conformanceInputResponsesSchema,
   conformanceTaskOverridesSchema,
   conformanceProbeFields,
+  oauthInsufficientScopeProbeSchema,
 } from "../shared/conformance-probes";
 import { authorizeServer, toHttpConfig } from "./auth.js";
 import { mockTransportOf } from "../../utils/mock-servers.js";
@@ -527,6 +528,7 @@ const oauthStartSchema = z
     callbackOrigin: z.string().optional(),
     /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
     readinessIds: z.array(z.enum(MCP_OAUTH_READINESS_IDS)).optional(),
+    insufficientScopeProbe: oauthInsufficientScopeProbeSchema.optional(),
   })
   .passthrough(); // project/guest fields pass through to resolveHostedHttpConfig
 
@@ -582,6 +584,7 @@ conformanceWeb.post("/oauth/start", async (c) =>
         )}/oauth/callback/debug`,
         oauthProfile: parsed.oauthProfile,
         readinessIds: parsed.readinessIds,
+        insufficientScopeProbe: parsed.insufficientScopeProbe,
         owner: principalKey(c),
         ...(convexBearer
           ? {

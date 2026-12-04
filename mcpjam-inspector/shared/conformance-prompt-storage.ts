@@ -11,6 +11,7 @@ export type StoredConformanceProbe = Omit<
 > & {
   arguments?: string;
   inputResponses?: string;
+  scope?: string;
 };
 
 export type StoredConformanceProbes = Partial<

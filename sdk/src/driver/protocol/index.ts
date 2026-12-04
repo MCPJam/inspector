@@ -5,6 +5,8 @@ import { appsTasksConformanceMethods } from "./conformance-apps-tasks.js";
 import { evalMethods } from "./evals.js";
 import { eventsMethods } from "./events.js";
 import { hostCompatMethods } from "./host-compat.js";
+import { oauthEmulationMethods } from "./oauth-emulation.js";
+import { museReadinessMethods } from "./muse-readiness.js";
 import { gateMethods } from "./gates.js";
 import { functionMethods } from "./functions.js";
 import { reportingMethods } from "./reporting.js";
@@ -50,6 +52,8 @@ export const protocolMethods = {
   ...evalMethods,
   ...eventsMethods,
   ...hostCompatMethods,
+  ...oauthEmulationMethods,
+  ...museReadinessMethods,
   ...gateMethods,
   ...functionMethods,
   ...reportingMethods,

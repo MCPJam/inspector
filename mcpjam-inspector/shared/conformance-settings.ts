@@ -90,7 +90,10 @@ export interface ConformanceProbes {
   /** The logging-capability check's tool, used instead of `logProbe`. */
   loggingCapabilityProbe?: ConformanceProbe;
   promptOverrides?: ConformancePromptOverrides;
+  insufficientScopeProbe?: InsufficientScopeProbe;
 }
+
+export type InsufficientScopeProbe = ConformanceProbe & { scope?: string };
 
 /**
  * The checks a run covers. A missing list runs the whole suite, so a check
@@ -176,6 +179,7 @@ export type ConformanceProbeKey = Exclude<
   | "logLevelOverride"
   | "loggingCapabilityProbe"
   | "promptOverrides"
+  | "insufficientScopeProbe"
 >;
 
 export const PROBE_KEYS = [
@@ -184,7 +188,11 @@ export const PROBE_KEYS = [
   "toolCallProbe",
   "tasksProbe",
 ] as const;
-const STORED_PROBE_KEYS = [...PROBE_KEYS, "loggingCapabilityProbe"] as const;
+const STORED_PROBE_KEYS = [
+  ...PROBE_KEYS,
+  "loggingCapabilityProbe",
+  "insufficientScopeProbe",
+] as const;
 
 type ProtocolProbeKey = Exclude<ConformanceProbeKey, "tasksProbe">;
 
@@ -551,6 +559,9 @@ export function probesAfterRun(
   const capabilityProbe = capabilityProbeRan
     ? draft.loggingCapabilityProbe
     : saved.loggingCapabilityProbe;
+  // OAuth runs every check as one flow: the suite's choice is kept if it ran.
+  const scopeProbe = (picked?.oauth === false ? saved : draft)
+    .insufficientScopeProbe;
   return {
     ...Object.fromEntries(
       PROBE_KEYS.flatMap((key) => {
@@ -569,6 +580,7 @@ export function probesAfterRun(
     ...(Object.keys(promptOverrides).length > 0
       ? { promptOverrides }
       : {}),
+    ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
   } as ConformanceProbes;
 }
 
@@ -738,6 +750,8 @@ export function encodeStoredProbes(
   for (const key of STORED_PROBE_KEYS) {
     const probe = inputs[key];
     if (!probe) continue;
+    // The backend refuses a blank tool: a scope typed alone stays unsaved.
+    if (key === "insufficientScopeProbe" && !probe.toolName.trim()) continue;
     const { arguments: args, inputResponses, ...fields } = probe;
     stored[key] = {
       ...fields,

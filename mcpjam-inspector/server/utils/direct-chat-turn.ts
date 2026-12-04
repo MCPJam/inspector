@@ -1198,6 +1198,7 @@ export interface DirectChatTurnHeadlessResult {
   turnTrace: PersistedTurnTrace;
   /** True if the abort signal fired mid-turn. The caller should drop the result on true. */
   aborted: boolean;
+  streamError?: unknown;
 }
 
 /**
@@ -1230,6 +1231,7 @@ export async function consumeDirectChatTurnHeadless(
       // and streaming produce the identical PersistedTurnTrace.
       turnTrace: buildDirectChatTurnTrace(handle, finishReason),
       aborted: handle.isAborted(),
+      streamError: handle.lastStreamError(),
     };
   } catch (error) {
     // Every accessor above rejects with `NoOutputGeneratedError` once the

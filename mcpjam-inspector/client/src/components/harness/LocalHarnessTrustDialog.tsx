@@ -59,6 +59,8 @@ export interface LocalHarnessTrustDialogProps {
     workspaceGrantId: string;
     displayRoot: string;
   } | null>;
+  /** First-time project setup uses the folder selected in this dialog. */
+  onSetup?: (workspaceGrantId: string) => void;
   /**
    * Warm path: the runtime is already verified, so Allow awaits the grant and
    * the original send continues. Cold path: setup starts and this is not
@@ -83,6 +85,7 @@ export function LocalHarnessTrustDialog({
   scopeKey,
   trigger,
   onPickWorkspace,
+  onSetup,
   onAuthorized,
 }: LocalHarnessTrustDialogProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -121,26 +124,21 @@ export function LocalHarnessTrustDialog({
 
   const primaryLabel = runtimeVerified ? "Allow" : "Install & allow";
 
-  const useSuggestedIfNeeded = async (): Promise<boolean> => {
-    if (controller.workspace !== null) return true;
-    if (suggested === null) return false;
-    const result = await controller.chooseWorkspace({ useSuggested: true });
-    if (!result.ok) {
-      setError(result.message);
-      return false;
-    }
-    return true;
-  };
-
   const handleApprove = async () => {
     if (!canApprove || availability === null || expectedPack === null) return;
     setWorking(true);
     setError(null);
     try {
-      if (!(await useSuggestedIfNeeded())) {
-        setError(
-          `Choose a folder for ${name} to work in before allowing it.`,
-        );
+      const selection = controller.workspace
+        ? { ok: true as const, workspace: controller.workspace }
+        : await controller.chooseWorkspace({ useSuggested: true });
+      if (!selection.ok) {
+        setError(selection.message);
+        return;
+      }
+      if (onSetup) {
+        onOpenChange(false);
+        onSetup(selection.workspace.workspaceGrantId);
         return;
       }
       // Recorded HERE — what was shown, at the moment it was agreed to. The

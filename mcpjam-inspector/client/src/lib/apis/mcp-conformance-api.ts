@@ -11,6 +11,7 @@ import type {
   MCPTasksReadinessId,
   MCPTasksConformanceResult,
   McpProtocolVersion,
+  OAuthInsufficientScopeProbe,
   ConformanceResult as OAuthConformanceResult,
 } from "@mcpjam/sdk";
 import { isHostedMode, runByMode } from "@/lib/apis/mode-client";
@@ -72,6 +73,8 @@ export interface OAuthStartInput extends ConformanceRunBudget {
   callbackOrigin?: string;
   /** The advice to report; absent reports all of it, empty none. */
   readinessIds?: MCPOAuthReadinessId[];
+  /** The tool and scope for `oauth_insufficient_scope_403`. */
+  insufficientScopeProbe?: OAuthInsufficientScopeProbe;
 }
 
 // ── Public API ──────────────────────────────────────────────────────────
@@ -208,6 +211,9 @@ export async function startOAuthConformance(
         oauthProfile: input.oauthProfile,
         callbackOrigin: input.callbackOrigin,
         ...(input.readinessIds ? { readinessIds: input.readinessIds } : {}),
+        ...(input.insufficientScopeProbe
+          ? { insufficientScopeProbe: input.insufficientScopeProbe }
+          : {}),
       }, ...(input.signal ? [{ signal: input.signal }] : [])),
     hosted: () => {
       const request = buildServerRequest(input.serverNameOrId);
@@ -217,6 +223,9 @@ export async function startOAuthConformance(
         oauthProfile: input.oauthProfile,
         callbackOrigin: input.callbackOrigin,
         ...(input.readinessIds ? { readinessIds: input.readinessIds } : {}),
+        ...(input.insufficientScopeProbe
+          ? { insufficientScopeProbe: input.insufficientScopeProbe }
+          : {}),
       }, ...(input.signal ? [{ signal: input.signal }] : []));
     },
   });

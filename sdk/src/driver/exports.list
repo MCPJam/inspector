@@ -500,7 +500,7 @@
 .:buildJwtBearerRequest	app-internal
 .:buildMcpInitializeRequest	not-applicable undocumented
 .:buildMcpParamHeaders	not-applicable undocumented
-.:buildMuseClassificationSheet	deferred PS-1
+.:buildMuseClassificationSheet	python
 .:buildOutcomeSummary	not-applicable undocumented
 .:buildPathKey	not-applicable undocumented
 .:buildProtectedResourceMetadataCandidates	not-applicable undocumented
@@ -614,7 +614,7 @@
 .:defaultResultSchemaForMethod	not-applicable undocumented
 .:definitionHash	not-applicable undocumented
 .:deriveMirroredBodyValues	app-internal
-.:deriveOAuthEmulation	deferred PS-1
+.:deriveOAuthEmulation	python
 .:derivedFrom	not-applicable undocumented
 .:describeAsSlug	app-internal
 .:describeAuthChallengeDecision	app-internal
@@ -721,7 +721,7 @@
 .:fetchOpenAIDomainVerification	not-applicable undocumented
 .:finalizeConformanceRun	not-applicable undocumented
 .:finalizeEvaluatorResult	not-applicable undocumented
-.:finalizePassedForEval	deferred PS-1
+.:finalizePassedForEval	python
 .:finalizeScoreResult	not-applicable undocumented
 .:findDecisionCandidates	app-internal
 .:findListedResource	app-internal
@@ -737,7 +737,7 @@
 .:formatGateWaiverLine	app-internal
 .:formatJWTTimestamp	not-applicable undocumented
 .:formatLocalEvalRunSummary	python
-.:formatMuseClassificationSheet	deferred PS-1
+.:formatMuseClassificationSheet	python
 .:formatOAuthConformanceHuman	app-internal
 .:formatOAuthConformanceSuiteHuman	app-internal
 .:formatRunSummaryTable	app-internal
@@ -750,7 +750,7 @@
 .:gateToolsToActiveSubset	app-internal
 .:gatherClaudeReadinessEvidence	app-internal
 .:gatherDirectoryReviewerPath	app-internal
-.:gatherMuseReadinessEvidence	deferred PS-1
+.:gatherMuseReadinessEvidence	python
 .:gatherOpenAIReadinessEvidence	app-internal
 .:generateCodeChallenge	app-internal
 .:generatePublishingDraft	app-internal
@@ -776,7 +776,7 @@
 .:gradeDecisionAnswers	not-applicable undocumented
 .:gradeDirectoryReviewerPath	not-applicable undocumented
 .:gradeMCPApps	app-internal
-.:gradeMuseReadiness	deferred PS-1
+.:gradeMuseReadiness	python
 .:gradeOpenAIReadiness	app-internal
 .:gradingPolicyForReportedRun	not-applicable undocumented
 .:gradingPolicyFromLoadedSuiteFile	not-applicable undocumented
@@ -835,7 +835,7 @@
 .:isInputRequiredResult	app-internal
 .:isInsufficientScopeError	app-internal
 .:isInvalidEventsPayloadError	app-internal
-.:isInvalidRedirectUriRejection	deferred PS-1
+.:isInvalidRedirectUriRejection	python
 .:isInvalidSkillsPayloadError	not-applicable undocumented
 .:isInvalidTaskExtPayloadError	not-applicable undocumented
 .:isKnownFeatureVersion	not-applicable undocumented
@@ -855,7 +855,7 @@
 .:isMissingInputCheck	not-applicable undocumented
 .:isModelSelection	not-applicable undocumented
 .:isMusePolicyCorpusVerified	not-applicable undocumented
-.:isMuseReadinessResult	deferred PS-1
+.:isMuseReadinessResult	python
 .:isNegativeTestMode	not-applicable undocumented
 .:isNonRetryableMarkedError	app-internal
 .:isNormalizedError	app-internal
@@ -1000,7 +1000,7 @@
 .:passRateFractionFromPercent	app-internal
 .:pauseFeatureObservation	app-internal
 .:placeDirectoryResults	app-internal
-.:planCompletionSafeRedirects	deferred PS-1
+.:planCompletionSafeRedirects	python
 .:planDiscoveryStep	app-internal
 .:planMCPAppsResourceReads	app-internal
 .:planPlatformSuiteGradingUpdate	app-internal
@@ -1116,7 +1116,7 @@
 .:runClaudeSubmissionChecks	not-applicable undocumented
 .:runClaudeToolChecks	not-applicable undocumented
 .:runConformance	python
-.:runEmulatedOAuthPreflight	deferred PS-1
+.:runEmulatedOAuthPreflight	python
 .:runEvaluatorContextFromIterations	not-applicable undocumented
 .:runEvaluators	not-applicable undocumented
 .:runEvaluatorsProjected	not-applicable undocumented
@@ -1236,7 +1236,7 @@
 .:toolTaskSeamOptionsFor	app-internal
 .:totalInputTokens	not-applicable undocumented
 .:traceConnectorRedirects	not-applicable undocumented
-.:traceIndicatesToolExecutionFailure	deferred PS-1
+.:traceIndicatesToolExecutionFailure	python
 .:traceMessagePartIndicatesToolFailure	python
 .:traceOpenAIEndpoint	not-applicable undocumented
 .:unconfirmedDeclarations	not-applicable undocumented
@@ -3016,6 +3016,36 @@ host-config:supportedReasoningEfforts	not-applicable undocumented
 host-config:surfaceMayDeclareTasks	not-applicable undocumented
 host-config:taskModeForSurface	not-applicable undocumented
 host-config:validateModelSelection	not-applicable undocumented
+internal/context-compaction:CONTEXT_COMPACTION_ENABLED_ENV	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_EVENT_NAME	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_SPAN_NAME	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_SUMMARY_INSTRUCTION	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_SYSTEM_PROMPT_LINE	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_THRESHOLD_ENV	app-internal
+internal/context-compaction:DEFAULT_CONTEXT_COMPACTION_THRESHOLD	app-internal
+internal/context-compaction:MAX_CONTEXT_COMPACTIONS_PER_TURN	app-internal
+internal/context-compaction:buildCompactedContextView	app-internal
+internal/context-compaction:buildContextCompactionSummaryBlock	app-internal
+internal/context-compaction:buildContextCompactionSummaryInput	app-internal
+internal/context-compaction:buildContextCompactionSummaryRequest	app-internal
+internal/context-compaction:canCompactThisTurn	app-internal
+internal/context-compaction:contextCompactionRecordNonce	app-internal
+internal/context-compaction:contextCompactionSystemPromptLine	app-internal
+internal/context-compaction:contextCompactionTrigger	app-internal
+internal/context-compaction:createContextCompactionRecord	app-internal
+internal/context-compaction:digestContextCompactionPrefix	app-internal
+internal/context-compaction:findCompactionCut	app-internal
+internal/context-compaction:findLatestRecord	app-internal
+internal/context-compaction:findLatestUsage	app-internal
+internal/context-compaction:findLatestUserMessageIndex	app-internal
+internal/context-compaction:isContextCompactionRecord	app-internal
+internal/context-compaction:isContextCompactionUsage	app-internal
+internal/context-compaction:readContextCompactionSettings	app-internal
+internal/context-compaction:shouldCompactForUsage	app-internal
+internal/context-compaction:signContextCompactionRecord	app-internal
+internal/context-compaction:stripContextCompactionMetadata	app-internal
+internal/context-compaction:toolsWithoutExecution	app-internal
+internal/context-compaction:verifyContextCompactionRecord	app-internal
 internal/deployment:MCPJAM_CLOUD_API_URL	app-internal
 internal/deployment:McpjamDeploymentError	app-internal
 internal/deployment:backendFetch	app-internal
