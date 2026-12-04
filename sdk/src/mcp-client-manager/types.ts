@@ -797,11 +797,11 @@ export interface MCPClientManagerOptions {
    * an embedder whose tracer changes spans per operation gets the current one
    * without reconnecting.
    *
-   * Propagation only. Returning `undefined` — the default, since MCPJam runs
-   * no OpenTelemetry tracer — means the keys are ABSENT on the wire; the
-   * manager never mints a trace or span id to fill them. Injection happens on
-   * the modern era only, and a malformed value is dropped rather than
-   * forwarded. See `trace-context.ts`.
+   * Propagation only. Returning `undefined` (the default) adds no key; the
+   * manager derives no ids for this provider. Injection happens on the
+   * modern era only, and a malformed value is dropped rather than
+   * forwarded. See `trace-context.ts`. A per-call value goes in
+   * `ExecuteToolRequest.metadata` instead, on every revision.
    */
   traceContextProvider?: TraceContextProvider;
   /** Default retry policy for retryable manager operations */

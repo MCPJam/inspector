@@ -26,14 +26,6 @@ describe("MCPConformanceTest", () => {
       const test = new MCPConformanceTest({
         serverUrl: mockServer.url,
         checkTimeout: 10_000,
-        fixtures: {
-          promptGets: [
-            {
-              promptName: "test_prompt_with_embedded_resource",
-              arguments: { resourceUri: "test://greeting" },
-            },
-          ],
-        },
       });
 
       const result = await test.run();
@@ -45,7 +37,9 @@ describe("MCPConformanceTest", () => {
       for (const check of result.checks) {
         const applies = appliesToThisServer(check.id);
         const expectedStatus =
-          applies && check.id !== LOGGING_CAPABILITY_CHECK
+          applies &&
+          check.id !== LOGGING_CAPABILITY_CHECK &&
+          check.id !== PROMPT_RESOURCE_URI_CHECK
             ? "passed"
             : "skipped";
         expect([check.id, check.status]).toEqual([
@@ -61,40 +55,48 @@ describe("MCPConformanceTest", () => {
       expect(
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      // No prompt is selected, so the embedded resource URI check is a setup
+      // gap: it could not run, but it does not hold the verdict back.
       expect(
-        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK)
-      ).toMatchObject({ status: "passed" });
+        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK),
+      ).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { missingInput: "promptSelection" },
+      });
       // Readiness is advisory only: it never contributes to the verdict.
       expect(
         result.readiness.every((item) => item.severity === "warning"),
       ).toBe(true);
-      expect(result.categorySummary.core.passed).toBe(5);
+      expect(result.categorySummary.core.passed).toBe(6);
       // `protocol-invalid-method-error` plus `wire-schema-valid`: the schema
       // check is era-neutral, so it runs and passes on this legacy fixture too.
       expect(result.categorySummary.protocol.passed).toBe(2);
       expect(result.categorySummary.tools.passed).toBe(2);
-      expect(result.categorySummary.prompts.passed).toBe(2);
+      expect(result.categorySummary.prompts.passed).toBe(1);
       expect(result.categorySummary.resources.passed).toBe(1);
       expect(result.categorySummary.security.passed).toBe(1);
       expect(result.categorySummary.transport.passed).toBe(6);
 
-      // The prompt URI check is included in this profile version's inventory.
+      // The run stamps which checks remain outside the frozen scoring profile.
       const profile = conformanceProfile("mcp-protocol");
       expect(result.profile).toMatchObject({
         profileId: "mcp-protocol",
         profileVersion: profile.version,
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
-        pendingCheckIds: [],
+        pendingCheckIds: ["completions-capability-declared"],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(0);
+      expect(score.pending).toBe(1);
+      // The new check remains pending; checks needing absent probes are
+      // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(
         (check) =>
-          profile.scored.includes(check.id) &&
           appliesToThisServer(check.id) &&
-          check.skipReason !== "could-not-run"
+          check.id !== "completions-capability-declared" &&
+          check.skipReason !== "could-not-run",
       ).length;
       expect(score.applicable).toBe(legacyScored);
     } finally {
