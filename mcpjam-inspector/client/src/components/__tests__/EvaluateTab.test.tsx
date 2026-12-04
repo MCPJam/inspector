@@ -2,7 +2,14 @@ import { buildEvalServerPreview } from "../evaluate/eval-server-preview-model";
 import { readEvalServerPreviewDraft } from "../evaluate/eval-server-preview-state";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import * as errorReporting from "@/lib/error-reporting";
 import userEvent from "@testing-library/user-event";
 import { executeInspectorCommand } from "@/lib/inspector-command-handlers";
@@ -1021,6 +1028,13 @@ describe("EvaluateTab", () => {
         expect(
           screen.getByText("Updated draft", { exact: false }),
         ).toBeInTheDocument();
+        const header = within(screen.getByTestId("evals-header"));
+        expect(header.queryByRole("button", { name: "Overview" })).toBeNull();
+        expect(header.queryByRole("button", { name: "Suites" })).toBeNull();
+        await user.click(header.getByRole("button", { name: "Evaluate" }));
+        expect(mocks.navigatePlaygroundEvalsRoute).toHaveBeenLastCalledWith({
+          type: "list",
+        });
       } else {
         expect(screen.getByTestId("create-suite-page")).toBeInTheDocument();
       }

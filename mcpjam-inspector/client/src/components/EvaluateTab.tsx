@@ -1814,7 +1814,7 @@ function EvaluateTabContent({
                 ? () => evaluateTour.open("replay")
                 : undefined
             }
-            isDetail={Boolean(hasDetailRoute)}
+            isDetail={Boolean(hasDetailRoute || linkedServerId)}
             parentCrumb={
               route.type === "test-edit" && route.fromEvalServer
                 ? {
@@ -1843,7 +1843,9 @@ function EvaluateTabContent({
                     : undefined
             }
           >
-            {cachedCaseTitle ?? renderPlaygroundBreadcrumb()}
+            {route.type === "eval-server"
+              ? preparedServer?.name
+              : (cachedCaseTitle ?? renderPlaygroundBreadcrumb())}
           </EvalsHeader>
         )
       }
