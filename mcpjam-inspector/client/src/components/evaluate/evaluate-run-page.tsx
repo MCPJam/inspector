@@ -410,7 +410,7 @@ export function EvaluateRunPage({
                   />
                 ) : null}
                 {reviewTab && view === "review" ? (
-                  <ReviewView runId={run._id} />
+                  <ReviewView runId={run._id} projectId={run.projectId} />
                 ) : (
                   children
                 )}

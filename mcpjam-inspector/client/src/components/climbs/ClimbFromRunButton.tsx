@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useConvexAuth, useMutation } from "convex/react";
 import { Mountain } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -17,11 +17,41 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@mcpjam/design-system/select";
+import { useProjectServers } from "@/hooks/useProjects";
 import { useAppNavigate } from "@/lib/app-navigation";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { toast } from "@/lib/toast";
 import { startClimb } from "./climb-api";
 
 export type ClimbServerOption = { id: string; name: string; isMock?: boolean };
+
+/** The button for a run page: shown only with climbs on, over the project's servers. */
+export function ClimbFromRunAction({
+  projectId,
+  runId,
+}: {
+  projectId: string | undefined;
+  runId: string;
+}) {
+  const enabled = useFeatureFlagEnabled("climbs-enabled") === true;
+  const { isAuthenticated } = useConvexAuth();
+  const { servers } = useProjectServers({
+    projectId: enabled ? (projectId ?? null) : null,
+    isAuthenticated,
+  });
+  if (!enabled || !projectId || !servers) return null;
+  return (
+    <ClimbFromRunButton
+      projectId={projectId}
+      runId={runId}
+      serverOptions={servers.map((s) => ({
+        id: s._id,
+        name: s.name,
+        isMock: s.lifecycleScope === "mock",
+      }))}
+    />
+  );
+}
 
 /**
  * Starts a climb from a reviewed eval run. Pass the run's servers; mocks are

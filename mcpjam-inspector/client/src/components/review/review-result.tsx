@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
+import { ClimbFromRunAction } from "@/components/climbs/ClimbFromRunButton";
 import { fixShort } from "./review-api";
 import { sourceLabel, type SortCard } from "./review-cards";
 
@@ -8,10 +9,14 @@ export function ResultStep({
   cards,
   noteCount,
   onBackToSort,
+  projectId,
+  runId,
 }: {
   cards: SortCard[];
   noteCount: number;
   onBackToSort: () => void;
+  projectId?: string;
+  runId: string;
 }) {
   const accepted = cards.filter((c) => c.status === "accepted");
   const dismissed = cards.filter((c) => c.status === "dismissed");
@@ -60,9 +65,12 @@ export function ResultStep({
             </ul>
           </>
         ) : null}
-        <Button variant="outline" size="sm" className="mt-6" onClick={onBackToSort}>
-          <ArrowLeft /> Back to sorting
-        </Button>
+        <div className="mt-6 flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={onBackToSort}>
+            <ArrowLeft /> Back to sorting
+          </Button>
+          <ClimbFromRunAction projectId={projectId} runId={runId} />
+        </div>
       </div>
     </div>
   );

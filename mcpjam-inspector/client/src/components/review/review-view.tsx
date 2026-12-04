@@ -28,7 +28,13 @@ import { SortStep } from "./review-sort";
 
 type Step = "queue" | "sort" | "result";
 
-export function ReviewView({ runId }: { runId: string }) {
+export function ReviewView({
+  runId,
+  projectId,
+}: {
+  runId: string;
+  projectId?: string;
+}) {
   return (
     <ErrorBoundary
       name="review"
@@ -46,12 +52,18 @@ export function ReviewView({ runId }: { runId: string }) {
         </div>
       )}
     >
-      <ReviewBody runId={runId} />
+      <ReviewBody runId={runId} projectId={projectId} />
     </ErrorBoundary>
   );
 }
 
-function ReviewBody({ runId }: { runId: string }) {
+function ReviewBody({
+  runId,
+  projectId,
+}: {
+  runId: string;
+  projectId?: string;
+}) {
   const run = useMemo(() => ({ runKind: "eval" as const, runId }), [runId]);
   const queue = useQuery(getQueue, { runId });
   const notes = useQuery(listRunNotes, run);
@@ -216,6 +228,8 @@ function ReviewBody({ runId }: { runId: string }) {
         cards={cards}
         noteCount={allNotes.filter((n) => n.kind === "note").length}
         onBackToSort={() => setStep("sort")}
+        projectId={projectId}
+        runId={runId}
       />
     ) : (
       <>
