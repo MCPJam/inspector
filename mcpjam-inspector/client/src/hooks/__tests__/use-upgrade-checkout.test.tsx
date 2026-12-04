@@ -75,6 +75,7 @@ function planCatalog(
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   billingState.planCatalog = undefined;
   billingState.isLoadingPlanCatalog = false;
   startPlanChange.mockReset();
@@ -87,6 +88,36 @@ beforeEach(() => {
     useMCPJamLimitDialogStore.getInitialState(),
   );
   window.history.replaceState(null, "", "/evals");
+});
+
+it("defaults the sidebar to Monthly and shares the last choice across mounts for the same user and org", () => {
+  billingState.planCatalog = planCatalog(["monthly", "annual"]);
+  const first = renderHook(() =>
+    useUpgradeCheckout({
+      organizationId: "org-1",
+      origin: "sidebar",
+      limitKind: "sidebar_pro",
+    }),
+  );
+  expect(first.result.current.interval).toBe("monthly");
+  act(() => first.result.current.setInterval("annual"));
+  first.unmount();
+
+  const second = renderHook(
+    ({ organizationId }) =>
+      useUpgradeCheckout({
+        organizationId,
+        origin: "sidebar",
+        limitKind: "sidebar_pro",
+      }),
+    { initialProps: { organizationId: "org-1" } },
+  );
+  expect(second.result.current.interval).toBe("annual");
+  second.rerender({ organizationId: "org-2" });
+  expect(second.result.current.interval).toBe("monthly");
+  billingState.planCatalog = planCatalog(["annual"]);
+  second.rerender({ organizationId: "org-2" });
+  expect(second.result.current.interval).toBe("annual");
 });
 
 describe("resolveUpgradeInterval", () => {
