@@ -19,7 +19,7 @@ import { CHOOSE_ORG_JUDGE_MODEL } from "@/components/evals/judge-model-picker";
 import { ORG_KEYS_MODEL_REASON } from "@/lib/org-keys-refusal";
 import {
   classifyModelIdProvider,
-  isRuntimeAccountModel,
+  isVendorAccountModel,
 } from "@/shared/model-provider";
 import { isMCPJamProvidedModel } from "@/shared/types";
 import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
@@ -405,7 +405,7 @@ export function orgKeyProblemsOf(
     if (
       !model.provider ||
       model.provider === "none" ||
-      isRuntimeAccountModel(model.model)
+      isVendorAccountModel(model.model)
     )
       continue;
     const problem =

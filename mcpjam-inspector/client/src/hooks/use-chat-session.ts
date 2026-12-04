@@ -1,4 +1,6 @@
 import { useCursorModels } from "./use-cursor-models";
+import { claudeWebModelRows } from "@/lib/claude-web-models";
+import { isClaudeWebModelId } from "@/shared/claude-web-models";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
 import { useHarnessApprovalStop, useStoppedTurnSendBlock } from "./use-harness-approval-stop";
@@ -3409,7 +3411,17 @@ export function useChatSession(
       savedModelIds,
     ],
   );
-  const composedModels = useMemo(() => [...baseModels, ...cursorCatalog.models], [baseModels, cursorCatalog.models]);
+  const claudeWebRows = useMemo(
+    () =>
+      harnessModelTarget?.harnessId === "claude-web"
+        ? claudeWebModelRows([...savedModelIds, initialModelId ?? "", preferredModelId ?? ""])
+        : [],
+    [harnessModelTarget?.harnessId, savedModelIds, initialModelId, preferredModelId],
+  );
+  const composedModels = useMemo(
+    () => [...baseModels, ...cursorCatalog.models, ...claudeWebRows],
+    [baseModels, cursorCatalog.models, claudeWebRows],
+  );
   // A harness client offers only what its runtime can run; see
   // `harnessPickerModels`. Everything below (selection, fallback, the picker
   // and every caller that mirrors the selection back) reads this list. Under
@@ -3541,6 +3553,7 @@ export function useChatSession(
           // stay unselectable.
           !model.disabled ||
           isRuntimeAccountModel(String(model.id)) ||
+          isClaudeWebModelId(String(model.id)) ||
           model.disabledReason === OUT_OF_CREDITS_MODEL_REASON ||
           isOrgPolicyLockReason(model.disabledReason),
       );

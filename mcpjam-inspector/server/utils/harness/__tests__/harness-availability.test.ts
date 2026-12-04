@@ -998,6 +998,12 @@ describe("the effort a turn asked for", () => {
     ).toBe("low");
     expect(turnReasoningEffortOf({ extraBodyFields: {} })).toBeUndefined();
   });
+
+  it("reads an account selection the turn carries typed, and no other typed one", () => {
+    const settings = { reasoningEffort: "xhigh" };
+    expect(turnReasoningEffortOf({ modelSelection: { source: "account", settings } })).toBe("xhigh");
+    expect(turnReasoningEffortOf({ modelSelection: { source: "hosted", settings } })).toBeUndefined();
+  });
 });
 
 describe("every harness adapter either applies an effort or declares none", () => {

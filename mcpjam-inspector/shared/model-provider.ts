@@ -1,3 +1,4 @@
+import { isClaudeWebModelId } from "./claude-web-models";
 /**
  * CANONICAL provider classification for a model id.
  *
@@ -182,9 +183,10 @@ export const RUNTIME_CHOSEN_MODEL_SENTINELS: Readonly<Record<string, string>> =
     // `CURSOR_API_KEY`, every request transits Cursor's servers, and Cursor
     // Auto picks the model on that account.
     "cursor/auto": "Cursor Auto",
-    // Claude web and ChatGPT web run on the vendor's own site, which picks
-    // the model for the signed-in account.
-    "claude-web/default": "Claude web",
+    // ChatGPT web runs on chatgpt.com, which picks the model for the
+    // signed-in account. Claude web's default is set to a fixed claude.ai
+    // model (`CLAUDE_WEB_DEFAULT_MODEL`); its label says which.
+    "claude-web/default": "Claude web (Sonnet 5.5)",
     "chatgpt-web/default": "ChatGPT web",
   });
 
@@ -196,6 +198,15 @@ export const RUNTIME_CHOSEN_MODEL_SENTINELS: Readonly<Record<string, string>> =
  */
 export function isRuntimeAccountModel(modelId: string | null | undefined): boolean {
   return typeof modelId === "string" && /^cursor\/[^\s]+$/.test(modelId);
+}
+
+/**
+ * A model a client runtime runs on its own vendor account, Cursor's or
+ * claude.ai's: no MCPJam key and no organization key serves it, so the
+ * organization's key policy does not apply to it.
+ */
+export function isVendorAccountModel(modelId: string | null | undefined): boolean {
+  return isRuntimeAccountModel(modelId) || isClaudeWebModelId(modelId);
 }
 
 export function isRuntimeChosenModelSentinel(
