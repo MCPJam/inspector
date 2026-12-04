@@ -86,7 +86,7 @@ describe("climb routes", () => {
     queries["climbs:get"] = () => ({
       climb: climbDoc(),
       baseline: { pass_rate: { passed: 3 } },
-      rounds: [{ _id: "r1", _creationTime: 1, number: 0, kind: "baseline" }],
+      rounds: [{ _id: "r1", _creationTime: 1, number: 0, kind: "baseline", pollAttempts: 4 }],
     });
     expect((await json(request("GET", `${BASE}/climbs`))).climbs[0]).toMatchObject({ id: "climb1", state: "ready" });
     const read = await json(request("GET", `${BASE}/climbs/climb1`));

@@ -154,7 +154,9 @@ export function NotesPane({
                   {n.kind === "suggested" ? <Badge variant="secondary">Agent</Badge> : null}
                 </div>
                 <p className="text-sm leading-snug">
-                  {n.kind === "nothing_to_note" ? "Nothing to note." : n.body}
+                  {/* A note always has a body, so an empty one says nothing to note:
+                      an agent's is stored as a suggestion with no body. */}
+                  {n.kind === "nothing_to_note" || !n.body ? "Nothing to note." : n.body}
                 </p>
               </li>
             ))}

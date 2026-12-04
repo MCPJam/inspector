@@ -117,6 +117,19 @@ describe("ReviewView", () => {
     expect(screen.getByTestId("guess").textContent).toContain("Accept both spellings.");
   });
 
+  it("shows an agent's empty note as nothing to note, apart from the member's own", async () => {
+    const user = userEvent.setup();
+    state.notes = [
+      { _id: "n1", sessionId: "s1", kind: "suggested", anchor: { kind: "session" }, body: "", createdAt: 1 },
+    ];
+    render(<ReviewView runId="r1" />);
+    await user.click(screen.getByTestId("queue-row-s1"));
+    const note = screen.getByTestId("note-item");
+    expect(within(note).getByText("Agent")).toBeTruthy();
+    expect(within(note).getByText("Nothing to note.")).toBeTruthy();
+    expect(screen.getByTestId("guess-hidden")).toBeTruthy();
+  });
+
   it("accepts a suggestion with where the fix belongs", async () => {
     const user = userEvent.setup();
     render(<ReviewView runId="r1" />);

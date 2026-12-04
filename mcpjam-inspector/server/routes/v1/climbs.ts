@@ -80,8 +80,11 @@ climbs.get("/projects/:projectId/climbs", async (c) => {
 // GET /v1/projects/:projectId/climbs/:climbId
 climbs.get("/projects/:projectId/climbs/:climbId", async (c) => {
   const read = await climbOf(c, projectIdOf(c));
-  return v1Resource(c, { ...read, climb: publicDoc(read.climb), rounds: read.rounds.map(publicDoc) });
+  return v1Resource(c, { ...read, climb: publicDoc(read.climb), rounds: read.rounds.map(publicRound) });
 });
+
+// How often the backend polled a round's run is bookkeeping, not part of the round.
+const publicRound = ({ pollAttempts: _polls, ...round }: Record<string, unknown>) => publicDoc(round);
 
 // POST /v1/projects/:projectId/climbs/:climbId/stop
 climbs.post("/projects/:projectId/climbs/:climbId/stop", async (c) => {
