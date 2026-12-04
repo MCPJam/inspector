@@ -20,6 +20,15 @@ import {
 } from "@/hooks/use-conformance-probes";
 import { ConformanceCheckPicker } from "./ConformanceCheckPicker";
 import { ProbeCheckExtra, useProbeTools } from "./ConformanceProbeField";
+import {
+  INSUFFICIENT_SCOPE_CHECK,
+  InsufficientScopeField,
+} from "./InsufficientScopeField";
+import { OAUTH_CATALOG } from "./conformance-catalogs";
+
+const OAUTH_CHECK_TITLE = OAUTH_CATALOG.find(
+  (entry) => entry.id === INSUFFICIENT_SCOPE_CHECK,
+)?.title;
 import { acceptsToolArguments } from "./conformance-tool-input";
 
 /** One editor for setup drafts and server defaults. */
@@ -93,6 +102,10 @@ export function ConformanceChecksEditor({
   // own report.
   const blocking = Object.entries(probeValid).flatMap(([report, ok]) => {
     if (ok) return [];
+    // OAuth runs every check as one flow, so its field counts whenever the
+    // suite runs.
+    if (report === INSUFFICIENT_SCOPE_CHECK)
+      return selection.oauth !== false ? [report] : [];
     const at = report.indexOf("|");
     if (at < 0)
       return taskProbePartIsSelected(report, probes, selection.tasks)
@@ -204,6 +217,33 @@ export function ConformanceChecksEditor({
                 />
               ) : null;
             }
+          : undefined
+      }
+      renderOAuthCheckExtra={
+        // OAuth runs every check as one flow, so the field shows whenever
+        // the suite runs, picked or not.
+        probeServer && isHttpServer(probeServer)
+          ? (checkId, opened) =>
+              checkId === INSUFFICIENT_SCOPE_CHECK &&
+              (selection.oauth !== false || opened) ? (
+                <InsufficientScopeField
+                  tools={probeTools}
+                  probe={probes.insufficientScopeProbe}
+                  checkTitle={OAUTH_CHECK_TITLE}
+                  onChange={(next) => {
+                    const all = { ...probes };
+                    if (next) all.insufficientScopeProbe = next;
+                    else delete all.insufficientScopeProbe;
+                    onProbesChange(all);
+                  }}
+                  onValidChange={(valid) =>
+                    setProbeValid((prev) => ({
+                      ...prev,
+                      [INSUFFICIENT_SCOPE_CHECK]: valid,
+                    }))
+                  }
+                />
+              ) : null
           : undefined
       }
       checkInputStatus={(suite, checkId) => {

@@ -51,6 +51,25 @@ describe("hasUnresolvedToolCalls", () => {
       expect(hasUnresolvedToolCalls(messages)).toBe(true);
     });
 
+    it("can ignore a known pending approval while checking other calls", () => {
+      const messages = [
+        {
+          role: "assistant",
+          content: [
+            { type: "tool-call", toolCallId: "approval-1" },
+            { type: "tool-call", toolCallId: "write-1" },
+          ],
+        },
+      ] as unknown as ModelMessage[];
+
+      expect(hasUnresolvedToolCalls(messages, new Set(["approval-1"]))).toBe(
+        true,
+      );
+      expect(
+        hasUnresolvedToolCalls(messages, new Set(["approval-1", "write-1"])),
+      ).toBe(false);
+    });
+
     it("returns false when tool call has matching result", () => {
       const messages = [
         {

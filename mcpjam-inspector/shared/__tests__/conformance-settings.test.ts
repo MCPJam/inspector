@@ -9,6 +9,7 @@ import {
   decodeStoredProbes,
   encodeStoredProbes,
   isSelected,
+  probesAfterRun,
   protocolProbeFields,
   protocolSdkFields,
   storedSelection,
@@ -149,6 +150,40 @@ describe("stored probes", () => {
       arguments: '{"count":1}',
     });
     expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
+  it("round-trips the OAuth insufficient-scope tool and scope", () => {
+    const probes: ConformanceProbes = {
+      insufficientScopeProbe: {
+        toolName: "cancel_order",
+        arguments: { order_id: "ord_1" },
+        scope: "orders:write",
+      },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.insufficientScopeProbe).toEqual({
+      toolName: "cancel_order",
+      arguments: '{"order_id":"ord_1"}',
+      scope: "orders:write",
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
+  it("does not save an insufficient-scope scope with no tool", () => {
+    expect(
+      encodeStoredProbes({
+        insufficientScopeProbe: { toolName: " ", scope: "orders:write" },
+      }),
+    ).toEqual({});
+  });
+
+  it("keeps the OAuth choice from a run only when the OAuth suite ran", () => {
+    const saved = { insufficientScopeProbe: { toolName: "saved_tool" } };
+    const draft = { insufficientScopeProbe: { toolName: "new_tool" } };
+    expect(
+      probesAfterRun(saved, draft, { oauth: false }, "2025-11-25"),
+    ).toEqual(saved);
+    expect(probesAfterRun(saved, draft, {}, "2025-11-25")).toEqual(draft);
   });
 
   it("refuses stored arguments that are not a JSON object", () => {

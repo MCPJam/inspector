@@ -33,6 +33,7 @@ import {
   type ConformanceProbe,
   type ConformanceProbeKey,
   type ConformanceProbes,
+  type InsufficientScopeProbe,
 } from "@/shared/conformance-settings";
 
 // Which checks call which tool, and what a run sends, are shared with the
@@ -55,7 +56,12 @@ export {
   tasksProbeRuns,
   tasksRunOptions,
 } from "@/shared/conformance-settings";
-export type { ConformanceProbe, ConformanceProbeKey, ConformanceProbes };
+export type {
+  ConformanceProbe,
+  ConformanceProbeKey,
+  ConformanceProbes,
+  InsufficientScopeProbe,
+};
 
 const STORAGE_PREFIX = "mcpjam.conformance.probes.v1:";
 
