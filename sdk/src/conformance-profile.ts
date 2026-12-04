@@ -118,14 +118,17 @@ export interface ConformanceProfile {
  * v2026-11-28.1 retires the session ID check into SHOULD advice.
  * v2026-11-29.1 moves subscription graceful close to SHOULD advice.
  * v2026-11-30.1 removes the localhost Origin acceptance check.
+ * v2026-12-03.1 adds the logging capability declaration check.
+ * v2026-12-03.2 adds the S007 declared list answered check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-11-30.1",
+  version: "2026-12-03.2",
   scored: [
     "server-initialize",
     "ping",
     "logging-set-level",
+    "logging-capability-declared",
     "completion-complete",
     "capabilities-consistent",
     "tools-list",
@@ -143,6 +146,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "post-response-content-type",
     "modern-client-handshake",
     "modern-server-discover",
+    "modern-declared-list-answered",
     "modern-result-type-present",
     "modern-cacheable-result-hints",
     "modern-protocol-version-header-mismatch",

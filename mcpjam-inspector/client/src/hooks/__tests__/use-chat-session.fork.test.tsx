@@ -624,7 +624,11 @@ describe("useChatSession fork preservation", () => {
         {
           id: "seed-assistant",
           role: "assistant",
-          parts: [{ type: "text", text: "seeded reply" }],
+          parts: [
+            { type: "text", text: "seeded reply" },
+            { type: "dynamic-tool", toolName: "write", toolCallId: "old-action", state: "approval-responded",
+              input: {}, approval: { id: "source-only", approved: true } },
+          ],
         } as any,
       ]);
     });
@@ -1064,6 +1068,27 @@ describe("useChatSession fork preservation", () => {
     expect(result.current.resumedVersion).toBe(3);
     expect(result.current.systemPrompt).toBe("Restored prompt");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to copy a fenced origin before detaching or sending", async () => {
+    mockState.stoppedOwnerCheck = true;
+    const { result } = renderHook(() => useChatSession({
+      selectedServers: [], hostedContext: { projectId: "project-1", selectedServerIds: [] },
+      harnessModelTarget: { harnessId: "claude-code" },
+    }), {wrapper: ({children}) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>});
+    const transcript: UIMessage[] = [{ id: "action", role: "assistant", parts: [
+      { type: "dynamic-tool", toolName: "write", toolCallId: "call", state: "approval-responded",
+        input: {}, approval: { id: "allowed", approved: true } },
+    ] }];
+    act(() => result.current.setMessages(transcript));
+    const source = result.current.chatSessionId;
+    const onBeforeBranch = vi.fn();
+    expect(await result.current.branchFromThread({ text: "continue", onBeforeBranch })).toBeNull();
+    expect(await result.current.detachToLocalFork(transcript)).toBeNull();
+    expect(result.current.chatSessionId).toBe(source);
+    expect(result.current.messages).toEqual(transcript);
+    expect(onBeforeBranch).not.toHaveBeenCalled();
+    expect(mockState.sendMessage).not.toHaveBeenCalled();
   });
 
   it.each([true, false])("waits for the new branch owner before sending (blocked %s)", async (blocked) => {

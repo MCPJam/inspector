@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockLanguageModelV3 } from "ai/test";
 import { simulateReadableStream, streamText, type ModelMessage } from "ai";
-import { parseChallengeHeader } from "@mcpjam/sdk";
+import { parseChallengeHeader, toolCallMetadataOf } from "@mcpjam/sdk";
 import {
   AUTH_CHALLENGE_NOTICE_DATA_PART_TYPE,
   authChallengeCancelledText,
@@ -166,6 +166,20 @@ describe("local sign-in continuation builders", () => {
         data: expect.objectContaining({ outcome: "completed" }),
       }),
     );
+  });
+
+  // Known limit until KES-1101 (KES-1071 limit 10): the replay runs the
+  // prepared tool outside the trace wrapper, so it sends no trace context.
+  it("replays the call after sign-in without trace context", async () => {
+    const { continuationId } = saveSignIn();
+    const tools = ordersTool(() => ({ content: [] }));
+    await buildLocalScopeStepUpResume({
+      request: { continuationId, toolCallId: "call-1" },
+      bindingKey: BINDING,
+      tools,
+    }).resolve(collectWrites().write);
+    const [, options] = vi.mocked(tools.get_my_orders.execute).mock.calls[0]!;
+    expect(toolCallMetadataOf(options)).toBeUndefined();
   });
 
   it("treats a 401 on the replay as permanent: repeat copy, notice, no new card", async () => {

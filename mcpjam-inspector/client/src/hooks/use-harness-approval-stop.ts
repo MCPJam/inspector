@@ -19,6 +19,8 @@ const cancelActiveMutation = makeFunctionReference<
   "mutation", Owner & { requestId: string; approvalIds?: string[] }, null
 >("harnessApprovalCancellation:cancelActiveTurn");
 
+export const UNKNOWN_TURN_NOTICE = "MCPJam couldn't confirm whether the last action completed. Check its result on the server before trying again.";
+
 /** A retained lease can outlast a page reload. Keep the transcript readable
  * while the subscription resolves, including when a Stop races setup cleanup. */
 export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | undefined) {
@@ -33,7 +35,7 @@ export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | u
     if (error) return "Couldn't check whether this chat can continue. Refresh the page to try again.";
     const blocked = data ?? check.blocked;
     if (blocked === undefined) return "Checking whether this chat can continue.";
-    return blocked ? "MCPJam couldn't confirm whether the last action completed. Check its result before running it again in a new chat." : null;
+    return blocked ? UNKNOWN_TURN_NOTICE : null;
   };
   const reason = status();
   const currentReason = useRef(reason);
@@ -42,7 +44,7 @@ export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | u
   latestCheck.current = check;
   const waitForOwner = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   waitForOwner.current = async () => {
-    if (!owner || !member || data !== undefined || error) return true;
+    if (!owner || !member || data !== undefined || error) return !currentReason.current;
     try {
       check.blocked = await convex.query(makeFunctionReference<"query", Owner, boolean>(
         "harnessApprovalCancellation:stoppedTurnBlocksSend"), owner);
@@ -53,7 +55,7 @@ export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | u
     }
     if (latestCheck.current !== check) return false;
     if (currentReason.current === "Checking whether this chat can continue.") currentReason.current = status();
-    return true;
+    return !currentReason.current;
   };
   return { reason, currentReason, waitForOwner };
 }
@@ -88,20 +90,22 @@ export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchB
   useLayoutEffect(() => { currentOwner.current = ownerKey; stopGeneration.current++; dispatchBlocked.current = false; setStopping(false); setStopFailed(false); }, [ownerKey, dispatchBlocked]);
   const inFlight = useRef(false);
   const approvalIds = useMemo(() => owner ? pendingHarnessApprovalIds(messages) : [], [messages, owner]);
+  const approvalIdsKey = JSON.stringify(approvalIds);
 
   // Rehydrating a saved transcript must not restore an ended approval card.
   useEffect(() => {
-    if (!owner || !approvalIds.length) return;
+    if (!owner || approvalIdsKey === "[]") return;
     let active = true;
     void convex.query(cancelledQuery, owner).then((ids) => {
-      if (active && ids?.some((id) => approvalIds.includes(id))) {
-        setMessages((current) => closeCancelledHarnessApprovals(current, ids));
+      if (active && ids?.length) {
+        setMessages((current) => pendingHarnessApprovalIds(current).some((id) => ids.includes(id))
+          ? closeCancelledHarnessApprovals(current, ids) : current);
       }
     }).catch((error: unknown) => {
       reportCaught(error, { source: "harness_cancelled_approvals" });
     });
     return () => { active = false; };
-  }, [convex, owner, approvalIds, setMessages]);
+  }, [convex, owner, approvalIdsKey, setMessages]);
 
   const stopApproval = useCallback(async () => {
     if (!owner || !approvalIds.length || inFlight.current) return;

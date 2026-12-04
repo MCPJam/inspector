@@ -52,7 +52,7 @@ export function createStoppedTurnRecovery(
         if (error instanceof TypeError || signal.aborted) return undefined;
         throw error;
       });
-      if (response && response.status !== 202 && response.status !== 409 &&
+      if (response && response.status !== 202 && response.status !== 401 && response.status !== 409 &&
           response.status !== 429 && response.status < 500) {
         if (!response.ok) return;
         const part = { type: "data-persist-receipt", data: await response.json() };
@@ -77,8 +77,10 @@ export function createStoppedTurnRecovery(
       const pending = active.get(id);
       if (pending) return pending;
       const work = poll(scope, turnId, expiresAt).then((receipt) => {
-        const remaining = readRequests(storage, key).filter((entry) => entry.turnId !== turnId);
-        writeRequests(storage, key, remaining);
+        if (receipt || Date.now() >= expiresAt) {
+          const remaining = readRequests(storage, key).filter((entry) => entry.turnId !== turnId);
+          writeRequests(storage, key, remaining);
+        }
         if (receipt) onReceipt?.(scope, receipt);
         return receipt;
       }).finally(() => active.delete(id));

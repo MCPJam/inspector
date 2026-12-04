@@ -360,6 +360,8 @@ type HarnessRuntimeAdapterBase = {
    * rather than answer the pending call.
    */
   liveApprovalRuntime?: boolean;
+  /** Pin qualified for a customer API decision after replacing the Inspector worker. */
+  durableApiApprovalVersion?: string;
   /**
    * The adapter applies `HarnessCreateArgs.sandboxPolicy` to its runtime. An
    * adapter without this flag cannot contain an unattended local turn, so the
@@ -518,6 +520,9 @@ type HarnessRuntimeAdapterBase = {
  *  are delivered outside the VM, see `buildBrokerDummyAuth`; an
  *  external-account harness gets its customer credential in `auth` instead.) */
 export type HarnessCreateArgs = {
+  /** The bridge remains attached across Eval prompts. Its first launch selects
+   * strict session matching; a cold follow-up also pins the saved native id. */
+  openCodeEval?: { resumeSessionId?: string };
   /** HOME returned by the current successful warm sandbox probe. */
   sandboxHomeDir?: string;
   startupTimeoutMs?: number;
@@ -945,6 +950,7 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
     refresh: withClaudeForwardingResume,
   },
   liveApprovalRuntime: true,
+  durableApiApprovalVersion: "2.1.290",
   supportsSkills: true,
   skills: HARNESS_SKILLS["claude-code"],
   conversationState: HARNESS_CONVERSATION_STATE["claude-code"],
@@ -1069,6 +1075,7 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
  */
 const codexAdapter: HarnessRuntimeAdapter = {
   id: "codex",
+  durableApiApprovalVersion: "0.163.0",
   hostedWarmAgent: "refresh",
   promptImageInput: true,
   // Folded into the runtime fingerprint, so a lane saved under the retired
@@ -1309,6 +1316,7 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
   defaultPermissionMode: "allow-all",
   approvalPermissionMode: "allow-reads",
   liveApprovalRuntime: true,
+  durableApiApprovalVersion: "1.0.92",
   // Only registered host tools, forwarded servers and the built-in `skill`
   // tool are exposed. The CLI denies any other request.
   supportsNativeToolApproval: true,
@@ -1354,6 +1362,7 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
 
 const opencodeAdapter: HarnessRuntimeAdapter = {
   id: "opencode",
+  durableApiApprovalVersion: "1.18.34",
   // No `hostedWarmAgent`: its bridge keeps the OpenCode server it started
   // until `openCodeConfig` changes, so an agent kept between messages would
   // answer with the previous message's tools and MCP servers.
@@ -1382,8 +1391,9 @@ const opencodeAdapter: HarnessRuntimeAdapter = {
   parseToolName: parseHarnessToolName,
   runtimeVersionCommand: () =>
     '"$HOME/.ai-sdk-harness/.harness-bootstrap/opencode/node_modules/.bin/opencode" --version',
-  createHarness({ modelId, auth, upstream, startupTimeoutMs }) {
+  createHarness({ modelId, auth, upstream, startupTimeoutMs, openCodeEval }) {
     return createOpenCodeHarness({
+      openCodeEval,
       modelId,
       auth,
       upstream,
@@ -1420,6 +1430,11 @@ export function getHarnessAdapter(id: string): HarnessRuntimeAdapter {
     throw new Error(`Unsupported harness: ${id}`);
   }
   return HARNESS_ADAPTERS[id];
+}
+
+export function supportsDurableApiApprovals(adapter: HarnessRuntimeAdapter): boolean {
+  return adapter.durableApiApprovalVersion !== undefined &&
+    adapter.durableApiApprovalVersion === adapter.pinnedRuntimeVersion;
 }
 
 /** The registered harness ids (for parity assertions against the SDK list). */

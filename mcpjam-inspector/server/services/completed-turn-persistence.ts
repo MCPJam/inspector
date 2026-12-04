@@ -14,7 +14,7 @@ export type CompletedTurnOwner = { subject: string; projectId: string };
 export function retryableIngest(outcome: PersistChatOutcome): boolean {
   if (outcome.outcome !== "failed") return false;
   const status = outcome.status;
-  return status === undefined || status >= 500 || [401, 408, 425, 429].includes(status);
+  return status === undefined || status < 400 || status >= 500 || [401, 408, 425, 429].includes(status);
 }
 
 type InterruptedOwner = CompletedTurnOwner & { chatSessionId: string; turnId: string };

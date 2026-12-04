@@ -134,7 +134,8 @@ import { TurnTiming } from "../../utils/turn-timing.js";
 import { harnessTurnEventSink } from "../../utils/harness/harness-turn-event.js";
 import { resolveHostModelDefinition } from "../../utils/org-model-config.js";
 import {
-  releaseUncommittedHarnessLane,
+  assertChatHarnessSessionCommit,
+  markUncommittedHarnessLaneUnknown,
   type HarnessSessionCommitPayload,
 } from "../../utils/harness/harness-session-state.js";
 import {
@@ -161,7 +162,7 @@ import {
   playgroundHarnessBoxUnavailableReason,
   type PlaygroundBoxReason,
 } from "../../utils/harness/playground-box.js";
-import { harnessUsesExternalAccount } from "../../utils/harness/registry.js";
+import { getHarnessAdapter, harnessUsesExternalAccount, supportsDurableApiApprovals } from "../../utils/harness/registry.js";
 import type { HarnessBox } from "../../utils/harness/harness-box.js";
 import {
   assertHarnessDispatchable,
@@ -1061,9 +1062,10 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
   let turnSucceeded = false;
   // This route persists harness turns itself, so the engine's resume-state
   // commit rides the first write that lands and the lane advances with the
-  // transcript. A commit no write has landed is released unapplied in the
-  // `finally`, so the caller's next turn is not refused until the lease TTL.
+  // transcript. A commit with no proven first write is marked unknown in the
+  // `finally`; a duplicate receipt does not prove the sidecar was applied.
   let unsettledHarnessCommit: HarnessSessionCommitPayload | undefined;
+  let unsettledHarnessRequestId: string | undefined;
   const persistTurn = async (
     ...[options, c]: Parameters<typeof persistChatSessionToConvex>
   ) => {
@@ -1073,8 +1075,9 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
         : options,
       c,
     );
-    if (outcome.outcome === "saved" || outcome.outcome === "duplicate") {
+    if (outcome.outcome === "saved") {
       unsettledHarnessCommit = undefined;
+      unsettledHarnessRequestId = undefined;
     }
     return outcome;
   };
@@ -1407,7 +1410,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     const engine: ChatSessionEngine = engineDecision.engine;
     // `toolMode`, not the host's switch, narrows what an API turn runs.
     const frozenHostConfigId = target.resolvedEnvironment?.host.hostConfigId;
-    if (interactive && (engine.kind !== "harness" || engine.harness !== "claude-code" || !frozenHostConfigId ||
+    if (interactive && (engine.kind !== "harness" || !supportsDurableApiApprovals(getHarnessAdapter(engine.harness)) || !frozenHostConfigId ||
         (resumeApproval && resumeApproval.hostConfigId !== frozenHostConfigId)))
       return v1Error(c, "FEATURE_NOT_SUPPORTED", "This saved runtime or configuration cannot resume a durable approval.");
     const requireToolApproval = interactive || appliedToolApproval(
@@ -2013,7 +2016,10 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
         lastEngineError = event;
       },
     } as never);
-    unsettledHarnessCommit = result.harnessSessionCommit;
+    unsettledHarnessCommit = assertChatHarnessSessionCommit(
+      result.harnessSessionCommit,
+    );
+    unsettledHarnessRequestId = result.harnessRequestId;
 
     await runtime.finalizeUsage(result);
     if (resumeApproval) {
@@ -2444,9 +2450,10 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
 
     requestSignal.removeEventListener("abort", onRequestAbort);
     // Awaited on every exit, so the caller's next turn cannot race it.
-    if (unsettledHarnessCommit) {
-      await releaseUncommittedHarnessLane({
+    if (unsettledHarnessCommit && unsettledHarnessRequestId) {
+      await markUncommittedHarnessLaneUnknown({
         commit: unsettledHarnessCommit,
+        requestId: unsettledHarnessRequestId,
         projectId,
         bearer: authHeader,
       });

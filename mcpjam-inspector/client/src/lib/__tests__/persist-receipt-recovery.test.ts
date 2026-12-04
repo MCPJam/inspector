@@ -34,13 +34,16 @@ it("recovers only the stopped request in the same signed-in tab after a reload a
     expect(window.sessionStorage.length).toBeGreaterThan(0);
     const receipt = { outcome: "saved", chatSessionId: "chat", turnId: "original-request", version: 4 };
     const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockRejectedValueOnce(new TypeError("Network disconnected"))
       .mockResolvedValueOnce(Response.json({ pending: true }, { status: 202 }))
       .mockResolvedValueOnce(Response.json(receipt));
     const newPage = createStoppedTurnRecovery(fetcher, storage);
     expect(await newPage({ ...scope, subject: "different-member" })).toEqual([]);
     const resumed = newPage(scope);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(window.sessionStorage.length).toBeGreaterThan(0);
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(await resumed).toEqual([receipt]);
     for (const [url, init] of fetcher.mock.calls) {
       expect(url).toBe("/api/web/chat-persistence");

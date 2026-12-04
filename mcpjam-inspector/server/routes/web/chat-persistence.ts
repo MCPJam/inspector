@@ -77,6 +77,7 @@ routes.post("/", async (c) => {
               outcome: "failed",
               failureKind: attempt.failureKind,
               status: attempt.status,
+              commitDisposition: attempt.commitDisposition ?? "unknown",
             };
       },
       !body.retryHandle,

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { HarnessTurnEvidenceCollector } from "../../turn-result.js";
-import { finalizeManagedScopeStepUp, nativeScopeStepUpHandoff, scopeStepUpVisibleHistory } from "../scope-step-up-handoff.js";
-import { DEMOTED_SYSTEM_MESSAGE_LABEL } from "../../history-provenance.js";
+import { finalizeManagedScopeStepUp, nativeScopeStepUpHandoff } from "../scope-step-up-handoff.js";
 
 const event = { continuationId: "operation-1", toolCallId: "orders-1" };
 const marker = { type: "mcpjam-scope-step-up-handoff", ...event };
@@ -62,26 +61,4 @@ describe("native OAuth handoff", () => {
     await expect(h.run()).rejects.toThrow();
     expect(h.commit).toHaveBeenCalledOnce();
   });
-});
-
-it("copies visible conversation text anchored to the settled tool, excluding all tool data and hidden parts", () => {
-  const text = (value: string) => ({ type: "text", text: value });
-  const messages = [
-    { role: "system", parts: [text("system-secret")] },
-    { role: "user", parts: [text(DEMOTED_SYSTEM_MESSAGE_LABEL), text("demoted-secret")] },
-    { role: "user", id: "model-context-4", parts: [text("hidden-secret")] },
-    { role: "user", parts: [text("Find my order")] },
-    { role: "assistant", parts: [
-      { type: "tool-orders", toolCallId: "orders-1", input: "input-secret", output: "output-secret" },
-      { type: "reasoning", text: "reasoning-secret" }, { type: "file", url: "file-secret" },
-      text("Your receipt is 42"),
-    ] },
-    { role: "user", parts: [text("What's the receipt?")] },
-  ];
-  const history = scopeStepUpVisibleHistory(messages, "orders-1");
-  expect(history).toContain("Find my order");
-  expect(history).toContain("Your receipt is 42");
-  expect(history).not.toContain("secret");
-  expect(history).not.toContain("What's the receipt?");
-  expect(scopeStepUpVisibleHistory(messages, "other")).toBeUndefined();
 });

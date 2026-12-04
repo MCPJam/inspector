@@ -73,7 +73,7 @@ import {
 import type { ModelVisibleMcpToolResults } from "@mcpjam/sdk/host-config/internal";
 import { runHarnessTurn } from "./harness/run-harness-turn.js";
 import type { TrustedHarnessSandboxBinding } from "./harness/resolve-sandbox.js";
-import type { HarnessSessionCommitPayload } from "./harness/harness-session-state.js";
+import type { HarnessCallerSessionCommitPayload } from "./harness/harness-session-state.js";
 import { classifyStreamTurnResult, type TurnDispatchState, type TurnResult } from "./turn-result";
 import type { ExecutionScope } from "./execution-scope.js";
 import {
@@ -356,6 +356,11 @@ import {
   pushBackendStepToolFailureSpans,
   wrapBackendToolsForTrace,
 } from "../services/evals/eval-trace-capture";
+import {
+  bindToolTraceContext,
+  type ToolTraceContextPlan,
+  type TraceparentFor,
+} from "../services/trace-context/tool-trace-context.js";
 import {
   capRequestPayloadsForPersist,
   cloneTraceValue,
@@ -732,6 +737,12 @@ const FALLBACK_PROHIBITED_CODE = "fallback_prohibited";
 const MODEL_RETIRED_CODE = "model_retired";
 
 /**
+ * Backend refusal code (convex `lib/contextLengthError.ts`): the provider
+ * refused a chat too long for the model's context window. Arrives as 400.
+ */
+const CONTEXT_LENGTH_EXCEEDED_CODE = "context_length_exceeded";
+
+/**
  * Backend refusal code (convex `stream/orgRoutes.ts`): the organization's own
  * provider connection does not serve this model (OpenRouter's selected models,
  * Azure's deployments). Arrives as HTTP 400.
@@ -782,6 +793,8 @@ export function describeBackendStreamFailure(
     return describeAsSlug("provider/not_allowlisted", detail);
   if (code === FALLBACK_PROHIBITED_CODE)
     return describeAsSlug("provider/fallback_prohibited", detail);
+  if (code === CONTEXT_LENGTH_EXCEEDED_CODE)
+    return describeAsSlug("provider/context_length_exceeded", detail);
   if (isMcpjamOwnedFailureCode(code)) {
     return { ...backendFailureSlug(status, detail), origin: "mcpjam" };
   }
@@ -861,6 +874,8 @@ export function describeStreamErrorChunkFailure(
     return describeAsSlug("provider/not_allowlisted", detail);
   if (code === FALLBACK_PROHIBITED_CODE)
     return describeAsSlug("provider/fallback_prohibited", detail);
+  if (code === CONTEXT_LENGTH_EXCEEDED_CODE)
+    return describeAsSlug("provider/context_length_exceeded", detail);
   if (isMcpjamOwnedFailureCode(code)) {
     return { ...backendFailureSlug(status, detail), origin: "mcpjam" };
   }
@@ -1228,6 +1243,13 @@ export interface MCPJamHandlerOptions {
    * nothing.
    */
   evalIterationId?: string;
+  /** Send `traceparent` on this turn's MCP tool calls. Absent: none sent. */
+  toolTraceContext?: ToolTraceContextPlan;
+  evalExecutionAttemptId?: string;
+  evalRunId?: string;
+  evalHostConfigId?: string;
+  /** Follow-up Eval prompts must restore their committed native checkpoint. */
+  evalRequireResume?: boolean;
   /**
    * Sink for the evidence decision the MINT reported for that iteration.
    *
@@ -1357,9 +1379,7 @@ export interface MCPJamHandlerOptions {
     toolName: string;
     toolInput: unknown;
   }) => ScopeStepUpRequiredEvent | Promise<ScopeStepUpRequiredEvent>;
-  /** Present only for managed saved chat. A settled owner claim can supply
-   * its tool ID to restore visible text to a fresh vendor session. */
-  managedScopeStepUpHistory?: (toolCallId: string) => string | undefined;
+  managedScopeStepUp?: boolean;
   /**
    * Persist tap. May return the ingest's outcome so the engine can stream a
    * `data-persist-receipt` before the stream closes — the client then KNOWS
@@ -1371,7 +1391,7 @@ export interface MCPJamHandlerOptions {
     turnTrace: PersistedTurnTrace,
     // §3: present only for chat-backed harness turns — the resume-state commit
     // to apply atomically with the transcript via /ingest-chat.
-    harnessSessionCommit?: HarnessSessionCommitPayload,
+    harnessSessionCommit?: HarnessCallerSessionCommitPayload,
     turnResult?: TurnResult,
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
   onStreamComplete?: (turnResult?: TurnResult) => Promise<void> | void;
@@ -1652,6 +1672,8 @@ function chunkProviderOptions(chunk: {
 interface LiveTraceTurnContext {
   recordedRequestPayloads: LiveChatTraceRequestPayloadEntry[];
   turnId: string;
+  /** This run's `traceparent` per tool call, when the turn sends one. */
+  traceparentFor?: TraceparentFor;
   promptIndex: number;
   promptMessageStartIndex: number;
   turnStartedAt: number;
@@ -4527,6 +4549,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       promptIndex: traceTurn.promptIndex,
       stepIndex,
       spans: traceTurn.turnSpans,
+      traceparentFor: traceTurn.traceparentFor,
     });
     return gateToolsToAdvertisedSubset(tracedTools, () => callable);
   };
@@ -5322,6 +5345,7 @@ export interface ChatEngineLoopResult {
   /** Headless result; streamed sinks deliver it to `onStreamComplete`. */
   turnResult?: TurnResult;
   aborted: boolean;
+  harnessRequestId?: string;
   /**
    * Harness only: a Stop or the caller's deadline ended a Claude Code turn's
    * wait for its background agents, after the answer was delivered. The turn
@@ -5484,6 +5508,10 @@ export async function runChatEngineLoop(
     turnStartedAt: Date.now(),
     turnSpans: [],
   };
+  traceTurn.traceparentFor = bindToolTraceContext(
+    options.toolTraceContext,
+    traceTurn,
+  );
   // Shared per-turn ritual (turn_start / onStepFinish / turn_finish /
   // PersistedTurnTrace), sharing `traceTurn`'s span array + clock so the live
   // snapshots (still emitted against `traceTurn`) and the driver stay in lockstep.
@@ -6258,7 +6286,7 @@ export async function runChatEngineLoop(
       }
     } finally {
       try {
-        await onStreamComplete?.(capturedTurnResult!);
+        await onStreamComplete?.(capturedTurnResult);
       } catch (cleanupError) {
         logger.error(
           "[mcpjam-stream-handler] Error while running stream cleanup",

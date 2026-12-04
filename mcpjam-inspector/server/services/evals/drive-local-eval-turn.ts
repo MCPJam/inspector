@@ -65,6 +65,7 @@ import {
   providerCallEvidenceOf,
   type InfraFailureEvidence,
 } from "../../utils/infra-failure-evidence.js";
+import type { ToolTraceContextPlan } from "../trace-context/tool-trace-context.js";
 
 export type LocalEvalTurnAcc = {
   conversationMessages: ModelMessage[];
@@ -211,6 +212,8 @@ export type DriveLocalEvalTurnParams = {
   runStartedAt: number;
   runIndex: number;
   iterationId: string | undefined;
+  /** Send `traceparent` on the iteration's MCP tool calls. */
+  toolTraceContext?: ToolTraceContextPlan;
   suiteId: string | undefined;
   runId: string | null;
   testCaseId: string | undefined;
@@ -422,6 +425,7 @@ export async function driveLocalEvalTurn(
       appContext
     ),
     traceStartedAt: runStartedAt,
+    toolTraceContext: params.toolTraceContext,
     // PR2 (flagged): append recorded model-visible widget interactions as a
     // per-turn system-prompt addendum so the model reasons over them — reusing
     // the same server-side mechanism Playground uses for ui/update-model-context

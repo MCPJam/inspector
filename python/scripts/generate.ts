@@ -30,6 +30,7 @@ type Schema = {
 type Protocol = {
   protocolVersion: string;
   methods: Record<string, { params: Schema; result: Schema }>;
+  constants?: Record<string, unknown>;
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -117,7 +118,9 @@ function typeOf(schema: Schema, nameHint: string): string {
     if (name === HANDLE) return "Remote";
     if (name === CALLBACK) return "Callable[..., Any]";
     const target = defs[name] ?? {};
-    if (target.oneOf) return unionOf(name, target.oneOf);
+    // A named union, discriminated (`oneOf`) or not (`anyOf`), becomes an alias.
+    const variants = target.oneOf ?? target.anyOf;
+    if (variants) return unionOf(name, variants);
     emitModel(name, target);
     return name;
   }
@@ -162,7 +165,10 @@ function typeOf(schema: Schema, nameHint: string): string {
 function modelsOf(schema: Schema, nameHint: string): string[] {
   if (schema.$ref) {
     const name = refName(schema.$ref);
-    return name === HANDLE || name === CALLBACK ? [] : [name];
+    if (name === HANDLE || name === CALLBACK) return [];
+    // A named `anyOf` coerces into whichever variant model fits.
+    const variants = defs[name]?.anyOf;
+    return variants ? variants.flatMap((s, i) => modelsOf(s, `${name}${i}`)) : [name];
   }
   if (schema.anyOf) return schema.anyOf.flatMap((s, i) => modelsOf(s, `${nameHint}${i}`));
   if (schema.type === "object" && schema.properties && Object.keys(schema.properties).length > 0) {
@@ -269,8 +275,11 @@ function emitMethods(protocol: Protocol): string[] {
       continue;
     }
     const signature = ["self", ...args].join(", ");
+    // A leading underscore marks plumbing the package uses itself (the
+    // pytest plugin's gate); it stays private, so it gets no sync twin.
+    const name = member.startsWith("_") ? `_${snake(member)}` : snake(member);
     const lines = [
-      `    async def ${snake(member)}(${signature}) -> Any:`,
+      `    async def ${name}(${signature}) -> Any:`,
       `        """Calls \`\`${method}\`\` on the driver."""`,
       `        return await self._invoke(`,
       `            ${JSON.stringify(method)},`,
@@ -301,6 +310,7 @@ export function generate(protocol: Protocol): string {
     "# ruff: noqa: E501",
     "from __future__ import annotations",
     "",
+    "import json as _json",
     "from collections.abc import Callable, Mapping, Sequence",
     "from typing import Any, Literal",
     "",
@@ -318,6 +328,10 @@ export function generate(protocol: Protocol): string {
     ...modelOrder.map((name) => `${models.get(name)}\n\n`),
     ...[...unionAliases.values()].map((alias) => `${alias}\n\n`),
     ...methodClasses.map((source) => `${source}\n\n`),
+    ...Object.entries(protocol.constants ?? {}).map(
+      ([name, value]) =>
+        `#: \`\`${name}\`\` from \`\`@mcpjam/sdk\`\`, as data.\n${name}: Any = _json.loads(${JSON.stringify(JSON.stringify(value))})\n\n`
+    ),
     "#: The module-level functions above; the sync API mirrors each one.",
     `FUNCTIONS = (${functionNames.map((name) => JSON.stringify(name)).join(", ")}${functionNames.length === 1 ? "," : ""})`,
   ]

@@ -78,11 +78,43 @@ export function patchAcp(source) {
   );
 }
 
+/** Attach the whole turn before replaying its buffered tool and terminal events. */
+export function patchOpenCode(source) {
+  // The enterprise API answers one original action. The vendor's fallback
+  // starts a new model prompt if the live bridge and terminal log are gone.
+  source = replaceOnce(
+    source,
+    'const port = resolveBridgePort({',
+    'if (isContinue && respawnStrategy === "rerun" && settings.auth?.MCPJAM_OPENCODE_API_APPROVAL === "1") throw new Error("The OpenCode process for this approval ended. Check the tool server before starting a new chat.");\n\t\t\tconst port = resolveBridgePort({',
+  );
+  source = replaceOnce(
+    source,
+    "AI_SDK_HARNESS_CLIENT_APP: OPENCODE_CLIENT_APP,",
+    '...(settings.auth?.MCPJAM_OPENCODE_API_APPROVAL === "1" ? { MCPJAM_OPENCODE_API_APPROVAL: "1" } : {}),\n\t\t\t\tAI_SDK_HARNESS_CLIENT_APP: OPENCODE_CLIENT_APP,',
+  );
+  source = replaceOnce(
+    source,
+    'channel.on("bridge-thread", (msg) => {',
+    'const releaseInitialReplay = channel.beginListenerAttachment();\n\tchannel.on("bridge-thread", (msg) => {',
+  );
+  source = replaceOnce(
+    source,
+    "const wireTurn = (turnOpts) => {\n\t\tactiveTurn = true;",
+    "const wireTurn = (turnOpts) => {\n\t\tconst releaseTurnReplay = channel.beginListenerAttachment();\n\t\tactiveTurn = true;",
+  );
+  return replaceOnce(
+    source,
+    "while (pendingCompactionParts.length > 0) forward(pendingCompactionParts.shift());",
+    "releaseInitialReplay();\n\t\treleaseTurnReplay();\n\t\twhile (pendingCompactionParts.length > 0) forward(pendingCompactionParts.shift());",
+  );
+}
+
 export function installApprovalPatch() {
   const require = createRequire(import.meta.url);
   for (const [name, version, relativePath, patch] of [
     ["@ai-sdk/harness", "1.0.158", "dist/agent/index.js", patchAgent],
     ["@ai-sdk/harness-acp", "1.0.97", "dist/index.js", patchAcp],
+    ["@ai-sdk/harness-opencode", "1.0.160", "dist/index.js", patchOpenCode],
   ]) {
     const manifest = require.resolve(`${name}/package.json`);
     if (JSON.parse(readFileSync(manifest, "utf8")).version !== version)

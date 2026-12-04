@@ -6,6 +6,8 @@ import {
   type PersistChatOutcome,
 } from "./chat-ingestion.js";
 
+const UNKNOWN_RESULT_MARKER_RETRY_DELAYS_MS = [250, 750] as const;
+
 /** Keep the original finalizer and its lease alive while fresh auth saves only these bytes. */
 export async function finishPendingPersist(
   outcome: PersistChatOutcome | void,
@@ -31,6 +33,30 @@ export async function finishPendingPersist(
     return await completedTurnPersistence.wait(outcome.retryHandle);
   } finally {
     signal?.removeEventListener("abort", cancel);
+  }
+}
+
+export async function retryUnknownResultMarker(markUnknown: () => Promise<void>): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await markUnknown();
+      return;
+    } catch (error) {
+      const delayMs = UNKNOWN_RESULT_MARKER_RETRY_DELAYS_MS[attempt];
+      if (delayMs === undefined) throw error;
+      await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+}
+
+export async function markRetainedTurnUnknownAfterPersistFailure(
+  outcome: PersistChatOutcome | void,
+  markUnknown: () => Promise<void>,
+  onError: (error: unknown) => void,
+): Promise<void> {
+  if (outcome?.outcome === "saved") return;
+  if (!deferCompletedTurnLeaseRelease(outcome, markUnknown, onError)) {
+    await markUnknown().catch(onError);
   }
 }
 

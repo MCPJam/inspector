@@ -237,6 +237,7 @@ import {
   buildToolRenderOverridesFromSnapshots,
 } from "@/components/evals/trace-viewer-adapter";
 import { useSharedChatWidgetCapture } from "@/hooks/useSharedChatWidgetCapture";
+import { useAppActivityCapture } from "@/hooks/use-app-activity-capture";
 import {
   ingestHostedHttpLogs,
   ingestHostedRpcLogs,
@@ -5728,6 +5729,17 @@ export function useChatSession(
     messages,
     onStaleHostedAccess: requestRefreshAccessVersion,
   });
+  // Under the snapshot's gate; a scenario chat's backend refuses App activity.
+  useAppActivityCapture({
+    enabled:
+      (HOSTED_MODE || hostedRequiresWebChatApi) &&
+      isAuthenticated &&
+      !hostedScenarioId,
+    ready: status !== "submitted" && status !== "streaming",
+    chatSessionId,
+    messages,
+    persistedSnapshotToolCallIds,
+  });
 
   const setMessages = useCallback<
     React.Dispatch<React.SetStateAction<UIMessage[]>>
@@ -5869,10 +5881,6 @@ export function useChatSession(
       savedClientSendGuard.begin();
       const sendIsCurrent = sendPreparationGuard.begin();
       chatToolCallRequestIdsRef.current.clear();
-      pendingWidgetModelContextRef.current =
-        widgetModelContext && widgetModelContext.length > 0
-          ? widgetModelContext
-          : undefined;
       // Resolves `true` once `baseSendMessage` has actually been invoked, and
       // `false` on every fail-closed path below. The preflight bails by
       // RETURNING (after surfacing its own toast), not by rejecting, so a caller
@@ -5900,6 +5908,10 @@ export function useChatSession(
         // during the preflight below would post this turn under an unrelated
         // session and ingest it into that transcript.
         const sessionAtSend = chatSessionIdRef.current;
+        let preparedServers: {
+          serverIds: string[];
+          serverNames: string[];
+        } | null = null;
         const browserProjectAtSend = browserProjectIdRef.current;
         // NEVER for an environment target. The environment's servers already
         // carry authoritative Convex ids and are re-resolved server-side; some
@@ -5922,8 +5934,6 @@ export function useChatSession(
             // to the NEW target, so sending would run a message composed for
             // one bundle against another. Fail closed and let the user resend.
             if (hostedTargetKeyRef.current !== targetAtSend) {
-              pendingWidgetModelContextRef.current = undefined;
-              resolvedHostedServersRef.current = null;
               toast.error(
                 "The chat target changed while this message was being prepared. Send it again to run it against the current selection.",
               );
@@ -5934,20 +5944,16 @@ export function useChatSession(
             // while this message was being prepared, so the POST would land in
             // a transcript this message was never composed for. Fail closed.
             if (chatSessionIdRef.current !== sessionAtSend) {
-              pendingWidgetModelContextRef.current = undefined;
-              resolvedHostedServersRef.current = null;
               toast.error(
                 "The chat changed while this message was being prepared. Send it again to run it in the current thread.",
               );
               return false;
             }
-            resolvedHostedServersRef.current = {
+            preparedServers = {
               serverIds: resolved.map((r) => r.serverId),
               serverNames: serverNamesSnapshot,
             };
           } catch (error) {
-            pendingWidgetModelContextRef.current = undefined;
-            resolvedHostedServersRef.current = null;
             toast.error(
               error instanceof Error
                 ? error.message
@@ -5959,8 +5965,6 @@ export function useChatSession(
         // A scenario's servers come from the scenario, not this selection.
         if (usesWebEngine && !hostedScenarioId && !hostedEnvironmentId && !hostedEnsureServerIds &&
             hostedSelectedServerIds.length !== serverNamesSnapshot.length) {
-          pendingWidgetModelContextRef.current = undefined;
-          resolvedHostedServersRef.current = null;
           toast.error("Save the selected servers before sending this message.");
           return false;
         }
@@ -5975,8 +5979,6 @@ export function useChatSession(
             );
           }
         } catch (error) {
-          pendingWidgetModelContextRef.current = undefined;
-          resolvedHostedServersRef.current = null;
           toast.error(
             error instanceof Error
               ? error.message
@@ -5989,8 +5991,6 @@ export function useChatSession(
           const stoppedTurnBlock = stoppedTurnBlockRef.current;
           if (stoppedTurnBlock || !canStartTurn() || !sendIsCurrent() || (isCurrent && !isCurrent())) {
             if (stoppedTurnBlock) toast.error(stoppedTurnBlock);
-            pendingWidgetModelContextRef.current = undefined;
-            resolvedHostedServersRef.current = null;
             return false;
           }
           // History for this request, written only once the send is admitted.
@@ -6048,6 +6048,14 @@ export function useChatSession(
           const requestOptions = cancelSignIn
             ? { body: { scopeStepUpCancel: cancelSignIn } }
             : undefined;
+          // Set only once admitted: a send refused while it was prepared (a
+          // cancel, a thread change) must not clear or replace the next one's.
+          pendingWidgetModelContextRef.current =
+            widgetModelContext && widgetModelContext.length > 0
+              ? widgetModelContext
+              : undefined;
+          if (preparedServers)
+            resolvedHostedServersRef.current = preparedServers;
           appMessageTurnRef.current = pluginMessage !== undefined;
           turnEventAtTurnRef.current = eventAtTurn
             ? { chatSessionId: sessionAtSend, event: eventAtTurn }
@@ -6295,6 +6303,13 @@ export function useChatSession(
       // `rewindToMessage`, so a caller can confirm ITS OWN id — not some
       // superseding session change — is the one that actually went live.
       // Existing callers that ignore the return value are unaffected.
+      // An approval belongs to its original session; copied history cannot authorize a tool.
+      const seed = messages.flatMap((message) => {
+        const parts = message.parts.filter((part) => !(isToolUIPart(part) &&
+          part.state === "approval-responded" && part.approval.approved));
+        if (parts.length === message.parts.length) return [message];
+        return parts.length ? [{ ...message, parts }] : [];
+      });
       const nextSessionId = generateId();
       const previousSessionHadBrowser =
         useActiveChatSessionStore.getState().browserSessionId ===
@@ -6312,9 +6327,9 @@ export function useChatSession(
               ],
               metadata: { source: "browser-fork-note" },
             },
-            ...messages,
+            ...seed,
           ]
-        : messages;
+        : seed;
       const hydrationPromise = queueSessionHydration({
         sessionId: nextSessionId,
         messages: branchMessages,
@@ -6411,6 +6426,7 @@ export function useChatSession(
       /** Restored Apps data for tool calls the branch copies. */
       toolRenderOverrides?: Record<string, ToolRenderOverride>,
     ): Promise<{ previousChatSessionId: string } | null> => {
+      if (stoppedTurnBlockRef.current) return null;
       const previousChatSessionId = chatSessionIdRef.current;
 
       // Past every refusal that leaves the thread untouched — safe to detach.
@@ -6478,7 +6494,7 @@ export function useChatSession(
 
       return { previousChatSessionId };
     },
-    [startChatWithMessages, waitForOwner],
+    [startChatWithMessages, stoppedTurnBlockRef, waitForOwner],
   );
 
   const rewindToMessage = useCallback(
@@ -6615,6 +6631,7 @@ export function useChatSession(
         toolRenderOverrides?: Record<string, ToolRenderOverride>;
       },
     ): Promise<{ chatSessionId: string } | null> => {
+      if (stoppedTurnBlockRef.current) return null;
       const forkSessionId = await startChatWithMessages(messages, {
         resetReason: "fork",
         toolRenderOverrides: options?.toolRenderOverrides,
@@ -6626,7 +6643,7 @@ export function useChatSession(
         ? { chatSessionId: forkSessionId }
         : null;
     },
-    [startChatWithMessages],
+    [startChatWithMessages, stoppedTurnBlockRef],
   );
 
   const loadChatSession = useCallback(
