@@ -1,5 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { randomUUID } from "node:crypto";
 import { ConvexHttpClient } from "convex/browser";
+import type { ModelMessage } from "@ai-sdk/provider-utils";
+import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
+import type { HarnessV1, HarnessV1NetworkSandboxSession } from "@ai-sdk/harness";
+import { HarnessAgent } from "@ai-sdk/harness/agent";
 import type {
   RunAssistantTurnOptions,
   RunAssistantTurnResult,
@@ -42,6 +47,7 @@ import { getPromptIndex } from "../../../utils/live-chat-trace-stream.js";
 import { buildLiveEffectiveCapabilities } from "../../environments/effective-capabilities";
 import { resolveTurnSkills } from "../../environments/turn-skills";
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
+import { cursorEvalReplayPrompt, rememberCursorEvalTurn } from "../cursor-eval-replay";
 import type { DriveHostedEvalTurnParams } from "../drive-hosted-eval-turn";
 import { persistEvalTraceFanout } from "../persist-eval-trace.js";
 import { buildHostedStepHandlers } from "../step-handlers";
@@ -66,6 +72,61 @@ function completedAssistantTurnResult(
     finishReason: "stop",
     turnResult: { state: "finished", dispatch: "not-started" },
   };
+}
+
+// Exercise the pinned SDK's public stream entry and the actual input it
+// passes to the adapter. The Windows control also exercises the ACP process.
+async function readSdkPrompt(messages: ModelMessage[]) {
+  const received = vi.fn();
+  const usage = {
+    inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
+    outputTokens: { total: 0, text: 0, reasoning: 0 },
+  };
+  const sandbox: HarnessV1NetworkSandboxSession = {
+    id: "fixture",
+    defaultWorkingDirectory: "/work",
+    description: "Cursor Eval prompt test",
+    ports: [],
+    readFile: async () => null, readBinaryFile: async () => null, readTextFile: async () => null,
+    writeFile: async () => {}, writeBinaryFile: async () => {}, writeTextFile: async () => {},
+    run: async () => ({ exitCode: 0, stdout: "/work\n", stderr: "" }),
+    spawn: async () => { throw new Error("Fixture has no subprocess"); },
+    getPortEndpoint: async () => ({ url: "http://localhost" }),
+    getPortUrl: async () => "http://localhost",
+    stop: async () => {}, destroy: async () => {}, restricted: () => sandbox,
+  };
+  const end = async () => ({
+    type: "resume-session" as const, harnessId: "cursor",
+    specificationVersion: "harness-v1" as const, data: {},
+  });
+  const harness: HarnessV1 = {
+    harnessId: "cursor",
+    specificationVersion: "harness-v1",
+    builtinTools: {},
+    doStart: async ({ sessionId }) => ({
+      sessionId, isResume: false,
+      doPromptTurn: async ({ prompt, emit }) => {
+        received(prompt);
+        const finishReason = { unified: "stop" as const, raw: undefined };
+        emit({ type: "finish-step", finishReason, usage });
+        emit({ type: "finish", finishReason, totalUsage: usage });
+        return { done: Promise.resolve(), submitToolResult: async () => {} };
+      },
+      doContinueTurn: async () => { throw new Error("Unexpected resume"); },
+      doCompact: async () => {},
+      doDetach: end, doStop: end, doDestroy: async () => {},
+    }),
+  };
+  const agent = new HarnessAgent({ harness });
+  const session = await agent.createSession({ sandboxSession: sandbox });
+  try {
+    const result = await agent.stream({ session, messages });
+    await expect(result.finishReason).resolves.toBe("stop");
+    expect(received).toHaveBeenCalledOnce();
+    return received.mock.calls[0]?.[0];
+  } finally {
+    await session.destroy();
+  }
 }
 
 describe("organization Eval checkpoint ownership", () => {
@@ -139,6 +200,35 @@ describe("organization Eval checkpoint ownership", () => {
 });
 
 describe("Cursor Eval native session continuity", () => {
+  it("bounds replay to recent text and rechecks the selected MCP servers", () => {
+    const history = rememberCursorEvalTurn(
+      [],
+      "old prompt",
+      Array.from({ length: 16 }, (_, index): ModelMessage => ({
+        role: "assistant",
+        content: `answer-${index} ${"界".repeat(4096)}`,
+      })),
+      ["receipts"],
+      [],
+    );
+    const withToolResult = rememberCursorEvalTurn(
+      history,
+      "new prompt",
+      [],
+      ["other-server"],
+      [{ server: "other-server", output: { type: "text", value: "outside receipt" } }],
+    );
+    const prompt = cursorEvalReplayPrompt(withToolResult, "current prompt", ["receipts"]);
+    expect(typeof prompt).not.toBe("string");
+    if (typeof prompt === "string") throw new Error("Expected the replay context");
+    const data = prompt[0]!.text.split("\n").slice(1).join("\n");
+    expect(Buffer.byteLength(data)).toBeLessThanOrEqual(16_384);
+    expect(data).not.toContain("old prompt");
+    expect(data).not.toContain("outside receipt");
+    expect(data).toContain("answer-15");
+    expect(data).toContain("new prompt");
+    expect(prompt.at(-1)?.text).toBe("current prompt");
+  });
   it.each([
     ["Quick", undefined],
     ["saved Suite", "run-1"],
@@ -214,7 +304,7 @@ describe("Cursor Eval native session continuity", () => {
     )).toEqual([0, 0, 1, 1]);
   });
 
-  it("replays both prompts for local Cursor with a selected MCP server", async () => {
+  it.each(["local", "hosted relay"] as const)("puts prior visible context in the fresh %s Cursor prompt", async (route) => {
     commitHarnessSessionStateMock.mockClear();
     runAssistantTurnMock.mockClear();
     const params = baseParams({
@@ -224,27 +314,50 @@ describe("Cursor Eval native session continuity", () => {
       evalIterationId: "iteration-1",
       evalExecutionAttemptId: "attempt-1",
       evalHostConfigId: "host-config-1",
-      harnessExecutionTarget: {
-        kind: "local-native",
-        workspaceGrantId: "grant-1",
-        runtimeId: "runtime-1",
-        machineId: "machine-1",
-        permissionProfile: "read-only",
-        policyVersion: "test-policy",
-        grantToken: "test-grant",
-        actingUserId: "user-1",
-      },
+      ...(route === "local"
+        ? {
+            harnessExecutionTarget: {
+              kind: "local-native",
+              workspaceGrantId: "grant-1",
+              runtimeId: "runtime-1",
+              machineId: "machine-1",
+              permissionProfile: "read-only",
+              policyVersion: "test-policy",
+              grantToken: "test-grant",
+              actingUserId: "user-1",
+            },
+            harnessMcpProxy: {
+              plane: "web-authorized",
+              mode: "direct",
+              publicBaseUrl: "https://inspector.test",
+            },
+          }
+        : { harnessMcpProxy: { plane: "web-authorized", mode: "relay" } }),
       selectedServers: ["receipts"],
-      harnessMcpProxy: {
-        plane: "web-authorized",
-        mode: "direct",
-        publicBaseUrl: "https://inspector.test",
-      },
       prompt: "Write a receipt",
     });
-    runAssistantTurnMock
-      .mockImplementationOnce(async (options) => completedAssistantTurnResult(options))
-      .mockImplementationOnce(async (options) => completedAssistantTurnResult(options));
+    const receipt = randomUUID();
+    const serverResult: ModelMessage = {
+      role: "tool",
+      content: [{
+        type: "tool-result", toolCallId: "write", toolName: "write_receipt",
+        output: {
+          type: "json",
+          value: {
+            content: [{ type: "text", text: receipt }],
+            _meta: { hidden: "private-transport" },
+            structuredContent: { hidden: "private-structured" },
+          },
+        },
+        providerOptions: mergeMcpToolOriginMetadata(undefined, "receipts"),
+      }],
+    };
+    runAssistantTurnMock.mockImplementationOnce(async (options) => {
+      const result = completedAssistantTurnResult(options);
+      return { ...result, messages: [...result.messages, serverResult] };
+    });
+    runAssistantTurnMock.mockImplementationOnce(async (options) =>
+      completedAssistantTurnResult(options));
 
     const first = await driveHostedEvalTurn(params);
     const second = await driveHostedEvalTurn({
@@ -261,15 +374,25 @@ describe("Cursor Eval native session continuity", () => {
       messages: [{ role: "user", content: "Write a receipt" }],
     }));
     expect(runAssistantTurnMock).toHaveBeenNthCalledWith(2, expect.objectContaining({
-      harnessExecutionTarget: params.harnessExecutionTarget,
+      ...(params.harnessExecutionTarget
+        ? { harnessExecutionTarget: params.harnessExecutionTarget }
+        : { harnessMcpProxy: params.harnessMcpProxy }),
       selectedServerIds: ["receipts"],
       evalRequireResume: false,
-      messages: [
-        { role: "user", content: "Write a receipt" },
-        { role: "assistant", content: "done" },
-        { role: "user", content: "Recall the receipt" },
-      ],
+      messages: [{
+        role: "user",
+        content: [
+          { type: "text", text: expect.stringContaining(receipt) },
+          { type: "text", text: "Recall the receipt" },
+        ],
+      }],
     }));
+    const input = JSON.stringify(await readSdkPrompt(runAssistantTurnMock.mock.calls[1]![0].messages));
+    expect(input).toContain(receipt);
+    expect(input).toContain("Write a receipt");
+    expect(input).not.toContain("private-");
+    expect(params.acc.traceMessageHistory).toContainEqual(serverResult);
+    expect(params.acc.traceMessageHistory).toContainEqual({ role: "user", content: "Recall the receipt" });
     expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
   });
 });

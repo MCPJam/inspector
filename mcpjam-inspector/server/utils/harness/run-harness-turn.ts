@@ -1879,8 +1879,14 @@ export async function runHarnessTurn(
       const cursorEvalContinuityDeferred =
         sourceType === "eval" &&
         deferCursorEvalContinuity(harnessAdapter.id, options);
+      if (cursorEvalContinuityDeferred && options.evalRequireResume) {
+        throw new HarnessInfraSetupError(
+          "This Cursor Eval's connection changed. Rerun the Eval to start a new session.",
+          { source: "platform_setup", code: "eval_cursor_native_resume_unavailable", httpStatus: 503 },
+        );
+      }
       const evalContinuitySourceType = cursorEvalContinuityDeferred ? undefined : sourceType;
-      const evalRequireResume = options.evalRequireResume && !cursorEvalContinuityDeferred;
+      const evalRequireResume = options.evalRequireResume;
       assertHarnessMcpDiscoveryGate({
         required: options.requireNativeToolDiscovery, plan: mcpPlan, harnessId: harnessAdapter.id,
         pinnedRuntimeVersion: harnessAdapter.pinnedRuntimeVersion, adapterVersion: forwardingRuntime?.configurationVersion,
@@ -2562,6 +2568,19 @@ export async function runHarnessTurn(
         harnessKeyToServerId = keyToServerId;
       };
       const sessionGrantMissed = (grantOrigin: string | undefined) => {
+        // A Cursor Eval on the direct proxy needs the same audience on every
+        // prompt. Falling back here would checkpoint a turn on rotating MCP
+        // credentials, which the next prompt could not resume.
+        if (fingerprintedEvalSessionConfig) {
+          throw new HarnessInfraSetupError(
+            "The Cursor Eval could not connect to this Inspector URL. Ask your deployment administrator to match the backend app URL to the public Inspector URL, then rerun the Eval.",
+            {
+              source: "platform_setup",
+              code: "eval_cursor_session_grant_origin_mismatch",
+              httpStatus: 503,
+            },
+          );
+        }
         if (options.harnessApiApproval)
           throw new HarnessInfraSetupError("The backend session grant must match the public Inspector origin before this API turn can request approval.", {
             source: "platform_setup", code: "harness_session_grant_unavailable", httpStatus: 503,
@@ -4052,6 +4071,7 @@ export async function runHarnessTurn(
           ...(options.eventAtTurn ? { event: options.eventAtTurn } : {}),
           harnessMcpAtTurn: turnMcpPlan && buildHarnessMcpAtTurn({
             plan: turnMcpPlan,
+            cursorEvalContinuityDeferred,
             // The plane the proxy config was built on, read after the local plane bound.
             connection: {
               plane: (localMcpPlane?.strategy ?? harnessMcpProxy ?? { plane: "local-mcp" }).plane,

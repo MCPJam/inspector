@@ -95,8 +95,14 @@ vi.mock("../harness-proxy-token-client.js", async (importOriginal) => ({
     tokens: { "srv-a": "per-turn-token" },
   })),
 }));
+vi.mock("../../../services/ensure-server-tunnel.js", () => ({
+  ensureHarnessWebTunnel: vi.fn(async () =>
+    "https://relay.test/api/web/harness-mcp/srv-a?k=relay-test",
+  ),
+  ensureServerTunnel: vi.fn(),
+}));
 
-const lanes = vi.hoisted(() => ({ claims: 0 }));
+const lanes = vi.hoisted(() => ({ claims: 0, grantOrigin: "https://inspector.test" }));
 vi.mock("../harness-session-state.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../harness-session-state.js")>()),
   claimHarnessSessionState: vi.fn(async () => ({
@@ -127,6 +133,8 @@ vi.mock("../harness-box-reservation.js", () => ({
 
 import { runHarnessTurn } from "../run-harness-turn";
 import { revokeHarnessModelBroker } from "../harness-model-broker.js";
+import { fetchHarnessProxyTokens } from "../harness-proxy-token-client.js";
+import { claimHarnessSessionState, releaseHarnessSessionState } from "../harness-session-state.js";
 import { harnessServerKeyToName, toAcpMcpServers, type HarnessMcpJson } from "../mcp-config";
 import { unsealHarnessProxyToken } from "../harness-proxy-policy-seal";
 import { sessionPolicyDigest } from "../session-mcp-config";
@@ -199,13 +207,13 @@ function turn(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const run = (options: Record<string, unknown>) =>
+  runHarnessTurn(options as never, "none");
+
 async function record(options: Record<string, unknown>) {
   const onConversationComplete = vi.fn(async () => ({ outcome: "saved" }));
   const onEngineError = vi.fn();
-  await runHarnessTurn(
-    { ...options, onConversationComplete, onEngineError } as never,
-    "none",
-  );
+  await run({ ...options, onConversationComplete, onEngineError });
   expect(onEngineError).not.toHaveBeenCalled();
   const done = onConversationComplete.mock.calls as unknown as Array<
     [ModelMessage[], { harnessMcpAtTurn?: Record<string, unknown> }]
@@ -227,6 +235,9 @@ beforeEach(() => {
   process.env.COMPUTERS_TERMINAL_TOKEN_SECRET = "test-harness-proxy-secret-32-chars";
   calls.length = 0;
   lanes.claims = 0;
+  lanes.grantOrigin = "https://inspector.test";
+  vi.mocked(fetchHarnessProxyTokens).mockClear();
+  vi.mocked(releaseHarnessSessionState).mockClear();
   harnessState.createHarness.mockClear();
   harnessState.parts = () => [{ type: "finish", finishReason: "stop" }];
   vi.mocked(revokeHarnessModelBroker).mockClear();
@@ -258,7 +269,7 @@ beforeEach(() => {
           runId: body.runId,
           expiresAt: Date.now() + 15 * 60_000,
           delivery: "e2b-network-transform",
-          grantOrigin: "https://inspector.test",
+          grantOrigin: lanes.grantOrigin,
         });
       if (path === "/web/harness/session-state/bind-turn")
         return Response.json({
@@ -384,6 +395,86 @@ describe("the Cursor CLI on pass-through forwarding", () => {
     });
     expect(binds[0]!.turnId).not.toBe(binds[1]!.turnId);
     expect(binds[0]!.leaseId).not.toBe(binds[1]!.leaseId);
+  });
+
+  it.each([false, true])(
+    "fails setup on a different grant audience before dispatch (after checkpoint: %s)",
+    async (hasCheckpoint) => {
+      const options = turn({ ...evalIteration, chatSessionId: undefined });
+      if (hasCheckpoint) {
+        await record(options);
+        vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
+          ok: true,
+          laneId: "lane-1",
+          stateVersion: 1,
+          fingerprintChanged: false,
+          state: {
+            harnessSessionId: "session-1",
+            resumeState: { type: "resume-session" },
+            computerId: "sandbox-row-1",
+          },
+        });
+      }
+      lanes.grantOrigin = "https://other-inspector.test";
+      const onEngineError = vi.fn();
+      const result = await run({
+        ...options,
+        evalRequireResume: hasCheckpoint,
+        onEngineError,
+      });
+      expect(result.turnResult?.state).toBe("failed");
+      expect(onEngineError).toHaveBeenCalledWith(expect.objectContaining({
+        phase: "setup",
+        infra: expect.objectContaining({ code: "eval_cursor_session_grant_origin_mismatch" }),
+      }));
+      expect(configs()).toHaveLength(hasCheckpoint ? 1 : 0);
+      expect(fetchHarnessProxyTokens).not.toHaveBeenCalled();
+      const grant = posted("/web/harness/session-grant/start").at(-1)!;
+      expect(vi.mocked(revokeHarnessModelBroker)).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: grant.runId }),
+      );
+      expect(releaseHarnessSessionState).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("records history replay on both relay prompts and uses per-turn tokens", async () => {
+    const options = turn({
+      ...evalIteration,
+      chatSessionId: undefined,
+      harnessMcpProxy: { plane: "web-authorized", mode: "relay" },
+    });
+    for (const token of ["first-turn-token", "second-turn-token"]) {
+      vi.mocked(fetchHarnessProxyTokens).mockResolvedValueOnce({
+        ok: true, tokens: { "srv-a": token },
+      });
+      const { receipt } = await record(options);
+      expect(receipt?.reasons).toContain("Cursor Eval history replay");
+      const entry = configs().at(-1)!.mcpServers[KEY]!;
+      expect(new URL(entry.url).origin).toBe("https://relay.test");
+      const proxyToken = unsealHarnessProxyToken(entry.headers!["X-MCPJam-Proxy-Token"], "srv-a");
+      expect(proxyToken).toMatchObject({ token });
+      expect(proxyToken?.session).toBeUndefined();
+    }
+    expect(posted("/web/harness/session-grant/start")).toHaveLength(0);
+    expect(posted("/web/harness/session-state/bind-turn")).toHaveLength(0);
+  });
+
+  it("refuses to switch a committed direct Eval to the relay", async () => {
+    const onEngineError = vi.fn();
+    const result = await run(turn({
+      ...evalIteration,
+      chatSessionId: undefined,
+      harnessMcpProxy: { plane: "web-authorized", mode: "relay" },
+      evalRequireResume: true,
+      onEngineError,
+    }));
+    expect(result.turnResult?.state).toBe("failed");
+    expect(onEngineError).toHaveBeenCalledWith(expect.objectContaining({
+      phase: "setup",
+      infra: expect.objectContaining({ code: "eval_cursor_native_resume_unavailable" }),
+    }));
+    expect(configs()).toHaveLength(0);
+    expect(fetchHarnessProxyTokens).not.toHaveBeenCalled();
   });
 
   it.each([
