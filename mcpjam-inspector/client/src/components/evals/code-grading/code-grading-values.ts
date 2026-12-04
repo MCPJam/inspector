@@ -80,7 +80,7 @@ export const SCRIPT_SLOTS = {
   iterationCleanup: {
     key: "iterationCleanup",
     title: "Clean up each iteration",
-    note: "Runs after grading. If it fails, the iteration shows a warning.",
+    note: "Runs after the agent and any code evaluators. If it fails, the iteration shows a warning.",
     placeholder: "# Remove this iteration's test account",
   },
   runCleanup: {

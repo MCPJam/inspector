@@ -128,6 +128,11 @@ describe("Setup and cleanup scripts, with its flag on", () => {
     ).toHaveAccessibleDescription(
       "Runs before the agent starts. If it fails, the iteration is left out of the pass rate.",
     );
+    expect(
+      screen.getByRole("textbox", { name: "Clean up each iteration" }),
+    ).toHaveAccessibleDescription(
+      "Runs after the agent and any code evaluators. If it fails, the iteration shows a warning.",
+    );
 
     for (const { field, script } of fields) await user.type(field, script);
     expect(saveArgs()).toEqual({ suiteId: "suite-1", scripts });
