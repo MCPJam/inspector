@@ -107,8 +107,9 @@ afterEach(() => {
 
 describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
   it.each(["start-run", "pay-iteration"])(
-    "gives %s to backend admission and restores G1 when requested",
+    "uses backend admission for %s without a gateway switch",
     async (operation) => {
+      vi.stubEnv("MCPJAM_TOKEN_EXCHANGE", undefined);
       const path = `/api/v1/projects/default/eval-ingest/${operation}`;
       const app = new Hono();
       app.use("*", bearerAuthMiddleware);
@@ -123,17 +124,7 @@ describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
         for (let index = 0; index < 11; index++) {
           expect((await post()).status).toBe(200);
         }
-        vi.stubEnv("MCPJAM_EVAL_INGEST_RESTORE_GATEWAY_LIMIT", "on");
-        for (let index = 0; index < 10; index++) {
-          expect((await post()).status).toBe(200);
-        }
-        const limited = await post();
-        expect(limited.status).toBe(429);
-        expect(await limited.json()).toEqual({
-          code: "RATE_LIMITED",
-          message: "API key rate limit exceeded. Slow down and retry.",
-        });
-        expect(limited.headers.get("X-RateLimit-Limit")).toBe("10");
+        expect(validateApiKeyMock).not.toHaveBeenCalled();
       } finally {
         now.mockRestore();
       }

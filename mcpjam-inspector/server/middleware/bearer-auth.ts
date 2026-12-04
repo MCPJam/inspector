@@ -145,10 +145,7 @@ const EVAL_ADMISSION_PATH =
 function usesBackendEvalAdmission(c: Context): boolean {
   return (
     c.req.method === "POST" &&
-    EVAL_ADMISSION_PATH.test(c.req.path) &&
-    !/^(1|true|on)$/i.test(
-      process.env.MCPJAM_EVAL_INGEST_RESTORE_GATEWAY_LIMIT?.trim() ?? "",
-    )
+    EVAL_ADMISSION_PATH.test(c.req.path)
   );
 }
 
@@ -251,7 +248,7 @@ export async function bearerAuthMiddleware(
   if (token.startsWith("sk_")) {
     const flooded = guardWorkosValidation(c, token);
     if (flooded) return flooded;
-    if (isTokenExchangeEnabled()) {
+    if (usesBackendEvalAdmission(c) || isTokenExchangeEnabled()) {
       const handled = await authenticateApiKeyByExchange(c, next, token);
       if (handled !== FALL_BACK_TO_LOCAL_VALIDATION) return handled;
     }
@@ -615,7 +612,7 @@ async function authenticateAgentRegistration(
   next: Next,
   claims: AgentRegistrationClaims,
 ): Promise<Response | void> {
-  if (!isTokenExchangeEnabled() || !usesBackendEvalAdmission(c)) {
+  if (!usesBackendEvalAdmission(c)) {
     const limited = refuseOverRateLimit(
       c,
       `agent:${claims.registrationId}`,
