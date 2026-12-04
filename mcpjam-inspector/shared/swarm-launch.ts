@@ -128,9 +128,22 @@ export interface SwarmLaunchReply {
   funding?: SwarmLaunchFunding;
 }
 
+/** What the goal-completion judge would spend grading a launch's sessions. */
+export interface JudgeSpendEstimate {
+  /** Null when a goal could not be priced: then read `lowerBoundCredits`. */
+  credits: number | null;
+  /** The sum over the goals that could be priced. */
+  lowerBoundCredits: number;
+  /** Sessions the judge would grade; goals with their judge off add none. */
+  sessions: number;
+  /** Goals whose judge spend could not be priced. */
+  unpricedGoals: number;
+}
+
 /** A launch's plan and funding, worked out with nothing written. */
 export interface SwarmLaunchPlanReply {
   dryRun: true;
   plan: PlanSwarmLaunchResult;
   funding?: SwarmLaunchFunding;
+  judgeSpendEstimate?: JudgeSpendEstimate;
 }

@@ -471,8 +471,19 @@ describe("planSwarmRun", () => {
         dryRun: true,
         plan,
         funding: { supported: true, sponsored: 1, credits: 5 },
+        // The fakes price no judge line for any goal.
+        judgeSpendEstimate: {
+          credits: 0,
+          lowerBoundCredits: 0,
+          sessions: 0,
+          unpricedGoals: 0,
+        },
       },
     });
-    expect(fakes.calls.map((c) => c.fn)).toEqual(["plan", "preview"]);
+    expect(fakes.calls.map((c) => c.fn)).toEqual([
+      "plan",
+      "preview",
+      ...GOALS.map(() => "estimate"),
+    ]);
   });
 });

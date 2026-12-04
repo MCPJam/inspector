@@ -28930,6 +28930,40 @@
           },
           "funding": {
             "$ref": "#/components/schemas/SwarmRunFunding"
+          },
+          "judgeSpendEstimate": {
+            "$ref": "#/components/schemas/JudgeSpendEstimate"
+          }
+        }
+      },
+      "JudgeSpendEstimate": {
+        "type": "object",
+        "description": "What the goal-completion judge would spend grading the launch's sessions, in credits. Goals with their judge off add nothing.",
+        "required": [
+          "credits",
+          "lowerBoundCredits",
+          "sessions",
+          "unpricedGoals"
+        ],
+        "properties": {
+          "credits": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "`null` when a goal could not be priced: read `lowerBoundCredits` instead."
+          },
+          "lowerBoundCredits": {
+            "type": "number",
+            "description": "The sum over the goals that could be priced."
+          },
+          "sessions": {
+            "type": "integer",
+            "description": "Sessions the judge would grade."
+          },
+          "unpricedGoals": {
+            "type": "integer",
+            "description": "Goals whose judge spend could not be priced."
           }
         }
       },

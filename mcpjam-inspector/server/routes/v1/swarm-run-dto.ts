@@ -167,6 +167,7 @@ export function toSwarmLaunchReplyDto(
 export function toSwarmRunPlanDto({
   plan,
   funding,
+  judgeSpendEstimate,
 }: SwarmLaunchPlanReply): PlatformSwarmRunPlan {
   return {
     swarmId: plan.swarmId,
@@ -189,5 +190,6 @@ export function toSwarmRunPlanDto({
     sessionTotal: plan.sessionTotal,
     ...(plan.mcpTraffic ? { mcpTraffic: plan.mcpTraffic } : {}),
     funding,
+    judgeSpendEstimate,
   };
 }

@@ -18,6 +18,7 @@
  * finishes the caller's own stopped or interrupted launch by its swarm run id,
  * for a caller that no longer has the key.
  */
+import { estimateJudgeSpend } from "./judge-estimate.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import type {
   LaunchRecordView,
@@ -206,11 +207,21 @@ export async function planSwarmRun(
     return toSwarmRefusal(refuse(planning));
   }
   const { plan, goals } = planning;
-  const pricing = await price(input.projectId, goals, deps.bearerToken, ports);
+  const [pricing, judgeSpendEstimate] = await Promise.all([
+    price(input.projectId, goals, deps.bearerToken, ports),
+    estimateJudgeSpend(goals, (args) =>
+      ports.estimateGoal(deps.bearerToken, args),
+    ),
+  ]);
   const funding = fundingSummary(pricing, plan.sessionTotal);
   return {
     status: 200,
-    body: { dryRun: true, plan, ...(funding ? { funding } : {}) },
+    body: {
+      dryRun: true,
+      plan,
+      ...(funding ? { funding } : {}),
+      ...(judgeSpendEstimate ? { judgeSpendEstimate } : {}),
+    },
   };
 }
 
