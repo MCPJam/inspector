@@ -4,7 +4,6 @@ import { createConvexClient } from "./route-helpers.js";
 import { isEvalRunTerminalStatus } from "@mcpjam/sdk/contract";
 import { shouldSkipExecution } from "../../routes/shared/evals.js";
 import { serverDrain } from "../lifecycle/drain.js";
-import { bearerForCleanup, type RunBearer } from "../../utils/run-bearer.js";
 
 type DetachableEvalRun = {
   suiteId: string;
