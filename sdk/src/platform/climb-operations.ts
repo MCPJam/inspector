@@ -47,7 +47,7 @@ const submitInput = z.object({
   project,
   climb,
   mock: text.describe("The mock server (name or ID) holding the change, a mock of the climb's server."),
-  version: z.number().int().min(1).optional().describe("The mock's version to run. Defaults to its head."),
+  version: z.number().int().min(1).optional().describe("The mock version you saved the change as. The run uses the mock as it is now, so the round is refused when the mock is at another version. Defaults to its current version."),
   aim: text.optional().describe("The key of the target this change aims to move, as the climb lists its targets. Required unless `kind` is `baseline`."),
   summary: z.string().trim().min(1).max(500).describe("What changed in the mock, in 500 characters or fewer."),
   kind: z
@@ -284,8 +284,14 @@ export function createSubmitClimbRoundOperation(
         throw operationInputError("The baseline run's servers could not be read, so the mock cannot take the climb's server's place. Start a new climb from a run that connected to the server.");
       }
       const servers = executed.map((id) => (id === climb.serverId ? mock.id : id));
-      const version =
-        input.version ?? (await client.getMockServer({ projectId: project.id, mockId: mock.id }, { signal })).headVersion;
+      // The run reads the mock as it is when each call happens, so a round can
+      // only run, and record, the mock's current version.
+      const version = (await client.getMockServer({ projectId: project.id, mockId: mock.id }, { signal })).headVersion;
+      if (input.version !== undefined && input.version !== version) {
+        throw operationInputError(
+          `The mock is at version ${version}, and a round runs the mock as it is now. Submit without a version to run version ${version}, or save version ${input.version}'s definition as the mock's next version first.`
+        );
+      }
       const knobs = await baselineKnobs(context, project.id, climb.suiteId, climb.baselineRunId);
 
       let target: Pick<RunEvalSuiteInput, "servers" | "compose">;

@@ -201,7 +201,7 @@ describe("submit_climb_round", () => {
       },
     });
     const { client, bodyOf } = clientWith(envRoutes());
-    await run(operation, { ...input, version: 2, kind: "change" }, client);
+    await run(operation, { ...input, version: 4, kind: "change" }, client);
     expect(launched).toEqual([
       {
         project: "project-1",
@@ -219,7 +219,7 @@ describe("submit_climb_round", () => {
         },
       },
     ]);
-    expect(bodyOf(`POST ${BASE}/climbs/climb-1/rounds`)).toMatchObject({ mockVersion: 2, runId: "run-8" });
+    expect(bodyOf(`POST ${BASE}/climbs/climb-1/rounds`)).toMatchObject({ mockVersion: 4, runId: "run-8" });
   });
 
   it("refuses a composed round the platform cannot repeat exactly", async () => {
@@ -229,6 +229,16 @@ describe("submit_climb_round", () => {
     expect(await refused(envRoutes({ ...ENVIRONMENT, egressPolicy: "closed" }))).toContain('sets "egressPolicy"');
     expect(await refused(envRoutes({ ...ENVIRONMENT, revision: 3 }))).toContain("environment changed since the run");
     expect(await refused(envRoutes(ENVIRONMENT, {}))).toContain("without attaching it to the suite");
+    expect(launched).not.toHaveBeenCalled();
+  });
+
+  it("refuses a version other than the mock's current one, since the run uses the mock as it is now", async () => {
+    const launched = vi.fn();
+    const operation = createSubmitClimbRoundOperation({ execute: launched });
+    const { client } = clientWith(envRoutes());
+    expect(await fail(run(operation, { ...input, version: 2 }, client))).toContain(
+      "The mock is at version 4"
+    );
     expect(launched).not.toHaveBeenCalled();
   });
 
