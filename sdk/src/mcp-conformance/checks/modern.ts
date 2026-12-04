@@ -105,6 +105,7 @@ import {
   walkResourceTemplates,
   type TemplateListing,
 } from "./resource-templates.js";
+import { runParamHeaderMissingCheck } from "./param-header-missing.js";
 import {
   compareAcknowledgedFilter,
   checkSubscriptionFilter,
@@ -262,6 +263,13 @@ const MODERN_CHECK_METADATA = {
     title: "Mcp-Name Header Mismatch",
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-missing-rejected": {
+    id: "modern-param-header-missing-rejected",
+    category: "protocol",
+    title: "Missing Mcp-Param Header Rejected",
+    description:
+      "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
@@ -2919,6 +2927,38 @@ async function runModernCheck(
       return await runMethodHeaderMismatchCheck(ctx);
     case "modern-name-header-mismatch":
       return await runNameHeaderMismatchCheck(ctx, state);
+    case "modern-param-header-missing-rejected": {
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (jsonRpcResult(discover) === undefined) {
+        const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
+        return blamedOnDiscover(couldNotRunResult(meta, reason), state);
+      }
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(meta, "Server does not advertise the tools capability");
+      }
+      return await runParamHeaderMissingCheck(meta, startedAt, {
+        fixtures: ctx.config.fixtures.toolCalls,
+        inputSchema: (name) => toolInputSchema(ctx, state, name),
+        listingComplete: async () => {
+          try {
+            const walk = await walkToolsOnce(ctx, state);
+            return walk.termination === "complete" && !walk.malformedPage;
+          } catch {
+            // A listing that could not be read is not a complete one.
+            return false;
+          }
+        },
+        send: (fixture, paramHeaders) =>
+          modernProbe(ctx, {
+            id: 8126,
+            method: "tools/call",
+            params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+            name: fixture.toolName,
+            paramHeaders,
+          }),
+      });
+    }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);
     case "modern-header-names-case-insensitive":
