@@ -77,6 +77,11 @@ export interface Fixture {
   goalText?: string;
   rows?: unknown[];
   chats?: Record<string, Chat>;
+  /** A swarm run of these goal runs; each is the one goal run with its own id and goal. */
+  swarm?: {
+    settled: boolean;
+    runs: Array<{ runId: string; goalId: string; createdAt: number }>;
+  };
   /** Throttle a chat read: a 429 with this Retry-After for the first N reads. */
   throttle?: { sessionId: string; retryAfter: string; times: number };
 }
@@ -141,10 +146,19 @@ export function setup(fixture: Fixture = {}) {
         ],
       });
     }
-    if (path === `/projects/${PROJECT}/goal-runs/${RUN}`)
-      return Response.json(run);
-    if (path === `/projects/${PROJECT}/goal-runs/${RUN}/sessions`)
-      return Response.json({ items: rows });
+    if (path === `/projects/${PROJECT}/swarm-runs/swarm-run-1` && fixture.swarm)
+      return Response.json({ swarmRunId: "swarm-run-1", ...fixture.swarm });
+    const runs = fixture.swarm?.runs ?? [{ runId: RUN, goalId: "goal-1" }];
+    const goalRun = /^\/projects\/[^/]+\/goal-runs\/([^/]+)(\/sessions)?$/.exec(
+      path
+    );
+    const listed = runs.find((entry) => entry.runId === goalRun?.[1]);
+    if (goalRun && listed)
+      return Response.json(
+        goalRun[2]
+          ? { items: rows }
+          : { ...run, id: listed.runId, goalId: listed.goalId }
+      );
     if (path === `/projects/${PROJECT}/goals`) {
       return Response.json({
         items: [
@@ -176,8 +190,8 @@ export function setup(fixture: Fixture = {}) {
       return Response.json({ created: [], failed: [] }, { status: 201 });
     const match = /^\/chat-sessions\/([^/]+)(\/trace)?$/.exec(path);
     const id = match?.[1] ?? "";
-    const found = chats[id];
-    if (!match || !found)
+    const stored = chats[id];
+    if (!match || !stored)
       return Response.json(
         { code: "NOT_FOUND", message: "Session not found." },
         { status: 404 }
@@ -193,7 +207,7 @@ export function setup(fixture: Fixture = {}) {
       );
     }
     if (match[2]) {
-      const turnCount = found.turnCount ?? 1;
+      const turnCount = stored.turnCount ?? 1;
       return Response.json({
         sessionId: id,
         projectId: PROJECT,
@@ -215,7 +229,7 @@ export function setup(fixture: Fixture = {}) {
                     id: "sp",
                     name: "search",
                     category: "tool",
-                    toolCallId: (found.messages[1] as any)?.content?.[0]
+                    toolCallId: (stored.messages[1] as any)?.content?.[0]
                       ?.toolCallId,
                     serverId: "srv_1",
                     startMs: 0,
@@ -231,16 +245,16 @@ export function setup(fixture: Fixture = {}) {
       sessionId: id,
       projectId: PROJECT,
       origin: "swarm",
-      goalRunId: found.goalRunId ?? null,
-      goalId: found.goalRunId ? "goal-1" : null,
+      goalRunId: stored.goalRunId ?? null,
+      goalId: stored.goalRunId ? "goal-1" : null,
       modelId: null,
       version: 1,
       startedAt: 0,
       lastActivityAt: 1,
       toolMode: null,
       environmentId: null,
-      messageCount: found.messages.length,
-      messages: found.messages,
+      messageCount: stored.messages.length,
+      messages: stored.messages,
     });
   });
   const client = new PlatformApiClient({

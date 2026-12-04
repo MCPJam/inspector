@@ -25,6 +25,7 @@ import {
   PROPOSE_EVAL_CASES_TIME_BUDGET_MS,
   type ProposeEvalCasesResult,
   type ProposedOutcome,
+  writeCursor,
 } from "./propose-eval-cases-page.js";
 import { operationInputError } from "./resource-selectors.js";
 export type { ProposedRunCase, ProposedRunSkip } from "../contract/run-cases.js";
@@ -33,9 +34,17 @@ import type { PlatformGoalRun, PlatformGoalRunSession } from "./types.js";
 
 const MAX_SESSION_IDS = 20;
 const MAX_RUN_SESSION_PAGES = 10;
+const DEFAULT_GOALS_PER_PAGE = 3;
+const MAX_GOALS_PER_PAGE = 10;
 
 const proposeEvalCasesInput = z.object({
   project: z.string().trim().min(1).optional().describe("Project name or ID. Defaults to the only or default project."),
+  swarmRunId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("A settled swarm run: propose a case for each of its goals, oldest goal run first."),
   goalRunId: z.string().trim().min(1).optional().describe("A finished goal run: propose its goal's case."),
   sessionIds: z
     .array(z.string().trim().min(1))
@@ -48,6 +57,15 @@ const proposeEvalCasesInput = z.object({
     .optional()
     .describe(
       "Put the recorded route checks (tool calls, replies, approvals) in a goal case's steps. By default they are only in proposals; a session with no goal keeps them, as propose_eval_case does."
+    ),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_GOALS_PER_PAGE)
+    .optional()
+    .describe(
+      `Goals per page for a swarm run, 1-${MAX_GOALS_PER_PAGE}. Defaults to ${DEFAULT_GOALS_PER_PAGE}. A goal run is one goal; a session list is paged by time and size.`
     ),
   cursor: z.string().trim().min(1).optional().describe("The nextCursor of the previous page."),
 });
@@ -66,14 +84,14 @@ interface GoalRunContext {
  */
 export const proposeEvalCasesOperation: PlatformOperation<ProposeEvalCasesInput, ProposeEvalCasesResult> = {
   name: "propose_eval_cases",
-  title: "Propose eval cases from a goal run or sessions",
+  title: "Propose eval cases from a swarm run, goal run or sessions",
   description:
-    `Turn a finished goal run, or up to ${MAX_SESSION_IDS} sessions, into proposed eval cases. Name exactly one of goalRunId or sessionIds. ` +
+    `Turn a settled swarm run, a finished goal run, or up to ${MAX_SESSION_IDS} sessions, into proposed eval cases. Name exactly one of swarmRunId, goalRunId or sessionIds. ` +
     "A goal's case replays its replayable passing session with the fewest tool calls; its expected output is the goal as the run launched it, then its judge note, and it carries the rubric's forbidden-write checks. " +
     "Returns { nextCursor?, skipped, cases }; each case's `case` saves unchanged with create_eval_cases or create_eval_suite. " +
     "Eval judges are advisory for now, so a case with only an expected output passes whenever its run finishes. " +
-    "A page ends after 25 seconds or 20,000 characters; pass nextCursor back as cursor for the rest. " +
-    "Refused with CONFLICT (reason run_not_finished) while the goal run is still going.",
+    `A page ends after ${DEFAULT_GOALS_PER_PAGE} goals (limit), 25 seconds or 20,000 characters; pass nextCursor back as cursor for the rest. ` +
+    "Refused with CONFLICT (reason run_not_finished) while the swarm run or goal run is still going.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     result.cases.map((proposed) => ({
@@ -85,8 +103,9 @@ export const proposeEvalCasesOperation: PlatformOperation<ProposeEvalCasesInput,
   inputSchema: proposeEvalCasesInput,
   async execute(input, context) {
     // The CLI passes input without parsing the schema.
-    if ((input.goalRunId === undefined) === (input.sessionIds === undefined)) {
-      throw operationInputError("Name exactly one of goalRunId or sessionIds.");
+    const named = [input.swarmRunId, input.goalRunId, input.sessionIds].filter((value) => value !== undefined);
+    if (named.length !== 1) {
+      throw operationInputError("Name exactly one of swarmRunId, goalRunId or sessionIds.");
     }
     const budget = new AbortController();
     const timer = setTimeout(() => budget.abort(), PROPOSE_EVAL_CASES_TIME_BUDGET_MS);
@@ -94,6 +113,8 @@ export const proposeEvalCasesOperation: PlatformOperation<ProposeEvalCasesInput,
       return await proposeCases(input, context, budget.signal);
     } finally {
       clearTimeout(timer);
+      // Ends a read the pool started for a goal the page no longer returns.
+      budget.abort();
     }
   },
 };
@@ -250,11 +271,39 @@ async function proposeCases(
     };
   }
 
-  const { goalRunId } = input;
-  const units: Array<() => Promise<ProposedOutcome>> = goalRunId
-    ? [() => proposeGoal(goalRunId)]
-    : (input.sessionIds ?? []).map((id) => () => propose(id));
-  return fillPage(toSelectedProjectInfo(project), units, input.cursor);
+  /** A swarm run's goals, oldest goal run first, once nothing in it can change. */
+  async function swarmGoals(swarmRunId: string): Promise<Array<() => Promise<ProposedOutcome>>> {
+    const swarm = await client.getSwarmRun({ projectId, swarmRunId }, { signal });
+    if (!swarm.settled) {
+      throw new PlatformApiError(
+        "This swarm run is still going. Propose its cases once it finishes and every session is graded.",
+        "CONFLICT",
+        { status: 0, details: { reason: "run_not_finished" } }
+      );
+    }
+    return [...swarm.runs]
+      .sort((a, b) => a.createdAt - b.createdAt || a.runId.localeCompare(b.runId))
+      .map((run) => () => proposeGoal(run.runId));
+  }
+
+  const selected = toSelectedProjectInfo(project);
+  const { swarmRunId, goalRunId } = input;
+  let units: Array<() => Promise<ProposedOutcome>>;
+  if (swarmRunId) {
+    try {
+      units = await swarmGoals(swarmRunId);
+    } catch (error) {
+      if (!(error instanceof PageEnd)) throw error;
+      // Throttled before any goal: the next call starts where this one would have.
+      return { project: selected, nextCursor: input.cursor ?? writeCursor(0), skipped: [], cases: [] };
+    }
+  } else {
+    units = goalRunId ? [() => proposeGoal(goalRunId)] : (input.sessionIds ?? []).map((id) => () => propose(id));
+  }
+  const limit = swarmRunId
+    ? Math.min(MAX_GOALS_PER_PAGE, Math.max(1, input.limit ?? DEFAULT_GOALS_PER_PAGE))
+    : undefined;
+  return fillPage(selected, units, { cursor: input.cursor, limit });
 }
 
 async function readGoalRun(

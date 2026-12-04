@@ -78,27 +78,32 @@ export function memo<T>(load: (key: string) => Promise<T>): (key: string) => Pro
   };
 }
 
+/** Goals or sessions read at once: few, because one credential's requests are capped. */
+export const PROPOSE_EVAL_CASES_POOL = 2;
+
 /**
- * Runs the goals or sessions from the cursor on, until the time or the size
- * budget ends the page. The cursor then points at the one not returned.
+ * Runs the goals or sessions from the cursor on, `limit` of them at most,
+ * until the time or the size budget ends the page. The cursor then points at
+ * the first one not returned.
  */
 export async function fillPage(
   project: SelectedProjectInfo,
   units: ReadonlyArray<() => Promise<ProposedOutcome>>,
-  cursor: string | undefined
+  page: { cursor?: string; limit?: number }
 ): Promise<ProposeEvalCasesResult> {
   const result: ProposeEvalCasesResult = { project, skipped: [], cases: [] };
-  const start = readCursor(cursor, units.length);
-  for (const [index, unit] of units.entries()) {
-    if (index < start) continue;
-    let outcome: ProposedOutcome;
-    try {
-      outcome = await unit();
-    } catch (error) {
-      if (!(error instanceof PageEnd)) throw error;
+  const start = readCursor(page.cursor, units.length);
+  const end = Math.min(units.length, start + (page.limit ?? units.length));
+  const run = pooled(units.slice(start, end), PROPOSE_EVAL_CASES_POOL);
+  for (const [offset, pending] of run.outcomes.entries()) {
+    const index = start + offset;
+    const settled = await pending;
+    if ("error" in settled) {
+      if (!(settled.error instanceof PageEnd)) throw settled.error;
       result.nextCursor = writeCursor(index);
       break;
     }
+    const { outcome } = settled;
     if ("skip" in outcome) {
       result.skipped.push(outcome.skip);
       continue;
@@ -109,12 +114,44 @@ export async function fillPage(
       break;
     }
   }
+  run.stop();
+  if (result.nextCursor === undefined && end < units.length) result.nextCursor = writeCursor(end);
   // The cursor and the skips print before the cases, so a cut text result keeps them.
   return {
     project,
     ...(result.nextCursor !== undefined && { nextCursor: result.nextCursor }),
     skipped: result.skipped,
     cases: result.cases,
+  };
+}
+
+/** A unit's outcome, or what it threw, held until fillPage reads it in order. */
+type Settled = { outcome: ProposedOutcome } | { error: unknown };
+
+/**
+ * Starts each unit once the one `size` places before it has settled, so at
+ * most `size` run at once. After `stop`, a unit not yet started ends the page.
+ */
+function pooled(
+  units: ReadonlyArray<() => Promise<ProposedOutcome>>,
+  size: number
+): { outcomes: Array<Promise<Settled>>; stop: () => void } {
+  let stopped = false;
+  const outcomes: Array<Promise<Settled>> = [];
+  for (const [index, unit] of units.entries()) {
+    const begin = (): Promise<Settled> =>
+      (stopped ? Promise.reject(new PageEnd()) : unit()).then(
+        (outcome) => ({ outcome }),
+        (error: unknown) => ({ error })
+      );
+    const before = outcomes[index - size];
+    outcomes.push(before ? before.then(begin) : begin());
+  }
+  return {
+    outcomes,
+    stop: () => {
+      stopped = true;
+    },
   };
 }
 
@@ -141,7 +178,7 @@ function addCase(result: ProposeEvalCasesResult, proposed: ProposedRunCase): "ad
   return "alone";
 }
 
-function writeCursor(index: number): string {
+export function writeCursor(index: number): string {
   return btoa(`next:${index}`);
 }
 
