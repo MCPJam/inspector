@@ -764,10 +764,8 @@ async function prepareWithReservedRuntime(outer: {
       // runtime login reaches the adapter.
       auth: {
         ...listening.auth,
-        // A code-mode cell yields while the host tool is still awaiting a
-        // decision. The direct relay waits without asking the held gateway.
-        ...(harnessId === "codex" && args.scope !== "unattended"
-          ? { MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" }
+        ...(args.scope !== "unattended"
+          ? localRuntime(harnessId).attendedBridgeEnv
           : {}),
       },
       sandboxWorkDir: "project",
