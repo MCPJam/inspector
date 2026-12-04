@@ -219,7 +219,8 @@ describe("useConformanceProbeStore", () => {
       loggingCapabilityProbe,
     });
   });
-  it("persists the OAuth insufficient-scope tool and scope", () => {
+  it("keeps the OAuth insufficient-scope tool and scope out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
     const insufficientScopeProbe = {
       toolName: "cancel_order",
       arguments: { order_id: "ord_1" },
@@ -227,23 +228,19 @@ describe("useConformanceProbeStore", () => {
     };
     const { result, unmount } = renderHook(() => useConformanceProbeStore());
     act(() => result.current.setProbes("alpha", { insufficientScopeProbe }));
-    expect(readStoredProbes("alpha")).toEqual({ insufficientScopeProbe });
-    unmount();
-    const next = renderHook(() => useConformanceProbeStore());
-    expect(next.result.current.probesFor("alpha")).toEqual({
+    expect(result.current.probesFor("alpha")).toEqual({
       insufficientScopeProbe,
     });
-  });
-  it("keeps the insufficient-scope scope while no tool is picked", () => {
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
+    unmount();
     window.localStorage.setItem(
       "mcpjam.conformance.probes.v1:alpha",
-      JSON.stringify({
-        insufficientScopeProbe: { toolName: "", scope: "orders:write" },
-      }),
+      JSON.stringify({ insufficientScopeProbe }),
     );
-    expect(readStoredProbes("alpha")).toEqual({
-      insufficientScopeProbe: { toolName: "", scope: "orders:write" },
-    });
+    const next = renderHook(() => useConformanceProbeStore());
+    expect(next.result.current.probesFor("alpha")).toEqual({});
   });
   it("keeps the insufficient-scope probe after a run", () => {
     const insufficientScopeProbe = { toolName: "cancel_order", scope: "x" };
