@@ -16,10 +16,12 @@ vi.mock("@/lib/apis/mode-client", async (importOriginal) => {
 
 import {
   attachToolMetadata,
+  getToolElicitationStatusApi,
   parseInsufficientScopeChallenge,
   respondToElicitationApi,
 } from "../mcp-tools-api";
 import type { ListToolsResultWithMetadata } from "../mcp-tools-api";
+import { WebApiError } from "@/lib/apis/web/base";
 
 describe("parseInsufficientScopeChallenge (SEP-2350)", () => {
   it("narrows a well-formed challenge block", () => {
@@ -52,6 +54,34 @@ describe("parseInsufficientScopeChallenge (SEP-2350)", () => {
     // A bare insufficient_scope is still a challenge.
     expect(parseInsufficientScopeChallenge({})).toEqual({});
     expect(parseInsufficientScopeChallenge({ requiredScope: 1 })).toBeUndefined();
+  });
+});
+
+describe("getToolElicitationStatusApi", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isHostedModeMock.mockReturnValue(false);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    isHostedModeMock.mockReturnValue(false);
+  });
+
+  it("throws a typed, actionable error when the status check fails", async () => {
+    authFetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+
+    const error = await getToolElicitationStatusApi("exec-1", "req-1").catch(
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toBeInstanceOf(WebApiError);
+    expect(error).toMatchObject({
+      status: 503,
+      code: null,
+      message:
+        "Could not check the tool request status (503). Reconnect to retry the check.",
+    });
   });
 });
 

@@ -566,7 +566,13 @@ export async function getToolElicitationStatusApi(
   const res = await authFetch(
     `/api/mcp/tools/execution/${encodeURIComponent(executionId)}/elicitation/${encodeURIComponent(requestId)}/status`,
   );
-  if (!res.ok) throw new Error(`Status request failed (${res.status})`);
+  if (!res.ok) {
+    throw new WebApiError(
+      res.status,
+      null,
+      `Could not check the tool request status (${res.status}). Reconnect to retry the check.`,
+    );
+  }
   const body = (await res.json()) as { pending?: unknown };
   return { pending: body.pending === true };
 }
