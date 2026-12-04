@@ -209,17 +209,19 @@ describe("runHarnessTurn computer action", () => {
             ],
           }),
         );
-        const effectfulTool = {
-          inputSchema: jsonSchema({
-            type: "object",
-            properties: { value: { type: "number" } },
-          }),
-          _serverId: "srv-a",
-          _mcpToolName: "effectful",
-          needsApproval: true,
-          execute: async () => ({ content: [{ type: "text", text: "done" }] }),
+        const inputSchema = {
+          type: "object" as const,
+          properties: { value: { type: "number" as const } },
         };
-        const tools = { effectful: effectfulTool } satisfies ToolSet;
+        const tools = {
+          effectful: {
+            inputSchema: jsonSchema(inputSchema),
+            _serverId: "srv-a",
+            _mcpToolName: "effectful",
+            needsApproval: true,
+            execute: async () => ({ content: [{ type: "text", text: "done" }] }),
+          },
+        } satisfies ToolSet;
         const approvalChoice = vi.fn(async () =>
           mode === "denied" ? '{"action":"deny"}' : "",
         );
@@ -232,7 +234,11 @@ describe("runHarnessTurn computer action", () => {
               });
         const requireToolApproval = mode !== "off";
         const policy = createPersonaWidgetToolCallPolicy({
-          tools,
+          manager: {
+            listTools: async () => ({
+              tools: [{ name: "effectful", inputSchema }],
+            }),
+          },
           selectedServerIds: ["srv-a"],
           ...(driver ? { driver } : {}),
           requireToolApproval,
