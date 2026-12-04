@@ -2155,6 +2155,7 @@ contract:MAX_TOOL_APPROVAL_TIMES	app-internal
 contract:MINTED_ID_ENTROPY_CHARS	not-applicable undocumented
 contract:MIN_IDENTIFIER_LENGTH	not-applicable undocumented
 contract:NEXT_ACTION_BY_FAILURE_CATEGORY	not-applicable undocumented
+contract:NEXT_ACTION_BY_INFRA_CLASS	not-applicable undocumented
 contract:NO_TOOL_PATH_KEY	app-internal
 contract:PAGINATION_ARG_KEYS	not-applicable undocumented
 contract:PATH_SEPARATOR	not-applicable undocumented
@@ -3571,6 +3572,7 @@ platform:resetComputerOperation	app-internal
 platform:resetMockRunOperation	app-internal
 platform:resolveEnvironmentOperation	app-internal
 platform:resolveProject	app-internal
+platform:resolveSuiteHostTargets	app-internal
 platform:responsePermalinks	not-applicable undocumented
 platform:restoreEnvironmentOperation	not-applicable undocumented
 platform:resumeReadinessRunOperation	app-internal
