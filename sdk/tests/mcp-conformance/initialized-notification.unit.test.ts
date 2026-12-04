@@ -212,6 +212,14 @@ describe("the session-termination advice", () => {
   });
 });
 
+/**
+ * The lifecycle fixture answers every request as JSON, which the spec allows,
+ * so Functional SSE Streams has no stream to grade (catalog 16.S1).
+ */
+function expectedStatus(id: MCPCheckId): "passed" | "skipped" {
+  return id === "server-sse-streams-functional" ? "skipped" : "passed";
+}
+
 describe("the checks that use the session", () => {
   const USES_SESSION: MCPCheckId[] = [
     "server-sse-streams-functional",
@@ -231,7 +239,7 @@ describe("the checks that use the session", () => {
     expect(log.indexOf(READY)).toBeLessThan(log.indexOf("POST tools/list"));
     expect(count(log, READY)).toBe(1);
     for (const id of USES_SESSION) {
-      expect([id, byId(results, id).status]).toEqual([id, "passed"]);
+      expect([id, byId(results, id).status]).toEqual([id, expectedStatus(id)]);
     }
   });
 
@@ -243,7 +251,7 @@ describe("the checks that use the session", () => {
     );
 
     for (const id of USES_SESSION) {
-      expect([id, byId(results, id).status]).toEqual([id, "passed"]);
+      expect([id, byId(results, id).status]).toEqual([id, expectedStatus(id)]);
     }
   });
 });
@@ -260,6 +268,33 @@ describe("Notification POST Accepted grades the handshake's notification", () =>
     expect(check.status).toBe("passed");
     expect(check.details).toMatchObject({ status: 202 });
     expect(count(log, READY)).toBe(1);
+  });
+
+  it.each(LEGACY_VERSIONS)(
+    "could not verify acceptance after an HTTP 400 refusal on %s",
+    async (protocolVersion) => {
+      const log: LifecycleLog = [];
+      const ctx = context({ initialized: "http-400" }, log, { protocolVersion });
+      const check = byId(await runTransportChecks(ctx, new Set([ID])), ID);
+
+      expect(check).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { status: 400 },
+        error: { message: expect.stringContaining("got HTTP 400") },
+      });
+      expect(count(log, READY)).toBe(1);
+    }
+  );
+
+  it("could not verify acceptance after an HTTP 503 refusal", async () => {
+    const check = await run({ initialized: "http-503" });
+
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { status: 503 },
+    });
   });
 
   it("fails a 202 that carries a body", async () => {

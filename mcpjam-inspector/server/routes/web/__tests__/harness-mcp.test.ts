@@ -6,13 +6,18 @@
  * authorized manager. Verifies the token gate (REQUIRED + identity + serverId
  * scope) and that a valid web token forwards through the bridge.
  */
+import { createHmac } from "node:crypto";
 import { describe, it, expect, beforeAll, vi } from "vitest";
+import { InsufficientScopeError } from "@modelcontextprotocol/client";
 import { Hono } from "hono";
 
 // vi.hoisted so the mock manager exists when the hoisted vi.mock factory runs.
 const { mockManager } = vi.hoisted(() => ({
   mockManager: {
+    executeTool: vi.fn(),
+    hasServer: vi.fn(() => true),
     listTools: vi.fn().mockResolvedValue({ tools: [{ name: "echo" }] }),
+    callTool: vi.fn().mockResolvedValue({ content: [{ type: "text", text: "ok" }] }),
     getInitializationInfo: () => ({
       protocolVersion: "2025-06-18",
       serverCapabilities: { tools: { listChanged: true } },
@@ -21,6 +26,29 @@ const { mockManager } = vi.hoisted(() => ({
     }),
     disconnectAllServers: vi.fn(),
   },
+}));
+
+// The replies an eval iteration pinned are read from the backend per request.
+const loadPinned = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
+const evidenceScopes = vi.hoisted(() => ({
+  values: [] as Array<{ runId: string; iterationId: string; turnId: string }>,
+}));
+vi.mock("../../../services/evals/input-answers.js", async () => ({
+  ...(await vi.importActual<object>("../../../services/evals/input-answers.js")),
+  loadPinnedInputAnswers: loadPinned,
+}));
+vi.mock("../../../utils/harness/harness-evidence-client.js", () => ({
+  createConvexEvidenceTransport: vi.fn(() => ({})),
+  createHarnessEvidenceClient: vi.fn((args: {
+    scope: { runId: string; iterationId: string; turnId: string };
+  }) => {
+    evidenceScopes.values.push(args.scope);
+    return {
+      recordStart: vi.fn(async () => true),
+      recordSettlement: vi.fn(async () => {}),
+    };
+  }),
+  isHarnessEvidenceConfigured: vi.fn(() => true),
 }));
 
 vi.mock("../auth", () => ({
@@ -34,11 +62,16 @@ vi.mock("../auth", () => ({
   },
 }));
 
+import { HARNESS_SCOPE_STEP_UP_CORRELATION_QUERY, subscribeHarnessScopeStepUp } from "../../../utils/harness/harness-scope-step-up.js";
 import { harnessMcp } from "../harness-mcp.js";
 import { createAuthorizedManager } from "../auth";
 import { sealHarnessProxyToken } from "../../../utils/harness/harness-proxy-policy-seal";
 import { signTestProxyToken } from "../../../utils/harness/__tests__/sign-test-token.js";
 import { __resetHarnessRpcLogSinkForTest } from "../../../utils/harness/harness-rpc-log-sink.js";
+import { SESSION_GRANT_HEADER } from "../../../utils/harness/session-grant.js";
+import { HARNESS_EVIDENCE_TURN_HEADER } from "../../../utils/harness/mcp-config.js";
+import { sessionPolicyDigest } from "../../../utils/harness/session-mcp-config.js";
+import { sealHarnessSessionEnvelope } from "../../../utils/harness/harness-proxy-policy-seal.js";
 
 beforeAll(() => {
   process.env.COMPUTERS_TERMINAL_TOKEN_SECRET =
@@ -68,7 +101,170 @@ const post = (serverId: string, headers: Record<string, string> = {}) =>
     }),
   });
 
+const sessionHandle = (serverId: string) => {
+  const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const input = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({
+    iss: "https://api.mcpjam.com/harness-mcp-proxy",
+    purpose: "harness-mcp-session",
+    sub: "user_1",
+    ext: "user_ext_1",
+    org: "org_1",
+    projectId: "p1",
+    serverId,
+    lane: "lane_1",
+    iat: Math.floor(Date.now() / 1000),
+  })}`;
+  const secret = process.env.COMPUTERS_TERMINAL_TOKEN_SECRET!;
+  return `${input}.${createHmac("sha256", secret).update(input).digest("base64url")}`;
+};
+
 describe("/api/web/harness-mcp", () => {
+  it("attributes each session proxy call to its authorized Eval turn without cross-turn evidence", async () => {
+    const oldFetch = globalThis.fetch;
+    const oldConvexUrl = process.env.CONVEX_HTTP_URL;
+    const oldServiceToken = process.env.INSPECTOR_SERVICE_TOKEN;
+    const policy = { mode: "default" as const, denied: {}, known: ["echo"], unknownTool: "allow" as const };
+    const profile = { clientCapabilities: {}, timeout: 30_000 };
+    const policyDigest = sessionPolicyDigest("srv-a", policy, profile);
+    const handle = sealHarnessSessionEnvelope({
+      handle: sessionHandle("srv-a"),
+      serverId: "srv-a",
+      policy,
+      profile,
+      harnessEvidence: { captureEnabled: true, gradingSource: "evidence" },
+    });
+    process.env.CONVEX_HTTP_URL = "https://convex.example";
+    process.env.INSPECTOR_SERVICE_TOKEN = "inspector-service-token-for-tests";
+    evidenceScopes.values.length = 0;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).pathname !== "/internal/harness/session-turn")
+        return Response.json({});
+      const body = JSON.parse(String(init?.body ?? "{}")) as { boxGrant: string };
+      const turn = body.boxGrant === "grant-1"
+        ? { turnId: "turn-1", runId: "run-1", iterationId: "iteration-1" }
+        : { turnId: "turn-2", runId: "run-2", iterationId: "iteration-2" };
+      return Response.json({ ...turn, policyDigest });
+    });
+    try {
+      for (const [grant, callId] of [["grant-1", 1], ["grant-2", 2]] as const) {
+        const response = await app.request("/api/web/harness-mcp/srv-a", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "X-MCPJam-Proxy-Token": handle,
+            [SESSION_GRANT_HEADER]: grant,
+            [HARNESS_EVIDENCE_TURN_HEADER]: "untrusted-turn-header",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: callId,
+            method: "tools/call",
+            params: { name: "echo", arguments: { value: callId } },
+          }),
+        });
+        expect(response.status).toBe(200);
+      }
+      expect(evidenceScopes.values).toEqual([
+        { runId: "run-1", iterationId: "iteration-1", turnId: "turn-1" },
+        { runId: "run-2", iterationId: "iteration-2", turnId: "turn-2" },
+      ]);
+    } finally {
+      globalThis.fetch = oldFetch;
+      if (oldConvexUrl === undefined) delete process.env.CONVEX_HTTP_URL;
+      else process.env.CONVEX_HTTP_URL = oldConvexUrl;
+      if (oldServiceToken === undefined) delete process.env.INSPECTOR_SERVICE_TOKEN;
+      else process.env.INSPECTOR_SERVICE_TOKEN = oldServiceToken;
+    }
+  });
++  it.each([
+    {
+      label: "capture-on without an authorized Eval scope",
+      harnessEvidence: { captureEnabled: true, gradingSource: "evidence" } as const,
+      turn: { turnId: "turn-1" },
+    },
+    {
+      label: "capture-off with an Eval scope",
+      harnessEvidence: { captureEnabled: false, gradingSource: "narration" } as const,
+      turn: { turnId: "turn-1", runId: "run-1", iterationId: "iteration-1" },
+    },
+  ])("rejects $label", async ({ harnessEvidence, turn }) => {
+    const oldFetch = globalThis.fetch;
+    const oldConvexUrl = process.env.CONVEX_HTTP_URL;
+    const oldServiceToken = process.env.INSPECTOR_SERVICE_TOKEN;
+    const policy = { mode: "default" as const, denied: {}, known: ["echo"], unknownTool: "allow" as const };
+    const profile = { clientCapabilities: {}, timeout: 30_000 };
+    const policyDigest = sessionPolicyDigest("srv-a", policy, profile);
+    const handle = sealHarnessSessionEnvelope({
+      handle: sessionHandle("srv-a"),
+      serverId: "srv-a",
+      policy,
+      profile,
+      harnessEvidence,
+    });
+    process.env.CONVEX_HTTP_URL = "https://convex.example";
+    process.env.INSPECTOR_SERVICE_TOKEN = "inspector-service-token-for-tests";
+    evidenceScopes.values.length = 0;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (new URL(String(input)).pathname !== "/internal/harness/session-turn")
+        return Response.json({});
+      return Response.json({ ...turn, policyDigest });
+    });
+    try {
+      const response = await app.request("/api/web/harness-mcp/srv-a", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-MCPJam-Proxy-Token": handle,
+          [SESSION_GRANT_HEADER]: "grant-1",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "echo", arguments: {} },
+        }),
+      });
+      expect(response.status).toBe(401);
+      expect(evidenceScopes.values).toEqual([]);
+    } finally {
+      globalThis.fetch = oldFetch;
+      if (oldConvexUrl === undefined) delete process.env.CONVEX_HTTP_URL;
+      else process.env.CONVEX_HTTP_URL = oldConvexUrl;
+      if (oldServiceToken === undefined) delete process.env.INSPECTOR_SERVICE_TOKEN;
+      else process.env.INSPECTOR_SERVICE_TOKEN = oldServiceToken;
+    }
+  });
+
+  it("routes a configured 403 by its sealed originating turn and keeps Claude's vendor id separate from the RPC id", async () => {
+    const source = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const receive = vi.fn();
+    const wrongChat = vi.fn();
+    const unsubscribe = subscribeHarnessScopeStepUp(source, receive, ["srv-a"], true);
+    const stopOther = subscribeHarnessScopeStepUp(other, wrongChat, ["srv-a"], true);
+    try {
+      const token = sealHarnessProxyToken({
+        token: webToken("srv-a"), serverId: "srv-a", scopeTurn: source, expiresAtMs: Date.now() + 60_000,
+        policy: { mode: "default", denied: {}, known: [], unknownTool: "allow" },
+      });
+      mockManager.executeTool.mockRejectedValueOnce(new InsufficientScopeError({ requiredScope: "orders:write" }));
+      const response = await app.request(`/api/web/harness-mcp/srv-a?${HARNESS_SCOPE_STEP_UP_CORRELATION_QUERY}=${other}`, {
+        method: "POST", headers: { "content-type": "application/json", "X-MCPJam-Proxy-Token": token },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call",
+          params: { name: "cancel_order", arguments: { order: 42 }, _meta: { "claudecode/toolUseId": "toolu_order" } } }),
+      });
+      expect(await response.json()).toMatchObject({ id: 7, error: { code: -32000 } });
+      expect(receive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        boundTurnId: source, claudeToolUseId: "toolu_order", serverId: "srv-a", toolName: "cancel_order",
+        toolInput: { order: 42 }, requiredScope: "orders:write",
+      }));
+      expect(receive.mock.calls[0][0]).not.toHaveProperty("toolCallId");
+      expect(wrongChat).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+      stopOther();
+    }
+  });
   it("rebuilds the saved capability declaration and connection behavior from the sealed profile", async () => {
     const profile = {
       clientCapabilities: { extensions: { "future.test/capability": {} } },
@@ -96,6 +292,21 @@ describe("/api/web/harness-mcp", () => {
       profile.clientCapabilities,
       expect.objectContaining({ initializePins: profile }),
     );
+  });
+  it("passes an eval iteration's pinned replies to the connection", async () => {
+    loadPinned.mockResolvedValueOnce([{ action: "decline" }]);
+    const scoped = signTestProxyToken({
+      serverId: "srv-a", projectId: "p1", externalId: "user_ext_1",
+      orgId: "org_1", runId: "run-77", iterationId: "iter-1",
+    });
+    expect((await post("srv-a", { "X-MCPJam-Proxy-Token": scoped })).status).toBe(200);
+    expect(loadPinned).toHaveBeenCalledWith({
+      runId: "run-77",
+      iterationId: "iter-1",
+      proxyToken: scoped,
+      serverId: "srv-a",
+    });
+    expect(vi.mocked(createAuthorizedManager).mock.lastCall?.[7]).toHaveProperty("inputAnswers");
   });
   it("401s without a token (token IS the auth here)", async () => {
     expect((await post("srv-a")).status).toBe(401);

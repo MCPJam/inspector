@@ -54,6 +54,7 @@ export interface RequestLocalMap {
    * caches above defend against).
    */
   workosRateLimitConsumed: boolean;
+  preauthFloodGuardChecked: boolean;
   /**
    * The claims of a `workos_agent` bearer, kept so a long turn can resolve the
    * same user and org again after the 5-minute token has expired.

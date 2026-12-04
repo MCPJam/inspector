@@ -153,3 +153,27 @@ export function approvalAnswerOf(
  *  every engine, so a run reads the same whichever one ran it. */
 export const SYNTHETIC_SESSION_APPROVAL_DENIAL =
   "approval-denied (synthetic session)";
+
+/**
+ * The key a tool result carries when a case's saved client decisions, not its
+ * server, kept the call from running. Neither kind reached the server, so
+ * neither is the server's error.
+ *
+ *  - `denied`  The case denied it, as the recording did. It is not a tool span
+ *              or a tool error: the model reads the AI SDK's `execution-denied`
+ *              output, as for a call the person denied in the Playground.
+ *  - `refused` Nothing in the case let it run: no rule fits, the rule's
+ *              limit is used up, or the approval couldn't be shown. The call
+ *              still fails, since the run no longer did what the recording
+ *              did.
+ */
+export const CLIENT_DENIAL_MARKER = "mcpjamClientDenial";
+
+export type ClientDenial = "denied" | "refused";
+
+/** Which kind of saved decision kept this result's call from running, if one did. */
+export function clientDenialOf(result: unknown): ClientDenial | undefined {
+  if (typeof result !== "object" || result === null) return undefined;
+  const value = (result as Record<string, unknown>)[CLIENT_DENIAL_MARKER];
+  return value === "denied" || value === "refused" ? value : undefined;
+}

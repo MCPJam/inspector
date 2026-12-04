@@ -89,6 +89,13 @@ for (const [path, method] of [["/", "GET"], ["/api/release/dispatch", "POST"]]) 
   });
 }
 
+test("GET /health is available without a WorkOS session", async () => {
+  const response = await fetch(`${origin}/health`, { redirect: "manual" });
+  assert.equal(response.status, 200, output);
+  assert.equal(await response.text(), "ok");
+  assert.equal(providerRequests, 0);
+});
+
 test("callback without matching sign-in state is rejected locally", async () => {
   const response = await fetch(`${origin}/callback?code=synthetic&state=unmatched`, { redirect: "manual" });
   assert.ok(response.status >= 400 && response.status < 600, output);

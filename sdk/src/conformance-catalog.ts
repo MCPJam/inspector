@@ -47,14 +47,24 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Logging Set Level",
     description: "Server accepts logging/setLevel requests.",
   },
+  "logging-capability-declared": {
+    title: "Logging capability declared",
+    description:
+      "Servers that send log messages must declare the logging capability.",
+  },
   "completion-complete": {
     title: "Completion Complete",
     description: "Server responds to completion/complete requests.",
   },
+  "completions-capability-declared": {
+    title: "Completions Capability Declared",
+    description:
+      "Servers that support completions must declare the completions capability.",
+  },
   "capabilities-consistent": {
     title: "Capabilities Consistent",
     description:
-      "Advertised server capabilities match the features actually exposed.",
+      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
   },
   "tools-list": {
     title: "Tools List",
@@ -63,7 +73,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "tools-input-schemas-valid": {
     title: "Tool Input Schemas Valid",
     description:
-      'Every tool\'s inputSchema has type "object" and valid properties/required fields.',
+      "Checks tool input schema shape and, from MCP 2025-11-25, validity in its JSON Schema dialect.",
   },
   "tools-x-mcp-header-declarations-valid": {
     title: "x-mcp-header Declarations Valid",
@@ -84,14 +94,9 @@ export const PROTOCOL_CHECK_CATALOG = {
       "Server answers an unrecognized method name with the JSON-RPC Method not found error (-32601), and with HTTP 404 on 2026-07-28.",
   },
   "localhost-host-rebinding-rejected": {
-    title: "Reject Evil Host Header",
+    title: "Reject Invalid Origin",
     description:
-      "Local servers reject initialize requests with a non-localhost Host/Origin header.",
-  },
-  "localhost-host-valid-accepted": {
-    title: "Accept Valid Local Host Header",
-    description:
-      "Local servers accept initialize requests with a valid localhost Host/Origin header.",
+      "Checks whether the server rejects an untrusted Origin.",
   },
   "server-sse-polling-session": {
     title: "SSE Polling Session",
@@ -104,7 +109,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "notification-post-accepted": {
     title: "Notification POST Accepted",
     description:
-      "A POST carrying only a JSON-RPC notification is answered with HTTP 202 Accepted and no body.",
+      "An accepted notification-only POST returns HTTP 202 Accepted with no body. An HTTP error leaves acceptance unverified.",
   },
   "get-stream-or-405": {
     title: "GET Opens SSE Or Returns 405",
@@ -131,9 +136,15 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "server/discover returns the supported protocol versions, capabilities, and server identity.",
   },
+  "modern-declared-list-answered": {
+    title: "Declared Lists Answered",
+    description:
+      "A server that declares tools, prompts or resources answers that list call with the list.",
+  },
   "modern-result-type-present": {
     title: "Modern Result Type",
-    description: "Every modern result carries the wire member resultType.",
+    description:
+      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",
@@ -172,7 +183,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
-      "An unsupported envelope protocol version is rejected with JSON-RPC -32022 naming the supported versions.",
+      "An unsupported envelope protocol version is rejected with HTTP 400 and JSON-RPC -32022, whose data names the supported versions and the requested one.",
   },
   "modern-missing-method-header-rejected": {
     title: "Missing Mcp-Method Header Rejected",
@@ -188,10 +199,6 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Undeclared Client Capability",
     description:
       "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
-  },
-  "modern-no-session-id": {
-    title: "No Session Id Minted",
-    description: "A modern server never mints an Mcp-Session-Id.",
   },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",
@@ -228,11 +235,6 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
   },
-  "modern-subscription-graceful-close": {
-    title: "Subscription Graceful Close",
-    description:
-      "Closing a subscription gracefully returns the subscriptions/listen completion result.",
-  },
   "wire-schema-valid": {
     title: "Wire Schema Valid",
     description:
@@ -242,20 +244,10 @@ export const PROTOCOL_CHECK_CATALOG = {
 
 /** MCP Apps suite. Keys follow `MCP_APPS_CHECK_IDS` order. */
 export const APPS_CHECK_CATALOG = {
-  "ui-tools-present": {
-    title: "UI Tools Present",
-    description:
-      "At least one tool advertises MCP Apps UI metadata through _meta.ui.resourceUri or the deprecated ui/resourceUri field.",
-  },
   "ui-tool-metadata-valid": {
     title: "UI Tool Metadata Valid",
     description:
       "Tools with UI metadata use a ui:// resource URI and valid visibility values.",
-  },
-  "ui-tool-input-schema-valid": {
-    title: "UI Tool Input Schema Valid",
-    description:
-      "UI tools provide a non-null JSON Schema object as their inputSchema.",
   },
   "ui-listed-resources-valid": {
     title: "Listed UI Resources Valid",
@@ -267,10 +259,15 @@ export const APPS_CHECK_CATALOG = {
     description:
       "Every UI resource referenced by a tool or listed by the server can be fetched with resources/read.",
   },
+  "ui-resource-mime-type-valid": {
+    title: "UI Resource MIME Type Valid",
+    description:
+      "The content resources/read returns for a UI resource uses the text/html;profile=mcp-app MIME type.",
+  },
   "ui-resource-contents-valid": {
     title: "UI Resource Contents Valid",
     description:
-      "UI resource contents use the MCP Apps HTML MIME type and provide exactly one HTML payload via text or blob.",
+      "Each UI resource read returns exactly one content entry for its URI, carrying a valid HTML5 document as text or as a base64 blob.",
   },
   "ui-resource-meta-valid": {
     title: "UI Resource Metadata Valid",
@@ -299,7 +296,7 @@ export const TASKS_CHECK_CATALOG = {
   "tasks-ttl-shape": {
     title: "TTL And Poll Interval Shapes",
     description:
-      "Task TTL and poll interval use the era-native shapes: `ttlMs: number|null` / `pollIntervalMs` on the extension, `ttl` / `pollInterval` on the legacy wire.",
+      "Task TTL and poll interval use the era-native shapes: `ttlMs: number|null` / `pollIntervalMs` on the extension, `ttl: number|null` / `pollInterval` on the legacy wire.",
   },
   "tasks-inline-result": {
     title: "Completed Task Carries Its Result",
@@ -314,7 +311,7 @@ export const TASKS_CHECK_CATALOG = {
   "tasks-invalid-task-id-rejected": {
     title: "Invalid Task Id Rejected",
     description:
-      "tasks/get for a task id the server never issued is rejected with -32602 (Invalid params); the same rejection on tasks/update and tasks/cancel is a SHOULD and is reported as advice.",
+      "A task id the server never issued is rejected with -32602 (Invalid params). On 2025-11-25 that is required on tasks/get, tasks/result and tasks/cancel. On the extension it is required on tasks/get, and on tasks/update and tasks/cancel it is a SHOULD, reported as advice.",
   },
   "tasks-status-payload-shape": {
     title: "Status Payload Shape",
@@ -334,7 +331,7 @@ export const TASKS_CHECK_CATALOG = {
   "tasks-ttl-integer-shape": {
     title: "TTL And Poll Interval Are Integers",
     description:
-      "ttlMs and pollIntervalMs are integer milliseconds, as the extension's Task interface states.",
+      "The task's TTL and poll interval are integer milliseconds, as each wire's schema types them: ttl and pollInterval on 2025-11-25, ttlMs and pollIntervalMs on the extension.",
   },
   "tasks-undeclared-capability-names-requirements": {
     title: "Undeclared Capability Error Names What Is Missing",
@@ -373,6 +370,11 @@ export const READINESS_CATALOG = {
     description:
       "Results carry the server's name and version, so a client can show which server answered.",
   },
+  "readiness-no-session-id": {
+    title: "No Session Id",
+    description:
+      "A 2026-07-28 server sends no Mcp-Session-Id: that revision has no protocol-level sessions.",
+  },
   "readiness-tool-name-conventions": {
     title: "Tool Name Conventions",
     description:
@@ -382,6 +384,11 @@ export const READINESS_CATALOG = {
     title: "Log Level Filtering",
     description:
       "A tool called at a log level sends logs at or above that level.",
+  },
+  "readiness-subscription-graceful-close": {
+    title: "Subscription Graceful Close",
+    description:
+      "The server should send a final result before it closes a subscription.",
   },
 } as const satisfies Record<MCPReadinessId, ConformanceCheckInfo>;
 
@@ -405,6 +412,11 @@ export const APPS_READINESS_CATALOG = {
     title: "Deprecated ui/resourceUri Field",
     description:
       'UI tools point at their resource with _meta.ui.resourceUri, not the deprecated flat _meta["ui/resourceUri"].',
+  },
+  "apps-readiness-listed-ui-mime-type": {
+    title: "Listed UI Resource mimeType",
+    description:
+      "A UI resource in resources/list carries mimeType text/html;profile=mcp-app.",
   },
 } as const satisfies Record<MCPAppsReadinessId, ConformanceCheckInfo>;
 

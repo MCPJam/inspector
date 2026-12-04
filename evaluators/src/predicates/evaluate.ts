@@ -26,6 +26,7 @@ import {
  */
 
 import { argMatch } from "./argMatcher.js";
+import { judgeClientDecisions } from "./client-decisions.js";
 import { checkRole } from "./policy.js";
 import { isTurnScopablePredicateKind } from "./types.js";
 import { validateAgainstSchema } from "./schema-validation.js";
@@ -1203,6 +1204,14 @@ export function evaluatePredicate(
             predicate,
             `${turns} user turn(s) is not fewer than ${predicate.turns}`
           );
+    }
+
+    case "serverAsked":
+    case "approvalDecided": {
+      const verdict = judgeClientDecisions(predicate, transcript);
+      return verdict.passed
+        ? pass(predicate, verdict.reason)
+        : fail(predicate, verdict.reason);
     }
 
     case "widgetRendered": {
