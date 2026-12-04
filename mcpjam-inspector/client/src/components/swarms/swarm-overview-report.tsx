@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
+import { ArrowRight } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { useInsightsEnvelope } from "@/components/shared/actionable-insights/use-insights-envelope";
 import { SessionFlowSankey } from "@/components/shared/usage-insights/SessionFlowSankey";
@@ -53,7 +54,7 @@ export function SwarmOverviewReport({
       data-testid="swarm-overview-report"
     >
       <header className="mb-5 space-y-2">
-        <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 className="min-w-0 break-words text-xl font-semibold leading-tight">{row.heading}</h2>
             {row.date && <span className="text-sm text-foreground/75">{row.date}</span>}
@@ -61,8 +62,9 @@ export function SwarmOverviewReport({
               <span className="min-w-0 break-words text-sm text-muted-foreground">{row.title}</span>
             )}
           </div>
-          <Button size="sm" variant="outline" onClick={() => onOpenSwarm(row.id)}>
+          <Button variant="contrast" onClick={() => onOpenSwarm(row.id)}>
             Open full swarm
+            <ArrowRight aria-hidden="true" />
           </Button>
         </div>
         <SwarmRunMetadata
