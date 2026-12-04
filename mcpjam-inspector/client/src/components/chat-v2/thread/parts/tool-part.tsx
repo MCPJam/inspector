@@ -76,6 +76,7 @@ import { extractHostDisplayModes } from "@/lib/client-config";
 import { useScenarioHostTheme } from "@/contexts/scenario-client-style-context";
 import { useMcpToolResultImagePreviews } from "@/components/chat-v2/shared/mcp-tool-result-image-preview";
 import { McpToolResultImagePreviewGrid } from "@/components/chat-v2/shared/mcp-tool-result-image-preview-grid";
+import { ServerIcon } from "@/components/chat-v2/chat-input/plugin-server-icon";
 import { webSearchRefusalCodeOf } from "@/lib/web-search-refusal";
 import { WebSearchRefusalNotice } from "./web-search-refusal-notice";
 
@@ -960,12 +961,19 @@ export function ToolPart({
       >
         <span className="inline-flex items-center gap-2 font-medium normal-case text-foreground min-w-0">
           <span className="inline-flex items-center gap-2 min-w-0">
-            <img
-              src="/mcp.svg"
-              alt=""
-              role="presentation"
-              aria-hidden="true"
-              className={`${mcpIconClassName} shrink-0`}
+            <ServerIcon
+              serverName={serverId}
+              theme={resolvedThemeMode}
+              className="size-3"
+              fallback={
+                <img
+                  src="/mcp.svg"
+                  alt=""
+                  role="presentation"
+                  aria-hidden="true"
+                  className={`${mcpIconClassName} shrink-0`}
+                />
+              }
             />
             <span className="font-mono text-xs tracking-tight text-muted-foreground/80 truncate">
               {displayLabel}
