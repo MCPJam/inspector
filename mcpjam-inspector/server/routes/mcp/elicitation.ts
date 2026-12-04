@@ -319,6 +319,7 @@ export function resolveManagedElicitation({
       clientCapabilities,
       modernClientCapabilities: undefined,
       callback: hostedCallback,
+      dispose: undefined,
     };
   }
   const session = createInProcessElicitationSession(owner, abortSignal, emitEvent);

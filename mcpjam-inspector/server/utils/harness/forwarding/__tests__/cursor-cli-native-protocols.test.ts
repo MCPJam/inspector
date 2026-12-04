@@ -21,6 +21,7 @@ import {
   createAuthorizedManager,
   toHttpConfig,
 } from "../../../../routes/web/auth.js";
+import { withMrtrCollectorSupport } from "../../../../routes/web/managed-mrtr-support.js";
 import { buildHostConnectionPins } from "../../../../services/host-connection-pins.js";
 import {
   HOSTED_APP_HANDLERS,
@@ -120,19 +121,18 @@ async function turnConnection(
   supportsMrtr?: boolean,
 ) {
   const pins = buildHostConnectionPins(profile, WEB_STREAM_TIMEOUT_MS);
-  const initializePins =
-    supportsMrtr === false
-      ? { ...pins.initializePins, supportsMrtr: false }
-      : pins.initializePins;
+  const config = toHttpConfig(
+    { serverConfig: { transportType: "http", url } },
+    pins.timeoutMs,
+    undefined,
+    profile.clientCapabilities,
+    undefined,
+    pins.initializePins,
+  );
   return connect(
-    toHttpConfig(
-      { serverConfig: { transportType: "http", url } },
-      pins.timeoutMs,
-      undefined,
-      profile.clientCapabilities,
-      undefined,
-      initializePins,
-    ),
+    supportsMrtr === false
+      ? withMrtrCollectorSupport(config, undefined)
+      : config,
   );
 }
 
@@ -255,7 +255,6 @@ describe("Cursor CLI client protocol negotiation", () => {
       nativeForwardingGaps({ manager, ...turnFacts(cursorCli(), "cursor") }).sort(),
     ).toEqual([
       "capability-overrides",
-      "client-behavior",
       "unqualified-protocol",
     ]);
   });

@@ -158,16 +158,6 @@ describe("local managed-turn elicitation", () => {
             markMrtrUnsupportedWithoutCollector: true,
           }),
         );
-        const modernCapabilities = (
-          options as {
-            modernClientCapabilitiesForServer?: (
-              serverId: string,
-            ) => Record<string, unknown>;
-          }
-        ).modernClientCapabilitiesForServer?.("server-1");
-        expect(modernCapabilities).toMatchObject({
-          elicitation: { form: {}, url: {} },
-        });
       } finally {
         await resources.dispose();
       }

@@ -1,4 +1,5 @@
 import { useCursorModels } from "./use-cursor-models";
+import { usePlaygroundLocalElicitationStream } from "./use-playground-local-elicitation";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
 import { useHarnessApprovalStop, useStoppedTurnSendBlock } from "./use-harness-approval-stop";
@@ -42,11 +43,7 @@ import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
 import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
 import { BROWSER_CONSENT_HEADER } from "@/lib/local-browser-consent";
-import {
-  isLocalPlaygroundElicitationDataPart,
-  type LocalPlaygroundElicitationEvent,
-  type LocalPlaygroundElicitationOwner,
-} from "@/shared/local-playground-elicitation";
+import type { LocalPlaygroundElicitationEvent } from "@/shared/local-playground-elicitation";
 /**
  * useChatSession
  *
@@ -2909,45 +2906,17 @@ export function useChatSession(
   );
 
   const paidFallbackNotices = useRef(new Set<string>());
-  const localElicitationEventHandlerRef = useRef(options.onLocalElicitationEvent);
-  localElicitationEventHandlerRef.current = options.onLocalElicitationEvent;
-  const localElicitationOwnersRef = useRef(
-    new Map<string, LocalPlaygroundElicitationOwner>(),
-  );
-  const localElicitationActiveChatSessionRef = useRef<string | null>(
+  const {
+    handleDataPart: handleLocalElicitationDataPart,
+    disposeOwners: disposeLocalElicitationOwners,
+    setActiveChatSessionId,
+  } = usePlaygroundLocalElicitationStream(
     chatSessionId,
+    options.onLocalElicitationEvent,
   );
-  localElicitationActiveChatSessionRef.current = chatSessionId;
-  const disposeLocalElicitationOwners = useCallback((sessionId: string) => {
-    const disposedOwners = new Map<string, LocalPlaygroundElicitationOwner>();
-    for (const [requestId, owner] of localElicitationOwnersRef.current) {
-      if (owner.chatSessionId !== sessionId) continue;
-      disposedOwners.set(
-        JSON.stringify([owner.chatSessionId, owner.turnId, owner.compareId]),
-        owner,
-      );
-      localElicitationOwnersRef.current.delete(requestId);
-    }
-    for (const owner of disposedOwners.values()) {
-      localElicitationEventHandlerRef.current?.({ kind: "turn_disposed", owner });
-    }
-  }, []);
   const handleStreamDataPart = useCallback(
     (part: unknown) => {
-      if (isLocalPlaygroundElicitationDataPart(part)) {
-        const event = part.data;
-        if (
-          localElicitationActiveChatSessionRef.current !== chatSessionIdRef.current ||
-          event.owner.chatSessionId !== chatSessionIdRef.current
-        ) return;
-        if (event.kind === "request") {
-          localElicitationOwnersRef.current.set(event.requestId, event.owner);
-        } else if (event.kind !== "turn_disposed") {
-          localElicitationOwnersRef.current.delete(event.requestId);
-        }
-        localElicitationEventHandlerRef.current?.(event);
-        return;
-      }
+      if (handleLocalElicitationDataPart(part, chatSessionIdRef.current)) return;
       if (turnAuthorizationRenewal.accept(part)) return;
       const appToolEvent = appToolInvocationEvent(part);
       if (appToolEvent) {
@@ -3340,6 +3309,7 @@ export function useChatSession(
       hostedHostId,
       hostedPresentationHostId,
       appState,
+      handleLocalElicitationDataPart,
       handleMrtrInputRequired,
       presentChatAuthRequiredEvent,
       convexClient,
@@ -7456,15 +7426,19 @@ export function useChatSession(
     }
   }, [status]);
   useEffect(() => {
-    localElicitationActiveChatSessionRef.current = chatSessionId;
+    setActiveChatSessionId(chatSessionId);
     setHarnessStartupPhase(null);
     turnAuthorizationRenewal.stop();
     harnessStartupRequestRef.current = null;
     return () => {
-      localElicitationActiveChatSessionRef.current = null;
+      setActiveChatSessionId(null);
       disposeLocalElicitationOwners(chatSessionId);
     };
-  }, [chatSessionId, disposeLocalElicitationOwners]);
+  }, [
+    chatSessionId,
+    disposeLocalElicitationOwners,
+    setActiveChatSessionId,
+  ]);
 
   // What the Send would run against (`buildHostedBody`), for a hosted chat on
   // a client or an environment. A plugin chat's hidden environment is left out.

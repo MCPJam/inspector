@@ -1,5 +1,3 @@
-import { OPENAI_ELICITATION_EXTENSION } from "@mcpjam/sdk";
-import { ownedPluginFormSchema } from "../plugin-host/owned-mrtr.js";
 import { admitWarmChatManager } from "../../utils/harness/warm-approval-binding";
 import { setManagerResourceHostConfig } from "../../utils/mcp-connections";
 import { TurnResources } from "./resources.js";
@@ -60,7 +58,9 @@ import {
   resolveElicitationGate,
 } from "../../routes/web/hosted-elicitation.js";
 import { resolveTurnElicitationBridges } from "./managed-elicitation.js";
+import { createManagedMrtrCollectorSelection } from "./managed-mrtr-collector-selection.js";
 import { HostedMrtrBridge } from "../../utils/mrtr-hosted-bridge.js";
+import { narrowElicitationToLocalSupport } from "../../routes/mcp/elicitation.js";
 import {
   resolveMrtrChatResume,
   type MrtrEngineResume,
@@ -93,7 +93,10 @@ import { resolveXaaIssuer } from "../xaa-mint.js";
 import { resolveMrtrAuthPrincipal } from "../../utils/mrtr-hosted-collector.js";
 import { resolvePluginExtensions } from "@mcpjam/sdk/host-config/internal";
 import { resolveManagedTurnSetup } from "./managed-setup.js";
-import { installManagedFormCapabilities } from "./managed-form-capabilities.js";
+import {
+  installManagedFormCapabilities,
+  managedMrtrInputOptionsForServer,
+} from "./managed-form-capabilities.js";
 import { optionalAutomaticPluginServers } from "../../utils/optional-plugin-servers.js";
 import { pendingStdioCommandApproval } from "../../utils/stdio-command-approvals.js";
 
@@ -323,6 +326,7 @@ export async function prepareManagedConnections(args: {
       hostedChatSessionId: hostedBody.chatSessionId,
     });
   const inputHostId = isHostAuthoritative ? hostRuntimeConfig?.hostId : hostId;
+  const harnessInputModes = harnessElicitationModes(effectiveClientCapabilities);
   const harnessInput =
     elicitationBridge &&
     resolvedExecution.harness &&
@@ -334,7 +338,7 @@ export async function prepareManagedConnections(args: {
     hostedForwardingSurface({ hostId: inputHostId, scenarioId, localExecution: !!rawBody.harnessExecutionTarget })
       ? createHarnessInputHost({
           allowedServerIds: new Set(effectiveServerIds),
-          modes: harnessElicitationModes(effectiveClientCapabilities),
+          modes: harnessInputModes,
           handle: elicitationBridge.callback,
           signal: c.req.raw.signal,
         })
@@ -563,6 +567,19 @@ export async function prepareManagedConnections(args: {
       modelFormDispatch ? { binding: modelFormDispatch.handlers } : undefined,
       !!modelMrtr || !!pluginFormPlan?.inlineServerIds?.length,
     );
+  const managedMrtrCollectors = createManagedMrtrCollectorSelection({
+    model: (serverId) => modelMrtr?.collectorForServer(serverId),
+    inlineForm: (serverId) =>
+      pluginFormPlan?.inlineServerIds?.includes(serverId)
+        ? modelFormDispatch?.inlineCollectorForServer(serverId)
+        : undefined,
+    hosted: (serverId) => mrtrBridge?.mrtrInputCollectorForServer(serverId),
+    harness: (serverId, organizationId) =>
+      isForwardingOrganization(organizationId)
+        ? harnessInput?.collectMrtrForServer(serverId)
+        : undefined,
+    harnessUrlCapable: harnessInputModes.includes("url"),
+  });
 
   const {
     manager,
@@ -606,41 +623,29 @@ export async function prepareManagedConnections(args: {
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       markMrtrUnsupportedWithoutCollector: true,
       ...(managedElicitation.callback ? { elicitationCallback: managedElicitation.callback } : {}),
-      ...(modernClientCapabilities
-        ? {
-            modernClientCapabilitiesForServer: () =>
-              modernClientCapabilities,
-          }
-        : {}),
+      modernClientCapabilitiesForServer: (_serverId, _collector, connectionId) =>
+        narrowElicitationToLocalSupport(
+          modernClientCapabilities ?? clientCapabilities,
+          {
+            urlCapable: managedMrtrCollectors.urlCapableForConnection(
+              _serverId,
+              connectionId,
+            ),
+          },
+        ),
       ...(elicitationBridge
         ? { elicitationTimeoutExtensionMs: ELICITATION_TIMEOUT_EXTENSION_MS }
         : {}),
       // Registered SYNCHRONOUSLY inside createAuthorizedManager (before the
       // connect microtask) so `buildCapabilities` advertises `elicitation`
       // for MRTR-capable servers — same race discipline as elicitation.
-      ...(mrtrBridge || harnessInput || pluginFormPlan?.inlineServerIds?.length
-        ? {
-            mrtrInputOptionsForServer: (serverId: string) =>
-              modelMrtr?.collectorOptionsForServer(serverId) ??
-              (pluginFormPlan?.inlineServerIds?.includes(serverId) ? {
-                extensionClaims: [OPENAI_ELICITATION_EXTENSION],
-                selectFormSchema: (params: Record<string, unknown> | undefined) =>
-                  ownedPluginFormSchema(params, serverId),
-              } : undefined),
-            mrtrInputCollectorForServer: (
-              serverId: string,
-              organizationId?: string | null,
-            ) =>
-              modelMrtr?.collectorForServer(serverId) ??
-              (pluginFormPlan?.inlineServerIds?.includes(serverId)
-                ? modelFormDispatch?.inlineCollectorForServer(serverId)
-                : undefined) ??
-              mrtrBridge?.mrtrInputCollectorForServer(serverId) ??
-              (isForwardingOrganization(organizationId)
-                ? harnessInput?.collectMrtrForServer(serverId)
-                : undefined),
-          }
-        : {}),
+      mrtrInputOptionsForServer: (serverId) =>
+        managedMrtrInputOptionsForServer(
+          serverId,
+          modelMrtr?.collectorOptionsForServer(serverId),
+          !!pluginFormPlan?.inlineServerIds?.includes(serverId),
+        ),
+      mrtrInputCollectorForServer: managedMrtrCollectors.collectorForServer,
       // Same scope the bash tool reserves under, so a plugin's stdio
       // component colocates into THIS turn's machine rather than waking the
       // member's personal one alongside it.

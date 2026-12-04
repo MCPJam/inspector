@@ -1,18 +1,23 @@
 import { randomUUID } from "node:crypto";
 import http from "node:http";
-import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { NodeStreamableHTTPServerTransport, toNodeHandler } from "@modelcontextprotocol/node";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
-import { MCPClientManager } from "@mcpjam/sdk";
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_MODEL_VISIBLE_MCP_TOOL_RESULTS, MCPClientManager } from "@mcpjam/sdk";
 import type { ElicitationCallback } from "@mcpjam/sdk";
 import elicitationRoute, {
   initElicitationCallback,
+  narrowElicitationToLocalSupport,
   resolveManagedElicitation,
 } from "../../../routes/mcp/elicitation.js";
+import { createAuthorizedManager } from "../../../routes/web/auth.js";
 import { resolveAndOwnManagedElicitation } from "../managed-elicitation.js";
 import { TurnResources } from "../resources.js";
+import { createHarnessInputHost } from "../../../utils/harness/input-host.js";
+import { forwardingAdmission } from "../../../utils/harness/forwarding/enhanced-admission.js";
+import { createMrtrFixtureHandler } from "../../../../../sdk/tests/support/mrtr-fixture.js";
 import {
   isLocalPlaygroundElicitationDataPart,
   LOCAL_PLAYGROUND_ELICITATION_DATA_PART_TYPE,
@@ -81,6 +86,21 @@ async function createSyntheticMcpFixture() {
       await Promise.all(
         [...sessions.values()].map(({ transport }) => transport.close()),
       );
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+async function createMrtrHttpFixture() {
+  const server = http.createServer(toNodeHandler(createMrtrFixtureHandler()));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string")
+    throw new Error("Missing MRTR fixture port");
+  return {
+    url: `http://127.0.0.1:${address.port}/mcp`,
+    close: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
@@ -477,6 +497,288 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
       managed.dispose?.();
       disconnected.dispose?.();
       await appManager.disconnectAllServers();
+    }
+  });
+});
+
+describe("authorized managed MRTR configuration over HTTP", () => {
+  it("preserves the admitted 2025 profile and selects no-collector, form, URL, and opt-out delivery per connection", async () => {
+    const served = await createMrtrHttpFixture();
+    const nativeServed = await createSyntheticMcpFixture();
+    const nativeFetch = globalThis.fetch;
+    const inputRequests: Array<{ serverId: string; mode: string }> = [];
+    const handled = vi.fn(async (request: { serverId: string; mode: string }) => {
+      inputRequests.push(request);
+      return request.mode === "form"
+        ? { action: "accept" as const, content: { answer: "form-answer" } }
+        : { action: "accept" as const };
+    });
+    const signal = new AbortController().signal;
+    const formHost = createHarnessInputHost({
+      allowedServerIds: new Set(["form"]),
+      modes: ["form"],
+      handle: handled,
+      signal,
+    });
+    const urlHost = createHarnessInputHost({
+      allowedServerIds: new Set(["url"]),
+      modes: ["form", "url"],
+      handle: handled,
+      signal,
+    });
+    const optOutHost = createHarnessInputHost({
+      allowedServerIds: new Set(["optout"]),
+      modes: ["form", "url"],
+      handle: handled,
+      signal,
+    });
+    const managed = resolveManagedElicitation({
+      hosted: false,
+      clientCapabilities: {
+        roots: { listChanged: true },
+        elicitation: { form: {}, url: {} },
+      },
+      owner: { chatSessionId: "managed-mrtr", turnId: "authorized" },
+    });
+    const modesByConnection = new Map<string, boolean>();
+    const authorizedIds = ["url", "form", "no-collector"];
+    let authorizationUrl = served.url;
+    const responseFor = (ids: string[]) =>
+      Response.json({
+        organizationId: "org",
+        results: Object.fromEntries(
+          ids.map((id) => [
+            id,
+            {
+              ok: true,
+              role: "member",
+              accessLevel: "project_member",
+              permissions: { chatOnly: false },
+              serverConfig: {
+                transportType: "http",
+                url: authorizationUrl,
+                authMethod: "none",
+              },
+            },
+          ]),
+        ),
+      });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => responseFor([...authorizedIds, "native", "optout"])),
+    );
+
+    const wireCapabilities = new Map<string, Record<string, unknown>>();
+    const connect = async (
+      manager: MCPClientManager,
+      ids: string[],
+      configs: Record<string, import("@mcpjam/sdk").MCPServerConfig>,
+    ) => {
+      for (const id of ids) {
+        const config = configs[id] ?? manager.getServerConfig(id);
+        if (!config) throw new Error(`Missing authorized config for ${id}`);
+        const baseFetch: typeof fetch = async (input, init) => {
+          const request = new Request(input, init);
+          const body = (await request.clone().json().catch(() => undefined)) as
+            | {
+                method?: string;
+                params?: {
+                  _meta?: Record<string, unknown>;
+                  capabilities?: Record<string, unknown>;
+                  clientCapabilities?: Record<string, unknown>;
+                };
+              }
+            | undefined;
+          const modernCapabilities =
+            body?.params?._meta?.["io.modelcontextprotocol/clientCapabilities"];
+          const capabilities =
+            (typeof modernCapabilities === "object" && modernCapabilities !== null
+              ? (modernCapabilities as Record<string, unknown>)
+              : undefined) ??
+            body?.params?.clientCapabilities ??
+            body?.params?.capabilities;
+          if (capabilities) wireCapabilities.set(id, capabilities);
+          return nativeFetch(request);
+        };
+        await manager.connectToServer(id, { ...config, baseFetch });
+      }
+    };
+
+    let managedManager: MCPClientManager | undefined;
+    let nativeManager: MCPClientManager | undefined;
+    let optOutManager: MCPClientManager | undefined;
+    try {
+      const authorized = await createAuthorizedManager(
+        {},
+        "bearer",
+        "project",
+        authorizedIds,
+        300_000,
+        undefined,
+        managed.clientCapabilities,
+        {
+          lazyConnect: true,
+          elicitationCallback: managed.callback,
+          markMrtrUnsupportedWithoutCollector: true,
+          mcpProtocolVersionsByServerId: {
+            form: "2026-07-28",
+            url: "2026-07-28",
+            "no-collector": "2026-07-28",
+          },
+          mrtrInputCollectorForServer: (serverId, _organizationId, connectionId) => {
+            const collector =
+              serverId === "form"
+                ? formHost.collectMrtrForServer(serverId)
+                : serverId === "url"
+                  ? urlHost.collectMrtrForServer(serverId)
+                  : undefined;
+            if (collector)
+              modesByConnection.set(connectionId ?? serverId, serverId === "url");
+            return collector;
+          },
+          modernClientCapabilitiesForServer: (serverId, _collector, connectionId) =>
+            narrowElicitationToLocalSupport(
+              managed.modernClientCapabilities,
+              { urlCapable: modesByConnection.get(connectionId ?? serverId) === true },
+            ),
+        },
+      );
+      managedManager = authorized.manager;
+      await connect(managedManager, authorizedIds, authorized.authorizedServerConfigs ?? {});
+
+      const noCollectorConfig = managedManager.getServerConfig("no-collector");
+      expect(noCollectorConfig).toMatchObject({
+        supportsMrtr: false,
+        managedMrtrCollectorUnavailable: true,
+      });
+      expect(noCollectorConfig?.modernClientCapabilities).toBeUndefined();
+      await expect(
+        managedManager.executeTool("no-collector", "confirm", {
+          topic: "no-collector",
+        }),
+      ).rejects.toThrow();
+      expect(wireCapabilities.get("no-collector")).toMatchObject({
+        roots: { listChanged: true },
+      });
+      expect(wireCapabilities.get("no-collector")).not.toHaveProperty(
+        "elicitation",
+      );
+      expect(handled).not.toHaveBeenCalledWith(
+        expect.objectContaining({ serverId: "no-collector" }),
+      );
+
+      authorizationUrl = nativeServed.url;
+      const nativeAuthorized = await createAuthorizedManager(
+        {},
+        "bearer",
+        "project",
+        ["native"],
+        300_000,
+        undefined,
+        managed.clientCapabilities,
+        {
+          lazyConnect: true,
+          elicitationCallback: managed.callback,
+          markMrtrUnsupportedWithoutCollector: true,
+          mrtrInputCollectorForServer: () => undefined,
+        },
+      );
+      nativeManager = nativeAuthorized.manager;
+      await connect(nativeManager, ["native"], nativeAuthorized.authorizedServerConfigs ?? {});
+      expect(nativeManager.getInitializationInfo("native")?.protocolVersion).toBe(
+        "2025-11-25",
+      );
+
+      const nativeConfig = nativeManager.getServerConfig("native");
+      expect(nativeConfig).toMatchObject({
+        supportsMrtr: false,
+        managedMrtrCollectorUnavailable: true,
+      });
+      expect(wireCapabilities.get("native")).toMatchObject({
+        elicitation: { form: {} },
+      });
+      expect(
+        forwardingAdmission({
+          manager: nativeManager,
+          serverIds: ["native"],
+          respectToolVisibility: false,
+          modelVisibleMcpToolResults: DEFAULT_MODEL_VISIBLE_MCP_TOOL_RESULTS,
+          elicitationRuntimeVersion: "2.1.245",
+        }),
+      ).toEqual({ delivery: "native", gaps: [] });
+
+      expect(
+        managedManager.getServerConfig("form")?.modernClientCapabilities
+          ?.elicitation,
+      ).toEqual({ form: {} });
+      expect(managedManager.getServerConfig("url")?.modernClientCapabilities).toMatchObject({
+        elicitation: { form: {}, url: {} },
+      });
+      const formResult = await managedManager.executeTool("form", "confirm", {
+        topic: "form-only",
+      });
+      expect(JSON.stringify(formResult)).toContain("form-answer");
+      expect(inputRequests).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ serverId: "form", mode: "form" }),
+        ]),
+      );
+      expect(wireCapabilities.get("form")?.elicitation).toEqual({ form: {} });
+      await expect(
+        managedManager.executeTool("form", "confirm-url", { topic: "unsupported" }),
+      ).rejects.toThrow();
+      const urlResult = await managedManager.executeTool("url", "confirm-url", {
+        topic: "url-capable",
+      });
+      expect(JSON.stringify(urlResult)).toContain("consent:accept");
+      expect(inputRequests).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ serverId: "url", mode: "url" }),
+        ]),
+      );
+      expect(wireCapabilities.get("url")).toMatchObject({
+        elicitation: { form: {}, url: {} },
+      });
+
+      authorizationUrl = served.url;
+      const optOut = await createAuthorizedManager(
+        {},
+        "bearer",
+        "project",
+        ["optout"],
+        300_000,
+        undefined,
+        managed.clientCapabilities,
+        {
+          lazyConnect: true,
+          initializePins: { supportsMrtr: false },
+          elicitationCallback: managed.callback,
+          markMrtrUnsupportedWithoutCollector: true,
+          mcpProtocolVersionsByServerId: { optout: "2026-07-28" },
+          mrtrInputCollectorForServer: (serverId) =>
+            optOutHost.collectMrtrForServer(serverId),
+          modernClientCapabilitiesForServer: () => managed.modernClientCapabilities,
+        },
+      );
+      optOutManager = optOut.manager;
+      await connect(optOutManager, ["optout"], optOut.authorizedServerConfigs ?? {});
+      expect(optOutManager.getServerConfig("optout")?.supportsMrtr).toBe(false);
+      expect(optOutManager.getServerConfig("optout")).not.toHaveProperty(
+        "managedMrtrCollectorUnavailable",
+      );
+      await expect(
+        optOutManager.executeTool("optout", "confirm", { topic: "opted-out" }),
+      ).rejects.toThrow();
+      expect(handled).not.toHaveBeenCalledWith(
+        expect.objectContaining({ serverId: "optout" }),
+      );
+    } finally {
+      await managedManager?.disconnectAllServers();
+      await nativeManager?.disconnectAllServers();
+      await optOutManager?.disconnectAllServers();
+      vi.unstubAllGlobals();
+      await served.close();
+      await nativeServed.close();
     }
   });
 });

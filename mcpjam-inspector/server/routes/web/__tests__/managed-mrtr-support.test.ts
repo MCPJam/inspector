@@ -21,6 +21,7 @@ describe("managed MRTR collector support", () => {
       modernClientCapabilities,
     );
     expect(mixed[1]?.supportsMrtr).toBe(false);
+    expect(mixed[1]?.managedMrtrCollectorUnavailable).toBe(true);
     expect(mixed[1]?.modernClientCapabilities).toBeUndefined();
   });
 
@@ -41,9 +42,35 @@ describe("managed MRTR collector support", () => {
     ).toBeUndefined();
     expect(
       withMrtrCollectorSupport(
+        { ...config, supportsMrtr: false },
+        undefined,
+      ).managedMrtrCollectorUnavailable,
+    ).toBeUndefined();
+    expect(
+      withMrtrCollectorSupport(
         { ...config, supportsMrtr: true },
         undefined,
       ).supportsMrtr,
     ).toBe(false);
+  });
+
+  it("merges the modern elicitation modes onto final connection capabilities", () => {
+    const finalCapabilities = {
+      extensions: {
+        "https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization": {},
+        "vendor.example/claim": { enabled: true },
+      },
+      tools: {},
+      elicitation: { form: {} },
+    };
+    const managed = withMrtrCollectorSupport(
+      { ...config, clientCapabilities: finalCapabilities },
+      collector,
+      { elicitation: { form: {}, url: {} } },
+    );
+    expect(managed.modernClientCapabilities).toEqual({
+      ...finalCapabilities,
+      elicitation: { form: {}, url: {} },
+    });
   });
 });

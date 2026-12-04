@@ -1797,10 +1797,13 @@ export async function createAuthorizedManager(
     mrtrInputCollectorForServer?: (
       serverId: string,
       organizationId?: string | null,
+      connectionId?: string,
     ) => MrtrInputCollector | undefined;
     markMrtrUnsupportedWithoutCollector?: boolean;
     modernClientCapabilitiesForServer?: (
       serverId: string,
+      collector: MrtrInputCollector,
+      connectionId?: string,
     ) => Record<string, unknown> | undefined;
     /** Claims and schema selection owned by the collector installed above. */
     mrtrInputOptionsForServer?: (
@@ -3053,12 +3056,12 @@ export async function createAuthorizedManager(
       if (!config) continue;
       const serverId = connectionsByKey.get(id)?.serverId ?? id;
       const collector = options.mrtrInputCollectorForServer
-        ? options.mrtrInputCollectorForServer(serverId, batch.organizationId)
+        ? options.mrtrInputCollectorForServer(serverId, batch.organizationId, id)
         : options.inputAnswers?.collectorFor(id);
       if (collector) mrtrCollectorsByConnection.set(id, collector);
       const modernClientCapabilities = collector
         && config.supportsMrtr !== false
-        ? options.modernClientCapabilitiesForServer?.(serverId)
+        ? options.modernClientCapabilitiesForServer?.(serverId, collector, id)
         : undefined;
       observedConfigs[id] = withMrtrCollectorSupport(
         config,
@@ -3173,7 +3176,11 @@ export async function createAuthorizedManager(
         )?.[0] ?? serverId;
       const collector = options.markMrtrUnsupportedWithoutCollector
         ? mrtrCollectorsByConnection.get(serverId)
-        : options.mrtrInputCollectorForServer(baseServerId, batch.organizationId);
+        : options.mrtrInputCollectorForServer(
+            baseServerId,
+            batch.organizationId,
+            serverId,
+          );
       if (collector) {
         manager.setMrtrInputCollector(
           serverId,
@@ -3546,6 +3553,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     mrtrInputCollectorForServer?: (
       serverId: string,
       organizationId?: string | null,
+      connectionId?: string,
     ) => MrtrInputCollector | undefined;
     mrtrInputOptionsForServer?: (
       serverId: string,
