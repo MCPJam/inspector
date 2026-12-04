@@ -34,7 +34,7 @@ const SUITE = { id: "suite-1", name: "Smoke", projectId: PROJECT.id };
 const CASE = {
   id: "case-1",
   title: "Lists notes",
-  steps: [{ id: "s1", kind: "prompt", text: "List my notes" }],
+  steps: [{ id: "s1", kind: "prompt", prompt: "List my notes" }],
   isNegative: false,
   models: [],
   iterations: 1,
