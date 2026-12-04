@@ -176,6 +176,7 @@ import chatSessions from "../chat-sessions.js";
 import type { TurnSkills } from "../../../services/environments/turn-skills.js";
 import { v1OnError } from "../envelope.js";
 import { __testing } from "../chat-session-turn.js";
+import { BrowserSessionService } from "../../../services/browserd/session-service";
 import {
   assertHarnessDispatchable,
   assertHostPointerAgreement,
@@ -339,6 +340,51 @@ afterEach(() => {
 });
 
 describe("host targeting dispatches the real harness", () => {
+  it("wires a durable OpenCode API turn to capture managed MCP form input", async () => {
+    process.env.MCPJAM_INSPECTOR_PUBLIC_URL = "https://inspector.example.test";
+    const createShell = vi.spyOn(BrowserSessionService.prototype, "agentRequest")
+      .mockResolvedValue({ sessionId: "cs_1", chatSessionId: "runtime_session" });
+    mutationMock.mockImplementation(async (ref) => {
+      const name = typeof ref === "string" ? ref : getFunctionName(ref);
+      if (name === "chatSessions:claimTurnLease")
+        return { status: "claimed", turnId: "turn_1", executionOwnerToken: "owner" };
+      if (name === "projectEnvironments:ensureAdhocEnvironment")
+        return { environment: { environmentId: "env_hidden" } };
+      return null;
+    });
+    queryMock.mockImplementationOnce(async (ref) => {
+      const name = typeof ref === "string" ? ref : getFunctionName(ref);
+      return name === "chatSessions:getSession"
+        ? { _id: "cs_1", projectId: PROJECT, chatSessionId: "runtime_session", origin: "api", version: 1 }
+        : null;
+    });
+    const spec = environmentSpec({ harness: "opencode", modelId: MODEL });
+    fetchHostRuntimeConfigMock.mockResolvedValue({
+      ok: true,
+      config: { ...spec.host.runtimeConfig, hostId: HOST, selectedServerIds: ["srv_1"] },
+    });
+    resolveEnvironmentForRuntimeMock.mockResolvedValue({
+      ...spec,
+      host: { ...spec.host, hostConfigId: "saved_config" },
+    });
+
+    try {
+      const response = await turn(firstTurn({ hostId: HOST, interactionMode: "durable" }), true);
+      expect(await response.json()).toMatchObject({ engine: "harness:opencode" });
+      expect(createManualHostedConnectionMock).toHaveBeenCalledWith(
+        expect.anything(), expect.anything(), expect.anything(),
+        expect.objectContaining({ mrtrInputCollectorForServer: expect.any(Function) }),
+      );
+      expect(runUnifiedAssistantTurnMock).toHaveBeenCalledWith(expect.objectContaining({
+        harnessApiInput: expect.objectContaining({
+          turnId: "turn_1", hostId: HOST, hostConfigId: "saved_config", capture: expect.any(Function),
+        }),
+      }));
+    } finally {
+      createShell.mockRestore();
+    }
+  });
+
   it("refuses a new durable approval on a private relay before starting the vendor", async () => {
     process.env.MCPJAM_INSPECTOR_PUBLIC_URL = "http://localhost:6274";
     const response = await turn(firstTurn({ hostId: HOST, interactionMode: "durable" }), true);
@@ -2078,8 +2124,6 @@ describe("engineLabel", () => {
 import * as sessionBrowser from "../chat-session-browser";
 import * as browserRegistry from "../../../utils/built-in-tools/registry";
 import * as browserOutbox from "../../../services/browser-artifact-outbox";
-import { BrowserSessionService } from "../../../services/browserd/session-service";
-
 describe("browser turn integration", () => {
   afterEach(() => vi.restoreAllMocks());
   function browserFixture() {
