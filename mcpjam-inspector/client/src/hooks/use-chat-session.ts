@@ -2408,9 +2408,15 @@ export function useChatSession(
   const persistReceiptRef = useRef<PersistReceiptData | null>(null);
   const [recoverPersistReceipt] = useState(() => createPersistReceiptRecovery(authFetch));
   const persistReceiptGenerationRef = useRef(0);
+  const disposeLocalElicitationOwnersRef = useRef<
+    (chatSessionId: string) => void
+  >(() => {});
   useEffect(() => {
     persistReceiptGenerationRef.current++;
-    return () => { persistReceiptGenerationRef.current++; };
+    return () => {
+      persistReceiptGenerationRef.current++;
+      disposeLocalElicitationOwnersRef.current(chatSessionId);
+    };
   }, [chatSessionId]);
   /** Session + turn the in-flight turn belongs to; set at `turn_start`. */
   const receiptTurnIdentityRef = useRef<{
@@ -2877,19 +2883,21 @@ export function useChatSession(
   const localElicitationOwnersRef = useRef(
     new Map<string, LocalPlaygroundElicitationOwner>(),
   );
-  const disposeLocalElicitationOwners = useCallback(() => {
+  const disposeLocalElicitationOwners = useCallback((sessionId: string) => {
     const disposedOwners = new Map<string, LocalPlaygroundElicitationOwner>();
-    for (const owner of localElicitationOwnersRef.current.values()) {
+    for (const [requestId, owner] of localElicitationOwnersRef.current) {
+      if (owner.chatSessionId !== sessionId) continue;
       disposedOwners.set(
         JSON.stringify([owner.chatSessionId, owner.turnId, owner.compareId]),
         owner,
       );
+      localElicitationOwnersRef.current.delete(requestId);
     }
-    localElicitationOwnersRef.current.clear();
     for (const owner of disposedOwners.values()) {
       localElicitationEventHandlerRef.current?.({ kind: "turn_disposed", owner });
     }
   }, []);
+  disposeLocalElicitationOwnersRef.current = disposeLocalElicitationOwners;
   const handleStreamDataPart = useCallback(
     (part: unknown) => {
       if (isLocalPlaygroundElicitationDataPart(part)) {
@@ -4663,7 +4671,11 @@ export function useChatSession(
     experimental_throttle: 50,
     transport: proxyTransport,
     onData: handleStreamDataPart,
-    onError: (error) => { turnAuthorizationRenewal.stop(); handleChatError(error); },
+    onError: (error) => {
+      turnAuthorizationRenewal.stop();
+      disposeLocalElicitationOwners(chatSessionId);
+      handleChatError(error);
+    },
     // Records whether the turn was aborted, for `consumeTurnAborted`. Runs in
     // the SDK's `finally` — after `setStatus({ status: "ready" })` but before
     // React renders that status — so a post-stream effect reading it on the
@@ -4672,7 +4684,7 @@ export function useChatSession(
     onFinish: ({ isAbort, message, finishReason }) => {
       turnAuthorizationRenewal.stop();
       turnAbortedRef.current = isAbort;
-      disposeLocalElicitationOwners();
+      disposeLocalElicitationOwners(chatSessionId);
       lastFinishRef.current = {
         chatSessionId: chatSessionIdRef.current,
         finishReason,
