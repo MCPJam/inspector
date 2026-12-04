@@ -284,6 +284,47 @@ describe("describeSwarmAttemptFailure credit recovery", () => {
 // The runner stores only the humanized message and code, so a stored hold or
 // declined-card row must still read as one after a live refusal carried a
 // recovery.
+describe("describeSwarmAttemptFailure with the attempt's stored recovery", () => {
+  it("keeps the step's link that the stored sentence dropped", () => {
+    const budgetUrl = "https://app.mcpjam.com/organizations/org_paid/budget";
+    // What the runner reports: the humanized sentence and, beside it, the
+    // structured recovery the attempt row now keeps.
+    const produced = humanizeSwarmAttemptError(
+      `swarm-agent https://x.convex.site/turn failed (429): ${JSON.stringify({
+        ok: false,
+        code: "spend_budget_reached",
+        error: "This organization's spend budget is reached.",
+        refusalReason: "budget_reached",
+        recovery: {
+          version: 1,
+          reason: "budget_reached",
+          action: "raise_budget",
+          actor: "owner_or_admin",
+          url: budgetUrl,
+        },
+      })}`,
+    );
+    const row = { errorMessage: produced.message, recovery: produced.recovery };
+
+    const withRecovery = describeSwarmAttemptFailure(
+      row.errorMessage,
+      "spend_budget_reached",
+      "Anthropic",
+      row.recovery,
+    );
+    const withoutRecovery = describeSwarmAttemptFailure(
+      row.errorMessage,
+      "spend_budget_reached",
+      "Anthropic",
+    );
+
+    expect(withRecovery.nextSteps).toEqual([
+      `Only an organization owner or admin can raise the spend budget. Send them this link: ${budgetUrl}`,
+    ]);
+    expect(withoutRecovery.nextSteps.join(" ")).not.toContain(budgetUrl);
+  });
+});
+
 describe("describeSwarmAttemptFailure stored rows from a refusal with a recovery", () => {
   const stored = (body: Record<string, unknown>) =>
     humanizeSwarmAttemptError(

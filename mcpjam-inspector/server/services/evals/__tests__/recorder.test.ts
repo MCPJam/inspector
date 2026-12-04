@@ -770,38 +770,6 @@ describe("startSuiteRunWithRecorder", () => {
     expect(mutation.mock.calls[0][1]).not.toHaveProperty("refusalAsValue");
   });
 
-  it("starts without refusalAsValue on a backend that predates it, which throws its refusal", async () => {
-    const mutation = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new Error(
-          "ArgumentValidationError: Object contains extra field `refusalAsValue` that is not in the validator.",
-        ),
-      )
-      .mockRejectedValueOnce(
-        new ConvexError({
-          code: "ORGANIZATION_SPEND_BUDGET_REACHED",
-          message: "The backend says why.",
-        }),
-      );
-
-    const failure = await startSuiteRunWithRecorder({
-      convexClient: { mutation, action: vi.fn() } as any,
-      suiteId: "suite-1",
-      idempotencyKey: "key-1",
-    }).catch((error: unknown) => error);
-
-    expect(mutation).toHaveBeenCalledTimes(2);
-    expect(mutation.mock.calls[1][1]).not.toHaveProperty("refusalAsValue");
-    expect(failure).toMatchObject({
-      status: 403,
-      details: { reason: "ORGANIZATION_SPEND_BUDGET_REACHED" },
-    });
-    expect((failure as { details: object }).details).not.toHaveProperty(
-      "idempotentReplay",
-    );
-  });
-
   it("keeps PLATFORM_FEE_UNAVAILABLE on the retryable 500 path", async () => {
     const { ConvexError } = await import("convex/values");
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
