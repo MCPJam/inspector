@@ -2,6 +2,16 @@ import { validateTaskOverrides } from "@mcpjam/sdk";
 import { MCP_LOG_LEVELS, type MCPConformanceConfig } from "@mcpjam/sdk";
 import { z } from "zod";
 
+const promptArgumentsSchema = z
+  .custom<Record<string, string>>(
+    (value) =>
+      value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.values(value).every((argument) => typeof argument === "string"),
+  )
+  .transform((value) => Object.fromEntries(Object.entries(value)));
+
 /**
  * A tool an operator names as safe for the protocol suite to call. Three
  * 2026-07-28 checks can only observe something on a tool call: one that
@@ -38,7 +48,7 @@ export const conformanceProbeFields = {
       z
         .object({
           promptName: z.string().min(1).refine((name) => name.trim().length > 0),
-          arguments: z.record(z.string(), z.string()).optional(),
+          arguments: promptArgumentsSchema.optional(),
         })
         .strict(),
     )

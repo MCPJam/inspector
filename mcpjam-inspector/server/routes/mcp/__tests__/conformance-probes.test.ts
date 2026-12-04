@@ -51,11 +51,14 @@ beforeEach(() => {
 });
 
 describe("POST /api/mcp/conformance/protocol probe tools", () => {
-  it("forwards selected prompt overrides to the SDK protocol run", async () => {
+  it("preserves special prompt argument keys through the SDK protocol run", async () => {
+    const promptArguments = JSON.parse(
+      '{"__proto__":"proto-value","$locale":"en-US","año":"hola"}',
+    );
     const promptOverrides = {
       "prompt-image-data-base64": {
         promptName: " hello-prompt ",
-        arguments: { name: "Ada" },
+        arguments: promptArguments,
       },
     };
     const res = await postProtocol({ promptOverrides });
@@ -64,6 +67,23 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
     expect(runProtocolConformanceMock).toHaveBeenCalledWith(
       expect.objectContaining({ promptOverrides }),
     );
+    const forwardedArguments =
+      runProtocolConformanceMock.mock.calls[0]?.[0]?.promptOverrides?.[
+        "prompt-image-data-base64"
+      ]?.arguments;
+    expect(forwardedArguments).toEqual(promptArguments);
+    if (!forwardedArguments || typeof forwardedArguments !== "object") {
+      throw new Error("Expected prompt arguments to be an object");
+    }
+    expect(Object.keys(forwardedArguments)).toEqual([
+      "__proto__",
+      "$locale",
+      "año",
+    ]);
+    expect(
+      Object.getOwnPropertyDescriptor(forwardedArguments, "__proto__")?.value,
+    ).toBe("proto-value");
+    expect(Object.getPrototypeOf(forwardedArguments)).toBe(Object.prototype);
   });
 
   it("forwards the named probe tools to the protocol run", async () => {

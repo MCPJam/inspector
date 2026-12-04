@@ -42,6 +42,20 @@ import {
 
 const record = z.record(z.string(), z.unknown());
 const headers = z.record(z.string(), z.string());
+const promptArguments = z
+  .custom<Record<string, string>>(
+    (value) =>
+      value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.values(value).every((argument) => typeof argument === "string"),
+  )
+  .transform((value) => Object.fromEntries(Object.entries(value)))
+  .meta({
+    type: "object",
+    propertyNames: { type: "string" },
+    additionalProperties: { type: "string" },
+  });
 
 /** A tool the operator declares safe to call. */
 const toolProbe = z
@@ -53,7 +67,7 @@ const logProbe = toolProbe
 const promptOverride = z
   .object({
     promptName: z.string(),
-    arguments: headers.optional(),
+    arguments: promptArguments.optional(),
   })
   .strict();
 
@@ -87,7 +101,7 @@ const mcpOptions = {
       promptGets: z
         .array(
           z
-            .object({ promptName: z.string(), arguments: headers.optional() })
+            .object({ promptName: z.string(), arguments: promptArguments.optional() })
             .strict()
         )
         .optional(),

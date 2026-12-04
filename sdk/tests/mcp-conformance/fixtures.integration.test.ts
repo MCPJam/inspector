@@ -356,7 +356,10 @@ describe("prompt-image-data-base64 on the real client wire", () => {
     },
   );
 
-  it("forwards the selected prompt and arguments through the driver protocol", async () => {
+  it("preserves special prompt arguments through the driver prompts/get wire", async () => {
+    const promptArguments = JSON.parse(
+      '{"__proto__":"proto-value","$locale":"en-US","año":"hola"}',
+    );
     const promptRequests: Array<Record<string, unknown>> = [];
     const url = await serveFixtureServer({
       promptRequests,
@@ -374,33 +377,70 @@ describe("prompt-image-data-base64 on the real client wire", () => {
 
     try {
       await h.hello();
-      const { handle } = (await h.call("MCPConformanceTest.new", {
+      const config = {
+        serverUrl: url,
+        checkTimeout: 5_000,
+        checkIds: ["prompt-image-data-base64"],
+        protocolVersion: MODERN,
+      };
+      const { handle: overrideHandle } = (await h.call("MCPConformanceTest.new", {
         config: {
-          serverUrl: url,
-          checkTimeout: 5_000,
-          checkIds: ["prompt-image-data-base64"],
-          protocolVersion: MODERN,
+          ...config,
           promptOverrides: {
             "prompt-image-data-base64": {
               promptName: "driver-prompt",
-              arguments: { source: "driver-value" },
+              arguments: promptArguments,
             },
           },
         },
       })) as { handle: string };
-      const result = (await h.call("MCPConformanceTest.run", {
-        self: { $handle: handle },
+      const overrideResult = (await h.call("MCPConformanceTest.run", {
+        self: { $handle: overrideHandle },
+      })) as { data: { checks: MCPCheckResult[] } };
+      const { handle: fixtureHandle } = (await h.call("MCPConformanceTest.new", {
+        config: {
+          ...config,
+          fixtures: {
+            promptGets: [
+              { promptName: "fixture-prompt", arguments: promptArguments },
+            ],
+          },
+        },
+      })) as { handle: string };
+      const fixtureResult = (await h.call("MCPConformanceTest.run", {
+        self: { $handle: fixtureHandle },
       })) as { data: { checks: MCPCheckResult[] } };
 
       expect(
-        byId(result.data.checks, "prompt-image-data-base64").status,
+        byId(overrideResult.data.checks, "prompt-image-data-base64").status,
       ).toBe("passed");
-      expect(promptRequests).toEqual([
-        expect.objectContaining({
-          name: "driver-prompt",
-          arguments: { source: "driver-value" },
-        }),
+      expect(
+        byId(fixtureResult.data.checks, "prompt-image-data-base64").status,
+      ).toBe("passed");
+      expect(promptRequests.map((request) => request.name)).toEqual([
+        "driver-prompt",
+        "fixture-prompt",
       ]);
+      for (const request of promptRequests) {
+        const forwardedArguments = request.arguments;
+        expect(forwardedArguments).toEqual(promptArguments);
+        if (
+          !forwardedArguments ||
+          typeof forwardedArguments !== "object" ||
+          Array.isArray(forwardedArguments)
+        ) {
+          throw new Error("Expected MCP prompt arguments to be an object");
+        }
+        expect(Object.keys(forwardedArguments)).toEqual([
+          "__proto__",
+          "$locale",
+          "año",
+        ]);
+        expect(
+          Object.getOwnPropertyDescriptor(forwardedArguments, "__proto__")?.value,
+        ).toBe("proto-value");
+        expect(Object.getPrototypeOf(forwardedArguments)).toBe(Object.prototype);
+      }
     } finally {
       h.close();
     }
