@@ -3,6 +3,7 @@ import { stepTurnIndices, type TestStep } from "@/shared/steps";
 export type StepRunEvidence = {
   prompt?: string;
   expectedOutput?: string;
+  observedResponse?: string;
   expectedToolCalls: unknown[];
   actualToolCalls: unknown[];
   toolMessages: Array<{ label: string; value: unknown }>;
@@ -14,6 +15,69 @@ export function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+function extractAssistantText(message: unknown): string | undefined {
+  const record = asRecord(message);
+  if (record?.role !== "assistant") return undefined;
+  if (typeof record.content === "string") {
+    return record.content.trim() ? record.content : undefined;
+  }
+  if (!Array.isArray(record.content)) return undefined;
+  const parts: string[] = [];
+  for (const part of record.content) {
+    const partRecord = asRecord(part);
+    if (partRecord?.type === "text" && typeof partRecord.text === "string" && partRecord.text.trim()) {
+      parts.push(partRecord.text);
+    }
+  }
+  return parts.length ? parts.join("\n") : undefined;
+}
+
+function lastAssistantTextInSlice(slice: readonly unknown[]): string | undefined {
+  for (let i = slice.length - 1; i >= 0; i -= 1) {
+    const text = extractAssistantText(slice[i]);
+    if (text) return text;
+  }
+  return undefined;
+}
+
+function observedResponseForPrompt(
+  messages: readonly unknown[],
+  spans: readonly unknown[],
+  promptIndex: number,
+  userMessageIndices: readonly number[],
+): string | undefined {
+  if (!messages.length) return undefined;
+
+  let minIndex = Number.POSITIVE_INFINITY;
+  let maxIndex = -1;
+  for (const span of spans) {
+    const record = asRecord(span);
+    if (record?.promptIndex !== promptIndex) continue;
+    if (typeof record.messageStartIndex === "number" && record.messageStartIndex >= 0) {
+      minIndex = Math.min(minIndex, record.messageStartIndex);
+    }
+    if (typeof record.messageEndIndex === "number" && record.messageEndIndex >= 0) {
+      maxIndex = Math.max(maxIndex, record.messageEndIndex);
+    }
+  }
+  if (minIndex <= maxIndex) {
+    const fromSpans = lastAssistantTextInSlice(messages.slice(minIndex, maxIndex + 1));
+    if (fromSpans) return fromSpans;
+  }
+
+  if (promptIndex >= 0 && promptIndex < userMessageIndices.length) {
+    const start = userMessageIndices[promptIndex]! + 1;
+    const end = userMessageIndices[promptIndex + 1] ?? messages.length;
+    return lastAssistantTextInSlice(messages.slice(start, end));
+  }
+
+  if (userMessageIndices.length === 0 && promptIndex === 0) {
+    return lastAssistantTextInSlice(messages);
+  }
+
+  return undefined;
+}
+
 export function buildStepRunEvidence(
   steps: readonly TestStep[],
   trace: unknown,
@@ -22,6 +86,12 @@ export function buildStepRunEvidence(
   const prompts = Array.isArray(envelope?.prompts) ? envelope.prompts : [];
   const spans = Array.isArray(envelope?.spans) ? envelope.spans : [];
   const messages = Array.isArray(envelope?.messages) ? envelope.messages : [];
+  const userMessageIndices: number[] = [];
+  messages.forEach((message, index) => {
+    if (asRecord(message)?.role === "user") {
+      userMessageIndices.push(index);
+    }
+  });
   const turnIndices = stepTurnIndices([...steps]);
   const evidence = new Map<string, StepRunEvidence>();
 
@@ -66,12 +136,20 @@ export function buildStepRunEvidence(
       }
     }
 
-    if (!summary && toolMessages.length === 0) return;
+    const observedResponse = observedResponseForPrompt(
+      messages,
+      spans,
+      promptIndex,
+      userMessageIndices,
+    );
+
+    if (!summary && toolMessages.length === 0 && !observedResponse) return;
     evidence.set(step.id, {
       ...(typeof summary?.prompt === "string" ? { prompt: summary.prompt } : {}),
       ...(typeof summary?.expectedOutput === "string"
         ? { expectedOutput: summary.expectedOutput }
         : {}),
+      ...(observedResponse ? { observedResponse } : {}),
       expectedToolCalls: Array.isArray(summary?.expectedToolCalls)
         ? summary.expectedToolCalls
         : [],

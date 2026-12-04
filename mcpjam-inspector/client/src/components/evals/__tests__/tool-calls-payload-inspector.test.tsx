@@ -401,4 +401,18 @@ describe("ToolCallsPayloadInspector", () => {
     expect(cards[1]).toHaveAttribute("aria-label", "Call 2: expected No expectation, actual bar");
     expect(cards[2]).toHaveAttribute("aria-label", "Call 3: expected No expectation, actual bar");
   });
+
+  it("wraps the evidence tab strip on narrow screens instead of requiring horizontal scroll", () => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: { message: "orbit-ready" } }]}
+        actual={[{ toolName: "echo", arguments: { message: "orbit-ready" }, toolCallId: "call-1" }]}
+        traceMessages={[]}
+      />,
+    );
+
+    const tablist = screen.getByRole("tablist", { name: "Evidence for call 1" });
+    expect(tablist).toHaveClass("flex-wrap", "w-full");
+    expect(tablist).not.toHaveClass("overflow-x-auto");
+  });
 });

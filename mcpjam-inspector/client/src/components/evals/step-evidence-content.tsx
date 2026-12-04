@@ -117,6 +117,14 @@ function observedToolCalls(evidence: StepRunEvidence | undefined): unknown[] {
     : (requests ?? []);
 }
 
+const RESPONSE_ASSERTION_TYPES = new Set([
+  "responseContains",
+  "responseCloseTo",
+  "responseMatches",
+  "finalAssistantMessageNonEmpty",
+  "noEndingQuestion",
+]);
+
 export function StepAssertionEvidence({
   step,
   evidence,
@@ -128,15 +136,24 @@ export function StepAssertionEvidence({
 }) {
   const assertion = step.assertion;
   const toolCalledWith = !isWidgetAssertion(assertion) && assertion.type === "toolCalledWith";
+  const isResponseAssertion =
+    !isWidgetAssertion(assertion) && RESPONSE_ASSERTION_TYPES.has(assertion.type);
   const expected = isWidgetAssertion(assertion)
     ? WIDGET_ASSERTION_LABELS[assertion.kind]
     : toolCalledWith
       ? assertion.args.args ?? {}
       : formatCriterion({ predicate: assertion });
-  const observed = toolCalledWith ? observedToolCalls(evidence) : undefined;
+  const observedTool = toolCalledWith ? observedToolCalls(evidence) : undefined;
+  const observed = toolCalledWith
+    ? observedTool?.length
+      ? observedTool
+      : undefined
+    : isResponseAssertion
+      ? evidence?.observedResponse
+      : undefined;
   const rows = [
     ["Expected", expected, toolCalledWith ? "json" : "text"],
-    ["Observed", observed?.length ? observed : undefined, "json"],
+    ["Observed", observed, isResponseAssertion ? "text" : "json"],
   ] as const;
 
   return (

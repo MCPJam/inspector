@@ -65,4 +65,43 @@ describe("buildStepRunEvidence", () => {
       { label: "Tool result", value: expect.objectContaining({ toolCallId: "call-1" }) },
     ]);
   });
+
+  it("extracts the observed assistant response text for each prompt turn", () => {
+    const steps: TestStep[] = [
+      { id: "prompt-1", kind: "prompt", prompt: "Echo ready" },
+      {
+        id: "assert-1",
+        kind: "assert",
+        assertion: { type: "responseContains", needle: "owl-orbit-ready" },
+      },
+      { id: "prompt-2", kind: "prompt", prompt: "Echo second" },
+      {
+        id: "assert-2",
+        kind: "assert",
+        assertion: { type: "responseContains", needle: "second-turn" },
+      },
+    ];
+    const evidence = buildStepRunEvidence(steps, {
+      messages: [
+        { role: "user", content: "Echo ready" },
+        {
+          role: "assistant",
+          content: [{ type: "tool-call", toolCallId: "call-1", input: { message: "owl-orbit-ready" } }],
+        },
+        {
+          role: "tool",
+          content: [{ type: "tool-result", toolCallId: "call-1", output: "owl-orbit-ready" }],
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "echo: owl-orbit-ready" }],
+        },
+        { role: "user", content: "Echo second" },
+        { role: "assistant", content: "echo: second-turn" },
+      ],
+    });
+
+    expect(evidence.get("assert-1")?.observedResponse).toBe("echo: owl-orbit-ready");
+    expect(evidence.get("assert-2")?.observedResponse).toBe("echo: second-turn");
+  });
 });

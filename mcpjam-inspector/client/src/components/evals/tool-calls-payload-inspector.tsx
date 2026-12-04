@@ -218,16 +218,16 @@ export function ToolCallsPayloadInspector({
             >
               <TabsList
                 aria-label={`Evidence for call ${call.ordinal + 1}`}
-                className="flex h-auto w-fit max-w-full shrink-0 flex-row items-center justify-start gap-[3px] overflow-x-auto rounded-none bg-transparent p-0 sm:w-auto sm:flex-col sm:items-stretch sm:self-stretch sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-border/40 sm:pr-2"
+                className="flex h-auto w-full shrink-0 flex-row flex-wrap items-center justify-start gap-1 rounded-none bg-transparent p-0 sm:w-auto sm:flex-col sm:flex-nowrap sm:items-stretch sm:self-stretch sm:gap-[3px] sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-border/40 sm:pr-2"
               >
                 <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="expectation">
-                  Expected arguments <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
+                  Expected arguments <ChevronRight className="ml-auto hidden size-3 text-muted-foreground sm:block" aria-hidden />
                 </TabsTrigger>
                 <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="request">
-                  Actual arguments <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
+                  Actual arguments <ChevronRight className="ml-auto hidden size-3 text-muted-foreground sm:block" aria-hidden />
                 </TabsTrigger>
                 <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="output">
-                  Tool result <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
+                  Tool result <ChevronRight className="ml-auto hidden size-3 text-muted-foreground sm:block" aria-hidden />
                 </TabsTrigger>
               </TabsList>
               <TabsContent value="expectation" className="mt-0 min-w-0 flex-1">
