@@ -122,11 +122,14 @@ export type ToolExecutionResponse =
       authChallenge?: AuthChallengeSignal;
       /** The HTTP status of the failed request, when one was received. */
       status?: number;
+      /** The server delivered a terminal tool failure in the response HTTP. */
+      terminalExecutionFailure?: boolean;
     };
 
 export type ToolExecutionResultResponse =
   | Extract<ToolExecutionResponse, { status: "completed" | "failed" }>
-  | { status: "result_too_large"; maxBytes: number; durationMs: number };
+  | { status: "result_too_large"; maxBytes: number; durationMs: number }
+  | { status: "result_unavailable" };
 
 // SEP-2350 challenge plumbing now lives in the surface-agnostic
 // `insufficient-scope` module (shared by tools / resources / prompts). Re-export
@@ -611,7 +614,7 @@ export async function getToolExecutionResultApi(
     { headers: toolsSessionHeaders(), ...(signal ? { signal } : {}) },
   );
   if (res.status === 202) return { status: "pending" };
-  if (res.status === 404) return null;
+  if (res.status === 404) return { status: "result_unavailable" };
   if (!res.ok) {
     throw new WebApiError(
       res.status,
@@ -621,11 +624,7 @@ export async function getToolExecutionResultApi(
   }
   const response: unknown = await res.json();
   if (!response || typeof response !== "object" || !("status" in response)) {
-    throw new WebApiError(
-      res.status,
-      null,
-      "Couldn't retrieve the tool result. The tool may have completed; reconnect to check the existing result.",
-    );
+    return { status: "result_unavailable" };
   }
   const body = response as Record<string, unknown>;
   if (body.status === "pending") return { status: "pending" };
@@ -664,11 +663,7 @@ export async function getToolExecutionResultApi(
       durationMs: body.durationMs,
     };
   }
-  throw new WebApiError(
-    res.status,
-    null,
-    "Couldn't retrieve the tool result. The tool may have completed; reconnect to check the existing result.",
-  );
+  return { status: "result_unavailable" };
 }
 
 export interface ToolsMetadataAggregate {

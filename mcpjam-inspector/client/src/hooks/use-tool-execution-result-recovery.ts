@@ -10,7 +10,13 @@ export type { PendingToolExecutionResult } from "@/components/tools/active-elici
 
 type TerminalToolExecution = Extract<
   ToolExecutionResultResponse,
-  { status: "completed" | "failed" | "result_too_large" }
+  {
+    status:
+      | "completed"
+      | "failed"
+      | "result_too_large"
+      | "result_unavailable";
+  }
 >;
 
 const RESULT_RETRY_DELAYS_MS = [250, 1_000, 3_000];
@@ -69,9 +75,13 @@ export function useToolExecutionResultRecovery(handlerRef: {
 
   const retrieve = useCallback(
     async (executionId: string, signal?: AbortSignal, notifiedFinished = false) => {
-      const execution = pending.current.get(executionId);
-      const controller = retryControllers.current.get(executionId);
-      if (!execution || !controller || !signal || signal.aborted) return;
+      if (
+        !pending.current.has(executionId) ||
+        !retryControllers.current.has(executionId) ||
+        !signal ||
+        signal.aborted
+      )
+        return;
       notificationSignals.current.set(executionId, signal);
       if (notifiedFinished) {
         completionNotified.current.add(executionId);
@@ -87,13 +97,20 @@ export function useToolExecutionResultRecovery(handlerRef: {
         return (
           retryRequested &&
           pending.current.has(executionId) &&
+          retryControllers.current.has(executionId) &&
           currentSignal !== undefined &&
           !currentSignal.aborted
         );
       };
       try {
         while (true) {
-          let response;
+          const execution = pending.current.get(executionId);
+          const controller = retryControllers.current.get(executionId);
+          if (!execution || !controller) return;
+          let response:
+            | ToolExecutionResultResponse
+            | { status: "pending" }
+            | null;
           const notifiedSignal = notificationSignals.current.get(executionId);
           const sourceSignal = notifiedSignal?.aborted
             ? signal
@@ -103,6 +120,7 @@ export function useToolExecutionResultRecovery(handlerRef: {
             : controller.signal;
           try {
             response = await getToolExecutionResultApi(executionId, readSignal);
+            if (response === null) response = { status: "result_unavailable" };
           } catch (error) {
             if (readSignal.aborted) {
               if (resumeWithCurrentSubscription()) continue;
@@ -118,7 +136,6 @@ export function useToolExecutionResultRecovery(handlerRef: {
             const attempts = retryAttempts.current.get(executionId) ?? 0;
             if (
               retryable &&
-              completionNotified.current.has(executionId) &&
               !readSignal.aborted &&
               pending.current.has(executionId) &&
               attempts < RESULT_RETRY_DELAYS_MS.length
@@ -162,14 +179,15 @@ export function useToolExecutionResultRecovery(handlerRef: {
           if (
             response?.status === "completed" ||
             response?.status === "failed" ||
-            response?.status === "result_too_large"
+            response?.status === "result_too_large" ||
+            response?.status === "result_unavailable"
           ) {
             handlerRef.current?.(execution, response);
           }
           return;
         }
       } catch (error) {
-        if (controller.signal.aborted) return;
+        if (!retryControllers.current.has(executionId)) return;
         loggerRef.current.warn(
           "Couldn't retrieve the tool result. The tool may have completed; reconnect to check the existing result.",
           {

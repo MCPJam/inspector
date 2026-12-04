@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useToolExecutionResultRecovery } from "../use-tool-execution-result-recovery";
 import { WebApiError } from "@/lib/apis/web/base";
@@ -142,6 +142,70 @@ describe("useToolExecutionResultRecovery", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it("continues with a replacement request after a completion arrives during the old read", async () => {
+    const previousRead = deferred<{ status: "pending" }>();
+    const completed = {
+      status: "completed" as const,
+      result: { content: [{ type: "text" as const, text: "replacement result" }] },
+    };
+    const replacementRead = deferred<typeof completed>();
+    getResult
+      .mockReturnValueOnce(previousRead.promise)
+      .mockReturnValueOnce(replacementRead.promise);
+    const handler = vi.fn();
+    const { result } = renderHook(() =>
+      useToolExecutionResultRecovery({ current: handler }),
+    );
+    const previousExecution = {
+      executionId: "execution-replaced",
+      requestId: "request-a",
+      executionGeneration: 1,
+      serverId: "server-1",
+      tasksWire: "none" as const,
+      toolName: "book_table",
+    };
+    const replacementExecution = {
+      ...previousExecution,
+      requestId: "request-b",
+    };
+
+    act(() => result.current.trackExecution(previousExecution));
+    const previousSubscription = new AbortController();
+    let previousRequest!: Promise<void>;
+    act(() => {
+      previousRequest = result.current.retrieve(
+        previousExecution.executionId,
+        previousSubscription.signal,
+      );
+    });
+    const previousReadSignal = getResult.mock.calls[0][1] as AbortSignal;
+
+    act(() => result.current.trackExecution(replacementExecution));
+    expect(previousReadSignal.aborted).toBe(true);
+    const replacementSubscription = new AbortController();
+    act(() =>
+      result.current.retrieveAfterNotification(
+        replacementExecution.executionId,
+        replacementSubscription.signal,
+      ),
+    );
+    expect(getResult).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      previousRead.resolve({ status: "pending" });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(getResult).toHaveBeenCalledTimes(2));
+    expect((getResult.mock.calls[1][1] as AbortSignal).aborted).toBe(false);
+
+    await act(async () => {
+      replacementRead.resolve(completed);
+      await previousRequest;
+    });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledWith(replacementExecution, completed);
+  });
+
   it("requires a live subscription and suppresses delivery after cleanup", async () => {
     const completed = {
       status: "completed" as const,
@@ -230,6 +294,77 @@ describe("useToolExecutionResultRecovery", () => {
     );
     expect(result.current.pendingCount).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("retries a transient result GET after reconnect without a completion event", async () => {
+    vi.useFakeTimers();
+    const completed = {
+      status: "completed" as const,
+      result: { content: [{ type: "text" as const, text: "recovered" }] },
+    };
+    getResult
+      .mockRejectedValueOnce(new WebApiError(503, null, "unavailable"))
+      .mockResolvedValueOnce(completed);
+    const handler = vi.fn();
+    const { result } = renderHook(() =>
+      useToolExecutionResultRecovery({ current: handler }),
+    );
+    const execution = {
+      executionId: "execution-reconnect-retry",
+      requestId: "request-reconnect-retry",
+      executionGeneration: 1,
+      serverId: "server-1",
+      tasksWire: "none" as const,
+      toolName: "book_table",
+    };
+    act(() => result.current.trackExecution(execution));
+    const subscription = new AbortController();
+    let read!: Promise<void>;
+    act(() => {
+      read = result.current.retrieve(execution.executionId, subscription.signal);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(getResult).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+      await read;
+    });
+    expect(getResult).toHaveBeenCalledTimes(2);
+    expect(handler).toHaveBeenCalledWith(execution, completed);
+    expect(result.current.pendingCount).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("delivers an unavailable result and clears recovery tracking", async () => {
+    const unavailable = { status: "result_unavailable" } as const;
+    getResult.mockResolvedValueOnce(unavailable);
+    const handler = vi.fn();
+    const { result } = renderHook(() =>
+      useToolExecutionResultRecovery({ current: handler }),
+    );
+    const execution = {
+      executionId: "execution-unavailable",
+      requestId: "request-unavailable",
+      executionGeneration: 1,
+      serverId: "server-1",
+      tasksWire: "none" as const,
+      toolName: "book_table",
+    };
+    act(() => result.current.trackExecution(execution));
+    const subscription = new AbortController();
+    let read!: Promise<void>;
+    act(() => {
+      read = result.current.retrieve(execution.executionId, subscription.signal);
+    });
+    await act(async () => await read);
+
+    expect(handler).toHaveBeenCalledWith(execution, unavailable);
+    expect(result.current.pendingCount).toBe(0);
   });
 
   it("cancels a scheduled retry on clear and unmount", async () => {

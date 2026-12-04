@@ -645,6 +645,9 @@ export function ToolsTab({
     track("tools_tab_viewed", {
       location: "tools_tab",
     });
+    return () => {
+      executionGenerationRef.current += 1;
+    };
   }, []);
 
   // Clicking the sidebar's "Tools" tab returns to the tool list (the tool
@@ -843,6 +846,7 @@ export function ToolsTab({
       outputSchema?: Tool["outputSchema"];
       executionGeneration?: number;
       executionContext?: ToolExecutionContext;
+      recoveredTerminalResult?: boolean;
     },
   ) => {
     const isStaleExecution =
@@ -871,13 +875,16 @@ export function ToolsTab({
         : null;
 
     if ("result" in response && response.status === "completed") {
+      const matchesActiveElicitation = matchesElicitationExecution(
+        activeElicitationRef.current,
+        options?.executionContext,
+      );
       const preserveExpiredElicitation =
-        elicitationExpired &&
-        matchesElicitationExecution(
-          activeElicitationRef.current,
-          options?.executionContext,
-        );
-      if (!preserveExpiredElicitation) {
+        matchesActiveElicitation &&
+        (elicitationExpired || options?.recoveredTerminalResult === true);
+      if (preserveExpiredElicitation) {
+        setElicitationExpired(true);
+      } else if (matchesActiveElicitation) {
         setActiveElicitation(null);
         setElicitationExpired(false);
       }
@@ -915,6 +922,14 @@ export function ToolsTab({
       const maxResultMiB = Math.floor(response.maxBytes / (1024 * 1024));
       setError(
         `Couldn't keep the tool result because it exceeded the ${maxResultMiB} MiB limit. Check the original operation for its outcome.`,
+      );
+      return;
+    }
+
+    if ("status" in response && response.status === "result_unavailable") {
+      setNormalizedError(null);
+      setError(
+        "Couldn't retrieve the tool result. The tool may have completed; check the original operation for its outcome.",
       );
       return;
     }
@@ -985,6 +1000,15 @@ export function ToolsTab({
     }
 
     if ("error" in response && response.error) {
+      if (
+        options?.recoveredTerminalResult &&
+        matchesElicitationExecution(
+          activeElicitationRef.current,
+          options.executionContext,
+        )
+      ) {
+        setElicitationExpired(true);
+      }
       setResponseDurationMs(durationMs);
       setError(response.error as string);
       // Preserve the rich describer block when the response carried one
@@ -1106,6 +1130,7 @@ export function ToolsTab({
         outputSchema: execution.outputSchema,
         executionGeneration: execution.executionGeneration,
         executionContext: execution,
+        recoveredTerminalResult: true,
       },
     );
   };
@@ -1313,9 +1338,13 @@ export function ToolsTab({
         source: "tools_tab_execute",
         extra: { toolName: selectedTool },
       });
-      setError(message);
+      if (executionGenerationRef.current === executionGeneration) {
+        setError(message);
+      }
     } finally {
-      setToolCallRunning(false);
+      if (executionGenerationRef.current === executionGeneration) {
+        setToolCallRunning(false);
+      }
     }
   };
 

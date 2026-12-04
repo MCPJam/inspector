@@ -93,6 +93,24 @@ describe("getToolElicitationStatusApi", () => {
       },
     );
   });
+
+  it("returns a result-unavailable state for 404 and empty result bodies", async () => {
+    authFetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response("null", {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    await expect(getToolExecutionResultApi("exec-404")).resolves.toEqual({
+      status: "result_unavailable",
+    });
+    await expect(getToolExecutionResultApi("exec-empty")).resolves.toEqual({
+      status: "result_unavailable",
+    });
+  });
 });
 
 describe("getToolExecutionResultApi", () => {
