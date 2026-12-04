@@ -380,6 +380,69 @@ describe("the target survives a browser that will not store it", () => {
 });
 
 describe("phases", () => {
+  const windowsWithoutOwnershipProof: LocalHarnessAvailabilityView = {
+    ...AVAILABILITY,
+    platform: "win32",
+    status: "ownership-unprovable",
+    message: "Process ownership could not be verified",
+    available: false,
+    preferredVenue: "hosted",
+    setupAvailable: true,
+  };
+
+  it("offers setup on clean Windows before the pack can prove ownership", async () => {
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: windowsWithoutOwnershipProof,
+    });
+    const { result } = render();
+    await waitFor(() => expect(result.current.phase).toBe("needs-consent"));
+    expect(result.current.requestedTarget).toBeNull();
+    expect(result.current.resolveSendTarget()).toBeNull();
+    expect(startInstallMock).not.toHaveBeenCalled();
+    expect(mintConsentMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps setup hidden when the Windows member is ineligible", async () => {
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: { ...windowsWithoutOwnershipProof, setupAvailable: false },
+    });
+    const { result } = render();
+    await waitFor(() => expect(result.current.phase).toBe("unavailable"));
+  });
+
+  it("checks ownership again after install and refuses a ready pack without proof", async () => {
+    const ready = {
+      state: "ready",
+      packVersion: "3.4.0",
+      runtimeRoot: "C:\\runtime",
+      digest: DIGEST,
+    } as const;
+    fetchAvailabilityMock
+      .mockResolvedValueOnce({
+        ok: true,
+        availability: {
+          ...windowsWithoutOwnershipProof,
+          runtimeStatus: { state: "verifying", packVersion: "3.4.0" },
+        },
+      })
+      .mockResolvedValue({
+        ok: true,
+        availability: { ...windowsWithoutOwnershipProof, runtimeStatus: ready },
+      });
+    fetchRuntimeStatusMock.mockResolvedValue({ ok: true, status: ready });
+
+    const { result } = render();
+    await waitFor(() => expect(result.current.phase).toBe("installing"));
+    await waitFor(() => expect(result.current.phase).toBe("unavailable"), {
+      timeout: 4_000,
+    });
+    expect(fetchAvailabilityMock).toHaveBeenCalledTimes(2);
+    expect(result.current.reason).toBe(windowsWithoutOwnershipProof.message);
+    expect(result.current.resolveSendTarget()).toBeNull();
+  });
+
   it("asks for sign-in on a 401, not 'unavailable'", async () => {
     fetchAvailabilityMock.mockResolvedValue({
       ok: false,

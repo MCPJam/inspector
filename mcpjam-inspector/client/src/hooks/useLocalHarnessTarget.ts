@@ -570,6 +570,13 @@ export function useLocalHarnessController(
     };
   }, [offerable, inScope]);
 
+  // Windows needs the pack's verified Job Object launcher to prove ownership.
+  // A missing pack can still be installed by an eligible member.
+  const canInstallBeforeOwnershipProof =
+    availability?.status === "ownership-unprovable" &&
+    availability.setupAvailable === true &&
+    availability.runtimeStatus.state !== "ready";
+
   // ── Polling a running install ────────────────────────────────────────────
   //
   // Runs whenever the OPERATION is active, regardless of whether a dialog is
@@ -611,6 +618,10 @@ export function useLocalHarnessController(
           result.status.state !== "ready";
         if (!supersededStraggler) {
           setRuntimeStatus(result.status);
+          // Availability verifies the installed launcher before offering to run.
+          if (canInstallBeforeOwnershipProof && result.status.state === "ready") {
+            setRefreshToken((n) => n + 1);
+          }
           if (incoming !== null && observed === null) {
             observedAttemptRef.current = incoming;
           }
@@ -637,7 +648,7 @@ export function useLocalHarnessController(
       cancelled = true;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [offerable, inScope, operationActive, harnessId]);
+  }, [offerable, inScope, operationActive, harnessId, canInstallBeforeOwnershipProof]);
 
   // ── Invalidating a captured approval ─────────────────────────────────────
   //
@@ -769,13 +780,20 @@ export function useLocalHarnessController(
     }
     if (
       availability.status === "platform-not-supported" ||
-      availability.status === "ownership-unprovable" ||
       availability.runtimeStatus.state === "unsupported-platform"
     ) {
       return { phase: "unavailable", reason: availability.message };
     }
 
     const status = runtimeStatus ?? availability.runtimeStatus;
+    if (availability.status === "ownership-unprovable") {
+      if (!canInstallBeforeOwnershipProof) {
+        return { phase: "unavailable", reason: availability.message };
+      }
+      if (status.state === "ready") {
+        return { phase: "loading", reason: null };
+      }
+    }
     if (status.state === "downloading" || status.state === "verifying") {
       return { phase: "installing", reason: null };
     }
@@ -847,6 +865,7 @@ export function useLocalHarnessController(
     availability,
     userKey,
     runtimeStatus,
+    canInstallBeforeOwnershipProof,
     authorizing,
     consent,
     workspace,
@@ -989,6 +1008,7 @@ export function useLocalHarnessController(
     observedAttemptRef.current =
       result.kind === "accepted" ? (result.attemptId ?? null) : null;
     setRuntimeStatus(result.status);
+    if (result.kind === "ready") setRefreshToken((n) => n + 1);
     setStatusFetchFailed(false);
     return { ok: true as const, kind: result.kind };
   }, [harnessId]);
