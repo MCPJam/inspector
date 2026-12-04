@@ -369,7 +369,7 @@ export function SuiteRunReviewContent({
       }}
     >
       <SheetContent
-        className="w-full gap-0 sm:max-w-xl"
+        className="w-full gap-0 overflow-y-auto sm:max-w-xl"
         aria-describedby={undefined}
         onEscapeKeyDown={(event) => {
           if (starting) event.preventDefault();
@@ -418,7 +418,7 @@ export function SuiteRunReviewContent({
             </div>
           ) : null}
         </SheetHeader>
-        <div className="flex-1 space-y-5 overflow-y-auto p-6">
+        <div className="flex-1 space-y-5 p-6">
           {matrix ? (
             matrix.render(starting)
           ) : (
