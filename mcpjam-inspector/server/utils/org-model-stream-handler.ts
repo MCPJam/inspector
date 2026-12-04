@@ -110,6 +110,9 @@ export interface OrgModelHandlerOptions {
   progressivePlan?: ProgressiveToolPlan;
   discoveryState?: ToolDiscoveryState;
   modelId: string;
+  contextWindowTokens?: number;
+  hostedMode?: boolean;
+  isGuest?: boolean;
   modelSelection?: ModelSelection & { source: "org" };
   modelSelectionOrigin?: "backfill";
   /**
@@ -984,6 +987,9 @@ export async function handleHostedOrgChatModel(
     toolTraceContext: options.toolTraceContext,
     messages: options.messages,
     modelId: options.modelId,
+    contextWindowTokens: options.contextWindowTokens,
+    hostedMode: options.hostedMode,
+    isGuest: options.isGuest,
     modelSelection: options.modelSelection,
     modelSelectionOrigin: options.modelSelectionOrigin,
     chatSessionId: options.chatSessionId,
