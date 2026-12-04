@@ -873,6 +873,40 @@ describe("OrganizationsTab billing", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("offers an Annual-only Pro plan alongside a Monthly Team plan", async () => {
+    const catalog = createV2PlanCatalog();
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture(),
+        planCatalog: {
+          ...catalog,
+          plans: {
+            ...catalog.plans,
+            pro: {
+              ...catalog.plans.pro,
+              prices: { monthly: null, annual: 28800 },
+              checkout: { plan: "pro", supportedIntervals: ["annual"] },
+            },
+          },
+        },
+      }),
+    );
+    render(<OrganizationsTab organizationId="org-1" section="plans" />);
+
+    const pro = within(getPlanColumn("Pro"));
+    expect(pro.getByText("Billed annually")).toBeInTheDocument();
+    expect(
+      within(getPlanColumn("Team")).getByText("Billed monthly"),
+    ).toBeInTheDocument();
+    fireEvent.click(pro.getByRole("button", { name: "Upgrade" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Confirm your plan",
+    });
+    expect(within(dialog).getByTestId("plan-confirm-charge")).toHaveTextContent(
+      "$288 per year",
+    );
+  });
+
   it("shows loading feedback on a pending Pro upgrade", () => {
     const catalog = createPlanCatalog();
     mockUseOrganizationBilling.mockReturnValue(

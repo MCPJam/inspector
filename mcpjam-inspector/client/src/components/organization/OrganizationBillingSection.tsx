@@ -310,6 +310,17 @@ function formatPerSeatCadence(
   return interval === "annual" ? "Billed annually" : "Billed monthly";
 }
 
+function getFreeOfferInterval(
+  entry: NonNullable<PlanCatalog["plans"][OrganizationPlan]>,
+  preferred: BillingInterval,
+): BillingInterval {
+  const { plan } = entry;
+  if (plan !== "pro" && plan !== "team") return preferred;
+  if (canCheckoutPlanEntry(entry, plan, preferred)) return preferred;
+  const alternate = preferred === "monthly" ? "annual" : "monthly";
+  return canCheckoutPlanEntry(entry, plan, alternate) ? alternate : preferred;
+}
+
 const PER_SEAT_MO_SUFFIX = "/seat/mo";
 const PER_MO_SUFFIX = "/mo";
 
@@ -721,10 +732,7 @@ function FreePlanTeamUpsell({
 
   const monthlySupported = canCheckoutPlanEntry(entry, "team", "monthly");
   const annualSupported = canCheckoutPlanEntry(entry, "team", "annual");
-  const offeredInterval =
-    monthlySupported === annualSupported
-      ? billingInterval
-      : monthlySupported ? "monthly" : "annual";
+  const offeredInterval = getFreeOfferInterval(entry, billingInterval);
   const priceLabel = formatCatalogPrice(
     entry,
     offeredInterval,
@@ -1374,6 +1382,9 @@ export function OrganizationBillingSection({
                             </TableHead>
                             {offeredPlans(planCatalog).map((plan) => {
                               const entry = planCatalog.plans[plan]!;
+                              const offerInterval = isFreeOffer
+                                ? getFreeOfferInterval(entry, billingInterval)
+                                : billingInterval;
                               const isEnterprisePlan = plan === "enterprise";
                               const priceLabel = isEnterprisePlan
                                 ? "Custom"
@@ -1381,21 +1392,21 @@ export function OrganizationBillingSection({
                                   ? "$0"
                                   : formatCatalogPrice(
                                       entry,
-                                      billingInterval,
+                                      offerInterval,
                                       planCatalog.currency,
                                     );
                               const priceSubtext = isEnterprisePlan
                                 ? formatPerSeatCadence(
                                     plan,
                                     entry,
-                                    billingInterval,
+                                    offerInterval,
                                   )
                                 : plan === "free"
                                   ? "No credit card required"
                                   : formatPerSeatCadence(
                                       plan,
                                       entry,
-                                      billingInterval,
+                                      offerInterval,
                                     );
                               const cancellationDateMs =
                                 billingStatus?.stripeCancelAt ??
@@ -1439,7 +1450,7 @@ export function OrganizationBillingSection({
                                     targetBillingInterval,
                                   ),
                                 onStartPlanChange: requestPlanChange,
-                                billingInterval,
+                                billingInterval: offerInterval,
                               });
                               const showPlanChangeSpinner =
                                 pendingPlanChangeTarget === plan &&
@@ -1503,7 +1514,7 @@ export function OrganizationBillingSection({
                                         <p className="text-xs leading-snug text-muted-foreground">
                                           {isV2PlanCatalog(planCatalog) &&
                                           entry.billingModel === "flat"
-                                            ? billingInterval === "annual"
+                                            ? offerInterval === "annual"
                                               ? "Billed annually"
                                               : "Billed monthly"
                                             : priceSubtext}
