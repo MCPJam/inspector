@@ -52,9 +52,22 @@ ${control}`,
     // A forwarded URL may name a newer tool catalog; that version is the only
     // part of it a refresh may change.
     const withoutCatalog = (url) => { const parsed = new URL(url); parsed.searchParams.delete("${HARNESS_TOOL_CATALOG_QUERY}"); return parsed.href; };
+    const hasSessionEnvelopeHeaders = (headers) => headers && typeof headers === "object" && !Array.isArray(headers) &&
+      Object.keys(headers).length === 2 && headers.Connection === "close" &&
+      typeof headers["X-MCPJam-Proxy-Token"] === "string" &&
+      headers["X-MCPJam-Proxy-Token"].startsWith("mcpjps4.") &&
+      headers["X-MCPJam-Proxy-Token"].length <= ${2 * MAX_SEALED_PLAINTEXT_BYTES};
     for (const key of keys) {
       const entry = servers[key];
       const prior = start.mcpServers[key];
+      if (hasSessionEnvelopeHeaders(prior.headers)) {
+        const header = "X-MCPJam-Proxy-Token";
+        if (entry?.type !== "http" || typeof entry.url !== "string" || typeof prior.url !== "string" ||
+            !hasSessionEnvelopeHeaders(entry.headers) || entry.headers[header] !== prior.headers[header] ||
+            withoutCatalog(entry.url) !== withoutCatalog(prior.url)) throw new Error("Invalid session configuration");
+        refreshed[key] = { ...prior, url: entry.url };
+        continue;
+      }
       if (prior.headers?.["X-MCPJam-Proxy-Token"]?.startsWith("mcpjps3.")) {
         const header = "X-MCPJam-Scope-Step-Up-Correlation";
         const query = "mcpjam-scope-step-up-correlation";

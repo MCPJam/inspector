@@ -7,6 +7,7 @@ import { projectTransitionRecovery } from "./lib/auth/project-transition-recover
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
 import { PricingFeatureSignInGate } from "./components/billing/PricingFeatureSignInGate";
 import { useCurrentPathname } from "./lib/app-navigation";
+import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
 import { SettingsDraftProvider } from "./components/settings/SettingsDraftProvider";
 import { SettingsNavigation } from "./components/settings/SettingsNavigation";
 import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
@@ -35,6 +36,7 @@ import { TrialDecisionDialog } from "./components/billing/TrialDecisionDialog";
 import { ReturningGuestDialog } from "./components/auth/returning-guest-prompt";
 import { AnnouncementQueueProvider } from "./components/announcement-slot";
 import { StdioCommandApprovalDialog } from "./components/connection/StdioCommandApprovalDialog";
+import { AutoOAuthAuthorizationDialog } from "./components/connection/AutoOAuthAuthorizationDialog";
 import { LauncherProjectChoiceDialog } from "./components/connection/LauncherProjectChoiceDialog";
 import { useLauncherAttach } from "./hooks/use-launcher-attach";
 import { isSignOutInProgress } from "./lib/auth/sign-out-latch";
@@ -2959,8 +2961,13 @@ export function ServersRedirectRoute() {
 }
 
 export function HomeRoute() {
-  const { activeProjectId, homeOrganizationId, isHomeContextResolving } =
-    useAppRouteContext();
+  const {
+    activeProject,
+    activeProjectId,
+    convexProjectId,
+    homeOrganizationId,
+    isHomeContextResolving,
+  } = useAppRouteContext();
   return (
     <HomeTab
       // Membership-validated org for `/home` (the route carries none, so it is
@@ -2968,6 +2975,13 @@ export function HomeRoute() {
       // App). Null → the welcome "Get started" state.
       organizationId={homeOrganizationId ?? null}
       projectId={activeProjectId ?? null}
+      shareTarget={
+        activeProject && {
+          projectId: convexProjectId,
+          resourceName: activeProject.name,
+          path: routePaths.home,
+        }
+      }
       isContextLoading={isHomeContextResolving}
     />
   );
@@ -3176,6 +3190,7 @@ export default function App() {
     barePathname === routePaths.conformanceShared ||
     barePathname.startsWith(`${routePaths.conformanceShared}/`);
   const isCaniuseSite =
+    (barePathname === "/" && isCaniuseLandingHost(window.location.hostname)) ||
     barePathname === routePaths.caniuseCompare ||
     barePathname === routePaths.capabilities ||
     barePathname.startsWith(`${routePaths.capabilities}/`);
@@ -3209,6 +3224,10 @@ export default function App() {
     return "home";
   }, []);
   const isHostedChatRoute = isScenarioChatRoute;
+  // Public pages render without the app's startup screens.
+  const skipsAppStartup =
+    isHostedChatRoute ||
+    (isCaniuseSite && isCaniuseLandingHost(window.location.hostname));
   const locationContext = useContext(UNSAFE_LocationContext);
   const routeOrganizationId = currentOrgRoute?.orgId;
   const routeOrganizationSection = currentOrgRoute?.orgSection;
@@ -3696,7 +3715,7 @@ export default function App() {
     selectedServerEntry,
     isSelectedServerSyncing,
     handleConnect,
-    handleDisconnect,
+    handleDisconnect: disconnectRuntimeServer,
     handleRuntimeDisconnect,
     clearAutoOAuthEscalation,
     handleReconnect,
@@ -3734,7 +3753,6 @@ export default function App() {
     // Connect-screen inspector commands (`ui_add_server` & co) delegate to
     // these — the same handles the Connect screen's own buttons use.
     connectServerWithResult,
-    handleDisconnect: handleDisconnectAction,
     handleRemoveServer: handleRemoveServerAction,
     activeMcpProfile,
     activeHost,
@@ -3758,6 +3776,10 @@ export default function App() {
       void signIn();
     },
   });
+  const handleDisconnect = useCallback(
+    (name: string) => disconnectRuntimeServer(name, { notifyOtherTabs: true }),
+    [disconnectRuntimeServer],
+  );
   const activeProject = projects[activeProjectId];
   const convexProjectId = activeProject?.sharedProjectId ?? null;
   const { serversById } = useProjectServers({
@@ -3784,7 +3806,7 @@ export default function App() {
     const serverNames = Object.keys(appState.servers);
     const cleanupPromise = Promise.allSettled([
       Promise.allSettled(
-        serverNames.map((serverName) => handleDisconnect(serverName)),
+        serverNames.map((serverName) => disconnectRuntimeServer(serverName)),
       ),
       disconnectAllRuntimeServers(),
     ]);
@@ -3803,7 +3825,7 @@ export default function App() {
         window.clearTimeout(timeoutId);
       }
     }
-  }, [appState.servers, handleDisconnect]);
+  }, [appState.servers, disconnectRuntimeServer]);
   useAuthExitCleanup(disconnectRuntimeServersForAuthExit);
   const handleInspectorScopeStepUp = useCallback(
     (event: {
@@ -3909,8 +3931,8 @@ export default function App() {
   // down and re-register on every render these identities change.
   const connectServerWithResultRef = useRef(connectServerWithResult);
   connectServerWithResultRef.current = connectServerWithResult;
-  const handleDisconnectRef = useRef(handleDisconnectAction);
-  handleDisconnectRef.current = handleDisconnectAction;
+  const handleDisconnectRef = useRef(handleDisconnect);
+  handleDisconnectRef.current = handleDisconnect;
   const handleRemoveServerRef = useRef(handleRemoveServerAction);
   handleRemoveServerRef.current = handleRemoveServerAction;
   const getInspectorServerState = useCallback((serverName: string) => {
@@ -3993,7 +4015,7 @@ export default function App() {
     activeTab === "home" || activeTab === "servers" || activeTab === "clients";
   const shouldHoldHostedDefaultRouteForAuth =
     HOSTED_MODE &&
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     isHostedDefaultRoute &&
     hostedShellGateState === "auth-loading";
   // Auth is done and nobody is signed in: the guest was refused, its
@@ -4005,7 +4027,7 @@ export default function App() {
     !isWorkOsLoading && !workOsUser && !isAuthLoading && !isAuthenticated;
   const shouldHoldHostedHomeRouteForAppReady =
     HOSTED_MODE &&
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     activeTab === "home" &&
     effectiveHostedShellGateState === "ready" &&
     !isSettledSignedOut &&
@@ -6358,7 +6380,7 @@ export default function App() {
     return <LoadingScreen />;
   }
 
-  if (isLoading && !isHostedChatRoute && !isFirstRunOAuthReturnActive) {
+  if (isLoading && !skipsAppStartup && !isFirstRunOAuthReturnActive) {
     return <StartupScreen />;
   }
 
@@ -6377,7 +6399,7 @@ export default function App() {
   }
 
   if (
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     isAuthenticated &&
     !isFirstRunOAuthReturnActive &&
     (currentUser === undefined ||
@@ -6929,6 +6951,7 @@ export default function App() {
             <PlanLimitDialog />
             <AccountCreatedToast />
             <StdioCommandApprovalDialog />
+            <AutoOAuthAuthorizationDialog />
             <LauncherProjectChoiceDialog />
             <UnavailableOrganizationDialog
               isAuthenticated={isAuthenticated}

@@ -1,6 +1,6 @@
 {
   "name": "@mcpjam/sdk",
-  "version": "12.0.0",
+  "version": "12.2.0",
   "description": "MCP server unit testing, end to end (e2e) testing, and server evals",
   "type": "module",
   "main": "dist/index.js",
@@ -16,6 +16,11 @@
       "types": "./dist/internal/telemetry.d.ts",
       "import": "./dist/internal/telemetry.js",
       "default": "./dist/internal/telemetry.js"
+    },
+    "./internal/context-compaction": {
+      "types": "./dist/context-compaction/index.d.ts",
+      "import": "./dist/context-compaction/index.js",
+      "default": "./dist/context-compaction/index.js"
     },
     "./internal/deployment": {
       "types": "./dist/internal/deployment.d.ts",
@@ -199,7 +204,12 @@
     "pregenerate:eval-suite-schema": "npm run build -w @mcpjam/evaluators",
     "precheck:eval-suite-schema": "npm run build -w @mcpjam/evaluators",
     "pregenerate:eval-verdict-policy-schema": "npm run build -w @mcpjam/evaluators",
-    "precheck:eval-verdict-policy-schema": "npm run build -w @mcpjam/evaluators"
+    "precheck:eval-verdict-policy-schema": "npm run build -w @mcpjam/evaluators",
+    "build:driver": "npm run build -w @mcpjam/evaluators && npm run bundle:runtimes && tsup --config tsup.driver.config.ts",
+    "build:js": "npm run build -w @mcpjam/evaluators && npm run bundle:runtimes && tsup --config tsup.js.config.ts",
+    "driver:protocol": "tsx scripts/emit-driver-protocol.ts",
+    "driver:protocol:check": "tsx scripts/emit-driver-protocol.ts --check",
+    "exports:check": "tsx scripts/check-exports.ts"
   },
   "keywords": [
     "mcp",
@@ -250,7 +260,7 @@
     "@ai-sdk/openai": "4.0.91",
     "@ai-sdk/xai": "5.0.20",
     "@cfworker/json-schema": "^4.1.1",
-    "@mcpjam/evaluators": "^0.8.0",
+    "@mcpjam/evaluators": "^0.10.0",
     "@modelcontextprotocol/client": "2.3.1",
     "@modelcontextprotocol/ext-apps": "^1.7.4",
     "@modelcontextprotocol/server": "2.3.1",

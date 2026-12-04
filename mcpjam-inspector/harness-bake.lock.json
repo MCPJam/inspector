@@ -8,25 +8,25 @@
     {
       "harnessId": "claude-code",
       "bootstrapDir": ".harness-bootstrap/claude-code",
-      "identity": "0e77cbbac102d49e",
+      "identity": "1a2a7af2a4e68fdb",
       "runtimeVersion": "2.1.290"
     },
     {
       "harnessId": "claude-code",
       "bootstrapDir": ".harness-bootstrap/claude-code",
-      "identity": "12934e6899e2a8c5",
+      "identity": "7179512250f5a815",
       "runtimeVersion": "2.1.290"
     },
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "4ffece006f2eed00",
+      "identity": "a63b57b5c4525ede",
       "runtimeVersion": "0.163.0"
     },
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "b544e21c6979bcb7",
+      "identity": "b4fbba2d7ae71808",
       "runtimeVersion": "0.163.0"
     },
     {
@@ -50,7 +50,7 @@
     {
       "harnessId": "opencode",
       "bootstrapDir": ".harness-bootstrap/opencode",
-      "identity": "1f2a417a8903bda9",
+      "identity": "085d1f0a65d9ec54",
       "runtimeVersion": "1.18.34"
     }
   ]

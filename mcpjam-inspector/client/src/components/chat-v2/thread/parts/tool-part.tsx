@@ -81,6 +81,7 @@ import { extractToolResultErrorText } from "@/components/chat-v2/shared/tool-res
 import { WebSearchRefusalNotice } from "./web-search-refusal-notice";
 
 import { ToolApprovalCard, type ApprovalVisualState } from "./tool-approval-card";
+import { STOPPED_HARNESS_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
 
 export function ToolPart({
   part,
@@ -245,6 +246,8 @@ export function ToolPart({
   }, [state, label, toolCallId, part]);
   const toolState = getToolStateMeta(state);
   const StatusIcon = toolState?.Icon;
+  const approvalStopped = part.state === "output-denied" &&
+    part.approval?.reason === STOPPED_HARNESS_APPROVAL_REASON;
   const themeMode = usePreferencesStore((s) => s.themeMode);
   const scenarioHostTheme = useScenarioHostTheme();
   const resolvedThemeMode = scenarioHostTheme ?? themeMode;
@@ -904,7 +907,10 @@ export function ToolPart({
         <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
           Error
         </div>
-        <div className="rounded border border-destructive/40 bg-destructive/10 p-2 text-destructive">
+        <div
+          data-ph-no-capture
+          className="ph-no-capture rounded border border-destructive/40 bg-destructive/10 p-2 text-destructive"
+        >
           {errorText}
         </div>
       </div>
@@ -930,27 +936,25 @@ export function ToolPart({
     );
   };
 
-  if (needsApproval) {
-    return (
-      <ToolApprovalCard
-        displayLabel={displayLabel}
-        harnessTarget={harnessTarget}
-        appToolAttribution={appToolAttribution}
-        pageToolAttribution={pageToolAttribution}
-        paramCount={paramCount}
-        hasInput={hasInput}
-        inputData={inputData}
-        visualState={approvalVisualState}
-        onDecision={(approved) => {
-          if (!approvalId) return;
-          setApprovalVisualState(approved ? "approved" : "denied");
-          (approved ? onApprove : onDeny)?.(approvalId);
-        }}
-      />
-    );
-  }
+  const approvalCard = needsApproval ? (
+    <ToolApprovalCard
+      displayLabel={displayLabel}
+      harnessTarget={harnessTarget}
+      appToolAttribution={appToolAttribution}
+      pageToolAttribution={pageToolAttribution}
+      paramCount={paramCount}
+      hasInput={hasInput}
+      inputData={inputData}
+      visualState={approvalVisualState}
+      onDecision={(approved) => {
+        if (!approvalId) return;
+        setApprovalVisualState(approved ? "approved" : "denied");
+        (approved ? onApprove : onDeny)?.(approvalId);
+      }}
+    />
+  ) : null;
 
-  return (
+  const toolCard = needsApproval ? null : (
     <div
       className={cn(
         "@container rounded-lg border text-xs bg-background/70",
@@ -1045,7 +1049,10 @@ export function ToolPart({
               {renderEditControls()}
             </>
           )}
-          {toolState &&
+          {approvalStopped && (
+            <span className="text-xs font-medium normal-case">Stopped</span>
+          )}
+          {!approvalStopped && toolState &&
             StatusIcon &&
             state !== "output-available" &&
             state !== "input-available" && (
@@ -1244,6 +1251,14 @@ export function ToolPart({
         </div>
       )}
     </div>
+  );
+  return (
+    <>
+      <span role="status" className="sr-only">
+        {approvalStopped ? "Tool approval stopped" : null}
+      </span>
+      {approvalCard ?? toolCard}
+    </>
   );
 }
 

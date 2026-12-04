@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   EvaluateRunPage,
@@ -115,6 +115,30 @@ describe("EvaluateRunPage", () => {
     expect(within(header).queryByText("Passed")).toBeNull();
     expect(screen.queryByTestId("run-header-decision-pill")).toBeNull();
     expect(screen.queryByTestId("run-header-pairing")).toBeNull();
+  });
+
+  it("opens report sharing from Run actions when the run has a report action", async () => {
+    const onShareReport = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <EvaluateRunPage
+        run={makeRun({ _id: "run" })}
+        hostNamesById={hostNamesById}
+        otherRuns={[]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+        onShareReport={onShareReport}
+      >
+        <div />
+      </EvaluateRunPage>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Run actions" });
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitem", { name: "Share report" }));
+    await waitFor(() =>
+      expect(onShareReport).toHaveBeenCalledExactlyOnceWith(trigger),
+    );
   });
 
   it.each([

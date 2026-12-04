@@ -19,25 +19,21 @@ export const RESULT_GROUPS = [
     status: "supported",
     title: "Supported",
     tint: "bg-success/15",
-    token: "--success",
   },
   {
     status: "partial",
     title: "Partial support",
     tint: "bg-warning/15",
-    token: "--warning",
   },
   {
     status: "unsupported",
     title: "Not supported",
     tint: "bg-destructive/15",
-    token: "--destructive",
   },
   {
     status: "unknown",
     title: "No result",
     tint: "bg-muted",
-    token: "--muted",
   },
 ] as const;
 

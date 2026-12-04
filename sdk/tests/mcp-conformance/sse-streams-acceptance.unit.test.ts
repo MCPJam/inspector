@@ -259,7 +259,12 @@ describe("Functional SSE Streams grades only the streams that came back", () => 
   it("judges the JSON answers it got when another POST was refused", async () => {
     const result = await run(["json", "429", "json"]);
 
-    expect(result.status).toBe("passed");
+    // The answers that came back were JSON: allowed, but no stream (16.S1).
+    // One of the three was refused, so the message speaks of the answers.
+    expect(result.skipReason).toBe("not-applicable");
+    expect(result.error?.message).toBe(
+      "No concurrent tools/list request came back as an SSE stream: every answer was JSON, which the spec allows, so there was no stream to check."
+    );
     expect(result.details).toMatchObject({ probeMethod: "tools/list" });
   });
 });
@@ -342,6 +347,32 @@ describe("Functional SSE Streams needs each stream to carry its own response", (
 });
 
 describe("Functional SSE Streams validates all messages", () => {
+  it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
+    "grades the final polling attempt after a connection reset on %s",
+    async (version) => {
+      const reply = 'data: {"jsonrpc":"2.0","id":1000,"result":{}}\n\n';
+      for (const recovery of ["reset", "HTTP 500", "HTTP 405", "reply", "clean close"]) {
+        let attempts = 0;
+        const result = await run(["poll"], version, () => {
+          if (++attempts === 1 || recovery === "reset") throw new Error("connection reset");
+          if (recovery === "HTTP 500") return new Response(null, { status: 500 });
+          if (recovery === "HTTP 405") return new Response(null, { status: 405 });
+          return sse(recovery === "reply" ? [reply] : []);
+        });
+        expect(attempts).toBe(2);
+        if (recovery === "reset" || recovery === "HTTP 500") {
+          expect(result).toMatchObject({
+            status: "skipped", skipReason: "could-not-run",
+            error: { message: expect.stringContaining(recovery === "reset" ? "connection reset" : "HTTP 500") },
+            details: { unreadStreams: [0] },
+          });
+        } else {
+          expect(result.status).toBe("passed");
+        }
+      }
+    },
+  );
+
   it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
     "fails a resumed stream that replays another request's reply in either order on %s",
     async (version) => {

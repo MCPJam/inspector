@@ -32,13 +32,13 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 42 checks of v2026-11-28.1", () => {
-    // The pre-gap-program pool of 36, less Multiple POST Streams and No Session Id Minted, plus the
-    // eight gap-program checks the revision states as requirements. Adding a check without a profile bump
-    // keeps this green (the check lands pending, which is the intent);
-    // silently PROMOTING one moves the count and fails.
-    expect(PROFILE.version).toBe("2026-11-28.1");
+  it("scores exactly the 42 checks of v2026-12-03.2", () => {
+    // v2026-12-03.1 promotes the S005 logging capability declaration check;
+    // v2026-12-03.2 the S007 declared list answered check.
+    expect(PROFILE.version).toBe("2026-12-03.2");
     expect(PROFILE.scored).toHaveLength(42);
+    expect(PROFILE.scored).toContain("logging-capability-declared");
+    expect(PROFILE.scored).toContain("modern-declared-list-answered");
   });
 
   it("no longer scores the check that graded a client rule", () => {
@@ -50,10 +50,10 @@ describe("conformance profile manifest", () => {
   });
 
   it("states exactly which shipped checks it leaves unscored", () => {
-    // The reviewable record. Every id here ran against real servers and
-    // reported a real verdict this profile version chose not to grade yet;
-    // promoting one is a version bump, and this list is where that shows up.
-    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([]);
+    // New checks stay pending until a deliberate profile version promotes them.
+    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
+      "completions-capability-declared",
+    ]);
   });
 
   it("has no duplicate entries", () => {

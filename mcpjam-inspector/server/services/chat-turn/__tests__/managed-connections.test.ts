@@ -7,14 +7,16 @@ import type { MCPClientManager } from "@mcpjam/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { HOSTED_HARNESS_INPUT_VERSION } from "../../../../shared/hosted-elicitation";
+import { setRequestLocal } from "../../../middleware/request-local.js";
 const m = vi.hoisted(() => ({ order: [] as string[], authorize: vi.fn(), refused: {} as Record<string, unknown>, capture: vi.fn(async (..._args: unknown[]) => {}) }));
+const gate = vi.hoisted(() => ({ elicitation: true }));
 vi.mock("../../../routes/web/hosted-elicitation.js", async (original) => ({
   ...(await original<
     typeof import("../../../routes/web/hosted-elicitation.js")
   >()),
   resolveElicitationGate: () => ({
     effectiveClientCapabilities: undefined,
-    enabled: true,
+    enabled: gate.elicitation,
   }),
   HostedElicitationBridge: class {
     callback = vi.fn();
@@ -263,6 +265,88 @@ describe("managed connection ownership", () => {
       await resources.dispose();
     },
   );
+
+  it.each([true, false])(
+    "resolves the bearer again for a 401 refresh, an exchanged token's too: %s",
+    async (exchanged) => {
+      const resources = new TurnResources((error) => {
+        throw error;
+      });
+      const app = new Hono();
+      app.post("/", async (c) => {
+        if (exchanged) {
+          c.set("authMethod", "workos_api_key");
+          c.set("workosUserId", "workos|turn");
+          c.set("mcpjamOrganizationId", "org-1");
+          setRequestLocal(c, "exchangedConvexBearer", {
+            token: "exchanged-jwt",
+            expiresAt: Date.now() + 600_000,
+          });
+        }
+        await prepareManagedConnections({
+          c,
+          rawBody: {},
+          bearerToken: "bearer",
+          rpcCollector: createHostedRpcLogCollector({}),
+          resources,
+          setup,
+          onOAuthServerUrls: () => {},
+        });
+        return c.json({});
+      });
+      expect((await app.request("/", { method: "POST" })).status).toBe(200);
+      // The request's bearer was "convex-bearer" (mocked); an exchanged
+      // token is read again from the request instead of reused.
+      const refreshBearer = m.authorize.mock.calls[0][7].refreshBearer;
+      expect(await refreshBearer()).toBe(
+        exchanged ? "exchanged-jwt" : "convex-bearer",
+      );
+      await resources.dispose();
+    },
+  );
+
+  it("gives an exchanged key's 401 refresh a resolver when the turn fetches no Convex bearer", async () => {
+    gate.elicitation = false;
+    const resources = new TurnResources((error) => {
+      throw error;
+    });
+    const app = new Hono();
+    app.post("/", async (c) => {
+      c.set("authMethod", "workos_api_key");
+      c.set("workosUserId", "workos|no-features");
+      c.set("mcpjamOrganizationId", "org-1");
+      setRequestLocal(c, "exchangedConvexBearer", {
+        token: "exchanged-jwt",
+        expiresAt: Date.now() + 600_000,
+      });
+      await prepareManagedConnections({
+        c,
+        rawBody: {},
+        bearerToken: "sk_raw",
+        rpcCollector: createHostedRpcLogCollector({}),
+        resources,
+        setup: {
+          ...setup,
+          hostedBody: { ...setup.hostedBody, chatSessionId: undefined },
+          resolvedExecution: { tasksPolicy: "off" },
+        } as Setup,
+        onOAuthServerUrls: () => {},
+      });
+      return c.json({});
+    });
+    try {
+      expect((await app.request("/", { method: "POST" })).status).toBe(200);
+      // No feature fetched a Convex bearer, so the manager got the raw one,
+      // and only the resolver gives its refresh a token Convex can verify.
+      expect(m.authorize.mock.calls[0][1]).toBe("sk_raw");
+      expect(await m.authorize.mock.calls[0][7].refreshBearer()).toBe(
+        "exchanged-jwt",
+      );
+    } finally {
+      gate.elicitation = true;
+      await resources.dispose();
+    }
+  });
 
   it("withdraws pending elicitations before it disconnects the turn's servers", async () => {
     const resources = new TurnResources((error) => {

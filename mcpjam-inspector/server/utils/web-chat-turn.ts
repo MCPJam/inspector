@@ -2,14 +2,16 @@ import { isWebClientRuntimeId } from "../../shared/web-clients.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import type { TurnTiming } from "./turn-timing.js";
 import { takeEarly, type EarlyStart } from "./early-start.js";
-import { HOSTED_MODE } from "../config.js";
+import { HOSTED_MODE, traceContextEnabled } from "../config.js";
+import { completedTurnPersistence } from "../services/completed-turn-persistence.js";
+import type { InterruptedTurnLease } from "../services/hosted-interrupted-chat-save.js";
+import type { TurnResult } from "./turn-result.js";
 import { assertNativeDiscovery } from "./harness/native-discovery.js";
 import { buildLocalScopeStepUpResume, buildLocalScopeStepUpCancellation, readProtectedResourceUrl } from "../services/chat-turn/local-interactions.js";
 import { createLocalScopeStepUpContinuation } from "./scope-step-up-continuation.js";
 import { prepareDirectProvider, type DirectProviderInput } from "../services/chat-turn/direct-provider.js";
 import { streamDirectChatWithLiveTrace } from "../services/chat-turn/direct-stream.js";
 import { createDirectCallPricer } from "./call-cost/direct-call-pricer.js";
-import { appendDedupedModelMessages } from "@/shared/eval-trace";
 import { DEFAULT_TURN_MAX_STEPS } from "../../shared/turn-step-budget.js";
 import { capturePreparedWebSetup } from "../services/chat-turn/setup-manifest.js";
 import type { ResolvedEnvironmentRuntime } from "../services/environments/runtime.js";
@@ -28,10 +30,12 @@ import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import { withoutLegacyWebmcpVerbs } from "./built-in-tools/browser.js";
 import { withoutServerVerifiedApprovalTools } from "./built-in-tools/mcpjam.js";
 import {
+  createUiChunkProvenanceSigner,
   historyVerificationFor,
   presentHistoryForModel,
   resolveToolOutputFenceKey,
   signHistoryForPersistence,
+  toolCallLookupFor,
   TOOL_OUTPUT_TRUST_NOTE,
   verifyClientHistory,
   type HistoryPresentation,
@@ -100,6 +104,7 @@ import {
   type WidgetModelContextEntry,
 } from "./chat-v2-orchestration.js";
 import {
+  chatSaveTarget,
   persistChatSessionToConvex,
   pickEnrichmentHeaders,
   stampSenderUserIdsOnSessionMessages,
@@ -107,12 +112,16 @@ import {
   type DirectHostConfig,
   type PersistedTurnTrace,
 } from "./chat-ingestion.js";
+import { planToolTraceContext } from "../services/trace-context/tool-trace-context.js";
 import {
   fetchRuntimeSecrets,
   resolveTurnRuntimeSecrets,
 } from "./harness/runtime-secrets.js";
 import { createSecretScrubber } from "./secrets/secret-scrubber.js";
-import type { HarnessSessionCommitPayload } from "./harness/harness-session-state.js";
+import {
+  assertChatHarnessSessionCommit,
+  type HarnessCallerSessionCommitPayload,
+} from "./harness/harness-session-state.js";
 import type { BoxSkillsResult } from "./harness/box-skills-writer.js";
 import { getHarnessAdapter } from "./harness/registry.js";
 import {
@@ -166,7 +175,10 @@ import { withoutLegacyServerInstructions } from "../services/environments/turn-i
 import type { CustomProviderConfig } from "./chat-helpers.js";
 import { getSpendClientIp } from "./client-ip.js";
 import { convertToMcpjamModelMessages } from "./mcp-tool-result-model-output.js";
-import { preserveNativeUiPresentations } from "./harness/forwarding/native-transcript.js";
+import {
+  appendCurrentMcpToolResults,
+  preserveNativeUiPresentations,
+} from "./harness/forwarding/native-transcript.js";
 import { ranTurnSelection } from "./session-model-selection";
 import type { HarnessBox } from "./harness/harness-box.js";
 import {
@@ -494,6 +506,12 @@ export interface WebChatTurnPrepareInputs {
    * must still be sent so it overrides the connection's stale value.
    */
   toolCallCancellation?: { legacy?: boolean; modern?: boolean };
+  /**
+   * Whether the client sends trace context on tool calls, resolved from the
+   * server-side host config. Only `true` sends; the MCPJam agent route sets
+   * nothing, so its turns send nothing.
+   */
+  traceContextHostSends?: boolean;
   customProviders?: CustomProviderConfig[];
   /** UI messages from the inbound request, converted to ModelMessages by helper. */
   uiMessages: UIMessage[] | unknown[];
@@ -859,16 +877,22 @@ export async function streamChatTurn(
 
   // Convert UI messages to ModelMessage[] up front so prepareChatV2 can
   // replay prior `load_mcp_tools` calls into discovery state.
-  let modelMessages = await convertToMcpjamModelMessages(
-    withoutLegacyServerInstructions(uiMessagesForTurn) as never,
-    {
-      modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
-      // Browser-sent history can replay already-resolved media, but must not
-      // trigger new linked resource reads. Fresh server-side tool execution
-      // resolves resource_link results through trusted tool-origin metadata.
-      abortSignal: c.req.raw.signal as AbortSignal | undefined,
-    },
-  );
+  const convertHistory = () =>
+    convertToMcpjamModelMessages(
+      withoutLegacyServerInstructions(uiMessagesForTurn) as never,
+      {
+        modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
+        resolveToolMetadata: ({ serverId, toolName }) =>
+          prepare.selectedServerIds.includes(serverId)
+            ? manager.getToolMetadata(serverId, toolName)
+            : undefined,
+        // Browser-sent history can replay already-resolved media, but must not
+        // trigger new linked resource reads. Fresh server-side tool execution
+        // resolves resource_link results through trusted tool-origin metadata.
+        abortSignal: c.req.raw.signal as AbortSignal | undefined,
+      },
+    );
+  let modelMessages = await convertHistory();
 
   modelMessages = appendPluginModelContext(
     modelMessages,
@@ -949,6 +973,12 @@ export async function streamChatTurn(
     }
     throw error;
   }
+  // prepareChatV2 warms selected-server tool metadata; re-project the history
+  // from the verified UI messages so legacy visibility uses that declaration.
+  modelMessages = appendPluginModelContext(
+    await convertHistory(),
+    prepare.pluginContext,
+  );
   // MCPJam's agent holds its skill tools once the turn is prepared, the
   // connected servers' own skills among them. A harness turn reports from its
   // box writer instead (`onBoxSkillsWritten` below).
@@ -1229,6 +1259,24 @@ export async function streamChatTurn(
     : effectiveEnhancedSystemPrompt;
 
   const hostedChatSessionId = persist.chatSessionId;
+  // Trace context on MCP tool calls, only on a turn MCPJam means to save. The
+  // save's header is resolved after the turn, so a save can still fail. Every
+  // save here, a scenario's included, goes to `/ingest-chat` under the run's
+  // fresh `turnId`, and the backend marks that new row `turn`.
+  const toolTraceContext = planToolTraceContext({
+    enabled: traceContextEnabled(),
+    hostSends: prepare.traceContextHostSends,
+    savedAs:
+      hostedChatSessionId &&
+      "convexUrl" in
+        chatSaveTarget({
+          chatSessionId: hostedChatSessionId,
+          authorized: Boolean(persist.getAuthorization ?? runtime.authHeader),
+        })
+        ? { chatSessionId: hostedChatSessionId, scheme: "turn" }
+        : undefined,
+  });
+  const traceContextOption = toolTraceContext ? { toolTraceContext } : {};
   if (runtime.executionBinding) await takeEarly(runtime.executionBinding);
   else await assertConversationExecution(conversationExecutionArgs({
     manager, scope: persist, authHeader: runtime.authHeader, signal: runtime.abortSignal,
@@ -1414,8 +1462,12 @@ export async function streamChatTurn(
     return async (
       fullHistory: ModelMessage[],
       turnTrace: PersistedTurnTrace,
-      harnessSessionCommit?: HarnessSessionCommitPayload,
+      harnessSessionCommit?: HarnessCallerSessionCommitPayload,
+      _turnResult?: TurnResult,
+      interruptedLease?: InterruptedTurnLease,
     ) => {
+      const chatHarnessSessionCommit =
+        assertChatHarnessSessionCommit(harnessSessionCommit);
       if (prepared.connectionsAtTurn)
         turnTrace = {
           ...turnTrace,
@@ -1426,7 +1478,8 @@ export async function streamChatTurn(
       // Surfaces with synthetic server ids (mcpjam-agent) opt out via
       // `persist.captureToolSnapshot === false`.
       let toolSnapshot: unknown;
-      if (persist.captureToolSnapshot !== false) {
+      const interrupted = turnTrace.finishReason === "interrupted";
+      if (!interrupted && persist.captureToolSnapshot !== false) {
         try {
           const knownIds =
             typeof manager.hasServer === "function"
@@ -1450,19 +1503,26 @@ export async function streamChatTurn(
       // rather than inferring it from a version poll.
       let authHeader: string | undefined;
       let authorizationFailure: { status?: number } | undefined;
+      const getAuthorization = interrupted
+        ? runtime.turnAuthorization?.getCleanupAuthorization ?? persist.getAuthorization
+        : persist.getAuthorization;
       try {
-        authHeader = persist.getAuthorization ? await persist.getAuthorization() : runtime.authHeader;
+        authHeader = getAuthorization ? await getAuthorization() : runtime.authHeader;
       } catch (error) {
-        const status = error instanceof WebRouteError ? error.status : undefined;
+        const status =
+          error instanceof WebRouteError ? error.status : undefined;
         logger.warn("Chat save authorization unavailable", {
-          status, errorName: error instanceof Error ? error.name : typeof error,
+          status,
+          errorName: error instanceof Error ? error.name : typeof error,
         });
         authorizationFailure = { status };
       }
       const persistOptions: Parameters<typeof persistChatSessionToConvex>[0] = {
         chatSessionId: hostedChatSessionId,
         authorizationFailure,
+        ...(interrupted && HOSTED_MODE && getAuthorization ? { refreshInterruptedAuthorization: getAuthorization } : {}),
         retryOwner: persist.retryOwner,
+        interruptedLease,
         // Applied to the SERIALIZED ingest body, so it covers every payload
         // this call can carry — session messages, the tool snapshot, assistant
         // text, a nested JSON string a tool returned — without a per-field list
@@ -1544,9 +1604,7 @@ export async function streamChatTurn(
           ? {
               directVisibility: persist.directVisibility,
               ...(persist.rewind ? { rewind: persist.rewind } : {}),
-              ...(persist.multiModel
-                ? { multiModel: persist.multiModel }
-                : {}),
+              ...(persist.multiModel ? { multiModel: persist.multiModel } : {}),
               resumeConfig: {
                 ...(persist.executionTarget
                   ? { executionTarget: persist.executionTarget }
@@ -1620,7 +1678,9 @@ export async function streamChatTurn(
             // no page tools" is a different fact from "we do not know", and the
             // pane says something different about each.
             ...(pageToolsAtTurn ? { pageToolsAtTurn } : {}),
-            ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
+            ...(persist.eventAtTurn
+              ? { eventAtTurn: persist.eventAtTurn }
+              : {}),
           };
         })(),
         ...(persist.expectedVersion !== undefined
@@ -1628,7 +1688,9 @@ export async function streamChatTurn(
           : {}),
         // §3: chat-backed harness resume-state commit, applied atomically with
         // the transcript inside the ingest mutation.
-        ...(harnessSessionCommit ? { harnessSessionCommit } : {}),
+        ...(chatHarnessSessionCommit
+          ? { harnessSessionCommit: chatHarnessSessionCommit }
+          : {}),
         forwardHeaders: pickEnrichmentHeaders(c.req.raw.headers),
       };
       return await persistChatSessionToConvex(persistOptions, c);
@@ -1665,6 +1727,7 @@ export async function streamChatTurn(
     // suspended inserts its answer here, and the saved history must carry it.
     const directHistory = scrubMessages(modelMessages);
     return streamDirectChatWithLiveTrace({
+      ...traceContextOption,
       turnAuthorization: runtime.turnAuthorization,
       llmModel: provider.model,
       provider: prepare.modelDefinition.provider,
@@ -1680,6 +1743,12 @@ export async function streamChatTurn(
       }),
       modelId: String(prepare.modelDefinition.id),
       messageHistory: directHistory,
+      mapChunk: provenance
+        ? createUiChunkProvenanceSigner(
+            provenance,
+            toolCallLookupFor(() => directHistory),
+          )
+        : undefined,
       systemPrompt: effectiveEnhancedSystemPrompt,
       temperature: resolvedTemperature,
       providerOptions: provider.providerOptions,
@@ -1716,9 +1785,14 @@ export async function streamChatTurn(
         runtime.taskCreatedBridge?.attachStreamWriter(writer);
       },
       onPersist: onComplete ? async (event) => {
-        const history = [...directHistory];
-        appendDedupedModelMessages(history, event.responseMessages);
-        return onComplete(history, event.turnTrace);
+        return onComplete(
+          appendCurrentMcpToolResults(
+            directHistory,
+            event.responseMessages,
+            event.toolResults,
+          ),
+          event.turnTrace,
+        );
       } : undefined,
     });
   }
@@ -1822,6 +1896,7 @@ export async function streamChatTurn(
         );
       }
       return handleLocalOrgChatModel({
+        ...traceContextOption,
         turnAuthorization: runtime.turnAuthorization,
         maxSteps: orgMaxSteps,
         provider: orgRuntime.provider,
@@ -1878,6 +1953,7 @@ export async function streamChatTurn(
     }
 
     return handleHostedOrgChatModel({
+      ...traceContextOption,
       turnAuthorization: runtime.turnAuthorization,
       maxSteps: orgMaxSteps,
       projectId: persist.projectId,
@@ -1960,6 +2036,9 @@ export async function streamChatTurn(
     mcpjamModelId,
     rail.modelSource,
   );
+  const interruptedSaveOwner = persist.retryOwner && persist.chatSessionId
+    ? { ...persist.retryOwner, chatSessionId: persist.chatSessionId }
+    : undefined;
   warnIfChatAbortSignalMissing(runtime.abortSignal, "web/chat-v2");
 
   // Harness MCP proxy — WEB-AUTHORIZED plane: this is an /api/web request, so
@@ -1984,6 +2063,7 @@ export async function streamChatTurn(
   let stopCrossInstanceRpcLogPoll: (() => void) | undefined;
 
   return handleMCPJamFreeChatModel({
+    ...traceContextOption,
     messages: modelMessages,
     failureReporter,
     ...(persist.harness && plannedSkills && skillsSurface
@@ -2119,6 +2199,9 @@ export async function streamChatTurn(
     ...(persist.harness && createScopeStepUpContinuation
       ? {
           createHarnessScopeStepUpContinuation: createScopeStepUpContinuation,
+          ...(runtime.scopeStepUp && !runtime.localScopeStepUp && persist.chatSessionId && !persist.agentLoop
+            ? { managedScopeStepUp: true }
+            : {}),
         }
       : {}),
     // Forwarded SEPARATELY (also merged into `tools` for the emulated engine)
@@ -2133,7 +2216,27 @@ export async function streamChatTurn(
       : {}),
     abortSignal: runtime.abortSignal,
     onConversationComplete,
-    onStreamComplete: async () => {
+    ...(interruptedSaveOwner ? {
+      onInterruptedSaveSkipped: async (turnId: string) => {
+        await completedTurnPersistence.rememberInterrupted(
+          { ...interruptedSaveOwner, turnId },
+          { outcome: "skipped" },
+        );
+      },
+    } : {}),
+    onStreamComplete: async (turnResult) => {
+      if (turnResult?.state === "awaiting") {
+        logger.info("[chat] harness turn parked", {
+          reason: turnResult.reason,
+          resumable: turnResult.resumable,
+          dispatch: turnResult.dispatch,
+        });
+      } else if (turnResult && turnResult.state !== "finished") {
+        logger.warn("[chat] harness turn did not finish", {
+          state: turnResult.state,
+          dispatch: turnResult.dispatch,
+        });
+      }
       stopHarnessRpcLogBridge?.();
       stopHarnessRpcLogBridge = undefined;
       stopCrossInstanceRpcLogPoll?.();
