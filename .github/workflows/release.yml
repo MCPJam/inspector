@@ -162,10 +162,12 @@ jobs:
   # `require_staging_green: false` relies on, so a skip_verify release that
   # also deploys the webapp ships a SHA no staging run has smoked.
   #
-  # A push to `main` cancels the staging run before it, and `main` takes
-  # merges every few minutes, so this commit's own run rarely finishes. A
-  # green run on any later `main` commit counts too: that commit contains
-  # this one, so staging has run this code. A failed run on this exact
+  # A staging deploy never cancels a running one, but a newer push replaces
+  # a pending one, and `main` takes merges every few minutes, so this
+  # commit's own run often never starts. A green run on any later `main`
+  # commit counts too: that commit contains this one, so staging has run
+  # this code. Since running deploys always finish, one arrives within about
+  # two deploy lengths however fast `main` moves. A failed run on this exact
   # commit fails the release at once; a failed later one does not, since a
   # still later run may pass.
   #
