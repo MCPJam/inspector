@@ -10,8 +10,10 @@
  *
  * A page that cannot be driven is a failure of the RUN, typed by the page
  * module, and never a verdict on the project's server, which was not
- * measured. Each turn opens a new chat, so an eval iteration never inherits
- * the last one's conversation.
+ * measured. A turn opens a new chat unless it names its conversation's
+ * `thread` and an earlier turn of it here sent to a chat the site still has:
+ * then it goes on there (`web-chat-threads.ts`). A new Playground chat or
+ * eval iteration is a new thread, so it never inherits another's chat.
  */
 import type { ModelReasoningEffort } from "@mcpjam/sdk/host-config/internal";
 import { createHash, randomUUID } from "node:crypto";
@@ -65,7 +67,13 @@ import {
 import type { WebClientEnvironment, WebTurnOutcome } from "./web-client-environment.js";
 import { matchWebToolCalls, type WebToolCall } from "./web-client-trace.js";
 import { captureReplyEvidence, type WebTurnEvidence } from "./evidence/capture.js";
-import { waitForNewestApp } from "./vendor-app-wait.js";
+import { appsShown, waitForNewestApp } from "./vendor-app-wait.js";
+import {
+  webChatThreads,
+  type WebChatStart,
+  type WebChatThread,
+  type WebChatThreads,
+} from "./web-chat-threads.js";
 import { watchTurnCalls, type TurnCall } from "./turn-calls.js";
 import type { ScreenRecording, ScreenRecordingResult } from "../../utils/harness/real-ui/screen-recording.js";
 
@@ -132,6 +140,12 @@ export type WebClientTurnInput = {
    */
   video?: boolean;
   onVideo?: (result: ScreenRecordingResult) => void;
+  /** The conversation this turn belongs to, to go on in its vendor chat. */
+  thread?: WebChatThread;
+  /** The process's threads unless a test supplies its own. */
+  threads?: WebChatThreads;
+  /** How the turn's vendor chat began, once its reply is read. */
+  onChatStart?: (start: WebChatStart) => void;
 };
 
 /** A finished turn whose browser and windows stay open for an eval's steps. */
@@ -207,6 +221,9 @@ export type WebClientTurnResult =
       /** What reached the server before the run stopped. */
       toolCalls: WebToolCall[];
     };
+
+/** Steps from which the prompt may already be in the vendor's chat. */
+const SENT_STEPS: ReadonlySet<RealUiFailure["step"]> = new Set(["send", "reply", "read_conversation"]);
 
 const PAGE_MODULES: Record<WebClientRuntimeId, RealUiPageModule> = {
   "claude-web": claudeWebPageModule,
@@ -302,6 +319,7 @@ export async function runWebClientTurn(
   const ledger = input.ledger ?? webClientToolCallLedger;
   const env = input.environment;
   const module = input.pageModule ?? env.pageModule ?? PAGE_MODULES[input.runtimeId];
+  const threads = input.threads ?? webChatThreads;
   const turnId = input.turnId ?? randomUUID();
   const startedAt = Date.now();
   const serverOfConnector = new Map<string, string>();
@@ -321,6 +339,8 @@ export async function runWebClientTurn(
   try {
     const account = await env.resolveAccount({ projectId: input.projectId, vendor });
     webAccountId = account.webAccountId;
+    const recalled = input.thread && threads.recall(input.thread, account.webAccountId);
+    const continueUrl = recalled && "conversationUrl" in recalled ? recalled.conversationUrl : undefined;
     const connectors: Array<{ name: string; url: string }> = [];
     for (const serverId of input.serverIds) {
       const { connectorId } = await env.ensureConnector({
@@ -359,6 +379,10 @@ export async function runWebClientTurn(
       waitUntil,
     });
     const turnDriver = browser.driver;
+    // A continued chat already shows earlier turns' Apps; the waits below
+    // are for this turn's.
+    let appsBefore: number | undefined;
+    const countApps = Boolean(continueUrl && (input.evidence || input.holdForSteps || input.expectsApp));
     const page = await driveRealUiTurn({
       module,
       driver: browser.driver,
@@ -372,8 +396,35 @@ export async function runWebClientTurn(
       ...(input.stepTimeoutMs ? { stepTimeoutMs: input.stepTimeoutMs } : {}),
       ...(input.replyTimeoutMs ? { replyTimeoutMs: input.replyTimeoutMs } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
-      ...(input.video ? { beforeSend: () => startVideo(turnDriver) } : {}),
+      ...(continueUrl ? { continueConversationUrl: continueUrl } : {}),
+      ...(input.video || countApps
+        ? {
+            beforeSend: async () => {
+              if (input.video) startVideo(turnDriver);
+              if (countApps) appsBefore = await appsShown(turnDriver, module);
+            },
+          }
+        : {}),
     });
+    if (input.thread) {
+      threads.remember(input.thread, { webAccountId: account.webAccountId, conversationUrl: page.conversation.url });
+      const start: WebChatStart =
+        page.chatStart && page.chatStart !== "new"
+          ? page.chatStart
+          : recalled && "start" in recalled
+            ? recalled.start
+            : continueUrl
+              ? "continued"
+              : "new";
+      try {
+        input.onChatStart?.(start);
+      } catch (error) {
+        logger.warn("[web-clients] how the turn's chat began could not be reported", {
+          runtimeId: input.runtimeId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
     try {
       input.onReply?.({ replyText: page.conversation.replyText, toolCalls: wireCalls(page.conversation.toolCalls) });
     } catch (error) {
@@ -391,13 +442,17 @@ export async function runWebClientTurn(
           module,
           ...(input.signal ? { signal: input.signal } : {}),
           ...(input.expectsApp ? { expectApp: input.expectsApp } : {}),
+          ...(appsBefore !== undefined ? { appsBefore } : {}),
         })
       : undefined;
     // Without a capture, still wait for the vendor's App: claude.ai loads it
     // after the reply, and its first calls (a checkpoint to restore) reach
     // the server only while this turn's windows are open.
     if (!input.evidence && input.expectsApp?.()) {
-      await waitForNewestApp(browser.driver, module, input.signal ? { signal: input.signal } : {});
+      await waitForNewestApp(browser.driver, module, {
+        ...(input.signal ? { signal: input.signal } : {}),
+        ...(appsBefore !== undefined ? { appsBefore } : {}),
+      });
     }
     // An App's calls during the steps still reach this turn while its windows stay open.
     if (input.holdForSteps) held = holdTurn(browser.driver);
@@ -424,6 +479,9 @@ export async function runWebClientTurn(
       kind: error.failure.kind,
       step: error.failure.step,
     });
+    // Once the prompt may be in a chat, that chat no longer matches the
+    // conversation, so its next turn starts a new one.
+    if (input.thread && SENT_STEPS.has(error.failure.step)) threads.forget(input.thread);
     try {
       await closeAll();
     } finally {

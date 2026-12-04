@@ -10,6 +10,7 @@
  * conversation is read, with no result.
  */
 import type { ModelMessage } from "ai";
+import type { HarnessResetDataPart } from "@/shared/harness-session";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import {
@@ -117,6 +118,12 @@ export function createWebTurnStream(args: {
         card(id, { toolName: call.toolName, ...(call.serverId ? { serverId: call.serverId } : {}), input: call.input ?? {} });
         if (call.outcome) answer(id, call.outcome);
       });
+    },
+
+    /** The turn started a new vendor chat in place of the conversation's own: shown, never saved. */
+    chatReset(reason: Extract<HarnessResetDataPart["data"]["reason"], `web-chat-${string}`>) {
+      const part: HarnessResetDataPart & { transient: true } = { type: "data-harness-reset", data: { reason }, transient: true };
+      writer.write(part);
     },
 
     reply(text: string) {

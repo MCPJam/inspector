@@ -11,6 +11,7 @@ import { pollUntil, type PageDriver } from "../../../../utils/harness/real-ui/pa
 import { CLAUDE_APP_TREE } from "../../../../utils/harness/real-ui/__tests__/claude-app-tree.fixture";
 import type { RealUiPageModule } from "../../../../utils/harness/real-ui/page-module";
 import { captureReplyEvidence } from "../capture";
+import { appsShown } from "../../vendor-app-wait";
 
 const JPEG = { mediaType: "image/jpeg" as const, data: new Uint8Array([0xff, 0xd8]) };
 
@@ -62,6 +63,19 @@ describe("captureReplyEvidence", () => {
     const evidence = await captureReplyEvidence({ driver: page, module: apps, expectApp: () => true, appSettleMs: 0 });
     expect(shotAfterReads).toEqual([4]);
     expect(evidence.captures).toEqual([expect.objectContaining({ label: "The vendor's page after the reply" })]);
+  });
+
+  it("in a continued chat, waits for this turn's App, never an earlier turn's drawn one", async () => {
+    const { page, apps } = appPage([CLAUDE_APP_TREE]);
+    expect(await appsShown(page, apps)).toBe(1);
+    const evidence = await captureReplyEvidence({
+      driver: page,
+      module: apps,
+      expectApp: () => true,
+      appsBefore: 1,
+      appWaitMs: 300,
+    });
+    expect(evidence.captures).toEqual([expect.objectContaining({ label: expect.stringMatching(/App hadn't drawn/) })]);
   });
 
   it("lets a drawn App finish animating in before the picture", async () => {
