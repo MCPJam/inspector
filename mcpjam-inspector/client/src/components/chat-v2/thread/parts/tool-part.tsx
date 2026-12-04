@@ -930,27 +930,25 @@ export function ToolPart({
     );
   };
 
-  if (needsApproval) {
-    return (
-      <ToolApprovalCard
-        displayLabel={displayLabel}
-        harnessTarget={harnessTarget}
-        appToolAttribution={appToolAttribution}
-        pageToolAttribution={pageToolAttribution}
-        paramCount={paramCount}
-        hasInput={hasInput}
-        inputData={inputData}
-        visualState={approvalVisualState}
-        onDecision={(approved) => {
-          if (!approvalId) return;
-          setApprovalVisualState(approved ? "approved" : "denied");
-          (approved ? onApprove : onDeny)?.(approvalId);
-        }}
-      />
-    );
-  }
+  const approvalCard = needsApproval ? (
+    <ToolApprovalCard
+      displayLabel={displayLabel}
+      harnessTarget={harnessTarget}
+      appToolAttribution={appToolAttribution}
+      pageToolAttribution={pageToolAttribution}
+      paramCount={paramCount}
+      hasInput={hasInput}
+      inputData={inputData}
+      visualState={approvalVisualState}
+      onDecision={(approved) => {
+        if (!approvalId) return;
+        setApprovalVisualState(approved ? "approved" : "denied");
+        (approved ? onApprove : onDeny)?.(approvalId);
+      }}
+    />
+  ) : null;
 
-  return (
+  const toolCard = needsApproval ? null : (
     <div className="@container rounded-lg border text-xs border-border/50 bg-background/70">
       <div
         role="button"
@@ -1234,6 +1232,14 @@ export function ToolPart({
         </div>
       )}
     </div>
+  );
+  return (
+    <>
+      <span role="status" className="sr-only">
+        {approvalStopped ? "Tool approval stopped" : null}
+      </span>
+      {approvalCard ?? toolCard}
+    </>
   );
 }
 

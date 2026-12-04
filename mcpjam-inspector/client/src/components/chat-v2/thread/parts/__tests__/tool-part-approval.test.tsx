@@ -130,6 +130,29 @@ describe("ToolPart approval expansion", () => {
     expect(screen.queryByText(absent)).not.toBeInTheDocument();
   });
 
+  it("announces Stop in the same status region when a pending approval closes", () => {
+    const { rerender } = render(
+      <ToolPart
+        part={{ ...basePart, type: "tool-test", state: "approval-requested", approval: { id: "approval" } }}
+        approvalId="approval"
+      />,
+    );
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+
+    rerender(
+      <ToolPart part={{
+        ...basePart,
+        type: "tool-test",
+        state: "output-denied",
+        approval: { id: "approval", approved: false, reason: "Stopped by user." },
+      }} />,
+    );
+
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent("Tool approval stopped");
+  });
+
   it("shows a local error for a failed recovery instead of a loading tool", async () => {
     recordChatAuthRecoveryFailure("resume_failed", {
       toolCallId: basePart.toolCallId,
