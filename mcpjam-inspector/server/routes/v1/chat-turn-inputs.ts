@@ -122,7 +122,9 @@ async function driveFormRound(c: Context, target: ResumeTarget, input: z.infer<t
     },
   );
   try {
-    const client = manager.getManagedClient(target.serverId);
+    const client = await manager.ensureManagedClient(target.serverId, {
+      signal: c.req.raw.signal,
+    });
     if (!client || resolveMrtrNegotiatedEra(manager, target.serverId) !== target.negotiatedEra)
       return v1Error(c, "CONFLICT", "The server can no longer resume this form.");
     const outcome = await resumeMrtrContinuationLeg({
