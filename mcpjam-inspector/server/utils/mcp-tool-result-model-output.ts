@@ -25,6 +25,10 @@ import {
   readMcpToolOriginServerId,
   stripMcpToolOriginMetadata,
 } from "@/shared/mcp-tool-origin-metadata";
+import {
+  attachUiMessageCompactionMetadata,
+  preserveCompactionProviderOptions,
+} from "./context-compaction/history-metadata.js";
 import { UI_CONTEXT_PART_TYPE, renderUiContextText } from "@/shared/ui-context";
 import { unwrapToolOutputEnvelope } from "@/shared/tool-output-envelope";
 import { provenanceMarksOf } from "./history-provenance.js";
@@ -269,7 +273,11 @@ function stripInternalProviderOptions(part: unknown): unknown {
   // leave out what the server could not verify, and persistence to leave it
   // unsigned.
   const marks = provenanceMarksOf(record.providerOptions);
-  const providerOptions = marks ? { ...stripped, ...marks } : stripped;
+  const providerOptions = preserveCompactionProviderOptions(
+    stripped,
+    marks,
+    record.providerOptions,
+  );
   const { providerOptions: _providerOptions, ...rest } = record;
   return providerOptions ? { ...rest, providerOptions } : rest;
 }
@@ -614,7 +622,7 @@ export async function convertToMcpjamModelMessages(
     readLinkedResource: undefined,
     resolveLinkedResourceServerId: undefined,
   };
-  return mapMcpImageToolOutputs(
+  const converted = await mapMcpImageToolOutputs(
     wireSafeFileData(
       (await convertToModelMessages(messages, {
         convertDataPart: convertMcpjamDataPart as never,
@@ -622,4 +630,5 @@ export async function convertToMcpjamModelMessages(
     ),
     replayOptions,
   );
+  return attachUiMessageCompactionMetadata(converted, messages);
 }

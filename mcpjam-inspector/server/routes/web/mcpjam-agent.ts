@@ -558,8 +558,8 @@ mcpjamAgent.post("/", async (c) => {
           // entirely.
           captureToolSnapshot: false,
         },
-        runtime: {
-          authHeader,
+        runtime: { authHeader,
+          ...{ isGuest, hostedMode: true },
           clientIp: getSpendClientIp(c),
           abortSignal: c.req.raw.signal as AbortSignal | undefined,
           rpcCollector,

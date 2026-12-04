@@ -584,6 +584,8 @@ export interface WebChatTurnPrepareInputs {
 
 /** Runtime knobs (auth, abort, rpc collector, Hono context for cleanup). */
 export interface WebChatTurnRuntime {
+  isGuest?: boolean;
+  hostedMode?: boolean;
   turnAuthorization?: TurnAuthorization;
   /** This turn's stage timing; the harness adds its stages and first text. */
   turnTiming?: TurnTiming;
@@ -2083,6 +2085,9 @@ export async function streamChatTurn(
       ? { failureCapture: runtime.failureCapture }
       : {}),
     modelId: mcpjamModelId,
+    contextWindowTokens: prepare.modelDefinition.contextLength,
+    isGuest: runtime.isGuest,
+    hostedMode: runtime.hostedMode,
     provider: prepare.modelDefinition.provider,
     chatSessionId: hostedChatSessionId,
     ...(persist.hostId ? { hostId: persist.hostId } : {}),

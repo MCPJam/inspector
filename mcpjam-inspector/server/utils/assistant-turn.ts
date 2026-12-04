@@ -79,8 +79,7 @@ export type RunAssistantTurnStreamSink = "ui" | "none";
 /** Whether `runAssistantTurn` runs the chat-ingestion path itself. */
 export type RunAssistantTurnPersistMode = "handler" | "caller";
 
-export interface RunAssistantTurnOptions
-  extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext">,
+export interface RunAssistantTurnOptions extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext" | "isGuest" | "hostedMode">,
     EvalHarnessTurnOptions {
   messages: ModelMessage[];
   projectId?: string;
@@ -486,6 +485,7 @@ function buildHandlerOptions(
   const handlerOptions: MCPJamHandlerOptions = {
     messages: opts.messages,
     modelId: String(opts.modelDefinition.id),
+    ...{ contextWindowTokens: opts.modelDefinition.contextLength, isGuest: opts.isGuest, hostedMode: opts.hostedMode },
     provider: opts.modelDefinition.provider,
     systemPrompt: opts.systemPrompt,
     ...(opts.serverInstructions
