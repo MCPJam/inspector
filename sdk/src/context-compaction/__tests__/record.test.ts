@@ -81,6 +81,10 @@ describe("context compaction records", () => {
     ).toBe(original);
 
     const changedToolOutput = [...contextCompactionFixtureMessages];
+    const withToolOutput = await digestContextCompactionPrefix(
+      contextCompactionFixtureMessages,
+      5
+    );
     changedToolOutput[4] = {
       role: "tool",
       content: [
@@ -93,8 +97,8 @@ describe("context compaction records", () => {
       ],
     };
     expect(
-      await digestContextCompactionPrefix(changedToolOutput, 4)
-    ).toBe(original);
+      await digestContextCompactionPrefix(changedToolOutput, 5)
+    ).toBe(withToolOutput);
   });
 
   it("creates a record for a whole leading prefix", async () => {
