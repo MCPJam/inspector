@@ -9,7 +9,6 @@ import { Label } from "@mcpjam/design-system/label";
 import { Switch } from "@mcpjam/design-system/switch";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import {
-  JUDGE_MODE_WORD,
   RUBRIC_SOURCE_HINT,
   withCaseJudgeSkipped,
   type CaseScorecard,
@@ -19,20 +18,8 @@ import {
   withFailOnToolError,
 } from "@/shared/tool-error-policy";
 import { ToolErrorSwitch } from "../tool-error-switch";
-import { ScopeChip, StepSection } from "./case-step-parts";
+import { StepSection } from "./case-step-parts";
 import type { CaseStepsDraft, DraftEdit } from "./case-step-edits";
-
-/** "<model> · threshold <t> · <n> suite criteria · <mode> · <role>", or null when off. */
-export function judgeFactsLine(card: CaseScorecard): string | null {
-  const facts = card.judge.judge;
-  if (!facts || facts.suiteMode === "off") return null;
-  const criteria =
-    facts.suiteCriteriaCount === 1
-      ? "1 suite criterion"
-      : `${facts.suiteCriteriaCount} suite criteria`;
-  const role = card.judge.role === "advisory" ? "non-blocking" : "blocking";
-  return `${facts.model} · threshold ${facts.threshold} · ${criteria} · ${JUDGE_MODE_WORD[facts.suiteMode]} · ${role}`;
-}
 
 export function CaseOutcome({
   ordinal,
@@ -54,18 +41,19 @@ export function CaseOutcome({
 }) {
   const facts = card.judge.judge;
   const judgeOff = facts?.suiteMode === "off";
+  const judgeReportsOnly =
+    facts?.suiteMode !== "manual" && card.judge.role === "advisory";
   return (
     <StepSection
       marker={ordinal}
       id="case-steps-outcome"
       anchor="outcome"
       title="Expected outcome"
-      subtitle="One goal for the whole case. The judge grades it after the run."
     >
       <div className="space-y-2">
         <Textarea
           aria-label="Expected outcome"
-          aria-describedby={judgeOff ? undefined : "case-steps-rubric-hint"}
+          aria-describedby="case-steps-judge-summary"
           value={draft.expectedOutput}
           rows={2}
           readOnly={readOnly}
@@ -74,32 +62,42 @@ export function CaseOutcome({
             const expectedOutput = event.target.value;
             onEdit((current) => ({ ...current, expectedOutput }));
           }}
-          className="min-h-[64px] resize-y rounded-lg border-input bg-card px-3.5 py-3 font-mono text-sm leading-[22px] text-card-foreground md:text-sm"
+          className="min-h-[64px] resize-y rounded-lg border-input bg-card px-3.5 py-3 leading-relaxed text-card-foreground"
         />
-        {judgeOff || !facts ? null : (
-          <p
-            id="case-steps-rubric-hint"
-            className="text-xs text-muted-foreground"
-          >
-            {RUBRIC_SOURCE_HINT[facts.rubricSource]}
-          </p>
-        )}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
-        <div className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex min-w-0 flex-1 basis-64 items-start gap-2">
           <Scale
-            className="size-4 shrink-0 text-muted-foreground"
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
             aria-hidden
           />
-          <span className="text-[13px] font-medium text-card-foreground">
-            Judge
-          </span>
-          <ScopeChip suite />
-          <span className="min-w-0 text-xs text-muted-foreground">
-            {judgeOff ? "Judge is off for this suite." : judgeFactsLine(card)}
-          </span>
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-x-2">
+              <span className="text-sm font-medium text-card-foreground">
+                Judge
+              </span>
+              {judgeOff || facts?.skippedForCase ? null : (
+                <span className="text-xs text-muted-foreground">
+                  {facts?.suiteMode === "manual"
+                    ? "On request"
+                    : judgeReportsOnly
+                      ? "Report only"
+                      : "Must pass"}
+                </span>
+              )}
+            </div>
+            <p id="case-steps-judge-summary" className="text-xs text-muted-foreground">
+              {judgeOff
+                ? "Judge is off for this suite."
+                : facts?.skippedForCase
+                  ? "Judge is skipped for this case."
+                  : judgeReportsOnly
+                    ? "See how well the response met the goal, separately from the case verdict."
+                    : facts && RUBRIC_SOURCE_HINT[facts.rubricSource]}
+            </p>
+          </div>
         </div>
-        {judgeOff ? (
+        {judgeOff || !caseOverrides ? (
           <Button
             type="button"
             variant="ghost"
@@ -109,7 +107,7 @@ export function CaseOutcome({
           >
             Edit in suite settings
           </Button>
-        ) : caseOverrides ? (
+        ) : (
           <div className="flex items-center gap-2">
             <Switch
               id="case-steps-judge-skip"
@@ -133,7 +131,7 @@ export function CaseOutcome({
               Skip for this case
             </Label>
           </div>
-        ) : null}
+        )}
       </div>
       {readOnly || !caseOverrides ? null : (
         <div className="mt-2">

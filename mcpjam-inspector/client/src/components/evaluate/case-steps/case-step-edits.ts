@@ -58,7 +58,19 @@ function parkTools(steps: TestStep[]): ParkedTool[] {
 export type DraftEdit = (draft: CaseStepsDraft) => CaseStepsDraft;
 
 /** What an edit opens afterwards, as an editor row key. */
-export type EditResult = { edit: DraftEdit; openKey: string | null };
+export type EditResult = {
+  edit: DraftEdit;
+  openKey: string | null;
+  /** A route rule may seed a tool expectation when the case has none. */
+  routeToolId?: string;
+};
+
+export const ROUTE_CHECK_DESCRIPTION = {
+  noTools:
+    "Passes when the agent makes no tool calls. Existing tool call expectations are set aside.",
+  exactOrder:
+    "The agent must follow the expected tool order without making extra calls.",
+} as const;
 
 export const chooseNoTool: DraftEdit = (draft) => {
   const view = readSimpleCase(draft.steps);
@@ -241,6 +253,11 @@ export function addAfterRun(
     if (choice.routeKind === "noTools") {
       return { edit: chooseNoTool, openKey: "route" };
     }
+    const firstCheck: AssertStep = {
+      kind: "assert",
+      id: newStepId("assert"),
+      assertion: blankPredicate("toolCalledWith"),
+    };
     return {
       edit: (draft) => {
         let next = draft.toolsChoice === "noTool" ? chooseTools(draft) : draft;
@@ -249,12 +266,14 @@ export function addAfterRun(
         const first = actionRows(next.steps).actions[0];
         // With no step to follow, a leading check would lock the route.
         if (!first) return { ...next, toolsChoice: "tools" };
-        return insertAssertion(
-          first.step.id,
-          blankPredicate("toolCalledWith"),
-        ).edit({ ...next, toolsChoice: "tools" });
+        return {
+          ...next,
+          toolsChoice: "tools",
+          steps: insertStepAfter(next.steps, first.step.id, firstCheck),
+        };
       },
       openKey: "route",
+      routeToolId: firstCheck.id,
     };
   }
   if (choice.kind !== "check") return null;

@@ -1201,11 +1201,11 @@ export function CaseSpine({
           {(wholeCaseRows.length > 0 || noToolsCheck || exactOrderCheck) && (
             <section
               className="space-y-2"
-              aria-label="After run checks"
+              aria-label="After-run evaluators"
               data-testid="spine-after-run-checks"
             >
               <h3 className="text-base leading-6 font-semibold text-card-foreground">
-                After run checks
+                After-run evaluators
               </h3>
               {(noToolsCheck || exactOrderCheck) && (
                 <ul className="overflow-hidden rounded-xl border border-border bg-card">

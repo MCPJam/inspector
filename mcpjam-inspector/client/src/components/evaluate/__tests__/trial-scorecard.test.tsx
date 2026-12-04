@@ -5,7 +5,6 @@ import type { TestStep } from "@/shared/steps";
 import type { EvalIteration } from "@/components/evals/types";
 import { TrialScorecard } from "../case-scorecard/trial-scorecard";
 import type { CaseScorecardInput } from "../case-scorecard/case-scorecard-model";
-import { buildCaseScorecard } from "../case-scorecard/case-scorecard-model";
 
 const steps: TestStep[] = [
   { id: "s1", kind: "prompt", prompt: "Who am I signed in as?" },
@@ -48,27 +47,39 @@ function renderCard(
   );
 }
 
-const rowFor = (label: string) =>
-  screen
-    .getAllByTestId("trial-scorecard-row")
-    .find((row) => row.textContent?.includes(label))!;
+function rowFor(label: string) {
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(label) }));
+  return within(screen.getByTestId("evaluator-result-inspector")).getByTestId(
+    "trial-scorecard-row",
+  );
+}
 
-/** The rail's stages, in the order it lists them. */
-const railStages = () =>
+function showChain() {
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "User-value chain" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+}
+
+function renderChainCard(overrides: Parameters<typeof renderCard>[0] = {}) {
+  const view = renderCard(overrides);
+  showChain();
+  return view;
+}
+
+const chainStages = () =>
   screen
-    .queryAllByTestId("stage-rail-item")
+    .getAllByTestId(/^user-value-stage-(?!detail)/)
     .map((item) => item.getAttribute("data-stage"));
 
-const railItem = (stage: string) =>
-  screen
-    .getAllByTestId("stage-rail-item")
-    .find((item) => item.getAttribute("data-stage") === stage)!;
+const stageButton = (stage: string) =>
+  screen.getByTestId(`user-value-stage-${stage}`);
 
 /** The section on screen for a stage, or `null` when another one is open. */
 const sectionFor = (stage: string) =>
   document.querySelector(`[data-stage-group="${stage}"]`) as HTMLElement | null;
 
-const openStage = (stage: string) => fireEvent.click(railItem(stage));
+const openStage = (stage: string) => fireEvent.click(stageButton(stage));
 
 /** The state word on the open section, or `undefined` when it has none. */
 const stateWordIn = (section: HTMLElement) =>
@@ -101,6 +112,7 @@ describe("TrialScorecard", () => {
         />,
       );
       expect(screen.queryByTestId("trial-scorecard-loading")).toBeNull();
+      showChain();
       expect(screen.getByTestId("scorecard-group-state")).toHaveTextContent(
         "passed",
       );
@@ -125,21 +137,17 @@ describe("TrialScorecard", () => {
     ],
     ["waiting", "Stage results appear when the run finishes."],
   ] as const)(
-    "puts a %s note above the rows instead of hiding the trial's scores",
+    "shows evaluator results and explains the %s state on the chain tab",
     (chainDisplay, copy) => {
       renderCard({ chain: null, chainDisplay });
-      expect(
-        screen.getByTestId("trial-scorecard-chain-unavailable"),
-      ).toHaveTextContent(copy);
-      // The rows still come from the iteration, so they stay.
-      expect(screen.getAllByTestId("trial-scorecard-row").length).toBeGreaterThan(
-        0,
-      );
+      expect(screen.getAllByTestId("evaluator-result-option").length).toBeGreaterThan(0);
+      showChain();
+      expect(screen.getByTestId("trial-scorecard-chain-unavailable")).toHaveTextContent(copy);
     },
   );
   it("offers Retry only for a failed read", () => {
     const retry = vi.fn();
-    const { rerender } = renderCard({
+    const { rerender } = renderChainCard({
       chain: null,
       chainDisplay: "error",
       onRetryChain: retry,
@@ -183,11 +191,11 @@ describe("TrialScorecard", () => {
         },
       ],
     } as never;
-    renderCard({ chain });
+    renderChainCard({ chain });
     // Chain order. Every stage the runner measures has its runner check, so
     // each gets a cell and a row, whether or not anything authored grades it;
     // `toolCalledAtLeastOnce` expects a call, which brings Tool call in.
-    expect(railStages()).toEqual([
+    expect(chainStages()).toEqual([
       "connection",
       "discovery",
       "selection",
@@ -207,7 +215,7 @@ describe("TrialScorecard", () => {
     expect(within(selection).getByTestId("stage-reason")).toHaveTextContent(
       "Failed because an expected tool call was never made.",
     );
-    expect(railItem("selection")).toHaveAttribute("aria-pressed", "true");
+    expect(stageButton("selection")).toHaveAttribute("aria-pressed", "true");
 
     openStage("connection");
     const connection = sectionFor("connection")!;
@@ -235,7 +243,7 @@ describe("TrialScorecard", () => {
         { stage: "selection", state: "failed", reason: "missingToolCall" },
       ],
     } as never;
-    const { rerender } = renderCard({ chain });
+    const { rerender } = renderChainCard({ chain });
     openStage("connection");
     expect(sectionFor("connection")).not.toBeNull();
     rerender(
@@ -251,21 +259,6 @@ describe("TrialScorecard", () => {
     expect(sectionFor("connection")).toBeNull();
     expect(sectionFor("selection")).not.toBeNull();
   });
-
-  it("files every evaluator under its stage once, in chain order", () => {
-    renderCard();
-    expect(screen.queryByText("Added assertions")).toBeNull();
-    expect(screen.queryByRole("region", { name: "Added assertions" })).toBeNull();
-    const keys = screen
-      .getAllByTestId("trial-scorecard-row")
-      .map((row) => row.getAttribute("data-row-key"));
-    const authoredKeys = buildCaseScorecard(authored)
-      .groups.flatMap((group) => group.rows)
-      .map((row) => row.key);
-    expect(keys).toEqual(authoredKeys);
-    expect(new Set(keys).size).toBe(keys.length);
-  });
-
   it("does not invent an empty-state line for a prompt-only case", () => {
     renderCard({
       authored: { steps: [steps[0]], toolsChoice: "unset" },
@@ -286,7 +279,7 @@ describe("TrialScorecard", () => {
       } as never,
     });
     expect(
-      screen.getAllByText(
+      within(rowFor("Outcome achieved")).getAllByText(
         "The rendered diagram contains Begin, Decision, and End with connecting lines.",
       ),
     ).toHaveLength(1);
@@ -340,7 +333,7 @@ describe("TrialScorecard", () => {
     );
   });
 
-  it("shows why a step failed, without a click", () => {
+  it("shows why the selected step failed", () => {
     renderCard({
       iteration: iteration({
         stepResults: [
@@ -445,8 +438,8 @@ describe("the chain lives inside the Scorecard", () => {
   } as never;
 
   it("gives every measured stage a heading with its state word", () => {
-    renderCard({ chain });
-    expect(railStages()).toEqual([
+    renderChainCard({ chain });
+    expect(chainStages()).toEqual([
       "connection",
       "discovery",
       "selection",
@@ -468,23 +461,14 @@ describe("the chain lives inside the Scorecard", () => {
     }
   });
 
-  it("puts the state on the rail for a screen reader, not as a second word", () => {
-    renderCard({ chain });
-    // The dot is a colour; the word reaches a reader through the cell's name.
-    expect(railItem("selection")).toHaveAttribute(
-      "aria-label",
-      "03 Selection: failed",
-    );
-    expect(railItem("connection")).toHaveAttribute(
-      "aria-label",
-      "01 Connection: Session connected",
-    );
-    // And the rail itself never prints it, so nothing says it twice.
-    expect(screen.getByRole("navigation").textContent).not.toMatch(/failed/i);
+  it("includes the state in the stage button's accessible name", () => {
+    renderChainCard({ chain });
+    expect(stageButton("selection")).toHaveAccessibleName(/Selection.*failed/i);
+    expect(stageButton("connection")).toHaveAccessibleName(/Connection.*passed/i);
   });
 
   it("explains a failed stage once, not once per source", () => {
-    renderCard({ chain });
+    renderChainCard({ chain });
     const selection = sectionFor("selection")!;
     expect(within(selection).getByTestId("stage-reason")).toHaveTextContent(
       "Failed because an expected tool call was never made.",
@@ -498,15 +482,12 @@ describe("the chain lives inside the Scorecard", () => {
   });
 
   it("shows no group state when the trial has no chain", () => {
-    renderCard({});
+    renderChainCard();
     expect(screen.queryAllByTestId("scorecard-group-state")).toHaveLength(0);
     expect(screen.queryByTestId("stage-reason")).toBeNull();
-    // No verified chain, no rail: the sections stack, and every one of them is
-    // readable without a click that has nothing to key off.
-    expect(railStages()).toEqual([]);
-    expect(
-      document.querySelectorAll("[data-stage-group]").length,
-    ).toBeGreaterThan(1);
+    expect(chainStages()).toContain("connection");
+    openStage("connection");
+    expect(stateWordIn(sectionFor("connection")!)).toBeUndefined();
   });
 });
 
@@ -520,6 +501,7 @@ describe("blind review hides the judge row's own output", () => {
 
   it("withholds the score and the reason", () => {
     renderCard({ judgeHidden: true, judgeCase });
+    rowFor("Outcome achieved");
     expect(screen.getByTestId("judge-result-withheld")).toBeTruthy();
     expect(screen.queryByText("Private judge rationale")).toBeNull();
   });
@@ -594,31 +576,28 @@ describe("blind review keeps the chain and masks one card", () => {
 
   it("keeps every stage, masks User value, and still withholds the judge row", () => {
     renderCard({ chain: judgeDecided, judgeHidden: true, judgeCase });
-    // Every stage is still reachable, and User value is the one open: the
-    // label control lives in its section, and the opening is a rule rather
-    // than a consequence of which stage the judge decided.
-    expect(railStages()).toHaveLength(6);
+    rowFor("Outcome achieved");
+    expect(screen.getByTestId("judge-result-withheld")).toBeTruthy();
+    expect(screen.queryByText("Private judge rationale")).toBeNull();
+    expect(screen.queryByTestId("iteration-verdict-band")).toBeNull();
+    showChain();
+    expect(chainStages()).toHaveLength(6);
     const userValue = sectionFor("userValue")!;
     // No state word, no stage sentence, no tally: each would say the verdict.
     expect(within(userValue).queryByTestId("scorecard-group-state")).toBeNull();
     expect(within(userValue).queryByTestId("stage-reason")).toBeNull();
     expect(screen.queryByTestId("trial-scorecard-summary")).toBeNull();
-    expect(screen.getByTestId("judge-result-withheld")).toBeTruthy();
-    expect(screen.queryByText("Private judge rationale")).toBeNull();
     expect(screen.queryByText(/below the partial floor/)).toBeNull();
     expect(screen.queryByTestId("user-value-pass-evidence")).toBeNull();
     // Nor does its cell leak the verdict a red dot would publish.
-    expect(railItem("userValue")).toHaveAttribute(
-      "aria-label",
-      "06 User value: hidden until you label this iteration",
-    );
+    expect(stageButton("userValue")).not.toHaveAccessibleName(/passed|failed/i);
     // The other five stages are the runner's, and stay readable.
     openStage("selection");
     expect(stateWordIn(sectionFor("selection")!)).toBe("failed");
   });
 
   it("does not put the masked stage's state on its group heading", () => {
-    renderCard({ chain: judgeDecided, judgeHidden: true, judgeCase });
+    renderChainCard({ chain: judgeDecided, judgeHidden: true, judgeCase });
     expect(stateWordIn(sectionFor("userValue")!)).toBeUndefined();
     // Selection's own failure is the runner's, and stays on its heading.
     openStage("selection");
@@ -627,19 +606,20 @@ describe("blind review keeps the chain and masks one card", () => {
 
   it("masks nothing when an assertion decided User value", () => {
     renderCard({ chain: assertionDecided, judgeHidden: true, judgeCase });
+    rowFor("Outcome achieved");
+    expect(screen.getByTestId("judge-result-withheld")).toBeTruthy();
+    showChain();
+    openStage("userValue");
     const userValue = document.querySelector(
       '[data-stage-group="userValue"]',
     ) as HTMLElement;
     expect(within(userValue).getByTestId("scorecard-group-state")).toHaveTextContent(
       "passed",
     );
-    // The judge row is still the judge's even when the chain was not, so its
-    // own output is still withheld.
-    expect(screen.getByTestId("judge-result-withheld")).toBeTruthy();
   });
 
   it("drops the mask once the reviewer has revealed", () => {
-    renderCard({ chain: judgeDecided, judgeHidden: false, judgeCase });
+    renderChainCard({ chain: judgeDecided, judgeHidden: false, judgeCase });
     // With nothing to withhold the rail opens on the break again, and User
     // value reads as the judge decided it.
     expect(sectionFor("selection")).not.toBeNull();
@@ -658,23 +638,18 @@ describe("built-in runner checks on the run page", () => {
       );
 
   it("renders an old run with no chain: each runner check is not measured", () => {
-    renderCard({ chain: { status: "absent" } as never });
-    // No rail without a verified chain, so every section stacks.
-    const rows = builtinRows();
-    expect(rows.map((row) => row.getAttribute("data-row-key"))).toEqual([
-      "builtin:connection",
-      "builtin:discovery",
-      "builtin:call",
-      "builtin:response",
-    ]);
-    for (const row of rows) {
+    renderChainCard({ chain: { status: "absent" } as never });
+    for (const stage of ["connection", "discovery", "call", "response"]) {
+      openStage(stage);
+      const [row] = builtinRows();
+      expect(row).toHaveAttribute("data-row-key", `builtin:${stage}`);
       expect(row).toHaveAttribute("data-state", "notMeasured");
       expect(row).toHaveTextContent("Not measured");
     }
   });
 
   it("renders a setup_failed run: nothing measured reads as an error", () => {
-    renderCard({
+    renderChainCard({
       iteration: { ...iteration(), status: "setup_failed" } as EvalIteration,
       chain: {
         status: "verified",
@@ -709,7 +684,7 @@ describe("built-in runner checks on the run page", () => {
   });
 
   it("badges a runner check Built-in and gives it no role", () => {
-    renderCard({
+    renderChainCard({
       chain: {
         status: "verified",
         analyzerVersion: 12,
@@ -756,7 +731,7 @@ describe("built-in runner checks on the run page", () => {
     ) as HTMLElement | null;
 
   it("leaves Tool call's runner check undecided when an evaluator failed the stage", () => {
-    renderCard({
+    renderChainCard({
       chain: chainWith({
         call: { state: "failed", reason: "argumentMismatch" },
       }),
@@ -773,7 +748,7 @@ describe("built-in runner checks on the run page", () => {
   });
 
   it("gives no runner check to a stage the chain calls not applicable", () => {
-    renderCard({
+    renderChainCard({
       chain: chainWith({
         call: { state: "notApplicable", reason: "notAuthored" },
         response: { state: "notApplicable", reason: "notAuthored" },
@@ -781,7 +756,7 @@ describe("built-in runner checks on the run page", () => {
     });
     for (const stage of ["call", "response"]) {
       // The rail keeps the link, and its heading says not applicable…
-      expect(railStages()).toContain(stage);
+      expect(chainStages()).toContain(stage);
       openStage(stage);
       expect(stateWordIn(sectionFor(stage)!)).toBe("not applicable to this case");
       // …so a runner check saying it again would be noise.
@@ -831,7 +806,7 @@ describe("what the scorecard says about its AI explanations", () => {
   };
 
   it("keeps the recorded page when analysis fails", () => {
-    renderCard({
+    renderChainCard({
       chain: verifiedChain,
       trace: toolErrorTrace,
       report: {
@@ -854,7 +829,7 @@ describe("what the scorecard says about its AI explanations", () => {
   });
 
   it("quotes the server on a failed stage with no report at all", () => {
-    renderCard({ chain: verifiedChain, trace: toolErrorTrace });
+    renderChainCard({ chain: verifiedChain, trace: toolErrorTrace });
     expect(screen.getByTestId("stage-floor")).toHaveAttribute(
       "data-narrative-source",
       "recorded",
@@ -862,7 +837,7 @@ describe("what the scorecard says about its AI explanations", () => {
   });
 
   it("yields the stage to an AI explanation rather than saying it twice", () => {
-    renderCard({
+    renderChainCard({
       chain: verifiedChain,
       trace: toolErrorTrace,
       report: {

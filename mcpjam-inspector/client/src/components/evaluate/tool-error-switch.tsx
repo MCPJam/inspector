@@ -26,17 +26,17 @@ export function ToolErrorSwitch({
           checked={checked}
           onCheckedChange={onCheckedChange}
           aria-label={LABEL}
-          aria-describedby={helpId}
+          aria-describedby={checked ? undefined : helpId}
         />
         <Label htmlFor={id} className="text-xs font-normal text-foreground">
           {LABEL}
         </Label>
       </div>
-      <p id={helpId} className="pl-10 text-xs text-muted-foreground">
-        {checked
-          ? "Any tool error fails this case, even if the model recovers."
-          : "Tool errors alone don't fail this case. They still show in the trace."}
-      </p>
+      {checked ? null : (
+        <p id={helpId} className="pl-10 text-xs text-muted-foreground">
+          Tool errors still appear in the trace.
+        </p>
+      )}
     </div>
   );
 }

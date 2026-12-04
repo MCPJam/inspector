@@ -635,6 +635,8 @@ interface PlaygroundMainProps {
    * may still show when supported.
    */
   hideCenterHeaderChrome?: boolean;
+  /** Horizontal padding for a composer embedded in a panel with its own header. */
+  composerGutter?: string;
   /**
    * When set, auto-send this prompt once on mount (after session bootstrap +
    * server readiness), fired a single time while the thread is still empty.
@@ -765,6 +767,7 @@ export function PlaygroundMain({
   onEvalChatHandoffConsumed,
   hideWelcomeHero = false,
   hideCenterHeaderChrome = false,
+  composerGutter,
   autoRunInput,
   onAutoRunStarted,
   onAutoRunSent,
@@ -7071,7 +7074,10 @@ export function PlaygroundMain({
               style={{ backgroundColor: hostBackgroundColor }}
             >
               <div
-                className="flex h-full min-h-0 flex-1 items-center justify-center overflow-hidden px-4"
+                className={cn(
+                  "flex h-full min-h-0 flex-1 items-center justify-center overflow-hidden",
+                  composerGutter ?? "px-4",
+                )}
                 data-testid="playground-empty-state-body"
               >
                 <div
@@ -7372,7 +7378,9 @@ export function PlaygroundMain({
               <div
                 className={cn(
                   "mx-auto w-full max-w-4xl shrink-0",
-                  threadLayoutEmpty ? "px-4 pb-4" : "p-3",
+                  composerGutter
+                    ? cn(composerGutter, "pb-4 pt-3")
+                    : threadLayoutEmpty ? "px-4 pb-4" : "p-3",
                 )}
               >
                 {errorMessage && (

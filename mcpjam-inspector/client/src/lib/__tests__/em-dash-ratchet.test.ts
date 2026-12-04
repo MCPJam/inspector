@@ -123,7 +123,7 @@ const LEGACY_EM_DASH_COPY = new Map<string, number>([
   ["components/evals/trial-judge-review.tsx", 3],
   ["components/evals/use-suite-settings-draft.ts", 1],
   ["components/EvalsTab.tsx", 10],
-  ["components/evaluate/case-scorecard/case-scorecard-model.ts", 5],
+  ["components/evaluate/case-scorecard/case-scorecard-model.ts", 2],
   ["components/evaluate/case-scorecard/case-scorecard.tsx", 1],
   ["components/evaluate/case-scorecard/judge-answer-row.tsx", 1],
   ["components/evaluate/case-scorecard/judge-block.tsx", 1],

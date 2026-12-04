@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -18,7 +18,16 @@ import {
   type CaseStepsDraft,
 } from "../case-steps/case-steps-editor";
 
-vi.mock("posthog-js/react", () => ({ useFeatureFlagEnabled: () => false }));
+const flags = vi.hoisted(() => ({ library: false, code: false }));
+vi.mock("posthog-js/react", () => ({
+  useFeatureFlagEnabled: (flag: string) =>
+    (flag === "evaluator-library" && flags.library) ||
+    (flag === "eval-code-evaluators" && flags.code),
+}));
+afterEach(() => {
+  flags.library = false;
+  flags.code = false;
+});
 
 const sketch: TestStep[] = [
   { id: "p1", kind: "prompt", prompt: "Sketch a tiny flow" },
@@ -73,12 +82,14 @@ function Harness({
   onChange,
   judgeConfig = judge,
   authorableKinds,
+  checkPolicy,
   reload,
 }: {
   initial: CaseStepsDraft;
   onChange?: (draft: CaseStepsDraft) => void;
   judgeConfig?: EvalJudgeConfig;
   authorableKinds?: PredicateKind[];
+  checkPolicy?: boolean;
   /** A draft replaced from outside, like a generated draft's reload. */
   reload?: CaseStepsDraft;
 }) {
@@ -120,6 +131,7 @@ function Harness({
         defaultPredicates: suiteDefaults,
         servers: ["excalidraw"],
         authorableKinds,
+        checkPolicy,
       }}
       availableTools={[]}
       readOnly={false}
@@ -145,7 +157,7 @@ describe("CaseStepsEditor structure", () => {
     expect(within(group).getByText("Assertions at this point")).toBeTruthy();
     expect(within(group).getAllByText("Tool was called with:")).toHaveLength(2);
     expect(markerOf("Expected outcome")).toBe("2");
-    expect(markerOf("After-run assertions")).toBe("3");
+    expect(markerOf("After-run evaluators")).toBe("3");
     expect(screen.getByLabelText("What does the user ask?")).toBeTruthy();
     expect(screen.getByText("Token budget under 250000")).toBeTruthy();
   });
@@ -353,7 +365,7 @@ describe("CaseStepsEditor editing", () => {
   });
 });
 
-describe("After-run assertions", () => {
+describe("After-run evaluators", () => {
   it("orders route, suite, case and offers the suite row menu", async () => {
     const user = userEvent.setup();
     render(
@@ -368,7 +380,7 @@ describe("After-run assertions", () => {
         })}
       />,
     );
-    const section = heading("After-run assertions").closest("section")!;
+    const section = heading("After-run evaluators").closest("section")!;
     const labels = [...section.querySelectorAll("[data-case-step-toggle]")].map(
       (el) => el.textContent,
     );
@@ -421,7 +433,7 @@ describe("After-run assertions", () => {
       screen.getByRole("button", { name: "Edit in suite settings" }),
     ).toBeTruthy();
     expect(
-      screen.queryByText(/The judge grades against this sentence/),
+      screen.queryByText(/The judge uses the expected outcome/),
     ).toBeNull();
   });
 
@@ -430,7 +442,7 @@ describe("After-run assertions", () => {
     const onChange = vi.fn();
     render(<Harness initial={base()} onChange={onChange} />);
     expect(
-      screen.getByText(/openai\/gpt-5\.4-mini · threshold 0\.7/),
+      screen.getByText("Report only"),
     ).toBeTruthy();
     await user.click(screen.getByLabelText("Skip the judge for this case"));
     expect(onChange.mock.lastCall![0].judgeConfigOverride).toEqual({
@@ -511,5 +523,191 @@ describe("CaseStepsEditor review fixes", () => {
     const next = onChange.mock.lastCall![0];
     expect(next.matchOptions).toEqual({ argumentMatching: "exact" });
     expect(next.steps[1].assertion.args.argumentMatching).toBeUndefined();
+  });
+});
+
+describe("Case evaluator library", () => {
+  it("opens the shared catalog and keeps action insertion separate", async () => {
+    flags.library = true;
+    flags.code = true;
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={base({ steps: [] })} onChange={onChange} />);
+
+    const addEvaluator = screen.getByRole("button", { name: "Add evaluator", exact: true });
+    await user.click(addEvaluator);
+    const library = within(await screen.findByRole("dialog", { name: "Evaluator library" }));
+    expect(library.getByRole("group", { name: "Evaluator categories" })).toBeVisible();
+    expect(library.getByRole("button", { name: "Assertions" })).toBeEnabled();
+    expect(library.getByRole("button", { name: "Decision questions" })).toBeDisabled();
+    expect(library.getByRole("button", { name: "Judge prompt" })).toBeDisabled();
+    expect(library.getByRole("button", { name: "Code" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(addEvaluator).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Add action", exact: true }));
+    const actions = within(await screen.findByRole("dialog", { name: "Add an action" }));
+    expect(actions.queryByTestId("add-step-item-check:noToolErrors")).toBeNull();
+    await user.click(actions.getByTestId("add-step-item-prompt"));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        steps: [expect.objectContaining({ kind: "prompt", prompt: "" })],
+      }),
+    );
+  });
+
+  it("configures assertions inside the modal and saves them at the scoped placement", async () => {
+    flags.library = true;
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const followUp = {
+      id: "p2",
+      kind: "prompt",
+      prompt: "Now finish.",
+    } satisfies TestStep;
+    render(
+      <Harness
+        initial={base({ steps: [sketch[0]!, followUp] })}
+        onChange={onChange}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Add evaluator after step 1" }));
+    const step = within(await screen.findByRole("dialog", { name: "Assertions" }));
+    expect(step.queryByTestId("add-step-item-route:noTools")).toBeNull();
+    await user.click(step.getByTestId("add-step-item-check:responseContains"));
+    expect(onChange).not.toHaveBeenCalled();
+    await user.click(step.getByRole("button", { name: "Add assertion", exact: true }));
+    expect(onChange).not.toHaveBeenCalled();
+    await user.type(step.getByRole("textbox", { name: "Text" }), "hello");
+    await user.click(step.getByRole("button", { name: "Add assertion", exact: true }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onChange.mock.lastCall?.[0].steps).toEqual([
+      sketch[0],
+      expect.objectContaining({
+        kind: "assert",
+        assertion: expect.objectContaining({ type: "responseContains", needle: "hello" }),
+      }),
+      followUp,
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Add evaluator after the run" }));
+    const afterRun = within(await screen.findByRole("dialog", { name: "Assertions" }));
+    expect(afterRun.queryByTestId("add-step-item-check:responseContains")).toBeNull();
+    await user.click(afterRun.getByTestId("add-step-item-route:noTools"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await user.click(afterRun.getByRole("button", { name: "Add assertion", exact: true }));
+    expect(onChange.mock.lastCall?.[0].toolsChoice).toBe("noTool");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("adds checks after the final prompt from the primary evaluator button", async () => {
+    flags.library = true;
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={base()} onChange={onChange} />);
+
+    const promptChecks = screen.getByRole("group", {
+      name: "Assertions after step 1",
+    });
+    expect(
+      within(promptChecks).getAllByText("Tool was called with:"),
+    ).toHaveLength(2);
+    expect(
+      within(promptChecks).queryByRole("button", { name: /add evaluator/i }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Add evaluator", exact: true }),
+    );
+    const library = within(
+      await screen.findByRole("dialog", { name: "Evaluator library" }),
+    );
+    await user.click(library.getByRole("button", { name: "Assertions" }));
+    const assertions = within(
+      await screen.findByRole("dialog", { name: "Assertions" }),
+    );
+    await user.click(
+      assertions.getByTestId("add-step-item-check:responseContains"),
+    );
+    await user.type(assertions.getByRole("textbox", { name: "Text" }), "hello");
+    await user.click(assertions.getByRole("button", { name: "Back to assertions" }));
+    expect(onChange).not.toHaveBeenCalled();
+    await user.click(assertions.getByTestId("add-step-item-check:responseContains"));
+    await user.type(assertions.getByRole("textbox", { name: "Text" }), "final");
+    await user.click(assertions.getByRole("button", { name: "Add assertion", exact: true }));
+    expect(onChange.mock.lastCall?.[0].steps).toEqual([
+      ...sketch,
+      expect.objectContaining({
+        kind: "assert",
+        assertion: expect.objectContaining({ type: "responseContains", needle: "final" }),
+      }),
+    ]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("adds the first exact-order expectation only after valid arguments are submitted", async () => {
+    flags.library = true;
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Harness
+        initial={base({ steps: [sketch[0]!] })}
+        onChange={onChange}
+        checkPolicy
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Add evaluator after the run" }),
+    );
+    const modal = within(await screen.findByRole("dialog", { name: "Assertions" }));
+    await user.click(modal.getByTestId("add-step-item-route:exactOrder"));
+    expect(
+      modal.queryByRole("group", { name: "If this assertion misses" }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(modal.getByPlaceholderText("Tool name"), {
+      target: { value: "read_me" },
+    });
+    await user.click(modal.getByRole("button", { name: "Exact" }));
+    await user.click(modal.getByRole("switch", { name: "Use raw JSON editor" }));
+    const argumentsInput = modal.getByRole("textbox", { name: "Arguments" });
+    const submit = modal.getByRole("button", { name: "Add assertion", exact: true });
+    fireEvent.change(argumentsInput, { target: { value: "{" } });
+    expect(await modal.findByRole("textbox", { name: "Arguments" })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    await waitFor(() => expect(submit).toBeDisabled());
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.change(argumentsInput, { target: { value: '{"mode":"quick"}' } });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        kind: "regression",
+        matchOptions: expect.objectContaining({ argumentMatching: "exact" }),
+        steps: [
+          sketch[0],
+          expect.objectContaining({
+            kind: "assert",
+            assertion: expect.objectContaining({
+              type: "toolCalledWith",
+              toolName: "read_me",
+              args: expect.objectContaining({ args: { mode: "quick" } }),
+            }),
+          }),
+        ],
+      }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: /^tools must be called in this exact order/i,
+      }),
+    ).toHaveTextContent("read_me");
   });
 });
