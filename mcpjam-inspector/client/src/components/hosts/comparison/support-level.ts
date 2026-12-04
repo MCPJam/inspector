@@ -76,6 +76,12 @@ export function getSupportLevel(
         if ((value as Record<string, unknown>).listChanged === false) {
           return "partial";
         }
+        if (
+          field.id === "capabilities.skillsExtension" &&
+          "interactiveSince" in value
+        ) {
+          return "partial";
+        }
         return "supported";
       }
       return "neutral";
@@ -254,6 +260,14 @@ export function getCapabilityCaveats(
   }
   if (field.id === "capabilities.sampling" && "tools" in rec) {
     caveats.push("Supports tool use in sampling (SEP-1577).");
+  }
+  if (
+    field.id === "capabilities.skillsExtension" &&
+    typeof rec.interactiveSince === "string"
+  ) {
+    caveats.push(
+      `Beta in interactive terminal sessions on v${rec.interactiveSince} and later with supported models.`,
+    );
   }
   if (field.id === "capabilities.elicitation") {
     const modes = ["form", "url"].filter((mode) => mode in rec);

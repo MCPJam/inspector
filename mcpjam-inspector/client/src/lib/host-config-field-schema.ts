@@ -1229,12 +1229,21 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     description:
       "Server-served Agent Skills (skills/list, skills/get) with mandatory digest verification.",
     kind: { kind: "capability" },
-    read: (cfg) =>
-      (
+    read: (cfg) => {
+      const wire = (
         cfg.clientCapabilities?.extensions as
           | Record<string, unknown>
           | undefined
-      )?.[MCP_SKILLS_EXTENSION_ID],
+      )?.[MCP_SKILLS_EXTENSION_ID];
+      if (wire !== undefined) return wire;
+      if (
+        "mcpSkillsInteractiveSince" in cfg &&
+        typeof cfg.mcpSkillsInteractiveSince === "string"
+      ) {
+        return { interactiveSince: cfg.mcpSkillsInteractiveSince };
+      }
+      return undefined;
+    },
   },
 
   // ============================================================
@@ -1532,6 +1541,7 @@ export function groupHostConfigFields(
 export type HostConfigDtoWithCatalogFacts = HostConfigDtoV2 & {
   /** Every era the client speaks; the profile's list is legacy-only. */
   supportedProtocolVersions?: string[];
+  mcpSkillsInteractiveSince?: string;
   /**
    * How the catalog knows this host's facts. Carried so a field can tell
    * "we ran a probe and the host sent nothing" apart from "nobody has

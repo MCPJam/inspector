@@ -62,6 +62,8 @@ type HostCatalogMetadata = {
    * doesn't pin a version.
    */
   supportedProtocolVersions?: string[];
+  /** First interactive CLI version with MCP skills when the harness differs. */
+  mcpSkillsInteractiveSince?: string;
   /** When this host's facts were last verified (ms epoch). */
   verifiedAt?: number;
   /** Tool-result image handling (see `HostImageSupport`). */
@@ -201,6 +203,7 @@ function hostConfigFromCatalogHost(
     provenance: _provenance,
     rendersMcpApps: _rendersMcpApps,
     supportedProtocolVersions: _supportedProtocolVersions,
+    mcpSkillsInteractiveSince: _mcpSkillsInteractiveSince,
     verifiedAt: _verifiedAt,
     imageSupport: _imageSupport,
     compatibilityEvidence: _compatibilityEvidence,

@@ -162,6 +162,24 @@ describe("CaniuseCapabilityPage", () => {
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
+  it("keeps the check date beside the Skills caveat and leaves other capabilities alone", () => {
+    const { unmount } = renderCapability("skills-extension");
+    expect(
+      screen.getByRole("img", {
+        name: /^Claude Code\. Beta in interactive terminal sessions on v2\.1\.331 and later with supported models\. Last checked \d{4}-\d{2}-\d{2}/,
+      }),
+    ).toBeInTheDocument();
+    unmount();
+
+    renderCapability("sampling");
+    expect(
+      screen.getByRole("img", { name: /^Claude Code\. Last checked/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryAllByLabelText(/Beta in interactive terminal sessions/),
+    ).toHaveLength(0);
+  });
+
   it("opens Capabilities on the first capability in the sidebar", () => {
     renderCapability("sampling");
     const browse = screen.getByRole("navigation", { name: "Browse capabilities" });
