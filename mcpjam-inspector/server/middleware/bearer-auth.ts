@@ -31,6 +31,7 @@ import {
 import { refuseUnservableSession } from "./session-revocation.js";
 import { hasServiceCredential, isServiceCredentialUnavailableError, WORKOS_API_KEY_FEATURE } from "../services/service-credential.js";
 import {
+  evictExchangedApiKey,
   exchangeApiKey,
   isTokenExchangeEnabled,
   type ApiKeyExchange,
@@ -558,7 +559,8 @@ async function authenticateApiKeyByExchange(
     mcpjam_user_id: exchanged.userId,
     mcpjam_organization_id: exchanged.organizationId,
   });
-  return next();
+  await next();
+  if (c.res.status === 401) evictExchangedApiKey(token, "rest", exchanged.token);
 }
 
 /** The backend's refusal, in the answers local validation gives. */
