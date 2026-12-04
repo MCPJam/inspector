@@ -85,14 +85,11 @@ export type UpgradeReturnTicket = {
   userId: string;
   organizationId: string;
   tier: UpgradeTier;
-  /** The plan the org had when the owner pressed pay. */
   fromPlan: string;
   fromInterval: BillingInterval | null;
-  /** Stripe's total and tax at the moment of paying, for the receipt. */
   paid?: { total: string; tax: string | null; taxMinor: number | null };
   /** Stripe's preview charged tax; set when Stripe's portal takes the payment. */
   taxed?: boolean;
-  /** The session being paid, so a late redirect return can still read it. */
   session?: StoredCheckoutSession;
 };
 
