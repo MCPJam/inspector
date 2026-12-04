@@ -101,6 +101,11 @@ export type ConversationToolCall = {
   toolUseId?: string;
   /** ISO time the vendor recorded for the call, when it records one. */
   at?: string;
+  /**
+   * The vendor's own tool (claude.ai's `ToolSearch`) or another connector's:
+   * never one of MCPJam's, so it is shown and never graded.
+   */
+  clientTool?: true;
 };
 
 export type SavedConversation = {
