@@ -475,18 +475,21 @@ describe("the harness lifecycle", { timeout: 90_000 }, () => {
       options({ onConversationComplete: (history, trace) => void persisted.push({ history, trace }) }),
       "none",
     );
-    const assistant = result.messageHistory.at(-1);
-    expect(assistant).toMatchObject({
-      role: "assistant",
-      content: [
-        expect.objectContaining({
-          type: "tool-call",
-          toolName: "echo",
-          providerOptions: { mcpjam: expect.objectContaining({ webClientMatch: "tool-use-id" }) },
-        }),
-        { type: "text", text: "echo said: echo: say hello" },
-      ],
-    });
+    // The calls, then the reply. This stand-in endpoint hands the turn no
+    // raw calls, so the call has no answer here.
+    expect(result.messageHistory.slice(-2)).toMatchObject([
+      {
+        role: "assistant",
+        content: [
+          expect.objectContaining({
+            type: "tool-call",
+            toolName: "echo",
+            providerOptions: { mcpjam: expect.objectContaining({ webClientMatch: "tool-use-id" }) },
+          }),
+        ],
+      },
+      { role: "assistant", content: [{ type: "text", text: "echo said: echo: say hello" }] },
+    ]);
     expect(result.turnTrace?.harnessMcpAtTurn).toMatchObject({
       upstream: "harness",
       delivery: "mcp-endpoint",
