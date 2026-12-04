@@ -129,7 +129,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("the Playwright driver's picture and pointe
     const box = await tab.locator('[data-testid="composer"]').boundingBox();
     await driver.pointer!({ verb: "click", target: { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 } });
     expect(await tab.evaluate(() => document.activeElement?.getAttribute("data-testid"))).toBe("composer");
-    await expect(driver.pointer!({ verb: "click", target: { ref: "e1" } })).rejects.toMatchObject({ code: "unsupported" });
+    await expect(driver.pointer!({ verb: "click", target: { ref: "e1]" } })).rejects.toMatchObject({ code: "not_found" });
     await context.close();
   });
 });
