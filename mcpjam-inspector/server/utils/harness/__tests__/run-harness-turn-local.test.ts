@@ -64,6 +64,7 @@ const harnessState = vi.hoisted(() => ({
       },
     })),
     suspendTurn: vi.fn(async () => ({ type: "continue-turn" })),
+    hasUnfinishedTurn: vi.fn(() => false),
     destroy: vi.fn(async () => {}),
   },
 }));
@@ -360,6 +361,7 @@ describe("runHarnessTurn local continuity", () => {
     harnessState.keptOutcome = undefined;
     harnessState.unpark.mockReset();
     harnessState.session.suspendTurn.mockImplementation(async () => ({ type: "continue-turn" }));
+    harnessState.session.hasUnfinishedTurn.mockReturnValue(false);
     harnessState.discardState.mockImplementation(async () => {
       harnessState.stateExists = false;
     });
@@ -1052,6 +1054,30 @@ describe("runHarnessTurn local continuity", () => {
     );
     expect(harnessState.teardown).toHaveBeenCalledOnce();
     expect(commitHarnessSessionState).not.toHaveBeenCalled();
+    expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+  });
+
+  it("fences a stopped unfinished turn after model handover without an observed tool event", async () => {
+    harnessState.exitOnAbort = "throw";
+    harnessState.session.hasUnfinishedTurn.mockReturnValue(true);
+    const stop = new AbortController();
+    const onConversationComplete = vi.fn(async () => ({ outcome: "saved" as const, version: 2 }));
+    const result = await runHarnessTurn(localOptions({
+      abortSignal: stop.signal,
+      harnessStartupRequestId: "request-unobserved-stop",
+      onConversationComplete,
+    }), "ui");
+    const body = result.response!.text();
+    await vi.waitFor(() => expect(harnessState.streamStarted).toHaveBeenCalledOnce());
+    stop.abort(new DOMException("Stopped", "AbortError"));
+    await body;
+    expect(onConversationComplete).toHaveBeenCalledWith(
+      expect.any(Array), expect.objectContaining({ finishReason: "interrupted" }),
+      undefined, { state: "cancelled", dispatch: "unknown" },
+    );
+    expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ requestId: "request-unobserved-stop" }),
+    );
     expect(releaseHarnessSessionState).not.toHaveBeenCalled();
   });
 

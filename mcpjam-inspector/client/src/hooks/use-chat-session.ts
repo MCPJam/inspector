@@ -2406,21 +2406,20 @@ export function useChatSession(
   const [{ recover: recoverStoppedTurn, recoverProject: recoverStoppedProject }] = useState(() => createStoppedTurnRecovery(authFetch, {
     open: () => window.sessionStorage,
     failed: (error) => reportCaught(error, { source: "interrupted_chat_save_marker" }),
-  }, (scope, receipt) => {
+  }, (scope, turnId) => {
     const current = stoppedTurnScopeRef.current;
     if (current?.subject !== scope.subject || current.projectId !== scope.projectId ||
-        current.chatSessionId !== scope.chatSessionId) return;
-    if (receipt.outcome === "failed" || receipt.outcome === "conflict") {
-      toast.error("Couldn't confirm the stopped reply was saved. Check your chat history.", {
-        id: `stopped-save-${receipt.chatSessionId}-${receipt.turnId}`,
-      });
-    }
+        current.chatSessionId !== scope.chatSessionId) return false;
+    toast.error("Couldn't confirm the stopped reply was saved. Check your chat history.", {
+      id: `stopped-save-${scope.chatSessionId}-${turnId}`,
+    });
+    return true;
   }));
   const [recoverPersistReceipt] = useState(() => createPersistReceiptRecovery(authFetch));
   const persistReceiptGenerationRef = useRef(0);
   const workOsUserId = workOsUser?.id;
   const recoverStoppedChat = useCallback(async (targetChatId: string) => {
-    if (HOSTED_MODE || !workOsUserId || !hostedProjectId) return false;
+    if (!workOsUserId || !hostedProjectId) return false;
     try {
       const receipts = await recoverStoppedTurn({
         subject: workOsUserId, projectId: hostedProjectId, chatSessionId: targetChatId,
@@ -2433,7 +2432,7 @@ export function useChatSession(
   }, [hostedProjectId, recoverStoppedTurn, workOsUserId]);
   useEffect(() => {
     persistReceiptGenerationRef.current++;
-    if (!HOSTED_MODE && workOsUserId && hostedProjectId) {
+    if (workOsUserId && hostedProjectId) {
       const scope = { subject: workOsUserId, projectId: hostedProjectId, chatSessionId };
       stoppedTurnScopeRef.current = scope;
       void recoverStoppedProject(scope)
@@ -3872,7 +3871,7 @@ export function useChatSession(
   const directHarnessOwner = useMemo(() => isHostedTransport && isAuthenticated && hostedProjectId && isHarness(harnessId) && !hostedScenarioId
     ? { projectId: hostedProjectId, harnessId, chatSessionId } : null, [isHostedTransport, isAuthenticated, hostedProjectId, harnessId, hostedScenarioId, chatSessionId]);
   const { reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef, waitForOwner } =
-    useStoppedTurnSendBlock(directHarnessOwner, isMemberActor);
+    useStoppedTurnSendBlock(directHarnessOwner, isMemberActor, workOsUserId);
   // Managed setup uses stable server IDs on either ingress. Endpoint choice
   // remains a deployment decision below, independent of this request shape.
   const shouldUseOrgAwareChatApi = isHostedTransport;
@@ -7365,7 +7364,7 @@ export function useChatSession(
     const requestId = harnessStartupRequestRef.current;
     if (requestId && (status === "submitted" || status === "streaming")) {
       void stopActiveTurn(requestId);
-      if (!HOSTED_MODE && directHarnessOwner && workOsUserId) {
+      if (directHarnessOwner && workOsUserId) {
         const { projectId, chatSessionId } = directHarnessOwner;
         void recoverStoppedTurn({ subject: workOsUserId, projectId, chatSessionId }, requestId)
           .catch((error: unknown) => reportCaught(error, { source: "interrupted_chat_persistence" }));

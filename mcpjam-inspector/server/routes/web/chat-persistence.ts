@@ -1,6 +1,5 @@
 import { isPersistRetryHandle, MAX_PERSIST_RETRY_HANDLE_CHARS } from "../../../shared/persist-receipt.js";
 import { abortable } from "../../services/sessionSimulation/target-discovery.js";
-import { HOSTED_MODE } from "../../config.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { bearerAuthMiddleware } from "../../middleware/bearer-auth.js";
@@ -48,7 +47,6 @@ routes.post("/", async (c) => {
     };
     let handle = body.retryHandle;
     if (!handle) {
-      if (HOSTED_MODE) return c.json({ error: "A save receipt is required." }, 400);
       await authorize(AbortSignal.timeout(10_000));
       const outcome = completedTurnPersistence.interruptedOutcome(owner);
       if (!outcome) return c.json({ pending: true }, 202);

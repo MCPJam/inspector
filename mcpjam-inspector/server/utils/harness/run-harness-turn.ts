@@ -1188,8 +1188,9 @@ export async function runHarnessTurn(
   let failedSuspensionUncommitted = false;
   let managedHandoffUncommitted = false;
   let finalPersistFailureRetainsHarnessLease = false;
+  let unobservedInterruptedAction = false;
   const mustRetainHarnessLease = (includeCompletedActions = false) => finalPersistFailureRetainsHarnessLease || failedSuspensionUncommitted || managedHandoffUncommitted ||
-    (!localStateCommitted && harnessTurnHasUncommittedAction(capturedHarnessFinalizationEvidence, observedActionIds(), includeCompletedActions));
+    (!localStateCommitted && (unobservedInterruptedAction || harnessTurnHasUncommittedAction(capturedHarnessFinalizationEvidence, observedActionIds(), includeCompletedActions)));
   // This turn's claim on the box, held across the preparation window (step 3a)
   // and given up the moment the lease is recorded — recording it consumes the
   // claim, and from then on the lease's own per-box fence is what excludes other
@@ -4956,6 +4957,13 @@ export async function runHarnessTurn(
       } finally {
         if (scopeStepUpCreation) await scopeStepUpCreation;
         captureFinalizationEvidence(suspendedState);
+        if (effectiveAbortSignal.aborted && !drainEndedByAbort) aborted = true;
+        const evidence = capturedHarnessFinalizationEvidence;
+        // A stopped native stream may have missed an action before its first event.
+        unobservedInterruptedAction = aborted &&
+          modelInvoked && !nativeStreamClosed && evidence?.sdkHasUnfinishedTurn === true &&
+          !evidence.pendingApprovals.length && !evidence.pendingApprovalBindings.length &&
+          !evidence.suspendedScopeToolCallId && !observedActionIds().length;
         stopHeartbeat?.();
         stopDrainKeepalive();
         let credentialCleanupError: unknown;
@@ -5110,7 +5118,7 @@ export async function runHarnessTurn(
                 }
               }
             }
-          } else if (!managedHandoffUncommitted && continuity && !aborted && !runSucceeded && session.hasUnfinishedTurn()) {
+          } else if (!managedHandoffUncommitted && continuity && !aborted && !runSucceeded && !credentialCleanupError && session.hasUnfinishedTurn()) {
             suspensionStarted = true;
             failedSuspensionUncommitted = true;
             suspendedState = await session.suspendTurn();
@@ -5402,6 +5410,7 @@ export async function runHarnessTurn(
         cancelled: aborted,
         backgroundDrainEnded: drainEndedByAbort,
         pausedForScopeStepUp,
+        unobservedInterruptedAction,
       },
     );
 

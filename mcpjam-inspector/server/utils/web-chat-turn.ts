@@ -2031,7 +2031,7 @@ export async function streamChatTurn(
     mcpjamModelId,
     rail.modelSource,
   );
-  const interruptedSaveOwner = !HOSTED_MODE && persist.retryOwner && persist.chatSessionId
+  const interruptedSaveOwner = persist.retryOwner && persist.chatSessionId
     ? { ...persist.retryOwner, chatSessionId: persist.chatSessionId }
     : undefined;
   warnIfChatAbortSignalMissing(runtime.abortSignal, "web/chat-v2");

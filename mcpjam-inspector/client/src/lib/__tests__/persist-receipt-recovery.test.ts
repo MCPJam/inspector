@@ -33,6 +33,44 @@ it("clears a stopped request on the first poll after receiving a skipped receipt
   expect(fetcher).toHaveBeenCalledOnce();
 });
 
+it.each(["failed", "conflict", "terminal HTTP", "expired"] as const)(
+  "keeps a %s save notice for the originating chat after a switch and reload",
+  async (result) => {
+    vi.useFakeTimers();
+    try {
+      const scope = { subject: "actor", projectId: "project", chatSessionId: "origin" };
+      const turnId = `turn-${result}`;
+      const storage = { open: () => window.sessionStorage, failed: vi.fn() };
+      let finish!: (response: Response) => void;
+      const fetcher = vi.fn<typeof fetch>()
+        .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+        .mockImplementation(async () => new Response(null, { status: 202 }));
+      const otherChat = vi.fn(() => false);
+      const page = createStoppedTurnRecovery(fetcher, storage, otherChat);
+      const running = page.recover(scope, turnId);
+      const receipt = { outcome: result, chatSessionId: scope.chatSessionId, turnId };
+      finish(result === "terminal HTTP" ? new Response(null, { status: 403 }) :
+        result === "expired" ? new Response(null, { status: 202 }) : Response.json(receipt));
+      if (result === "expired") await vi.advanceTimersByTimeAsync(60_000);
+      await running;
+      expect(otherChat).toHaveBeenCalledExactlyOnceWith(scope, turnId);
+
+      const afterReloadFetch = vi.fn<typeof fetch>();
+      const notify = vi.fn(() => true);
+      const reopened = createStoppedTurnRecovery(afterReloadFetch, storage, notify);
+      await reopened.recover({ ...scope, chatSessionId: "another" });
+      await reopened.recoverProject({ ...scope, subject: "different-member" });
+      expect(notify).not.toHaveBeenCalled();
+      await reopened.recover(scope);
+      await reopened.recover(scope);
+      expect(notify).toHaveBeenCalledExactlyOnceWith(scope, turnId);
+      expect(afterReloadFetch).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
 it("recovers only the stopped request in the same signed-in tab after a reload and brief network loss", async () => {
   vi.useFakeTimers();
   try {

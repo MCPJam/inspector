@@ -955,12 +955,18 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
         if (retry.kind === "settled") {
           const final = retry.outcome;
           if (final.outcome === "saved" || final.outcome === "duplicate" || final.outcome === "not-attempted") return final;
+          if (final.outcome === "conflict") {
+            logFailure({ failureKind: "version_conflict", status: 409, preview: retry.preview });
+          } else if (final.outcome === "failed") {
+            logFailure({ failureKind: final.failureKind, status: final.status, preview: retry.preview });
+          }
           // A refusal only settles this attempt. A prior transport failure
           // can still have committed the transcript before losing its reply.
           const settled = earlierCommit ? { ...final, commitDisposition: earlierCommit } : final;
           if (settled.outcome !== "failed" || !retryableIngest(settled)) return settled;
           outcome = settled;
         } else {
+          logFailure(retry);
           outcome = {
             outcome: "failed",
             failureKind: retry.failureKind,
@@ -980,12 +986,12 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
 
   if (options.authorizationFailure) return retain({ outcome: "failed", failureKind: "http_error", status: options.authorizationFailure.status });
 
-  const logFailure = (detail: {
+  function logFailure(detail: {
     failureKind: PersistChatFailureKind | "version_conflict";
     status?: number;
     preview?: string;
     error?: Error;
-  }) => {
+  }) {
     const { failureKind, status, preview, error } = detail;
     if (c) {
       getRequestLogger(c, "utils.chat-ingestion").event(
@@ -1027,7 +1033,7 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
       }${preview ? `: ${preview}` : ""}`,
       { status, responsePreview: preview },
     );
-  };
+  }
 
   let lastFailure: {
     failureKind: PersistChatFailureKind;

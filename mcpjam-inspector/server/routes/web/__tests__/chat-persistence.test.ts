@@ -341,6 +341,37 @@ it("reauthorizes a hosted interrupted ingest and saves the same bytes after disc
   expect(bodies).toHaveLength(4);
 });
 
+it("recovers a hosted Stop by its request ID after the save authorization refresh fails", async () => {
+  mocks.hosted = true;
+  vi.stubEnv("HISTORY_PROVENANCE_SECRET", "fixture shared hosted signing key long enough");
+  const scope = { projectId: "project", chatSessionId: "chat", turnId: "stopped-hosted-refresh-failed" };
+  const refreshInterruptedAuthorization = vi.fn(async () => {
+    throw new Error("Refresh unavailable");
+  });
+  const outcome = await persistChatSessionToConvex({
+    ...scope, modelId: "model", modelSource: "mcpjam", origin: "playground", startedAt: 1,
+    authorizationFailure: { status: 401 }, retryOwner: { subject: "actor", projectId: scope.projectId },
+    refreshInterruptedAuthorization,
+    turnTrace: { turnId: scope.turnId, finishReason: "interrupted", spans: [], modelId: "model", promptIndex: 0, startedAt: 1, endedAt: 2 },
+    sessionMessages: [{ role: "user", content: "write a note" }],
+  });
+  expect(refreshInterruptedAuthorization).toHaveBeenCalledOnce();
+  expect(outcome).toMatchObject({ outcome: "failed", status: 401, retryHandle: expect.any(String) });
+  const request = (actor: string) => app.request("/api/web/chat-persistence", {
+    method: "POST", headers: { authorization: `Bearer fresh-${actor}`, "content-type": "application/json" },
+    body: JSON.stringify(scope),
+  });
+  expect((await request("other")).status).toBe(202);
+  mocks.membership = false;
+  expect((await request("actor")).status).toBe(403);
+  mocks.membership = true;
+  expect(bodies).toHaveLength(0);
+  const expected = { outcome: "saved", version: 2, chatSessionId: scope.chatSessionId, turnId: scope.turnId };
+  expect(await (await request("actor")).json()).toEqual(expected);
+  expect(await (await request("actor")).json()).toEqual(expected);
+  expect(bodies).toHaveLength(1);
+});
+
 it.each([
   { initialStatus: 401, status: 409, reply: { error: "VERSION_CONFLICT", currentVersion: 4 },
     expected: { outcome: "conflict", currentVersion: 4 } },

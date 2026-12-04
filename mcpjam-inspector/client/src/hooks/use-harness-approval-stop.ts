@@ -23,15 +23,22 @@ export const UNKNOWN_TURN_NOTICE = "MCPJam couldn't confirm whether the last act
 
 /** A retained lease can outlast a page reload. Keep the transcript readable
  * while the subscription resolves, including when a Stop races setup cleanup. */
-export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | undefined) {
+export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | undefined, subject?: string) {
   const convex = useConvex();
-  const check = useMemo(() => ({ owner, member, blocked: undefined as boolean | undefined }), [owner, member]);
+  const check = useMemo(() => ({
+    owner,
+    subject,
+    member: undefined as boolean | undefined,
+    blocked: undefined as boolean | undefined,
+  }), [owner, subject]);
   const { data, error } = useSoftQuery<boolean>(
     "harnessApprovalCancellation:stoppedTurnBlocksSend", owner && member ? owner : "skip",
   );
-  if (data !== undefined || error) check.blocked = undefined;
+  if (member !== undefined) check.member = member;
+  if (data !== undefined) check.blocked = data;
+  if (member === false || error) check.blocked = undefined;
   const status = () => {
-    if (!owner || member === false) return null;
+    if (!owner || check.member === false) return null;
     if (error) return "Couldn't check whether this chat can continue. Refresh the page to try again.";
     const blocked = data ?? check.blocked;
     if (blocked === undefined) return "Checking whether this chat can continue.";
@@ -53,7 +60,7 @@ export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | u
       toast.error("Couldn't check whether this chat can continue. Refresh the page to try again.");
       return false;
     }
-    if (latestCheck.current !== check) return false;
+    if (latestCheck.current !== check || check.member !== true) return false;
     if (currentReason.current === "Checking whether this chat can continue.") currentReason.current = status();
     return !currentReason.current;
   };

@@ -38,12 +38,12 @@ const unavailable = (): PersistChatOutcome => ({
 /** Holds only the already-scrubbed ingest bytes, never execution or credentials. */
 export class CompletedTurnPersistence {
   private records = new Map<string, RecordEntry>();
-  // A local browser knows the stopped request ID before its generation fetch closes.
-  // Keep only its outcome here; retry bytes retain their usual size and expiry limits.
+  private hostedRetries = new Set<string>();
+  // The browser knows the stopped request ID before its generation fetch closes.
+  // Keep the outcome on the owning replica. Hosted retry tickets remain encrypted.
   private interrupted = new Map<string, { outcome: PersistChatOutcome; expiresAt: number }>();
 
   rememberInterrupted(owner: InterruptedOwner, outcome: PersistChatOutcome) {
-    if (HOSTED_MODE) return;
     const key = JSON.stringify([owner.subject, owner.projectId, owner.chatSessionId, owner.turnId]);
     for (const [id, entry] of this.interrupted) {
       if (entry.expiresAt <= Date.now()) this.interrupted.delete(id);
@@ -53,10 +53,20 @@ export class CompletedTurnPersistence {
       if (!oldest.done) this.interrupted.delete(oldest.value);
     }
     this.interrupted.set(key, { outcome, expiresAt: Date.now() + COMPLETED_TURN_RETRY_TTL_MS });
+    if (HOSTED_MODE) {
+      // Hosted tickets carry the encrypted ingest. Cap how many remain in memory.
+      let retained = 0;
+      for (const [id, entry] of [...this.interrupted].reverse()) {
+        if (entry.outcome.outcome !== "failed" || !entry.outcome.retryHandle) continue;
+        if (++retained > MAX_RECORDS) {
+          const { retryHandle, retryProjectId, ...failure } = entry.outcome;
+          this.interrupted.set(id, { ...entry, outcome: failure });
+        }
+      }
+    }
   }
 
   interruptedOutcome(owner: InterruptedOwner): PersistChatOutcome | undefined {
-    if (HOSTED_MODE) return;
     const entry = this.interrupted.get(JSON.stringify([owner.subject, owner.projectId, owner.chatSessionId, owner.turnId]));
     return entry && entry.expiresAt > Date.now() ? entry.outcome : undefined;
   }
@@ -136,7 +146,23 @@ export class CompletedTurnPersistence {
     if (id.startsWith(HOSTED_PERSIST_RETRY_PREFIX)) {
       const body = readCompletedTurnTicket(id, owner);
       if (body === undefined) return "missing";
-      return persist(body, AbortSignal.timeout(10_000));
+      if (this.hostedRetries.has(id)) return "busy";
+      const cached = this.interruptedOutcome(owner);
+      const previous = cached?.outcome === "failed" && cached.retryHandle === id ? cached : undefined;
+      this.hostedRetries.add(id);
+      try {
+        let outcome = await persist(body, AbortSignal.timeout(10_000));
+        const earlierCommit = previous?.commitDisposition;
+        if (earlierCommit && earlierCommit !== "not-committed" &&
+          (outcome.outcome === "failed" || outcome.outcome === "conflict" || outcome.outcome === "skipped") &&
+          outcome.commitDisposition !== "committed") {
+          outcome = { ...outcome, commitDisposition: earlierCommit };
+        }
+        if ((interrupted || previous) && !retryableIngest(outcome)) this.rememberInterrupted(owner, outcome);
+        return outcome;
+      } finally {
+        this.hostedRetries.delete(id);
+      }
     }
     const record = this.records.get(id);
     // A guessed handle never changes the rightful owner's wait or claim.
