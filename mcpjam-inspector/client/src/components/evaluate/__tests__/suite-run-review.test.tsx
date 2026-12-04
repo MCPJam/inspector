@@ -393,4 +393,23 @@ describe("suite run review", () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(onEditSettings).toHaveBeenCalledOnce();
   });
+
+  it("keeps Suite settings beside the title when no servers are listed", () => {
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={cases}
+        environments={environments}
+        hostNamesById={names}
+        onStart={vi.fn()}
+        onClose={vi.fn()}
+        onEditSettings={vi.fn()}
+      />,
+    );
+    const title = screen.getByRole("heading", { name: "Set up run · Checkout" });
+    expect(title.parentElement).toContainElement(
+      screen.getByRole("button", { name: "Suite settings" }),
+    );
+    expect(screen.queryByTestId("run-review-servers")).toBeNull();
+  });
 });
