@@ -57,7 +57,7 @@ let lastExecution: Promise<void> | null = null;
 let writtenChunks: any[] = [];
 
 describe("hosted stream visible-output retry boundary", () => {
-  it("retries after opening frames but not after text or tool output", async () => {
+  it("retries after opening frames but not after text, reasoning, or tool output", async () => {
     const run = async (chunks: Parameters<typeof writeClientStreamChunk>[1][]) => {
       let visibleOutput = false;
       const retry = vi.fn(async () => "retried");
@@ -87,6 +87,16 @@ describe("hosted stream visible-output retry boundary", () => {
       { type: "text-delta", id: "text-1", delta: "visible" },
     ]);
     await expect(textOutput).rejects.toThrow("Context length exceeded");
+
+    const reasoningOutput = run([
+      { type: "reasoning-start", id: "reasoning-1" },
+      {
+        type: "reasoning-delta",
+        id: "reasoning-1",
+        delta: "visible reasoning",
+      },
+    ]);
+    await expect(reasoningOutput).rejects.toThrow("Context length exceeded");
 
     const toolOutput = run([
       {

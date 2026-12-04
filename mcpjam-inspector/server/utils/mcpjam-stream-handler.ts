@@ -2548,11 +2548,10 @@ export function writeClientStreamChunk(
 ): void {
   writer.write(chunk);
   if (
-    (chunk.type === "text-delta" && chunk.delta.length > 0) ||
-    chunk.type.startsWith("tool-")
-  ) {
-    onUserVisibleOutput?.();
-  }
+    chunk.type.startsWith("tool-") ||
+    ((chunk.type === "text-delta" || chunk.type === "reasoning-delta") &&
+      chunk.delta.length > 0)
+  ) onUserVisibleOutput?.();
 }
 
 async function processStream(
