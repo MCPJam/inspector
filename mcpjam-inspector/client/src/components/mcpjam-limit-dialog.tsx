@@ -200,6 +200,7 @@ export function MCPJamLimitDialog() {
   const limitShortfall = useMCPJamLimitDialogStore((s) => s.shortfall);
   // Set only when a refusal opened the dialog; a button opening it is no news.
   const limitBackendCode = useMCPJamLimitDialogStore((s) => s.backendCode);
+  const refusalSerial = useMCPJamLimitDialogStore((s) => s.refusalSerial);
   const close = useMCPJamLimitDialogStore((s) => s.close);
   const dismiss = useMCPJamLimitDialogStore((s) => s.dismiss);
   const setAuthStatus = useMCPJamLimitDialogStore((s) => s.setAuthStatus);
@@ -212,7 +213,7 @@ export function MCPJamLimitDialog() {
     useOrganizationQueries({ isAuthenticated });
   const appNavigate = useAppNavigate();
   const creditsImpressionTrackedRef = useRef(false);
-  const refusalShownRef = useRef(false);
+  const refusalShownRef = useRef<number | null>(null);
 
   // A User Testing link is billed to the scenario owner, so a tester (guest or
   // signed in) has nothing to buy or sign in to. They get a notice instead, and
@@ -356,7 +357,6 @@ export function MCPJamLimitDialog() {
   useEffect(() => {
     if (!showTopupDialog) {
       creditsImpressionTrackedRef.current = false;
-      refusalShownRef.current = false;
       return;
     }
     if (
@@ -371,10 +371,10 @@ export function MCPJamLimitDialog() {
     ) {
       return;
     }
-    // Apart from the dialog impression: a dialog a button opened can still
-    // receive a refusal while it is up.
-    if (limitBackendCode && !refusalShownRef.current) {
-      refusalShownRef.current = true;
+    // Apart from the dialog impression: each refusal that opens or reaches the
+    // dialog counts, and the shared helper merges those within 10 s.
+    if (limitBackendCode && refusalShownRef.current !== refusalSerial) {
+      refusalShownRef.current = refusalSerial;
       trackBillingErrorShown({
         errorCode: "credits_exhausted",
         backendCode: limitBackendCode,
@@ -436,6 +436,7 @@ export function MCPJamLimitDialog() {
     isSwarmWall,
     limitBackendCode,
     limitSurface,
+    refusalSerial,
     requestRecipients.length,
     showCreditsUpgradeRequest,
     showTopupDialog,

@@ -1132,6 +1132,20 @@ describe("billing_error events", () => {
     ]);
     expect(trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown")).toHaveLength(1);
   });
+
+  it("reports each refusal that reaches the open dialog after the merge window", () => {
+    openFor({ _id: "org-1", myRole: "owner" });
+    const refuse = (runId: string) => act(() => {
+      // Earlier tests leave a dismissal and known runs in the store.
+      useMCPJamLimitDialogStore.setState({ authStatus: "signedIn", outOfCreditsDismissed: false, notifiedKeys: new Set() });
+      useMCPJamLimitDialogStore.getState().notifyLimitHit({ runId, organizationId: "org-1", backendCode: "user_rate_limit" });
+    });
+    refuse("run-1");
+    vi.setSystemTime(Date.now() + 11_000);
+    refuse("run-2");
+    expect(billingEvents().map(([name]) => name)).toEqual(["billing_error_shown", "billing_error_shown"]);
+    expect(trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown")).toHaveLength(1);
+  });
 });
 
 describe("frontier sign-in modal", () => {
