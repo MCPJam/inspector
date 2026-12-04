@@ -7,6 +7,7 @@ import { conformanceHandlers } from "./handlers/conformance.js";
 import { appsTasksConformanceHandlers } from "./handlers/conformance-apps-tasks.js";
 import { evalHandlers } from "./handlers/evals.js";
 import { eventsHandlers } from "./handlers/events.js";
+import { hostCompatHandlers } from "./handlers/host-compat.js";
 import { functionHandlers } from "./handlers/functions.js";
 import { reportingHandlers } from "./handlers/reporting.js";
 import { gateHandlers } from "./handlers/gates.js";
@@ -61,6 +62,7 @@ export function serveDriver(connection: RpcConnection): {
     ...hostRunnerHandlers,
     ...evalHandlers,
     ...eventsHandlers,
+    ...hostCompatHandlers,
     ...gateHandlers,
     ...functionHandlers,
     ...reportingHandlers,

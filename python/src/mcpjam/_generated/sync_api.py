@@ -32,6 +32,7 @@ from ..suite_files import StructuredRunReport as AsyncStructuredRunReport
 from .._api import ToolList as AsyncToolList
 from .._api import ServerConfig
 from .._generated.protocol import (
+    ConnectionFacts,
     CustomProviderInput,
     EvalMatchOptions,
     EvalResultInput,
@@ -44,6 +45,7 @@ from .._generated.protocol import (
     EvalTestConfig,
     EvalTestRunOptions,
     EvalToolCall,
+    EvaluateAllHostsOptions,
     EvaluateToolCallsOptions,
     EventBinding,
     EventStepInput,
@@ -55,6 +57,8 @@ from .._generated.protocol import (
     EventsRequestOptions,
     EventsSubscribeParams,
     EventsUnsubscribeParams,
+    HostCompatProfile,
+    HostCompatToolsInput,
     HostRunnerConfig,
     HostRunnerOptions,
     LatencyBreakdown,
@@ -79,19 +83,26 @@ from .._generated.protocol import (
     RunConformanceConfig,
     RunSuiteFileOptions,
     RunToEvalResultsOptions,
+    ServerRequirements,
     SubscriptionRecord,
     SuiteRunToEvalResultsOptions,
     SupportedReasoningEffortsInput,
     TokenUsage,
     ToolCall,
     UploadEvalArtifactInput,
+    WidgetUsage,
     functionsApplySubscriptionPatchOutcome,
 )
+from ..host_compat import HostCompatBridge
 from .._generated.protocol import all_gating_evaluators_passed as _async_all_gating_evaluators_passed
 from .._generated.protocol import apply_subscription_patch as _async_apply_subscription_patch
 from .._generated.protocol import compute_binding_key as _async_compute_binding_key
 from .._generated.protocol import create_custom_provider as _async_create_custom_provider
 from ..events import create_manager_push_port as _async_create_manager_push_port
+from .._generated.protocol import derive_server_requirements as _async_derive_server_requirements
+from ..host_compat import detect_host_compat_bridge_from_meta as _async_detect_host_compat_bridge_from_meta
+from ..host_compat import evaluate_all_hosts as _async_evaluate_all_hosts
+from .._generated.protocol import evaluate_host_compat as _async_evaluate_host_compat
 from .._generated.protocol import evaluate_tool_calls as _async_evaluate_tool_calls
 from .._generated.protocol import parse_llm_string as _async_parse_llm_string
 from .._generated.protocol import reasoning_effort_provider_options as _async_reasoning_effort_provider_options
@@ -103,6 +114,8 @@ from ..conformance import run_conformance as _async_run_conformance
 from ..events import run_event_step as _async_run_event_step
 from .._generated.protocol import run_events_conformance as _async_run_events_conformance
 from ..suite_files import run_suite_file as _async_run_suite_file
+from .._generated.protocol import scan_widget_meta as _async_scan_widget_meta
+from .._generated.protocol import scan_widget_source as _async_scan_widget_source
 from ..events import start_events_conformance_receiver as _async_start_events_conformance_receiver
 from .._generated.protocol import supported_reasoning_efforts as _async_supported_reasoning_efforts
 from .._generated.protocol import (
@@ -935,6 +948,36 @@ def create_manager_push_port(manager: SyncObject[Any], server_id: str) -> Events
     return wrap(EventsPushPort, driver.block_on(_async_create_manager_push_port(unwrap(manager), server_id)), driver)
 
 
+def derive_server_requirements(
+    tools_data: HostCompatToolsInput | None | Mapping[str, Any] | None = None,
+    widget_usage: WidgetUsage | Mapping[str, Any] | None = None,
+    connection_facts: ConnectionFacts | Mapping[str, Any] | None = None,
+) -> Any:
+    """Calls ``functions.deriveServerRequirements`` on the driver."""
+    return default_driver_sync().block_on(_async_derive_server_requirements(tools_data, widget_usage, connection_facts))
+
+
+def detect_host_compat_bridge_from_meta(tool_meta: Mapping[str, Any] | None = None) -> HostCompatBridge | None:
+    """The bridge a tool's ``_meta`` declares, or ``None`` for a tool without a widget."""
+    return default_driver_sync().block_on(_async_detect_host_compat_bridge_from_meta(tool_meta))
+
+
+def evaluate_all_hosts(
+    tools_data: HostCompatToolsInput | Mapping[str, Any] | None,
+    profiles: Sequence[HostCompatProfile | Mapping[str, Any]],
+    options: EvaluateAllHostsOptions | Mapping[str, Any] | None = None,
+) -> Any:
+    """Requirements and one report per profile, in the order of ``profiles``."""
+    return default_driver_sync().block_on(_async_evaluate_all_hosts(tools_data, profiles, options))
+
+
+def evaluate_host_compat(
+    requirements: ServerRequirements | Mapping[str, Any], profile: HostCompatProfile | Mapping[str, Any]
+) -> Any:
+    """Calls ``functions.evaluateHostCompat`` on the driver."""
+    return default_driver_sync().block_on(_async_evaluate_host_compat(requirements, profile))
+
+
 def evaluate_tool_calls(
     expected: Sequence[EvalToolCall | Mapping[str, Any]],
     actual: Sequence[EvalToolCall | Mapping[str, Any]],
@@ -1006,6 +1049,16 @@ def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str,
     return default_driver_sync().block_on(_async_run_suite_file(source_text, options))
 
 
+def scan_widget_meta(meta: Any | None = None) -> Any:
+    """Calls ``functions.scanWidgetMeta`` on the driver."""
+    return default_driver_sync().block_on(_async_scan_widget_meta(meta))
+
+
+def scan_widget_source(source: str) -> Any:
+    """Calls ``functions.scanWidgetSource`` on the driver."""
+    return default_driver_sync().block_on(_async_scan_widget_source(source))
+
+
 def start_events_conformance_receiver(
     options: EventsConformanceReceiverOptions | Mapping[str, Any] | None = None,
 ) -> EventsConformanceReceiver:
@@ -1063,6 +1116,10 @@ __all__ = [
     "compute_binding_key",
     "create_custom_provider",
     "create_manager_push_port",
+    "derive_server_requirements",
+    "detect_host_compat_bridge_from_meta",
+    "evaluate_all_hosts",
+    "evaluate_host_compat",
     "evaluate_tool_calls",
     "parse_llm_string",
     "reasoning_effort_provider_options",
@@ -1074,6 +1131,8 @@ __all__ = [
     "run_event_step",
     "run_events_conformance",
     "run_suite_file",
+    "scan_widget_meta",
+    "scan_widget_source",
     "start_events_conformance_receiver",
     "supported_reasoning_efforts",
     "trace_message_part_indicates_tool_failure",

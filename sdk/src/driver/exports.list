@@ -2817,7 +2817,7 @@ events:usableDeliveryModes	not-applicable undocumented
 events:validateEventPayload	app-internal
 events:verificationEnvelopeSchema	not-applicable undocumented
 events:verifyWebhookDelivery	not-applicable undocumented
-host-compat:HostCompatBridge	deferred PS-1
+host-compat:HostCompatBridge	python
 host-compat:MCP_APPS_CHATGPT	app-internal
 host-compat:MCP_APPS_CLAUDE	app-internal
 host-compat:MCP_APPS_COPILOT	app-internal
@@ -2833,10 +2833,10 @@ host-compat:SUPPORTED_CATALOG_SCHEMA_VERSION	app-internal
 host-compat:buildHostProfilesFromCatalog	app-internal
 host-compat:buildMarketHostProfiles	app-internal
 host-compat:bundledHostCompatCatalog	app-internal
-host-compat:deriveServerRequirements	deferred PS-1
-host-compat:detectHostCompatBridgeFromMeta	deferred PS-1
-host-compat:evaluateAllHosts	deferred PS-1
-host-compat:evaluateHostCompat	deferred PS-1
+host-compat:deriveServerRequirements	python
+host-compat:detectHostCompatBridgeFromMeta	python
+host-compat:evaluateAllHosts	python
+host-compat:evaluateHostCompat	python
 host-compat:evaluateMarketHosts	app-internal
 host-compat:fetchHostCompatCatalog	app-internal
 host-compat:getCatalogHost	app-internal
@@ -2849,9 +2849,9 @@ host-compat:hostConfigFieldsToImageSupport	not-applicable undocumented
 host-compat:hydrateHostCompatCatalog	app-internal
 host-compat:imageSupportToHostConfigFields	not-applicable undocumented
 host-compat:mcpAppsCapabilitiesSchema	app-internal
-host-compat:scanWidgetMeta	deferred PS-1
+host-compat:scanWidgetMeta	python
 host-compat:scanWidgetPermissionNames	app-internal
-host-compat:scanWidgetSource	deferred PS-1
+host-compat:scanWidgetSource	python
 host-compat:scanWidgetUsage	app-internal
 host-config/internal:ANTHROPIC_REASONING_EFFORTS	app-internal
 host-config/internal:DEFAULT_TEMPERATURE_V2	app-internal

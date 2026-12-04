@@ -1578,6 +1578,162 @@ class CustomProviderInput(_Model):
     use_chat_completions: bool | None = Field(default=None, alias="useChatCompletions")
 
 
+class HostCompatTool(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str
+    meta: dict[str, Any] | None = Field(default=None, alias="_meta")
+    security_schemes: Any | None = Field(default=None, alias="securitySchemes")
+
+
+class HostCompatToolsInput(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tools: list[HostCompatTool]
+    tools_metadata: dict[str, dict[str, Any]] | None = Field(default=None, alias="toolsMetadata")
+
+
+class WidgetUsage(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    server_tools: list[str] | None = Field(default=None, alias="serverTools")
+    server_resources: list[str] | None = Field(default=None, alias="serverResources")
+    open_links: list[str] | None = Field(default=None, alias="openLinks")
+    download_file: list[str] | None = Field(default=None, alias="downloadFile")
+    update_model_context: list[str] | None = Field(default=None, alias="updateModelContext")
+    message: list[str] | None = Field(default=None)
+    logging: list[str] | None = Field(default=None)
+    sandbox_permissions: list[str] | None = Field(default=None, alias="sandboxPermissions")
+    csp_frame_domains: list[str] | None = Field(default=None, alias="cspFrameDomains")
+    sandbox_permission_names: list[str] | None = Field(default=None, alias="sandboxPermissionNames")
+    sandbox_permission_tools: dict[str, list[str]] | None = Field(default=None, alias="sandboxPermissionTools")
+
+
+class ConnectionFacts(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    protocol_version: str | None = Field(default=None, alias="protocolVersion")
+
+
+class McpAppsCapabilitiesCspConnectDomains(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    fetch: bool | None = Field(default=None)
+    xhr: bool | None = Field(default=None)
+    websocket: bool | None = Field(default=None)
+
+
+class McpAppsCapabilitiesCspResourceDomains(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    script: bool | None = Field(default=None)
+    stylesheet: bool | None = Field(default=None)
+    image: bool | None = Field(default=None)
+    font: bool | None = Field(default=None)
+    media: bool | None = Field(default=None)
+
+
+class McpAppsCapabilitiesToolResultContent(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    text: bool | None = Field(default=None)
+    image: bool | None = Field(default=None)
+    audio: bool | None = Field(default=None)
+    resource: bool | None = Field(default=None)
+    resource_link: bool | None = Field(default=None, alias="resourceLink")
+
+
+class McpAppsCapabilitiesToolResult(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    structured_content: bool | None = Field(default=None, alias="structuredContent")
+    content: McpAppsCapabilitiesToolResultContent | None = Field(default=None)
+
+
+class McpAppsCapabilities(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    available_display_modes: list[Literal["inline", "fullscreen", "pip"]] | None = Field(default=None, alias="availableDisplayModes")
+    tool_input_partial: bool | None = Field(default=None, alias="toolInputPartial")
+    tool_cancelled: bool | None = Field(default=None, alias="toolCancelled")
+    host_context_changed: bool | None = Field(default=None, alias="hostContextChanged")
+    resource_teardown: bool | None = Field(default=None, alias="resourceTeardown")
+    tool_info: bool | None = Field(default=None, alias="toolInfo")
+    open_links: bool | None = Field(default=None, alias="openLinks")
+    server_tools: bool | None = Field(default=None, alias="serverTools")
+    server_resources: bool | None = Field(default=None, alias="serverResources")
+    logging: bool | None = Field(default=None)
+    update_model_context: bool | None = Field(default=None, alias="updateModelContext")
+    message: bool | None = Field(default=None)
+    sandbox_permissions: bool | None = Field(default=None, alias="sandboxPermissions")
+    csp_frame_domains: bool | None = Field(default=None, alias="cspFrameDomains")
+    csp_base_uri_domains: bool | None = Field(default=None, alias="cspBaseUriDomains")
+    csp_connect_domains: McpAppsCapabilitiesCspConnectDomains | None = Field(default=None, alias="cspConnectDomains")
+    csp_resource_domains: McpAppsCapabilitiesCspResourceDomains | None = Field(default=None, alias="cspResourceDomains")
+    resource_cache_ttl: bool | None = Field(default=None, alias="resourceCacheTtl")
+    tool_result: McpAppsCapabilitiesToolResult | None = Field(default=None, alias="toolResult")
+    resource_prefers_border: bool | None = Field(default=None, alias="resourcePrefersBorder")
+    download_file: bool | None = Field(default=None, alias="downloadFile")
+    request_teardown: bool | None = Field(default=None, alias="requestTeardown")
+    safe_area_insets: bool | None = Field(default=None, alias="safeAreaInsets")
+    widget_display_mode_requests: Literal["accept", "user-initiated-only", "decline"] | None = Field(default=None, alias="widgetDisplayModeRequests")
+
+
+class HostCompatProfileImageSupportToolImageContent(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    model: bool
+    ui: bool
+
+
+class HostCompatProfileImageSupportEmbeddedResourceImages(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    model: bool
+    ui: bool
+
+
+class HostCompatProfileImageSupportResourceLinkImages(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    model: bool
+    ui: bool
+
+
+class HostCompatProfileImageSupport(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_image_content: HostCompatProfileImageSupportToolImageContent = Field(alias="toolImageContent")
+    embedded_resource_images: HostCompatProfileImageSupportEmbeddedResourceImages = Field(alias="embeddedResourceImages")
+    resource_link_images: HostCompatProfileImageSupportResourceLinkImages = Field(alias="resourceLinkImages")
+    placement: Literal["none", "collapsed", "inline"]
+
+
+class HostCompatProfile(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    id: str
+    label: str
+    provenance: Literal["observed", "vendor-doc", "probe", "assumed"]
+    verified_at: float | None = Field(default=None, alias="verifiedAt")
+    renders_mcp_apps: bool = Field(alias="rendersMcpApps")
+    renders_open_ai_apps: bool = Field(alias="rendersOpenAiApps")
+    supported_protocol_versions: list[str] | None = Field(default=None, alias="supportedProtocolVersions")
+    capabilities: McpAppsCapabilities | None = Field(default=None)
+    sandbox_permission_allow: dict[str, bool] | None = Field(default=None, alias="sandboxPermissionAllow")
+    image_support: HostCompatProfileImageSupport | None = Field(default=None, alias="imageSupport")
+
+
+class EvaluateAllHostsOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    widget_usage: WidgetUsage | None = Field(default=None, alias="widgetUsage")
+    connection_facts: ConnectionFacts | None = Field(default=None, alias="connectionFacts")
+    tools_truncated: bool | None = Field(default=None, alias="toolsTruncated")
+
+
+class ServerRequirementsWidgets(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mcp_apps_only: list[str] = Field(alias="mcpAppsOnly")
+    openai_apps_only: list[str] = Field(alias="openaiAppsOnly")
+    dual: list[str]
+
+
+class ServerRequirements(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    widgets: ServerRequirementsWidgets
+    app_only_widgets: list[str] = Field(alias="appOnlyWidgets")
+    has_widgets: bool = Field(alias="hasWidgets")
+    widget_usage: WidgetUsage | None = Field(default=None, alias="widgetUsage")
+    connection_facts: ConnectionFacts | None = Field(default=None, alias="connectionFacts")
+    unknown_dimensions: list[str] = Field(alias="unknownDimensions")
+
+
 class EvalToolCall(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
     tool_name: str = Field(alias="toolName")
@@ -3059,6 +3215,51 @@ async def create_manager_push_port(manager: Remote, server_id: str) -> Any:
     )
 
 
+async def derive_server_requirements(tools_data: HostCompatToolsInput | None | Mapping[str, Any] | None = None, widget_usage: WidgetUsage | Mapping[str, Any] | None = None, connection_facts: ConnectionFacts | Mapping[str, Any] | None = None) -> Any:
+    """Calls ``functions.deriveServerRequirements`` on the driver."""
+    return await call_function(
+        "deriveServerRequirements",
+        {
+        "toolsData": coerce(tools_data, (HostCompatToolsInput,)),
+        "widgetUsage": coerce(widget_usage, (WidgetUsage,)),
+        "connectionFacts": coerce(connection_facts, (ConnectionFacts,)),
+        },
+    )
+
+
+async def detect_host_compat_bridge_from_meta(tool_meta: dict[str, Any] | None = None) -> Any:
+    """Calls ``functions.detectHostCompatBridgeFromMeta`` on the driver."""
+    return await call_function(
+        "detectHostCompatBridgeFromMeta",
+        {
+        "toolMeta": tool_meta,
+        },
+    )
+
+
+async def evaluate_all_hosts(profiles: Sequence[HostCompatProfile | Mapping[str, Any]], tools_data: HostCompatToolsInput | None | Mapping[str, Any] | None = None, options: EvaluateAllHostsOptions | Mapping[str, Any] | None = None) -> Any:
+    """Calls ``functions.evaluateAllHosts`` on the driver."""
+    return await call_function(
+        "evaluateAllHosts",
+        {
+        "profiles": [coerce(item, (HostCompatProfile,)) for item in profiles],
+        "toolsData": coerce(tools_data, (HostCompatToolsInput,)),
+        "options": coerce(options, (EvaluateAllHostsOptions,)),
+        },
+    )
+
+
+async def evaluate_host_compat(requirements: ServerRequirements | Mapping[str, Any], profile: HostCompatProfile | Mapping[str, Any]) -> Any:
+    """Calls ``functions.evaluateHostCompat`` on the driver."""
+    return await call_function(
+        "evaluateHostCompat",
+        {
+        "requirements": coerce(requirements, (ServerRequirements,)),
+        "profile": coerce(profile, (HostCompatProfile,)),
+        },
+    )
+
+
 async def evaluate_tool_calls(expected: Sequence[EvalToolCall | Mapping[str, Any]], actual: Sequence[EvalToolCall | Mapping[str, Any]], options: EvaluateToolCallsOptions | Mapping[str, Any] | None = None) -> Any:
     """Calls ``functions.evaluateToolCalls`` on the driver."""
     return await call_function(
@@ -3177,6 +3378,26 @@ async def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mappin
     )
 
 
+async def scan_widget_meta(meta: Any | None = None) -> Any:
+    """Calls ``functions.scanWidgetMeta`` on the driver."""
+    return await call_function(
+        "scanWidgetMeta",
+        {
+        "meta": meta,
+        },
+    )
+
+
+async def scan_widget_source(source: str) -> Any:
+    """Calls ``functions.scanWidgetSource`` on the driver."""
+    return await call_function(
+        "scanWidgetSource",
+        {
+        "source": source,
+        },
+    )
+
+
 async def start_events_conformance_receiver(options: EventsConformanceReceiverOptions | Mapping[str, Any] | None = None) -> Any:
     """Calls ``functions.startEventsConformanceReceiver`` on the driver."""
     return await call_function(
@@ -3221,6 +3442,10 @@ async def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any
 DRAFT_PROFILE_ID: Any = _json.loads("\"draft@28ec35e\"")
 
 
+#: ``HostCompatBridge`` from ``@mcpjam/sdk``, as data.
+HostCompatBridge: Any = _json.loads("{\"MCP_APPS\":\"mcp-apps\",\"OPENAI_SDK\":\"openai-sdk\",\"OPENAI_SDK_AND_MCP_APPS\":\"openai-sdk-and-mcp-apps\"}")
+
+
 #: ``MCP_APPS_READINESS_IDS`` from ``@mcpjam/sdk``, as data.
 MCP_APPS_READINESS_IDS: Any = _json.loads("[\"apps-readiness-deprecated-resource-uri\",\"apps-readiness-listed-ui-mime-type\"]")
 
@@ -3230,4 +3455,4 @@ STANDARD_CHECKS: Any = _json.loads("[{\"id\":\"connection.success\",\"name\":\"S
 
 
 #: The module-level functions above; the sync API mirrors each one.
-FUNCTIONS = ("all_gating_evaluators_passed", "apply_subscription_patch", "compute_binding_key", "create_custom_provider", "create_manager_push_port", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_conformance", "run_event_step", "run_events_conformance", "run_suite_file", "start_events_conformance_receiver", "supported_reasoning_efforts", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")
+FUNCTIONS = ("all_gating_evaluators_passed", "apply_subscription_patch", "compute_binding_key", "create_custom_provider", "create_manager_push_port", "derive_server_requirements", "detect_host_compat_bridge_from_meta", "evaluate_all_hosts", "evaluate_host_compat", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_conformance", "run_event_step", "run_events_conformance", "run_suite_file", "scan_widget_meta", "scan_widget_source", "start_events_conformance_receiver", "supported_reasoning_efforts", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")
