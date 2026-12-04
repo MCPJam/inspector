@@ -17,6 +17,11 @@
       "import": "./dist/internal/telemetry.js",
       "default": "./dist/internal/telemetry.js"
     },
+    "./internal/context-compaction": {
+      "types": "./dist/context-compaction/index.d.ts",
+      "import": "./dist/context-compaction/index.js",
+      "default": "./dist/context-compaction/index.js"
+    },
     "./internal/deployment": {
       "types": "./dist/internal/deployment.d.ts",
       "import": "./dist/internal/deployment.js",

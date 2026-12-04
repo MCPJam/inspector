@@ -10461,6 +10461,25 @@
                       ]
                     }
                   },
+                  "insufficientScopeProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "scope": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "additionalProperties": false
+                  },
                   "onProgress": {
                     "$ref": "#/$defs/CallbackRef"
                   }
@@ -18743,6 +18762,25 @@
                       ]
                     }
                   },
+                  "insufficientScopeProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "scope": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "additionalProperties": false
+                  },
                   "onProgress": {
                     "$ref": "#/$defs/CallbackRef"
                   }
@@ -18933,6 +18971,25 @@
                           "readiness-oauth-iss-advertised"
                         ]
                       }
+                    },
+                    "insufficientScopeProbe": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "scope": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "additionalProperties": false
                     },
                     "onProgress": {
                       "$ref": "#/$defs/CallbackRef"
@@ -19210,6 +19267,25 @@
                     "readiness-oauth-iss-advertised"
                   ]
                 }
+              },
+              "insufficientScopeProbe": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "additionalProperties": false
               },
               "onProgress": {
                 "$ref": "#/$defs/CallbackRef"

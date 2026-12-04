@@ -76,6 +76,7 @@ import { runHarnessTurn } from "./harness/run-harness-turn.js";
 import type { TrustedHarnessSandboxBinding } from "./harness/resolve-sandbox.js";
 import type { HarnessCallerSessionCommitPayload } from "./harness/harness-session-state.js";
 import { classifyStreamTurnResult, type TurnDispatchState, type TurnResult } from "./turn-result";
+import type { InterruptedTurnLease } from "../services/hosted-interrupted-chat-save.js";
 import type { ExecutionScope } from "./execution-scope.js";
 import {
   httpStatusOrUndefined,
@@ -512,6 +513,8 @@ export interface MCPJamToolResultEvent {
   rawResult?: unknown;
   /** `true` when the tool execution returned an error result (vs. an OK output). */
   isError: boolean;
+  /** Synthetic denial or rejected input for a call known not to have run. */
+  notDispatched?: true;
   stepIndex: number;
   promptIndex: number;
   serverId: string | undefined;
@@ -1404,7 +1407,9 @@ export interface MCPJamHandlerOptions {
     // to apply atomically with the transcript via /ingest-chat.
     harnessSessionCommit?: HarnessCallerSessionCommitPayload,
     turnResult?: TurnResult,
+    interruptedLease?: InterruptedTurnLease,
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
+  onInterruptedSaveSkipped?: (requestId: string) => Promise<void> | void;
   onStreamComplete?: (turnResult?: TurnResult) => Promise<void> | void;
   /** Starts log delivery only after the harness's MCP route and owner scopes are fixed. */
   onHarnessMcpReady?: (scopeIds?: Record<string, string>) => void;
@@ -3076,6 +3081,7 @@ async function emitToolResults(
   // still fire unchanged. PR 14: a returned promise is awaited so the
   // eval render hook completes before the engine's next step.
   onToolResult?: (event: MCPJamToolResultEvent) => void | Promise<void>,
+  notDispatched?: true,
 ): Promise<void> {
   for (const msg of newMessages) {
     if (msg?.role === "tool") {
@@ -3168,7 +3174,8 @@ async function emitToolResults(
                   // eval widget render hook; absent on parts without the
                   // `result:` UI-hydration extra.
                   rawResult: (part as { result?: unknown }).result,
-                  isError: part.output?.type === "error-text",
+                  isError: part.output?.type === "error-text" || part.output?.type === "error-json",
+                  ...(notDispatched && { notDispatched }),
                   stepIndex,
                   promptIndex: traceTurn.promptIndex,
                   serverId,
@@ -3618,6 +3625,7 @@ async function handlePendingApprovals(
                 value: denialText,
               },
               isError: true,
+              notDispatched: true,
               stepIndex,
               promptIndex: traceTurn.promptIndex,
               serverId: undefined,
@@ -3819,6 +3827,7 @@ async function settleSuspendedSignInHistoryToolCalls(args: {
     args.traceTurn,
     args.stepIndex,
     args.onToolResult,
+    true,
   );
 }
 
@@ -4677,6 +4686,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           traceTurn,
           stepIndex,
           onToolResult,
+          true,
         );
       }
       // Fall through to the normal tool-execution branch below so
@@ -5439,8 +5449,10 @@ export async function runChatEngineLoop(
   } = options;
   const operationResume = scopeStepUpResume ?? mrtrResume;
   let currentTurnHasToolResult = false;
+  let currentTurnHasUncertainToolResult = false;
   const onToolResult = (event: MCPJamToolResultEvent) => {
     currentTurnHasToolResult ||= !event.isError;
+    currentTurnHasUncertainToolResult ||= event.isError && !event.notDispatched;
     return forwardedOnToolResult?.(event);
   };
   // Typed settings and origin are authoritative on every step.
@@ -6245,6 +6257,7 @@ export async function runChatEngineLoop(
         scopeStepUpDispatch,
         unresolvedToolCalls,
         hasToolResult: currentTurnHasToolResult,
+        hasUncertainToolResult: currentTurnHasUncertainToolResult,
       });
       // A handled failure has a settled trace and a failed disposition. An
       // aborted stream has partial history and follows its cancellation path.
