@@ -1,0 +1,47 @@
+---
+name: review-an-mcp-run
+description: Help a person review a finished MCPJam eval run of an MCP server. Read a queue of its sessions as files, note what went wrong in each, group the notes into proposed findings, and leave every accept or dismiss to the person. Use when connected to MCPJam and asked to review a run, find what is wrong with a server from its sessions, or turn failures into findings.
+---
+
+# review-an-mcp-run
+
+A review turns one finished eval run into findings a person accepted. You do the reading and the grouping. The person decides. You never accept or dismiss a finding: no tool lets you, and the person's decision is what a climb aims at next.
+
+## Tools and commands
+
+| Step | MCP tool | CLI |
+|---|---|---|
+| Get the queue | `get_review_queue` | `mcpjam cloud review queue --run <run>` |
+| Export the sessions | `request_session_export`, then `get_session_export` | `mcpjam cloud sessions export --eval-run <run> --out <file>.jsonl` |
+| Write a note | `add_session_note` | `mcpjam cloud review note --session <session> --body <text> [--anchor <json>]` |
+| Read notes | `list_session_notes` | `mcpjam cloud review notes --run <run>` |
+| Propose findings | `propose_findings` | `mcpjam cloud review propose --run <run> --findings-file <file>` |
+| Read findings | `list_review_findings` | `mcpjam cloud review findings --run <run>`, or `--accepted` |
+
+Add `--format json` to read CLI output as JSON. When you sign in with an API key in the environment rather than `mcpjam cloud login`, the CLI's help leaves the review commands out. They still run.
+
+## The loop
+
+1. **Get the queue.** It returns up to 30 sessions chosen to cover the run, each with a digest (the request, the tool calls in order, the error) and why it was picked:
+   - `group`: a typical failure from a group of similar failures.
+   - `spread`: a failure picked across cases and environments, when the run has no failure groups yet.
+   - `same_case`: a passing session of a failing case, for contrast.
+   - `random`: picked at random.
+2. **Read the sessions as files.** Export the run's sessions: one JSON line per session, with `session.id` (the id notes use), `source` (the case title and result), `messages` and `toolCalls`. Agents that read sessions as files read every one of them; agents that read through tools one call at a time skipped most. Read each queued session in full before you write about it.
+3. **Write one note per thing you saw.** Anchor it where it happened: `{"kind":"session"}`, `{"kind":"turn","promptIndex":0}`, `{"kind":"tool","toolName":"search"}`, or `{"kind":"missing","expected":"search"}` for something that should have happened and did not. Say what happened, not why. A passing session can have a note too, for example a correct answer that cost five tool calls. Use the kind `nothing_to_note` for a session you read that needs no note.
+4. **Group the notes.** Put notes that show the same failure together. Name each group in a few words and define it in one sentence a person could check against a new session. Prefer a few groups that hold up over many small ones.
+5. **Propose.** Send the groups as findings: `[{"title":"...","definition":"...","noteIds":[...],"sessionIds":[...]}]`. They show up in the run's Review tab as proposed by an agent.
+6. **Hand over.** Tell the person how many sessions you read, the findings you proposed and how many sessions each covers, and which of MCPJam's own suggestions (in the run's findings) you think are wrong and why. Then stop. In the app, the person accepts or dismisses each one and says where its fix belongs: the server, the client, the test, or not known.
+
+## What a session cannot show you
+
+- A failure that leaves nothing in a session: a tool that answers for the wrong project, a filter it ignores. If you suspect one, say so and suggest a test that calls the tool with a wrong input.
+- The JSON-RPC messages. A transcript that says "Request timed out" does not say whether the server was still working or the client gave up. Do not guess; say it is unknown.
+- An iteration that errored before its checks ran (a provider error, a prompt that overflowed the model's context) is recorded as an error, not a failure. Note what caused it; it is often a server finding, such as a tool that returns far more text than a model can read.
+
+## Rules
+
+- Never decide. Never write that a finding is accepted.
+- MCPJam's suggestions are guesses. Check each against the sessions before you agree with it.
+- A case that is too strict is a real finding, but its fix belongs to the test. Say so in its definition.
+- Keep notes short and factual. One note, one thing.
