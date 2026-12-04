@@ -17,7 +17,7 @@ import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { create as createTar } from "tar";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as packDigests from "../pack-digests.generated.js";
@@ -187,7 +187,7 @@ const OPENSSL = (() => {
   }
 })();
 
-describe.skipIf(!OPENSSL || process.platform === "win32")("behind a proxy with a custom CA", () => {
+describe.skipIf(!OPENSSL)("behind a proxy with a custom CA", () => {
   it("installs over HTTPS through a CONNECT proxy, trusting the CA from NODE_EXTRA_CA_CERTS", async () => {
     // A private CA and a certificate for `packs.corp.test` it signed.
     const pki = join(base, "pki");
@@ -230,7 +230,7 @@ describe.skipIf(!OPENSSL || process.platform === "win32")("behind a proxy with a
       const stem = packAssetStem("claude-code", packPlatformKey(), NEW);
       const here = dirname(fileURLToPath(import.meta.url));
       const script = join(base, "install-through-proxy.mts");
-      const fromHere = (relative: string) => JSON.stringify(resolve(here, relative));
+      const fromHere = (relative: string) => JSON.stringify(pathToFileURL(resolve(here, relative)).href);
       await writeFile(
         script,
         `
