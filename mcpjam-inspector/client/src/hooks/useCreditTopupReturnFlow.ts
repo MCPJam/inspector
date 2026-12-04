@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { track } from "@/lib/analytics";
 
@@ -126,16 +126,36 @@ export function useCreditTopupReturnFlowBilling({
   const [awaitingSessionId, setAwaitingSessionId] = useState<string | null>(
     null,
   );
+  // Clearing awaitingSessionId re-runs the effect, which must not handle the
+  // same return again if the URL still carries its params.
+  const handledReturnRef = useRef(false);
   const { entries } = usePaymentsHistory(
     awaitingSessionId ? organizationId : null,
   );
 
   useEffect(() => {
-    if (!enabled) return;
+    // The return's params are already stripped while its grant is awaited.
+    if (awaitingSessionId) {
+      if (
+        entries?.some(
+          (entry) =>
+            entry.sessionId === awaitingSessionId &&
+            entry.status === "succeeded",
+        )
+      ) {
+        setAwaitingSessionId(null);
+        toast.success(TOPUP_RETURN_SUCCESS_MESSAGE, {
+          id: TOPUP_RETURN_TOAST_ID,
+        });
+      }
+      return;
+    }
+    if (!enabled || handledReturnRef.current) return;
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const topupParam = params.get("topup");
     if (topupParam !== "success" && topupParam !== "cancelled") return;
+    handledReturnRef.current = true;
     const sessionId = params.get("session_id");
 
     params.delete("topup");
@@ -162,20 +182,5 @@ export function useCreditTopupReturnFlowBilling({
       location: "credit_topup_return_billing",
       organization_id: organizationId,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, organizationId]);
-
-  useEffect(() => {
-    if (
-      !awaitingSessionId ||
-      !entries?.some(
-        (entry) =>
-          entry.sessionId === awaitingSessionId && entry.status === "succeeded",
-      )
-    ) {
-      return;
-    }
-    setAwaitingSessionId(null);
-    toast.success(TOPUP_RETURN_SUCCESS_MESSAGE, { id: TOPUP_RETURN_TOAST_ID });
-  }, [awaitingSessionId, entries]);
+  }, [enabled, organizationId, awaitingSessionId, entries]);
 }

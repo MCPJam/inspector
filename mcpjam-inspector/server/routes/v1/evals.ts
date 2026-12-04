@@ -1721,9 +1721,10 @@ async function readResumeSourceRun(
  * The target a resume that names none runs on, picked the way the backend's
  * `resumeTargetOf` picks it: the source run's environment, launched like an
  * ephemeral one when the suite no longer lists it, or the source run's host
- * while it is one of several still attached. A host run whose host the suite
- * no longer runs on is refused. This route connects the run's
- * servers before the backend sees the launch, so it has to agree.
+ * while it is one of several still attached or the source launch named it.
+ * A host run whose host the suite no longer runs on is refused. This route
+ * connects the run's servers before the backend sees the launch, so it has to
+ * agree.
  */
 function resumeTargetFor(
   suite: SuiteDoc,
@@ -1776,7 +1777,9 @@ function resumeTargetFor(
       },
     );
   }
-  return hostIds.length > 1 ? { namedHostId: String(hostId) } : {};
+  return hostIds.length > 1 || sourceRun.namedHostRequested === true
+    ? { namedHostId: String(hostId) }
+    : {};
 }
 
 /**
