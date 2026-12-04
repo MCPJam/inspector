@@ -13,18 +13,8 @@ import type { McpProtocolVersion } from "../mcp-client-manager/mcp-protocol-vers
 import type { Tool } from "@modelcontextprotocol/client";
 import type { MCPLoggingCapabilityProbe } from "./logging-capability-probe.js";
 import type { MCPPromptOverride } from "./prompt-override-types.js";
-
-export const MCP_CHECK_CATEGORIES = [
-  "core",
-  "protocol",
-  "tools",
-  "prompts",
-  "resources",
-  "security",
-  "transport",
-] as const;
-
-export type MCPCheckCategory = (typeof MCP_CHECK_CATEGORIES)[number];
+import type { MCPCheckCategory } from "./check-categories.js";
+export { MCP_CHECK_CATEGORIES, type MCPCheckCategory } from "./check-categories.js";
 
 export const MCP_CHECK_IDS = [
   "server-initialize",

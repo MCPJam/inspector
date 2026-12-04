@@ -6,8 +6,6 @@ import {
 } from "@mcpjam/sdk/browser";
 import {
   conformanceSuiteConfigs,
-  decodeStoredProbes,
-  encodeStoredProbes,
   isSelected,
   probesAfterRun,
   protocolProbeFields,
@@ -20,6 +18,10 @@ import {
   type ConformanceProbes,
   type ConformanceSelection,
 } from "../conformance-settings";
+import {
+  decodeStoredProbes,
+  encodeStoredProbes,
+} from "../conformance-stored-probes";
 
 const echo = { toolName: "echo", arguments: { text: "hi" } };
 const createTask = { toolName: "create_task", arguments: { n: 1 } };
