@@ -367,43 +367,43 @@ export function SuiteRunReviewContent({
         }}
       >
         <SheetHeader className="border-b border-border px-6 py-4 pr-12">
-          <div className="flex min-w-0 items-start justify-between gap-3">
-            <SheetTitle className="min-w-0 break-words text-lg tracking-tight">
-              {isCaseRun ? "Set up run" : `Set up run · ${suite.name}`}
-            </SheetTitle>
-            {onEditSettings && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 shrink-0 px-2 text-muted-foreground"
-                disabled={starting}
-                onClick={() => {
-                  onClose();
-                  onEditSettings();
-                }}
-              >
-                <Settings2 className="size-4" aria-hidden />
-                Suite settings
-              </Button>
-            )}
-          </div>
+          <SheetTitle className="break-words text-lg tracking-tight">
+            {isCaseRun ? "Set up run" : `Set up run · ${suite.name}`}
+          </SheetTitle>
           {isCaseRun && (
             <p className="text-sm text-muted-foreground">
               {caseTitle || "Untitled test case"}
             </p>
           )}
-          {scopedPreflight?.serverNames?.length ? (
-            <span
-              className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm"
-              data-testid="run-review-servers"
-            >
-              {scopedPreflight.serverNames.map((name, index) => (
-                <span key={name} className="inline-flex min-w-0 items-center gap-2">
-                  {index > 0 ? <span aria-hidden className="text-muted-foreground">·</span> : null}
-                  <ServerLabel name={name} />
-                </span>
-              ))}
-            </span>
+          {scopedPreflight?.serverNames?.length || onEditSettings ? (
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
+              <span
+                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+                data-testid="run-review-servers"
+              >
+                {scopedPreflight?.serverNames?.map((name, index) => (
+                  <span key={name} className="inline-flex min-w-0 items-center gap-2">
+                    {index > 0 ? <span aria-hidden className="text-muted-foreground">·</span> : null}
+                    <ServerLabel name={name} />
+                  </span>
+                ))}
+              </span>
+              {onEditSettings && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-muted-foreground"
+                  disabled={starting}
+                  onClick={() => {
+                    onClose();
+                    onEditSettings();
+                  }}
+                >
+                  <Settings2 className="size-4" aria-hidden />
+                  Suite settings
+                </Button>
+              )}
+            </div>
           ) : null}
         </SheetHeader>
         <div className="flex-1 space-y-5 overflow-y-auto p-6">

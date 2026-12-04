@@ -394,22 +394,24 @@ describe("suite run review", () => {
     expect(onEditSettings).toHaveBeenCalledOnce();
   });
 
-  it("keeps Suite settings beside the title when no servers are listed", () => {
+  it("keeps Suite settings on the row naming the servers", () => {
     render(
       <SuiteRunReview
-        suite={suite}
+        suite={{ ...suite, projectId: undefined }}
         cases={cases}
         environments={environments}
         hostNamesById={names}
+        preflight={{ disconnected: [], removed: [], refused: [], disabledProviders: [],
+          serverNames: ["everything"], serverName: (ref) => ref }}
         onStart={vi.fn()}
         onClose={vi.fn()}
         onEditSettings={vi.fn()}
       />,
     );
-    const title = screen.getByRole("heading", { name: "Set up run · Checkout" });
-    expect(title.parentElement).toContainElement(
+    const servers = screen.getByTestId("run-review-servers");
+    expect(servers).toHaveTextContent("everything");
+    expect(servers.parentElement).toContainElement(
       screen.getByRole("button", { name: "Suite settings" }),
     );
-    expect(screen.queryByTestId("run-review-servers")).toBeNull();
   });
 });

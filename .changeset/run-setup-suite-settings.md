@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Keep Suite settings beside the title in the run setup sheet, and name the servers an SDK suite reports there even when none is saved in the project.
+Name the servers an SDK suite reports in the run setup sheet, even when none is saved in the project.
