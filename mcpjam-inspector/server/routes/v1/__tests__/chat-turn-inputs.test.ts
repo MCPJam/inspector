@@ -132,7 +132,7 @@ describe("API turn form inputs", () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
-  it("awaits a cold connection before resuming the original turn with a corrected answer", async () => {
+  it.each([1, "invalid-output"] as const)("awaits a cold connection and validates resumed output %s", async (written) => {
     const resume = {
       turnId: "turn", sessionId: "session", hostConfigId: "config",
       executionOwnerToken: "worker", resumeRequestJson: "{}",
@@ -153,7 +153,7 @@ describe("API turn form inputs", () => {
         },
       },
     };
-    const resultPayload = { content: [], structuredContent: { written: 1 } };
+    const resultPayload = { content: [], structuredContent: { written } };
     const wire = vi.fn<typeof fetch>(async (_url, init) => {
       if (typeof init?.body !== "string") return new Response(null, { status: 405 });
       const request = JSON.parse(init.body);
@@ -178,6 +178,9 @@ describe("API turn form inputs", () => {
           inputSchema: {
             type: "object",
             properties: { region: { type: "string", "x-mcp-header": "Region" } },
+          },
+          outputSchema: {
+            type: "object", properties: { written: { type: "number" } }, required: ["written"],
           },
         }] },
       });
@@ -242,8 +245,13 @@ describe("API turn form inputs", () => {
         const leg = await driveLeg(operation, {
           profile: { action: "accept", content: { name: "Ada" } },
         });
-        expect(leg).toMatchObject({ status: "complete", result: resultPayload });
-        return { outcome: "completed", result: resultPayload };
+        if (written === 1) {
+          expect(leg).toMatchObject({ status: "complete", result: resultPayload });
+        } else {
+          expect(leg).toMatchObject({ status: "complete", result: { isError: true } });
+          expect(JSON.stringify(leg)).not.toContain(written);
+        }
+        return { outcome: "completed" };
       });
       return { manager };
     });

@@ -1,5 +1,6 @@
 import type { Context, Hono } from "hono";
 import { makeFunctionReference } from "convex/server";
+import type { CallToolResult } from "@modelcontextprotocol/client";
 import { resumeInputRequiredOperation } from "@mcpjam/sdk";
 import { z } from "zod";
 import { WEB_CALL_TIMEOUT_MS } from "../../config.js";
@@ -155,20 +156,36 @@ async function driveFormRound(c: Context, target: ResumeTarget, input: z.infer<t
           serverId, name, toolArguments, requestOptions,
         );
         const resumeWith = (headers: Record<string, string>) =>
-          resumeInputRequiredOperation(client, state, responses, {
+          resumeInputRequiredOperation<CallToolResult>(client, state, responses, {
             requestOptions: { ...requestOptions, headers },
             signal: requestOptions.signal,
             selectFormSchema: selectLocalMrtrSchema,
             validateContent: validateLocalMrtrAnswer,
           });
+        let leg;
         try {
-          return await resumeWith(headers);
+          leg = await resumeWith(headers);
         } catch (error) {
           const refreshed = await manager.mrtrToolParamHeadersAfterMismatch(
             serverId, name, toolArguments, { error, headers }, requestOptions,
           );
           if (refreshed === undefined) throw error;
-          return await resumeWith(refreshed);
+          leg = await resumeWith(refreshed);
+        }
+        if (leg.status === "input_required") return leg;
+        try {
+          await manager.assertMrtrToolOutputSchema(serverId, name, leg.result);
+          return leg;
+        } catch {
+          // The server completed this call. Deliver a tool error on the same
+          // call instead of saving the invalid payload or retrying a write.
+          return {
+            status: "complete",
+            result: {
+              isError: true,
+              content: [{ type: "text", text: "The tool result did not match its output schema." }],
+            },
+          };
         }
       },
     });
