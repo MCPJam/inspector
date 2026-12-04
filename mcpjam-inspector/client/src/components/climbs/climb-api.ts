@@ -64,10 +64,16 @@ export type ClimbDetail = {
   rounds: Round[];
 };
 
+/** A climb as the list returns it. Older backends send neither count. */
+export type ClimbListItem = ClimbDoc & {
+  baselineRunNumber?: number;
+  changeRounds?: number;
+};
+
 export const listClimbs = makeFunctionReference<
   "query",
   { projectId: string },
-  ClimbDoc[]
+  ClimbListItem[]
 >("climbs:listForProject");
 
 export const getClimb = makeFunctionReference<

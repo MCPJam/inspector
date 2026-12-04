@@ -5,9 +5,13 @@ import type { ClimbDetail, ClimbDoc } from "../climb-api";
 
 const data: Record<string, unknown> = {};
 const mutations: Record<string, ReturnType<typeof vi.fn>> = {};
+const queries: [string, unknown][] = [];
 
 vi.mock("convex/react", () => ({
-  useQuery: (ref: never) => data[getFunctionName(ref)],
+  useQuery: (ref: never, args: unknown) => {
+    queries.push([getFunctionName(ref), args]);
+    return args === "skip" ? undefined : data[getFunctionName(ref)];
+  },
   useMutation: (ref: never) => (mutations[getFunctionName(ref)] ??= vi.fn()),
 }));
 vi.mock("@/lib/app-navigation", async (orig) => ({
@@ -91,6 +95,7 @@ const detail: ClimbDetail = {
 beforeEach(() => {
   for (const k of Object.keys(data)) delete data[k];
   for (const k of Object.keys(mutations)) delete mutations[k];
+  queries.length = 0;
   data["servers:getProjectServers"] = [{ _id: "srv1", name: "Acme server" }];
 });
 
@@ -109,6 +114,14 @@ describe("ClimbList", () => {
     expect(screen.getByText("Acme server")).toBeTruthy();
     expect(screen.getByText("2 rounds")).toBeTruthy();
     expect(screen.getByText("Round 1")).toBeTruthy();
+  });
+
+  it("names the baseline run and counts rounds from the list, with no query per climb", () => {
+    data["climbs:listForProject"] = [{ ...climb, baselineRunNumber: 12, changeRounds: 3 }];
+    render(<ClimbList projectId="p1" />);
+    expect(screen.getByText("Run #12")).toBeTruthy();
+    expect(screen.getByText("3 rounds")).toBeTruthy();
+    expect(queries.filter(([name, args]) => name === "climbs:get" && args !== "skip")).toEqual([]);
   });
 });
 

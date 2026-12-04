@@ -17,6 +17,7 @@ import {
   getProjectServers,
   listClimbs,
   type ClimbDoc,
+  type ClimbListItem,
 } from "./climb-api";
 import { roundsLabel, runPath } from "./climb-format";
 
@@ -26,10 +27,15 @@ export const STATE_WORD: Record<ClimbDoc["state"], string> = {
   stopped: "Stopped",
 };
 
-function ClimbRow({ climb, server }: { climb: ClimbDoc; server?: string }) {
+function ClimbRow({ climb, server }: { climb: ClimbListItem; server?: string }) {
   const navigate = useAppNavigate();
-  // Rounds so far come from the climb itself; the list query returns no count.
-  const detail = useQuery(getClimb, { climbId: climb._id });
+  // The list counts the rounds; only an older backend leaves it to the climb itself.
+  const detail = useQuery(
+    getClimb,
+    climb.changeRounds === undefined ? { climbId: climb._id } : "skip",
+  );
+  const changes =
+    climb.changeRounds ?? detail?.rounds.filter((r) => r.kind === "change").length;
   const open = () => navigate(`/climbs/${climb._id}`);
   return (
     <TableRow
@@ -49,17 +55,15 @@ function ClimbRow({ climb, server }: { climb: ClimbDoc; server?: string }) {
             navigate(runPath(climb.suiteId, climb.baselineRunId));
           }}
         >
-          Baseline run
+          {climb.baselineRunNumber === undefined
+            ? "Baseline run"
+            : `Run #${climb.baselineRunNumber}`}
         </a>
       </TableCell>
       <TableCell>
         <Badge variant="outline">{STATE_WORD[climb.state]}</Badge>
       </TableCell>
-      <TableCell>
-        {detail
-          ? roundsLabel(detail.rounds.filter((r) => r.kind === "change").length)
-          : "..."}
-      </TableCell>
+      <TableCell>{changes === undefined ? "..." : roundsLabel(changes)}</TableCell>
       <TableCell>
         {climb.bestRound === undefined ? "None yet" : `Round ${climb.bestRound}`}
       </TableCell>
