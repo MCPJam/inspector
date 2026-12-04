@@ -215,7 +215,14 @@ export function TrialScorecardRow({
               </span>
             ) : null}
           </h4>
-          <ResultBadge tone={glyph.badgeTone ?? "neutral"}>
+          <ResultBadge
+            tone={
+              glyph.badgeTone ??
+              (!withheld && row.result.state === "error"
+                ? "warning"
+                : "neutral")
+            }
+          >
             {withheld ? "Hidden" : glyph.label}
           </ResultBadge>
         </div>

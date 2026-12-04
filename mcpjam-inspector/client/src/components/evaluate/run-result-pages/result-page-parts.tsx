@@ -42,7 +42,7 @@ export function IterationResultBadge({
     ? "passed"
     : ["failed", "timed_out", "setup_failed"].includes(result)
       ? "failed"
-      : result === "pending"
+      : result === "pending" || result === "left_recording"
         ? "warning"
         : "neutral";
   return (

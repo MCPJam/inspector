@@ -63,6 +63,26 @@ describe("Scorecard report", () => {
     expect(screen.getByText("No observation recorded.")).toBeVisible();
     expect(screen.queryByText("No reason recorded.")).toBeNull();
   });
+  it("keeps the warning tone on a check that could not be evaluated", () => {
+    render(
+      <ul>
+        <TrialScorecardRow
+          row={{
+            ...check,
+            result: {
+              state: "error",
+              source: "scoreRow",
+              reason: "Timed out.",
+            },
+          }}
+          layout="report"
+        />
+      </ul>,
+    );
+    expect(screen.getByText("Could not be evaluated")).toHaveClass(
+      "bg-warning/20",
+    );
+  });
   it("withholds the judge's reason and evidence during blind review but retains its controls", () => {
     render(
       <ul>
