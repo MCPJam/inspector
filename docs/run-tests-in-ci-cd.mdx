@@ -193,7 +193,7 @@ Replace `https://mcp.example.com/mcp` with your MCP app server’s HTTPS endpoin
 
     ```yaml .gitlab-ci.yml
     mcp-tool-tests:
-      image: node:22
+      image: node:24
       script:
         - npm ci
         - npm run test:mcp
