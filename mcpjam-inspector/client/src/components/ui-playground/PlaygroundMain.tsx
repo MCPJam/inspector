@@ -146,6 +146,7 @@ import { useBrowserToolIds } from "@/hooks/useBrowserToolIds";
  */
 import { useConversationTargetRestoration } from "@/hooks/use-conversation-target-restoration";
 import { playgroundSelection, usePlaygroundClientSession } from "@/hooks/use-playground-client-session";
+import { usePlaygroundElicitationOwners } from "@/hooks/use-playground-elicitation-owners";
 import { useAppStepRecording, useDecisionRecording } from "@/hooks/use-decision-recording";
 
 import {
@@ -2975,6 +2976,16 @@ export function PlaygroundMain({
   const [settledCompareTurns, setSettledCompareTurns] = useState<
     Record<string, { chatSessionId: string; messages: UIMessage[] }>
   >({});
+  const {
+    activeOwners: playgroundElicitationOwners,
+    chatSessionIds: playgroundElicitationChatSessionIds,
+    onCompareOwnerChange: handleCompareElicitationOwnerChange,
+    onCompareChatSessionChange: handleCompareElicitationChatSessionChange,
+  } = usePlaygroundElicitationOwners({
+    chatSessionId,
+    compareMode: isCompareMode,
+    messages,
+  });
   const handleCompareTurnSettled = useCallback(
     (compareId: string, laneSessionId: string, laneMessages: UIMessage[]) =>
       setSettledCompareTurns((prev) => {
@@ -7936,6 +7947,8 @@ export function PlaygroundMain({
                           compareEnterVersion={1}
                           compareEnterMessages={compareTranscriptsRef.current[clientTranscriptKey(column.compareId)] ?? []}
                           onTranscriptSync={handleClientTranscriptSync}
+                          onElicitationOwnerChange={handleCompareElicitationOwnerChange}
+                          onElicitationChatSessionChange={handleCompareElicitationChatSessionChange}
                           onTurnSettled={handleCompareTurnSettled}
                           showSenderAvatars={showSenderAvatars}
                           resolveSenderAvatar={resolveSenderAvatar}
@@ -8080,6 +8093,8 @@ export function PlaygroundMain({
                               compareAddColumnSeeds[compareId] ?? null
                             }
                             onTranscriptSync={handleMultiModelTranscriptSync}
+                            onElicitationOwnerChange={handleCompareElicitationOwnerChange}
+                            onElicitationChatSessionChange={handleCompareElicitationChatSessionChange}
                             onTurnSettled={handleCompareTurnSettled}
                             // Model-mode does NOT pass `hostSnapshot`. The
                             // card falls back to tab-root provider values
@@ -8282,7 +8297,11 @@ export function PlaygroundMain({
         }))}
         loading={elicitationResponding}
       />
-      <PlaygroundLocalElicitation enabled={!HOSTED_MODE} />
+      <PlaygroundLocalElicitation
+        activeOwners={playgroundElicitationOwners}
+        chatSessionIds={playgroundElicitationChatSessionIds}
+        enabled={!HOSTED_MODE}
+      />
       <UrlElicitationRequiredDialog
         key={urlElicitationRequired[0]?.toolCallId ?? "no-url-required"}
         event={urlElicitationRequired[0] ?? null}

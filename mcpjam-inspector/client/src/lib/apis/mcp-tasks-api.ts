@@ -412,12 +412,19 @@ async function getAllProgressLocal(
 }
 
 // Elicitation request received via SSE for task-related elicitations
+export type TaskElicitationOwner = {
+  chatSessionId: string;
+  turnId: string;
+  compareId?: string;
+};
+
 export interface TaskElicitationRequest {
   requestId: string;
   message: string;
   schema: unknown;
   timestamp: string;
   relatedTaskId?: string;
+  owner?: TaskElicitationOwner;
 }
 
 // Respond to a task-related elicitation via the global elicitation endpoint
@@ -426,13 +433,14 @@ export async function respondToTaskElicitation(
   requestId: string,
   action: "accept" | "decline" | "cancel",
   content?: Record<string, unknown>,
+  owner?: TaskElicitationRequest["owner"],
 ): Promise<{ ok: boolean }> {
   ensureLocalMode("Responding to server input requests isn’t available in MCPJam’s hosted web app. To use it, run npx @mcpjam/inspector@latest on your computer or use the MCPJam desktop app.");
 
   const res = await authFetch("/api/mcp/elicitation/respond", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ requestId, action, content }),
+    body: JSON.stringify({ requestId, action, content, owner }),
   });
 
   let body: any = null;

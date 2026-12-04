@@ -8,12 +8,24 @@ const elicitation = new Hono();
 
 // Track SSE subscribers
 const elicitationSubscribers = new Set<{
+  chatSessionIds?: ReadonlySet<string>;
   send: (event: unknown) => void;
   close: () => void;
 }>();
 
 function broadcastElicitation(event: unknown) {
+  const owner =
+    typeof event === "object" && event !== null
+      ? (event as { owner?: { chatSessionId?: unknown } }).owner
+      : undefined;
   for (const sub of Array.from(elicitationSubscribers)) {
+    if (
+      sub.chatSessionIds &&
+      (typeof owner?.chatSessionId !== "string" ||
+        !sub.chatSessionIds.has(owner.chatSessionId))
+    ) {
+      continue;
+    }
     try {
       sub.send(event);
     } catch {
@@ -27,9 +39,46 @@ function broadcastElicitation(event: unknown) {
 
 // Track which manager instances have had their callback registered
 const registeredManagers = new WeakSet<MCPClientManager>();
+export type LocalElicitationOwner = {
+  chatSessionId: string;
+  turnId: string;
+  compareId?: string;
+};
+
+export function resolveManagedElicitationOwner(
+  rawBody: Record<string, unknown>,
+  hostedChatSessionId: unknown,
+): LocalElicitationOwner {
+  const messages = Array.isArray(rawBody.messages) ? rawBody.messages : [];
+  const lastUserMessage = [...messages].reverse().find(
+    (message) =>
+      typeof message === "object" &&
+      message !== null &&
+      (message as { role?: unknown }).role === "user",
+  ) as { id?: unknown } | undefined;
+  const fallbackId = rawBody.harnessStartupRequestId ?? randomUUID();
+  const compareId = (rawBody.multiModel as { compareId?: unknown } | undefined)
+    ?.compareId;
+
+  return {
+    chatSessionId: String(
+      rawBody.chatSessionId ?? hostedChatSessionId ?? fallbackId,
+    ),
+    turnId:
+      typeof lastUserMessage?.id === "string"
+        ? lastUserMessage.id
+        : String(fallbackId),
+    ...(typeof compareId === "string" ? { compareId } : {}),
+  };
+}
+
+type PendingElicitationResponder = {
+  owner: LocalElicitationOwner;
+  respond: (response: ElicitResult) => boolean;
+};
 const pendingElicitationResponders = new Map<
   string,
-  (response: ElicitResult) => boolean
+  PendingElicitationResponder
 >();
 
 /**
@@ -129,6 +178,7 @@ type InProcessElicitationLifecycle = {
 
 function createLocalElicitationCallback(
   lifecycle: InProcessElicitationLifecycle,
+  owner: LocalElicitationOwner,
 ): ElicitationCallback {
   const pendingRequestIds = new Set<string>();
   return ({ requestId, serverId, message, schema, relatedTaskId, mode }) => {
@@ -172,6 +222,7 @@ function createLocalElicitationCallback(
     if (scopedRequestId) pendingRequestIds.add(scopedRequestId);
     const responseId = `local:${randomUUID()}`;
     let responder: ((response: ElicitResult) => boolean) | undefined;
+    let responderEntry: PendingElicitationResponder | undefined;
     const pending = new Promise<ElicitResult>((resolve, reject) => {
       let settled = false;
       responder = (response) => {
@@ -180,15 +231,17 @@ function createLocalElicitationCallback(
         resolve(response);
         return true;
       };
-      pendingElicitationResponders.set(responseId, responder);
+      responderEntry = { owner, respond: responder };
+      pendingElicitationResponders.set(responseId, responderEntry);
       lifecycle.pending.set(responseId, () => {
         if (settled) return;
-        if (pendingElicitationResponders.get(responseId) === responder) {
+        if (pendingElicitationResponders.get(responseId) === responderEntry) {
           pendingElicitationResponders.delete(responseId);
         }
         broadcastElicitation({
           type: "elicitation_aborted",
           requestId: responseId,
+          owner,
         });
         reject(new Error("The managed turn ended before elicitation completed"));
       });
@@ -200,10 +253,11 @@ function createLocalElicitationCallback(
         schema,
         timestamp: new Date().toISOString(),
         relatedTaskId,
+        owner,
       });
     });
     return pending.finally(() => {
-      if (responder && pendingElicitationResponders.get(responseId) === responder) {
+      if (responderEntry && pendingElicitationResponders.get(responseId) === responderEntry) {
         pendingElicitationResponders.delete(responseId);
       }
       lifecycle.pending.delete(responseId);
@@ -212,7 +266,10 @@ function createLocalElicitationCallback(
   };
 }
 
-function createInProcessElicitationSession(signal?: AbortSignal) {
+function createInProcessElicitationSession(
+  owner: LocalElicitationOwner,
+  signal?: AbortSignal,
+) {
   const pending = new Map<string, () => void>();
   let disposed = false;
   const dispose = () => {
@@ -229,7 +286,7 @@ function createInProcessElicitationSession(signal?: AbortSignal) {
     callback: createLocalElicitationCallback({
       pending,
       isDisposed: () => disposed,
-    }),
+    }, owner),
     dispose,
   };
 }
@@ -239,14 +296,16 @@ export function resolveManagedElicitation({
   clientCapabilities,
   hostedCallback,
   abortSignal,
+  owner,
 }: {
   hosted: boolean;
   clientCapabilities?: Record<string, unknown>;
   hostedCallback?: ElicitationCallback;
   abortSignal?: AbortSignal;
+  owner: LocalElicitationOwner;
 }) {
   if (hosted) return { clientCapabilities, callback: hostedCallback };
-  const session = createInProcessElicitationSession(abortSignal);
+  const session = createInProcessElicitationSession(owner, abortSignal);
   return {
     clientCapabilities: narrowElicitationToLocalSupport(clientCapabilities),
     callback: session.callback,
@@ -344,6 +403,19 @@ elicitation.use("*", async (c, next) => {
 
 // SSE stream for elicitation events
 elicitation.get("/stream", async (c) => {
+  const rawChatSessionIds = c.req.query("chatSessionIds");
+  let chatSessionIds: Set<string> | undefined;
+  if (rawChatSessionIds !== undefined) {
+    try {
+      const parsed: unknown = JSON.parse(rawChatSessionIds);
+      chatSessionIds =
+        Array.isArray(parsed) && parsed.every((value) => typeof value === "string")
+          ? new Set(parsed)
+          : new Set();
+    } catch {
+      chatSessionIds = new Set();
+    }
+  }
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -366,7 +438,7 @@ elicitation.get("/stream", async (c) => {
       // Initial retry suggestion
       controller.enqueue(encoder.encode(`retry: 1500\n\n`));
 
-      const subscriber = { send, close };
+      const subscriber = { send, close, ...(chatSessionIds ? { chatSessionIds } : {}) };
       elicitationSubscribers.add(subscriber);
 
       // On client disconnect
@@ -393,10 +465,11 @@ elicitation.get("/stream", async (c) => {
 elicitation.post("/respond", async (c) => {
   try {
     const body = await readRequestJson(c);
-    const { requestId, action, content } = body as {
+    const { requestId, action, content, owner } = body as {
       requestId: string;
       action: "accept" | "decline" | "cancel";
       content?: Record<string, unknown>;
+      owner?: LocalElicitationOwner;
     };
     if (!requestId || !action) {
       return c.json({ error: "Missing requestId or action" }, 400);
@@ -408,16 +481,27 @@ elicitation.post("/respond", async (c) => {
         : { action };
 
     const pendingResponder = pendingElicitationResponders.get(requestId);
+    const ownerMatches = (expected: LocalElicitationOwner) =>
+      owner?.chatSessionId === expected.chatSessionId &&
+      owner.turnId === expected.turnId &&
+      owner.compareId === expected.compareId;
     const ok = pendingResponder
-      ? pendingResponder(response)
-      : c.mcpClientManager.respondToElicitation(requestId, response);
+      ? ownerMatches(pendingResponder.owner) &&
+        pendingResponder.respond(response)
+      : requestId.startsWith("local:")
+        ? false
+        : c.mcpClientManager.respondToElicitation(requestId, response);
     if (!ok) {
       return c.json({ error: "Unknown or expired requestId" }, 404);
     }
     pendingElicitationResponders.delete(requestId);
 
     // Optional: notify completion
-    broadcastElicitation({ type: "elicitation_complete", requestId });
+    broadcastElicitation({
+      type: "elicitation_complete",
+      requestId,
+      ...(pendingResponder ? { owner: pendingResponder.owner } : {}),
+    });
 
     return c.json({ ok: true });
   } catch (e: any) {

@@ -8,9 +8,16 @@ import {
 } from "../elicitation.js";
 import elicitationRoute from "../elicitation.js";
 
-async function openElicitationEvents(app: Hono) {
+async function openElicitationEvents(
+  app: Hono,
+  chatSessionIds?: readonly string[],
+) {
   const controller = new AbortController();
-  const response = await app.request("/api/mcp/elicitation/stream", {
+  const query =
+    chatSessionIds === undefined
+      ? ""
+      : `?chatSessionIds=${encodeURIComponent(JSON.stringify(chatSessionIds))}`;
+  const response = await app.request(`/api/mcp/elicitation/stream${query}`, {
     signal: controller.signal,
   });
   if (!response.body) throw new Error("Missing elicitation event stream");
@@ -29,9 +36,10 @@ async function openElicitationEvents(app: Hono) {
             const event = JSON.parse(data.slice(6)) as {
               type?: string;
               requestId?: string;
+              owner?: { chatSessionId: string; turnId: string; compareId?: string };
             };
             if (event.type === expectedType && event.requestId) {
-              return { type: event.type, requestId: event.requestId };
+              return event;
             }
           }
           continue;
@@ -263,6 +271,7 @@ describe("in-process elicitation response routing", () => {
     const managed = resolveManagedElicitation({
       hosted: false,
       clientCapabilities: { elicitation: { form: {} } },
+      owner: { chatSessionId: "chat-a", turnId: "turn-a" },
     });
     const events = await openElicitationEvents(app);
     try {
@@ -280,6 +289,7 @@ describe("in-process elicitation response routing", () => {
           requestId: event.requestId,
           action: "accept",
           content: { date: "2027-01-15" },
+          owner: { chatSessionId: "chat-a", turnId: "turn-a" },
         }),
       });
 
@@ -316,6 +326,7 @@ describe("in-process elicitation response routing", () => {
       hosted: false,
       clientCapabilities: { elicitation: { form: {} } },
       abortSignal: abortController.signal,
+      owner: { chatSessionId: "chat-a", turnId: "turn-a" },
     });
     const events = await openElicitationEvents(app);
 
@@ -333,11 +344,115 @@ describe("in-process elicitation response routing", () => {
       await expect(events.next("elicitation_aborted")).resolves.toEqual({
         type: "elicitation_aborted",
         requestId: request.requestId,
+        owner: { chatSessionId: "chat-a", turnId: "turn-a" },
       });
       await expect(pending).rejects.toThrow("managed turn ended");
     } finally {
       await events.close();
       managed.dispose?.();
+    }
+  });
+
+  it("rejects answers from another chat or compare column", async () => {
+    const appManager = {
+      setElicitationCallback: () => {},
+      getPendingElicitations: () => new Map(),
+      respondToElicitation: () => false,
+    } as unknown as MCPClientManager;
+    const app = new Hono();
+    app.onError((error) => { throw error; });
+    app.use("*", async (c, next) => {
+      (c as unknown as { mcpClientManager: MCPClientManager }).mcpClientManager = appManager;
+      await next();
+    });
+    app.route("/api/mcp/elicitation", elicitationRoute);
+    const ownerA = { chatSessionId: "compare-chat-a", turnId: "turn-a", compareId: "model-a" };
+    const ownerB = { chatSessionId: "compare-chat-b", turnId: "turn-b", compareId: "model-b" };
+    const sessionA = resolveManagedElicitation({ hosted: false, owner: ownerA });
+    const sessionB = resolveManagedElicitation({ hosted: false, owner: ownerB });
+    const events = await openElicitationEvents(app);
+
+    try {
+      const answerA = sessionA.callback!({ requestId: "shared-id", serverId: "server", message: "A", schema: {} });
+      const requestA = await events.next();
+      const answerB = sessionB.callback!({ requestId: "shared-id", serverId: "server", message: "B", schema: {} });
+      const requestB = await events.next();
+      const wrongOwner = await app.request("/api/mcp/elicitation/respond", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requestId: requestA.requestId, action: "accept", owner: ownerB }),
+      });
+      expect(wrongOwner.status).toBe(404);
+
+      const responseA = await app.request("/api/mcp/elicitation/respond", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requestId: requestA.requestId, action: "accept", owner: ownerA }),
+      });
+      const responseB = await app.request("/api/mcp/elicitation/respond", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requestId: requestB.requestId, action: "decline", owner: ownerB }),
+      });
+
+      expect(responseA.status).toBe(200);
+      expect(responseB.status).toBe(200);
+      await expect(answerA).resolves.toEqual({ action: "accept", content: {} });
+      await expect(answerB).resolves.toEqual({ action: "decline" });
+    } finally {
+      await events.close();
+      sessionA.dispose?.();
+      sessionB.dispose?.();
+    }
+  });
+
+  it("filters local events to subscribed chat sessions", async () => {
+    const appManager = {
+      setElicitationCallback: () => {},
+      getPendingElicitations: () => new Map(),
+      respondToElicitation: () => false,
+    } as unknown as MCPClientManager;
+    const app = new Hono();
+    app.onError((error) => {
+      throw error;
+    });
+    app.use("*", async (c, next) => {
+      (c as unknown as { mcpClientManager: MCPClientManager }).mcpClientManager =
+        appManager;
+      await next();
+    });
+    app.route("/api/mcp/elicitation", elicitationRoute);
+    const ownerA = { chatSessionId: "chat-a", turnId: "turn-a" };
+    const ownerB = { chatSessionId: "chat-b", turnId: "turn-b" };
+    const sessionA = resolveManagedElicitation({ hosted: false, owner: ownerA });
+    const sessionB = resolveManagedElicitation({ hosted: false, owner: ownerB });
+    const events = await openElicitationEvents(app, [ownerA.chatSessionId]);
+
+    try {
+      const pendingB = sessionB.callback!({
+        requestId: "request-b",
+        serverId: "server",
+        message: "Other chat",
+        schema: {},
+      });
+      pendingB.catch(() => {});
+      const pendingA = sessionA.callback!({
+        requestId: "request-a",
+        serverId: "server",
+        message: "Owner chat",
+        schema: {},
+      });
+      pendingA.catch(() => {});
+
+      await expect(events.next()).resolves.toMatchObject({
+        type: "elicitation_request",
+        message: "Owner chat",
+        owner: ownerA,
+      });
+    } finally {
+      await events.close();
+      sessionA.dispose?.();
+      sessionB.dispose?.();
     }
   });
 });

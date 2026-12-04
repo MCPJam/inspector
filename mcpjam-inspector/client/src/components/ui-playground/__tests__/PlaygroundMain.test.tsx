@@ -1040,13 +1040,6 @@ describe("PlaygroundMain", () => {
     const view = render(<PlaygroundMain {...defaultProps} enableMultiModelChat />);
 
     expect(sources).toHaveLength(1);
-    act(() => sources[0].onmessage?.({ data: JSON.stringify({
-      type: "elicitation_request",
-      requestId: "local:playground-request",
-      message: "Choose a date",
-      schema: { type: "object", properties: {} },
-    }) } as MessageEvent));
-    expect(screen.getAllByText("Choose a date")).toHaveLength(1);
 
     view.unmount();
     vi.unstubAllGlobals();

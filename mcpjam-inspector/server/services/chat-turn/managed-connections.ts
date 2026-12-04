@@ -61,7 +61,7 @@ import {
   hostDeclaresElicitation,
   resolveElicitationGate,
 } from "../../routes/web/hosted-elicitation.js";
-import { resolveManagedElicitation } from "../../routes/mcp/elicitation.js";
+import { resolveAndOwnManagedElicitation } from "./managed-elicitation.js";
 import { HostedMrtrBridge } from "../../utils/mrtr-hosted-bridge.js";
 import {
   resolveMrtrChatResume,
@@ -322,11 +322,11 @@ export async function prepareManagedConnections(args: {
   resources.own(async () => {
     await elicitationBridge?.dispose();
   });
-  const managedElicitation = resolveManagedElicitation({
+  const managedElicitation = resolveAndOwnManagedElicitation(resources, {
     hosted: HOSTED_MODE, clientCapabilities: effectiveClientCapabilities,
     hostedCallback: elicitationBridge?.callback, abortSignal: c.req.raw.signal,
+    rawBody, hostedChatSessionId: hostedBody.chatSessionId,
   });
-  if (managedElicitation.dispose) resources.own(managedElicitation.dispose);
   const inputHostId = isHostAuthoritative ? hostRuntimeConfig?.hostId : hostId;
   const harnessInput =
     elicitationBridge &&

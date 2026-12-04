@@ -1,17 +1,23 @@
 import { useCallback, useRef } from "react";
 import { ElicitationDialog } from "@/components/ElicitationDialog";
 import type { DialogElicitation } from "@/components/ToolsTab";
-import { useTaskElicitation } from "@/hooks/use-task-elicitation";
+import type { TaskElicitationOwner } from "@/lib/apis/mcp-tasks-api";
+import { usePlaygroundElicitation } from "@/hooks/use-task-elicitation";
 import { toast } from "sonner";
 
 export function PlaygroundLocalElicitation({
   enabled,
+  activeOwners,
+  chatSessionIds,
 }: {
   enabled: boolean;
+  activeOwners: readonly TaskElicitationOwner[];
+  chatSessionIds: readonly string[];
 }) {
-  const { elicitation, isResponding, respond } = useTaskElicitation(
+  const { elicitation, isResponding, respond } = usePlaygroundElicitation(
+    activeOwners,
+    chatSessionIds,
     enabled,
-    "playground",
   );
   const responseInFlight = useRef(false);
   const dialogRequest: DialogElicitation | null = elicitation
@@ -33,13 +39,18 @@ export function PlaygroundLocalElicitation({
       responseInFlight.current = true;
       try {
         await respond(action, content);
-      } catch {
-        if (elicitation) toast.error("Couldn't send the response. Try again.");
+      } catch (error) {
+        toast.error(
+          error instanceof Error &&
+          error.message === "Unknown or expired requestId"
+            ? "This form expired. Send your message again to open a new form."
+            : "Couldn't send the response. Try again.",
+        );
       } finally {
         responseInFlight.current = false;
       }
     },
-    [elicitation, respond],
+    [respond],
   );
 
   return (

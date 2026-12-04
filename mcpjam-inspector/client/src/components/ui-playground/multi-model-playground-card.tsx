@@ -67,6 +67,7 @@ import { useCompareCardStatus } from "@/components/chat-v2/compare-card-status";
 import { LiveTraceTimelineEmptyState } from "@/components/evals/live-trace-timeline-empty";
 import { TraceViewer } from "@/components/evals/trace-viewer";
 import { useChatSession } from "@/hooks/use-chat-session";
+import type { TaskElicitationOwner } from "@/lib/apis/mcp-tasks-api";
 import {
   getChatComposerInteractivity,
   useCompareStopRequest,
@@ -298,6 +299,14 @@ interface MultiModelPlaygroundCardProps {
   compareEnterMessages?: UIMessage[];
   addColumnSeed?: { version: number; messages: UIMessage[] } | null;
   onTranscriptSync?: (compareId: string, messages: UIMessage[]) => void;
+  onElicitationOwnerChange?: (
+    compareId: string,
+    owner: TaskElicitationOwner | null,
+  ) => void;
+  onElicitationChatSessionChange?: (
+    compareId: string,
+    chatSessionId: string | null,
+  ) => void;
   /** Called with this card's own session once a turn stops streaming. */
   onTurnSettled?: (
     compareId: string,
@@ -407,6 +416,8 @@ export function MultiModelPlaygroundCard({
   compareEnterMessages = [],
   addColumnSeed = null,
   onTranscriptSync,
+  onElicitationOwnerChange,
+  onElicitationChatSessionChange,
   onTurnSettled,
   hostSnapshot,
   hostCapsResolver,
@@ -893,6 +904,12 @@ export function MultiModelPlaygroundCard({
   const isThreadEmpty = !messages.some(
     (message) => message.role === "user" || message.role === "assistant",
   );
+
+  const elicitationOwnerChangeRef = useRef(onElicitationOwnerChange);
+  elicitationOwnerChangeRef.current = onElicitationOwnerChange;
+  const elicitationChatSessionChangeRef = useRef(onElicitationChatSessionChange);
+  elicitationChatSessionChangeRef.current = onElicitationChatSessionChange;
+
   const { sendBlocked: fullscreenChatSendBlocked } =
     getChatComposerInteractivity({
       isStreamingActive: isStreaming,
@@ -900,9 +917,28 @@ export function MultiModelPlaygroundCard({
     });
 
   useEffect(() => {
+    const lastUserMessage = [...messages]
+      .reverse()
+      .find((message) => message.role === "user");
+    onElicitationOwnerChange?.(
+      compareId,
+      lastUserMessage
+        ? { chatSessionId, turnId: lastUserMessage.id, compareId }
+        : null,
+    );
+    onElicitationChatSessionChange?.(compareId, chatSessionId || null);
     if (compareKind === "host" && !messages.length && compareEnterMessages.length) return;
     onTranscriptSync?.(compareId, messages);
-  }, [messages, compareId, compareKind, compareEnterMessages, onTranscriptSync]);
+  }, [
+    chatSessionId,
+    messages,
+    compareId,
+    compareKind,
+    compareEnterMessages,
+    onTranscriptSync,
+    onElicitationOwnerChange,
+    onElicitationChatSessionChange,
+  ]);
 
   useEffect(() => {
     if (isStreaming || messages.length === 0) return;
@@ -913,7 +949,11 @@ export function MultiModelPlaygroundCard({
   const onTurnSettledRef = useRef(onTurnSettled);
   onTurnSettledRef.current = onTurnSettled;
   useEffect(
-    () => () => onTurnSettledRef.current?.(compareId, chatSessionId, []),
+    () => () => {
+      onTurnSettledRef.current?.(compareId, chatSessionId, []);
+      elicitationOwnerChangeRef.current?.(compareId, null);
+      elicitationChatSessionChangeRef.current?.(compareId, null);
+    },
     [compareId, chatSessionId],
   );
 

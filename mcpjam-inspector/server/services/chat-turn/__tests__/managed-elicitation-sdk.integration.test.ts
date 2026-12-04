@@ -138,9 +138,10 @@ async function openElicitationEvents(app: Hono) {
             const event = JSON.parse(data.slice(6)) as {
               type?: string;
               requestId?: string;
+              owner?: { chatSessionId: string; turnId: string; compareId?: string };
             };
             if (event.type === "elicitation_request" && event.requestId) {
-              return { type: event.type, requestId: event.requestId };
+              return event;
             }
           }
           continue;
@@ -162,11 +163,12 @@ function respond(
   requestId: string,
   action: "accept" | "decline" | "cancel",
   content?: Record<string, unknown>,
+  owner?: { chatSessionId: string; turnId: string; compareId?: string },
 ) {
   return app.request("/api/mcp/elicitation/respond", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ requestId, action, content }),
+    body: JSON.stringify({ requestId, action, content, owner }),
   });
 }
 
@@ -176,8 +178,10 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
     const initial = resolveManagedElicitation({
       hosted: false,
       clientCapabilities,
+      owner: { chatSessionId: "integration-chat", turnId: "initial" },
     });
-    const managed = resolveManagedElicitation({ hosted: false, clientCapabilities });
+    const owner = { chatSessionId: "integration-chat", turnId: "managed-turn" };
+    const managed = resolveManagedElicitation({ hosted: false, clientCapabilities, owner });
     let initialConnection: Awaited<ReturnType<typeof connectSyntheticServer>> | undefined;
     let beforeFix: Awaited<ReturnType<typeof connectSyntheticServer>> | undefined;
     let fixed: Awaited<ReturnType<typeof connectSyntheticServer>> | undefined;
@@ -210,6 +214,7 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
           event.requestId,
           action,
           action === "accept" ? { date: "2027-01-15" } : undefined,
+          event.owner,
         );
         expect(response.status).toBe(200);
         await expect(result).resolves.toMatchObject({
@@ -218,7 +223,7 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
               ? { action, content: { date: "2027-01-15" } }
               : { action },
         });
-        const duplicate = await respond(app, event.requestId, action);
+        const duplicate = await respond(app, event.requestId, action, undefined, event.owner);
         expect(duplicate.status).toBe(404);
       }
       expect(callbackCount).toBe(3);
@@ -243,6 +248,7 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
     const collision = resolveManagedElicitation({
       hosted: false,
       clientCapabilities,
+      owner: { chatSessionId: "collision-chat", turnId: "collision-turn" },
     });
     const request = {
       requestId: "collision-request",
@@ -255,20 +261,22 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
       hosted: false,
       clientCapabilities,
       abortSignal: controller.signal,
+      owner: { chatSessionId: "managed-chat", turnId: "managed-turn" },
     });
     const disconnected = resolveManagedElicitation({
       hosted: false,
       clientCapabilities,
+      owner: { chatSessionId: "disconnected-chat", turnId: "disconnected-turn" },
     });
 
     try {
       const first = collision.callback!(request);
       const firstEvent = await events.next();
       await expect(collision.callback!(request)).rejects.toThrow("already pending");
-      const answer = await respond(app, firstEvent.requestId, "cancel");
+      const answer = await respond(app, firstEvent.requestId, "cancel", undefined, firstEvent.owner);
       expect(answer.status).toBe(200);
       await expect(first).resolves.toEqual({ action: "cancel" });
-      expect((await respond(app, firstEvent.requestId, "cancel")).status).toBe(404);
+      expect((await respond(app, firstEvent.requestId, "cancel", undefined, firstEvent.owner)).status).toBe(404);
 
       const sameConnectionRequest = {
         ...request,
@@ -279,8 +287,8 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
       const secondSessionRequest = disconnected.callback!(sameConnectionRequest);
       const secondSessionEvent = await events.next();
       expect(firstSessionEvent.requestId).not.toBe(secondSessionEvent.requestId);
-      expect((await respond(app, firstSessionEvent.requestId, "accept", { date: "2027-01-15" })).status).toBe(200);
-      expect((await respond(app, secondSessionEvent.requestId, "decline")).status).toBe(200);
+      expect((await respond(app, firstSessionEvent.requestId, "accept", { date: "2027-01-15" }, firstSessionEvent.owner)).status).toBe(200);
+      expect((await respond(app, secondSessionEvent.requestId, "decline", undefined, secondSessionEvent.owner)).status).toBe(200);
       await expect(firstSessionRequest).resolves.toEqual({
         action: "accept",
         content: { date: "2027-01-15" },
@@ -296,7 +304,7 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
       const abortedEvent = await events.next();
       controller.abort();
       await expect(pending).rejects.toThrow("managed turn ended");
-      expect((await respond(app, abortedEvent.requestId, "accept")).status).toBe(404);
+      expect((await respond(app, abortedEvent.requestId, "accept", undefined, abortedEvent.owner)).status).toBe(404);
 
       const pendingDisconnect = disconnected.callback!({
         requestId: "disconnect-request",
@@ -307,7 +315,7 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
       const disconnectEvent = await events.next();
       disconnected.dispose?.();
       await expect(pendingDisconnect).rejects.toThrow("managed turn ended");
-      expect((await respond(app, disconnectEvent.requestId, "accept")).status).toBe(404);
+      expect((await respond(app, disconnectEvent.requestId, "accept", undefined, disconnectEvent.owner)).status).toBe(404);
     } finally {
       await events.close();
       collision.dispose?.();

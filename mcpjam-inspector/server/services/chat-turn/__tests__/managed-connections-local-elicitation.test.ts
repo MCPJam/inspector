@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { HOSTED_ELICITATION_VERSION } from "../../../../shared/hosted-elicitation";
+import { resolveManagedElicitationOwner } from "../../../routes/mcp/elicitation.js";
 
 const m = vi.hoisted(() => ({
   authorize: vi.fn(),
@@ -43,6 +44,42 @@ import { TurnResources } from "../resources.js";
 import { createHostedRpcLogCollector } from "../../../routes/web/hosted-rpc-logs.js";
 
 type Setup = Parameters<typeof prepareManagedConnections>[0]["setup"];
+
+describe("managed elicitation owner", () => {
+  it("uses the initiating chat, latest user message, and compare column", () => {
+    expect(
+      resolveManagedElicitationOwner(
+        {
+          chatSessionId: "body-chat",
+          messages: [
+            { role: "user", id: "turn-1" },
+            { role: "assistant", id: "assistant-1" },
+            { role: "user", id: "turn-2" },
+          ],
+          multiModel: { compareId: "model-a" },
+        },
+        "host-chat",
+      ),
+    ).toEqual({
+      chatSessionId: "body-chat",
+      turnId: "turn-2",
+      compareId: "model-a",
+    });
+  });
+
+  it("uses the startup request id when the chat session id is absent", () => {
+    expect(
+      resolveManagedElicitationOwner(
+        { harnessStartupRequestId: "startup-request" },
+        undefined,
+      ),
+    ).toEqual({
+      chatSessionId: "startup-request",
+      turnId: "startup-request",
+    });
+  });
+});
+
 const setup = {
   hostedBody: {
     projectId: "project-1",
