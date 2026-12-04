@@ -101,6 +101,21 @@ afterEach(async () => {
 });
 
 describe("POST /api/web/conformance/protocol probe tools", () => {
+  it("forwards selected prompt overrides to the SDK protocol run", async () => {
+    const promptOverrides = {
+      "prompt-image-data-base64": {
+        promptName: "hello-prompt",
+        arguments: { name: "Ada" },
+      },
+    };
+    const res = await postProtocol({ promptOverrides });
+
+    expect(res.status).toBe(200);
+    expect(runProtocolConformanceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ promptOverrides }),
+    );
+  });
+
   it("forwards the named probe tools to the protocol run", async () => {
     const res = await postProtocol({
       logProbe: { toolName: "emit-logs", arguments: { count: 2 } },

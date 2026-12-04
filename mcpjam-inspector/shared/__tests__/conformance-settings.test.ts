@@ -12,6 +12,7 @@ import {
   protocolProbeFields,
   protocolRunOptions,
   protocolSdkFields,
+  probesAfterRun,
   promptSelectionInputStatus,
   storedSelection,
   tasksSdkFields,
@@ -179,6 +180,32 @@ describe("stored probes", () => {
       ).promptOverrides,
     ).toEqual({
       "prompt-image-data-base64": promptOverrides["prompt-image-data-base64"],
+    });
+  });
+
+  it("updates only the selected prompt override and preserves saved siblings", () => {
+    const saved: ConformanceProbes = {
+      promptOverrides: {
+        "prompt-image-data-base64": { promptName: "saved-prompt" },
+        "future-prompt-check": { promptName: "saved-future-prompt" },
+      },
+    };
+    const draft: ConformanceProbes = {
+      promptOverrides: {
+        "prompt-image-data-base64": { promptName: "draft-prompt" },
+        "future-prompt-check": { promptName: "draft-future-prompt" },
+      },
+    };
+    const updated = probesAfterRun(
+      saved,
+      draft,
+      { protocol: ["prompt-image-data-base64"] },
+      "auto",
+    );
+
+    expect(updated.promptOverrides).toEqual({
+      "prompt-image-data-base64": { promptName: "draft-prompt" },
+      "future-prompt-check": { promptName: "saved-future-prompt" },
     });
   });
 

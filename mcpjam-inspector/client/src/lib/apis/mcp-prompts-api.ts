@@ -37,7 +37,31 @@ export type PromptListWithProvenance = MCPPrompt[] & {
   servedFromCache?: ServedFromCache;
 };
 
+function withPromptListProvenance(
+  prompts: MCPPrompt[],
+  servedFromCache?: ServedFromCache,
+): PromptListWithProvenance {
+  const result = prompts as PromptListWithProvenance;
+  if (servedFromCache) {
+    Object.defineProperty(result, "servedFromCache", {
+      value: servedFromCache,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return result;
+}
+
 export async function listPrompts(
+  serverId: string,
+  opts?: { forceHosted?: boolean; cursor?: string; refresh?: boolean },
+): Promise<PromptListWithProvenance> {
+  const page = await listPromptsPage(serverId, opts);
+  return withPromptListProvenance(page.prompts, page.servedFromCache);
+}
+
+export async function listPromptsForConformancePicker(
   serverId: string,
   opts?: { forceHosted?: boolean; cursor?: string; refresh?: boolean },
 ): Promise<PromptListWithProvenance> {
@@ -64,25 +88,10 @@ export async function listPrompts(
     cursor = page.nextCursor;
   } while (true);
 
-  const withProvenance = prompts as PromptListWithProvenance;
-  if (servedFromCache) {
-    // Non-enumerable so object-spread / for-in / Object.entries over the
-    // bare array stay unchanged (matches the documented contract above);
-    // provenance is still directly accessible as `.servedFromCache`.
-    Object.defineProperty(withProvenance, "servedFromCache", {
-      value: servedFromCache,
-      enumerable: false,
-      configurable: true,
-      writable: true,
-    });
-  }
-  return withProvenance;
+  return withPromptListProvenance(prompts, servedFromCache);
 }
 
-// Cursor-aware variant of `listPrompts`, additive alongside it: omitting
-// `cursor` still returns the full aggregate (unchanged default behavior);
-// passing one returns exactly one raw page plus `nextCursor` when the server
-// has more. This is the plumbing a future paginated Prompts UI would call.
+// Cursor-aware variant used by the conformance picker to load every prompt.
 export async function listPromptsPage(
   serverId: string,
   opts?: { forceHosted?: boolean; cursor?: string; refresh?: boolean },

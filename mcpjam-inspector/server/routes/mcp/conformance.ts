@@ -181,6 +181,7 @@ conformance.post("/protocol", async (c) => {
       protocolVersion: parsed.data.protocolVersion,
       checkIds: parsed.data.checkIds,
       readinessIds: parsed.data.readinessIds,
+      promptOverrides: parsed.data.promptOverrides,
       logProbe: parsed.data.logProbe,
       loggingCapabilityProbe: parsed.data.loggingCapabilityProbe,
       logLevelFilteringProbe: parsed.data.logLevelFilteringProbe,

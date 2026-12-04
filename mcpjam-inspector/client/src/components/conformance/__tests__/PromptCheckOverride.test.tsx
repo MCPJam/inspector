@@ -3,12 +3,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { ServerWithName } from "@/hooks/use-app-state";
-import { listPrompts } from "@/lib/apis/mcp-prompts-api";
+import { listPromptsForConformancePicker } from "@/lib/apis/mcp-prompts-api";
 import type { ConformanceProbes } from "@/shared/conformance-settings";
 import { PromptCheckOverride } from "../PromptCheckOverride";
 
 vi.mock("@/lib/apis/mcp-prompts-api", () => ({
-  listPrompts: vi.fn().mockResolvedValue([{ name: "hello-prompt" }]),
+  listPromptsForConformancePicker: vi
+    .fn()
+    .mockResolvedValue([{ name: "hello-prompt" }]),
 }));
 
 const server = {
@@ -87,7 +89,9 @@ it("blocks invalid prompt argument JSON", async () => {
 it("keeps the saved prompt selection when loading the list fails", async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
-  vi.mocked(listPrompts).mockRejectedValueOnce(new Error("offline"));
+  vi.mocked(listPromptsForConformancePicker)
+    .mockRejectedValueOnce(new Error("Couldn't load more prompts. Try again."))
+    .mockResolvedValueOnce([{ name: "hello-prompt" }]);
   render(
     <PromptCheckOverride
       server={server}
@@ -104,7 +108,18 @@ it("keeps the saved prompt selection when loading the list fails", async () => {
     await screen.findByText("Could not load prompts. Reconnect the server and try again."),
   ).toBeInTheDocument();
   expect(
+    screen.getByRole("combobox", { name: "Prompt" }).textContent,
+  ).toContain("saved-prompt");
+  expect(onChange).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await user.click(screen.getByRole("combobox", { name: "Prompt" }));
+  expect(
+    await screen.findByRole("option", { name: "hello-prompt" }),
+  ).toBeInTheDocument();
+  expect(
     screen.getByRole("option", { name: "saved-prompt (saved)" }),
   ).toBeInTheDocument();
+  expect(listPromptsForConformancePicker).toHaveBeenCalledTimes(2);
   expect(onChange).not.toHaveBeenCalled();
 });

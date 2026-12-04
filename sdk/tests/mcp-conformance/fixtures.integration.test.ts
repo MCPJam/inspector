@@ -10,7 +10,13 @@ import {
 } from "../../src/mcp-conformance/index.js";
 import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validation.js";
 
-const MODERN = "2026-07-28" as const;
+const VERSIONS = [
+  "2025-03-26",
+  "2025-06-18",
+  "2025-11-25",
+  "2026-07-28",
+] as const;
+const MODERN = VERSIONS[3];
 const closers: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -40,14 +46,19 @@ const DRAFT_2019_09_OUTPUT_SCHEMA = {
 } as const;
 
 interface FixtureServerOptions {
+  protocolVersion?: (typeof VERSIONS)[number];
   /** What `tools/call` returns for `weather`. */
   weatherResult?: Record<string, unknown>;
   /** What `tools/call` returns for `city` (draft-07 output schema). */
   cityResult?: Record<string, unknown>;
   /** What `tools/call` returns for `region` (2019-09 output schema). */
   regionResult?: Record<string, unknown>;
+  /** What `prompts/get` returns. */
+  promptResult?: Record<string, unknown>;
   /** Record every method the server was asked for. */
   calls?: string[];
+  /** Record the original prompts/get request parameters. */
+  promptRequests?: Array<Record<string, unknown>>;
   /** List only `plain`, so no tool declares an `outputSchema`. */
   noOutputSchemas?: boolean;
   /** Hand back the same `nextCursor` on every `tools/list` page. */
@@ -55,6 +66,7 @@ interface FixtureServerOptions {
 }
 
 async function serveFixtureServer(options: FixtureServerOptions) {
+  const protocolVersion = options.protocolVersion ?? MODERN;
   const server = http.createServer((req, res) => {
     void (async () => {
       const parsed = await readJsonRpcBody(req, res);
@@ -66,24 +78,36 @@ async function serveFixtureServer(options: FixtureServerOptions) {
           ? `${method}:${String(parsed.params?.name ?? "")}`
           : method,
       );
+      if (method === "prompts/get") options.promptRequests?.push(parsed.params ?? {});
       const ok = (result: Record<string, unknown>) =>
         res.writeHead(200, { "Content-Type": "application/json" }).end(
           JSON.stringify({
             jsonrpc: "2.0",
             id,
-            result: {
-              resultType: "complete",
-              ttlMs: 0,
-              cacheScope: "public",
-              ...result,
-            },
+            result:
+              protocolVersion === MODERN
+                ? {
+                    resultType: "complete",
+                    ttlMs: 0,
+                    cacheScope: "public",
+                    ...result,
+                  }
+                : result,
           }),
         );
 
       switch (method) {
+        case "initialize":
+          return ok({
+            protocolVersion,
+            capabilities: { prompts: {} },
+            serverInfo: { name: "fixture", version: "1.0.0" },
+          });
+        case "notifications/initialized":
+          return res.writeHead(202).end();
         case "server/discover":
           return ok({
-            supportedVersions: [MODERN],
+            supportedVersions: [protocolVersion],
             capabilities: { tools: {}, prompts: {} },
           });
         case "tools/list":
@@ -115,11 +139,13 @@ async function serveFixtureServer(options: FixtureServerOptions) {
         case "prompts/list":
           return ok({ prompts: [{ name: "welcome" }] });
         case "prompts/get":
-          return ok({
-            messages: [
-              { role: "user", content: { type: "text", text: "welcome" } },
-            ],
-          });
+          return ok(
+            options.promptResult ?? {
+              messages: [
+                { role: "user", content: { type: "text", text: "welcome" } },
+              ],
+            },
+          );
         case "tools/call": {
           const name = parsed.params?.name;
           if (name === "weather") {
@@ -180,11 +206,12 @@ async function run(
   serverOptions: FixtureServerOptions,
   fixtures: MCPConformanceFixtures | undefined,
   checkIds: MCPCheckId[],
+  protocolVersion: (typeof VERSIONS)[number] = MODERN,
 ) {
   const url = await serveFixtureServer(serverOptions);
   return await new MCPConformanceTest({
     serverUrl: url,
-    protocolVersion: MODERN,
+    protocolVersion,
     checkTimeout: 5_000,
     checkIds,
     ...(fixtures ? { fixtures } : {}),
@@ -248,6 +275,85 @@ describe("nothing is executed without a fixture", () => {
     ]);
     expect(check.error?.message).toContain("did not finish");
   });
+});
+
+describe("prompt-image-data-base64 on the real client wire", () => {
+  it.each(VERSIONS)(
+    "fails malformed image Base64 observed before client response validation on %s",
+    async (protocolVersion) => {
+      const calls: string[] = [];
+      const promptRequests: Array<Record<string, unknown>> = [];
+      const url = await serveFixtureServer({
+        calls,
+        promptRequests,
+        protocolVersion,
+        promptResult: {
+          messages: [
+            {
+              role: "user",
+              content: {
+                type: "image",
+                data: "not base64!",
+                mimeType: "image/png",
+              },
+            },
+          ],
+        },
+      });
+      const result = await new MCPConformanceTest({
+        serverUrl: url,
+        checkTimeout: 5_000,
+        checkIds: ["prompt-image-data-base64"],
+        promptOverrides: {
+          "prompt-image-data-base64": {
+            promptName: "hello-prompt",
+            arguments: { name: "Ada" },
+          },
+        },
+        protocolVersion,
+      }).run();
+
+      expect(byId(result.checks, "prompt-image-data-base64").status).toBe(
+        "failed",
+      );
+      expect(calls).toContain("prompts/get:hello-prompt");
+      expect(promptRequests).toHaveLength(1);
+      expect(promptRequests[0]).toMatchObject({
+        name: "hello-prompt",
+        arguments: { name: "Ada" },
+      });
+      expect(promptRequests[0]).not.toHaveProperty("promptOverrides");
+    },
+  );
+
+  it.each(VERSIONS)(
+    "keeps unrelated malformed prompt results could-not-run on %s",
+    async (protocolVersion) => {
+      const calls: string[] = [];
+      const url = await serveFixtureServer({
+        protocolVersion,
+        calls,
+        promptResult: { messages: "not-an-array" },
+      });
+      const result = await new MCPConformanceTest({
+        serverUrl: url,
+        protocolVersion,
+        checkTimeout: 5_000,
+        checkIds: ["prompt-image-data-base64"],
+        promptOverrides: {
+          "prompt-image-data-base64": { promptName: "hello-prompt" },
+        },
+      }).run();
+
+      expect(byId(result.checks, "prompt-image-data-base64").status).toBe(
+        "skipped",
+      );
+      expect(byId(result.checks, "prompt-image-data-base64").skipReason).toBe(
+        "could-not-run",
+      );
+      expect(calls).toContain("prompts/get:hello-prompt");
+    },
+  );
 });
 
 describe("modern-tool-output-schema-conformant", () => {
@@ -564,6 +670,63 @@ describe("fixtures widen the wire-schema coverage", () => {
     const check = byId(result.checks, WIRE);
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("GetPromptResult");
+  });
+
+  it("keeps the keyed check prompt separate from explicit wire fixtures", async () => {
+    const calls: string[] = [];
+    const promptRequests: Array<Record<string, unknown>> = [];
+    const url = await serveFixtureServer({
+      calls,
+      promptRequests,
+      protocolVersion: MODERN,
+      promptResult: {
+        messages: [
+          {
+            role: "user",
+            content: { type: "image", data: "AAAA", mimeType: "image/png" },
+          },
+        ],
+      },
+    });
+    const result = await new MCPConformanceTest({
+      serverUrl: url,
+      protocolVersion: MODERN,
+      checkTimeout: 5_000,
+      checkIds: ["prompt-image-data-base64", WIRE],
+      promptOverrides: {
+        "prompt-image-data-base64": {
+          promptName: "row-prompt",
+          arguments: { source: "row-selection" },
+        },
+      },
+      fixtures: {
+        promptGets: [
+          {
+            promptName: "legacy-wire-prompt",
+            arguments: { source: "wire-fixture" },
+          },
+        ],
+      },
+    }).run();
+
+    expect(byId(result.checks, "prompt-image-data-base64").status).toBe(
+      "passed",
+    );
+    expect(byId(result.checks, WIRE).status).toBe("passed");
+    expect(calls).toContain("prompts/get:row-prompt");
+    expect(calls).toContain("prompts/get:legacy-wire-prompt");
+    expect(promptRequests).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "row-prompt",
+          arguments: { source: "row-selection" },
+        }),
+        expect.objectContaining({
+          name: "legacy-wire-prompt",
+          arguments: { source: "wire-fixture" },
+        }),
+      ]),
+    );
   });
 });
 

@@ -22,13 +22,14 @@ vi.mock("@/lib/apis/web/context", () => ({
 
 import {
   listPrompts,
+  listPromptsForConformancePicker,
   listPromptsForServers,
   listPromptsPage,
 } from "../mcp-prompts-api";
 
 describe("mcp-prompts-api hosted mode", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
   it("forwards cursor and maps nextCursor on the hosted page path", async () => {
@@ -66,7 +67,7 @@ describe("mcp-prompts-api hosted mode", () => {
     expect("nextCursor" in result).toBe(false);
   });
 
-  it("aggregates all prompt pages through the page helper", async () => {
+  it("keeps listPrompts on its historical first page", async () => {
     listHostedPromptsMock
       .mockResolvedValueOnce({
         prompts: [{ name: "first" }],
@@ -75,6 +76,24 @@ describe("mcp-prompts-api hosted mode", () => {
       .mockResolvedValueOnce({ prompts: [{ name: "second" }] });
 
     const result = await listPrompts("server");
+
+    expect(result.map(({ name }) => name)).toEqual(["first"]);
+    expect(listHostedPromptsMock).toHaveBeenCalledTimes(1);
+    expect(listHostedPromptsMock).toHaveBeenCalledWith({
+      serverNameOrId: "server",
+      cursor: undefined,
+    });
+  });
+
+  it("paginates the conformance picker through listPromptsPage", async () => {
+    listHostedPromptsMock
+      .mockResolvedValueOnce({
+        prompts: [{ name: "first" }],
+        nextCursor: "page-2",
+      })
+      .mockResolvedValueOnce({ prompts: [{ name: "second" }] });
+
+    const result = await listPromptsForConformancePicker("server");
 
     expect(result.map(({ name }) => name)).toEqual(["first", "second"]);
     expect(listHostedPromptsMock).toHaveBeenNthCalledWith(1, {
@@ -85,6 +104,23 @@ describe("mcp-prompts-api hosted mode", () => {
       serverNameOrId: "server",
       cursor: "page-2",
     });
+  });
+
+  it("fails when the picker pagination cursor repeats", async () => {
+    listHostedPromptsMock
+      .mockResolvedValueOnce({
+        prompts: [{ name: "first" }],
+        nextCursor: "same",
+      })
+      .mockResolvedValueOnce({
+        prompts: [{ name: "second" }],
+        nextCursor: "same",
+      });
+
+    await expect(listPromptsForConformancePicker("server")).rejects.toThrow(
+      "Couldn't load more prompts. Try again.",
+    );
+    expect(listHostedPromptsMock).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the batch hosted path for hosted guests", async () => {

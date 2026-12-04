@@ -2,6 +2,7 @@ import type { MCPClientCheckDefinition } from "../types.js";
 import { AUTHORIZATION_REQUIRED_MESSAGE, isAuthorizationRefusal } from "../../conformance-authorization.js";
 import { loginRequiredDetails } from "../../conformance-login.js";
 import { needsSetupDetails } from "../../conformance-input.js";
+import { RawPromptResultCapture } from "../../mcp-client-manager/prompt-response-observer.js";
 import {
   declaredListRefusal,
   couldNotRunResult,
@@ -15,6 +16,61 @@ import {
 
 const PROMPT_IMAGE_DATA_CHECK_ID = "prompt-image-data-base64" as const;
 const BASE64_DATA = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+type InvalidPromptImage = { promptName: string; messageIndex: number };
+type PromptRequestFailure = { promptName: string; message: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function inspectPromptResult(
+  result: unknown,
+  promptName: string,
+): {
+  invalidImages: InvalidPromptImage[];
+  requestFailures: PromptRequestFailure[];
+  validImageCount: number;
+} {
+  const invalidImages: InvalidPromptImage[] = [];
+  const requestFailures: PromptRequestFailure[] = [];
+  let validImageCount = 0;
+  if (!isRecord(result) || !Array.isArray(result.messages)) {
+    return {
+      invalidImages,
+      requestFailures: [
+        { promptName, message: "The prompt response did not contain a messages array." },
+      ],
+      validImageCount,
+    };
+  }
+
+  result.messages.forEach((message, messageIndex) => {
+    const content = isRecord(message) ? message.content : undefined;
+    if (!isRecord(content) || !("type" in content)) {
+      requestFailures.push({
+        promptName,
+        message: "The prompt response contained an invalid content block.",
+      });
+      return;
+    }
+    if (content.type !== "image") return;
+    if (typeof content.data !== "string") {
+      requestFailures.push({
+        promptName,
+        message: "The prompt image did not contain string data.",
+      });
+      return;
+    }
+    if (!BASE64_DATA.test(content.data)) {
+      invalidImages.push({ promptName, messageIndex });
+      return;
+    }
+    validImageCount += 1;
+  });
+
+  return { invalidImages, requestFailures, validImageCount };
+}
 
 export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
   {
@@ -101,12 +157,13 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
         );
       }
 
-      const invalidImages: Array<{ promptName: string; messageIndex: number }> = [];
-      const requestFailures: Array<{ promptName: string; message: string }> = [];
+      const invalidImages: InvalidPromptImage[] = [];
+      const requestFailures: PromptRequestFailure[] = [];
       let authFailure: unknown;
       let validImageCount = 0;
 
       for (const fixture of fixtures) {
+        const rawResponse = new RawPromptResultCapture();
         try {
           const result = await ctx.manager.getPrompt(
             ctx.serverId,
@@ -114,42 +171,29 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
               name: fixture.promptName,
               ...(fixture.arguments ? { arguments: fixture.arguments } : {}),
             },
-            { signal: ctx.config.signal, cacheMode: "bypass" },
+            {
+              signal: ctx.config.signal,
+              cacheMode: "bypass",
+              rawResponseCapture: rawResponse,
+            },
           );
-          if (!Array.isArray(result.messages)) {
-            requestFailures.push({
-              promptName: fixture.promptName,
-              message: "The prompt response did not contain a messages array.",
-            });
-            continue;
-          }
-          result.messages.forEach((message, messageIndex) => {
-            const content = message?.content;
-            if (!content || typeof content !== "object" || !("type" in content)) {
-              requestFailures.push({
-                promptName: fixture.promptName,
-                message: "The prompt response contained an invalid content block.",
-              });
-              return;
-            }
-            if (content.type !== "image") return;
-            if (typeof content.data !== "string") {
-              requestFailures.push({
-                promptName: fixture.promptName,
-                message: "The prompt image did not contain string data.",
-              });
-              return;
-            }
-            if (!BASE64_DATA.test(content.data)) {
-              invalidImages.push({
-                promptName: fixture.promptName,
-                messageIndex,
-              });
-              return;
-            }
-            validImageCount += 1;
-          });
+          const inspected = inspectPromptResult(
+            rawResponse.hasResponse ? rawResponse.response : result,
+            fixture.promptName,
+          );
+          invalidImages.push(...inspected.invalidImages);
+          requestFailures.push(...inspected.requestFailures);
+          validImageCount += inspected.validImageCount;
         } catch (error) {
+          if (rawResponse.hasResponse) {
+            const inspected = inspectPromptResult(
+              rawResponse.response,
+              fixture.promptName,
+            );
+            invalidImages.push(...inspected.invalidImages);
+            requestFailures.push(...inspected.requestFailures);
+            validImageCount += inspected.validImageCount;
+          }
           if (isAuthorizationRefusal(error)) authFailure ??= error;
           requestFailures.push({
             promptName: fixture.promptName,

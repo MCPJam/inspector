@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { MCPPrompt } from "@mcpjam/sdk/browser";
+import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import {
@@ -10,7 +11,7 @@ import {
   SelectValue,
 } from "@mcpjam/design-system/select";
 import type { ServerWithName } from "@/hooks/use-app-state";
-import { listPrompts } from "@/lib/apis/mcp-prompts-api";
+import { listPromptsForConformancePicker } from "@/lib/apis/mcp-prompts-api";
 import type { ConformancePromptOverride } from "@/shared/conformance-settings";
 
 const NONE = "__none__";
@@ -38,18 +39,22 @@ export function PromptCheckOverride({
   const argumentsId = useId();
   const connected = server.connectionStatus === "connected";
   const [prompts, setPrompts] = useState<MCPPrompt[]>([]);
+  const [open, setOpen] = useState(false);
   const [listStatus, setListStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [argumentsDraft, setArgumentsDraft] = useState(() => argumentsText(override));
   const [argumentsError, setArgumentsError] = useState<string | null>(null);
   const loadPrompts = () => {
     if (!connected || listStatus === "loading" || listStatus === "ready") return;
     setListStatus("loading");
-    void listPrompts(server.name, { refresh: true })
+    void listPromptsForConformancePicker(server.name, { refresh: true })
       .then((listed) => {
         setPrompts(listed);
         setListStatus("ready");
       })
-      .catch(() => setListStatus("error"));
+      .catch(() => {
+        setListStatus("error");
+        setOpen(false);
+      });
   };
 
   if (!picked) return null;
@@ -105,10 +110,12 @@ export function PromptCheckOverride({
           Prompt
         </Label>
         <Select
+          open={open}
           value={override?.promptName ?? NONE}
           onValueChange={handlePromptChange}
-          onOpenChange={(open) => {
-            if (open) {
+          onOpenChange={(nextOpen) => {
+            setOpen(nextOpen);
+            if (nextOpen) {
               if (!argumentsError) onInvalidChange(true);
               loadPrompts();
             }
@@ -157,9 +164,19 @@ export function PromptCheckOverride({
         <p className="text-xs text-muted-foreground">Loading prompts…</p>
       ) : null}
       {listStatus === "error" ? (
-        <p className="text-xs text-destructive">
-          Could not load prompts. Reconnect the server and try again.
-        </p>
+        <div className="flex items-center gap-2">
+          <p className="text-xs text-destructive">
+            Could not load prompts. Reconnect the server and try again.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={loadPrompts}
+          >
+            Try again
+          </Button>
+        </div>
       ) : null}
       {listStatus === "ready" && prompts.length === 0 ? (
         <p className="text-xs text-muted-foreground">

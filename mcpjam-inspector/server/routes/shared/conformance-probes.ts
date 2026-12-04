@@ -32,6 +32,17 @@ const conformanceLogProbeSchema = conformanceProbeSchema
   .strict();
 
 export const conformanceProbeFields = {
+  promptOverrides: z
+    .record(
+      z.string().min(1),
+      z
+        .object({
+          promptName: z.string().trim().min(1),
+          arguments: z.record(z.string(), z.string()).optional(),
+        })
+        .strict(),
+    )
+    .optional(),
   logProbe: conformanceLogProbeSchema.optional(),
   /** S005's tool; absent ⇒ the SDK falls back to `logProbe`. */
   loggingCapabilityProbe: conformanceProbeSchema.optional(),
@@ -61,6 +72,7 @@ export type ConformanceProbes = Pick<
   | "loggingCapabilityProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "promptOverrides"
 > & {
   toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"];
 };
