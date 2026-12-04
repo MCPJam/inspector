@@ -614,7 +614,7 @@
 .:defaultResultSchemaForMethod	not-applicable undocumented
 .:definitionHash	not-applicable undocumented
 .:deriveMirroredBodyValues	app-internal
-.:deriveOAuthEmulation	deferred PS-1
+.:deriveOAuthEmulation	python
 .:derivedFrom	not-applicable undocumented
 .:describeAsSlug	app-internal
 .:describeAuthChallengeDecision	app-internal
@@ -835,7 +835,7 @@
 .:isInputRequiredResult	app-internal
 .:isInsufficientScopeError	app-internal
 .:isInvalidEventsPayloadError	app-internal
-.:isInvalidRedirectUriRejection	deferred PS-1
+.:isInvalidRedirectUriRejection	python
 .:isInvalidSkillsPayloadError	not-applicable undocumented
 .:isInvalidTaskExtPayloadError	not-applicable undocumented
 .:isKnownFeatureVersion	not-applicable undocumented
@@ -1000,7 +1000,7 @@
 .:passRateFractionFromPercent	app-internal
 .:pauseFeatureObservation	app-internal
 .:placeDirectoryResults	app-internal
-.:planCompletionSafeRedirects	deferred PS-1
+.:planCompletionSafeRedirects	python
 .:planDiscoveryStep	app-internal
 .:planMCPAppsResourceReads	app-internal
 .:planPlatformSuiteGradingUpdate	app-internal
@@ -1116,7 +1116,7 @@
 .:runClaudeSubmissionChecks	not-applicable undocumented
 .:runClaudeToolChecks	not-applicable undocumented
 .:runConformance	python
-.:runEmulatedOAuthPreflight	deferred PS-1
+.:runEmulatedOAuthPreflight	python
 .:runEvaluatorContextFromIterations	not-applicable undocumented
 .:runEvaluators	not-applicable undocumented
 .:runEvaluatorsProjected	not-applicable undocumented
