@@ -139,8 +139,8 @@ export const codexLocalRuntime: LocalRuntime<"codex"> = {
     args: ["--version"],
     version: { from: "package-json", path: ["node_modules", "@openai", "codex", "package.json"] },
   }),
-  reservedSecretEnv: /^(CODEX_|OPENAI_|AI_GATEWAY_|BRIDGE_)/i,
-  bridgeEnv: ["CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"],
+  reservedSecretEnv: /^(CODEX_|OPENAI_|AI_GATEWAY_|BRIDGE_|MCPJAM_CODEX_DIRECT_HOST_TOOLS$)/i,
+  bridgeEnv: ["CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "MCPJAM_CODEX_DIRECT_HOST_TOOLS"],
   // `OPENAI_BASE_URL` is the gateway's BARE origin, no `/v1`: Codex appends
   // `/responses`, and the gateway forwards exactly `POST /responses` under the
   // broker's own OpenAI base path.

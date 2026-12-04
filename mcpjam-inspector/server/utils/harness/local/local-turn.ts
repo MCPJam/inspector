@@ -762,7 +762,14 @@ async function prepareWithReservedRuntime(outer: {
       sandbox,
       // Named the way this runtime's CLI reads it. Neither a lease nor a
       // runtime login reaches the adapter.
-      auth: listening.auth,
+      auth: {
+        ...listening.auth,
+        // A code-mode cell yields while the host tool is still awaiting a
+        // decision. The direct relay waits without asking the held gateway.
+        ...(harnessId === "codex" && args.scope !== "unattended"
+          ? { MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" }
+          : {}),
+      },
       sandboxWorkDir: "project",
       homeDir: toAdapterPath(join(sessionStateDir, "home")),
       attachmentsDir: {
