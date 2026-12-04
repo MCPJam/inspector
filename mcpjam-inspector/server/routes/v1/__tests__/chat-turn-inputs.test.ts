@@ -68,13 +68,13 @@ const target = {
   negotiatedEra: "2026-07-28",
 };
 
-function answer(app: Hono, name: unknown) {
+function answer(app: Hono, name: unknown, round = 1) {
   return app.request("/chat-sessions/turns/turn/inputs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      round: 1,
-      responseKey: "answer-1",
+      round,
+      responseKey: `answer-${round}`,
       responses: { profile: { name } },
     }),
   });
@@ -153,6 +153,8 @@ describe("API turn form inputs", () => {
       },
     };
     const resultPayload = { content: [], structuredContent: { written } };
+    const nextForm = { ...state, round: 2 };
+    let savedOperation = operation;
     const wire = vi.fn<typeof fetch>(async (_url, init) => {
       if (typeof init?.body !== "string") return new Response(null, { status: 405 });
       const request = JSON.parse(init.body);
@@ -170,8 +172,13 @@ describe("API turn form inputs", () => {
         const reply = request.params.requestState === "opaque-state"
           ? { resultType: "input_required", requestState: "wire-only /+=" }
           : request.params.requestState === "wire-only /+="
-            ? { ...resultPayload, resultType: "complete" }
-            : { content: [], structuredContent: { written: 1 }, resultType: "complete" };
+            ? {
+                resultType: "input_required", requestState: "second-form",
+                inputRequests: operation.pendingInputRequests,
+              }
+            : request.params.requestState === "second-form"
+              ? { ...resultPayload, resultType: "complete" }
+              : { content: [], structuredContent: { written: 1 }, resultType: "complete" };
         return Response.json({
           jsonrpc: "2.0", id: request.id, result: reply,
         });
@@ -250,11 +257,15 @@ describe("API turn form inputs", () => {
       }: Parameters<typeof import("../../../utils/mrtr-hosted-collector.js").resumeMrtrContinuationLeg>[0]) => {
         replacementInfo = manager.getInitializationInfo("server");
         if (!("responses" in submission)) throw new Error("Missing form response");
-        const stateOnly = await driveLeg(operation, {
-          profile: { action: "accept", content: { name: "Ada" } },
-        });
-        if (stateOnly.status !== "input_required") throw new Error("Missing state-only reply");
-        const leg = await driveLeg(stateOnly.state, {});
+        let leg = await driveLeg(savedOperation, submission.responses);
+        if (submission.round === 1) {
+          if (leg.status !== "input_required") throw new Error("Missing state-only reply");
+          leg = await driveLeg(leg.state, {});
+          if (leg.status !== "input_required") throw new Error("Missing second form");
+          savedOperation = leg.state;
+          expect(savedOperation).toMatchObject({ round: 3, requestState: "second-form" });
+          return { outcome: "input_required", round: 2, displays: nextForm.forms };
+        }
         if (written === 1) {
           expect(leg).toMatchObject({ status: "complete", result: resultPayload });
         } else {
@@ -265,10 +276,16 @@ describe("API turn form inputs", () => {
       });
       return { manager };
     });
-    query.mockResolvedValueOnce(target).mockResolvedValueOnce(null)
+    query.mockResolvedValueOnce(target).mockResolvedValueOnce(nextForm)
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(nextForm)
+      .mockResolvedValueOnce(target).mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ turnId: "turn", status: "completed" });
     mutation
       .mockResolvedValueOnce({ outcome: "invalid" })
+      .mockResolvedValueOnce({ outcome: "accepted" })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ outcome: "duplicate" })
+      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ outcome: "accepted" })
       .mockResolvedValueOnce(resume)
       .mockResolvedValueOnce(null)
@@ -290,8 +307,14 @@ describe("API turn form inputs", () => {
     } finally {
       discoveryReady.resolve();
     }
-    expect((await corrected).status).toBe(200);
-    expect((await answer(app, "Ada")).status).toBe(200);
+    const pending = await corrected;
+    expect(pending.status).toBe(202);
+    expect(await pending.json()).toEqual(nextForm);
+    expect(await (await answer(app, "Ada")).json()).toEqual(nextForm);
+    expect((await answer(app, "Grace", 2)).status).toBe(200);
+    expect(await (await answer(app, "Grace", 2)).json()).toEqual({
+      turnId: "turn", status: "completed",
+    });
     expect(replacementInfo).toEqual(originalInfo);
     const toolListHeaders = wire.mock.calls.flatMap(([, init]) =>
       typeof init?.body === "string" && JSON.parse(init.body).method === "tools/list"
@@ -318,15 +341,31 @@ describe("API turn form inputs", () => {
         region: "west",
       },
       { params: { ...operation.originalParams, requestState: "wire-only /+=" }, region: "west" },
+      {
+        params: {
+          ...operation.originalParams,
+          requestState: "second-form",
+          inputResponses: { profile: { action: "accept", content: { name: "Grace" } } },
+        },
+        region: "west",
+      },
     ]);
     expect(resumedWire[2].params).not.toHaveProperty("inputResponses");
-    expect(new Set(resumedWire.map(({ id }) => id)).size).toBe(3);
-    expect(drive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    expect(new Set(resumedWire.map(({ id }) => id)).size).toBe(4);
+    expect(drive).toHaveBeenCalledTimes(2);
+    expect(drive).toHaveBeenNthCalledWith(1, expect.objectContaining({
       apiForm: true,
       bindingFingerprint: fingerprint,
       submission: {
         continuationId: "opaque-operation", round: 1,
         responses: { profile: { action: "accept", content: { name: "Ada" } } },
+      },
+    }));
+    expect(drive).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      bindingFingerprint: fingerprint,
+      submission: {
+        continuationId: "opaque-operation", round: 2,
+        responses: { profile: { action: "accept", content: { name: "Grace" } } },
       },
     }));
     expect(resumeTurn).toHaveBeenCalledExactlyOnceWith(expect.anything(), resume);
