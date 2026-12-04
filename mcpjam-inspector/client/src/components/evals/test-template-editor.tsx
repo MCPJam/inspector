@@ -4370,7 +4370,11 @@ export function TestTemplateEditor({
       const successfulCount = completedRecords.filter((record) => record.status === "completed").length;
       const runningCount = completedRecords.filter((record) => record.status === "running").length;
       if (wasUserStopped) {
-        toast.message(retry ? "Retry stopped." : "Compare run stopped.");
+        toast.message(
+          retry
+            ? "Stopped the retry for this result. Start a new run from the test list."
+            : "Compare run stopped.",
+        );
       } else if (runningCount > 0) {
         const failedCount = totalRequestedModels - successfulCount - runningCount;
         const message = `${successfulCount} completed, ${runningCount} in progress, ${failedCount} failed.`;
