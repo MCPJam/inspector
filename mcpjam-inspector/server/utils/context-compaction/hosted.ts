@@ -106,7 +106,7 @@ export async function requestHostedContextSummary(args: {
           ? { temperature: args.temperature }
           : {}),
       }),
-      ...(args.signal ? { signal: args.signal } : {}),
+      signal: args.signal,
     },
   );
   if (!response.ok) {
