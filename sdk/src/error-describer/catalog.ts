@@ -82,9 +82,7 @@ const SPEND_BUDGET_REFUSAL_COPY = {
   title: "Spend budget reached",
   oneLine:
     "This organization reached the spend budget an owner or admin set, so this request could not continue.",
-  likelyCauses: [
-    "An owner or admin capped what the organization may spend each billing period, and this period's budget is spent.",
-  ],
+  likelyCauses: ["This billing period's spend budget is used up."],
 };
 
 /**
