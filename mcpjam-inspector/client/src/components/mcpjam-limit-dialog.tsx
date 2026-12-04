@@ -212,6 +212,7 @@ export function MCPJamLimitDialog() {
     useOrganizationQueries({ isAuthenticated });
   const appNavigate = useAppNavigate();
   const creditsImpressionTrackedRef = useRef(false);
+  const refusalShownRef = useRef(false);
 
   // A User Testing link is billed to the scenario owner, so a tester (guest or
   // signed in) has nothing to buy or sign in to. They get a notice instead, and
@@ -355,6 +356,7 @@ export function MCPJamLimitDialog() {
   useEffect(() => {
     if (!showTopupDialog) {
       creditsImpressionTrackedRef.current = false;
+      refusalShownRef.current = false;
       return;
     }
     if (
@@ -365,11 +367,26 @@ export function MCPJamLimitDialog() {
       // the owner list. Reporting early on the admin path recorded
       // `request_recipient_count: 0` for a button that then appeared.
       ((isKnownNonManager || showCreditsUpgradeRequest) &&
-        isLoadingRequestRecipients) ||
-      creditsImpressionTrackedRef.current
+        isLoadingRequestRecipients)
     ) {
       return;
     }
+    // Apart from the dialog impression: a dialog a button opened can still
+    // receive a refusal while it is up.
+    if (limitBackendCode && !refusalShownRef.current) {
+      refusalShownRef.current = true;
+      trackBillingErrorShown({
+        errorCode: "credits_exhausted",
+        backendCode: limitBackendCode,
+        limitKind: "credits",
+        display: "dialog",
+        activity: limitSurface,
+        organizationId: billingOrgId,
+        plan: creditsUpgrade.effectivePlan,
+        role: billingOrg?.myRole,
+      });
+    }
+    if (creditsImpressionTrackedRef.current) return;
 
     creditsImpressionTrackedRef.current = true;
     track("plan_limit_dialog_shown", {
@@ -401,18 +418,6 @@ export function MCPJamLimitDialog() {
       annual_supported: creditsUpgrade.annualSupported,
       monthly_supported: creditsUpgrade.monthlySupported,
     });
-    if (limitBackendCode) {
-      trackBillingErrorShown({
-        errorCode: "credits_exhausted",
-        backendCode: limitBackendCode,
-        limitKind: "credits",
-        display: "dialog",
-        activity: limitSurface,
-        organizationId: billingOrgId,
-        plan: creditsUpgrade.effectivePlan,
-        role: billingOrg?.myRole,
-      });
-    }
   }, [
     billingOrg?.myRole,
     billingOrgId,

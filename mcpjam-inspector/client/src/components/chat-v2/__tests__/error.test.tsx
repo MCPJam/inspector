@@ -580,4 +580,13 @@ describe("ErrorBox billing banner actions", () => {
     );
     expect(actions()).toEqual(["upgrade", "use_own_key"]);
   });
+
+  it("reports a member's free-tier plan button as a request to the owners", () => {
+    render(
+      <ErrorBox message="Restricted" code="free_tier_model_restricted" canTopUp
+        onTopUp={vi.fn()} creditAction="request_owner" />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+    expect(actions()).toEqual(["request_owner"]);
+  });
 });

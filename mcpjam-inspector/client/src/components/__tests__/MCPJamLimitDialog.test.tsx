@@ -1123,6 +1123,15 @@ describe("billing_error events", () => {
     expect(billingEvents()).toEqual([]);
     expect(trackMock).toHaveBeenCalledWith("plan_limit_dialog_shown", expect.anything());
   });
+
+  it("reports a refusal that arrives while a button-opened dialog is up", () => {
+    openFor({ _id: "org-1", myRole: "owner" });
+    act(() => useMCPJamLimitDialogStore.setState({ backendCode: "user_rate_limit" }));
+    expect(billingEvents()).toEqual([
+      ["billing_error_shown", expect.objectContaining({ backend_code: "user_rate_limit", role: "owner" })],
+    ]);
+    expect(trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown")).toHaveLength(1);
+  });
 });
 
 describe("frontier sign-in modal", () => {

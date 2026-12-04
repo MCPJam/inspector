@@ -126,6 +126,20 @@ describe("NativeHarnessLimitDialog billing_error events", () => {
     expect(actions()).toEqual(["upgrade", "switch_client", "dismissed"]);
   });
 
+  it("reports a refusal that replaces the open notice", () => {
+    const { open } = useNativeHarnessLimitDialogStore.getState();
+    open({}, ["run:a"]);
+    render(<NativeHarnessLimitDialog />);
+    act(() => open({ organizationId: "org_other" }, ["run:b"]));
+    expect(billingError.shown.mock.calls.map(([r]) => r.organizationId)).toEqual(
+      ["org_active", "org_other"],
+    );
+    // The dialog impression stays once per opening, as before.
+    expect(
+      trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown"),
+    ).toHaveLength(1);
+  });
+
   it("reports a member's request to the owners", async () => {
     upgradeState.canManageBilling = false;
     useNativeHarnessLimitDialogStore.getState().open({});

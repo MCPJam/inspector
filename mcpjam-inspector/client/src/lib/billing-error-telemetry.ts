@@ -50,6 +50,10 @@ export function setBillingErrorContext(context: BillingErrorContext): void {
   activeOrganization = context;
 }
 
+/** For a refusal that can arrive after the person switched organizations. */
+export const currentBillingErrorContext = (): BillingErrorContext =>
+  activeOrganization;
+
 const MERGE_WINDOW_MS = 10_000;
 // ponytail: one refusal = same code within 10 s, so compare panes and a launch
 // across several targets count once. Replace with a refusal id once the
@@ -122,7 +126,18 @@ export function trackChatBannerRefusal(code: string | undefined): void {
 /** An eval run the organization cannot pay for, by the launch route's
  * `details.reason` (server/services/evals/platform-fee-refusal.ts, runs only);
  * any other reason sends nothing. */
-export function trackEvalLaunchRefusal(reason: string): void {
+export function trackEvalLaunchRefusal(
+  reason: string,
+  launchedFrom: BillingErrorContext,
+): void {
   if (reason === "PLATFORM_FEE_REQUIRED" || reason === "ORGANIZATION_SPEND_BUDGET_REACHED")
-    trackBillingErrorShown({ errorCode: reason, backendCode: reason, display: "message", activity: "eval_run" });
+    trackBillingErrorShown({
+      errorCode: reason,
+      backendCode: reason,
+      display: "message",
+      activity: "eval_run",
+      organizationId: launchedFrom.organizationId,
+      plan: launchedFrom.plan,
+      role: launchedFrom.role,
+    });
 }

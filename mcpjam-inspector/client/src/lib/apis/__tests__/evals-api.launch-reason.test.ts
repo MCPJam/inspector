@@ -13,6 +13,7 @@ vi.mock("@/lib/session-token", () => ({
 }));
 
 import { runEvals } from "../evals-api";
+import { setBillingErrorContext } from "@/lib/billing-error-telemetry";
 import { launchReasonOf, runsOnMcpjamInstead } from "@/lib/eval-launch-reason";
 
 const REFUSAL = "Required code evaluators can't run in a local run.";
@@ -90,5 +91,24 @@ describe("an eval launch the organization cannot pay for", () => {
   it("reports no other launch refusal", async () => {
     await refusedLaunch({ reason: "EVAL_CODE_EVALUATORS_UNAVAILABLE" });
     expect(billingRefusals()).toEqual([]);
+  });
+
+  it("keeps the organization that launched it after a switch", async () => {
+    // A new refusal: the same code within 10 seconds counts once.
+    vi.setSystemTime(Date.now() + 60_000);
+    setBillingErrorContext({ organizationId: "org_launch", plan: "pro", role: "owner" });
+    authFetchMock.mockImplementation(async () => {
+      setBillingErrorContext({ organizationId: "org_other", plan: "free", role: "member" });
+      return createFetchResponse(
+        { code: "VALIDATION_ERROR", error: REFUSAL, details: { reason: "PLATFORM_FEE_REQUIRED" } },
+        400,
+      );
+    });
+    await runEvals({ projectId: "project-1", serverIds: ["srv_a"], tests: [] }).catch(() => undefined);
+    vi.useRealTimers();
+
+    expect(billingRefusals()).toEqual([
+      ["billing_error_shown", expect.objectContaining({ organization_id: "org_launch", plan: "pro", role: "owner" })],
+    ]);
   });
 });

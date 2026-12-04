@@ -82,22 +82,30 @@ function NativeHarnessUpgradeDialog({
     (upgrade.canManageBilling || !isLoadingRecipients);
   const audience = upgrade.canManageBilling ? "billing_manager" : "member";
 
+  const noticeSerial = useNativeHarnessLimitDialogStore((s) => s.noticeSerial);
   const shownRef = useRef(false);
+  // A notice can replace the open one without remounting: each is a refusal,
+  // while the dialog impression stays once per opening.
+  const refusalShownRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!isReady || shownRef.current) return;
-    shownRef.current = true;
-    track("plan_limit_dialog_shown", {
-      ...WALL,
-      organization_id: organizationId,
-      audience,
-      primary_action: upgrade.canManageBilling
-        ? "upgrade"
-        : recipients.length > 0
-          ? "request_owner"
-          : "none",
-      request_recipient_count: recipients.length,
-      effective_plan: upgrade.effectivePlan,
-    });
+    if (!isReady) return;
+    if (!shownRef.current) {
+      shownRef.current = true;
+      track("plan_limit_dialog_shown", {
+        ...WALL,
+        organization_id: organizationId,
+        audience,
+        primary_action: upgrade.canManageBilling
+          ? "upgrade"
+          : recipients.length > 0
+            ? "request_owner"
+            : "none",
+        request_recipient_count: recipients.length,
+        effective_plan: upgrade.effectivePlan,
+      });
+    }
+    if (refusalShownRef.current === noticeSerial) return;
+    refusalShownRef.current = noticeSerial;
     // Only a refusal opens this dialog (`notifyMCPJamLimitError`).
     trackBillingErrorShown({
       errorCode: "native_harness_trial_exhausted",
@@ -110,6 +118,7 @@ function NativeHarnessUpgradeDialog({
   }, [
     audience,
     isReady,
+    noticeSerial,
     organizationId,
     recipients.length,
     upgrade.canManageBilling,

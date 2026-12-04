@@ -47,7 +47,8 @@ interface ErrorBoxProps {
   canTopUp?: boolean;
   onTopUp?: () => void;
   creditActionLabel?: string;
-  /** What the credit button's label offers, for `billing_error_action`. */
+  /** What the `onTopUp` button offers, for `billing_error_action`. Unset, the
+   * free allowance banner buys credits and the free-tier banner upgrades. */
   creditAction?: BillingErrorAction;
   /** When top-up is the relevant fix but the current user lacks permission
    * to buy credits, render an "ask org admin" hint instead of the button. */
@@ -101,7 +102,7 @@ export function ErrorBox({
   canTopUp,
   onTopUp,
   creditActionLabel = "Buy credits to keep chatting",
-  creditAction = "buy_credits",
+  creditAction,
   askAdminToTopUp,
   walletLocked,
   limitKind,
@@ -137,7 +138,7 @@ export function ErrorBox({
       {typeof resetAt === "number" && Number.isFinite(resetAt) && <p>Resets {new Date(resetAt).toLocaleString()}.</p>}
       <div className="flex gap-2">
         <Button variant="outline" onClick={reported("platform_free_budget_exhausted", "use_own_key", () => useModelPickerIntentStore.getState().requestOpenProvidersTab())}>Use your own API key</Button>
-        {canTopUp && onTopUp && <Button variant="outline" onClick={reported("platform_free_budget_exhausted", creditAction, onTopUp)}>{creditActionLabel}</Button>}
+        {canTopUp && onTopUp && <Button variant="outline" onClick={reported("platform_free_budget_exhausted", creditAction ?? "buy_credits", onTopUp)}>{creditActionLabel}</Button>}
       </div>
     </div>;
   }
@@ -154,7 +155,7 @@ export function ErrorBox({
         </p>
         <div className="flex flex-wrap gap-2">
           {canTopUp && onTopUp && (
-            <Button variant="outline" onClick={reported("free_tier_model_restricted", "upgrade", onTopUp)}>
+            <Button variant="outline" onClick={reported("free_tier_model_restricted", creditAction ?? "upgrade", onTopUp)}>
               Compare plans
             </Button>
           )}
