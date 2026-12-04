@@ -36,10 +36,13 @@ function createHandlerCapturingClient() {
   return {
     client,
     hasElicitHandler: () => handlers.has(ELICIT_METHOD),
-    elicit: (params: unknown) => {
+    elicit: (params: unknown, signal?: AbortSignal) => {
       const handler = handlers.get(ELICIT_METHOD);
       if (!handler) throw new Error("no elicitation handler registered");
-      return handler({ method: ELICIT_METHOD, params }, {});
+      return handler(
+        { method: ELICIT_METHOD, params },
+        signal ? { signal } : {}
+      );
     },
   };
 }
@@ -62,6 +65,23 @@ function seedLiveState(
 }
 
 describe("elicitation callback passthrough", () => {
+  it("passes the incoming request signal to server-specific handlers", async () => {
+    const manager = new ElicitationManager();
+    const controller = new AbortController();
+    let receivedSignal: AbortSignal | undefined;
+    manager.setHandler("srv", (_params, signal) => {
+      receivedSignal = signal;
+      return { action: "cancel" };
+    });
+
+    const fake = createHandlerCapturingClient();
+    manager.applyToClient("srv", fake.client, { form: {} });
+
+    await fake.elicit({ message: "Your date?" }, controller.signal);
+
+    expect(receivedSignal).toBe(controller.signal);
+  });
+
   it("passes serverId, mode, url and elicitationId through to the global callback", async () => {
     const manager = new ElicitationManager();
     const received: any[] = [];

@@ -40,6 +40,26 @@ describe("ElicitationDialog", () => {
     expect(screen.getByRole("button", { name: /accept/i })).toBeTruthy();
   });
 
+  it("keeps an expired form visible and blocks its response actions", () => {
+    render(
+      <ElicitationDialog
+        elicitationRequest={request({
+          schema: { properties: { date: { type: "string" } } },
+        })}
+        onResponse={onResponse}
+        expired
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't send this form. The request expired",
+    );
+    expect(screen.getByLabelText("date")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /accept/i })).toBeNull();
+    expect(screen.getByText("Close", { selector: "button" })).toBeTruthy();
+    expect(onResponse).not.toHaveBeenCalled();
+  });
+
   describe("labels", () => {
     it("prefers the schema title and shows the raw key as secondary text", () => {
       render(

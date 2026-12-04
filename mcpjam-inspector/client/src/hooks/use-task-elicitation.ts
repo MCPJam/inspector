@@ -5,20 +5,33 @@ import {
 } from "@/lib/apis/mcp-tasks-api";
 import { addTokenToUrl } from "@/lib/session-token";
 
+type ElicitationExpiredEvent = {
+  executionId: string;
+  requestId: string;
+};
+
 /**
  * Hook to subscribe to task-related elicitation events via SSE.
  * Per MCP Tasks spec (2025-11-25): when a task is in input_required status,
  * the server sends elicitations with relatedTaskId in the metadata.
  */
-export function useTaskElicitation(enabled: boolean = true) {
+export function useTaskElicitation(
+  enabled: boolean = true,
+  onExpired?: (event: ElicitationExpiredEvent) => void,
+  onConnected?: () => void,
+) {
   const [elicitation, setElicitation] = useState<TaskElicitationRequest | null>(
     null,
   );
   const [isResponding, setIsResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
+  const onExpiredRef = useRef(onExpired);
+  const onConnectedRef = useRef(onConnected);
 
   useEffect(() => {
+    onExpiredRef.current = onExpired;
+    onConnectedRef.current = onConnected;
     if (!enabled) {
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
@@ -26,9 +39,11 @@ export function useTaskElicitation(enabled: boolean = true) {
       }
       return;
     }
+    if (typeof EventSource === "undefined") return;
 
     const es = new EventSource(addTokenToUrl("/api/mcp/elicitation/stream"));
     eventSourceRef.current = es;
+    es.onopen = () => onConnectedRef.current?.();
 
     es.onmessage = (ev) => {
       try {
@@ -48,6 +63,15 @@ export function useTaskElicitation(enabled: boolean = true) {
               ? null
               : current,
           );
+        } else if (
+          data?.type === "elicitation_expired" &&
+          typeof data.executionId === "string" &&
+          typeof data.requestId === "string"
+        ) {
+          onExpiredRef.current?.({
+            executionId: data.executionId,
+            requestId: data.requestId,
+          });
         }
       } catch {
         // Silently ignore malformed SSE messages
@@ -62,7 +86,7 @@ export function useTaskElicitation(enabled: boolean = true) {
       es.close();
       eventSourceRef.current = null;
     };
-  }, [enabled]);
+  }, [enabled, onConnected, onExpired]);
 
   const respond = useCallback(
     async (

@@ -87,7 +87,8 @@ export interface ManagedMcpClientIncomingRequest {
   params?: Record<string, unknown>;
 }
 export type ManagedMcpClientRequestHandler = (
-  request: ManagedMcpClientIncomingRequest
+  request: ManagedMcpClientIncomingRequest,
+  extra?: { signal: AbortSignal }
 ) => unknown | Promise<unknown>;
 
 /** Injected extension schemas keep adapter-specific dependencies out of the SDK. */

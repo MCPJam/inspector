@@ -3,7 +3,7 @@ import {
   recordChatAuthRecoveryFailure,
   traceChatAuthRecovery,
 } from "@/lib/chat-auth-recovery";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CallToolResult,
   ElicitResult,
@@ -36,14 +36,17 @@ import {
 } from "@/lib/request-storage";
 import type { SavedRequest } from "@/lib/types/request-types";
 import { useLogger } from "@/hooks/use-logger";
+import { useTaskElicitation } from "@/hooks/use-task-elicitation";
 import {
   executeToolApi,
+  getToolElicitationStatusApi,
   listTools,
   respondToElicitationApi,
   type ToolExecutionResponse,
   type TaskOptions,
   type ServedFromCache,
 } from "@/lib/apis/mcp-tools-api";
+import { isHostedMode } from "@/lib/apis/mode-client";
 import {
   getTaskCapabilities,
   type TasksSupport,
@@ -238,6 +241,51 @@ export function ToolsTab({
   const [activeElicitation, setActiveElicitation, activeElicitationRef] =
     useStateWithRef<ActiveElicitation | null>(null);
   const [elicitationLoading, setElicitationLoading] = useState(false);
+  const [elicitationExpired, setElicitationExpired] = useState(false);
+
+  const handleElicitationExpired = useCallback(
+    ({
+      executionId,
+      requestId,
+    }: {
+      executionId: string;
+      requestId: string;
+    }) => {
+      const current = activeElicitationRef.current;
+      if (
+        current?.executionId === executionId &&
+        current.requestId === requestId
+      ) {
+        setElicitationExpired(true);
+      }
+    },
+    [activeElicitationRef],
+  );
+  const checkActiveElicitation = useCallback(() => {
+    const current = activeElicitationRef.current;
+    if (!current) return;
+    void getToolElicitationStatusApi(current.executionId, current.requestId)
+      .then(({ pending }) => {
+        const latest = activeElicitationRef.current;
+        if (
+          !pending &&
+          latest?.executionId === current.executionId &&
+          latest.requestId === current.requestId
+        ) {
+          setElicitationExpired(true);
+        }
+      })
+      .catch(() => {
+        logger.warn("Could not check pending elicitation status", {
+          requestId: current.requestId,
+        });
+      });
+  }, [activeElicitationRef, logger]);
+  useTaskElicitation(
+    Boolean(activeElicitation) && !elicitationExpired && !isHostedMode(),
+    handleElicitationExpired,
+    checkActiveElicitation,
+  );
   /**
    * Why a sign-in challenge did not become a Connect card (the host passes it
    * through, the server's auth method cannot sign in, "Not now", a repeat
@@ -771,6 +819,7 @@ export function ToolsTab({
 
     if ("result" in response && response.status === "completed") {
       setActiveElicitation(null);
+      setElicitationExpired(false);
       setResponseDurationMs(durationMs);
       const callResult = response.result;
       setResult(callResult);
@@ -801,6 +850,7 @@ export function ToolsTab({
 
     if ("status" in response && response.status === "elicitation_required") {
       setResponseDurationMs(durationMs);
+      setElicitationExpired(false);
       setActiveElicitation({
         executionId: response.executionId,
         requestId: response.requestId,
@@ -1194,6 +1244,13 @@ export function ToolsTab({
         activeElicitation.requestId,
         payload,
       );
+      if (
+        "error" in response &&
+        (response.status === 404 || response.status === 410)
+      ) {
+        setElicitationExpired(true);
+        return;
+      }
       // The resume reads the scope from ITS OWN execution's record, not from
       // any shared state a later execution could have overwritten.
       handleExecutionResponse(
@@ -1455,8 +1512,18 @@ export function ToolsTab({
 
       <ElicitationDialog
         elicitationRequest={dialogElicitation}
-        onResponse={handleElicitationResponse}
+        onResponse={async (action, parameters) => {
+          if (elicitationExpired) {
+            if (action === "cancel") {
+              setActiveElicitation(null);
+              setElicitationExpired(false);
+            }
+            return;
+          }
+          await handleElicitationResponse(action, parameters);
+        }}
         loading={elicitationLoading}
+        expired={elicitationExpired}
       />
 
       {/* Modern MRTR (`input_required`) input rail. When the running tool

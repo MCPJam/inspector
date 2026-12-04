@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import {
   act,
   render,
@@ -21,10 +21,13 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 const mockListTools = vi.fn();
 const mockExecuteToolApi = vi.fn();
 const mockRespondToElicitationApi = vi.fn();
+const mockGetToolElicitationStatusApi = vi.fn();
 
 vi.mock("@/lib/apis/mcp-tools-api", () => ({
   listTools: (...args: unknown[]) => mockListTools(...args),
   executeToolApi: (...args: unknown[]) => mockExecuteToolApi(...args),
+  getToolElicitationStatusApi: (...args: unknown[]) =>
+    mockGetToolElicitationStatusApi(...args),
   respondToElicitationApi: (...args: unknown[]) =>
     mockRespondToElicitationApi(...args),
 }));
@@ -104,17 +107,36 @@ vi.mock("../ElicitationDialog", () => ({
   ElicitationDialog: ({
     elicitationRequest,
     onResponse,
+    expired,
   }: {
     elicitationRequest: unknown;
-    onResponse: (action: "accept") => void;
+    onResponse: (action: "accept" | "decline" | "cancel") => void;
+    expired?: boolean;
   }) =>
     elicitationRequest ? (
-      <button
-        data-testid="elicitation-accept"
-        onClick={() => onResponse("accept")}
-      >
-        accept-elicitation
-      </button>
+      <>
+        {expired && (
+          <>
+            <p role="alert">
+              Couldn't send this form. The request expired, but your answers are
+              still here. Run the tool again to request a new form.
+            </p>
+            <button
+              data-testid="elicitation-close"
+              onClick={() => onResponse("cancel")}
+            >
+              close
+            </button>
+          </>
+        )}
+        <button
+          data-testid="elicitation-accept"
+          disabled={expired}
+          onClick={() => onResponse("accept")}
+        >
+          accept-elicitation
+        </button>
+      </>
     ) : null,
 }));
 
@@ -169,6 +191,122 @@ describe("ToolsTab", () => {
       scopes: [],
       attempt: 0,
     });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("marks an aborted elicitation expired without sending a late Accept", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi
+      .mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-expired",
+        requestId: "req-expired",
+        request: { message: "Choose a date" },
+        timestamp: "2026-12-04T00:00:00Z",
+      })
+      .mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-current",
+        requestId: "req-current",
+        request: { message: "Choose another date" },
+        timestamp: "2026-12-04T00:01:00Z",
+      });
+    mockGetToolElicitationStatusApi
+      .mockResolvedValueOnce({ pending: true })
+      .mockResolvedValueOnce({ pending: true })
+      .mockResolvedValueOnce({ pending: false });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() => {
+      expect(mockGetToolElicitationStatusApi).toHaveBeenCalledWith(
+        "exec-expired",
+        "req-expired",
+      );
+    });
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-expired",
+            requestId: "req-expired",
+          }),
+        }),
+      ),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The request expired",
+    );
+    fireEvent.click(screen.getByTestId("elicitation-close"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await waitFor(() => expect(eventSources).toHaveLength(2));
+
+    act(() =>
+      eventSources[1].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-expired",
+            requestId: "req-expired",
+          }),
+        }),
+      ),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    act(() => eventSources[1].onopen?.(new Event("open")));
+    await waitFor(() => {
+      expect(mockGetToolElicitationStatusApi).toHaveBeenCalledWith(
+        "exec-current",
+        "req-current",
+      );
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    act(() => eventSources[1].onerror?.(new Event("error")));
+    act(() => eventSources[1].onopen?.(new Event("open")));
+    await waitFor(() => {
+      expect(mockGetToolElicitationStatusApi).toHaveBeenCalledTimes(3);
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The request expired",
+    );
+    expect(screen.getByTestId("elicitation-accept")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("elicitation-accept"));
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
   });
 
   describe("empty state", () => {

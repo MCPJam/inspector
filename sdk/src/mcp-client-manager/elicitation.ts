@@ -308,15 +308,14 @@ export class ElicitationManager {
     const serverSpecific = this.handlers.get(serverId);
 
     if (serverSpecific) {
-      client.setRequestHandler(ElicitRequestMethod, async (request) => {
+      client.setRequestHandler(ElicitRequestMethod, async (request, extra) => {
         // The widened `ManagedMcpClient.setRequestHandler` signature
         // collapses RequestTypeMap to a union, so `request.params` here
         // is the wide `params?: ... | undefined`. The runtime payload
         // is always elicit-shaped because we register only for
         // `elicitation/create`; cast to the narrowed shape.
         const params = (request as { params?: unknown }).params as
-          | Parameters<ElicitationHandler>[0]
-          | undefined;
+          Parameters<ElicitationHandler>[0] | undefined;
 
         assertElicitationModeDeclared(
           serverId,
@@ -327,7 +326,8 @@ export class ElicitationManager {
         const pendingToken = this.beginPending(serverId);
         try {
           return await serverSpecific(
-            params ?? ({} as Parameters<ElicitationHandler>[0])
+            params ?? ({} as Parameters<ElicitationHandler>[0]),
+            extra?.signal
           );
         } finally {
           this.endPending(pendingToken);
