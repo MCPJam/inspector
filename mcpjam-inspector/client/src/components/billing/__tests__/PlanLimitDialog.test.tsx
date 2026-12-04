@@ -307,6 +307,29 @@ describe("PlanLimitDialog", () => {
     expect(cta).toHaveTextContent(/Loading prices/);
   });
 
+  it("records the open wall immediately and the offered interval after prices load", () => {
+    upgradeState.isLoadingPrices = true;
+    openEvalLimit();
+    const view = render(<PlanLimitDialog />);
+    expect(trackMock).toHaveBeenCalledWith(
+      "plan_limit_dialog_shown",
+      expect.objectContaining({ billing_interval: null }),
+    );
+    expect(trackMock.mock.calls.some(([event]) => event === "billing_interval_shown")).toBe(false);
+
+    upgradeState.isLoadingPrices = false;
+    upgradeState.annualSupported = false;
+    view.rerender(<PlanLimitDialog />);
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_interval_shown",
+      expect.objectContaining({
+        billing_interval: "monthly",
+        entry_point: "evals",
+      }),
+    );
+    expect(trackMock.mock.calls.filter(([event]) => event === "plan_limit_dialog_shown")).toHaveLength(1);
+  });
+
   it("selects an interval, then confirms with the upgrade button", async () => {
     const user = userEvent.setup();
     openEvalLimit();

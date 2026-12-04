@@ -1353,7 +1353,7 @@ export function OrganizationBillingSection({
                       Loading plan catalog...
                     </div>
                   </div>
-                ) : (
+                ) : isLoadingBilling ? null : (
                   <div className="relative w-full overflow-x-auto overscroll-x-contain">
                     <div className="min-w-[44rem] px-4 pb-6 sm:px-6">
                       <Table className="table-fixed">

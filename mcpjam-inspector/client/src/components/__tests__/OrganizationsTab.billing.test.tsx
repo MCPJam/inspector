@@ -1165,7 +1165,7 @@ describe("OrganizationsTab billing", () => {
     });
   });
 
-  it("shows the comparison toggle once its catalog and billing status are ready", () => {
+  it("shows prices and records the interval once catalog and billing are ready", () => {
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({ isLoadingBilling: true }),
     );
@@ -1175,11 +1175,20 @@ describe("OrganizationsTab billing", () => {
     expect(
       within(screen.getByTestId("compare-plans-card")).queryByRole("radio"),
     ).not.toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("compare-plans-card")).queryByRole("table"),
+    ).not.toBeInTheDocument();
+    expect(trackMock.mock.calls.some(([event]) => event === "billing_interval_shown")).toBe(false);
 
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({ billingStatus: billingStatusFixture() }),
     );
     view.rerender(<OrganizationsTab organizationId="org-1" section="plans" />);
+    expect(within(screen.getByTestId("compare-plans-card")).getByRole("table")).toBeVisible();
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_interval_shown",
+      expect.objectContaining({ billing_interval: "annual" }),
+    );
     fireEvent.click(
       within(screen.getByTestId("compare-plans-card")).getByRole("radio", {
         name: /Monthly/,
