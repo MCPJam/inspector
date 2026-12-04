@@ -1060,6 +1060,7 @@ export interface UseChatSessionReturn {
       toolRenderOverrides?: Record<string, ToolRenderOverride>;
     },
   ) => Promise<{ chatSessionId: string } | null>;
+  recoverStoppedChat: (chatSessionId: string) => Promise<boolean>;
   loadChatSession: (
     session: {
       chatSessionId: string;
@@ -2402,7 +2403,7 @@ export function useChatSession(
    */
   const persistReceiptRef = useRef<PersistReceiptData | null>(null);
   const stoppedTurnScopeRef = useRef<StopScope | null>(null);
-  const [recoverStoppedTurn] = useState(() => createStoppedTurnRecovery(authFetch, {
+  const [{ recover: recoverStoppedTurn, recoverProject: recoverStoppedProject }] = useState(() => createStoppedTurnRecovery(authFetch, {
     open: () => window.sessionStorage,
     failed: (error) => reportCaught(error, { source: "interrupted_chat_save_marker" }),
   }, (scope, receipt) => {
@@ -2418,19 +2419,31 @@ export function useChatSession(
   const [recoverPersistReceipt] = useState(() => createPersistReceiptRecovery(authFetch));
   const persistReceiptGenerationRef = useRef(0);
   const workOsUserId = workOsUser?.id;
+  const recoverStoppedChat = useCallback(async (targetChatId: string) => {
+    if (HOSTED_MODE || !workOsUserId || !hostedProjectId) return false;
+    try {
+      const receipts = await recoverStoppedTurn({
+        subject: workOsUserId, projectId: hostedProjectId, chatSessionId: targetChatId,
+      });
+      return receipts.some((receipt) => receipt?.outcome === "saved" || receipt?.outcome === "duplicate");
+    } catch (error) {
+      reportCaught(error, { source: "interrupted_chat_persistence" });
+      return false;
+    }
+  }, [hostedProjectId, recoverStoppedTurn, workOsUserId]);
   useEffect(() => {
     persistReceiptGenerationRef.current++;
     if (!HOSTED_MODE && workOsUserId && hostedProjectId) {
       const scope = { subject: workOsUserId, projectId: hostedProjectId, chatSessionId };
       stoppedTurnScopeRef.current = scope;
-      void recoverStoppedTurn(scope)
+      void recoverStoppedProject(scope)
         .catch((error: unknown) => reportCaught(error, { source: "interrupted_chat_persistence" }));
     }
     return () => {
       stoppedTurnScopeRef.current = null;
       persistReceiptGenerationRef.current++;
     };
-  }, [recoverStoppedTurn, workOsUserId, hostedProjectId, chatSessionId]);
+  }, [recoverStoppedProject, workOsUserId, hostedProjectId, chatSessionId]);
   /** Session + turn the in-flight turn belongs to; set at `turn_start`. */
   const receiptTurnIdentityRef = useRef<{
     chatSessionId: string;
@@ -7510,6 +7523,7 @@ export function useChatSession(
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
+    recoverStoppedChat,
     loadChatSession,
     syncResumedVersion,
     consumePersistReceipt,

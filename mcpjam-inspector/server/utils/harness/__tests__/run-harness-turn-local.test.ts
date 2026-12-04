@@ -1024,7 +1024,7 @@ describe("runHarnessTurn local continuity", () => {
     await result.response!.body!.cancel();
     await vi.waitFor(() => expect(onConversationComplete).toHaveBeenCalledOnce());
     await vi.waitFor(() => expect(harnessState.teardown).toHaveBeenCalledOnce());
-    const recover = createStoppedTurnRecovery((url, init) => app.request(String(url), {
+    const { recover } = createStoppedTurnRecovery((url, init) => app.request(String(url), {
       ...init, headers: { "content-type": "application/json", authorization: "Bearer fresh-actor" },
     }), { open: () => undefined, failed: vi.fn() });
     const [receipt] = await recover(owner, "local-request-1");

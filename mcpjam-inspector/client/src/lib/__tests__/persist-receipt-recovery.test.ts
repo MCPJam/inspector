@@ -29,7 +29,7 @@ it("recovers only the stopped request in the same signed-in tab after a reload a
     let closeOldFetch!: (response: Response) => void;
     const oldFetch = vi.fn<typeof fetch>(() => new Promise((resolve) => { closeOldFetch = resolve; }));
     const firstPage = createStoppedTurnRecovery(oldFetch, storage);
-    const oldRequest = firstPage(scope, "original-request");
+    const oldRequest = firstPage.recover(scope, "original-request");
     expect(oldFetch).toHaveBeenCalledOnce();
     expect(window.sessionStorage.length).toBeGreaterThan(0);
     const receipt = { outcome: "saved", chatSessionId: "chat", turnId: "original-request", version: 4 };
@@ -39,17 +39,22 @@ it("recovers only the stopped request in the same signed-in tab after a reload a
       .mockResolvedValueOnce(Response.json({ pending: true }, { status: 202 }))
       .mockResolvedValueOnce(Response.json(receipt));
     const newPage = createStoppedTurnRecovery(fetcher, storage);
-    expect(await newPage({ ...scope, subject: "different-member" })).toEqual([]);
-    const resumed = newPage(scope);
+    await newPage.recoverProject({ ...scope, subject: "different-member" });
+    await newPage.recoverProject({ ...scope, projectId: "project-other" });
+    expect(fetcher).not.toHaveBeenCalled();
+    const resumedProject = newPage.recoverProject(scope);
+    const resumed = newPage.recover(scope);
     await vi.advanceTimersByTimeAsync(250);
     expect(window.sessionStorage.length).toBeGreaterThan(0);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(await resumed).toEqual([receipt]);
+    await resumedProject;
+    expect(fetcher).toHaveBeenCalledTimes(4);
     for (const [url, init] of fetcher.mock.calls) {
       expect(url).toBe("/api/web/chat-persistence");
       expect(JSON.parse(String(init?.body))).toEqual({ projectId: "project", chatSessionId: "chat", turnId: "original-request" });
     }
-    expect(await newPage(scope)).toEqual([]);
+    expect(await newPage.recover(scope)).toEqual([]);
     closeOldFetch(Response.json(receipt));
     await oldRequest;
   } finally {

@@ -272,7 +272,7 @@ it("recovers an interrupted local write with fresh browser auth and the request 
   mocks.membership = false;
   expect((await request("actor")).status).toBe(403);
   mocks.membership = true;
-  const recover = createStoppedTurnRecovery(async (_url, init) => {
+  const { recover } = createStoppedTurnRecovery(async (_url, init) => {
     expect(JSON.parse(String(init?.body))).toEqual(identity);
     return request("actor");
   }, { open: () => undefined, failed: vi.fn() });

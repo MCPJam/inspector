@@ -3,7 +3,9 @@ import type { PersistReceiptData } from "@/shared/persist-receipt";
 import { z } from "zod";
 import { delay } from "@ai-sdk/provider-utils";
 
-export type StopScope = { subject: string; projectId: string; chatSessionId: string };
+type StopOwner = { subject: string; projectId: string };
+export type StopScope = StopOwner & { chatSessionId: string };
+const storagePrefix = "mcpjam:stopped-turn-saves:";
 const savedRequests = z.array(z.object({ turnId: z.string().min(1), expiresAt: z.number() }));
 const recoveryWindowMs = 60_000;
 
@@ -65,8 +67,8 @@ export function createStoppedTurnRecovery(
     }
   }
 
-  return async (scope: StopScope, stoppedRequestId?: string) => {
-    const key = "mcpjam:stopped-turn-saves:" + JSON.stringify([scope.subject, scope.projectId, scope.chatSessionId]);
+  async function recover(scope: StopScope, stoppedRequestId?: string) {
+    const key = storagePrefix + JSON.stringify([scope.subject, scope.projectId, scope.chatSessionId]);
     const requests = readRequests(storage, key);
     if (stoppedRequestId && !requests.some(({ turnId }) => turnId === stoppedRequestId)) {
       requests.push({ turnId: stoppedRequestId, expiresAt: Date.now() + recoveryWindowMs });
@@ -87,5 +89,24 @@ export function createStoppedTurnRecovery(
       active.set(id, work);
       return work;
     }));
-  };
+  }
+
+  async function recoverProject(owner: StopOwner) {
+    const prefix = storagePrefix + JSON.stringify([owner.subject, owner.projectId]).slice(0, -1) + ",";
+    const chats: string[] = [];
+    try {
+      const tab = storage.open();
+      for (let i = 0; tab && i < tab.length; i++) {
+        const key = tab.key(i);
+        if (!key?.startsWith(prefix)) continue;
+        const chatId = z.string().min(1).safeParse(JSON.parse(key.slice(prefix.length, -1)));
+        if (chatId.success) chats.push(chatId.data);
+      }
+    } catch (error) {
+      storage.failed(error);
+    }
+    await Promise.all(chats.map((chatSessionId) => recover({ ...owner, chatSessionId })));
+  }
+
+  return { recover, recoverProject };
 }

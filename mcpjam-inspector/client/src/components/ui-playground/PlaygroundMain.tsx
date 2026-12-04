@@ -416,6 +416,7 @@ import {
 import { resolveRestorableServerNames } from "@/components/chat-v2/history/session-restore";
 import {
   getCachedChatHistoryDetail,
+  getLinkedChatHistoryDetail,
   prefetchChatHistorySession,
 } from "@/components/chat-v2/history/chat-history-prefetch";
 import {
@@ -1575,6 +1576,7 @@ export function PlaygroundMain({
     setRequireToolApproval,
     addToolApprovalResponse,
     isSessionBootstrapComplete,
+    recoverStoppedChat,
     loadChatSession,
     rewindToMessage,
     branchFromThread,
@@ -4371,10 +4373,10 @@ export function PlaygroundMain({
       let restored = false;
 
       try {
-        const detail = await getCachedChatHistoryDetail({
-          chatSessionId: conversationId,
-          projectId: convexProjectId ?? undefined,
-        });
+        const detail = await getLinkedChatHistoryDetail(
+          { chatSessionId: conversationId, projectId: convexProjectId ?? undefined },
+          recoverStoppedChat,
+        );
 
         if (historySelectionRequestIdRef.current !== selectionRequestId) {
           return "failed";
@@ -4462,6 +4464,7 @@ export function PlaygroundMain({
       leaveThreadSend,
       loadHistorySession,
       openMultiModelSessionFromHistory,
+      recoverStoppedChat,
       restoreHistoryServerSelection,
     ],
   );
