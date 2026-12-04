@@ -199,6 +199,11 @@ jobs:
             const workspace = process.env.GITHUB_WORKSPACE;
             const { checkVersionCommitBetween } =
               await import(`${workspace}/.github/scripts/release-commit.mjs`);
+            // This polls for up to 45 min on a token whose quota every run in
+            // the repo shares, so a rate limit waits for the reset.
+            const { waitOutRateLimits } =
+              await import(`${workspace}/.github/scripts/github-rate-limit.mjs`);
+            waitOutRateLimits(github, { deadline, log: (line) => core.info(line) });
             // The parent, when this is a version commit; otherwise null.
             let versionParent = null;
             try {
@@ -456,6 +461,12 @@ jobs:
             const workspace = process.env.GITHUB_WORKSPACE;
             const { findReleaseEvidence, releaseEvidenceName } =
               await import(`${workspace}/.github/scripts/release-evidence.mjs`);
+            // The wait below polls for up to 150 min on a token whose quota
+            // every run in the repo shares, so a rate limit waits for the
+            // reset. Under the job's 160 min timeout, like that wait.
+            const { waitOutRateLimits } =
+              await import(`${workspace}/.github/scripts/github-rate-limit.mjs`);
+            waitOutRateLimits(github, { deadline: Date.now() + 155 * 60 * 1000, log: (line) => core.info(line) });
             const { computeConformanceInputsDigest } =
               await import(`${workspace}/mcpjam-inspector/scripts/conformance-inputs-digest.mjs`);
             const name = releaseEvidenceName({ digest: computeConformanceInputsDigest(), packs: process.env.PACKS });
