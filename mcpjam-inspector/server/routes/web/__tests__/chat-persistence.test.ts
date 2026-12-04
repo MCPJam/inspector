@@ -129,6 +129,29 @@ it("recovers an expired final ingest through a real route and client receipt wit
   expect(bodies).toHaveLength(4); // Three bounded expired attempts, one fresh save.
 });
 
+it("keeps a confirmed local receipt when lease cleanup outlasts the retry deadline", async () => {
+  vi.useFakeTimers();
+  const store = new CompletedTurnPersistence();
+  const owner = { subject: "actor", projectId: "project", chatSessionId: "chat", turnId: "slow-cleanup" };
+  const id = store.register(owner, "{}", owner.chatSessionId, owner.turnId, true)!;
+  const cleanup = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<AbortSignal>();
+  const waiter = store.wait(id, async (_outcome, _bearer, signal) => {
+    started.resolve(signal);
+    await cleanup.promise;
+  });
+  await vi.advanceTimersByTimeAsync(COMPLETED_TURN_RETRY_TTL_MS - 1);
+  const receipt = { outcome: "saved", version: 2 } as const;
+  const recover = store.retry(id, owner, async () => receipt, true, async () => "fresh-actor");
+  const signal = await started.promise;
+  await vi.advanceTimersByTimeAsync(2);
+  expect(signal.aborted).toBe(false);
+  await expect(waiter).resolves.toEqual(receipt);
+  await expect(store.findInterrupted(owner)).resolves.toEqual(receipt);
+  cleanup.resolve();
+  await expect(recover).resolves.toEqual(receipt);
+});
+
 it("rejects forged scope and replacement bodies without consuming the owner; revocation releases its waiter", async () => {
   const id = completedTurnPersistence.register(
     { subject: "actor", projectId: "project" },

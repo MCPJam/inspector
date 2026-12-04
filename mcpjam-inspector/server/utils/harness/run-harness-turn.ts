@@ -5468,7 +5468,7 @@ export async function runHarnessTurn(
       }
     };
     let localInterruptedRetry: Promise<PersistChatOutcome | void> | undefined;
-    const cleanupFinished = Promise.withResolvers<void>();
+    let finishLocalCleanup: (() => void) | undefined;
     if (interruptedSaveContext) {
       const {
         requestId: interruptedRequestId,
@@ -5506,10 +5506,11 @@ export async function runHarnessTurn(
         if (!HOSTED_MODE && receiptWriter && outcome?.outcome === "failed" && outcome.retryHandle) {
           // The recovery request returns its own receipt. Let the UI stream and
           // connection close while holding the lane for that bounded retry.
+          const cleanupFinished = new Promise<void>((resolve) => { finishLocalCleanup = resolve; });
           localInterruptedRetry = finishPendingPersist(outcome, receiptWriter, receipt, undefined,
             async (saved, bearer, signal) => {
               if (hasUnsettledAction || !mustRetainHarnessLease(true) || !interruptedSaveConfirmed(saved)) return;
-              await abortable(cleanupFinished.promise, signal);
+              await abortable(cleanupFinished, signal);
               await releaseHarnessLease?.(bearer);
             },
           ).catch((error): PersistChatOutcome => {
@@ -5642,7 +5643,7 @@ export async function runHarnessTurn(
       );
     }
     if (localInterruptedRetry) {
-      cleanupFinished.resolve();
+      finishLocalCleanup?.();
       void localInterruptedRetry.then(async (outcome) => {
         if (!hasUnsettledAction && !interruptedSaveConfirmed(outcome)) await fenceFailedSave(outcome);
       }).catch(reportMarkError);
