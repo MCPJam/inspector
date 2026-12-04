@@ -1,5 +1,6 @@
 import { useUnlimitedCredits } from "@/hooks/useCreditBalance";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import { describe, expect, it, vi } from "vitest";
 import { NewSwarmConfirmFooter } from "../new-swarm-confirm-footer";
 
@@ -23,19 +24,31 @@ const base = {
 };
 
 describe("NewSwarmConfirmFooter", () => {
-  it("disables Continue when there is a launch-blocked reason", () => {
+  it("opens the swarm's credit recovery with Start disabled", () => {
+    const notifyLimitHit = vi.spyOn(useMCPJamLimitDialogStore.getState(), "notifyLimitHit").mockImplementation(() => {});
     render(
       <NewSwarmConfirmFooter
         {...base}
+        organizationId="org-swarm"
         launchBlockedReason="Out of MCPJam credits"
       />,
     );
     expect(screen.getByTestId("new-swarm-launch")).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "See credit options" }));
+    expect(notifyLimitHit).toHaveBeenCalledWith(expect.objectContaining({
+      organizationId: "org-swarm",
+      limitKind: "credits",
+      surface: "swarm",
+      userInitiated: true,
+    }));
+    expect(base.onContinue).not.toHaveBeenCalled();
+    notifyLimitHit.mockRestore();
   });
 
   it("enables Start swarm with no launch block", () => {
     render(<NewSwarmConfirmFooter {...base} />);
     expect(screen.getByTestId("new-swarm-launch")).not.toBeDisabled();
+    expect(screen.queryByRole("button", { name: "See credit options" })).toBeNull();
   });
 
   it("shows MCPJam coverage beside the conversation and persona totals", () => {

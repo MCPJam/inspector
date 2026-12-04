@@ -710,6 +710,7 @@ function ReusedPersonaJourneyLoader({
  * Compact selectable row for an existing persona folded into this swarm.
  */
 export function NewSwarmConfirmStep({
+  organizationId,
   proposed,
   onProposedChange,
   reusedPersonas,
@@ -776,6 +777,7 @@ export function NewSwarmConfirmStep({
   onSaveReusedGoal: (journeyRefId: string, goal: string) => Promise<void>;
   /** The project the launch runs in; the sponsored split is read against it. */
   projectId?: string | null;
+  organizationId?: string;
   /**
    * The judge every created goal is born with. Held by the flow so a trip
    * back to Describe keeps the pick; undefined means the managed default.
@@ -1019,7 +1021,7 @@ export function NewSwarmConfirmStep({
   const previewSettling = structureLocked && fundingState.status === "loading";
   // Out of credits, a launch with no sponsored conversation could only be
   // refused, so Continue says so before the click.
-  const outOfCreditsReason = useOutOfCreditsReason();
+  const outOfCreditsReason = useOutOfCreditsReason(organizationId);
   const sponsorshipAllowance = useSwarmSponsorshipAllowance(
     outOfCreditsReason !== null,
   );
@@ -1501,6 +1503,7 @@ export function NewSwarmConfirmStep({
           errorMessage={errorMessage}
           launching={launching}
           launchBlockedReason={launchBlockedReason}
+          organizationId={organizationId}
           launchDisabled={!canLaunch || previewSettling}
           onBack={onBack}
           onContinue={() =>
