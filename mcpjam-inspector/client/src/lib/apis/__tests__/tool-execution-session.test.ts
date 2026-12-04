@@ -49,4 +49,14 @@ describe("tools session ownership", () => {
     expect(sessionStorage.length).toBe(0);
     expect(localStorage.length).toBe(0);
   });
+
+  it("gives a recovery step when secure randomness is unavailable", async () => {
+    vi.stubGlobal("crypto", undefined);
+    vi.resetModules();
+
+    const session = await import("../tool-execution-session");
+    expect(() => session.toolsSessionHeaders()).toThrow(
+      "Couldn't start the tool. Update your browser and reopen Inspector.",
+    );
+  });
 });

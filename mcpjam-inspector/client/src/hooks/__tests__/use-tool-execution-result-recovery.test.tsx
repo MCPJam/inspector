@@ -52,9 +52,13 @@ describe("useToolExecutionResultRecovery", () => {
     );
 
     act(() => result.current.trackExecution(execution));
+    const initialSubscription = new AbortController();
     let initialRead!: Promise<void>;
     act(() => {
-      initialRead = result.current.retrieve("execution-1");
+      initialRead = result.current.retrieve(
+        "execution-1",
+        initialSubscription.signal,
+      );
     });
     const notification = new AbortController();
     act(() =>
@@ -82,7 +86,7 @@ describe("useToolExecutionResultRecovery", () => {
     expect(result.current.pendingCount).toBe(0);
   });
 
-  it("uses the current subscription after an earlier signal is aborted", async () => {
+  it("moves an in-flight read to the current subscription after reconnect", async () => {
     const firstRead = deferred<{ status: "pending" }>();
     const completed = {
       status: "completed" as const,
@@ -114,28 +118,72 @@ describe("useToolExecutionResultRecovery", () => {
         true,
       );
     });
-    await act(async () => {
-      firstRead.resolve({ status: "pending" });
-      await firstRequest;
-    });
     previousSubscription.abort();
-
     const currentSubscription = new AbortController();
-    let secondRequest!: Promise<void>;
     act(() => {
-      secondRequest = result.current.retrieve(
+      void result.current.retrieve(
         "execution-reconnect",
         currentSubscription.signal,
       );
+    });
+    expect(getResult).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      firstRead.resolve({ status: "pending" });
+      await Promise.resolve();
     });
 
     expect(getResult).toHaveBeenCalledTimes(2);
     expect((getResult.mock.calls[1][1] as AbortSignal).aborted).toBe(false);
     await act(async () => {
       secondRead.resolve(completed);
-      await secondRequest;
+      await firstRequest;
     });
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires a live subscription and suppresses delivery after cleanup", async () => {
+    const completed = {
+      status: "completed" as const,
+      result: { content: [{ type: "text", text: "done" }] },
+    };
+    const read = deferred<typeof completed>();
+    getResult.mockReturnValueOnce(read.promise);
+    const handler = vi.fn();
+    const { result } = renderHook(() =>
+      useToolExecutionResultRecovery({ current: handler }),
+    );
+    act(() =>
+      result.current.trackExecution({
+        executionId: "execution-cleanup",
+        requestId: "request-cleanup",
+        executionGeneration: 1,
+        serverId: "server-1",
+        tasksWire: "none",
+        toolName: "book_table",
+      }),
+    );
+
+    act(() => result.current.retrievePending());
+    expect(getResult).not.toHaveBeenCalled();
+
+    const subscription = new AbortController();
+    let request!: Promise<void>;
+    act(() => {
+      request = result.current.retrieve(
+        "execution-cleanup",
+        subscription.signal,
+      );
+    });
+    expect(getResult).toHaveBeenCalledTimes(1);
+    const readSignal = getResult.mock.calls[0][1] as AbortSignal;
+    subscription.abort();
+    expect(readSignal.aborted).toBe(true);
+    await act(async () => {
+      read.resolve(completed);
+      await request;
+    });
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it("retries only the result GET after one completion notification", async () => {
@@ -198,7 +246,13 @@ describe("useToolExecutionResultRecovery", () => {
       tasksWire: "none",
       toolName: "book_table",
     }));
-    act(() => result.current.retrieveAfterNotification("execution-clear"));
+    const clearSignal = new AbortController();
+    act(() =>
+      result.current.retrieveAfterNotification(
+        "execution-clear",
+        clearSignal.signal,
+      ),
+    );
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();

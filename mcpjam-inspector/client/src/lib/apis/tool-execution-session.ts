@@ -6,7 +6,9 @@ function createToolsSessionId(): string {
     return cryptoApi.randomUUID();
   }
   if (typeof cryptoApi?.getRandomValues !== "function") {
-    throw new Error("Secure randomness is required for the tools session");
+    throw new Error(
+      "Couldn't start the tool. Update your browser and reopen Inspector.",
+    );
   }
 
   const bytes = cryptoApi.getRandomValues(new Uint8Array(16));

@@ -230,6 +230,7 @@ export function ToolsTab({
     useStateWithRef<ActiveElicitation | null>(null);
   const [elicitationExpired, setElicitationExpired] = useState(false);
   const executionGenerationRef = useRef(0);
+  const elicitationStreamSignalRef = useRef<AbortSignal | null>(null);
   const loggerRef = useRef(logger);
   loggerRef.current = logger;
   const lateResultHandlerRef = useRef<CompletedToolExecutionHandler | null>(null);
@@ -240,7 +241,7 @@ export function ToolsTab({
     pendingCount: pendingExecutionResultCount,
     trackExecution: trackExecutionResult,
     clearExecution: clearExecutionResult,
-    retrieve: retrieveExecutionResult,
+    clearAllExecutions: clearAllExecutionResults,
     retrieveAfterNotification: retrieveExecutionResultAfterNotification,
     retrievePending: retrievePendingExecutionResults,
   } = useToolExecutionResultRecovery(lateResultHandlerRef);
@@ -277,7 +278,11 @@ export function ToolsTab({
     [activeElicitationRef],
   );
   const checkActiveElicitation = useCallback((signal?: AbortSignal) => {
-    retrievePendingExecutionResults(signal);
+    if (signal) elicitationStreamSignalRef.current = signal;
+    const activeSignal = signal ?? elicitationStreamSignalRef.current;
+    if (activeSignal && !activeSignal.aborted) {
+      retrievePendingExecutionResults(activeSignal);
+    }
     const current = activeElicitationRef.current;
     if (!current) return;
     void getToolElicitationStatusApi(current.executionId, current.requestId)
@@ -289,7 +294,6 @@ export function ToolsTab({
           latest.requestId === current.requestId
         ) {
           setElicitationExpired(true);
-          void retrieveExecutionResult(current.executionId, signal);
         }
       })
       .catch(() => {
@@ -300,11 +304,7 @@ export function ToolsTab({
           },
         );
       });
-  }, [
-    activeElicitationRef,
-    retrieveExecutionResult,
-    retrievePendingExecutionResults,
-  ]);
+  }, [activeElicitationRef, retrievePendingExecutionResults]);
   useTaskElicitation(
     ((Boolean(activeElicitation) && !elicitationExpired) ||
       pendingExecutionResultCount > 0) &&
@@ -496,7 +496,11 @@ export function ToolsTab({
   useEffect(() => {
     const switched = loadedIdentityRef.current !== selectionIdentity;
     loadedIdentityRef.current = selectionIdentity;
-    if (switched) resetLoadedToolState();
+    if (switched) {
+      executionGenerationRef.current += 1;
+      clearAllExecutionResults();
+      resetLoadedToolState();
+    }
     if (!serverConfig || !serverName || !isServerConnected) {
       resetLoadedToolState({ clearSelection: switched });
       return;
@@ -908,8 +912,9 @@ export function ToolsTab({
     if ("status" in response && response.status === "result_too_large") {
       setResponseDurationMs(response.durationMs);
       setNormalizedError(null);
+      const maxResultMiB = Math.floor(response.maxBytes / (1024 * 1024));
       setError(
-        `The tool result exceeded the ${Math.floor(response.maxBytes / (1024 * 1024))} MiB limit and could not be kept. The tool was not rerun.`,
+        `Couldn't keep the tool result because it exceeded the ${maxResultMiB} MiB limit. Check the original operation for its outcome.`,
       );
       return;
     }

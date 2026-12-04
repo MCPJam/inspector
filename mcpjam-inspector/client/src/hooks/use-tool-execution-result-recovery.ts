@@ -28,7 +28,7 @@ export function useToolExecutionResultRecovery(handlerRef: {
   loggerRef.current = logger;
   const pending = useRef(new Map<string, PendingToolExecutionResult>());
   const fetching = useRef(new Set<string>());
-  const retryAfterNotification = useRef(new Set<string>());
+  const retryAfterSignal = useRef(new Set<string>());
   const completionNotified = useRef(new Set<string>());
   const retryAttempts = useRef(new Map<string, number>());
   const retryControllers = useRef(new Map<string, AbortController>());
@@ -50,26 +50,47 @@ export function useToolExecutionResultRecovery(handlerRef: {
     retryControllers.current.get(executionId)?.abort();
     retryControllers.current.delete(executionId);
     notificationSignals.current.delete(executionId);
-    retryAfterNotification.current.delete(executionId);
+    retryAfterSignal.current.delete(executionId);
     completionNotified.current.delete(executionId);
     retryAttempts.current.delete(executionId);
     setPendingCount(pending.current.size);
+  }, []);
+
+  const clearAllExecutions = useCallback(() => {
+    for (const controller of retryControllers.current.values()) controller.abort();
+    pending.current.clear();
+    retryControllers.current.clear();
+    notificationSignals.current.clear();
+    retryAfterSignal.current.clear();
+    completionNotified.current.clear();
+    retryAttempts.current.clear();
+    setPendingCount(0);
   }, []);
 
   const retrieve = useCallback(
     async (executionId: string, signal?: AbortSignal, notifiedFinished = false) => {
       const execution = pending.current.get(executionId);
       const controller = retryControllers.current.get(executionId);
-      if (!execution || !controller || signal?.aborted) return;
+      if (!execution || !controller || !signal || signal.aborted) return;
+      notificationSignals.current.set(executionId, signal);
       if (notifiedFinished) {
         completionNotified.current.add(executionId);
-        if (signal) notificationSignals.current.set(executionId, signal);
       }
       if (fetching.current.has(executionId)) {
-        if (notifiedFinished) retryAfterNotification.current.add(executionId);
+        retryAfterSignal.current.add(executionId);
         return;
       }
       fetching.current.add(executionId);
+      const resumeWithCurrentSubscription = () => {
+        const retryRequested = retryAfterSignal.current.delete(executionId);
+        const currentSignal = notificationSignals.current.get(executionId);
+        return (
+          retryRequested &&
+          pending.current.has(executionId) &&
+          currentSignal !== undefined &&
+          !currentSignal.aborted
+        );
+      };
       try {
         while (true) {
           let response;
@@ -83,8 +104,11 @@ export function useToolExecutionResultRecovery(handlerRef: {
           try {
             response = await getToolExecutionResultApi(executionId, readSignal);
           } catch (error) {
-            if (readSignal.aborted) return;
-            if (retryAfterNotification.current.delete(executionId)) continue;
+            if (readSignal.aborted) {
+              if (resumeWithCurrentSubscription()) continue;
+              return;
+            }
+            if (resumeWithCurrentSubscription()) continue;
             const status = error instanceof WebApiError ? error.status : undefined;
             const retryable =
               status === undefined ||
@@ -105,19 +129,29 @@ export function useToolExecutionResultRecovery(handlerRef: {
                   abortSignal: readSignal,
                 });
               } catch {
+                if (resumeWithCurrentSubscription()) continue;
                 return;
               }
-              if (readSignal.aborted || !pending.current.has(executionId)) return;
+              if (!pending.current.has(executionId)) return;
+              if (readSignal.aborted) {
+                if (resumeWithCurrentSubscription()) continue;
+                return;
+              }
+              retryAfterSignal.current.delete(executionId);
               continue;
             }
             throw error;
           }
-          if (readSignal.aborted || !pending.current.has(executionId)) return;
-          if (response?.status === "pending") {
-            if (retryAfterNotification.current.delete(executionId)) continue;
+          if (!pending.current.has(executionId)) return;
+          if (readSignal.aborted) {
+            if (resumeWithCurrentSubscription()) continue;
             return;
           }
-          retryAfterNotification.current.delete(executionId);
+          if (response?.status === "pending") {
+            if (resumeWithCurrentSubscription()) continue;
+            return;
+          }
+          retryAfterSignal.current.delete(executionId);
           completionNotified.current.delete(executionId);
           retryAttempts.current.delete(executionId);
           notificationSignals.current.delete(executionId);
@@ -145,7 +179,7 @@ export function useToolExecutionResultRecovery(handlerRef: {
         );
       } finally {
         fetching.current.delete(executionId);
-        retryAfterNotification.current.delete(executionId);
+        retryAfterSignal.current.delete(executionId);
       }
     },
     [handlerRef],
@@ -167,6 +201,7 @@ export function useToolExecutionResultRecovery(handlerRef: {
     pendingCount,
     trackExecution,
     clearExecution,
+    clearAllExecutions,
     retrieve,
     retrieveAfterNotification,
     retrievePending,
