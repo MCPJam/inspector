@@ -37,6 +37,7 @@ import {
   runChatEngineLoop,
   type MCPJamHandlerOptions,
 } from "./mcpjam-stream-handler.js";
+import { assistantTurnModelOptions, type HostedTurnOptions } from "./context-compaction/hosted-runtime.js";
 import type { ChatOrigin, PersistedTurnTrace } from "./chat-ingestion.js";
 import { runHarnessTurn } from "./harness/run-harness-turn.js";
 import { getHarnessAdapter } from "./harness/registry.js";
@@ -80,8 +81,9 @@ export type RunAssistantTurnStreamSink = "ui" | "none";
 export type RunAssistantTurnPersistMode = "handler" | "caller";
 
 export interface RunAssistantTurnOptions
-  extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext" | "harnessApiApproval" | "harnessApiInput" | "harnessApiInputResume">,
-    EvalHarnessTurnOptions {
+  extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext">,
+    EvalHarnessTurnOptions,
+    HostedTurnOptions {
   messages: ModelMessage[];
   projectId?: string;
   scenarioId?: string;
@@ -281,6 +283,9 @@ export interface RunAssistantTurnOptions
   /** The turn's skill plan. Pass-through to `runHarnessTurn`, which carries it
    *  out. */
   skillPlan?: MCPJamHandlerOptions["skillPlan"];
+  harnessApiApproval?: MCPJamHandlerOptions["harnessApiApproval"];
+  harnessApiInput?: MCPJamHandlerOptions["harnessApiInput"];
+  harnessApiInputResume?: MCPJamHandlerOptions["harnessApiInputResume"];
   /**
    * The disposable box this session already owns (B-isolation phase 6).
    * Pass-through to `runHarnessTurn`: present ⇒ the harness runs on THAT box
@@ -483,9 +488,7 @@ function buildHandlerOptions(
     };
 
   const handlerOptions: MCPJamHandlerOptions = {
-    messages: opts.messages,
-    modelId: String(opts.modelDefinition.id),
-    provider: opts.modelDefinition.provider,
+    ...assistantTurnModelOptions(opts),
     systemPrompt: opts.systemPrompt,
     ...(opts.serverInstructions
       ? { serverInstructions: opts.serverInstructions }

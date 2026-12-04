@@ -145,7 +145,7 @@ import {
 } from "ai";
 import { HarnessAgent } from "@ai-sdk/harness/agent";
 import {
-  apiFormClaim, beginApiFormSuspension, commitApiFormSuspension, correlateApiForm,
+  apiFormClaim, commitApiFormSuspension, createApiFormSuspension,
   isMatchingApiFormContinuation, projectApiFormResult, requireFormResumeState,
 } from "./api-turn-mrtr-suspension.js";
 import { approvedContinuationCalls, pendingApprovalContinuations } from "./pending-approval-continuations.js";
@@ -1941,7 +1941,13 @@ export async function runHarnessTurn(
       let session: Awaited<ReturnType<HarnessAgent["createSession"]>>;
       let suspendedState: HarnessSuspendedState | undefined;
       let suspensionStarted = false;
-      let pendingApiInputSuspension: ReturnType<typeof beginApiFormSuspension> | undefined;
+      const apiForm = createApiFormSuspension(options.harnessApiInput, {
+        isSuspending: () => suspensionStarted,
+        suspendTurn: () => {
+          suspensionStarted = true;
+          return session.suspendTurn();
+        },
+      });
       const hostExecutedMcp: HostExecutedMcpProjection =
         !nativeMcpDelivery && (selectedServers?.length ?? 0) > 0
           ? await projectSelectedMcpServersAsHostTools({
@@ -1969,17 +1975,7 @@ export async function runHarnessTurn(
               // reporting an ordinary tool failure to the model.
               onScopeStepUpChallenge: receiveScopeStepUpChallenge,
               projectSavedResult: isFormResume,
-              ...(options.harnessApiInput ? {
-                onMrtrSuspended: (event) => {
-                  const apiInput = options.harnessApiInput;
-                  if (!apiInput || suspensionStarted) {
-                    throw new Error("This API turn cannot safely suspend more than one managed tool call.");
-                  }
-                  const form = correlateApiForm(apiInput, event);
-                  suspensionStarted = true;
-                  pendingApiInputSuspension = beginApiFormSuspension(form, () => session.suspendTurn());
-                },
-              } : {}),
+              onMrtrSuspended: apiForm.onMrtrSuspended,
               // The relay carries the MODEL-FACING projection of each result;
               // keep the raw one for the UI/trace/transcript so a Codex turn
               // shows what the server returned, like every other engine.
@@ -4831,7 +4827,7 @@ export async function runHarnessTurn(
         // engine saves a turn paused on approval: without it a new chat that
         // paused did not exist in history (a reload found nothing) and the
         // client reported the reply unsaved.
-        if (pausedForApproval || pendingApiInputSuspension) {
+        if (pausedForApproval || apiForm.pending) {
           closeReasoning();
           flushSegment();
           finishStep();
@@ -5168,8 +5164,8 @@ export async function runHarnessTurn(
                 }
               }
             }
-          } else if (pendingApiInputSuspension) {
-            const form = await pendingApiInputSuspension();
+          } else if (apiForm.pending) {
+            const form = await apiForm.pending();
             suspendedState = form.continueState;
             effectiveAbortSignal.throwIfAborted();
             if (credentialCleanupError) throw credentialCleanupError;
@@ -5293,7 +5289,7 @@ export async function runHarnessTurn(
             await releaseHarnessLease?.();
           }
           if (runSucceeded) turnErrored = true; // The model finished, but its native checkpoint failed.
-          if (turnErrored || options.harnessApiApproval || pendingApiInputSuspension) throw finalizeErr;
+          if (turnErrored || options.harnessApiApproval || apiForm.pending) throw finalizeErr;
         }
         if (credentialCleanupError) throw credentialCleanupError;
         if (managedHandoffUncommitted && !aborted) throw new Error(

@@ -35,6 +35,21 @@ describe("context compaction triggers", () => {
     ).toThrow("at most 1");
   });
 
+  it("treats blank switch and threshold values as unset", () => {
+    expect(
+      readContextCompactionSettings({
+        MCPJAM_CONTEXT_COMPACTION_ENABLED: " ",
+        MCPJAM_CONTEXT_COMPACTION_THRESHOLD: "",
+      }),
+    ).toEqual({ enabled: false, threshold: DEFAULT_CONTEXT_COMPACTION_THRESHOLD });
+    expect(
+      readContextCompactionSettings({
+        MCPJAM_CONTEXT_COMPACTION_ENABLED: "on",
+        MCPJAM_CONTEXT_COMPACTION_THRESHOLD: "  ",
+      }),
+    ).toEqual({ enabled: true, threshold: DEFAULT_CONTEXT_COMPACTION_THRESHOLD });
+  });
+
   it("uses provider token usage without estimating tokens", () => {
     expect(
       shouldCompactForUsage(

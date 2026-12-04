@@ -105,6 +105,26 @@ type MrtrSuspension = {
   execution: NativeMcpToolExecution;
 };
 
+export function createApiFormSuspension(
+  context: HarnessApiInputContext | undefined,
+  lifecycle: {
+    isSuspending: () => boolean;
+    suspendTurn: () => Promise<HarnessAgentContinueTurnState>;
+  },
+) {
+  let pending: ReturnType<typeof beginApiFormSuspension> | undefined;
+  const onMrtrSuspended = context && ((event: MrtrSuspension) => {
+    if (lifecycle.isSuspending()) {
+      throw new Error("This API turn cannot safely suspend more than one managed tool call.");
+    }
+    pending = beginApiFormSuspension(correlateApiForm(context, event), lifecycle.suspendTurn);
+  });
+  return {
+    onMrtrSuspended,
+    get pending() { return pending; },
+  };
+}
+
 export function correlateApiForm(
   context: HarnessApiInputContext,
   { signal, execution }: MrtrSuspension,
