@@ -483,6 +483,17 @@ describe("mcp replay route", () => {
       });
       expect(captureExceptionMock).not.toHaveBeenCalled();
     });
+
+    it("still answers a failure with no backend code with 500 and reports it", async () => {
+      startSuiteRunWithRecorderMock.mockRejectedValueOnce(
+        new Error("snapshot failed"),
+      );
+
+      const response = await replayRun();
+
+      expect(response.status).toBe(500);
+      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   // `passCriteria` here was a bare, unbounded `z.object({ minimumPassRate:
