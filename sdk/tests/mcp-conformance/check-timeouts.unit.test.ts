@@ -4,6 +4,7 @@
  * stopped answering.
  */
 
+import { ProtocolError } from "@modelcontextprotocol/client";
 import { isTimedOutCheck } from "../../src/conformance-timeout.js";
 import { MCPConformanceTest } from "../../src/mcp-conformance/index.js";
 import type { MCPCheckId } from "../../src/mcp-conformance/types.js";
@@ -46,9 +47,10 @@ function serveManager(manager: Record<string, unknown>) {
   mockedOperations.listResources.mockResolvedValue({ resources: [] });
 }
 
-function run(checkIds: MCPCheckId[]) {
+function run(checkIds: MCPCheckId[], protocolVersion?: string) {
   return new MCPConformanceTest({
     serverUrl: "https://example.com/mcp",
+    ...(protocolVersion ? { protocolVersion } : {}),
     checkTimeout: 50,
     checkIds,
     readinessIds: [],
@@ -265,6 +267,65 @@ describe("protocol checks that run out of time", () => {
     expect(result.checks[1]?.skipReason).toBe("could-not-run");
     expect(result.checks[3]?.status).toBe("passed");
     expect(listPrompts).toHaveBeenCalledOnce();
+  });
+
+  it("resets the timeout count when S006 receives a JSON-RPC error", async () => {
+    const listTools = vi
+      .fn()
+      .mockRejectedValueOnce(requestTimeout)
+      .mockResolvedValueOnce({
+        tools: [{ name: "echo", inputSchema: { type: "object" } }],
+      });
+    const complete = vi
+      .fn()
+      .mockRejectedValue(
+        ProtocolError.fromError(-32601, "Method not found", {})
+      );
+    serveManager({
+      getManagedClient: vi.fn().mockReturnValue({
+        setLoggingLevel: vi.fn().mockRejectedValue(requestTimeout),
+        complete,
+      }),
+      getInitializationInfo: vi.fn().mockReturnValue({
+        protocolVersion: "2025-06-18",
+        serverCapabilities: { logging: {}, prompts: {}, tools: {} },
+      }),
+      listTools,
+    });
+    mockedOperations.listPrompts.mockResolvedValue({
+      prompts: [{ name: "hello-prompt", arguments: [{ name: "name" }] }],
+    });
+
+    const result = await run(
+      [
+        "logging-set-level",
+        "completions-capability-declared",
+        "tools-list",
+        "tools-input-schemas-valid",
+      ],
+      "2025-06-18"
+    );
+
+    expect(result.checks.map(isTimedOutCheck)).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    expect(complete).toHaveBeenCalledOnce();
+    expect(result.checks.map((check) => check.status)).toEqual([
+      "skipped",
+      "skipped",
+      "skipped",
+      "passed",
+    ]);
+    expect(result.checks[3]).toMatchObject({ status: "passed" });
+    expect(result.checks[1]).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+      details: { serverAnswered: true },
+    });
+    expect(listTools).toHaveBeenCalledTimes(2);
   });
 
   it("keeps counting across a check that skipped without asking the server", async () => {

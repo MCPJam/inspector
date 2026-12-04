@@ -8,11 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
 const {
+  evictExchangedApiKeyMock,
   exchangeApiKeyMock,
   validateApiKeyMock,
   resolveUserByExternalIdMock,
   lookupWorkosKeyBindingMock,
 } = vi.hoisted(() => ({
+  evictExchangedApiKeyMock: vi.fn(),
   exchangeApiKeyMock: vi.fn(),
   validateApiKeyMock: vi.fn(),
   resolveUserByExternalIdMock: vi.fn(),
@@ -23,6 +25,7 @@ vi.mock("../../services/token-exchange.js", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../../services/token-exchange.js")
   >()),
+  evictExchangedApiKey: evictExchangedApiKeyMock,
   exchangeApiKey: exchangeApiKeyMock,
 }));
 vi.mock("../../services/workos-client.js", () => ({
@@ -89,6 +92,7 @@ function request(app = createApp()) {
 }
 
 beforeEach(() => {
+  evictExchangedApiKeyMock.mockReset();
   exchangeApiKeyMock.mockReset();
   validateApiKeyMock.mockReset();
   resolveUserByExternalIdMock.mockReset();
@@ -102,6 +106,72 @@ afterEach(() => {
 });
 
 describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
+  it.each(["start-run", "pay-iteration"])(
+    "gives %s to backend admission and restores G1 when requested",
+    async (operation) => {
+      const path = `/api/v1/projects/default/eval-ingest/${operation}`;
+      const app = new Hono();
+      app.use("*", bearerAuthMiddleware);
+      app.post(path, (c) => c.json({ ok: true }));
+      exchangeApiKeyMock.mockResolvedValue(exchangedResult());
+      const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
+      const post = () => app.request(path, {
+        method: "POST",
+        headers: { authorization: `Bearer sk_test_admission_${operation}` },
+      });
+      try {
+        for (let index = 0; index < 11; index++) {
+          expect((await post()).status).toBe(200);
+        }
+        vi.stubEnv("MCPJAM_EVAL_INGEST_RESTORE_GATEWAY_LIMIT", "on");
+        for (let index = 0; index < 10; index++) {
+          expect((await post()).status).toBe(200);
+        }
+        const limited = await post();
+        expect(limited.status).toBe(429);
+        expect(await limited.json()).toEqual({
+          code: "RATE_LIMITED",
+          message: "API key rate limit exceeded. Slow down and retry.",
+        });
+        expect(limited.headers.get("X-RateLimit-Limit")).toBe("10");
+      } finally {
+        now.mockRestore();
+      }
+    },
+  );
+
+  it("refuses an invalid key flood before exchange without affecting other keys", async () => {
+    const app = createApp();
+    exchangeApiKeyMock.mockResolvedValue({ kind: "refused", status: 401 });
+    const flood = () => app.request("/test", {
+      headers: { authorization: "Bearer sk_test_flood" },
+    });
+    const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
+    try {
+      for (let index = 0; index < 500; index++) {
+        expect((await flood()).status).toBe(401);
+      }
+      const limited = await flood();
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get("X-MCPJam-RateLimit-Reason")).toBe("preauth-flood");
+      expect(exchangeApiKeyMock).toHaveBeenCalledTimes(500);
+      exchangeApiKeyMock.mockResolvedValue(exchangedResult());
+      expect((await request(app)).status).toBe(200);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("drops a cached exchange token after a downstream 401", async () => {
+    exchangeApiKeyMock.mockResolvedValue(exchangedResult());
+    const app = new Hono();
+    app.use("*", bearerAuthMiddleware);
+    app.get("/test", (c) => c.json({ code: "UNAUTHORIZED" }, 401));
+
+    expect((await request(app)).status).toBe(401);
+    expect(evictExchangedApiKeyMock).toHaveBeenCalledWith(KEY, "rest", "exchanged-jwt");
+  });
+
   it("sets the key's identity and makes the backend's token the request's Convex bearer", async () => {
     exchangeApiKeyMock.mockResolvedValue(exchangedResult());
     const res = await request();
