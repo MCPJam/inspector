@@ -125,7 +125,7 @@ describe("propose_eval_cases for a goal run", () => {
     });
   });
 
-  it("skips a goal with no finished session, or with no pass", async () => {
+  it("skips a goal with no finished session", async () => {
     const none = setup({ rows: [row("s1", { outcome: "failed" })] });
     expect((await none.propose({ goalRunId: RUN })).skipped).toEqual([
       expect.objectContaining({
@@ -134,12 +134,6 @@ describe("propose_eval_cases for a goal run", () => {
         reason: "no_finished_session",
       }),
     ]);
-    const failed = setup({
-      rows: [row("s1", { verdict: { verdict: "failed" } })],
-    });
-    const result = await failed.propose({ goalRunId: RUN });
-    expect(result.cases).toEqual([]);
-    expect(result.skipped[0]).toMatchObject({ reason: "no_replayable_pass" });
   });
 
   it("skips a pass it can't read as one candidate and tries the next", async () => {

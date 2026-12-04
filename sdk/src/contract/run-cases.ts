@@ -53,7 +53,7 @@ export function isFrozenReady(notes: readonly RunCaseNote[]): boolean {
   return !notes.some((note) => BLOCKS_FROZEN.has(note.code));
 }
 
-/** How many passing sessions a goal tries before it is skipped. */
+/** How many passing sessions, or failing ones, a goal tries before it is skipped. */
 export const MAX_PASS_TRIES = 5;
 
 export interface PassCandidate {
@@ -63,7 +63,7 @@ export interface PassCandidate {
 }
 
 /**
- * Passes in the order they are tried: fewest tool calls first, then the
+ * Passes, or failures, in the order they are tried: fewest tool calls first, then the
  * earliest. A session with no count, or no start, sorts after those with one.
  */
 export function orderPasses<T extends PassCandidate>(sessions: readonly T[]): T[] {
@@ -71,6 +71,43 @@ export function orderPasses<T extends PassCandidate>(sessions: readonly T[]): T[
   return [...sessions].sort(
     (a, b) => last(a.toolCallCount) - last(b.toolCallCount) || last(a.startedAt) - last(b.startedAt)
   );
+}
+
+/** A target of the goal run, or the attempt that ran on it. */
+interface TargetRef {
+  hostId: string;
+  targetId?: string | null;
+}
+
+/** A finished session of the goal run. */
+export interface FinishedSession {
+  chatSessionId: string;
+  hostId?: string;
+  verdict?: { verdict: string };
+}
+
+/**
+ * Whether the goal failed on every client: each target of the run has a
+ * finished session, and every finished session failed. A target is told by
+ * its `targetId`, or by its host when it has none, so two targets on one host
+ * each need their own failure. An attempt names a session's target; without
+ * attempts, the session's host does. A `failed` verdict comes only from the
+ * judge or a required check, so the frozen goal was gradable.
+ */
+export function failedOnEveryClient(
+  run: { targets: readonly TargetRef[]; attempts?: ReadonlyArray<TargetRef & { chatSessionId: string | null }> },
+  finished: readonly FinishedSession[]
+): boolean {
+  // Without attempts, nothing ties a session to a targetId: hosts stand for targets.
+  const key = (ref: TargetRef) => (run.attempts ? (ref.targetId ?? ref.hostId) : ref.hostId);
+  if (finished.some((session) => session.verdict?.verdict !== "failed")) return false;
+  const failed = new Set(
+    finished.map((session) => {
+      const attempt = run.attempts?.find((entry) => entry.chatSessionId === session.chatSessionId);
+      return attempt ? key(attempt) : session.hostId;
+    })
+  );
+  return run.targets.length > 0 && run.targets.every((target) => failed.has(key(target)));
 }
 
 /** One rubric criterion as the run froze it. */
