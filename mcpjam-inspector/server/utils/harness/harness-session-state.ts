@@ -635,6 +635,9 @@ export async function commitHarnessSessionState(args: {
       }
       throw new ApiFormCommitUnconfirmedError();
     }
+    if (args.apiInputPause && res.status === 409) {
+      throw new ApiFormCommitUnconfirmedError();
+    }
     logger.warn("[harness-session-state] commit failed", { error: res.error });
     return false;
   }

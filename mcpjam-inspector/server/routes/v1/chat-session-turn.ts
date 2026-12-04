@@ -168,6 +168,7 @@ import {
 import { getHarnessAdapter, harnessUsesExternalAccount, supportsDurableApiApprovals } from "../../utils/harness/registry.js";
 import type { HarnessBox } from "../../utils/harness/harness-box.js";
 import { ApiFormCommitUnconfirmedError } from "../../utils/harness/harness-session-state.js";
+import { reportRouteFailure } from "../../utils/route-error-report.js";
 import {
   assertHarnessDispatchable,
   engineLabel,
@@ -2066,12 +2067,22 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
 
     await runtime.finalizeUsage(result);
     if (apiTurnMrtr && apiTurnMrtr.capture().length > 0) {
-      const pause = await readApiTurnInput(c, leaseTurnId);
+      const unconfirmed = lastEngineError?.code === ApiFormCommitUnconfirmedError.code
+        ? lastEngineError
+        : undefined;
+      const pause = await readApiTurnInput(c, leaseTurnId).catch((error) => {
+        if (!unconfirmed) throw error;
+        reportRouteFailure("Could not verify the form checkpoint", error, {
+          hop: "mcpjam_internal",
+          source: "v1/chat-sessions/messages",
+        });
+        return null;
+      });
       if (pause?.status === "pending") {
         leaseSettled = true;
         return v1Resource(c, pause, 202);
       }
-      if (lastEngineError?.code === ApiFormCommitUnconfirmedError.code) {
+      if (unconfirmed) {
         captureTurnEvent(c, {
           startedAt,
           outcome: "failed",
@@ -2080,8 +2091,8 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         });
         return v1Error(
           c,
-          "INTERNAL_ERROR",
-          lastEngineError.message,
+          "CONFLICT",
+          unconfirmed.message,
           { reason: ApiFormCommitUnconfirmedError.code, turnId: leaseTurnId },
         );
       }

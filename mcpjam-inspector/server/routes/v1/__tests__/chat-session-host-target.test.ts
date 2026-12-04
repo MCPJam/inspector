@@ -2079,6 +2079,71 @@ import * as sessionBrowser from "../chat-session-browser";
 import * as browserRegistry from "../../../utils/built-in-tools/registry";
 import * as browserOutbox from "../../../services/browser-artifact-outbox";
 import { BrowserSessionService } from "../../../services/browserd/session-service";
+import * as apiTurnMrtr from "../../../utils/api-turn-mrtr-collector.js";
+import { ApiFormCommitUnconfirmedError } from "../../../utils/harness/harness-session-state.js";
+
+describe("durable public form checkpoint recovery", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(["saved", "missing", "unreadable"] as const)(
+    "checks for the form before reporting an unconfirmed checkpoint (%s)",
+    async (checkpoint) => {
+      process.env.MCPJAM_INSPECTOR_PUBLIC_URL = "https://inspector.example.com";
+      const model = { id: "openai/gpt-5.5", provider: "openai" };
+      const config = { harness: "codex", modelId: model.id, selectedServerIds: ["srv_1"] };
+      const environment = environmentSpec(config);
+      resolveEnvironmentForRuntimeMock.mockResolvedValue({
+        ...environment,
+        host: { ...environment.host, hostConfigId: "config" },
+      });
+      fetchHostRuntimeConfigMock.mockResolvedValue({ ok: true, config: { ...config, hostId: HOST } });
+      resolveHostModelDefinitionMock.mockResolvedValue(model);
+      mutationMock.mockImplementation(async (ref) => {
+        const name = typeof ref === "string" ? ref : getFunctionName(ref);
+        if (name === "chatSessions:claimTurnLease")
+          return { status: "claimed", turnId: "turn_1", executionOwnerToken: "owner" };
+        if (name === "projectEnvironments:ensureAdhocEnvironment")
+          return { environment: { environmentId: ENVIRONMENT } };
+        return null;
+      });
+      vi.spyOn(BrowserSessionService.prototype, "agentRequest")
+        .mockResolvedValue({ sessionId: "cs_1", chatSessionId: "wire" });
+      const pending = { status: "pending", turnId: "turn_1", forms: [{ key: "first" }] };
+      queryMock.mockImplementation(async (ref) => {
+        const name = typeof ref === "string" ? ref : getFunctionName(ref);
+        if (name === "chatSessions:getSession")
+          return { _id: "cs_1", projectId: PROJECT, chatSessionId: "wire", origin: "api", sourceType: "direct", version: 1 };
+        if (name === "apiTurnInputs:get") {
+          if (checkpoint === "unreadable") throw new Error("checkpoint store unavailable");
+          return checkpoint === "saved" ? pending : null;
+        }
+        return null;
+      });
+      vi.spyOn(apiTurnMrtr, "createApiTurnMrtrRegistration").mockReturnValue({
+        capture: () => [{ continuationId: "continuation" }],
+        mrtrInputCollectorForServer: () => undefined,
+        mrtrInputOptionsForServer: () => ({ extensionClaims: ["openai/elicitation"] }),
+      });
+      runUnifiedAssistantTurnMock.mockImplementationOnce(async ({ onEngineError }) => {
+        onEngineError({
+          code: ApiFormCommitUnconfirmedError.code,
+          message: new ApiFormCommitUnconfirmedError().message,
+        });
+        return { toolCalls: [] };
+      });
+
+      const response = await turn(firstTurn({ hostId: HOST, interactionMode: "durable" }), true);
+      expect(await response.json()).toMatchObject(checkpoint === "saved" ? pending : {
+        code: "CONFLICT",
+        message: "Couldn't confirm that the form was saved. Check whether the tool ran before starting another turn.",
+        details: { reason: "FORM_CHECKPOINT_UNCONFIRMED", turnId: "turn_1" },
+      });
+      expect(response.status).toBe(checkpoint === "saved" ? 202 : 409);
+      expect(persistChatSessionToConvexMock).not.toHaveBeenCalled();
+      expect(mutationMock).not.toHaveBeenCalledWith("chatSessions:releaseTurnLease", expect.anything());
+    },
+  );
+});
 
 describe("browser turn integration", () => {
   afterEach(() => vi.restoreAllMocks());
