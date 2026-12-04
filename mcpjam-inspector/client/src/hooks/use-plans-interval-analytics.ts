@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type {
   BillingInterval,
   OrganizationBillingStatus,
@@ -22,14 +22,17 @@ export function usePlansIntervalAnalytics({
   ready: boolean;
 }) {
   const trackedOrganization = useRef<string | null>(null);
-  const context = {
+  const plan = billingStatus?.plan;
+  const effectivePlan = billingStatus?.effectivePlan ?? plan;
+  const canManageBilling = billingStatus?.canManageBilling;
+  const context = useMemo(() => ({
     location: "org_plans",
     organization_id: organizationId,
     entry_point: entryPoint,
-    current_plan: billingStatus?.plan,
-    effective_plan: billingStatus?.effectivePlan ?? billingStatus?.plan,
-    can_manage_billing: billingStatus?.canManageBilling,
-  };
+    current_plan: plan,
+    effective_plan: effectivePlan,
+    can_manage_billing: canManageBilling,
+  }), [canManageBilling, effectivePlan, entryPoint, organizationId, plan]);
 
   useEffect(() => {
     if (!visible) {
