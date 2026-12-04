@@ -234,6 +234,7 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
       ...(retainPreviousExecution && previous?.attemptId
         ? { attemptId: previous.attemptId }
         : {}),
+      quickRunLaunchTarget: retainPreviousExecution ? previous?.quickRunLaunchTarget : undefined,
       ...(retainPreviousExecution &&
       previous?.quickRunCompareAnchorIterationId !== undefined
         ? {
@@ -286,6 +287,7 @@ export function reconcileQuickRunSummaryHistoryRecords(params: {
       ...(retainPreviousExecution && previous?.attemptId
         ? { attemptId: previous.attemptId }
         : {}),
+      quickRunLaunchTarget: retainPreviousExecution ? previous?.quickRunLaunchTarget : undefined,
       ...(retainPreviousExecution &&
       previous?.quickRunCompareAnchorIterationId !== undefined
         ? {

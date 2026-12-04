@@ -3374,9 +3374,19 @@ export function TestTemplateEditor({
     }
   }, [compareRunRecords, isDisplayedCompareRecord, stopCompareRunRequest]);
 
+  const stopCompareRow = (record: CompareRunRecord) => {
+    const compareRunId = record.quickRunCompareRunId;
+    if (
+      !compareRunId ||
+      !isDisplayedCompareRecord(record) ||
+      compareRunRecords[record.modelValue]?.attemptId !== record.attemptId
+    ) return;
+    stopCompareRunRequest(compareRunId, record.modelValue);
+  };
+
   const handleRunCompare = async (options?: {
     modelValues?: string[];
-    sessionMode?: "new" | "reuse";
+    retry?: CompareRunRecord;
   }) => {
     if (readOnly) return;
     // A draft has no Convex id to attach iterations to — Run is disabled in the
@@ -3388,9 +3398,31 @@ export function TestTemplateEditor({
       return;
     }
 
-    const runModelValues = (options?.modelValues ?? selectedModelValues).filter(
-      Boolean,
-    );
+    const retry = options?.retry;
+    const source = retry?.iteration;
+    const launchTarget = retry?.quickRunLaunchTarget;
+    const retryTarget = retry && {
+      hostId: source?.quickRunEnvironment?.hostId ?? launchTarget?.retryTarget?.hostId,
+      modelId: source?.quickRunEnvironment?.effectiveModelId ?? launchTarget?.retryTarget?.modelId,
+      venue: source?.executionVenue ?? launchTarget?.retryTarget?.venue,
+    };
+    const retryEnvironmentId =
+      source?.environmentRef?.environmentId ?? launchTarget?.environmentId;
+    const retryNamedHostId =
+      launchTarget?.namedHostId ??
+      suiteRuns.find((run) => run._id === source?.suiteRunId)?.namedHostId;
+    const legacyModelValue = source?.testCaseSnapshot
+      ? `${source.testCaseSnapshot.provider}/${source.testCaseSnapshot.model}`
+      : launchTarget?.legacyModelValue;
+    const runs = retry
+      ? 1
+      : useWorkspace
+        ? (editForm.runs ?? DEFAULTS.RUNS_PER_TEST)
+        : iterationOverride;
+    const runModelValues = (retry
+      ? [retry.modelValue]
+      : (options?.modelValues ?? selectedModelValues)
+    ).filter(Boolean);
     if (hasInvalidFieldDraft) { toast.error("Complete the highlighted fields before running."); return; }
 
     if (runModelValues.length === 0) {
@@ -3415,9 +3447,14 @@ export function TestTemplateEditor({
     // Legacy suites only: an environment suite's servers are its
     // environment's, resolved server-side — its legacy server list and the
     // browser's connections play no part.
-    const suiteServers = isEnvironmentSuite
+    const hostPlan = retry
+      ? getSelectedSuiteHostRunPlan(suite, retryNamedHostId)
+      : quickRunHostPlan;
+    const usesEnvironment =
+      retryEnvironmentId != null || (isEnvironmentSuite && !legacyModelValue);
+    const suiteServers = usesEnvironment
       ? []
-      : normalizeSuiteServerRefs(quickRunSuiteServers);
+      : normalizeSuiteServerRefs(hostPlan.serverIds);
     const displayedGroupKey = routeCompareAnchorIterationId
       ? routeCompareAnchorRunId
         ? `compare:${routeCompareAnchorRunId}`
@@ -3439,10 +3476,10 @@ export function TestTemplateEditor({
       return;
     }
     const reservationToken = crypto.randomUUID();
-    const reusableCompareRunId =
-      options?.sessionMode === "reuse"
-        ? (activeCompareRunId ?? latestHistoricalCompareRunId)
-        : null;
+    const reusableCompareRunId = retry
+      ? (retry.quickRunCompareRunId ?? routeCompareAnchorRunId ??
+        activeCompareRunId ?? latestHistoricalCompareRunId)
+      : null;
     const startsNewCompareSession = reusableCompareRunId == null;
     const existingGroupReservation =
       comparePreparationGroupReservationsRef.current.get(reservationIdentity);
@@ -3523,7 +3560,7 @@ export function TestTemplateEditor({
       }
     };
 
-    if (!isEnvironmentSuite) {
+    if (!usesEnvironment) {
       if (suiteServers.length === 0) {
         toast.error("No MCP servers are configured for this suite.");
         releasePreparation();
@@ -3568,12 +3605,14 @@ export function TestTemplateEditor({
     // suite's own for that client, model and group, or a lossless backend
     // derivation — and all of them are resolved before any of them runs.
     let environmentIds: Map<string, string> | null = null;
-    if (isEnvironmentSuite) {
-      if (isDirectGuest || !projectId) {
-        toast.error("Sign in to run this suite's environments.");
-        releasePreparation();
-        return;
-      }
+    if (usesEnvironment && (isDirectGuest || !projectId)) {
+      toast.error("Sign in to run this suite's environments.");
+      releasePreparation();
+      return;
+    }
+    if (retry && retryEnvironmentId) {
+      environmentIds = new Map([[retry.modelValue, retryEnvironmentId]]);
+    } else if (usesEnvironment && projectId) {
       if (!attachedEnvironments) {
         toast.error(
           "This suite's environments are still loading. Try again shortly.",
@@ -3621,6 +3660,8 @@ export function TestTemplateEditor({
         releasePreparation();
         return;
       }
+    }
+    if (environmentIds && projectId) {
       // The local run route executes on this inspector's connection pool and
       // connects nothing itself, so connect the environments' servers first,
       // as a legacy quick run does above. Hosted routes connect them.
@@ -3675,7 +3716,7 @@ export function TestTemplateEditor({
       return true;
     };
 
-    if (startsNewCompareSession) {
+    if (startsNewCompareSession && !retry) {
       try {
         await persistCompareRunDraft(savePayload, [
           ...new Set(selectedModelValues.map(quickRunModelValue)),
@@ -3725,9 +3766,7 @@ export function TestTemplateEditor({
           isNegativeTest: savePayload.isNegativeTest,
           // The workspace owns the count (saved with the case, edited in the
           // Next run sheet); only the old page has the per-run override.
-          runs: useWorkspace
-            ? (editForm.runs ?? DEFAULTS.RUNS_PER_TEST)
-            : iterationOverride,
+          runs,
           expectedOutput: savePayload.expectedOutput,
           steps: savePayload.steps,
           advancedConfig,
@@ -3762,9 +3801,10 @@ export function TestTemplateEditor({
                 },
               },
               testCase: currentTestCase,
-              selectedModel: caseRunModelValue(quickRunModelValue(modelValue)),
+              selectedModel:
+                legacyModelValue ?? caseRunModelValue(quickRunModelValue(modelValue)),
               getAccessToken,
-              namedHostId: quickRunHostPlan.namedHostId,
+              namedHostId: hostPlan.namedHostId,
               testCaseOverrides,
             });
 
@@ -3818,6 +3858,12 @@ export function TestTemplateEditor({
       }),
       quickRunCompareRunId: compareRunId,
       quickRunCompareAnchorIterationId: compareAnchorIterationId,
+      quickRunLaunchTarget: retry && {
+        environmentId: retryEnvironmentId,
+        namedHostId: retryNamedHostId,
+        legacyModelValue,
+        retryTarget,
+      },
     });
 
     if (preparedRuns.length === 0) {
@@ -3925,12 +3971,10 @@ export function TestTemplateEditor({
         matchOptions: savePayload.matchOptions,
         expectedOutput: savePayload.expectedOutput,
         isNegativeTest: savePayload.isNegativeTest,
-        runs: useWorkspace
-          ? (editForm.runs ?? DEFAULTS.RUNS_PER_TEST)
-          : iterationOverride,
-        namedHostId: quickRunHostPlan.namedHostId,
+        runs,
+        namedHostId: hostPlan.namedHostId,
       };
-      for (const { modelValue, modelLabel } of preparedRuns) {
+      for (const { modelValue, modelLabel, request } of preparedRuns) {
         const prior = previous[modelValue];
         const isRetrying =
           prior != null &&
@@ -3954,6 +3998,9 @@ export function TestTemplateEditor({
           previewTrace: comparePreviewTrace,
           previewExpectedToolCalls,
           attemptId: attemptIdByModel.get(modelValue),
+          quickRunLaunchTarget: "environmentId" in request.request
+            ? { environmentId: request.request.environmentId, retryTarget }
+            : { namedHostId: hostPlan.namedHostId, legacyModelValue: request.modelValue, retryTarget },
           launchSnapshot: { ...launchSnapshot, modelValue },
         };
       }
@@ -4005,6 +4052,7 @@ export function TestTemplateEditor({
                 ...request.request,
                 compareRunId,
                 skipLastMessageRunUpdate: true,
+                retryTarget,
               },
               (event) => {
                 if (!isCurrentCompareRunRequest(requestKey, myGen)) return;
@@ -4033,6 +4081,7 @@ export function TestTemplateEditor({
                         quickRunCompareAnchorIterationId:
                           compareAnchorIterationId,
                         attemptId: attemptIdByModel.get(modelValue),
+                        quickRunLaunchTarget: existing.quickRunLaunchTarget,
                         streamingTrace: existing.streamingTrace,
                         streamingDraftMessages:
                           existing.streamingDraftMessages,
@@ -4074,6 +4123,7 @@ export function TestTemplateEditor({
                         compareAnchorIterationId,
                       attemptId:
                         existing?.attemptId ?? attemptIdByModel.get(modelValue),
+                      quickRunLaunchTarget: existing?.quickRunLaunchTarget,
                       streamingTrace: existing?.streamingTrace,
                       streamingDraftMessages: existing?.streamingDraftMessages,
                       streamingActualToolCalls:
@@ -4224,6 +4274,7 @@ export function TestTemplateEditor({
                     },
                     attemptId:
                       existing?.attemptId ?? attemptIdByModel.get(modelValue),
+                    quickRunLaunchTarget: existing?.quickRunLaunchTarget,
                   };
                   resolve(cancelledRecord);
                   return { ...previous, [modelValue]: cancelledRecord };
@@ -4252,7 +4303,13 @@ export function TestTemplateEditor({
             if (isCurrentCompareRunRequest(requestKey, myGen)) {
               setCompareRunRecords((previous) =>
                 isCurrentDisplayAttempt(previous, modelValue)
-                  ? { ...previous, [modelValue]: failedRecord }
+                  ? {
+                      ...previous,
+                      [modelValue]: {
+                        ...failedRecord,
+                        quickRunLaunchTarget: previous[modelValue]?.quickRunLaunchTarget,
+                      },
+                    }
                   : previous,
               );
             }
@@ -4294,7 +4351,7 @@ export function TestTemplateEditor({
       const successfulCount = completedRecords.filter((record) => record.status === "completed").length;
       const runningCount = completedRecords.filter((record) => record.status === "running").length;
       if (wasUserStopped) {
-        toast.message("Compare run stopped.");
+        toast.message(retry ? "Retry stopped." : "Compare run stopped.");
       } else if (runningCount > 0) {
         const failedCount = totalRequestedModels - successfulCount - runningCount;
         const message = `${successfulCount} completed, ${runningCount} in progress, ${failedCount} failed.`;
@@ -5999,12 +6056,8 @@ export function TestTemplateEditor({
                             tab,
                           )
                         }
-                        onRetry={() =>
-                          void handleRunCompare({
-                            modelValues: [workspaceLiveRecord.modelValue],
-                            sessionMode: "reuse",
-                          })
-                        }
+                        onRetry={() => void handleRunCompare({ retry: workspaceLiveRecord })}
+                        onStop={() => stopCompareRow(workspaceLiveRecord)}
                         baselineHostStyle={hostConfigBaseline?.hostStyle}
                         syncedStepId={syncedStepId}
                         onSyncStep={setSyncedStepId}
@@ -6371,12 +6424,8 @@ export function TestTemplateEditor({
                               tab,
                             )
                           }
-                          onRetry={() =>
-                            void handleRunCompare({
-                              modelValues: [previewRecord.modelValue],
-                              sessionMode: "reuse",
-                            })
-                          }
+                          onRetry={() => void handleRunCompare({ retry: previewRecord })}
+                          onStop={() => stopCompareRow(previewRecord)}
                           baselineHostStyle={hostConfigBaseline?.hostStyle}
                           syncedStepId={syncedStepId}
                           onSyncStep={setSyncedStepId}
@@ -6625,12 +6674,8 @@ export function TestTemplateEditor({
                         onTabChange={(tab) =>
                           handleRunColumnTabChange(record.modelValue, tab)
                         }
-                        onRetry={() =>
-                          void handleRunCompare({
-                            modelValues: [record.modelValue],
-                            sessionMode: "reuse",
-                          })
-                        }
+                        onRetry={() => void handleRunCompare({ retry: record })}
+                        onStop={() => stopCompareRow(record)}
                         baselineHostStyle={hostConfigBaseline?.hostStyle}
                         syncedStepId={syncedStepId}
                         onSyncStep={setSyncedStepId}
@@ -6693,6 +6738,7 @@ function RunColumn({
   activeTab,
   onTabChange,
   onRetry,
+  onStop,
   retryDisabledReason = null,
   baselineHostStyle,
   syncedStepId,
@@ -6720,6 +6766,7 @@ function RunColumn({
   activeTab: RunColumnTab;
   onTabChange: (tab: RunColumnTab) => void;
   onRetry: () => void;
+  onStop: () => void;
   /** Why Retry is off: its model is out of credits. */
   retryDisabledReason?: string | null;
   /** Left↔right Steps sync (shared with the editor's step list). */
@@ -7254,35 +7301,35 @@ function RunColumn({
           actionsSlot={
             <>
               {/* Continue in Chat is temporarily hidden while guest playground testing is in progress. */}
-              <DisabledReasonTooltip
-                reason={retryDisabledReason}
-                variant="muted"
-              >
+              {record.status === "running" ? (
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
                   className="h-7 shrink-0 px-2 text-[11px]"
-                  onClick={onRetry}
-                  disabled={
-                    retryDisabledReason !== null ||
-                    (record.status === "running" &&
-                      record.iteration == null &&
-                      !hasStreamingTrace)
-                  }
+                  onClick={onStop}
                 >
-                  <RotateCw
-                    className={cn(
-                      "mr-1 h-3 w-3",
-                      record.status === "running" &&
-                        record.iteration == null &&
-                        !hasStreamingTrace &&
-                        "animate-spin",
-                    )}
-                  />
-                  Retry
+                  <Square className="mr-1 h-3 w-3" />
+                  Stop
                 </Button>
-              </DisabledReasonTooltip>
+              ) : (
+                <DisabledReasonTooltip
+                  reason={retryDisabledReason}
+                  variant="muted"
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 shrink-0 px-2 text-[11px]"
+                    onClick={onRetry}
+                    disabled={retryDisabledReason !== null}
+                  >
+                    <RotateCw className="mr-1 h-3 w-3" />
+                    Retry
+                  </Button>
+                </DisabledReasonTooltip>
+              )}
             </>
           }
         />

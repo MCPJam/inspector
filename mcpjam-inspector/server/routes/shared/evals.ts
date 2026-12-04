@@ -905,6 +905,13 @@ export const RunTestCaseRequestSchema = z.object({
   model: z.string().optional(),
   provider: z.string().optional(),
   compareRunId: z.string().optional(),
+  retryTarget: z
+    .object({
+      hostId: z.string().optional(),
+      modelId: z.string().optional(),
+      venue: z.enum(["hosted", "local"]).optional(),
+    })
+    .optional(),
   skipLastMessageRunUpdate: z.boolean().optional(),
   /**
    * Legacy runs: the servers to connect (at least one, enforced at
@@ -3657,7 +3664,6 @@ export async function prepareSingleCaseExecution(
     scenarioId,
     accessVersion,
     convexAuthToken,
-    testCaseOverrides,
     matchOptionsOverride,
     namedHostId,
     hostConfigOverride,
@@ -3665,7 +3671,12 @@ export async function prepareSingleCaseExecution(
     environmentId,
     projectId,
     idempotencyKey,
+    retryTarget,
   } = request;
+  const testCaseOverrides = retryTarget
+    ? { ...request.testCaseOverrides, runs: 1 }
+    : request.testCaseOverrides;
+  const runtimeVenue = retryTarget?.venue ?? request.runtimeVenue;
   const { convexClient, convexHttpUrl } = createConvexClients(convexAuthToken);
 
   let environmentLaunch: ResolvedEnvironmentForLaunch | undefined;
@@ -3679,9 +3690,7 @@ export async function prepareSingleCaseExecution(
         ? request.resolvedEnvironment
         : await resolveEnvironmentForLaunch(convexClient, {
             serverSource: EVAL_LAUNCH_SERVER_SOURCE,
-            ...(request.runtimeVenue
-              ? { runtimeVenue: request.runtimeVenue }
-              : {}),
+            ...(runtimeVenue ? { runtimeVenue } : {}),
             projectId: projectId!,
             environmentId,
           }).catch((error) => {
@@ -3692,6 +3701,16 @@ export async function prepareSingleCaseExecution(
     // Deploy skew (no model fields at all) and an environment with no model
     // are different refusals with different fixes.
     assertEnvironmentQuickRunModel(environmentLaunch);
+    if (
+      (retryTarget?.hostId && retryTarget.hostId !== environmentLaunch.hostId) ||
+      (retryTarget?.modelId && retryTarget.modelId !== environmentLaunch.effectiveModelId)
+    ) {
+      throw new WebRouteError(
+        409,
+        ErrorCode.VALIDATION_ERROR,
+        "The original client or model has changed. Start a new run with the current settings.",
+      );
+    }
   } else {
     logLegacyEvalRequest({
       surface: "quick_run",
@@ -3730,7 +3749,7 @@ export async function prepareSingleCaseExecution(
     throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Test case not found");
   }
 
-  assertTestCaseRunWithinCap(request, 1, {
+  assertTestCaseRunWithinCap({ ...request, testCaseOverrides }, 1, {
     // resolveSteps converts legacy promptTurns/probe rows so multi-turn cases
     // without persisted `steps` count their real model calls, not a floored 1.
     modelStepCount: countModelSteps(
@@ -3764,7 +3783,22 @@ export async function prepareSingleCaseExecution(
     ? undefined
     : (hostConfigOverride as Record<string, unknown> | undefined);
   const effectiveHostConfig = legacyHostConfigOverride ?? liveHostConfig;
-  const harnessRuntimeVenue = await shouldUseLocalHarness(harnessOfHostConfig(effectiveHostConfig), convexAuthToken, testCase.projectId ?? projectId ?? undefined, { scope: "unattended" }) ? "local" : "hosted";
+  const localAvailable =
+    retryTarget?.venue !== "hosted" &&
+    (await shouldUseLocalHarness(
+      harnessOfHostConfig(effectiveHostConfig),
+      convexAuthToken,
+      testCase.projectId ?? projectId ?? undefined,
+      { scope: "unattended" },
+    ));
+  const harnessRuntimeVenue = localAvailable ? "local" : "hosted";
+  if (retryTarget?.venue && retryTarget.venue !== harnessRuntimeVenue) {
+    throw new WebRouteError(
+      409,
+      ErrorCode.VALIDATION_ERROR,
+      "The original local runner is unavailable. Reconnect it and retry this result.",
+    );
+  }
   // The same honesty gate the suite path applies, with the surface named: a
   // single-case run passes `runId: null` and boots a box only for a HARNESS
   // (keyed to the iteration). A non-harness host granting a computer-backed
@@ -4036,7 +4070,7 @@ export async function prepareSingleCaseExecution(
         startedAt: Date.now(),
         idempotencyKey: idempotencyKey ?? `quick-run:${randomUUID()}`,
         namedHostId,
-        runtimeVenue: request.runtimeVenue,
+        runtimeVenue,
         accounts: request.quickRunAccounts,
       })
     : undefined;

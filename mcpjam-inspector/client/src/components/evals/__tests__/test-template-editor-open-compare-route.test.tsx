@@ -2863,10 +2863,10 @@ describe("TestTemplateEditor run view from route", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("runs compare across case-configured models and reuses the compare session id for per-model retry", async () => {
+  it("retries one result from a saved five-repeat compare in the same session", async () => {
     const user = userEvent.setup();
 
-    activeCaseDoc = threeModelCompareCase;
+    activeCaseDoc = { ...threeModelCompareCase, runs: 5 };
 
     renderWithProviders(
       <TestTemplateEditor
@@ -2920,6 +2920,9 @@ describe("TestTemplateEditor run view from route", () => {
     );
     expect(new Set(initialCompareRunIds).size).toBe(1);
     expect(initialCompareRunIds[0]).toMatch(/^cmp_/);
+    for (const [request] of streamEvalTestCaseMock.mock.calls) {
+      expect(request).toMatchObject({ testCaseOverrides: { runs: 5 } });
+    }
     const openAiCompletions = () =>
       analyticsTrackMock.mock.calls.filter(
         ([name, properties]) =>
@@ -2943,10 +2946,52 @@ describe("TestTemplateEditor run view from route", () => {
     expect(retryRequest.compareRunId).toBe(initialCompareRunIds[0]);
     expect(retryRequest.provider).toBe("openai");
     expect(retryRequest.model).toBe("gpt-4");
+    expect(retryRequest).toMatchObject({ testCaseOverrides: { runs: 1 } });
     await waitFor(() => expect(openAiCompletions()).toHaveLength(2));
     expect(
       openAiCompletions().map(([, properties]) => properties.compare_run_id),
     ).toEqual([initialCompareRunIds[0], initialCompareRunIds[0]]);
+  });
+
+  it("stops the retried result while a sibling in the same compare keeps running", async () => {
+    const user = userEvent.setup();
+    activeCaseDoc = { ...threeModelCompareCase, runs: 5 };
+    const originalStream = streamEvalTestCaseMock.getMockImplementation()!;
+    const signals = new Map<string, AbortSignal>();
+    let openAiLaunches = 0;
+    streamEvalTestCaseMock.mockImplementation((request, onEvent, signal) => {
+      if (request.model === "gpt-4") openAiLaunches++;
+      if (
+        request.model === "claude-4.5-sonnet" ||
+        (request.model === "gpt-4" && openAiLaunches === 2)
+      ) {
+        signals.set(request.model, signal);
+        return new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }
+      return originalStream(request, onEvent, signal);
+    });
+
+    renderWithProviders(
+      <TestTemplateEditor
+        suiteIterations={[]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId={null}
+        availableModels={compareAvailableModels}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: /run compare/i }));
+    await user.click(
+      await within(getCompareCard("GPT-4")).findByRole("button", { name: "Retry" }),
+    );
+    const stop = await within(getCompareCard("GPT-4")).findByRole("button", { name: "Stop" });
+    await waitFor(() => expect(signals.has("gpt-4")).toBe(true));
+    await user.click(stop);
+    expect(signals.get("gpt-4")?.aborted).toBe(true);
+    expect(signals.get("claude-4.5-sonnet")?.aborted).toBe(false);
   });
 
   it("persists unsaved test case draft fields before starting a compare run", async () => {

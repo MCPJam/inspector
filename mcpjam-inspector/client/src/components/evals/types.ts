@@ -651,6 +651,9 @@ export type EvalIteration = {
     probeConfig?: import("@/shared/probe-config").ProbeConfig;
   };
   suiteRunId?: string;
+  environmentRef?: { environmentId: string; revision: number };
+  quickRunEnvironment?: { hostId: string; effectiveModelId: string };
+  executionVenue?: "hosted" | "local";
   /**
    * `comparisonKey` of the selection this iteration ran with: the bare model
    * id for a default selection. Absent on older backends — read it through
@@ -856,6 +859,13 @@ export type CompareRunRecord = {
    * session id is reused across retries so it cannot identify an attempt.
    */
   attemptId?: string;
+  /** Launch target for a live Quick result that has no saved iteration yet. */
+  quickRunLaunchTarget?: {
+    environmentId?: string;
+    namedHostId?: string;
+    legacyModelValue?: string;
+    retryTarget?: import("@/lib/apis/evals-api").RunTestCaseRequest["retryTarget"];
+  };
   /**
    * Evaluate workspace: authored case + run settings captured from the save
    * payload at launch. Overlay matching reads this for a live attempt.

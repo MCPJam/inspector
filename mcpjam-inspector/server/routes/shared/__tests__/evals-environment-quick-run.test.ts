@@ -208,6 +208,33 @@ describe("environment quick runs", () => {
     delete process.env.CONVEX_HTTP_URL;
   });
 
+  it("commits one retry with the original client, model and venue", async () => {
+    actionMock.mockResolvedValueOnce(commitResponse({ iterationIds: ["iter-1"] }));
+    await prepareSingleCaseExecution(
+      clientManager as never,
+      baseRequest({
+        retryTarget: { hostId: "host-1", modelId: "openai/gpt-5", venue: "hosted" },
+        testCaseOverrides: { runs: 5 },
+      }),
+    );
+    expect(actionCalls("testSuites:startQuickRunIterations")).toHaveLength(1);
+    expect(actionCalls("testSuites:startQuickRunIterations")[0]?.[1]).toMatchObject({
+      count: 1,
+      environment: { environmentId: "env-1" },
+    });
+  });
+
+  it.each([
+    { hostId: "another-client", modelId: "openai/gpt-5", venue: "hosted" },
+    { hostId: "host-1", modelId: "another-model", venue: "hosted" },
+    { hostId: "host-1", modelId: "openai/gpt-5", venue: "local" },
+  ])("refuses a retry when the original target is unavailable: %o", async (retryTarget) => {
+    await expect(
+      prepareSingleCaseExecution(clientManager as never, baseRequest({ retryTarget })),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(actionCalls("testSuites:startQuickRunIterations")).toHaveLength(0);
+  });
+
   it("commits every attempt before execution and runs the committed rows", async () => {
     const stream = await streamEvalTestCaseWithManager(
       clientManager as never,
