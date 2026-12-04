@@ -51,6 +51,9 @@ const SERVER_INFO = {
  * ask for (the `send_feedback` line that used to close this list did).
  */
 const SERVER_INSTRUCTIONS = [
+  "For connection failures, diagnose_server checks a saved server. check_host_compatibility reports client compatibility. start_conformance_run tests protocol behavior, and get_conformance_report reads the result.",
+  "For repeatable task tests, create_eval_suite saves a suite with an initial authored case. generate_eval_cases adds coverage to an existing suite. run_eval_suite starts paid execution, and get_eval_run reads the result.",
+  "For simulated users, create_goal defines a persona's task. launch_goal_run starts paid sessions, and get_goal_run_scorecard reads their results. get_capabilities reports which features the organization can use.",
   "Tool results may include a `permalinks` array; the text output repeats each one as a `Label: https://…` line.",
   "Those URLs carry the project they belong to. An MCPJam app URL built from an id alone has no project in it, so it opens whichever project the reader last selected rather than the one described.",
   "Results without a permalink identify resources by id; the resource type names the MCPJam screen it lives on.",
