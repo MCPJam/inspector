@@ -1,4 +1,4 @@
-const autoConsentMocks = vi.hoisted(() => ({ fetch: vi.fn(async () => ({ ok: true, availability: { autoApproveAcknowledged: true } })), acknowledge: vi.fn(async () => {}) }));
+const autoConsentMocks = vi.hoisted(() => ({ fetch: vi.fn(), acknowledge: vi.fn(async () => {}) }));
 const ensureReadyMock = vi.hoisted(() => vi.fn(async () => ({})));
 vi.mock("@/lib/local-harness-consent", async () => ({ ...(await vi.importActual("@/lib/local-harness-consent")), ensureLocalHarnessReady: ensureReadyMock, fetchLocalHarnessAvailability: autoConsentMocks.fetch, acknowledgeLocalAutoApprove: autoConsentMocks.acknowledge }));
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -6,6 +6,7 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import { PlaygroundMain } from "../PlaygroundMain";
 import { useHostContextStore } from "@/stores/client-context-store";
 import { usePlaygroundChatHistoryBridgeStore } from "@/components/playground/playground-chat-history-bridge";
+import { persistLocalHarnessConsent } from "@/lib/local-harness-consent";
 
 /**
  * The composer's side of local Claude Code.
@@ -64,20 +65,30 @@ const mockLocalHarness = vi.hoisted(() => ({
 }));
 const localControllerArgs = vi.hoisted(() => ({
   last: null as { harnessId?: string | null } | null,
+  useRealController: false,
+  current: null as import("@/hooks/useLocalHarnessTarget").LocalHarnessControllerState | null,
 }));
-vi.mock("@/hooks/useLocalHarnessTarget", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/hooks/useLocalHarnessTarget")>(),
-  useLocalHarnessController: (args: { harnessId?: string | null }) => {
-    localControllerArgs.last = args;
-    return mockLocalHarness.state;
-  },
-  useLocalHarnessRunsHere: () => false,
-}));
+vi.mock("@/hooks/useLocalHarnessTarget", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useLocalHarnessTarget")>();
+  return {
+    ...actual,
+    useLocalHarnessController: (args: Parameters<typeof actual.useLocalHarnessController>[0]) => {
+      localControllerArgs.last = args;
+      if (localControllerArgs.useRealController) {
+        const controller = actual.useLocalHarnessController(args);
+        localControllerArgs.current = controller;
+        return controller;
+      }
+      return mockLocalHarness.state;
+    },
+    useLocalHarnessRunsHere: () => false,
+  };
+});
 vi.mock("@/hooks/useComputersEnabled", async (importOriginal) => {
   const actual = await importOriginal<
     typeof import("@/hooks/useComputersEnabled")
   >();
-  return { ...actual, useLocalHarnessEnabled: () => true };
+  return { ...actual, useLocalHarnessEnabled: () => true, useLocalHarnessRollouts: () => ({ "claude-code": true }) };
 });
 vi.mock("framer-motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("framer-motion")>();
@@ -159,7 +170,8 @@ vi.mock("lucide-react", async (importOriginal) => ({
 }));
 
 // Mock UI components
-vi.mock("@mcpjam/design-system/button", () => ({
+vi.mock("@mcpjam/design-system/button", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@mcpjam/design-system/button")>(),
   Button: ({ children, onClick, className, ...props }: any) => (
     <button onClick={onClick} className={className} {...props}>
       {children}
@@ -275,6 +287,7 @@ vi.mock("convex/react", () => ({
   // null is enough — the consumer treats it as "no host resolved yet".
   useQuery: (name: string, args: unknown) => {
     if (args === "skip") return undefined;
+    if (name === "users:getCurrentUser" && localControllerArgs.useRealController) return { _id: "member" };
     if (name === "hosts:getHost") return mockHostQueryState.result;
     // The reactive chat-history subscription. `useResumedThreadPersistence`
     // reconciles a failed/absent persist receipt against this, so it needs a
@@ -358,6 +371,7 @@ const mockUseChatSession = {
   tokenUsage: null,
   resetChat: vi.fn(),
   loadChatSession: vi.fn(async () => undefined),
+  recoverStoppedChat: vi.fn(async () => false),
   rewindToMessage: vi.fn(),
   detachToLocalFork: vi.fn(async () => ({ chatSessionId: "forked-session" })),
   consumePersistReceipt: vi.fn(() => null),
@@ -823,6 +837,8 @@ describe("PlaygroundMain — local Claude Code", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    localControllerArgs.useRealController = false;
+    localControllerArgs.current = null;
     ensureReadyMock.mockReset().mockResolvedValue({});
     autoConsentMocks.fetch.mockResolvedValue({ ok: true, availability: { autoApproveAcknowledged: true } });
     autoConsentMocks.acknowledge.mockResolvedValue(undefined);
@@ -891,7 +907,7 @@ describe("PlaygroundMain — local Claude Code", () => {
   const chipData = () =>
     (mockChatInputProps.mock.calls.at(-1)?.[0] as { executionTarget?: unknown })
       ?.executionTarget as
-      | { phase: string; hostedAvailable: boolean | null }
+      | { phase: string; hostedAvailable: boolean | null; onOpenDetails: () => void }
       | undefined;
 
   const type = (text: string) => {
@@ -965,42 +981,97 @@ describe("PlaygroundMain — local Claude Code", () => {
   });
 
   describe("automatic readiness", () => {
-    it("recovers an existing client inline without sending its draft", async () => {
+    it("repairs an authorized client with a custom folder without replacing it or sending its draft", async () => {
       let finish!: () => void;
       ensureReadyMock.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({}); }));
-      render(<PlaygroundMain {...defaultProps} />);
-      type("keep my draft");
-      fireEvent.click(screen.getByRole("button", { name: "Set up" }));
-      expect(ensureReadyMock).toHaveBeenCalledWith(expect.any(String), true, undefined, undefined, "claude-code");
-      expect(screen.getByText("Preparing Claude Code on this machine…")).toBeInTheDocument();
-      await act(async () => { finish(); });
-      expect(mockLocalHarness.state.refresh).toHaveBeenCalled();
-      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
-      expect(screen.getByTestId("chat-input-field")).toHaveValue("keep my draft");
-    });
-    it("sets up on a machine that never authorized it — Set up is what creates the request", async () => {
-      // First run on this computer: no durable authorization yet, so the
-      // controller requests nothing (`preferredVenue` is not "local"). Set up
-      // must still reach setup; it used to return before sending anything.
-      const state = mockLocalHarness.state as Record<string, unknown>;
-      const requested = state.requestedTarget;
-      state.requestedTarget = null;
+      const state = mockLocalHarness.state;
+      const { availability } = state;
+      state.availability = {
+        ...(availability as object),
+        platform: "win32",
+        preferredVenue: "local",
+        status: "ownership-unprovable",
+        setupAvailable: true,
+      };
+      state.workspace = { workspaceGrantId: "custom-folder", displayRoot: "C:/code/custom" };
       try {
         render(<PlaygroundMain {...defaultProps} />);
+        type("keep my draft");
         fireEvent.click(screen.getByRole("button", { name: "Set up" }));
-        await waitFor(() =>
-          expect(ensureReadyMock).toHaveBeenCalledWith(expect.any(String), true, undefined, undefined, "claude-code"),
-        );
-        await waitFor(() => expect(mockLocalHarness.state.refresh).toHaveBeenCalled());
-        // An ordinary Send on that machine still needs no local readiness.
-        ensureReadyMock.mockClear();
-        type("pwd"); await submit();
-        expect(ensureReadyMock).not.toHaveBeenCalled();
+        expect(ensureReadyMock).toHaveBeenCalledWith("project-1", false, undefined, undefined, "claude-code", undefined);
+        expect(screen.getByText("Preparing Claude Code on this machine…")).toBeInTheDocument();
+        await act(async () => { finish(); });
+        expect(mockLocalHarness.state.refresh).toHaveBeenCalled();
+        expect(state.chooseWorkspace).not.toHaveBeenCalled();
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(screen.getByTestId("chat-input-field")).toHaveValue("keep my draft");
       } finally {
-        state.requestedTarget = requested;
+        state.availability = availability;
       }
     });
-    it("sets up and renews the previewed harness, not Claude Code", async () => {
+    it.each(["chip", "composer"] as const)("confirms first-time setup from the %s", async (entry) => {
+      const state = mockLocalHarness.state;
+      const { availability, requestedTarget, workspace } = state;
+      const chosen = { workspaceGrantId: "ws_chosen", displayRoot: "C:/code/qa" };
+      state.chooseWorkspace.mockImplementationOnce(async () => {
+        state.workspace = chosen;
+        return { ok: true, workspace: chosen };
+      });
+      state.requestedTarget = null;
+      state.availability = {
+        ...(availability as object),
+        platform: "win32",
+        status: "ownership-unprovable",
+        available: false,
+        preferredVenue: "hosted",
+        setupAvailable: true,
+      };
+      const openSetup = () => {
+        if (entry === "chip") {
+          act(() => chipData()?.onOpenDetails());
+        } else {
+          fireEvent.click(screen.getByRole("button", { name: "Set up" }));
+        }
+      };
+      try {
+        const { rerender } = render(<PlaygroundMain {...defaultProps} />);
+        type("keep my draft");
+        openSetup();
+        expect(screen.getByTestId("local-harness-trust-dialog")).toBeInTheDocument();
+        expect(screen.getByText(/can read and change any files your account can access/)).toBeInTheDocument();
+        expect(screen.getByText(/With Tool Approval on/)).toBeInTheDocument();
+        expect(screen.getByText(/Usage is billed through MCPJam credits/)).toBeInTheDocument();
+        expect(ensureReadyMock).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(ensureReadyMock).not.toHaveBeenCalled();
+
+        openSetup();
+        fireEvent.click(screen.getByRole("button", { name: "Change…" }));
+        fireEvent.change(screen.getByTestId("local-harness-trust-path"), {
+          target: { value: chosen.displayRoot },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Use" }));
+        await waitFor(() =>
+          expect(state.chooseWorkspace).toHaveBeenCalledWith({ path: chosen.displayRoot }),
+        );
+        rerender(<PlaygroundMain {...defaultProps} />);
+        expect(screen.getByTestId("local-harness-trust-folder")).toHaveTextContent(chosen.displayRoot);
+        fireEvent.click(screen.getByRole("button", { name: "Install & allow" }));
+        await waitFor(() =>
+          expect(ensureReadyMock).toHaveBeenCalledWith(expect.any(String), true, undefined, undefined, "claude-code", chosen.workspaceGrantId),
+        );
+        await waitFor(() => expect(mockLocalHarness.state.refresh).toHaveBeenCalled());
+        expect(mockLocalHarness.state.startInstall).not.toHaveBeenCalled();
+        expect(mockLocalHarness.state.authorize).not.toHaveBeenCalled();
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(screen.getByTestId("chat-input-field")).toHaveValue("keep my draft");
+      } finally {
+        state.availability = availability;
+        state.requestedTarget = requestedTarget;
+        state.workspace = workspace;
+      }
+    });
+    it("repairs and renews the previewed harness", async () => {
       // A Codex host's Set up and Send must reach Codex's own readiness:
       // Claude Code's would store a consent the Codex transport never reads.
       mockHarnessState.harnessId = "codex";
@@ -1011,11 +1082,11 @@ describe("PlaygroundMain — local Claude Code", () => {
         render(<PlaygroundMain {...defaultProps} />);
         fireEvent.click(screen.getByRole("button", { name: "Set up" }));
         await waitFor(() =>
-          expect(ensureReadyMock).toHaveBeenCalledWith(expect.any(String), true, undefined, undefined, "codex"),
+          expect(ensureReadyMock).toHaveBeenCalledWith(expect.any(String), false, undefined, undefined, "codex", undefined),
         );
         await waitFor(() => expect(screen.getByRole("button", { name: "Set up" })).toBeInTheDocument());
         type("pwd"); await submit();
-        expect(ensureReadyMock).toHaveBeenLastCalledWith(expect.any(String), false, undefined, undefined, "codex");
+        expect(ensureReadyMock).toHaveBeenLastCalledWith(expect.any(String), false, undefined, undefined, "codex", undefined);
       } finally {
         delete state.harnessId;
         delete state.harnessName;
@@ -1100,6 +1171,61 @@ describe("PlaygroundMain — local Claude Code", () => {
   });
 
   describe("Send", () => {
+    it("blocks dispatch of a ready Windows target with a matching grant when ownership is unproven", async () => {
+      localControllerArgs.useRealController = true;
+      ensureReadyMock.mockRejectedValue(new Error("Process ownership could not be verified"));
+      const digest = "sha256:" + "a".repeat(64);
+      const runtime = { runtimeId: "rt_1", adapterVersion: "1", packVersion: "3.4.0", digest };
+      const terms = { machineId: "mach_1", permissionProfile: "workspace-edits", policyVersion: "policy-1" } as const;
+      const target = {
+        kind: "local-native",
+        harnessId: "claude-code",
+        workspaceGrantId: "custom-folder",
+        runtimeId: runtime.runtimeId,
+        ...terms,
+      } as const;
+      persistLocalHarnessConsent("project-1", {
+        grantId: "grant_1",
+        token: "",
+        serverAuthorized: true,
+        target,
+        runtime,
+        workspaceDisplayRoot: "C:/code/custom",
+        grantedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      autoConsentMocks.fetch.mockResolvedValue({
+        ok: true,
+        availability: {
+          ...terms,
+          platform: "win32",
+          status: "ownership-unprovable",
+          available: false,
+          message: "Process ownership could not be verified",
+          preferredVenue: "local",
+          setupAvailable: true,
+          hostedAvailable: false,
+          expectedPack: { packVersion: runtime.packVersion, treeDigest: digest },
+          runtimeStatus: { state: "ready", runtimeRoot: "C:/runtime", packVersion: runtime.packVersion, digest },
+          suggestedWorkspace: null,
+        },
+      });
+      render(<PlaygroundMain {...defaultProps} />);
+      await waitFor(() => expect(localControllerArgs.current?.phase).toBe("unavailable"));
+      expect(localControllerArgs.current?.requestedTarget).toBe("local-native");
+      expect(localControllerArgs.current?.runtimeStatus?.state).toBe("ready");
+      expect(localControllerArgs.current?.consent?.target).toEqual(target);
+      expect(localControllerArgs.current?.resolveSendTarget()).toBeNull();
+      expect(mockChatInputProps.mock.calls.at(-1)?.[0]).toMatchObject({ submitDisabled: true });
+
+      ensureReadyMock.mockClear();
+      type("keep this draft");
+      await submit();
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+      expect(ensureReadyMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId("chat-input-field")).toHaveValue("keep this draft");
+    });
+
     it("is NOT disabled for missing consent — that is how setup starts", () => {
       // Both Enter and the button are refused by `submitDisabled` before
       // `onSubmit` runs, so disabling here would make first-send setup

@@ -149,12 +149,20 @@ for (const path of ["/setup", "/readiness"] as const) {
     const body = await c.req.json().catch(() => null);
     if (!body || typeof body.projectId !== "string" || !body.projectId) return c.json({ error: "projectId is required" }, 400);
     if (path === "/setup" && body.accepted !== true) return c.json({ error: "Local execution authorization is required" }, 400);
+    if (path === "/setup" && body.workspaceGrantId !== undefined &&
+        (typeof body.workspaceGrantId !== "string" || body.workspaceGrantId.length === 0)) {
+      return c.json({ error: "Choose a valid folder for setup." }, 400);
+    }
     const harnessId = await requestHarnessId(c);
     if (harnessId === null) return c.json({ error: "Unknown local harness" }, 400);
     try {
       const bearer = (c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "");
       const ready = path === "/setup"
-        ? await setupLocalHarness({ bearer, waitForInstall: false, projectId: body.projectId, harnessId, ...(typeof body.workspacePath === "string" ? { workspacePath: body.workspacePath } : {}) })
+        ? await setupLocalHarness({
+            bearer, waitForInstall: false, projectId: body.projectId, harnessId,
+            workspaceGrantId: body.workspaceGrantId,
+            workspacePath: typeof body.workspacePath === "string" ? body.workspacePath : undefined,
+          })
         : await ensureLocalHarnessTarget({ bearer, waitForInstall: false, projectId: body.projectId, scope: "attended", harnessId });
       const { grantToken, actingUserId: _user, ...target } = ready.target;
       return c.json({ state: "ready", target: { ...target, harnessId }, serverAuthorized: true, expiresAt: ready.expiresAt, grantId: ready.grantId, workspaceDisplayRoot: ready.workspaceDisplayRoot, runtime: ready.runtime, grantedAt: new Date().toISOString() });

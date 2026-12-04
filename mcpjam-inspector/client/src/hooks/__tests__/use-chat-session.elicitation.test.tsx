@@ -37,6 +37,7 @@ const mockState = vi.hoisted(() => ({
   })),
   countTextTokens: vi.fn(async () => null),
   convexAuth: { isAuthenticated: true, isLoading: false },
+  workOsUser: null as { id: string } | undefined,
   detectOllamaModels: vi.fn(async () => ({
     isRunning: false,
     availableModels: [],
@@ -163,7 +164,10 @@ vi.mock("@/lib/session-token", () => ({
 }));
 
 vi.mock("@workos-inc/authkit-react", () => ({
-  useAuth: () => ({ getAccessToken: mockState.getAccessToken }),
+  useAuth: () => ({
+    getAccessToken: mockState.getAccessToken,
+    user: mockState.workOsUser,
+  }),
 }));
 
 // Soft reads (billing, credits, quota, notifications) go through useQueries;
@@ -244,6 +248,7 @@ describe("useChatSession elicitation", () => {
     mockState.chatOnError = null;
     mockState.chatStatus = "ready";
     mockState.messages = [];
+    mockState.workOsUser = undefined;
     mockState.idCounter = 0;
     mockState.convexMutation.mockResolvedValue({ ok: true } as never);
     // Default: step-up settles immediately so the per-server in-flight guard
@@ -635,7 +640,49 @@ describe("useChatSession elicitation", () => {
     expect(requests.map(({ requestId }) => requestId)).toEqual(["local:lane-b"]);
     expect(requests[0]?.owner).toEqual(ownerB);
 
+    act(() => {
+      laneAOnData?.(localElicitationPart("local:lane-a-late", ownerA));
+    });
+    expect(requests.map(({ requestId }) => requestId)).toEqual(["local:lane-b"]);
+
     act(() => laneB.unmount());
+    expect(requests).toEqual([]);
+  });
+
+  it("keeps pending local forms when recovery dependencies change", async () => {
+    let requests: LocalPlaygroundElicitationRequest[] = [];
+    const onLocalElicitationEvent = (event: LocalPlaygroundElicitationEvent) => {
+      requests = applyLocalPlaygroundElicitationEvent(requests, event);
+    };
+    mockState.workOsUser = { id: "user-before" };
+    const session = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        onLocalElicitationEvent,
+      }),
+    );
+    await waitFor(() => expect(mockState.chatOnData).not.toBeNull());
+    const chatSessionId = session.result.current.chatSessionId;
+    const owner = {
+      chatSessionId,
+      turnId: "turn-recovery-update",
+      compareId: "lane-recovery-update",
+    };
+
+    act(() => {
+      mockState.chatOnData?.(localElicitationPart("local:recovery-update", owner));
+    });
+    expect(requests).toHaveLength(1);
+
+    mockState.workOsUser = { id: "user-after" };
+    session.rerender();
+
+    expect(session.result.current.chatSessionId).toBe(chatSessionId);
+    expect(requests.map(({ requestId }) => requestId)).toEqual([
+      "local:recovery-update",
+    ]);
+
+    act(() => session.unmount());
     expect(requests).toEqual([]);
   });
 
@@ -656,6 +703,7 @@ describe("useChatSession elicitation", () => {
       turnId: "turn-reset",
       compareId: "lane-reset",
     };
+    const previousSessionOnData = mockState.chatOnData;
     act(() => {
       mockState.chatOnData?.(localElicitationPart("local:reset", owner));
     });
@@ -663,6 +711,10 @@ describe("useChatSession elicitation", () => {
 
     act(() => session.result.current.resetChat());
     await waitFor(() => expect(requests).toEqual([]));
+    act(() => {
+      previousSessionOnData?.(localElicitationPart("local:reset-late", owner));
+    });
+    expect(requests).toEqual([]);
 
     const nextOwner = {
       chatSessionId: session.result.current.chatSessionId,
