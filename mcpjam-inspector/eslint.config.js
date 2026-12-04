@@ -1,7 +1,8 @@
 // @ts-check
+import { builtinModules } from "node:module";
+import path from "node:path";
 import tsParser from "@typescript-eslint/parser";
 import reactHooks from "eslint-plugin-react-hooks";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // One layer per directory. `shared` is loaded by the browser and by Node, so
@@ -27,9 +28,14 @@ const CLIENT_BY_PATH = {
     "Server and shared code cannot import the client. Move what both sides need into shared/.",
 };
 const NODE_BUILTIN = {
-  specifier: "^node:",
+  specifier: `^(node:|(${builtinModules.join("|")})(/|$))`,
   message:
     "shared/ also runs in the browser, so it cannot import Node built-ins. Put this in server/.",
+};
+const RAW_MCP_SDK = {
+  specifier: "^@modelcontextprotocol/sdk(/|$)",
+  message:
+    "Import MCP types and schemas from `@mcpjam/sdk`, not the raw `@modelcontextprotocol/sdk`.",
 };
 // posthog-js holds only the flags the server evaluated, so a key missing from
 // shared/client-feature-flags.ts reads as off. The reads in this module take
@@ -104,8 +110,7 @@ const layers = {
     },
   },
 };
-const restrictImports = (targets, paths = []) => ({
-  "no-restricted-imports": ["error", { paths }],
+const restrictImports = (...targets) => ({
   "layers/no-cross-layer-imports": ["error", ...targets],
 });
 
@@ -147,31 +152,34 @@ export default [
     files: ["client/src/**/*.{ts,tsx}"],
     ignores: TESTS,
     rules: {
-      ...restrictImports([SERVER_BY_PATH, SDK_BY_PATH], [POSTHOG_FLAG_HOOKS]),
+      ...restrictImports(SERVER_BY_PATH, SDK_BY_PATH),
+      "no-restricted-imports": ["error", { paths: [POSTHOG_FLAG_HOOKS] }],
       "no-restricted-syntax": ["error", POSTHOG_FLAG_CALLS],
     },
   },
   {
     files: [TYPED_FLAG_READS],
     rules: {
-      ...restrictImports([SERVER_BY_PATH, SDK_BY_PATH]),
+      "no-restricted-imports": "off",
       "no-restricted-syntax": "off",
     },
   },
   {
     files: ["server/**/*.ts"],
     ignores: TESTS,
-    rules: restrictImports([CLIENT_BY_PATH, SDK_BY_PATH]),
+    rules: restrictImports(CLIENT_BY_PATH, SDK_BY_PATH),
   },
   {
     files: ["shared/**/*.ts"],
-    ignores: TESTS,
-    rules: restrictImports([
+    // Vitest loads its config in Node; the browser never does.
+    ignores: [...TESTS, "shared/vitest.config.ts"],
+    rules: restrictImports(
       SERVER_BY_PATH,
       CLIENT_BY_PATH,
       SDK_BY_PATH,
       NODE_BUILTIN,
-    ]),
+      RAW_MCP_SDK,
+    ),
   },
   {
     files: ["server/routes/**/*.ts"],

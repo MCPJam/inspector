@@ -2521,6 +2521,7 @@ contract:iterationErrorScoreDefinition	app-internal
 contract:iterationErrorScoreResult	app-internal
 contract:iterationStatusSchema	not-applicable undocumented
 contract:journeyRunVerdictSummarySchema	not-applicable undocumented
+contract:judgeBacktestRequestSchema	app-internal
 contract:judgeCriterionSchema	not-applicable undocumented
 contract:judgeRubricSchema	app-internal
 contract:latencyMeanMs	app-internal
