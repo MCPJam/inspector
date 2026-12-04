@@ -59,6 +59,7 @@ export function PlaygroundLocalElicitation({
       elicitationRequest={dialogRequest}
       onResponse={handleResponse}
       loading={isResponding}
+      standardMrtr={elicitation?.origin === "mrtr"}
     />
   );
 }
