@@ -214,8 +214,11 @@ function createLocalElicitationCallback(
         ),
       );
     }
-    if (lifecycle.isDisposed() || requestSignal?.aborted) {
+    if (lifecycle.isDisposed()) {
       return Promise.reject(new Error("The managed turn has ended"));
+    }
+    if (requestSignal?.aborted) {
+      return Promise.reject(requestSignal.reason ?? new Error("The elicitation request was cancelled"));
     }
     const scopedRequestId = serverId === undefined
       ? undefined
@@ -230,9 +233,18 @@ function createLocalElicitationCallback(
     const responseId = `local:${randomUUID()}`;
     let responder: ((response: ElicitResult) => boolean) | undefined;
     let responderEntry: PendingElicitationResponder | undefined;
-    let cancelRequest = () => {};
+    let abortListener: (() => void) | undefined;
     const pending = new Promise<ElicitResult>((resolve, reject) => {
       let settled = false;
+      const cancel = (reason: unknown) => {
+        if (settled) return;
+        settled = true;
+        if (pendingElicitationResponders.get(responseId) === responderEntry) {
+          pendingElicitationResponders.delete(responseId);
+        }
+        broadcastElicitation({ type: "elicitation_aborted", requestId: responseId, owner });
+        reject(reason);
+      };
       responder = (response) => {
         if (settled) return false;
         settled = true;
@@ -241,22 +253,18 @@ function createLocalElicitationCallback(
       };
       responderEntry = { owner, respond: responder };
       pendingElicitationResponders.set(responseId, responderEntry);
-      cancelRequest = () => {
-        if (settled) return;
-        settled = true;
-        if (pendingElicitationResponders.get(responseId) === responderEntry) {
-          pendingElicitationResponders.delete(responseId);
-        }
-        broadcastElicitation({
-          type: "elicitation_aborted",
-          requestId: responseId,
-          owner,
-        });
-        reject(new Error("The managed turn ended before elicitation completed"));
-      };
-      lifecycle.pending.set(responseId, cancelRequest);
-      if (requestSignal?.aborted) cancelRequest();
-      else requestSignal?.addEventListener("abort", cancelRequest, { once: true });
+      lifecycle.pending.set(responseId, () =>
+        cancel(new Error("The managed turn ended before elicitation completed")),
+      );
+      if (requestSignal) {
+        abortListener = () =>
+          cancel(
+            requestSignal.reason ??
+              new Error("The elicitation request was cancelled"),
+          );
+        requestSignal.addEventListener("abort", abortListener, { once: true });
+        if (requestSignal.aborted) abortListener();
+      }
       if (!settled) {
         broadcastElicitation({
           type: "elicitation_request",
@@ -271,7 +279,7 @@ function createLocalElicitationCallback(
       }
     });
     return pending.finally(() => {
-      requestSignal?.removeEventListener("abort", cancelRequest);
+      if (abortListener) requestSignal?.removeEventListener("abort", abortListener);
       if (responderEntry && pendingElicitationResponders.get(responseId) === responderEntry) {
         pendingElicitationResponders.delete(responseId);
       }

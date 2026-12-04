@@ -916,7 +916,8 @@ export type ElicitationCallbackRequest = {
  * Global callback for handling elicitation requests
  */
 export type ElicitationCallback = (
-  request: ElicitationCallbackRequest
+  request: ElicitationCallbackRequest,
+  signal?: AbortSignal
 ) => Promise<ElicitResult> | ElicitResult;
 
 // ============================================================================

@@ -1,8 +1,7 @@
 import http from "node:http";
-import { randomUUID } from "node:crypto";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { ElicitResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { MCPClientManager } from "@mcpjam/sdk";
@@ -20,56 +19,33 @@ const requestedSchema = {
 };
 
 async function createSyntheticMcpFixture() {
-  const sessions = new Map<
-    string,
-    { transport: StreamableHTTPServerTransport; mcp: McpServer }
-  >();
-  const server = http.createServer(async (req, res) => {
-    const sessionId = req.headers["mcp-session-id"];
-    const existing =
-      typeof sessionId === "string" ? sessions.get(sessionId) : undefined;
-    if (existing) {
-      await existing.transport.handleRequest(req, res);
-      return;
-    }
-    if (req.method !== "POST") {
-      res.writeHead(405).end();
-      return;
-    }
+  let cancelRequest: (() => void) | undefined;
+  const handler = createMcpHandler(() => {
     const mcp = new McpServer(
       { name: "synthetic-elicitation", version: "1" },
       { capabilities: { tools: {} } },
     );
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: () => randomUUID(),
-      onsessioninitialized: (id) => sessions.set(id, { transport, mcp }),
-    });
     mcp.registerTool("ask", {}, async () => {
+      const controller = new AbortController();
+      cancelRequest = () => controller.abort();
       const result = await mcp.server.request(
-        {
-          method: "elicitation/create",
-          params: { mode: "form", message: "Choose a date", requestedSchema },
-        },
-        ElicitResultSchema,
+        { method: "elicitation/create", params: { mode: "form", message: "Choose a date", requestedSchema } },
+        z.unknown(),
+        { signal: controller.signal },
       );
       return { content: [], structuredContent: result };
     });
-    await mcp.connect(transport);
-    await transport.handleRequest(req, res);
+    return mcp;
   });
+  const server = http.createServer(toNodeHandler(handler));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string")
     throw new Error("Missing synthetic MCP fixture port");
   return {
     url: `http://127.0.0.1:${address.port}/mcp`,
+    cancelRequest: () => cancelRequest?.(),
     close: async () => {
-      await Promise.all(
-        Array.from(sessions.values()).map(async ({ mcp, transport }) => {
-          await mcp.close();
-          await transport.close();
-        }),
-      );
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
@@ -81,6 +57,7 @@ async function connectSyntheticServer(
   callback?: ElicitationCallback,
 ) {
   const initializations: Record<string, unknown>[] = [];
+  const wireResponses: unknown[] = [];
   const baseFetch: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
     const body = (await request.clone().json().catch(() => undefined)) as
@@ -88,6 +65,10 @@ async function connectSyntheticServer(
       | undefined;
     if (body?.method === "initialize" && body.params?.capabilities) {
       initializations.push(body.params.capabilities);
+    }
+    const message = body as Record<string, unknown> | undefined;
+    if (message && !message.method && "id" in message && ("result" in message || "error" in message)) {
+      wireResponses.push(message);
     }
     return fetch(request);
   };
@@ -103,7 +84,7 @@ async function connectSyntheticServer(
     clientCapabilities,
   });
 
-  return { manager, initializations };
+  return { manager, initializations, wireResponses };
 }
 
 function responseApp(manager: MCPClientManager) {
@@ -140,7 +121,7 @@ async function openElicitationEvents(app: Hono) {
               requestId?: string;
               owner?: { chatSessionId: string; turnId: string; compareId?: string };
             };
-            if (event.type === "elicitation_request" && event.requestId) {
+            if ((event.type === "elicitation_request" || event.type === "elicitation_aborted") && event.requestId) {
               return event;
             }
           }
@@ -236,6 +217,33 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
         beforeFix?.manager.disconnectAllServers(),
         fixed?.manager.disconnectAllServers(),
       ]);
+      await served.close();
+    }
+  });
+
+  it("aborts a local form when the MCP server cancels its pending request", async () => {
+    const served = await createSyntheticMcpFixture();
+    const owner = { chatSessionId: "cancel-chat", turnId: "cancel-turn" };
+    const managed = resolveManagedElicitation({ hosted: false, clientCapabilities, owner });
+    const connection = await connectSyntheticServer(served.url, managed.callback);
+    const app = responseApp(connection.manager);
+    const events = await openElicitationEvents(app);
+    try {
+      const tool = connection.manager.executeTool("synthetic", "ask", {}).catch(() => undefined);
+      const request = await events.next();
+      served.cancelRequest();
+      expect(await events.next()).toMatchObject({
+        type: "elicitation_aborted",
+        requestId: request.requestId,
+        owner,
+      });
+      expect((await respond(app, request.requestId, "decline", undefined, owner)).status).toBe(404);
+      await tool;
+      expect(connection.wireResponses).toEqual([]);
+    } finally {
+      await events.close();
+      managed.dispose?.();
+      await connection.manager.disconnectAllServers();
       await served.close();
     }
   });
