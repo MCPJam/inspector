@@ -9,6 +9,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@mcpjam/design-system/popover";
 import { TraceViewer } from "../trace-viewer";
 import { adaptTraceToUiMessages } from "../trace-viewer-adapter";
 import {
@@ -609,6 +614,29 @@ describe("TraceViewer", () => {
     expect(await screen.findByText("Estimated total only")).toBeInTheDocument();
     expect(screen.queryByTestId("trace-viewer-chat")).not.toBeInTheDocument();
   });
+
+  it.each([undefined, "chat"] as const)(
+    "lets the focused popover handle Escape with forced view %s",
+    async (forcedViewMode) => {
+      const user = userEvent.setup();
+      render(
+        <>
+          <TraceViewer trace={simpleTextTrace} forcedViewMode={forcedViewMode} />
+          <Popover>
+            <PopoverTrigger>Open details</PopoverTrigger>
+            <PopoverContent>Additional details</PopoverContent>
+          </Popover>
+        </>,
+      );
+      const trigger = screen.getByRole("button", { name: "Open details" });
+      await user.click(trigger);
+      expect(screen.getByRole("dialog")).toBeVisible();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(trigger).toHaveFocus();
+      expect(screen.getByTestId("trace-viewer-chat")).toBeInTheDocument();
+    },
+  );
 
   it("shows Tools tab when eval tool calls are provided and renders compare view", async () => {
     render(

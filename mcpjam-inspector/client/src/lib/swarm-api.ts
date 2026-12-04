@@ -82,7 +82,6 @@ export const SWARM_QUERIES = {
    * Pre-run credit estimate for the next run of a journey (flag-gated UI,
    * fetched lazily on tooltip open — never as a live subscription).
    */
-  estimateJourneyRunCredits: "journeyRuns:estimateJourneyRunCredits",
   /**
    * The project's standing clustering settings, plus which tier they came
    * from. Resolved server-side through the same path the rebuild uses, so the
@@ -334,7 +333,7 @@ export interface JourneySessionRow {
   projectId: string;
   hostId: string;
   personaRefId?: string;
-  /** Parent journey run — required for `buildSwarmSessionPath` deep links. */
+  /** Parent journey run — required for `buildSwarmPath` session deep links. */
   journeyRunId?: string;
   journeyRefId?: string;
   status?: string;
