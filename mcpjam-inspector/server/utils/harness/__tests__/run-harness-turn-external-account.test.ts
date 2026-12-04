@@ -30,6 +30,7 @@ const harnessState = vi.hoisted(() => ({
   session: {
     sessionId: "session-1",
     stop: vi.fn(async () => ({})),
+    detach: vi.fn(async () => ({ type: "resume-session" })),
     destroy: vi.fn(async () => {}),
     // The file-capable sandbox session the turn's `onSandboxSession` receives.
     writeTextFile: vi.fn(async () => {}),
@@ -229,7 +230,12 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     mcpClientManager: { getServerConfig: vi.fn() },
     selectedServers: [],
     requireToolApproval: false,
-    sourceType: "eval",
+    ...(overrides.sourceType ? {} : {
+      sourceType: "eval",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1",
+    }),
     harness: "cursor",
     environmentId: "env-1",
     harnessSandboxBinding: { sandboxRowId: "sandbox-1", sandboxId: "box-1" },

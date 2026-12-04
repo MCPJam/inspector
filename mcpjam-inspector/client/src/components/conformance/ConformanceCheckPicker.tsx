@@ -7,12 +7,11 @@
  * flow, so its checks follow the suite's checkbox. The protocol suite's
  * advice (no points) can be listed under its checks and picked the same way.
  *
- * A check still missing its input shows unchecked, locked while picked. The
- * pick is kept: the run still sends it, so the result says it was not run for
- * want of input, and it runs once the input is set. A suite's box toggles
- * between every check and none: it shows a dash while every check is picked
- * but some wait on input, and selecting all shakes the needs-input tag as it
- * appears, to point at what is left.
+ * A check still missing its input usually shows unchecked and locked while
+ * picked; its editor can instead leave the row checked so it can be deselected.
+ * A suite's box toggles between every check and none: it shows a dash while
+ * every check is picked but some wait on input, and selecting all shakes the
+ * needs-input tag as it appears, to point at what is left.
  */
 
 import { useState, type ReactNode } from "react";
@@ -209,6 +208,7 @@ export function ConformanceCheckPicker({
   renderSuiteExtra,
   checkInputStatus,
   checkNotApplicable,
+  allowMissingDeselect,
   inputsSettling = false,
 }: {
   versionPin: ProtocolVersionPin;
@@ -239,6 +239,8 @@ export function ConformanceCheckPicker({
     suite: CheckSuite,
     checkId: string,
   ) => "missing" | "set" | undefined;
+  /** Whether a picked check missing input can be deselected from its row. */
+  allowMissingDeselect?: (suite: CheckSuite, checkId: string) => boolean;
   /**
    * Why a check has nothing to test on this server, if so. The row is shaded
    * with the reason as a tooltip; it stays picked, so it runs once it applies.
@@ -368,6 +370,11 @@ export function ConformanceCheckPicker({
               }}
               isPicked={(id) => picked.has(id)}
               needsInput={(id) => inputStatus?.(id) === "missing"}
+              allowMissingDeselect={
+                allowMissingDeselect
+                  ? (id) => allowMissingDeselect(suite, id)
+                  : undefined
+              }
               onCheckChange={(id, value) =>
                 onChange(withPicked(selection, suite, catalog, [id], value))
               }
@@ -424,6 +431,7 @@ function SuiteChecks({
   onSuiteChange,
   isPicked,
   needsInput,
+  allowMissingDeselect,
   onCheckChange,
   listNote = ".",
   suiteExtra,
@@ -443,6 +451,7 @@ function SuiteChecks({
   isPicked?: (id: string) => boolean;
   /** A check or advice still missing its input, so it will not run. */
   needsInput?: (id: string) => boolean;
+  allowMissingDeselect?: (id: string) => boolean;
   onCheckChange?: (id: string, picked: boolean) => void;
   listNote?: string;
   suiteExtra?: ReactNode;
@@ -470,12 +479,15 @@ function SuiteChecks({
   const missing = (id: string) => Boolean(needsInput?.(id));
   const picked = (id: string) => Boolean(isPicked?.(id));
   // A picked check missing its input shows unchecked and is locked until the
-  // input is set. Unpicked, its box still works, so it can be opted in; its
-  // tool field shows once picked, or while its row is open.
+  // input is set, unless the caller lets it be deselected from the row.
   const shownPicked = (isRowPicked?: (id: string) => boolean) =>
-    isRowPicked && ((id: string) => isRowPicked(id) && !missing(id));
+    isRowPicked &&
+    ((id: string) =>
+      isRowPicked(id) && (!missing(id) || Boolean(allowMissingDeselect?.(id))));
   const lockedIn = (isRowPicked?: (id: string) => boolean) => (id: string) =>
-    Boolean(isRowPicked?.(id)) && missing(id);
+    Boolean(isRowPicked?.(id)) &&
+    missing(id) &&
+    !allowMissingDeselect?.(id);
   const pickedCount = catalog.filter(
     (entry) => picked(entry.id) && !missing(entry.id),
   ).length;

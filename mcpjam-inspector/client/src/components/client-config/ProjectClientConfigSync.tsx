@@ -9,14 +9,11 @@ import {
 import { useClientConfigStore } from "@/stores/client-config-store";
 import { useHostContextStore } from "@/stores/client-context-store";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
-import type { PreferencesState } from "@/stores/preferences/preferences-store";
 import { useUIPlaygroundStore } from "@/stores/ui-playground-store";
 import {
-  seedFromHostTemplate,
-  HOST_TEMPLATE_IDS,
-  type HostTemplateId,
-} from "@mcpjam/sdk/host-config/templates";
-import { extractHostSafeAreaInsets } from "@/lib/client-config";
+  hostTemplateDeviceCapabilities,
+  hostTemplateSafeAreaInsets,
+} from "@/lib/host-template-device-fields";
 
 interface ProjectClientConfigSyncProps {
   activeProjectId: string;
@@ -55,12 +52,18 @@ export function ProjectClientConfigSync({
       displayMode,
       locale,
       timeZone,
-      deviceCapabilities: { hover, touch },
+      // Touch/hover and insets go out only when someone set them: the host
+      // template's own values, or a playground toggle or device preset the
+      // user picked. Nothing fills in "hover on, touch off" or four zeros for
+      // a host that sends neither.
+      deviceCapabilities: mergeDeviceCapabilities(
+        hostTemplateDeviceCapabilities(hostStyle, themeMode),
+        { hover, touch },
+      ),
       // The device presets are a phone simulator — notch, island, gesture bar
       // — and they win as soon as the user picks one. Until then the emulated
-      // host should say what the real one says: Claude reports 12px on every
-      // edge, most hosts omit the key entirely and resolve to zero. Seeding
-      // from the store alone made every host look like Claude reports nothing.
+      // host says what the real one says: Claude reports 12px on every edge,
+      // most hosts omit the key entirely.
       safeAreaInsets:
         safeAreaPreset === "none"
           ? hostTemplateSafeAreaInsets(hostStyle, themeMode)
@@ -107,26 +110,18 @@ export function ProjectClientConfigSync({
 }
 
 /**
- * The insets the selected host declares in its template `hostContext`.
- *
- * Falls back to zeros for a host that omits `safeAreaInsets` — which is most
- * of them, and is what a widget on those hosts effectively gets, since
- * `hostContext.safeAreaInsets` arrives `undefined` there. A template id the
- * SDK does not know also lands on zeros rather than throwing.
+ * The template's touch/hover with each toggle that left the desktop default
+ * laid over it, so turning touch on for Claude keeps the `hover: true` Claude
+ * declares. Undefined when neither supplies a flag.
  */
-function hostTemplateSafeAreaInsets(
-  hostStyle: PreferencesState["hostStyle"],
-  theme: PreferencesState["themeMode"],
+function mergeDeviceCapabilities(
+  template: { hover?: boolean; touch?: boolean } | undefined,
+  toggles: { hover: boolean; touch: boolean },
 ) {
-  // `ScenarioHostStyle` is wider than the seedable template ids, so narrow
-  // against the SDK's own list rather than casting — an id with no template
-  // resolves to zeros, same as a host that omits the key.
-  const templateIds: readonly string[] = HOST_TEMPLATE_IDS;
-  if (!templateIds.includes(hostStyle)) {
-    return extractHostSafeAreaInsets(undefined);
-  }
-  const seeded = seedFromHostTemplate(hostStyle as HostTemplateId, {
-    theme,
-  }) as { hostContext?: Record<string, unknown> } | undefined;
-  return extractHostSafeAreaInsets(seeded?.hostContext);
+  const merged = {
+    ...template,
+    ...(toggles.hover ? {} : { hover: false }),
+    ...(toggles.touch ? { touch: true } : {}),
+  };
+  return Object.keys(merged).length ? merged : undefined;
 }
