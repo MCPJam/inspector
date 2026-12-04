@@ -35,7 +35,7 @@ import {
 const clientCapabilities = { elicitation: { form: {} } };
 const requestedSchema = {
   type: "object" as const,
-  properties: { date: { type: "string" } },
+  properties: { date: { type: "string" as const } },
   required: ["date"],
 };
 
@@ -323,7 +323,7 @@ function respond(
 }
 
 describe("managed elicitation through MCPClientManager and synthetic MCP transport", () => {
-  it.each([undefined, "2026-07-28"])(
+  it.each([undefined, "2026-07-28"] as const)(
     "drives private July forms over HTTP and continues only once (pin: %s)",
     async (mcpProtocolVersion) => {
       const served = await createJulyFixture();
