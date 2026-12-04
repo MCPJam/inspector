@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
 import { MCPAuthError } from "../../src/mcp-client-manager/errors.js";
+import { RawPromptResultCapture } from "../../src/mcp-client-manager/prompt-response-observer.js";
 import type { MCPClientCheckContext } from "../../src/mcp-conformance/types.js";
 import {
   checkRunsOnVersion,
@@ -15,29 +17,58 @@ const VERSIONS = [
   "2026-07-28",
 ] as const;
 
+type GetPromptOptions = { rawResponseCapture?: RawPromptResultCapture };
+
 function getCheck() {
   const check = PROMPT_CHECKS.find(({ id }) => String(id) === CHECK_ID);
   if (!check) throw new Error(`Missing ${CHECK_ID} definition`);
   return check;
 }
 
-function makePromptResult(content: unknown) {
+function promptResult(...content: unknown[]) {
   return {
-    messages: [{ role: "user", content }],
-  } as unknown as Awaited<
-    ReturnType<MCPClientCheckContext["manager"]["getPrompt"]>
-  >;
+    messages: content.map((block) => ({ role: "user", content: block })),
+  };
+}
+
+/** The server's reply passes the SDK schema: recorded raw, then returned. */
+function answers(raw: unknown) {
+  return async (
+    _serverId: string,
+    _params: unknown,
+    options?: GetPromptOptions,
+  ) => {
+    options?.rawResponseCapture?.record(raw);
+    return raw;
+  };
+}
+
+/** Like the real client: the raw reply reaches the tap, then the SDK rejects it. */
+function rejectsAfter(raw: unknown) {
+  return async (
+    _serverId: string,
+    _params: unknown,
+    options?: GetPromptOptions,
+  ) => {
+    options?.rawResponseCapture?.record(raw);
+    throw new SdkError(
+      SdkErrorCode.InvalidResult,
+      "Invalid result for prompts/get",
+    );
+  };
 }
 
 function makeContext({
   promptGets = [],
   listingError,
+  capabilities = { prompts: {} },
 }: {
   promptGets?: Array<{
     promptName: string;
     arguments?: Record<string, string>;
   }>;
   listingError?: unknown;
+  capabilities?: Record<string, unknown>;
 } = {}) {
   const getPrompt = vi.fn();
   const listingErrors = listingError
@@ -52,7 +83,7 @@ function makeContext({
       checkTimeout: 1000,
       fixtures: { toolCalls: [], promptGets },
     },
-    initializationInfo: { serverCapabilities: { prompts: {} } },
+    initializationInfo: { serverCapabilities: capabilities },
     listingErrors,
     availableTools: [],
     availablePrompts: ["hello-prompt"],
@@ -62,7 +93,9 @@ function makeContext({
   return { context, getPrompt };
 }
 
-function resource(uri?: string) {
+const ONE_PROMPT = [{ promptName: "hello-prompt" }];
+
+function resource(uri?: unknown) {
   return {
     type: "resource",
     resource: {
@@ -84,7 +117,7 @@ describe("prompt-embedded-resource-uri-valid", () => {
     }
   });
 
-  it("keeps an authorization warning ahead of a missing-fixture skip", async () => {
+  it("asks for a login ahead of a missing prompt", async () => {
     const { context, getPrompt } = makeContext({
       listingError: new MCPAuthError("Authorization required", 401),
     });
@@ -94,12 +127,16 @@ describe("prompt-embedded-resource-uri-valid", () => {
     expect(result).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",
-      details: { authorizationRequired: true, statusCode: 401 },
+      details: {
+        authorizationRequired: true,
+        statusCode: 401,
+        missingInput: "login",
+      },
     });
     expect(getPrompt).not.toHaveBeenCalled();
   });
 
-  it("warns when no prompt fixture was supplied", async () => {
+  it("is a setup gap when no prompt is selected", async () => {
     const { context, getPrompt } = makeContext();
 
     const result = await getCheck().run(context);
@@ -107,47 +144,157 @@ describe("prompt-embedded-resource-uri-valid", () => {
     expect(result).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",
+      details: { missingInput: "promptSelection" },
     });
-    expect(result.error?.message).toContain("fixtures.promptGets");
     expect(getPrompt).not.toHaveBeenCalled();
   });
 
-  it("passes an embedded resource with a valid URI through the client", async () => {
+  it("does not apply when the server declares no prompts", async () => {
     const { context, getPrompt } = makeContext({
-      promptGets: [{ promptName: "hello-prompt" }],
+      promptGets: ONE_PROMPT,
+      capabilities: {},
     });
-    getPrompt.mockResolvedValue(makePromptResult(resource("hello://greeting")));
 
     const result = await getCheck().run(context);
 
-    expect(result.status).toBe("passed");
-    expect(getPrompt).toHaveBeenCalledWith(
-      "server-1",
-      { name: "hello-prompt" },
-      expect.anything()
-    );
+    expect(result).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
+    expect(getPrompt).not.toHaveBeenCalled();
   });
+
+  it.each(["hello://greeting", "hello://host:99999"])(
+    "passes the RFC 3986 URI %s",
+    async (uri) => {
+      const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
+      getPrompt.mockImplementation(answers(promptResult(resource(uri))));
+
+      const result = await getCheck().run(context);
+
+      expect(result).toMatchObject({
+        status: "passed",
+        details: { resourceCount: 1, prompts: ["hello-prompt"] },
+      });
+      expect(getPrompt).toHaveBeenCalledWith(
+        "server-1",
+        { name: "hello-prompt" },
+        expect.objectContaining({
+          cacheMode: "bypass",
+          rawResponseCapture: expect.any(RawPromptResultCapture),
+        }),
+      );
+    },
+  );
+
+  it.each(["", "not a uri", "/greeting", "hello:{x}", "hello:<x>"])(
+    "fails the non-URI string %j",
+    async (uri) => {
+      const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
+      getPrompt.mockImplementation(answers(promptResult(resource(uri))));
+
+      const result = await getCheck().run(context);
+
+      expect(result).toMatchObject({
+        status: "failed",
+        details: {
+          invalidUris: [
+            { promptName: "hello-prompt", messageIndex: 0, problem: "invalid" },
+          ],
+        },
+      });
+    },
+  );
 
   it.each([
     ["missing", resource()],
-    ["invalid", resource("not a uri")],
-  ])("fails an embedded resource with a %s URI", async (_kind, content) => {
-    const { context, getPrompt } = makeContext({
-      promptGets: [{ promptName: "hello-prompt" }],
-    });
-    getPrompt.mockResolvedValue(makePromptResult(content));
+    ["invalid", resource(42)],
+  ])(
+    "fails a %s URI the SDK rejected, from the raw reply",
+    async (problem, block) => {
+      const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
+      getPrompt.mockImplementation(
+        rejectsAfter(promptResult({ type: "text", text: "Intro" }, block)),
+      );
+
+      const result = await getCheck().run(context);
+
+      expect(result).toMatchObject({
+        status: "failed",
+        details: {
+          invalidUris: [{ promptName: "hello-prompt", messageIndex: 1, problem }],
+        },
+      });
+    },
+  );
+
+  it.each([
+    ["a bad text block", { type: "text" }],
+    ["a bad image", { type: "image", data: "Y29udHJvbA==" }],
+    ["a valid resource next to a bad text block", null],
+  ])(
+    "can't grade %s the SDK rejected, rather than failing the URI",
+    async (_label, block) => {
+      const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
+      const raw =
+        block === null
+          ? promptResult(resource("hello://greeting"), { type: "text" })
+          : promptResult(block);
+      getPrompt.mockImplementation(rejectsAfter(raw));
+
+      const result = await getCheck().run(context);
+
+      expect(result).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: {
+          requestFailures: [
+            expect.objectContaining({ promptName: "hello-prompt" }),
+          ],
+        },
+      });
+    },
+  );
+
+  it.each([
+    ["no messages array", { messages: "not-an-array" }],
+    [
+      "a resource block without a resource",
+      promptResult({ type: "resource", resource: "hello://greeting" }),
+    ],
+  ])("can't grade a reply with %s", async (_label, raw) => {
+    const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
+    getPrompt.mockImplementation(rejectsAfter(raw));
 
     const result = await getCheck().run(context);
 
-    expect(result.status).toBe("failed");
+    expect(result).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
   });
 
-  it("skips a prompt that returns no embedded resource", async () => {
-    const { context, getPrompt } = makeContext({
-      promptGets: [{ promptName: "hello-prompt" }],
+  it("can't grade a prompt whose request failed before any reply", async () => {
+    const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
+    getPrompt.mockRejectedValue(new Error("connection reset"));
+
+    const result = await getCheck().run(context);
+
+    expect(result).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: {
+        requestFailures: [
+          { promptName: "hello-prompt", message: "connection reset" },
+        ],
+      },
     });
-    getPrompt.mockResolvedValue(
-      makePromptResult({ type: "text", text: "Hello" })
+  });
+
+  it("does not apply to a prompt that returns no embedded resource", async () => {
+    const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
+    getPrompt.mockImplementation(
+      answers(promptResult({ type: "text", text: "Hello" })),
     );
 
     const result = await getCheck().run(context);
@@ -158,12 +305,10 @@ describe("prompt-embedded-resource-uri-valid", () => {
     });
   });
 
-  it("warns when prompts/get is blocked by authorization", async () => {
-    const { context, getPrompt } = makeContext({
-      promptGets: [{ promptName: "hello-prompt" }],
-    });
+  it("asks for a login when prompts/get is refused", async () => {
+    const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
     getPrompt.mockRejectedValue(
-      new MCPAuthError("Authorization required", 401)
+      new MCPAuthError("Authorization required", 401),
     );
 
     const result = await getCheck().run(context);
@@ -171,7 +316,39 @@ describe("prompt-embedded-resource-uri-valid", () => {
     expect(result).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",
-      details: { authorizationRequired: true, statusCode: 401 },
+      details: {
+        authorizationRequired: true,
+        statusCode: 401,
+        missingInput: "login",
+      },
     });
+  });
+
+  it("fails a bad URI in any selected prompt, even beside a refused one", async () => {
+    const { context, getPrompt } = makeContext({
+      promptGets: [
+        { promptName: "good-prompt" },
+        { promptName: "refused-prompt" },
+        { promptName: "bad-prompt" },
+      ],
+    });
+    getPrompt
+      .mockImplementationOnce(
+        answers(promptResult(resource("hello://greeting"))),
+      )
+      .mockRejectedValueOnce(new MCPAuthError("Authorization required", 401))
+      .mockImplementationOnce(rejectsAfter(promptResult(resource())));
+
+    const result = await getCheck().run(context);
+
+    expect(result).toMatchObject({
+      status: "failed",
+      details: {
+        invalidUris: [
+          { promptName: "bad-prompt", messageIndex: 0, problem: "missing" },
+        ],
+      },
+    });
+    expect(getPrompt).toHaveBeenCalledTimes(3);
   });
 });

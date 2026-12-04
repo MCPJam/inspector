@@ -47,7 +47,7 @@ interface FixtureServerOptions {
   /** What `tools/call` returns for `region` (2019-09 output schema). */
   regionResult?: Record<string, unknown>;
   /** What `prompts/get` returns for the prompt fixture. */
-  promptGetResult?: Record<string, unknown>;
+  promptResult?: Record<string, unknown>;
   /** Record every method the server was asked for. */
   calls?: string[];
   /** List only `plain`, so no tool declares an `outputSchema`. */
@@ -118,7 +118,7 @@ async function serveFixtureServer(options: FixtureServerOptions) {
           return ok({ prompts: [{ name: "welcome" }] });
         case "prompts/get":
           return ok(
-            options.promptGetResult ?? {
+            options.promptResult ?? {
               messages: [
                 { role: "user", content: { type: "text", text: "welcome" } },
               ],
@@ -203,31 +203,73 @@ function byId(checks: MCPCheckResult[], id: MCPCheckId): MCPCheckResult {
 
 const ID: MCPCheckId = "modern-tool-output-schema-conformant";
 
-describe("prompt embedded resource URI check uses the normal client", () => {
+describe("prompt embedded resource URI check reads the raw prompt reply", () => {
   const CHECK: MCPCheckId = "prompt-embedded-resource-uri-valid";
+  const promptResult = (...content: Record<string, unknown>[]) => ({
+    messages: content.map((block) => ({ role: "user", content: block })),
+  });
 
-  it("fails a GetPromptResult with an embedded resource missing its URI", async () => {
+  it("fails a resource missing its URI, though the client rejects the reply", async () => {
     const calls: string[] = [];
     const result = await run(
       {
         calls,
-        promptGetResult: {
-          messages: [
-            {
-              role: "user",
-              content: { type: "resource", resource: { text: "embedded" } },
-            },
-          ],
-        },
+        promptResult: promptResult({
+          type: "resource",
+          resource: { text: "embedded" },
+        }),
       },
       { promptGets: [{ promptName: "welcome" }] },
-      [CHECK]
+      [CHECK],
     );
 
     const check = byId(result.checks, CHECK);
     expect(calls).toContain("prompts/get:welcome");
-    expect(check.status).toBe("failed");
-    expect(check.skipReason).toBeUndefined();
+    expect(check).toMatchObject({
+      status: "failed",
+      details: {
+        invalidUris: [
+          { promptName: "welcome", messageIndex: 0, problem: "missing" },
+        ],
+      },
+    });
+  });
+
+  it.each([
+    ["a bad text block", { type: "text" }],
+    ["a bad image", { type: "image", data: "Y29udHJvbA==" }],
+  ])(
+    "can't grade %s with no resource, instead of failing the URI",
+    async (_label, block) => {
+      const result = await run(
+        { promptResult: promptResult(block) },
+        { promptGets: [{ promptName: "welcome" }] },
+        [CHECK],
+      );
+
+      expect(byId(result.checks, CHECK)).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+    },
+  );
+
+  it("passes an RFC 3986 URI with a high port", async () => {
+    const result = await run(
+      {
+        promptResult: promptResult({
+          type: "resource",
+          resource: { uri: "hello://host:99999", text: "embedded" },
+        }),
+      },
+      { promptGets: [{ promptName: "welcome" }] },
+      [CHECK],
+    );
+
+    expect(byId(result.checks, CHECK)).toMatchObject({
+      status: "passed",
+      details: { resourceCount: 1, prompts: ["welcome"] },
+    });
   });
 });
 

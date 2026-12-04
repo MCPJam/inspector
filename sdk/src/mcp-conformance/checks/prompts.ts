@@ -1,18 +1,104 @@
+import { Ajv, addFormats } from "@modelcontextprotocol/client/validators/ajv";
 import type { MCPClientCheckDefinition } from "../types.js";
 import {
   AUTHORIZATION_REQUIRED_MESSAGE,
-  authorizationRequiredDetails,
   isAuthorizationRefusal,
 } from "../../conformance-authorization.js";
+import { loginRequiredDetails } from "../../conformance-login.js";
+import { needsSetupDetails } from "../../conformance-input.js";
+import { RawPromptResultCapture } from "../../mcp-client-manager/prompt-response-observer.js";
 import {
-  caughtErrorResult,
   couldNotRunResult,
   declaredListRefusal,
+  errorMessage,
   failedResult,
   listErrorResult,
   notApplicableResult,
   passedResult,
+  undeclaredCapabilityResult,
 } from "./helpers.js";
+
+const PROMPT_RESOURCE_URI_CHECK_ID =
+  "prompt-embedded-resource-uri-valid" as const;
+
+// The spec defines a resource URI by RFC 3986, and every schema revision marks
+// `uri` as `format: uri`. ajv-formats checks exactly that; `new URL()` follows
+// the WHATWG URL Standard instead (it rejects `hello://host:99999` and accepts
+// `hello:{x}`).
+const uriFormat = new Ajv({ strict: false });
+addFormats(uriFormat);
+const isRfc3986Uri = uriFormat.compile({ type: "string", format: "uri" });
+
+type PromptRequestFailure = { promptName: string; message: string };
+type InvalidResourceUri = {
+  promptName: string;
+  messageIndex: number;
+  problem: "missing" | "invalid";
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Reads the raw `prompts/get` result, so a resource the SDK rejected (for
+ * example one with no `uri`) is still graded. Anything malformed that is not
+ * about the URI is a request failure: it can't be graded, not a URI Fail.
+ */
+function inspectPromptResources(
+  result: unknown,
+  promptName: string,
+): {
+  invalidUris: InvalidResourceUri[];
+  requestFailures: PromptRequestFailure[];
+  validResourceCount: number;
+} {
+  const invalidUris: InvalidResourceUri[] = [];
+  const requestFailures: PromptRequestFailure[] = [];
+  let validResourceCount = 0;
+  if (!isRecord(result) || !Array.isArray(result.messages)) {
+    return {
+      invalidUris,
+      requestFailures: [
+        {
+          promptName,
+          message: "The prompt response did not contain a messages array.",
+        },
+      ],
+      validResourceCount,
+    };
+  }
+
+  result.messages.forEach((message, messageIndex) => {
+    const content = isRecord(message) ? message.content : undefined;
+    if (!isRecord(content) || !("type" in content)) {
+      requestFailures.push({
+        promptName,
+        message: "The prompt response contained an invalid content block.",
+      });
+      return;
+    }
+    if (content.type !== "resource") return;
+    if (!isRecord(content.resource)) {
+      requestFailures.push({
+        promptName,
+        message: "The embedded resource block did not contain a resource.",
+      });
+      return;
+    }
+    if (!("uri" in content.resource)) {
+      invalidUris.push({ promptName, messageIndex, problem: "missing" });
+      return;
+    }
+    if (!isRfc3986Uri(content.resource.uri)) {
+      invalidUris.push({ promptName, messageIndex, problem: "invalid" });
+      return;
+    }
+    validResourceCount += 1;
+  });
+
+  return { invalidUris, requestFailures, validResourceCount };
+}
 
 export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
   {
@@ -63,34 +149,56 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
     },
   },
   {
-    id: "prompt-embedded-resource-uri-valid",
+    id: PROMPT_RESOURCE_URI_CHECK_ID,
     category: "prompts",
     capability: "prompts",
     title: "Prompt Embedded Resource URI Valid",
     description: "Embedded prompt resources include a valid URI.",
     async run(ctx) {
       const startedAt = Date.now();
-      const authorizationWarning = (error: unknown) =>
-        couldNotRunResult(
+      const credentials = {
+        accessToken: ctx.config.accessToken,
+        headers: ctx.config.customHeaders,
+      };
+      const listError = ctx.listingErrors?.get("prompts");
+      if (listError && isAuthorizationRefusal(listError)) {
+        return couldNotRunResult(
           this,
           AUTHORIZATION_REQUIRED_MESSAGE,
-          authorizationRequiredDetails(error)
+          loginRequiredDetails(listError, credentials),
         );
-      const listingError = ctx.listingErrors?.get("prompts");
-      if (isAuthorizationRefusal(listingError)) {
-        return authorizationWarning(listingError);
       }
+
+      const capabilityMissing = undeclaredCapabilityResult(
+        this,
+        ctx.initializationInfo?.serverCapabilities,
+        "prompts",
+      );
+      if (capabilityMissing) return capabilityMissing;
 
       const fixtures = ctx.config.fixtures.promptGets;
       if (fixtures.length === 0) {
         return couldNotRunResult(
           this,
-          "No prompt was configured for this check. Set fixtures.promptGets to a prompt that is safe to render."
+          "No prompt is configured for this check.",
+          needsSetupDetails("promptSelection"),
         );
       }
 
-      const resourceUris: unknown[] = [];
+      const invalidUris: InvalidResourceUri[] = [];
+      const requestFailures: PromptRequestFailure[] = [];
+      let authFailure: unknown;
+      let validResourceCount = 0;
+      const addInspection = (
+        inspected: ReturnType<typeof inspectPromptResources>,
+      ) => {
+        invalidUris.push(...inspected.invalidUris);
+        requestFailures.push(...inspected.requestFailures);
+        validResourceCount += inspected.validResourceCount;
+      };
+
       for (const fixture of fixtures) {
+        const rawResponse = new RawPromptResultCapture();
         try {
           const result = await ctx.manager.getPrompt(
             ctx.serverId,
@@ -98,57 +206,69 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
               name: fixture.promptName,
               ...(fixture.arguments ? { arguments: fixture.arguments } : {}),
             },
-            { signal: ctx.config.signal }
+            {
+              signal: ctx.config.signal,
+              cacheMode: "bypass",
+              rawResponseCapture: rawResponse,
+            },
           );
-          for (const message of result.messages) {
-            if (message.content.type === "resource") {
-              resourceUris.push(message.content.resource.uri);
-            }
-          }
+          addInspection(
+            inspectPromptResources(
+              rawResponse.hasResponse ? rawResponse.response : result,
+              fixture.promptName,
+            ),
+          );
         } catch (error) {
-          ctx.config.signal?.throwIfAborted();
-          if (isAuthorizationRefusal(error)) {
-            return authorizationWarning(error);
+          // The SDK rejects a malformed result after the raw one arrived, so
+          // grade what the server sent. The rejection itself stays a request
+          // failure: it is never a URI Fail on its own.
+          if (rawResponse.hasResponse) {
+            addInspection(
+              inspectPromptResources(rawResponse.response, fixture.promptName),
+            );
           }
-          return caughtErrorResult(
-            this,
-            startedAt,
-            error,
-            ctx.config.checkTimeout
-          );
+          if (isAuthorizationRefusal(error)) authFailure ??= error;
+          requestFailures.push({
+            promptName: fixture.promptName,
+            message: errorMessage(error),
+          });
         }
       }
 
-      if (resourceUris.length === 0) {
-        return notApplicableResult(
-          this,
-          "Select a prompt that returns an embedded resource to check its URI."
-        );
-      }
-
-      const invalidUris = resourceUris.filter((uri) => !isValidUri(uri));
+      const prompts = fixtures.map(({ promptName }) => promptName);
       if (invalidUris.length > 0) {
         return failedResult(
           this,
           Date.now() - startedAt,
-          "Add a valid URI to every embedded resource returned by the prompt.",
-          { invalidResourceCount: invalidUris.length }
+          "Add a valid URI to each embedded resource listed below.",
+          { invalidUris },
         );
       }
-
-      return passedResult(this, Date.now() - startedAt, {
-        resourceCount: resourceUris.length,
-      });
+      if (authFailure) {
+        return couldNotRunResult(
+          this,
+          AUTHORIZATION_REQUIRED_MESSAGE,
+          loginRequiredDetails(authFailure, credentials),
+        );
+      }
+      if (requestFailures.length > 0) {
+        return couldNotRunResult(
+          this,
+          "One or more requested prompts could not be evaluated.",
+          { requestFailures },
+        );
+      }
+      if (validResourceCount > 0) {
+        return passedResult(this, Date.now() - startedAt, {
+          resourceCount: validResourceCount,
+          prompts,
+        });
+      }
+      return notApplicableResult(
+        this,
+        "Select a prompt that returns an embedded resource to check its URI.",
+        { prompts },
+      );
     },
   },
 ];
-
-function isValidUri(value: unknown): value is string {
-  if (typeof value !== "string" || !value || /\s/.test(value)) return false;
-  try {
-    new URL(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
