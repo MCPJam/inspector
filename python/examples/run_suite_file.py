@@ -20,7 +20,7 @@ from mcpjam import sync_api
 def main(path: str, url: str, server_name: str = "server") -> int:
     try:
         result = sync_api.run_suite_file(
-            Path(path).read_text(),
+            Path(path).read_text(encoding="utf-8"),
             {
                 "servers": {server_name: {"config": {"url": url}}},
                 "inference": {"mode": "byok", "provider_keys": {"openai": os.environ["OPENAI_API_KEY"]}},
@@ -29,7 +29,7 @@ def main(path: str, url: str, server_name: str = "server") -> int:
     except mcpjam.SuiteFileRunError as error:
         print(f"{error.engine_code} ({error.phase}): {error}", file=sys.stderr)
         return 2
-    Path("mcpjam-junit.xml").write_text(sync_api.render_structured_run_junit_xml(result["report"]))
+    Path("mcpjam-junit.xml").write_text(sync_api.render_structured_run_junit_xml(result["report"]), encoding="utf-8")
     print(sync_api.format_local_eval_run_summary(result["report"]))
     return 0 if result["verdict"] == "passed" else 1
 

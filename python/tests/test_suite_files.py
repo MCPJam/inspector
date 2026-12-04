@@ -79,9 +79,14 @@ def test_suite_file_example_binds_target(
     result = subprocess.run(
         [sys.executable, str(example), str(suite), fixtures["mrtr"], *args],
         cwd=tmp_path,
-        env={**os.environ, "OPENAI_API_KEY": "sk-openai-fixture", "OPENAI_BASE_URL": fixtures["llm"]},
+        env={
+            **os.environ,
+            "OPENAI_API_KEY": "sk-openai-fixture",
+            "OPENAI_BASE_URL": fixtures["llm"],
+            "PYTHONIOENCODING": "utf-8",
+        },
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=30,
         check=False,
     )
