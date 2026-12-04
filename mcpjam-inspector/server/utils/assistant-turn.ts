@@ -74,8 +74,8 @@ export type RunAssistantTurnStreamSink = "ui" | "none";
 /** Whether `runAssistantTurn` runs the chat-ingestion path itself. */
 export type RunAssistantTurnPersistMode = "handler" | "caller";
 
-export interface RunAssistantTurnOptions
-  extends Pick<MCPJamHandlerOptions, "turnTiming"> {
+export interface RunAssistantTurnOptions extends Pick<MCPJamHandlerOptions,
+  "turnTiming" | "harnessApiApproval" | "harnessApiInput" | "harnessApiInputResume"> {
   messages: ModelMessage[];
   projectId?: string;
   scenarioId?: string;
@@ -282,7 +282,6 @@ export interface RunAssistantTurnOptions
   /** The turn's skill plan. Pass-through to `runHarnessTurn`, which carries it
    *  out. */
   skillPlan?: MCPJamHandlerOptions["skillPlan"];
-  harnessApiApproval?: MCPJamHandlerOptions["harnessApiApproval"];
 
   /**
    * The disposable box this session already owns (B-isolation phase 6).
@@ -550,8 +549,9 @@ function buildHandlerOptions(
     ...(opts.hostId ? { hostId: opts.hostId } : {}),
     ...harnessSkillOptions(opts),
     ...(opts.webClientRun ? { webClientRun: opts.webClientRun } : {}),
-    // A bound box belongs to this attempt.
-    ...(opts.harnessApiApproval ? { harnessApiApproval: opts.harnessApiApproval } : {}),
+    harnessApiApproval: opts.harnessApiApproval,
+    harnessApiInput: opts.harnessApiInput,
+    harnessApiInputResume: opts.harnessApiInputResume,
     ...(opts.harnessSandboxBinding
       ? { harnessSandboxBinding: opts.harnessSandboxBinding }
       : {}),

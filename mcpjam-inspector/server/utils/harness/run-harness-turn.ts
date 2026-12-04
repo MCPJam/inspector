@@ -116,6 +116,9 @@ import {
   type UIMessageChunk,
 } from "ai";
 import { HarnessAgent } from "@ai-sdk/harness/agent";
+import {
+  commitApiFormSuspension, correlateApiForm, projectApiFormResult, type PendingApiFormSuspension,
+} from "./api-turn-mrtr-suspension.js";
 import { pendingApprovalContinuations } from "./pending-approval-continuations.js";
 import {
   emitTraceSnapshot,
@@ -1056,6 +1059,7 @@ export async function runHarnessTurn(
   // Set while a turn that parked is still finalizing its response; see
   // `honourStopAfterPark`.
   let releaseStopAfterPark: (() => void) | null = null;
+  const stopListeningAfterPark = () => releaseStopAfterPark?.();
   // A Stop can reach the server after the turn has already paused and parked
   // its runtime, while the response is still open (finalizing and saving the
   // paused turn). Ignored, it left the parked process, and anything it had
@@ -1526,16 +1530,17 @@ export async function runHarnessTurn(
       // continues the paused turn rather than starting a new prompt.
       const approvalContinuations = pendingApprovalContinuations(messages);
       const isApprovalResume = approvalContinuations.length > 0;
+      const isFormResume = options.harnessApiInputResume !== undefined;
       // Composer attachments come OUT of the prompt here (no adapter takes a
       // file part), land on the session's disk in `onSandboxSession`, and reach
       // `stream()` as a note naming each path (`harness-attachments.ts`). A
       // resume carries no new prompt, so it has nothing to take.
-      const promptAttachments = isApprovalResume
+      const promptAttachments = isApprovalResume || isFormResume
         ? { messages, attachments: [] }
         : takeHarnessPromptAttachments(messages);
       decodeHarnessAttachments(promptAttachments.attachments);
       const promptImages = shouldPrepareHarnessPromptImages({
-        isApprovalResume,
+        isApprovalResume: isApprovalResume || isFormResume,
         promptImageInput: harnessAdapter.promptImageInput,
         attachmentCount: promptAttachments.attachments.length,
       })
@@ -1778,7 +1783,7 @@ export async function runHarnessTurn(
       const approvalRefusal = harnessToolApprovalRefusalReason({
         adapter: harnessAdapter,
         mcpClient: mcpPlan.delivery === "host-tools" ? "mcpjam" : "harness",
-        requireToolApproval,
+        requireToolApproval: requireToolApproval === true,
         hasSelectedMcpServers: (selectedServers?.length ?? 0) > 0,
       });
       if (approvalRefusal) {
@@ -1841,6 +1846,10 @@ export async function runHarnessTurn(
         }),
         laneId: () => continuity?.laneId, sources: retainedResourceSources, refused: retainedResourceRefusals, turnId,
       });
+      let session: Awaited<ReturnType<HarnessAgent["createSession"]>>;
+      let suspendedState: unknown;
+      let suspensionStarted = false;
+      let pendingApiInputSuspension: PendingApiFormSuspension | undefined;
       const hostExecutedMcp: HostExecutedMcpProjection =
         !nativeMcpDelivery && (selectedServers?.length ?? 0) > 0
           ? await projectSelectedMcpServersAsHostTools({
@@ -1867,6 +1876,20 @@ export async function runHarnessTurn(
               // intake so a hosted-OAuth server pauses this turn instead of
               // reporting an ordinary tool failure to the model.
               onScopeStepUpChallenge: receiveScopeStepUpChallenge,
+              projectSavedResult: isFormResume,
+              ...(options.harnessApiInput ? {
+                onMrtrSuspended: async (event) => {
+                  const apiInput = options.harnessApiInput;
+                  if (!apiInput || suspensionStarted) {
+                    throw new Error("This API turn cannot safely suspend more than one managed tool call.");
+                  }
+                  const form = correlateApiForm(apiInput, event);
+                  suspensionStarted = true;
+                  const continueState = await session.suspendTurn();
+                  suspendedState = continueState;
+                  pendingApiInputSuspension = { ...form, continueState };
+                },
+              } : {}),
               // The relay carries the MODEL-FACING projection of each result;
               // keep the raw one for the UI/trace/transcript so a Codex turn
               // shows what the server returned, like every other engine.
@@ -2251,6 +2274,12 @@ export async function runHarnessTurn(
           requestId: options.harnessStartupRequestId,
           ...(warmAgentPilot || isApprovalResume ? { approvalIds: approvalContinuations.map(({ approvalId }) => approvalId) } : {}),
           ...(decided ? { approvalCalls: decided } : {}),
+          ...(options.harnessApiInputResume ? {
+            apiInputResume: {
+              turnId: options.harnessApiInputResume.turnId,
+              executionOwnerToken: options.harnessApiInputResume.executionOwnerToken,
+            },
+          } : {}),
           ...(options.harnessApiApproval?.resuming ? {apiResume: {
             turnId: options.harnessApiApproval.turnId, executionOwnerToken: options.harnessApiApproval.executionOwnerToken,
             decisions: (decided ?? []).map(call => ({...call, approved: approvalContinuations.find(c => c.approvalId === call.approvalId)?.approved === true})),
@@ -3450,6 +3479,9 @@ export async function runHarnessTurn(
       // continueFrom (NOT resumeFrom) and continued with continueStream below.
       const resumeFromApproval =
         isApprovalResume && resumable?.awaitingApproval === true;
+      const resumeFromForm = isFormResume && resumable !== null && resumable !== undefined;
+      if (isFormResume && !resumeFromForm)
+        throw new Error("The saved runtime could not deliver this form's tool result. Read the turn before retrying.");
       if (isApprovalResume && !resumeFromApproval) {
         const reason = eligibility.reason ?? (continuity?.runtimeChanged ? "runtime-changed" : "missing-paused-state");
         logger.info(`[harness] approval continuation refused: ${reason} (${selectedServers?.length ?? 0} servers)`, {
@@ -3473,9 +3505,6 @@ export async function runHarnessTurn(
         logger.info("[harness] approval answered", { harness: harnessAdapter.id, turnId, approvalId: continuation.approvalId, approvalDecision: "user" });
       }
       reportStartup("agent");
-      let session: Awaited<ReturnType<typeof agent.createSession>>;
-      let suspendedState: unknown;
-      let suspensionStarted = false;
       const destroySuspension = async () => {
         if (suspendedState && bridgeEndpoint) {
           try { await destroySuspendedBridge(suspendedState, bridgeEndpoint); return; }
@@ -3483,7 +3512,7 @@ export async function runHarnessTurn(
         }
         if (cleanupSandbox) await forceDestroySessionBridge(session.sessionId, cleanupSandbox);
       };
-      if (resumeFromApproval && resumable) {
+      if ((resumeFromApproval || resumeFromForm) && resumable) {
         if ((warmAgentPilot || options.harnessApiApproval) && approvalPolicyStamp) assertPendingPolicy(resumable.resumeState, approvalPolicyStamp);
         // No fresh fallback here: if the paused continuation is stale (computer
         // moved / schema drift) the decision can't be applied — fail closed via
@@ -3578,13 +3607,18 @@ export async function runHarnessTurn(
         if (resumeFromApproval && pausedCalls) await nativeForwarding?.approvals.record(pausedCalls);
         tDispatch = turnEvent.mark("dispatch");
         logger.info(`[harness][dispatch] setup=${tDispatch - tStart}ms session=${tDispatch - tConnect}ms`, { harnessId: harnessAdapter.id, turnId });
-        modelInvoked = true;
         const images = await promptImages;
         releaseHarnessAttachmentDecodes(promptAttachments.attachments);
-        const res = resumeFromApproval
+        const savedForm = options.harnessApiInputResume;
+        const toolResultContinuations = savedForm
+          ? await projectApiFormResult(savedForm, hostExecutedMcp, hostExecutedRawResults, effectiveAbortSignal)
+          : undefined;
+        modelInvoked = true;
+        const res = resumeFromApproval || resumeFromForm
           ? await agent.continueStream({
               session,
               toolApprovalContinuations: approvalContinuations,
+              ...(toolResultContinuations ? { toolResultContinuations } : {}),
               abortSignal: effectiveAbortSignal,
             } as unknown as Parameters<typeof agent.continueStream>[0])
           : await agent.stream({
@@ -4885,6 +4919,29 @@ export async function runHarnessTurn(
                 }
               }
             }
+          } else if (pendingApiInputSuspension && continuity && !aborted) {
+            const ok = continuity.laneId && await commitApiFormSuspension(pendingApiInputSuspension, {
+              owner: continuity.owner,
+              leaseId: continuity.leaseId,
+              expectedStateVersion: continuity.stateVersion,
+              harnessSessionId: session.sessionId,
+              computerId,
+              runtimeFingerprint,
+              bearer: await currentAuthorization(),
+              signal: AbortSignal.any([
+                effectiveAbortSignal,
+                AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
+              ]),
+            }, (state) => org.commitState(approvalPolicyStamp ? stampNativeForwardingPolicy(state, approvalPolicyStamp) : state));
+            effectiveAbortSignal.throwIfAborted();
+            if (!ok) {
+              await destroySuspension();
+              suspendedState = undefined;
+              await releaseHarnessLease?.();
+              throw new Error("The runtime could not commit this form pause. Start a new turn.");
+            }
+            localStateCommitted = true;
+            retainLocalState = true;
           } else if (runSucceeded && !aborted && continuity) {
             const resumeState = await session.detach();
             capturedHarnessCommit = {
@@ -5268,7 +5325,7 @@ export async function runHarnessTurn(
           await executeEngine({ writer });
         } finally {
           await onFinishEngine(context.writer).finally(closeTurnEvent);
-          releaseStopAfterPark?.();
+          stopListeningAfterPark();
         }
       },
     });
@@ -5284,7 +5341,7 @@ export async function runHarnessTurn(
   } finally {
     // onFinishEngine runs the broker teardown for this path too (see above).
     await onFinishEngine().finally(closeTurnEvent);
-    releaseStopAfterPark?.();
+    stopListeningAfterPark();
   }
   return {
     messageHistory,

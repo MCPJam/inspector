@@ -71,6 +71,7 @@ import {
   type FailureCapture,
 } from "./agent-failure-capture.js";
 import type { ModelVisibleMcpToolResults } from "@mcpjam/sdk/host-config/internal";
+import type { HarnessApiInputContext } from "./harness/api-turn-mrtr-suspension.js";
 import { runHarnessTurn } from "./harness/run-harness-turn.js";
 import type { TrustedHarnessSandboxBinding } from "./harness/resolve-sandbox.js";
 import type { HarnessSessionCommitPayload } from "./harness/harness-session-state.js";
@@ -1039,6 +1040,16 @@ export interface MCPJamHandlerOptions {
    */
   harnessApiApproval?: {
     turnId: string; executionOwnerToken: string; hostConfigId: string; resumeRequestJson: string; resuming: boolean;
+  };
+  harnessApiInput?: HarnessApiInputContext;
+  harnessApiInputResume?: {
+    turnId: string;
+    executionOwnerToken: string;
+    serverId: string;
+    toolCallId: string;
+    toolName: string;
+    input: unknown;
+    result: unknown;
   };
   harnessSandboxBinding?: TrustedHarnessSandboxBinding;
   /**

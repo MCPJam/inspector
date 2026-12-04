@@ -7,6 +7,11 @@
  * `check:platform-runtime-safety` guard). Consumed by the MCP worker
  * (Cloudflare), the CLI, and SDK users.
  */
+export type {
+  ChatTurnInputResponse,
+  PlatformChatTurnInputState,
+} from "./chat-turn-approval-types.js";
+
 export {
   PLATFORM_V1_ERROR_CODES,
   PlatformApiError,

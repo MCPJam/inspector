@@ -1,4 +1,5 @@
 import { approvalMessages, durableApprovalProxyError, readApiApproval, registerApiApprovals, verifyResumedCalls, type ApiApprovalResume } from "./chat-turn-approvals.js";
+import { apiTurnFormOptions, readApiTurnInput, registerApiTurnInputs, type ApiInputResume } from "./chat-turn-inputs.js";
 import { canonicalJson } from "../../utils/tool-approval-token.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { HOSTED_MODE } from "../../config.js";
@@ -125,6 +126,8 @@ import { appliedToolApproval, engineApprovalMode } from "@/shared/tool-approval"
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import { createManualHostedConnection } from "../web/auth.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
+import { resolveMrtrAuthPrincipal } from "../../utils/mrtr-hosted-collector.js";
+import { createApiTurnMrtrRegistration } from "../../utils/api-turn-mrtr-collector.js";
 import { prepareChatV2 } from "../../utils/chat-v2-orchestration.js";
 import { HarnessToolNameCollisionError } from "../../utils/harness/harness-tool-names.js";
 import { resolveTurnRuntime } from "../../utils/resolve-turn-runtime.js";
@@ -817,9 +820,11 @@ function capToolCalls(tools: ToolSet, maxToolCalls: number): ToolSet {
 export function registerChatSessionTurnRoute(router: Hono): void {
   router.post("/chat-sessions/messages", (c) => handleTurn(c));
   registerApiApprovals(router, handleTurn);
+  registerApiTurnInputs(router, (c, resume) => handleTurn(c, undefined, resume));
 }
 
-async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promise<Response> {
+async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resumeInput?: ApiInputResume): Promise<Response> {
+  const savedTurn = resumeApproval ?? resumeInput;
   // The recorder the browser routes start with: a harness turn's first text
   // and closing event, timed from the start of the request.
   const timing = new TurnTiming({
@@ -835,7 +840,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     );
   }
 
-  const body = parseWithSchema(turnSchema, resumeApproval ? JSON.parse(resumeApproval.resumeRequestJson) : await readJsonObjectBody(c));
+  const body = parseWithSchema(turnSchema, savedTurn ? JSON.parse(savedTurn.resumeRequestJson) : await readJsonObjectBody(c));
   const interactive = body.interactionMode === "durable";
   if (interactive && (!body.hostId || body.browser || body.environmentId || c.get("authMethod") !== "workos_api_key"))
     return v1Error(c, "FEATURE_NOT_SUPPORTED", "Durable tool approvals require a saved hosted client and its project API key.");
@@ -876,7 +881,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
   // the full `resumeConfig` persisted at the end does.
   let pinnedReasoningEffort: ModelReasoningEffort | undefined;
 
-  const effectiveSessionId = resumeApproval?.sessionId ?? body.sessionId;
+  const effectiveSessionId = savedTurn?.sessionId ?? body.sessionId;
   if (effectiveSessionId) {
     existing = await resolveScopedSession(
       client,
@@ -885,7 +890,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     );
     const configuring = existing.apiConfigState === "unconfigured";
     const sent = CONFIG_FIELDS.filter((field) => body[field] !== undefined);
-    if (sent.length > 0 && !configuring && !resumeApproval) {
+    if (sent.length > 0 && !configuring && !savedTurn) {
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1121,8 +1126,8 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     // --- The lease. Before ANY model call. --------------------------------
     let lease: LeaseResult;
     try {
-      lease = resumeApproval ? { status: "claimed", turnId: resumeApproval.turnId, leasedUntil: 0,
-        sessionId: resumeApproval.sessionId, executionOwnerToken: resumeApproval.executionOwnerToken,
+      lease = savedTurn ? { status: "claimed", turnId: savedTurn.turnId, leasedUntil: 0,
+        sessionId: savedTurn.sessionId, executionOwnerToken: savedTurn.executionOwnerToken,
       } : await claimTurnLease(client, {
         idempotencyKey: body.idempotencyKey,
         ...(interactive ? {interactiveApproval: true} : {}),
@@ -1147,7 +1152,10 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     }
 
     if (lease.status !== "claimed") await takeHistory();
-    if (lease.status === "paused") return v1Resource(c, await readApiApproval(c, lease.turnId), 202);
+    if (lease.status === "paused") {
+      const pause = await readApiTurnInput(c, lease.turnId);
+      return v1Resource(c, pause ?? await readApiApproval(c, lease.turnId), 202);
+    }
     if (lease.status === "in_progress") {
       return v1Error(
         c,
@@ -1197,11 +1205,11 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     // Taken once the lease is recorded, so the `finally` releases it when the
     // transcript cannot be read, as for any turn that stops before a model.
     await takeHistory();
-    if (interactive && !resumeApproval) {
+    if (interactive && !savedTurn) {
       const unavailable = durableApprovalProxyError(c);
       if (unavailable) return unavailable;
     }
-    if (body.browser || (interactive && !resumeApproval)) {
+    if (body.browser || (interactive && !savedTurn)) {
       if (!executionOwnerToken)
         throw new SessionBrowserError(
           "BROWSER_NOT_AVAILABLE",
@@ -1408,7 +1416,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     // `toolMode`, not the host's switch, narrows what an API turn runs.
     const frozenHostConfigId = target.resolvedEnvironment?.host.hostConfigId;
     if (interactive && (engine.kind !== "harness" || !supportsDurableApiApprovals(getHarnessAdapter(engine.harness)) || !frozenHostConfigId ||
-        (resumeApproval && resumeApproval.hostConfigId !== frozenHostConfigId)))
+        (savedTurn && savedTurn.hostConfigId !== frozenHostConfigId)))
       return v1Error(c, "FEATURE_NOT_SUPPORTED", "This saved runtime or configuration cannot resume a durable approval.");
     const requireToolApproval = interactive || appliedToolApproval(
       "api",
@@ -1611,6 +1619,27 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     const connectableSelection = selected.filter(
       (entry) => !target.unavailableServerIds?.includes(entry.id),
     );
+    const apiTurnMrtrEnabled = Boolean(
+      interactive &&
+      !resumeInput &&
+      runtimeChatSessionId &&
+      c.get("authMethod") === "workos_api_key" &&
+      engine.kind === "harness" &&
+      engine.harness === "codex" &&
+      getHarnessAdapter(engine.harness).mcpDelivery === "mcpjam",
+    );
+    const apiTurnMrtr = apiTurnMrtrEnabled
+      ? createApiTurnMrtrRegistration({
+          enabled: true,
+          bearer: await getConvexBearerForRequest(c),
+          projectId,
+          chatSessionId: runtimeChatSessionId!,
+          authPrincipal: resolveMrtrAuthPrincipal(c),
+          manager: () => manager,
+          serverName: (serverId) =>
+            connectableSelection.find((entry) => entry.id === serverId)?.name,
+        })
+      : undefined;
     const connection = await createManualHostedConnection(
       c,
       {
@@ -1626,6 +1655,12 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
       {
         timeoutMs: CONNECT_TIMEOUT_MS,
         tolerateServerRefusals: true,
+        ...(apiTurnMrtr
+          ? {
+              mrtrInputCollectorForServer: apiTurnMrtr.mrtrInputCollectorForServer,
+              mrtrInputOptionsForServer: apiTurnMrtr.mrtrInputOptionsForServer,
+            }
+          : {}),
         // This surface emulates no host persona — it is MCPJam's own agent —
         // and it ships the fulfiller, since `prepareChatV2` adds the
         // servers' skills to the turn's set, whose tools load only through the
@@ -1918,7 +1953,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     }
 
     // Past this line the turn may have spent. See `modelCallStarted`.
-    if (executionOwnerToken && !resumeApproval)
+    if (executionOwnerToken && !savedTurn)
       await new BrowserSessionService().agentRequest("begin_model", {
         bearer: authHeader,
         projectId,
@@ -1941,6 +1976,11 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
         turnId: leaseTurnId, executionOwnerToken, hostConfigId: frozenHostConfigId,
         resumeRequestJson: JSON.stringify(body), resuming: Boolean(resumeApproval),
       }} : {}),
+      ...apiTurnFormOptions(apiTurnMrtr && executionOwnerToken && body.hostId && frozenHostConfigId ? {
+        turnId: leaseTurnId, executionOwnerToken, hostId: body.hostId,
+        hostConfigId: frozenHostConfigId, resumeRequestJson: JSON.stringify(body),
+        capture: apiTurnMrtr.capture,
+      } : undefined, resumeInput),
       turnTiming: timing,
       messages: inputMessages,
       modelDefinition,
@@ -2016,6 +2056,13 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     unsettledHarnessCommit = result.harnessSessionCommit;
 
     await runtime.finalizeUsage(result);
+    if (apiTurnMrtr && apiTurnMrtr.capture().length > 0) {
+      const pause = await readApiTurnInput(c, leaseTurnId);
+      if (pause?.status === "pending") {
+        leaseSettled = true;
+        return v1Resource(c, pause, 202);
+      }
+    }
     if (resumeApproval) {
       const unknown = await verifyResumedCalls(c, resumeApproval, result.turnTrace?.spans ?? []);
       if (unknown) { leaseSettled = true; return unknown; }

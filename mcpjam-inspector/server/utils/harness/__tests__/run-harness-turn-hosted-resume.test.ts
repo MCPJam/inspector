@@ -20,6 +20,10 @@ const harnessState = vi.hoisted(() => ({
   claimedState: null as unknown,
   approvalContinuations: [] as unknown[],
   streamCalls: [] as unknown[],
+  harnessId: "claude-code",
+  expectToolResultContinuation: false,
+  resolveOriginalToolResult: null as null | ((value: unknown) => void),
+  replacementExecutor: vi.fn(),
   createSession: vi.fn(async (_opts?: unknown) => ({
     sessionId: "harness-session-0",
     stop: vi.fn(async () => ({})),
@@ -55,7 +59,22 @@ vi.mock("@ai-sdk/harness/agent", () => ({
       })(),
       text: Promise.resolve(harnessState.finalText),
     }));
-    continueStream = this.stream;
+    continueStream = vi.fn(async (opts: unknown) => {
+      harnessState.streamCalls.push(opts);
+      if (harnessState.expectToolResultContinuation) {
+        const continuation = (
+          opts as { toolResultContinuations?: Array<{ output: { value: unknown } }> }
+        ).toolResultContinuations?.[0];
+        if (continuation) harnessState.resolveOriginalToolResult?.(continuation.output.value);
+        else harnessState.replacementExecutor();
+      }
+      return {
+        fullStream: (async function* () {
+          for (const part of harnessState.streamParts) yield part;
+        })(),
+        text: Promise.resolve(harnessState.finalText),
+      };
+    });
   },
   // WS3: the user's approval decision, when a test sends one.
   collectHarnessAgentToolApprovalContinuations: vi.fn(
@@ -74,13 +93,13 @@ vi.mock("../registry.js", () => ({
     },
   })),
   getHarnessAdapter: vi.fn(() => ({
-    id: "claude-code",
+    id: harnessState.harnessId,
     displayName: "Claude Code",
     defaultPermissionMode: "allow-all",
     supportsSkills: false,
     mcpDelivery: "mcpjam",
     supportsModel: vi.fn(() => true),
-    createHarness: vi.fn(() => ({ harnessId: "claude-code" })),
+    createHarness: vi.fn(() => ({ harnessId: harnessState.harnessId })),
     parseToolName: vi.fn((toolName: string) => ({ toolName })),
   })),
 }));
@@ -143,7 +162,6 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
     ...actual,
     buildHarnessMcpJson: vi.fn(() => ({ mcpServers: {} })),
     harnessServerInputFromConfig: vi.fn(),
-    harnessServerKeyToName: vi.fn((key: string) => key),
   };
 });
 
@@ -192,6 +210,10 @@ describe("runHarnessTurn hosted resume", () => {
     snapshotSave.run.mockReset();
     snapshotSave.saver.mockReset().mockImplementation(() => snapshotSave.run);
     harnessState.streamCalls = [];
+    harnessState.harnessId = "claude-code";
+    harnessState.expectToolResultContinuation = false;
+    harnessState.resolveOriginalToolResult = null;
+    harnessState.replacementExecutor.mockReset();
     snapshotRestore.available = false;
     snapshotRestore.apply.mockClear();
     snapshotRestore.start.mockReset().mockImplementation(() => ({
@@ -354,7 +376,6 @@ describe("runHarnessTurn hosted resume", () => {
       harnessId: "claude-code",
       specificationVersion: "harness-v1",
       data: { claudeSessionId: "claude-1", bridge: BRIDGE },
-      pendingToolApprovals: [{ approvalId: "approval-1" }],
     };
     harnessState.claimedState = {
       harnessSessionId: "harness-session-0",
@@ -369,6 +390,79 @@ describe("runHarnessTurn hosted resume", () => {
     const result = await runHarnessTurn(options() as any, "ui");
     await result.response!.text();
 
+    expect(harnessState.createSession).toHaveBeenCalledWith({
+      sessionId: "harness-session-0",
+      continueFrom: paused,
+    });
+  });
+
+  it("delivers a completed Codex host-call result through the runner without replay", async () => {
+    const paused = {
+      type: "continue-turn",
+      harnessId: "codex",
+      specificationVersion: "harness-v1",
+      data: { threadId: "thread-1", bridge: BRIDGE },
+      pendingToolResults: [{
+        toolCallId: "host-call-1",
+        toolName: "mcp__server__echo",
+        input: { value: "request" },
+      }],
+      pendingToolApprovals: [{ approvalId: "approval-1" }],
+    };
+    const completedResult = {
+      content: [{ type: "text", text: "original operation complete" }],
+      _meta: { private: "keep out of the model" },
+    };
+    const projectedResult = { content: completedResult.content };
+    const toolResultContinuations = [{
+      type: "tool-result" as const,
+      toolCallId: "host-call-1",
+      toolName: "mcp__server__echo",
+      input: { value: "request" },
+      output: { type: "json" as const, value: projectedResult },
+    }];
+    let resolveOriginalToolResult!: (value: unknown) => void;
+    const originalToolResult = new Promise<unknown>((resolve) => {
+      resolveOriginalToolResult = resolve;
+    });
+    harnessState.harnessId = "codex";
+    harnessState.expectToolResultContinuation = true;
+    harnessState.resolveOriginalToolResult = resolveOriginalToolResult;
+    harnessState.claimedState = {
+      harnessSessionId: "harness-session-0",
+      computerId: "computer-1",
+      awaitingApproval: false,
+      resumeState: paused,
+    };
+
+    const result = await runHarnessTurn({
+      ...options(),
+      harness: "codex",
+      selectedServers: ["server"],
+      mcpClientManager: {
+        getServerConfig: vi.fn(() => ({ url: "https://server.test/mcp" })),
+        getAllToolAnnotations: vi.fn(() => ({})),
+        getToolsForAiSdk: vi.fn(async () => ({
+          echo: {
+            execute: harnessState.replacementExecutor,
+            toModelOutput: () => ({ type: "json", value: projectedResult }),
+          },
+        })),
+      },
+      harnessApiInputResume: {
+        turnId: "api-turn",
+        executionOwnerToken: "owner-token",
+        serverId: "server",
+        toolCallId: "host-call-1",
+        toolName: "mcp__server__echo",
+        input: { value: "request" },
+        result: completedResult,
+      },
+    } as any, "ui");
+    const stream = await result.response!.text();
+    expect(harnessState.streamCalls[0], stream).toMatchObject({ toolResultContinuations });
+    expect(await originalToolResult).toEqual(projectedResult);
+    expect(harnessState.replacementExecutor).not.toHaveBeenCalled();
     expect(harnessState.createSession).toHaveBeenCalledWith({
       sessionId: "harness-session-0",
       continueFrom: paused,

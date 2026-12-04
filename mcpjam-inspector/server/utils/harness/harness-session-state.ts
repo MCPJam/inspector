@@ -224,6 +224,7 @@ export function sessionClaimConflictMessage(reason: string | undefined): string 
 }
 
 export async function claimHarnessSessionState(args: {
+  apiInputResume?: { turnId: string; executionOwnerToken: string };
   approvalIds?: string[];
   requestId?: string;
   /** The call each decision names, so a renumbered approval id cannot take the lease. */
@@ -247,6 +248,7 @@ export async function claimHarnessSessionState(args: {
       ...args.owner,
       ...(args.approvalIds !== undefined ? { approvalIds: args.approvalIds } : {}),
       ...(args.apiResume ? {apiResume: args.apiResume} : {}),
+      ...(args.apiInputResume ? { apiInputResume: args.apiInputResume } : {}),
       ...(args.approvalCalls !== undefined ? { approvalCalls: args.approvalCalls } : {}),
       runtimeFingerprint: args.runtimeFingerprint,
       ...(args.skillsHash !== undefined ? { skillsHash: args.skillsHash } : {}),
@@ -424,6 +426,7 @@ export async function releaseUncommittedHarnessLane(args: {
 }
 
 export async function commitHarnessSessionState(args: {
+  apiInputPause?: import("./api-turn-mrtr-suspension.js").ApiTurnInputPause;
   guardedApprovalIds?: string[];
   apiPause?: {turnId: string; executionOwnerToken: string; hostConfigId: string; resumeRequestJson: string};
   owner: HarnessOwnerRef;
@@ -451,6 +454,7 @@ export async function commitHarnessSessionState(args: {
     ...(args.skillsHash !== undefined ? { skillsHash: args.skillsHash } : {}),
     ...(args.awaitingApproval ? { awaitingApproval: true } : {}),
     ...(args.apiPause ? {apiPause: args.apiPause} : {}),
+    ...(args.apiInputPause ? { apiInputPause: args.apiInputPause } : {}),
     ...(args.guardedApprovalIds ? { guardedApprovalIds: args.guardedApprovalIds } : {}),
   };
   // Match the backend's full commit-request limit, including the ownership envelope.

@@ -487,6 +487,7 @@ export async function resuspendContinuation(
     round: number;
     resumeState: string;
     privateResumeState?: true;
+    pendingInputRequests?: Array<{ key: string; mode: "form"; message: string; requestedSchema: unknown }>;
     ttlMs?: number;
   },
   signal?: AbortSignal,
@@ -523,6 +524,7 @@ export async function finalizeContinuation(
     expectedStateVersion: number;
     status: "completed" | "failed";
     terminalReason?: string;
+    apiInputResultJson?: string;
   },
   signal?: AbortSignal,
 ): Promise<

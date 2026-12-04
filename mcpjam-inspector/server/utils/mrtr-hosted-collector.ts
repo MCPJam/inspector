@@ -79,7 +79,12 @@ import {
  */
 export class MrtrSuspendedSignal extends Error {
   readonly code = "MRTR_SUSPENDED";
-  constructor(readonly continuationId: string, readonly round: number) {
+  constructor(
+    readonly continuationId: string,
+    readonly round: number,
+    readonly operationId?: string,
+    readonly inputRequests?: MrtrInputRequestDisplay[],
+  ) {
     super(`MRTR operation suspended at round ${round} (${continuationId}).`);
     this.name = "MrtrSuspendedSignal";
     Object.setPrototypeOf(this, new.target.prototype);
@@ -710,7 +715,12 @@ export function createHostedMrtrCollector(
       }),
     );
 
-    throw new MrtrSuspendedSignal(continuationId, state.round);
+    throw new MrtrSuspendedSignal(
+      continuationId,
+      state.round,
+      state.opId,
+      displays,
+    );
   };
 }
 
@@ -750,6 +760,7 @@ export interface ResumeMrtrDeps {
   bearer: string;
   submission: MrtrResumePayload;
   bindingFingerprint: string;
+  apiForm?: true;
   /**
    * Drives exactly one retry leg. Injected so the primitive is testable without
    * a live MCP server; the route wires this over `resumeInputRequiredOperation`
@@ -1142,7 +1153,7 @@ export async function resumeMrtrContinuationLeg(
   }
 
   // Exactly-once fence: persist BEFORE a side-effecting wire leaves.
-  if (cs.sideEffecting) {
+  if (cs.sideEffecting || deps.apiForm) {
     const marked = await markWireStarted(deps.bearer, {
       continuationId,
       leaseId,
@@ -1205,11 +1216,20 @@ export async function resumeMrtrContinuationLeg(
   }
 
   if (leg.status === "complete") {
+    let apiInputResultJson: string | undefined;
+    if (deps.apiForm) {
+      try {
+        apiInputResultJson = JSON.stringify(leg.result ?? null);
+      } catch {
+        return postWireLocalFailure("The tool result could not be saved.", "api_form_result_encoding_failed");
+      }
+    }
     const fin = await finalize(deps.bearer, {
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
       status: "completed",
+      ...(apiInputResultJson === undefined ? {} : { apiInputResultJson }),
     });
     // The leg COMPLETED: for a side-effecting op the tool definitively ran, so a
     // finalize failure is a durability failure, not an execution failure.
@@ -1245,12 +1265,22 @@ export async function resumeMrtrContinuationLeg(
     );
   }
 
+  if (deps.apiForm &&
+      (displays.length === 0 || displays.some((item) => item.mode !== "form"))) {
+    return postWireLocalFailure("The tool requested an unsupported input.", "api_form_unsupported_round");
+  }
   const rs = await resuspend(deps.bearer, {
     continuationId,
     leaseId,
     expectedStateVersion: stateVersion,
     round: nextState.round,
     resumeState: nextBlob,
+    ...(deps.apiForm ? { pendingInputRequests: displays.map((item) => ({
+      key: item.key,
+      mode: "form" as const,
+      message: item.message,
+      requestedSchema: item.requestedSchema,
+    })) } : {}),
   });
   // Same post-wire rule as the finalize path: the leg already went out (the
   // server answered with another `input_required`), so a side-effecting op that

@@ -618,6 +618,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "post /chat-sessions/messages": "sendChatMessage",
   "get /chat-sessions/turns/{turnId}/approvals": "getChatTurnApprovals",
   "post /chat-sessions/turns/{turnId}/approvals": "respondToChatTurnApproval",
+  "get /chat-sessions/turns/{turnId}/inputs": "getChatTurnInputs",
+  "post /chat-sessions/turns/{turnId}/inputs": "respondToChatTurnInput",
   "get /chat-sessions/{sessionId}": "getChatSession",
   "get /chat-sessions/{sessionId}/trace": "getChatSessionTrace",
   // Session exports
