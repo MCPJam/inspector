@@ -9,6 +9,7 @@ import {
   type MCPConformanceFixtures,
 } from "../../src/mcp-conformance/index.js";
 import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validation.js";
+import { connectDriver } from "../driver/harness.js";
 
 const MODERN = "2026-07-28" as const;
 const closers: Array<() => Promise<void>> = [];
@@ -48,6 +49,8 @@ interface FixtureServerOptions {
   regionResult?: Record<string, unknown>;
   /** What `prompts/get` returns for the prompt fixture. */
   promptResult?: Record<string, unknown>;
+  /** Record the params of every `prompts/get`. */
+  promptRequests?: Array<Record<string, unknown>>;
   /** Record every method the server was asked for. */
   calls?: string[];
   /** List only `plain`, so no tool declares an `outputSchema`. */
@@ -117,6 +120,7 @@ async function serveFixtureServer(options: FixtureServerOptions) {
         case "prompts/list":
           return ok({ prompts: [{ name: "welcome" }] });
         case "prompts/get":
+          options.promptRequests?.push(parsed.params ?? {});
           return ok(
             options.promptResult ?? {
               messages: [
@@ -253,6 +257,73 @@ describe("prompt embedded resource URI check reads the raw prompt reply", () => 
       });
     },
   );
+
+  it("keeps special prompt argument names through the driver, for a pick and a fixture", async () => {
+    const promptArguments = JSON.parse(
+      '{"__proto__":"proto-value","$locale":"en-US","año":"hola"}',
+    );
+    const promptRequests: Array<Record<string, unknown>> = [];
+    const url = await serveFixtureServer({
+      promptRequests,
+      promptResult: promptResult({
+        type: "resource",
+        resource: { uri: "hello://greeting", text: "embedded" },
+      }),
+    });
+    const h = connectDriver();
+    try {
+      await h.hello();
+      const config = {
+        serverUrl: url,
+        checkTimeout: 5_000,
+        checkIds: [CHECK],
+        protocolVersion: MODERN,
+      };
+      const runWith = async (extra: Record<string, unknown>) => {
+        const { handle } = (await h.call("MCPConformanceTest.new", {
+          config: { ...config, ...extra },
+        })) as { handle: string };
+        const result = (await h.call("MCPConformanceTest.run", {
+          self: { $handle: handle },
+        })) as { data: { checks: MCPCheckResult[] } };
+        return byId(result.data.checks, CHECK).status;
+      };
+
+      expect(
+        await runWith({
+          promptOverrides: {
+            [CHECK]: { promptName: "picked-prompt", arguments: promptArguments },
+          },
+        }),
+      ).toBe("passed");
+      expect(
+        await runWith({
+          fixtures: {
+            promptGets: [
+              { promptName: "fixture-prompt", arguments: promptArguments },
+            ],
+          },
+        }),
+      ).toBe("passed");
+
+      expect(promptRequests.map((request) => request.name)).toEqual([
+        "picked-prompt",
+        "fixture-prompt",
+      ]);
+      for (const { arguments: forwarded } of promptRequests) {
+        if (!forwarded || typeof forwarded !== "object") {
+          throw new Error("Expected prompt arguments to be an object");
+        }
+        expect(Object.keys(forwarded)).toEqual(["__proto__", "$locale", "año"]);
+        expect(
+          Object.getOwnPropertyDescriptor(forwarded, "__proto__")?.value,
+        ).toBe("proto-value");
+        expect(Object.getPrototypeOf(forwarded)).toBe(Object.prototype);
+      }
+    } finally {
+      h.close();
+    }
+  });
 
   it("passes an RFC 3986 URI with a high port", async () => {
     const result = await run(

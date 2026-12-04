@@ -377,6 +377,7 @@ conformanceWeb.post("/protocol", async (c) =>
           protocolVersion: parsed.protocolVersion,
           checkIds: parsed.checkIds,
           readinessIds: parsed.readinessIds,
+          promptOverrides: parsed.promptOverrides,
           logProbe: parsed.logProbe,
           loggingCapabilityProbe: parsed.loggingCapabilityProbe,
           logLevelFilteringProbe: parsed.logLevelFilteringProbe,

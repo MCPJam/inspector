@@ -88,6 +88,7 @@ export async function runProtocolConformance(
     checkIds?: MCPCheckId[];
     /** The advice to run; absent runs all of it, empty runs none. */
     readinessIds?: MCPReadinessId[];
+    promptOverrides?: ConformanceProbes["promptOverrides"];
     probes?: ConformanceProbes;
   },
 ): Promise<{ success: boolean; result: MCPConformanceResult }> {
@@ -98,6 +99,9 @@ export async function runProtocolConformance(
       : {}),
     ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
     ...(options?.readinessIds ? { readinessIds: options.readinessIds } : {}),
+    ...(options?.promptOverrides
+      ? { promptOverrides: options.promptOverrides }
+      : {}),
     ...protocolProbeFields(options?.probes),
   };
   return runByMode({

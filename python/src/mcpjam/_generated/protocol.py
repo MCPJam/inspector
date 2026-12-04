@@ -1065,6 +1065,12 @@ class MCPConformanceSuiteConfigDefaultsFixtures(_Model):
     prompt_gets: list[MCPConformanceSuiteConfigDefaultsFixturesPromptGetsItem] | None = Field(default=None, alias="promptGets")
 
 
+class MCPConformanceSuiteConfigDefaultsPromptOverridesValue(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    prompt_name: str = Field(alias="promptName")
+    arguments: dict[str, str] | None = Field(default=None)
+
+
 class MCPConformanceSuiteConfigDefaults(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     access_token: str | None = Field(default=None, alias="accessToken")
@@ -1079,6 +1085,7 @@ class MCPConformanceSuiteConfigDefaults(_Model):
     log_probe: MCPConformanceSuiteConfigDefaultsLogProbe | None = Field(default=None, alias="logProbe")
     log_level_filtering_probe: MCPConformanceSuiteConfigDefaultsLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
     fixtures: MCPConformanceSuiteConfigDefaultsFixtures | None = Field(default=None)
+    prompt_overrides: dict[str, MCPConformanceSuiteConfigDefaultsPromptOverridesValue] | None = Field(default=None, alias="promptOverrides")
 
 
 class MCPConformanceSuiteConfigRunsItemInputRequiredProbe(_Model):
@@ -1119,6 +1126,12 @@ class MCPConformanceSuiteConfigRunsItemFixtures(_Model):
     prompt_gets: list[MCPConformanceSuiteConfigRunsItemFixturesPromptGetsItem] | None = Field(default=None, alias="promptGets")
 
 
+class MCPConformanceSuiteConfigRunsItemPromptOverridesValue(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    prompt_name: str = Field(alias="promptName")
+    arguments: dict[str, str] | None = Field(default=None)
+
+
 class MCPConformanceSuiteConfigRunsItem(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     access_token: str | None = Field(default=None, alias="accessToken")
@@ -1133,6 +1146,7 @@ class MCPConformanceSuiteConfigRunsItem(_Model):
     log_probe: MCPConformanceSuiteConfigRunsItemLogProbe | None = Field(default=None, alias="logProbe")
     log_level_filtering_probe: MCPConformanceSuiteConfigRunsItemLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
     fixtures: MCPConformanceSuiteConfigRunsItemFixtures | None = Field(default=None)
+    prompt_overrides: dict[str, MCPConformanceSuiteConfigRunsItemPromptOverridesValue] | None = Field(default=None, alias="promptOverrides")
     label: str | None = Field(default=None)
 
 
@@ -1182,6 +1196,12 @@ class MCPConformanceConfigFixtures(_Model):
     prompt_gets: list[MCPConformanceConfigFixturesPromptGetsItem] | None = Field(default=None, alias="promptGets")
 
 
+class MCPConformanceConfigPromptOverridesValue(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    prompt_name: str = Field(alias="promptName")
+    arguments: dict[str, str] | None = Field(default=None)
+
+
 class MCPConformanceConfig(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     server_url: str = Field(alias="serverUrl")
@@ -1197,6 +1217,7 @@ class MCPConformanceConfig(_Model):
     log_probe: MCPConformanceConfigLogProbe | None = Field(default=None, alias="logProbe")
     log_level_filtering_probe: MCPConformanceConfigLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
     fixtures: MCPConformanceConfigFixtures | None = Field(default=None)
+    prompt_overrides: dict[str, MCPConformanceConfigPromptOverridesValue] | None = Field(default=None, alias="promptOverrides")
 
 
 class MCPTasksConformanceConfigStdioClientInfo(_Model):
@@ -2188,6 +2209,12 @@ class RunConformanceConfigProtocolFixtures(_Model):
     prompt_gets: list[RunConformanceConfigProtocolFixturesPromptGetsItem] | None = Field(default=None, alias="promptGets")
 
 
+class RunConformanceConfigProtocolPromptOverridesValue(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    prompt_name: str = Field(alias="promptName")
+    arguments: dict[str, str] | None = Field(default=None)
+
+
 class RunConformanceConfigProtocol(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     access_token: str | None = Field(default=None, alias="accessToken")
@@ -2202,6 +2229,7 @@ class RunConformanceConfigProtocol(_Model):
     log_probe: RunConformanceConfigProtocolLogProbe | None = Field(default=None, alias="logProbe")
     log_level_filtering_probe: RunConformanceConfigProtocolLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
     fixtures: RunConformanceConfigProtocolFixtures | None = Field(default=None)
+    prompt_overrides: dict[str, RunConformanceConfigProtocolPromptOverridesValue] | None = Field(default=None, alias="promptOverrides")
 
 
 class RunConformanceConfigOauthAuthInteractive(_Model):

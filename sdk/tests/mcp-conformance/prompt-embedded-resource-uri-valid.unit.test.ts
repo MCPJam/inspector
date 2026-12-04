@@ -8,6 +8,7 @@ import {
   MCP_CHECK_IDS,
 } from "../../src/mcp-conformance/types.js";
 import { PROMPT_CHECKS } from "../../src/mcp-conformance/checks/prompts.js";
+import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validation.js";
 
 const CHECK_ID = "prompt-embedded-resource-uri-valid";
 const VERSIONS = [
@@ -60,6 +61,7 @@ function rejectsAfter(raw: unknown) {
 
 function makeContext({
   promptGets = [],
+  promptOverrides,
   listingError,
   capabilities = { prompts: {} },
 }: {
@@ -67,6 +69,10 @@ function makeContext({
     promptName: string;
     arguments?: Record<string, string>;
   }>;
+  promptOverrides?: Record<
+    string,
+    { promptName: string; arguments?: Record<string, string> }
+  >;
   listingError?: unknown;
   capabilities?: Record<string, unknown>;
 } = {}) {
@@ -82,6 +88,7 @@ function makeContext({
       era: "legacy",
       checkTimeout: 1000,
       fixtures: { toolCalls: [], promptGets },
+      ...(promptOverrides ? { promptOverrides } : {}),
     },
     initializationInfo: { serverCapabilities: capabilities },
     listingErrors,
@@ -350,5 +357,41 @@ describe("prompt-embedded-resource-uri-valid", () => {
       },
     });
     expect(getPrompt).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("prompt-embedded-resource-uri-valid prompt pick", () => {
+  it("renders the prompt picked for this check instead of the shared fixtures", async () => {
+    const { context, getPrompt } = makeContext({
+      promptGets: [{ promptName: "fixture-prompt" }],
+      promptOverrides: {
+        [CHECK_ID]: { promptName: "picked-prompt", arguments: { name: "Ada" } },
+      },
+    });
+    getPrompt.mockImplementation(
+      answers(promptResult(resource("hello://greeting"))),
+    );
+
+    const result = await getCheck().run(context);
+
+    expect(result).toMatchObject({
+      status: "passed",
+      details: { prompts: ["picked-prompt"] },
+    });
+    expect(getPrompt).toHaveBeenCalledTimes(1);
+    expect(getPrompt).toHaveBeenCalledWith(
+      "server-1",
+      { name: "picked-prompt", arguments: { name: "Ada" } },
+      expect.anything(),
+    );
+  });
+
+  it("refuses a null pick with the usual validation error, not a TypeError", () => {
+    expect(() =>
+      normalizeMCPConformanceConfig({
+        serverUrl: "http://localhost:3000/mcp",
+        promptOverrides: { [CHECK_ID]: null } as never,
+      }),
+    ).toThrow(`promptOverrides.${CHECK_ID} requires a non-empty promptName`);
   });
 });

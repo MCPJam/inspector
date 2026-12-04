@@ -176,7 +176,9 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
       );
       if (capabilityMissing) return capabilityMissing;
 
-      const fixtures = ctx.config.fixtures.promptGets;
+      // The prompt picked for this check wins over the shared fixtures.
+      const selected = ctx.config.promptOverrides?.[PROMPT_RESOURCE_URI_CHECK_ID];
+      const fixtures = selected ? [selected] : ctx.config.fixtures.promptGets;
       if (fixtures.length === 0) {
         return couldNotRunResult(
           this,

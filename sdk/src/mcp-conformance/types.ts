@@ -12,6 +12,7 @@ import type {
 import type { McpProtocolVersion } from "../mcp-client-manager/mcp-protocol-version.js";
 import type { Tool } from "@modelcontextprotocol/client";
 import type { MCPLoggingCapabilityProbe } from "./logging-capability-probe.js";
+import type { MCPPromptOverride } from "./prompt-override-types.js";
 
 export const MCP_CHECK_CATEGORIES = [
   "core",
@@ -437,6 +438,7 @@ export interface MCPConformanceConfig {
    * `GetPromptResult` — result shapes an unfixtured run never sees at all.
    */
   fixtures?: MCPConformanceFixtures;
+  promptOverrides?: Partial<Record<MCPCheckId, MCPPromptOverride>>;
 }
 
 /** @see {@link MCPConformanceConfig.fixtures} */
@@ -494,6 +496,7 @@ export interface NormalizedMCPConformanceConfig {
    * reads `fixtures.toolCalls.length` rather than a chain of optionals.
    */
   fixtures: Required<MCPConformanceFixtures>;
+  promptOverrides?: Partial<Record<MCPCheckId, MCPPromptOverride>>;
 }
 
 /**
