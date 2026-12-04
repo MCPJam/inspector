@@ -16,6 +16,9 @@ import type { MCPConformanceTest } from "../mcp-conformance/runner.js";
 import type { MCPConformanceSuite } from "../mcp-conformance/suite.js";
 import type { OAuthConformanceTest } from "../oauth-conformance/runner.js";
 import type { OAuthConformanceSuite } from "../oauth-conformance/suite.js";
+import type { MCPAppsConformanceTest } from "../apps-conformance/runner.js";
+import type { MCPAppsConformanceSuite } from "../apps-conformance/suite.js";
+import type { MCPTasksConformanceTest } from "../tasks-conformance/runner.js";
 
 export type Classification =
   "python" | "app-internal" | `deferred ${string}` | `not-applicable ${string}`;
@@ -48,6 +51,18 @@ export const memberClassifications = {
   OAuthConformanceSuite: {
     instance: { run: PYTHON } satisfies Classified<OAuthConformanceSuite>,
     static: {} satisfies Statics<typeof OAuthConformanceSuite>,
+  },
+  MCPAppsConformanceTest: {
+    instance: { run: PYTHON } satisfies Classified<MCPAppsConformanceTest>,
+    static: {} satisfies Statics<typeof MCPAppsConformanceTest>,
+  },
+  MCPAppsConformanceSuite: {
+    instance: { run: PYTHON } satisfies Classified<MCPAppsConformanceSuite>,
+    static: {} satisfies Statics<typeof MCPAppsConformanceSuite>,
+  },
+  MCPTasksConformanceTest: {
+    instance: { run: PYTHON } satisfies Classified<MCPTasksConformanceTest>,
+    static: {} satisfies Statics<typeof MCPTasksConformanceTest>,
   },
   SuiteFileRunError: {
     instance: {

@@ -701,6 +701,116 @@ class HttpServerConfig(_Model):
     on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
 
 
+class MCPAppsConformanceSuiteConfigDefaults(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+
+
+class MCPAppsConformanceSuiteConfigRunsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+    label: str | None = Field(default=None)
+
+
+class MCPAppsConformanceSuiteConfig(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str | None = Field(default=None)
+    target: StdioServerConfig | HttpServerConfig
+    defaults: MCPAppsConformanceSuiteConfigDefaults | None = Field(default=None)
+    runs: list[MCPAppsConformanceSuiteConfigRunsItem]
+
+
+class MCPAppsConformanceConfigStdioClientInfo(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str | None = Field(default=None)
+    version: str | None = Field(default=None)
+
+
+class MCPAppsConformanceConfigStdioToolCallCancellation(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    legacy: bool | None = Field(default=None)
+    modern: bool | None = Field(default=None)
+
+
+class MCPAppsConformanceConfigStdio(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    timeout: int | None = Field(default=None)
+    version: str | None = Field(default=None)
+    client_info: MCPAppsConformanceConfigStdioClientInfo | None = Field(default=None, alias="clientInfo")
+    supported_protocol_versions: list[str] | None = Field(default=None, alias="supportedProtocolVersions")
+    mirror_tool_param_headers: bool | None = Field(default=None, alias="mirrorToolParamHeaders")
+    first_page_only: bool | None = Field(default=None, alias="firstPageOnly")
+    suppress_listen_channel: bool | None = Field(default=None, alias="suppressListenChannel")
+    drop_tool_list_changed: bool | None = Field(default=None, alias="dropToolListChanged")
+    supports_mrtr: bool | None = Field(default=None, alias="supportsMrtr")
+    tool_call_cancellation: MCPAppsConformanceConfigStdioToolCallCancellation | None = Field(default=None, alias="toolCallCancellation")
+    log_json_rpc: bool | None = Field(default=None, alias="logJsonRpc")
+    credential_source: Literal["mcpjam-backend"] | None = Field(default=None, alias="credentialSource")
+    command: str
+    args: list[str] | None = Field(default=None)
+    env: dict[str, str] | None = Field(default=None)
+    cwd: str | None = Field(default=None)
+    stderr: Literal["inherit", "pipe", "ignore"] | None = Field(default=None)
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+
+
+class MCPAppsConformanceConfigHttpClientInfo(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str | None = Field(default=None)
+    version: str | None = Field(default=None)
+
+
+class MCPAppsConformanceConfigHttpToolCallCancellation(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    legacy: bool | None = Field(default=None)
+    modern: bool | None = Field(default=None)
+
+
+class MCPAppsConformanceConfigHttpRequestInit(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    headers: dict[str, str] | None = Field(default=None)
+
+
+class MCPAppsConformanceConfigHttpReconnectionOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    max_reconnection_delay: float = Field(alias="maxReconnectionDelay")
+    initial_reconnection_delay: float = Field(alias="initialReconnectionDelay")
+    reconnection_delay_grow_factor: float = Field(alias="reconnectionDelayGrowFactor")
+    max_retries: int = Field(alias="maxRetries")
+
+
+class MCPAppsConformanceConfigHttp(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    timeout: int | None = Field(default=None)
+    version: str | None = Field(default=None)
+    client_info: MCPAppsConformanceConfigHttpClientInfo | None = Field(default=None, alias="clientInfo")
+    supported_protocol_versions: list[str] | None = Field(default=None, alias="supportedProtocolVersions")
+    mirror_tool_param_headers: bool | None = Field(default=None, alias="mirrorToolParamHeaders")
+    first_page_only: bool | None = Field(default=None, alias="firstPageOnly")
+    suppress_listen_channel: bool | None = Field(default=None, alias="suppressListenChannel")
+    drop_tool_list_changed: bool | None = Field(default=None, alias="dropToolListChanged")
+    supports_mrtr: bool | None = Field(default=None, alias="supportsMrtr")
+    tool_call_cancellation: MCPAppsConformanceConfigHttpToolCallCancellation | None = Field(default=None, alias="toolCallCancellation")
+    log_json_rpc: bool | None = Field(default=None, alias="logJsonRpc")
+    credential_source: Literal["mcpjam-backend"] | None = Field(default=None, alias="credentialSource")
+    url: str
+    access_token: str | None = Field(default=None, alias="accessToken")
+    request_init: MCPAppsConformanceConfigHttpRequestInit | None = Field(default=None, alias="requestInit")
+    credential_header_names: list[str] | None = Field(default=None, alias="credentialHeaderNames")
+    refresh_token: str | None = Field(default=None, alias="refreshToken")
+    client_id: str | None = Field(default=None, alias="clientId")
+    client_secret: str | None = Field(default=None, alias="clientSecret")
+    session_id: str | None = Field(default=None, alias="sessionId")
+    prefer_sse: bool | None = Field(default=None, alias="preferSSE")
+    disable_sse_fallback: bool | None = Field(default=None, alias="disableSseFallback")
+    mcp_protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="mcpProtocolVersion")
+    version_negotiation: Literal["legacy-first"] | None = Field(default=None, alias="versionNegotiation")
+    reconnection_options: MCPAppsConformanceConfigHttpReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
+    auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
+    on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+
+
 class RequestOptions(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     timeout: float | None = Field(default=None)
@@ -927,6 +1037,123 @@ class MCPConformanceConfig(_Model):
     log_probe: MCPConformanceConfigLogProbe | None = Field(default=None, alias="logProbe")
     log_level_filtering_probe: MCPConformanceConfigLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
     fixtures: MCPConformanceConfigFixtures | None = Field(default=None)
+
+
+class MCPTasksConformanceConfigStdioClientInfo(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str | None = Field(default=None)
+    version: str | None = Field(default=None)
+
+
+class MCPTasksConformanceConfigStdioToolCallCancellation(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    legacy: bool | None = Field(default=None)
+    modern: bool | None = Field(default=None)
+
+
+class MCPTasksConformanceConfigStdioCheckOverridesValue(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
+    input_responses: dict[str, Any] | None = Field(default=None, alias="inputResponses")
+
+
+class MCPTasksConformanceConfigStdio(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    timeout: int | None = Field(default=None)
+    version: str | None = Field(default=None)
+    client_info: MCPTasksConformanceConfigStdioClientInfo | None = Field(default=None, alias="clientInfo")
+    supported_protocol_versions: list[str] | None = Field(default=None, alias="supportedProtocolVersions")
+    mirror_tool_param_headers: bool | None = Field(default=None, alias="mirrorToolParamHeaders")
+    first_page_only: bool | None = Field(default=None, alias="firstPageOnly")
+    suppress_listen_channel: bool | None = Field(default=None, alias="suppressListenChannel")
+    drop_tool_list_changed: bool | None = Field(default=None, alias="dropToolListChanged")
+    supports_mrtr: bool | None = Field(default=None, alias="supportsMrtr")
+    tool_call_cancellation: MCPTasksConformanceConfigStdioToolCallCancellation | None = Field(default=None, alias="toolCallCancellation")
+    log_json_rpc: bool | None = Field(default=None, alias="logJsonRpc")
+    credential_source: Literal["mcpjam-backend"] | None = Field(default=None, alias="credentialSource")
+    command: str
+    args: list[str] | None = Field(default=None)
+    env: dict[str, str] | None = Field(default=None)
+    cwd: str | None = Field(default=None)
+    stderr: Literal["inherit", "pipe", "ignore"] | None = Field(default=None)
+    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements"] | Any] | None = Field(default=None, alias="checkIds")
+    readiness_ids: list[Literal["tasks-readiness-failed-status-message", "tasks-readiness-unknown-task-id-mutations"]] | None = Field(default=None, alias="readinessIds")
+    tool_name: str | None = Field(default=None, alias="toolName")
+    tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
+    check_overrides: dict[str, MCPTasksConformanceConfigStdioCheckOverridesValue] | None = Field(default=None, alias="checkOverrides")
+    poll_timeout_ms: int | None = Field(default=None, alias="pollTimeoutMs")
+    input_responses: dict[str, Any] | None = Field(default=None, alias="inputResponses")
+
+
+class MCPTasksConformanceConfigHttpClientInfo(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str | None = Field(default=None)
+    version: str | None = Field(default=None)
+
+
+class MCPTasksConformanceConfigHttpToolCallCancellation(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    legacy: bool | None = Field(default=None)
+    modern: bool | None = Field(default=None)
+
+
+class MCPTasksConformanceConfigHttpRequestInit(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    headers: dict[str, str] | None = Field(default=None)
+
+
+class MCPTasksConformanceConfigHttpReconnectionOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    max_reconnection_delay: float = Field(alias="maxReconnectionDelay")
+    initial_reconnection_delay: float = Field(alias="initialReconnectionDelay")
+    reconnection_delay_grow_factor: float = Field(alias="reconnectionDelayGrowFactor")
+    max_retries: int = Field(alias="maxRetries")
+
+
+class MCPTasksConformanceConfigHttpCheckOverridesValue(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
+    input_responses: dict[str, Any] | None = Field(default=None, alias="inputResponses")
+
+
+class MCPTasksConformanceConfigHttp(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    timeout: int | None = Field(default=None)
+    version: str | None = Field(default=None)
+    client_info: MCPTasksConformanceConfigHttpClientInfo | None = Field(default=None, alias="clientInfo")
+    supported_protocol_versions: list[str] | None = Field(default=None, alias="supportedProtocolVersions")
+    mirror_tool_param_headers: bool | None = Field(default=None, alias="mirrorToolParamHeaders")
+    first_page_only: bool | None = Field(default=None, alias="firstPageOnly")
+    suppress_listen_channel: bool | None = Field(default=None, alias="suppressListenChannel")
+    drop_tool_list_changed: bool | None = Field(default=None, alias="dropToolListChanged")
+    supports_mrtr: bool | None = Field(default=None, alias="supportsMrtr")
+    tool_call_cancellation: MCPTasksConformanceConfigHttpToolCallCancellation | None = Field(default=None, alias="toolCallCancellation")
+    log_json_rpc: bool | None = Field(default=None, alias="logJsonRpc")
+    credential_source: Literal["mcpjam-backend"] | None = Field(default=None, alias="credentialSource")
+    url: str
+    access_token: str | None = Field(default=None, alias="accessToken")
+    request_init: MCPTasksConformanceConfigHttpRequestInit | None = Field(default=None, alias="requestInit")
+    credential_header_names: list[str] | None = Field(default=None, alias="credentialHeaderNames")
+    refresh_token: str | None = Field(default=None, alias="refreshToken")
+    client_id: str | None = Field(default=None, alias="clientId")
+    client_secret: str | None = Field(default=None, alias="clientSecret")
+    session_id: str | None = Field(default=None, alias="sessionId")
+    prefer_sse: bool | None = Field(default=None, alias="preferSSE")
+    disable_sse_fallback: bool | None = Field(default=None, alias="disableSseFallback")
+    mcp_protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="mcpProtocolVersion")
+    version_negotiation: Literal["legacy-first"] | None = Field(default=None, alias="versionNegotiation")
+    reconnection_options: MCPTasksConformanceConfigHttpReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
+    auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
+    on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
+    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements"] | Any] | None = Field(default=None, alias="checkIds")
+    readiness_ids: list[Literal["tasks-readiness-failed-status-message", "tasks-readiness-unknown-task-id-mutations"]] | None = Field(default=None, alias="readinessIds")
+    tool_name: str | None = Field(default=None, alias="toolName")
+    tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
+    check_overrides: dict[str, MCPTasksConformanceConfigHttpCheckOverridesValue] | None = Field(default=None, alias="checkOverrides")
+    poll_timeout_ms: int | None = Field(default=None, alias="pollTimeoutMs")
+    input_responses: dict[str, Any] | None = Field(default=None, alias="inputResponses")
 
 
 class OAuthConformanceSuiteConfigDefaultsAuthInteractive(_Model):
@@ -1357,6 +1584,133 @@ class RunConformanceConfigOauth(_Model):
     on_progress: Any | None = Field(default=None, alias="onProgress")
 
 
+class RunConformanceConfigAppsClientInfo(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str | None = Field(default=None)
+    version: str | None = Field(default=None)
+
+
+class RunConformanceConfigAppsToolCallCancellation(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    legacy: bool | None = Field(default=None)
+    modern: bool | None = Field(default=None)
+
+
+class RunConformanceConfigAppsRequestInit(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    headers: dict[str, str] | None = Field(default=None)
+
+
+class RunConformanceConfigAppsReconnectionOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    max_reconnection_delay: float = Field(alias="maxReconnectionDelay")
+    initial_reconnection_delay: float = Field(alias="initialReconnectionDelay")
+    reconnection_delay_grow_factor: float = Field(alias="reconnectionDelayGrowFactor")
+    max_retries: int = Field(alias="maxRetries")
+
+
+class RunConformanceConfigApps(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    timeout: int | None = Field(default=None)
+    version: str | None = Field(default=None)
+    client_info: RunConformanceConfigAppsClientInfo | None = Field(default=None, alias="clientInfo")
+    supported_protocol_versions: list[str] | None = Field(default=None, alias="supportedProtocolVersions")
+    mirror_tool_param_headers: bool | None = Field(default=None, alias="mirrorToolParamHeaders")
+    first_page_only: bool | None = Field(default=None, alias="firstPageOnly")
+    suppress_listen_channel: bool | None = Field(default=None, alias="suppressListenChannel")
+    drop_tool_list_changed: bool | None = Field(default=None, alias="dropToolListChanged")
+    supports_mrtr: bool | None = Field(default=None, alias="supportsMrtr")
+    tool_call_cancellation: RunConformanceConfigAppsToolCallCancellation | None = Field(default=None, alias="toolCallCancellation")
+    log_json_rpc: bool | None = Field(default=None, alias="logJsonRpc")
+    credential_source: Literal["mcpjam-backend"] | None = Field(default=None, alias="credentialSource")
+    env: dict[str, str] | None = Field(default=None)
+    cwd: str | None = Field(default=None)
+    stderr: Literal["inherit", "pipe", "ignore"] | None = Field(default=None)
+    access_token: str | None = Field(default=None, alias="accessToken")
+    request_init: RunConformanceConfigAppsRequestInit | None = Field(default=None, alias="requestInit")
+    credential_header_names: list[str] | None = Field(default=None, alias="credentialHeaderNames")
+    refresh_token: str | None = Field(default=None, alias="refreshToken")
+    client_id: str | None = Field(default=None, alias="clientId")
+    client_secret: str | None = Field(default=None, alias="clientSecret")
+    session_id: str | None = Field(default=None, alias="sessionId")
+    prefer_sse: bool | None = Field(default=None, alias="preferSSE")
+    disable_sse_fallback: bool | None = Field(default=None, alias="disableSseFallback")
+    reconnection_options: RunConformanceConfigAppsReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
+    auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
+    on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
+    check_ids: list[Literal["ui-tool-metadata-valid", "ui-listed-resources-valid", "ui-resources-readable", "ui-resource-mime-type-valid", "ui-resource-contents-valid", "ui-resource-meta-valid"]] | None = Field(default=None, alias="checkIds")
+
+
+class RunConformanceConfigTasksClientInfo(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str | None = Field(default=None)
+    version: str | None = Field(default=None)
+
+
+class RunConformanceConfigTasksToolCallCancellation(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    legacy: bool | None = Field(default=None)
+    modern: bool | None = Field(default=None)
+
+
+class RunConformanceConfigTasksRequestInit(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    headers: dict[str, str] | None = Field(default=None)
+
+
+class RunConformanceConfigTasksReconnectionOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    max_reconnection_delay: float = Field(alias="maxReconnectionDelay")
+    initial_reconnection_delay: float = Field(alias="initialReconnectionDelay")
+    reconnection_delay_grow_factor: float = Field(alias="reconnectionDelayGrowFactor")
+    max_retries: int = Field(alias="maxRetries")
+
+
+class RunConformanceConfigTasksCheckOverridesValue(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
+    input_responses: dict[str, Any] | None = Field(default=None, alias="inputResponses")
+
+
+class RunConformanceConfigTasks(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    timeout: int | None = Field(default=None)
+    version: str | None = Field(default=None)
+    client_info: RunConformanceConfigTasksClientInfo | None = Field(default=None, alias="clientInfo")
+    supported_protocol_versions: list[str] | None = Field(default=None, alias="supportedProtocolVersions")
+    mirror_tool_param_headers: bool | None = Field(default=None, alias="mirrorToolParamHeaders")
+    first_page_only: bool | None = Field(default=None, alias="firstPageOnly")
+    suppress_listen_channel: bool | None = Field(default=None, alias="suppressListenChannel")
+    drop_tool_list_changed: bool | None = Field(default=None, alias="dropToolListChanged")
+    supports_mrtr: bool | None = Field(default=None, alias="supportsMrtr")
+    tool_call_cancellation: RunConformanceConfigTasksToolCallCancellation | None = Field(default=None, alias="toolCallCancellation")
+    log_json_rpc: bool | None = Field(default=None, alias="logJsonRpc")
+    credential_source: Literal["mcpjam-backend"] | None = Field(default=None, alias="credentialSource")
+    env: dict[str, str] | None = Field(default=None)
+    cwd: str | None = Field(default=None)
+    stderr: Literal["inherit", "pipe", "ignore"] | None = Field(default=None)
+    access_token: str | None = Field(default=None, alias="accessToken")
+    request_init: RunConformanceConfigTasksRequestInit | None = Field(default=None, alias="requestInit")
+    credential_header_names: list[str] | None = Field(default=None, alias="credentialHeaderNames")
+    refresh_token: str | None = Field(default=None, alias="refreshToken")
+    client_id: str | None = Field(default=None, alias="clientId")
+    client_secret: str | None = Field(default=None, alias="clientSecret")
+    session_id: str | None = Field(default=None, alias="sessionId")
+    prefer_sse: bool | None = Field(default=None, alias="preferSSE")
+    disable_sse_fallback: bool | None = Field(default=None, alias="disableSseFallback")
+    reconnection_options: RunConformanceConfigTasksReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
+    auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
+    on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
+    check_ids: list[Literal["tasks-result-type-discipline", "tasks-undeclared-creation-refused", "tasks-undeclared-capability-rejected", "tasks-ttl-shape", "tasks-inline-result", "tasks-mcp-name-routing", "tasks-invalid-task-id-rejected", "tasks-status-payload-shape", "tasks-cancel-ack-shape", "tasks-update-ack-shape", "tasks-ttl-integer-shape", "tasks-undeclared-capability-names-requirements"] | Any] | None = Field(default=None, alias="checkIds")
+    readiness_ids: list[Literal["tasks-readiness-failed-status-message", "tasks-readiness-unknown-task-id-mutations"]] | None = Field(default=None, alias="readinessIds")
+    tool_name: str | None = Field(default=None, alias="toolName")
+    tool_arguments: dict[str, Any] | None = Field(default=None, alias="toolArguments")
+    check_overrides: dict[str, RunConformanceConfigTasksCheckOverridesValue] | None = Field(default=None, alias="checkOverrides")
+    poll_timeout_ms: int | None = Field(default=None, alias="pollTimeoutMs")
+    input_responses: dict[str, Any] | None = Field(default=None, alias="inputResponses")
+
+
 class RunConformanceConfig(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     server: StdioServerConfig | HttpServerConfig
@@ -1364,6 +1718,8 @@ class RunConformanceConfig(_Model):
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
     protocol: RunConformanceConfigProtocol | None = Field(default=None)
     oauth: RunConformanceConfigOauth | None = Field(default=None)
+    apps: RunConformanceConfigApps | None = Field(default=None)
+    tasks: RunConformanceConfigTasks | None = Field(default=None)
     engine_version: str | None = Field(default=None, alias="engineVersion")
     on_progress: Any | None = Field(default=None, alias="onProgress")
 
@@ -1465,6 +1821,12 @@ class UploadEvalArtifactInput(_Model):
 
 
 EvaluatorDescriptor = EvaluatorDescriptorAssertion | EvaluatorDescriptorJudge | EvaluatorDescriptorCustom
+
+
+MCPAppsConformanceConfig = MCPAppsConformanceConfigStdio | MCPAppsConformanceConfigHttp
+
+
+MCPTasksConformanceConfig = MCPTasksConformanceConfigStdio | MCPTasksConformanceConfigHttp
 
 
 OAuthConformanceSuiteConfigDefaultsAuth = OAuthConformanceSuiteConfigDefaultsAuthInteractive | OAuthConformanceSuiteConfigDefaultsAuthHeadless | OAuthConformanceSuiteConfigDefaultsAuthClientCredentials
@@ -1941,6 +2303,30 @@ class HostRunnerMethods(Remote):
         )
 
 
+class MCPAppsConformanceSuiteMethods(Remote):
+    _kind = "MCPAppsConformanceSuite"
+
+    async def run(self) -> Any:
+        """Calls ``MCPAppsConformanceSuite.run`` on the driver."""
+        return await self._invoke(
+            "MCPAppsConformanceSuite.run",
+            {
+            },
+        )
+
+
+class MCPAppsConformanceTestMethods(Remote):
+    _kind = "MCPAppsConformanceTest"
+
+    async def run(self) -> Any:
+        """Calls ``MCPAppsConformanceTest.run`` on the driver."""
+        return await self._invoke(
+            "MCPAppsConformanceTest.run",
+            {
+            },
+        )
+
+
 class MCPClientManagerMethods(Remote):
     _kind = "MCPClientManager"
 
@@ -2112,6 +2498,18 @@ class MCPConformanceTestMethods(Remote):
         """Calls ``MCPConformanceTest.run`` on the driver."""
         return await self._invoke(
             "MCPConformanceTest.run",
+            {
+            },
+        )
+
+
+class MCPTasksConformanceTestMethods(Remote):
+    _kind = "MCPTasksConformanceTest"
+
+    async def run(self) -> Any:
+        """Calls ``MCPTasksConformanceTest.run`` on the driver."""
+        return await self._invoke(
+            "MCPTasksConformanceTest.run",
             {
             },
         )
@@ -2336,6 +2734,10 @@ async def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any
         "input": coerce(input, (UploadEvalArtifactInput,)),
         },
     )
+
+
+#: ``MCP_APPS_READINESS_IDS`` from ``@mcpjam/sdk``, as data.
+MCP_APPS_READINESS_IDS: Any = _json.loads("[\"apps-readiness-deprecated-resource-uri\",\"apps-readiness-listed-ui-mime-type\"]")
 
 
 #: ``STANDARD_CHECKS`` from ``@mcpjam/sdk``, as data.

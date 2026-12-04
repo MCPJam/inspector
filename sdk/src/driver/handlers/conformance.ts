@@ -19,7 +19,10 @@ import type {
 import type { CallbackRef, HandleRef } from "../protocol/common.js";
 import type { conformanceMethods } from "../protocol/conformance.js";
 import { notifier } from "./notify.js";
-import { serverConfigFromWire } from "./server-config.js";
+import {
+  serverConfigFromWire,
+  serverOptionsFromWire,
+} from "./server-config.js";
 
 const RESULT = "ConformanceResult";
 const REPORT = "ConformanceReport";
@@ -54,6 +57,10 @@ function oauthFromWire<T extends { auth?: WireAuth; onProgress?: CallbackRef }>(
     ...(onProgress && { onProgress: notifier(ctx, onProgress, "onProgress") }),
   };
 }
+
+/** A run's result, kept for `ConformanceResult.toReport`. */
+export const keptResult = <T>(ctx: DriverContext, value: T) =>
+  kept(ctx, RESULT, value);
 
 const kept = <T>(ctx: DriverContext, kind: string, value: T) => ({
   handle: ctx.handles.put(kind, value),
@@ -113,10 +120,12 @@ export const conformanceHandlers: MethodHandlers<
     return renderConformanceReportJUnitXml(report(ctx, self));
   },
   async "functions.runConformance"({ config }, ctx) {
-    const { server, oauth, onProgress, ...rest } = config;
+    const { server, oauth, apps, tasks, onProgress, ...rest } = config;
     const run = await runConformance({
       ...rest,
       server: serverConfigFromWire(ctx, server),
+      ...(apps && { apps: serverOptionsFromWire(ctx, apps) }),
+      ...(tasks && { tasks: serverOptionsFromWire(ctx, tasks) }),
       ...(oauth && { oauth: oauthFromWire(ctx, oauth) }),
       ...(onProgress && {
         onProgress: notifier(ctx, onProgress, "onProgress"),

@@ -1,4 +1,4 @@
-"""MCP protocol and OAuth conformance, run by the engine.
+"""MCP protocol, OAuth, Apps and Tasks conformance, run by the engine.
 
 Each ``run()`` returns a ``ConformanceResult``. Its ``data`` is the engine's
 result, and ``result["passed"]`` reads from it. ``to_conformance_report``
@@ -15,20 +15,31 @@ from typing import Any, cast
 from ._generated.protocol import (
     ConformanceReportMethods,
     ConformanceResultMethods,
+    HttpServerConfig,
+    MCPAppsConformanceConfigHttp,
+    MCPAppsConformanceConfigStdio,
+    MCPAppsConformanceSuiteConfig,
+    MCPAppsConformanceSuiteMethods,
+    MCPAppsConformanceTestMethods,
     MCPConformanceConfig,
     MCPConformanceSuiteConfig,
     MCPConformanceSuiteMethods,
     MCPConformanceTestMethods,
+    MCPTasksConformanceConfigHttp,
+    MCPTasksConformanceConfigStdio,
+    MCPTasksConformanceTestMethods,
     OAuthConformanceConfig,
     OAuthConformanceSuiteConfig,
     OAuthConformanceSuiteMethods,
     OAuthConformanceTestMethods,
     OAuthReportOptions,
     RunConformanceConfig,
+    StdioServerConfig,
 )
 from ._generated.protocol import run_conformance as _run_conformance
 from ._runtime.driver import Driver
 from ._runtime.remote import Remote, coerce
+from .auth import prepare_server_config
 
 
 class ConformanceReport(ConformanceReportMethods):
@@ -138,6 +149,59 @@ class OAuthConformanceSuite(OAuthConformanceSuiteMethods, _Runner):
 
     def _new_params(self) -> dict[str, Any]:
         return {"config": coerce(self._config, (OAuthConformanceSuiteConfig,))}
+
+    async def run(self) -> ConformanceResult:
+        return self._result(await super().run())
+
+
+class MCPAppsConformanceTest(MCPAppsConformanceTestMethods, _Runner):
+    """Checks an MCP App server's UI tools and resources. Mirrors ``MCPAppsConformanceTest``.
+
+    ``config`` is a server config, either transport, plus ``check_ids``.
+    """
+
+    def __init__(self, config: Mapping[str, Any], *, driver: Driver | None = None) -> None:
+        super().__init__(config, driver=driver)
+
+    def _new_params(self) -> dict[str, Any]:
+        config = prepare_server_config(self._config)
+        return {"config": coerce(config, (MCPAppsConformanceConfigStdio, MCPAppsConformanceConfigHttp))}
+
+    async def run(self) -> ConformanceResult:
+        return self._result(await super().run())
+
+
+class MCPAppsConformanceSuite(MCPAppsConformanceSuiteMethods, _Runner):
+    """Several Apps runs against one ``target`` server. Mirrors ``MCPAppsConformanceSuite``."""
+
+    def __init__(
+        self, config: MCPAppsConformanceSuiteConfig | Mapping[str, Any], *, driver: Driver | None = None
+    ) -> None:
+        super().__init__(config, driver=driver)
+
+    def _new_params(self) -> dict[str, Any]:
+        config = coerce(self._config, (MCPAppsConformanceSuiteConfig,))
+        target = prepare_server_config(config["target"])
+        config["target"] = coerce(target, (StdioServerConfig, HttpServerConfig))
+        return {"config": config}
+
+    async def run(self) -> ConformanceResult:
+        return self._result(await super().run())
+
+
+class MCPTasksConformanceTest(MCPTasksConformanceTestMethods, _Runner):
+    """Checks a server's task support: create, poll, cancel. Mirrors ``MCPTasksConformanceTest``.
+
+    ``config`` is a server config, either transport, plus the Tasks options
+    (``tool_name``, ``check_ids``, ``poll_timeout_ms`` and the rest).
+    """
+
+    def __init__(self, config: Mapping[str, Any], *, driver: Driver | None = None) -> None:
+        super().__init__(config, driver=driver)
+
+    def _new_params(self) -> dict[str, Any]:
+        config = prepare_server_config(self._config)
+        return {"config": coerce(config, (MCPTasksConformanceConfigStdio, MCPTasksConformanceConfigHttp))}
 
     async def run(self) -> ConformanceResult:
         return self._result(await super().run())

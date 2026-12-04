@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { conformanceMethods } from "./conformance.js";
+import { appsTasksConformanceMethods } from "./conformance-apps-tasks.js";
 import { evalMethods } from "./evals.js";
 import { gateMethods } from "./gates.js";
 import { functionMethods } from "./functions.js";
@@ -50,6 +51,7 @@ export const protocolMethods = {
   ...reportingMethods,
   ...suiteFileMethods,
   ...conformanceMethods,
+  ...appsTasksConformanceMethods,
 } as const;
 
 export type ProtocolMethod = keyof typeof protocolMethods;

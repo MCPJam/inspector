@@ -20,6 +20,7 @@ from ._api import (
     step_count_is,
 )
 from ._generated.protocol import (
+    MCP_APPS_READINESS_IDS,
     STANDARD_CHECKS,
     CustomProvider,
     EvalExpectedToolCall,
@@ -90,8 +91,11 @@ from .auth import OAuthClientProvider
 from .conformance import (
     ConformanceReport,
     ConformanceResult,
+    MCPAppsConformanceSuite,
+    MCPAppsConformanceTest,
     MCPConformanceSuite,
     MCPConformanceTest,
+    MCPTasksConformanceTest,
     OAuthConformanceSuite,
     OAuthConformanceTest,
     render_conformance_report_json,
@@ -174,8 +178,12 @@ __all__ = [
     "LatencyBreakdown",
     "MCPClientManager",
     "MCPClientManagerOptions",
+    "MCPAppsConformanceSuite",
+    "MCPAppsConformanceTest",
     "MCPConformanceSuite",
     "MCPConformanceTest",
+    "MCPTasksConformanceTest",
+    "MCP_APPS_READINESS_IDS",
     "MCPJamError",
     "MCPJamReportingConfig",
     "MethodNotFoundError",

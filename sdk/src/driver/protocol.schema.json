@@ -6451,6 +6451,443 @@
                 ],
                 "additionalProperties": false
               },
+              "apps": {
+                "type": "object",
+                "properties": {
+                  "timeout": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "clientInfo": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": {}
+                  },
+                  "supportedProtocolVersions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "mirrorToolParamHeaders": {
+                    "type": "boolean"
+                  },
+                  "firstPageOnly": {
+                    "type": "boolean"
+                  },
+                  "suppressListenChannel": {
+                    "type": "boolean"
+                  },
+                  "dropToolListChanged": {
+                    "type": "boolean"
+                  },
+                  "supportsMrtr": {
+                    "type": "boolean"
+                  },
+                  "toolCallCancellation": {
+                    "type": "object",
+                    "properties": {
+                      "legacy": {
+                        "type": "boolean"
+                      },
+                      "modern": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "logJsonRpc": {
+                    "type": "boolean"
+                  },
+                  "credentialSource": {
+                    "type": "string",
+                    "const": "mcpjam-backend"
+                  },
+                  "env": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "cwd": {
+                    "type": "string"
+                  },
+                  "stderr": {
+                    "type": "string",
+                    "enum": [
+                      "inherit",
+                      "pipe",
+                      "ignore"
+                    ]
+                  },
+                  "accessToken": {
+                    "type": "string"
+                  },
+                  "requestInit": {
+                    "type": "object",
+                    "properties": {
+                      "headers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "credentialHeaderNames": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "refreshToken": {
+                    "type": "string"
+                  },
+                  "clientId": {
+                    "type": "string"
+                  },
+                  "clientSecret": {
+                    "type": "string"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "preferSSE": {
+                    "type": "boolean"
+                  },
+                  "disableSseFallback": {
+                    "type": "boolean"
+                  },
+                  "reconnectionOptions": {
+                    "type": "object",
+                    "properties": {
+                      "maxReconnectionDelay": {
+                        "type": "number"
+                      },
+                      "initialReconnectionDelay": {
+                        "type": "number"
+                      },
+                      "reconnectionDelayGrowFactor": {
+                        "type": "number"
+                      },
+                      "maxRetries": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "maxReconnectionDelay",
+                      "initialReconnectionDelay",
+                      "reconnectionDelayGrowFactor",
+                      "maxRetries"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "authProvider": {
+                    "$ref": "#/$defs/OAuthClientProviderWire"
+                  },
+                  "onUnauthorized": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "checkIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ui-tool-metadata-valid",
+                        "ui-listed-resources-valid",
+                        "ui-resources-readable",
+                        "ui-resource-mime-type-valid",
+                        "ui-resource-contents-valid",
+                        "ui-resource-meta-valid"
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "tasks": {
+                "type": "object",
+                "properties": {
+                  "timeout": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "clientInfo": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": {}
+                  },
+                  "supportedProtocolVersions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "mirrorToolParamHeaders": {
+                    "type": "boolean"
+                  },
+                  "firstPageOnly": {
+                    "type": "boolean"
+                  },
+                  "suppressListenChannel": {
+                    "type": "boolean"
+                  },
+                  "dropToolListChanged": {
+                    "type": "boolean"
+                  },
+                  "supportsMrtr": {
+                    "type": "boolean"
+                  },
+                  "toolCallCancellation": {
+                    "type": "object",
+                    "properties": {
+                      "legacy": {
+                        "type": "boolean"
+                      },
+                      "modern": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "logJsonRpc": {
+                    "type": "boolean"
+                  },
+                  "credentialSource": {
+                    "type": "string",
+                    "const": "mcpjam-backend"
+                  },
+                  "env": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "cwd": {
+                    "type": "string"
+                  },
+                  "stderr": {
+                    "type": "string",
+                    "enum": [
+                      "inherit",
+                      "pipe",
+                      "ignore"
+                    ]
+                  },
+                  "accessToken": {
+                    "type": "string"
+                  },
+                  "requestInit": {
+                    "type": "object",
+                    "properties": {
+                      "headers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "credentialHeaderNames": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "refreshToken": {
+                    "type": "string"
+                  },
+                  "clientId": {
+                    "type": "string"
+                  },
+                  "clientSecret": {
+                    "type": "string"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "preferSSE": {
+                    "type": "boolean"
+                  },
+                  "disableSseFallback": {
+                    "type": "boolean"
+                  },
+                  "reconnectionOptions": {
+                    "type": "object",
+                    "properties": {
+                      "maxReconnectionDelay": {
+                        "type": "number"
+                      },
+                      "initialReconnectionDelay": {
+                        "type": "number"
+                      },
+                      "reconnectionDelayGrowFactor": {
+                        "type": "number"
+                      },
+                      "maxRetries": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "maxReconnectionDelay",
+                      "initialReconnectionDelay",
+                      "reconnectionDelayGrowFactor",
+                      "maxRetries"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "authProvider": {
+                    "$ref": "#/$defs/OAuthClientProviderWire"
+                  },
+                  "onUnauthorized": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "checkIds": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "tasks-result-type-discipline",
+                            "tasks-undeclared-creation-refused",
+                            "tasks-undeclared-capability-rejected",
+                            "tasks-ttl-shape",
+                            "tasks-inline-result",
+                            "tasks-mcp-name-routing",
+                            "tasks-invalid-task-id-rejected",
+                            "tasks-status-payload-shape",
+                            "tasks-cancel-ack-shape",
+                            "tasks-update-ack-shape",
+                            "tasks-ttl-integer-shape",
+                            "tasks-undeclared-capability-names-requirements"
+                          ]
+                        },
+                        {},
+                        {}
+                      ]
+                    }
+                  },
+                  "readinessIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "tasks-readiness-failed-status-message",
+                        "tasks-readiness-unknown-task-id-mutations"
+                      ]
+                    }
+                  },
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "toolArguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "checkOverrides": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "tasks-result-type-discipline",
+                        "tasks-undeclared-creation-refused",
+                        "tasks-undeclared-capability-rejected",
+                        "tasks-ttl-shape",
+                        "tasks-inline-result",
+                        "tasks-mcp-name-routing",
+                        "tasks-status-payload-shape",
+                        "tasks-cancel-ack-shape",
+                        "tasks-update-ack-shape",
+                        "tasks-ttl-integer-shape",
+                        "tasks-undeclared-capability-names-requirements"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "toolArguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "inputResponses": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "pollTimeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "inputResponses": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "additionalProperties": false
+              },
               "engineVersion": {
                 "type": "string"
               },
@@ -8438,6 +8875,959 @@
           "handle"
         ],
         "additionalProperties": false
+      }
+    },
+    "MCPAppsConformanceSuite.new": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "config": {
+            "$ref": "#/$defs/MCPAppsConformanceSuiteConfig"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "MCPAppsConformanceSuiteConfig": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "target": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/StdioServerConfig"
+                  },
+                  {
+                    "$ref": "#/$defs/HttpServerConfig"
+                  }
+                ]
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {
+                  "checkIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ui-tool-metadata-valid",
+                        "ui-listed-resources-valid",
+                        "ui-resources-readable",
+                        "ui-resource-mime-type-valid",
+                        "ui-resource-contents-valid",
+                        "ui-resource-meta-valid"
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "runs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "checkIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "ui-tool-metadata-valid",
+                          "ui-listed-resources-valid",
+                          "ui-resources-readable",
+                          "ui-resource-mime-type-valid",
+                          "ui-resource-contents-valid",
+                          "ui-resource-meta-valid"
+                        ]
+                      }
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "target",
+              "runs"
+            ],
+            "additionalProperties": false
+          },
+          "StdioServerConfig": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "string"
+              },
+              "clientInfo": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mirrorToolParamHeaders": {
+                "type": "boolean"
+              },
+              "firstPageOnly": {
+                "type": "boolean"
+              },
+              "suppressListenChannel": {
+                "type": "boolean"
+              },
+              "dropToolListChanged": {
+                "type": "boolean"
+              },
+              "supportsMrtr": {
+                "type": "boolean"
+              },
+              "toolCallCancellation": {
+                "type": "object",
+                "properties": {
+                  "legacy": {
+                    "type": "boolean"
+                  },
+                  "modern": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "logJsonRpc": {
+                "type": "boolean"
+              },
+              "credentialSource": {
+                "type": "string",
+                "const": "mcpjam-backend"
+              },
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string",
+                "enum": [
+                  "inherit",
+                  "pipe",
+                  "ignore"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "HttpServerConfig": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "string"
+              },
+              "clientInfo": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mirrorToolParamHeaders": {
+                "type": "boolean"
+              },
+              "firstPageOnly": {
+                "type": "boolean"
+              },
+              "suppressListenChannel": {
+                "type": "boolean"
+              },
+              "dropToolListChanged": {
+                "type": "boolean"
+              },
+              "supportsMrtr": {
+                "type": "boolean"
+              },
+              "toolCallCancellation": {
+                "type": "object",
+                "properties": {
+                  "legacy": {
+                    "type": "boolean"
+                  },
+                  "modern": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "logJsonRpc": {
+                "type": "boolean"
+              },
+              "credentialSource": {
+                "type": "string",
+                "const": "mcpjam-backend"
+              },
+              "url": {
+                "type": "string"
+              },
+              "accessToken": {
+                "type": "string"
+              },
+              "requestInit": {
+                "type": "object",
+                "properties": {
+                  "headers": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "credentialHeaderNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "refreshToken": {
+                "type": "string"
+              },
+              "clientId": {
+                "type": "string"
+              },
+              "clientSecret": {
+                "type": "string"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "preferSSE": {
+                "type": "boolean"
+              },
+              "disableSseFallback": {
+                "type": "boolean"
+              },
+              "mcpProtocolVersion": {
+                "type": "string",
+                "enum": [
+                  "2025-03-26",
+                  "2025-06-18",
+                  "2025-11-25",
+                  "2026-07-28"
+                ]
+              },
+              "versionNegotiation": {
+                "type": "string",
+                "enum": [
+                  "legacy-first"
+                ]
+              },
+              "reconnectionOptions": {
+                "type": "object",
+                "properties": {
+                  "maxReconnectionDelay": {
+                    "type": "number"
+                  },
+                  "initialReconnectionDelay": {
+                    "type": "number"
+                  },
+                  "reconnectionDelayGrowFactor": {
+                    "type": "number"
+                  },
+                  "maxRetries": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "maxReconnectionDelay",
+                  "initialReconnectionDelay",
+                  "reconnectionDelayGrowFactor",
+                  "maxRetries"
+                ],
+                "additionalProperties": false
+              },
+              "authProvider": {
+                "$ref": "#/$defs/OAuthClientProviderWire"
+              },
+              "onUnauthorized": {
+                "$ref": "#/$defs/CallbackRef"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "additionalProperties": false
+          },
+          "OAuthClientProviderWire": {
+            "type": "object",
+            "properties": {
+              "redirectUrl": {
+                "type": "string"
+              },
+              "clientMetadataUrl": {
+                "type": "string"
+              },
+              "clientMetadata": {
+                "type": "object",
+                "properties": {
+                  "redirect_uris": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "redirect_uris"
+                ],
+                "additionalProperties": {}
+              },
+              "methods": {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveTokens": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "clientInformation": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "redirectToAuthorization": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveCodeVerifier": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "codeVerifier": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "state": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveClientInformation": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "invalidateCredentials": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveAuthorizationServerUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "authorizationServerUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveResourceUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "resourceUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveDiscoveryState": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "discoveryState": {
+                    "$ref": "#/$defs/CallbackRef"
+                  }
+                },
+                "required": [
+                  "tokens",
+                  "saveTokens",
+                  "clientInformation",
+                  "redirectToAuthorization",
+                  "saveCodeVerifier",
+                  "codeVerifier"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "clientMetadata",
+              "methods"
+            ],
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "MCPAppsConformanceSuite.run": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "MCPAppsConformanceTest.new": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "config": {
+            "$ref": "#/$defs/MCPAppsConformanceConfig"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "MCPAppsConformanceConfig": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MCPAppsConformanceConfigStdio"
+              },
+              {
+                "$ref": "#/$defs/MCPAppsConformanceConfigHttp"
+              }
+            ]
+          },
+          "MCPAppsConformanceConfigStdio": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "string"
+              },
+              "clientInfo": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mirrorToolParamHeaders": {
+                "type": "boolean"
+              },
+              "firstPageOnly": {
+                "type": "boolean"
+              },
+              "suppressListenChannel": {
+                "type": "boolean"
+              },
+              "dropToolListChanged": {
+                "type": "boolean"
+              },
+              "supportsMrtr": {
+                "type": "boolean"
+              },
+              "toolCallCancellation": {
+                "type": "object",
+                "properties": {
+                  "legacy": {
+                    "type": "boolean"
+                  },
+                  "modern": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "logJsonRpc": {
+                "type": "boolean"
+              },
+              "credentialSource": {
+                "type": "string",
+                "const": "mcpjam-backend"
+              },
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string",
+                "enum": [
+                  "inherit",
+                  "pipe",
+                  "ignore"
+                ]
+              },
+              "checkIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "ui-tool-metadata-valid",
+                    "ui-listed-resources-valid",
+                    "ui-resources-readable",
+                    "ui-resource-mime-type-valid",
+                    "ui-resource-contents-valid",
+                    "ui-resource-meta-valid"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "MCPAppsConformanceConfigHttp": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "string"
+              },
+              "clientInfo": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mirrorToolParamHeaders": {
+                "type": "boolean"
+              },
+              "firstPageOnly": {
+                "type": "boolean"
+              },
+              "suppressListenChannel": {
+                "type": "boolean"
+              },
+              "dropToolListChanged": {
+                "type": "boolean"
+              },
+              "supportsMrtr": {
+                "type": "boolean"
+              },
+              "toolCallCancellation": {
+                "type": "object",
+                "properties": {
+                  "legacy": {
+                    "type": "boolean"
+                  },
+                  "modern": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "logJsonRpc": {
+                "type": "boolean"
+              },
+              "credentialSource": {
+                "type": "string",
+                "const": "mcpjam-backend"
+              },
+              "url": {
+                "type": "string"
+              },
+              "accessToken": {
+                "type": "string"
+              },
+              "requestInit": {
+                "type": "object",
+                "properties": {
+                  "headers": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "credentialHeaderNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "refreshToken": {
+                "type": "string"
+              },
+              "clientId": {
+                "type": "string"
+              },
+              "clientSecret": {
+                "type": "string"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "preferSSE": {
+                "type": "boolean"
+              },
+              "disableSseFallback": {
+                "type": "boolean"
+              },
+              "mcpProtocolVersion": {
+                "type": "string",
+                "enum": [
+                  "2025-03-26",
+                  "2025-06-18",
+                  "2025-11-25",
+                  "2026-07-28"
+                ]
+              },
+              "versionNegotiation": {
+                "type": "string",
+                "enum": [
+                  "legacy-first"
+                ]
+              },
+              "reconnectionOptions": {
+                "type": "object",
+                "properties": {
+                  "maxReconnectionDelay": {
+                    "type": "number"
+                  },
+                  "initialReconnectionDelay": {
+                    "type": "number"
+                  },
+                  "reconnectionDelayGrowFactor": {
+                    "type": "number"
+                  },
+                  "maxRetries": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "maxReconnectionDelay",
+                  "initialReconnectionDelay",
+                  "reconnectionDelayGrowFactor",
+                  "maxRetries"
+                ],
+                "additionalProperties": false
+              },
+              "authProvider": {
+                "$ref": "#/$defs/OAuthClientProviderWire"
+              },
+              "onUnauthorized": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "checkIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "ui-tool-metadata-valid",
+                    "ui-listed-resources-valid",
+                    "ui-resources-readable",
+                    "ui-resource-mime-type-valid",
+                    "ui-resource-contents-valid",
+                    "ui-resource-meta-valid"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "additionalProperties": false
+          },
+          "OAuthClientProviderWire": {
+            "type": "object",
+            "properties": {
+              "redirectUrl": {
+                "type": "string"
+              },
+              "clientMetadataUrl": {
+                "type": "string"
+              },
+              "clientMetadata": {
+                "type": "object",
+                "properties": {
+                  "redirect_uris": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "redirect_uris"
+                ],
+                "additionalProperties": {}
+              },
+              "methods": {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveTokens": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "clientInformation": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "redirectToAuthorization": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveCodeVerifier": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "codeVerifier": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "state": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveClientInformation": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "invalidateCredentials": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveAuthorizationServerUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "authorizationServerUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveResourceUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "resourceUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveDiscoveryState": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "discoveryState": {
+                    "$ref": "#/$defs/CallbackRef"
+                  }
+                },
+                "required": [
+                  "tokens",
+                  "saveTokens",
+                  "clientInformation",
+                  "redirectToAuthorization",
+                  "saveCodeVerifier",
+                  "codeVerifier"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "clientMetadata",
+              "methods"
+            ],
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "MCPAppsConformanceTest.run": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
     "MCPClientManager.clearMrtrInputCollector": {
@@ -11122,6 +12512,645 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
+    "MCPTasksConformanceTest.new": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "config": {
+            "$ref": "#/$defs/MCPTasksConformanceConfig"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "MCPTasksConformanceConfig": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MCPTasksConformanceConfigStdio"
+              },
+              {
+                "$ref": "#/$defs/MCPTasksConformanceConfigHttp"
+              }
+            ]
+          },
+          "MCPTasksConformanceConfigStdio": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "string"
+              },
+              "clientInfo": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mirrorToolParamHeaders": {
+                "type": "boolean"
+              },
+              "firstPageOnly": {
+                "type": "boolean"
+              },
+              "suppressListenChannel": {
+                "type": "boolean"
+              },
+              "dropToolListChanged": {
+                "type": "boolean"
+              },
+              "supportsMrtr": {
+                "type": "boolean"
+              },
+              "toolCallCancellation": {
+                "type": "object",
+                "properties": {
+                  "legacy": {
+                    "type": "boolean"
+                  },
+                  "modern": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "logJsonRpc": {
+                "type": "boolean"
+              },
+              "credentialSource": {
+                "type": "string",
+                "const": "mcpjam-backend"
+              },
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string",
+                "enum": [
+                  "inherit",
+                  "pipe",
+                  "ignore"
+                ]
+              },
+              "checkIds": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "tasks-result-type-discipline",
+                        "tasks-undeclared-creation-refused",
+                        "tasks-undeclared-capability-rejected",
+                        "tasks-ttl-shape",
+                        "tasks-inline-result",
+                        "tasks-mcp-name-routing",
+                        "tasks-invalid-task-id-rejected",
+                        "tasks-status-payload-shape",
+                        "tasks-cancel-ack-shape",
+                        "tasks-update-ack-shape",
+                        "tasks-ttl-integer-shape",
+                        "tasks-undeclared-capability-names-requirements"
+                      ]
+                    },
+                    {},
+                    {}
+                  ]
+                }
+              },
+              "readinessIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "tasks-readiness-failed-status-message",
+                    "tasks-readiness-unknown-task-id-mutations"
+                  ]
+                }
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "toolArguments": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "checkOverrides": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "tasks-result-type-discipline",
+                    "tasks-undeclared-creation-refused",
+                    "tasks-undeclared-capability-rejected",
+                    "tasks-ttl-shape",
+                    "tasks-inline-result",
+                    "tasks-mcp-name-routing",
+                    "tasks-status-payload-shape",
+                    "tasks-cancel-ack-shape",
+                    "tasks-update-ack-shape",
+                    "tasks-ttl-integer-shape",
+                    "tasks-undeclared-capability-names-requirements"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "toolArguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "inputResponses": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "pollTimeoutMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "inputResponses": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "MCPTasksConformanceConfigHttp": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "string"
+              },
+              "clientInfo": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mirrorToolParamHeaders": {
+                "type": "boolean"
+              },
+              "firstPageOnly": {
+                "type": "boolean"
+              },
+              "suppressListenChannel": {
+                "type": "boolean"
+              },
+              "dropToolListChanged": {
+                "type": "boolean"
+              },
+              "supportsMrtr": {
+                "type": "boolean"
+              },
+              "toolCallCancellation": {
+                "type": "object",
+                "properties": {
+                  "legacy": {
+                    "type": "boolean"
+                  },
+                  "modern": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "logJsonRpc": {
+                "type": "boolean"
+              },
+              "credentialSource": {
+                "type": "string",
+                "const": "mcpjam-backend"
+              },
+              "url": {
+                "type": "string"
+              },
+              "accessToken": {
+                "type": "string"
+              },
+              "requestInit": {
+                "type": "object",
+                "properties": {
+                  "headers": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "credentialHeaderNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "refreshToken": {
+                "type": "string"
+              },
+              "clientId": {
+                "type": "string"
+              },
+              "clientSecret": {
+                "type": "string"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "preferSSE": {
+                "type": "boolean"
+              },
+              "disableSseFallback": {
+                "type": "boolean"
+              },
+              "mcpProtocolVersion": {
+                "type": "string",
+                "enum": [
+                  "2025-03-26",
+                  "2025-06-18",
+                  "2025-11-25",
+                  "2026-07-28"
+                ]
+              },
+              "versionNegotiation": {
+                "type": "string",
+                "enum": [
+                  "legacy-first"
+                ]
+              },
+              "reconnectionOptions": {
+                "type": "object",
+                "properties": {
+                  "maxReconnectionDelay": {
+                    "type": "number"
+                  },
+                  "initialReconnectionDelay": {
+                    "type": "number"
+                  },
+                  "reconnectionDelayGrowFactor": {
+                    "type": "number"
+                  },
+                  "maxRetries": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "maxReconnectionDelay",
+                  "initialReconnectionDelay",
+                  "reconnectionDelayGrowFactor",
+                  "maxRetries"
+                ],
+                "additionalProperties": false
+              },
+              "authProvider": {
+                "$ref": "#/$defs/OAuthClientProviderWire"
+              },
+              "onUnauthorized": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "checkIds": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "tasks-result-type-discipline",
+                        "tasks-undeclared-creation-refused",
+                        "tasks-undeclared-capability-rejected",
+                        "tasks-ttl-shape",
+                        "tasks-inline-result",
+                        "tasks-mcp-name-routing",
+                        "tasks-invalid-task-id-rejected",
+                        "tasks-status-payload-shape",
+                        "tasks-cancel-ack-shape",
+                        "tasks-update-ack-shape",
+                        "tasks-ttl-integer-shape",
+                        "tasks-undeclared-capability-names-requirements"
+                      ]
+                    },
+                    {},
+                    {}
+                  ]
+                }
+              },
+              "readinessIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "tasks-readiness-failed-status-message",
+                    "tasks-readiness-unknown-task-id-mutations"
+                  ]
+                }
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "toolArguments": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "checkOverrides": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "tasks-result-type-discipline",
+                    "tasks-undeclared-creation-refused",
+                    "tasks-undeclared-capability-rejected",
+                    "tasks-ttl-shape",
+                    "tasks-inline-result",
+                    "tasks-mcp-name-routing",
+                    "tasks-status-payload-shape",
+                    "tasks-cancel-ack-shape",
+                    "tasks-update-ack-shape",
+                    "tasks-ttl-integer-shape",
+                    "tasks-undeclared-capability-names-requirements"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "toolArguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "inputResponses": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "pollTimeoutMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "inputResponses": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "additionalProperties": false
+          },
+          "OAuthClientProviderWire": {
+            "type": "object",
+            "properties": {
+              "redirectUrl": {
+                "type": "string"
+              },
+              "clientMetadataUrl": {
+                "type": "string"
+              },
+              "clientMetadata": {
+                "type": "object",
+                "properties": {
+                  "redirect_uris": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "redirect_uris"
+                ],
+                "additionalProperties": {}
+              },
+              "methods": {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveTokens": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "clientInformation": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "redirectToAuthorization": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveCodeVerifier": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "codeVerifier": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "state": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveClientInformation": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "invalidateCredentials": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveAuthorizationServerUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "authorizationServerUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveResourceUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "resourceUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveDiscoveryState": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "discoveryState": {
+                    "$ref": "#/$defs/CallbackRef"
+                  }
+                },
+                "required": [
+                  "tokens",
+                  "saveTokens",
+                  "clientInformation",
+                  "redirectToAuthorization",
+                  "saveCodeVerifier",
+                  "codeVerifier"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "clientMetadata",
+              "methods"
+            ],
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "MCPTasksConformanceTest.run": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "OAuthConformanceSuite.new": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -12131,6 +14160,10 @@
     }
   },
   "constants": {
+    "MCP_APPS_READINESS_IDS": [
+      "apps-readiness-deprecated-resource-uri",
+      "apps-readiness-listed-ui-mime-type"
+    ],
     "STANDARD_CHECKS": [
       {
         "id": "connection.success",

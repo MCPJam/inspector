@@ -208,8 +208,8 @@
 .:MAX_SKILL_RESOURCE_ENTRIES	app-internal
 .:MAX_SKILL_TOTAL_BYTES	app-internal
 .:MAX_SUITE_FILE_BYTES	app-internal
-.:MCPAppsConformanceSuite	deferred PS-1
-.:MCPAppsConformanceTest	deferred PS-1
+.:MCPAppsConformanceSuite	python
+.:MCPAppsConformanceTest	python
 .:MCPAuthError	app-internal
 .:MCPClientManager	python
 .:MCPConformanceSuite	python
@@ -220,11 +220,11 @@
 .:MCPJAM_TASKS_POLICY_EXTENSION_ID	not-applicable undocumented
 .:MCPJAM_TRACE_CONTEXT_EXTENSION_ID	app-internal
 .:MCPSkillsWireError	not-applicable undocumented
-.:MCPTasksConformanceTest	deferred PS-1
+.:MCPTasksConformanceTest	python
 .:MCPTasksWireError	not-applicable undocumented
 .:MCP_APPS_CHECK_CATEGORIES	app-internal
 .:MCP_APPS_CHECK_IDS	app-internal
-.:MCP_APPS_READINESS_IDS	deferred PS-1
+.:MCP_APPS_READINESS_IDS	python
 .:MCP_APPS_SELECTABLE_CHECK_IDS	app-internal
 .:MCP_AUTHORIZATION_SERVER_METADATA_FORMS	not-applicable undocumented
 .:MCP_CHECK_CATEGORIES	app-internal
