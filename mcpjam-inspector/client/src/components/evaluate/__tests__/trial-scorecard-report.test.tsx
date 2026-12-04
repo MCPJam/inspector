@@ -33,10 +33,9 @@ describe("Scorecard report", () => {
     expect(screen.getAllByText("End-to-end latency ≤ 30s")).toHaveLength(1);
     expect(screen.getByText("Actual")).toBeVisible();
     expect(screen.getByText("Passed")).toHaveClass(
-      "bg-success/50",
-      "text-foreground",
+      "bg-outcome-pass/10",
+      "text-outcome-pass",
     );
-    expect(screen.getByText("Passed")).not.toHaveClass("text-success");
     // Two lines, not three: the reason leads ACTUAL and the evidence follows
     // it, in one cell. No "Why it passed" line repeating the reason.
     const actual = screen.getByTestId("trial-scorecard-reason");

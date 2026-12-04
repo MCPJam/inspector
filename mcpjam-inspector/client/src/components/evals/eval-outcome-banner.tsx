@@ -1,15 +1,16 @@
 import type { ComponentProps, ReactNode } from "react";
+import { RESULT_BADGE_TONE } from "@mcpjam/design-system/result-badge";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const OUTCOME_GLYPHS = {
-  passed: { Icon: CheckCircle2, cls: "text-success" },
-  failed: { Icon: XCircle, cls: "text-destructive" },
+  passed: { Icon: CheckCircle2, cls: "text-outcome-pass" },
+  failed: { Icon: XCircle, cls: "text-outcome-fail" },
 };
 
 const TONES = {
-  passed: "border-success/30 bg-success/5",
-  failed: "border-destructive/30 bg-destructive/5",
+  passed: RESULT_BADGE_TONE.passed,
+  failed: RESULT_BADGE_TONE.failed,
   neutral: "border-border bg-muted/20",
 };
 
