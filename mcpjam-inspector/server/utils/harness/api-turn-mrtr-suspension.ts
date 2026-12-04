@@ -38,6 +38,23 @@ export type PendingApiFormSuspension = {
   continueState: HarnessAgentContinueTurnState;
 };
 
+export function beginApiFormSuspension(
+  form: Omit<PendingApiFormSuspension, "continueState">,
+  suspendTurn: () => Promise<HarnessAgentContinueTurnState>,
+): () => Promise<PendingApiFormSuspension> {
+  // Freeze the stream now. The SDK waits for the executing tool callback
+  // before its suspension resolves, so the callback must return first.
+  const pending = suspendTurn().then(
+    (continueState) => ({ continueState }),
+    (error: unknown) => ({ error }),
+  );
+  return async () => {
+    const result = await pending;
+    if ("error" in result) throw result.error;
+    return { ...form, continueState: result.continueState };
+  };
+}
+
 export type ApiTurnInputForm = {
   key: string;
   mode: "form";
@@ -171,7 +188,7 @@ export async function projectApiFormResult(
 export function withApiTurnMrtrSuspension(args: {
   tool: unknown;
   toolName: string;
-  onSuspend: (event: MrtrSuspension) => Promise<void>;
+  onSuspend: (event: MrtrSuspension) => void;
 }): unknown {
   const tool = args.tool as {
     execute?: (input: unknown, options: unknown) => unknown;
@@ -194,7 +211,7 @@ export function withApiTurnMrtrSuspension(args: {
         const inputDigest = canonicalDigest(input);
         if (!inputDigest) throw new Error("Could not safely bind the suspended tool input.");
         const execution = { toolCallId, toolName: args.toolName, input, inputDigest };
-        await args.onSuspend({ signal: error, execution });
+        args.onSuspend({ signal: error, execution });
         return undefined;
       }
     },

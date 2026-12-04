@@ -9,6 +9,11 @@ import type {
 } from "@ai-sdk/harness";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { MrtrSuspendedSignal } from "../../../mrtr-hosted-collector.js";
+import {
+  beginApiFormSuspension,
+  withApiTurnMrtrSuspension,
+} from "../../api-turn-mrtr-suspension.js";
 import { callHostTool } from "../bridge/host-tool-call.js";
 import { createCodexAppServer } from "../codex-appserver-harness.js";
 
@@ -59,12 +64,44 @@ describe("Codex retained host-tool result continuation", () => {
     let originalResult: Promise<unknown> | undefined;
     let bridgeOperations = 0;
     let firstSession: HarnessAgentSession | undefined;
-    let suspended: ReturnType<HarnessAgentSession["suspendTurn"]> | undefined;
+    let finishSuspension: ReturnType<typeof beginApiFormSuspension> | undefined;
+    const inputSchema = z.object({ value: z.string() });
+    const operation = {
+      continuationId: "continuation",
+      operationId: "operation",
+      serverId: "server",
+    };
     const initialExecute = vi.fn(async () => {
-      if (!firstSession) throw new Error("Initial harness session is missing");
-      suspended = firstSession.suspendTurn();
-      return undefined;
+      throw new MrtrSuspendedSignal(operation.continuationId, 1, operation.operationId);
     });
+    const wrapped = withApiTurnMrtrSuspension({
+      tool: { execute: initialExecute },
+      toolName: "server__echo",
+      onSuspend: ({ execution }) => {
+        const session = firstSession;
+        if (!session) throw new Error("Initial harness session is missing");
+        finishSuspension = beginApiFormSuspension({
+          operation,
+          pause: {
+            ...operation,
+            turnId: "turn",
+            executionOwnerToken: "owner",
+            hostId: "host",
+            hostConfigId: "config",
+            resumeRequestJson: "{}",
+            toolCallId: execution.toolCallId,
+            toolName: execution.toolName,
+            toolInputDigest: execution.inputDigest,
+            pendingInputRequests: [],
+          },
+        }, () => session.suspendTurn());
+      },
+    });
+    if (!wrapped || typeof wrapped !== "object" || !("execute" in wrapped) ||
+        typeof wrapped.execute !== "function") {
+      throw new Error("Expected the form suspension tool wrapper");
+    }
+    const execute = wrapped.execute;
 
     try {
       bridge = await runBridge({
@@ -101,8 +138,8 @@ describe("Codex retained host-tool result continuation", () => {
         permissionMode: "allow-reads",
         tools: {
           server__echo: {
-            inputSchema: z.object({ value: z.string() }),
-            execute: initialExecute,
+            inputSchema,
+            execute: (input, options) => execute(input, options),
           },
         },
       });
@@ -113,11 +150,12 @@ describe("Codex retained host-tool result continuation", () => {
       });
       const first = await firstAgent.stream({ session: firstSession, prompt: "echo" });
       await collect(first.fullStream);
-      if (!suspended) throw new Error("The host tool did not suspend the turn");
-      const pauseState = await suspended;
+      if (!finishSuspension) throw new Error("The host tool did not suspend the turn");
+      const { continueState: pauseState, pause } = await finishSuspension();
       const savedState = JSON.parse(JSON.stringify(pauseState));
       const pending = savedState.pendingToolResults?.[0];
       expect(pending?.toolName).toBe("server__echo");
+      expect(pending?.toolCallId).toBe(pause.toolCallId);
       expect(initialExecute).toHaveBeenCalledTimes(1);
       expect(bridgeOperations).toBe(1);
       expect(originalResult).toBeDefined();

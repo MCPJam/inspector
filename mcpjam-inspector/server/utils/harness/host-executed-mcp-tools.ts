@@ -183,7 +183,7 @@ export async function projectSelectedMcpServersAsHostTools(args: {
   onMrtrSuspended?: (event: {
     signal: import("../mrtr-hosted-collector.js").MrtrSuspendedSignal;
     execution: NativeMcpToolExecution;
-  }) => Promise<void>;
+  }) => void;
   /**
    * The per-call executor the emulated engine wraps every MCP tool with
    * (`wrapModelToolsets`): OpenAI plugin forms and owned model Apps. Applied

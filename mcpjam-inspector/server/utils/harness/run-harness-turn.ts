@@ -142,8 +142,8 @@ import {
 } from "ai";
 import { HarnessAgent } from "@ai-sdk/harness/agent";
 import {
-  apiFormClaim, commitApiFormSuspension, correlateApiForm, isMatchingApiFormContinuation,
-  projectApiFormResult, requireFormResumeState, type PendingApiFormSuspension,
+  apiFormClaim, beginApiFormSuspension, commitApiFormSuspension, correlateApiForm,
+  isMatchingApiFormContinuation, projectApiFormResult, requireFormResumeState,
 } from "./api-turn-mrtr-suspension.js";
 import { approvedContinuationCalls, pendingApprovalContinuations } from "./pending-approval-continuations.js";
 import {
@@ -1934,7 +1934,7 @@ export async function runHarnessTurn(
       let session: Awaited<ReturnType<HarnessAgent["createSession"]>>;
       let suspendedState: HarnessSuspendedState | undefined;
       let suspensionStarted = false;
-      let pendingApiInputSuspension: PendingApiFormSuspension | undefined;
+      let pendingApiInputSuspension: ReturnType<typeof beginApiFormSuspension> | undefined;
       const hostExecutedMcp: HostExecutedMcpProjection =
         !nativeMcpDelivery && (selectedServers?.length ?? 0) > 0
           ? await projectSelectedMcpServersAsHostTools({
@@ -1963,16 +1963,14 @@ export async function runHarnessTurn(
               onScopeStepUpChallenge: receiveScopeStepUpChallenge,
               projectSavedResult: isFormResume,
               ...(options.harnessApiInput ? {
-                onMrtrSuspended: async (event) => {
+                onMrtrSuspended: (event) => {
                   const apiInput = options.harnessApiInput;
                   if (!apiInput || suspensionStarted) {
                     throw new Error("This API turn cannot safely suspend more than one managed tool call.");
                   }
                   const form = correlateApiForm(apiInput, event);
                   suspensionStarted = true;
-                  const continueState = await session.suspendTurn();
-                  suspendedState = continueState;
-                  pendingApiInputSuspension = { ...form, continueState };
+                  pendingApiInputSuspension = beginApiFormSuspension(form, () => session.suspendTurn());
                 },
               } : {}),
               // The relay carries the MODEL-FACING projection of each result;
@@ -4800,7 +4798,7 @@ export async function runHarnessTurn(
         if (isLivenessFailure()) throw effectiveAbortSignal.reason;
         if (aborted) return;
 
-        // WS3: paused awaiting approval. Do NOT `await res.text` — the turn
+        // Paused awaiting approval or form input. Do NOT `await res.text` — the turn
         // hasn't finished (it's suspended), so awaiting it would hang. Close
         // open blocks, emit a finish (tool-calls = "ended awaiting tool
         // resolution"), and let the finally suspend + commit the continuation.
@@ -4809,7 +4807,7 @@ export async function runHarnessTurn(
         // engine saves a turn paused on approval: without it a new chat that
         // paused did not exist in history (a reload found nothing) and the
         // client reported the reply unsaved.
-        if (pausedForApproval) {
+        if (pausedForApproval || pendingApiInputSuspension) {
           closeReasoning();
           flushSegment();
           finishStep();
@@ -5139,8 +5137,15 @@ export async function runHarnessTurn(
                 }
               }
             }
-          } else if (!managedHandoffUncommitted && pendingApiInputSuspension && continuity && !aborted) {
-            const ok = continuity.laneId && await commitApiFormSuspension(pendingApiInputSuspension, {
+          } else if (pendingApiInputSuspension) {
+            const form = await pendingApiInputSuspension();
+            suspendedState = form.continueState;
+            effectiveAbortSignal.throwIfAborted();
+            if (credentialCleanupError) throw credentialCleanupError;
+            if (!continuity || managedHandoffUncommitted) {
+              throw new Error("The runtime could not commit this form pause. Start a new turn.");
+            }
+            const ok = continuity.laneId && await commitApiFormSuspension(form, {
               owner: continuity.owner,
               leaseId: continuity.leaseId,
               expectedStateVersion: continuity.stateVersion,
@@ -5257,7 +5262,7 @@ export async function runHarnessTurn(
             await releaseHarnessLease?.();
           }
           if (runSucceeded) turnErrored = true; // The model finished, but its native checkpoint failed.
-          if (turnErrored || options.harnessApiApproval) throw finalizeErr;
+          if (turnErrored || options.harnessApiApproval || pendingApiInputSuspension) throw finalizeErr;
         }
         if (credentialCleanupError) throw credentialCleanupError;
         if (managedHandoffUncommitted && !aborted) throw new Error(
