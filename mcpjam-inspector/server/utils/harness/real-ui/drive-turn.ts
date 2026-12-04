@@ -78,6 +78,8 @@ export type RealUiTurnInput = {
   expectedEmail?: string;
   /** Called when the turn starts a step, for progress, traces and recovery. */
   onStep?: (step: RealUiStep, pending: PendingStep) => void;
+  /** The run's model, by MCPJam's id; the chat is set to it where the module can. */
+  modelId?: string;
   /** Called the moment the prompt is about to be sent. */
   beforeSend?: () => void;
 };
@@ -89,6 +91,10 @@ export type RealUiTurnResult = {
   finishedSignals: string[];
   /** The prompt was found already sent by an earlier attempt. */
   resumed: boolean;
+  /** The model the chat used, as the site names it, where the module reads one. */
+  model?: string;
+  /** The chat was set to the run's model, rather than left as it opened. */
+  modelPinned?: true;
 };
 
 const STEP_TIMEOUT_MS = 60_000;
@@ -131,6 +137,8 @@ export async function driveRealUiTurn(
 
     let conversationUrl: string | undefined;
     let resumed = false;
+    let model: string | undefined;
+    let modelPinned = false;
     // When the send began, for a send journaled before its chat was known.
     let sentWithoutChatAt: string | undefined;
     const journaled = await input.journal.read(input.turnKey);
@@ -164,6 +172,7 @@ export async function driveRealUiTurn(
     } else {
       enter("new_chat");
       await module.openNewChat(driver, ctx);
+      ({ model, pinned: modelPinned } = await chatModel(module, driver, input.modelId, ctx));
       enter("enable_connector");
       for (const connector of input.connectors) {
         await module.enableConnector(driver, connector.name, ctx);
@@ -267,7 +276,15 @@ export async function driveRealUiTurn(
       conversationUrl,
       ctx,
     );
-    return { account, conversation, approvalsAnswered, finishedSignals, resumed };
+    return {
+      account,
+      conversation,
+      approvalsAnswered,
+      finishedSignals,
+      resumed,
+      ...(model ? { model } : {}),
+      ...(modelPinned ? { modelPinned: true as const } : {}),
+    };
   } catch (error) {
     const typed = asRealUiError(error, step);
     // Once the click may have happened, a page that reads as changed, or a
@@ -281,6 +298,27 @@ export async function driveRealUiTurn(
         : typed.failure;
     throw new RealUiError(failure, typed.pendingStep ?? pending);
   }
+}
+
+/**
+ * Sets a new chat to the run's model when the site offers it by name, and
+ * says which model the chat has. A model the site has no name for (another
+ * vendor's) leaves the chat as it opened, and the turn records that one.
+ */
+async function chatModel(
+  module: RealUiPageModule,
+  driver: PageDriver,
+  modelId: string | undefined,
+  ctx: { signal?: AbortSignal; timeoutMs: number },
+): Promise<{ model?: string; pinned: boolean }> {
+  if (!module.currentModel) return { pinned: false };
+  const wanted = modelId ? module.modelNameFor?.(modelId) : undefined;
+  if (wanted && module.selectModel) {
+    await module.selectModel(driver, wanted, ctx);
+    return { model: wanted, pinned: true };
+  }
+  const shown = await module.currentModel(driver);
+  return { ...(shown ? { model: shown } : {}), pinned: false };
 }
 
 /** Every failure of a turn as a typed failure of the step it happened in. */

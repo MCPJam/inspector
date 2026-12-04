@@ -74,6 +74,76 @@ const CHECKS: SiteChecks = { challengeSelectors: [CHALLENGE], appSelectors: [COM
 export const MCPJAM_CONNECTOR_PREFIX = "MCPJam";
 const MCPJAM_NAME = `${MCPJAM_CONNECTOR_PREFIX} (?:.+ )?[0-9a-f]{8}`;
 const isMcpjamName = (name: string) => new RegExp(`^${MCPJAM_NAME}$`).test(name);
+const regexText = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+/** The composer's model picker; its text is the model's name, then the effort. */
+const MODEL_PICKER = '[data-testid="model-selector-dropdown"]';
+const MODEL_NAME = /\b(?:Fable|Opus|Sonnet|Haiku) \d+(?:\.\d+)?\b/;
+const MORE_MODELS = "role=menuitem[name=/^More models/]";
+
+/**
+ * claude.ai's name for an Anthropic model id: `claude-opus-5-5` (with or
+ * without a provider prefix or a date) is "Opus 5.5". Older ids that put the
+ * version first (`claude-3-5-sonnet`) have no name here.
+ */
+export function claudeWebModelName(modelId: string): string | undefined {
+  const match = /(?:^|\/)claude-(fable|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(modelId);
+  if (!match) return undefined;
+  const family = match[1]!;
+  const version = match[3] ? `${match[2]}.${match[3]}` : match[2];
+  return `${family[0]!.toUpperCase()}${family.slice(1)} ${version}`;
+}
+
+async function pickedModel(driver: PageDriver): Promise<string | undefined> {
+  return MODEL_NAME.exec((await driver.readText(MODEL_PICKER)) ?? "")?.[0];
+}
+
+/** Waits for `selector` for a short while; false when it doesn't show. */
+async function showsSoon(driver: PageDriver, selector: string, ctx: StepContext): Promise<boolean> {
+  try {
+    await driver.waitFor(async () => (await driver.readText(selector)) !== undefined, {
+      timeoutMs: Math.min(ctx.timeoutMs, 5_000),
+      signal: ctx.signal,
+      what: "the model menu",
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof PageDriverError && error.code === "timeout") return false;
+    throw error;
+  }
+}
+
+async function selectClaudeModel(driver: PageDriver, name: string, ctx: StepContext): Promise<void> {
+  await waitVisible(driver, MODEL_PICKER, ctx, "the model picker", "new_chat");
+  if ((await pickedModel(driver)) === name) return;
+  const item = `role=menuitemradio[name=/^${regexText(name)}\\b/]`;
+  await driver.click(MODEL_PICKER);
+  let found = await showsSoon(driver, item, ctx);
+  if (!found && (await driver.readText(MORE_MODELS)) !== undefined) {
+    await driver.press("ArrowRight", MORE_MODELS);
+    found = await showsSoon(driver, item, ctx);
+  }
+  if (!found) {
+    await driver.press("Escape");
+    await driver.press("Escape");
+    throw pageChanged("new_chat", `claude.ai's model menu doesn't offer ${name}, the run's model. Pick a model it offers, then run again.`);
+  }
+  await driver.click(item);
+  try {
+    await driver.waitFor(async () => (await pickedModel(driver)) === name, {
+      timeoutMs: Math.min(ctx.timeoutMs, 10_000),
+      signal: ctx.signal,
+      what: `the chat to switch to ${name}`,
+    });
+  } catch (error) {
+    if (!(error instanceof PageDriverError && error.code === "timeout")) throw error;
+    throw new RealUiError({
+      kind: "plan_limit",
+      step: "new_chat",
+      message: `claude.ai didn't switch this chat to ${name}, the run's model; this account's plan may not include it. Nothing was sent.`,
+    });
+  }
+}
 
 /**
  * claude.ai saves a connector's tool use as `mcp__<connector name, spaces as
@@ -465,6 +535,10 @@ export const claudeWebPageModule: RealUiPageModule = {
       throw pageChanged("new_chat", "claude.ai did not open an empty chat.");
     }
   },
+
+  modelNameFor: claudeWebModelName,
+  currentModel: pickedModel,
+  selectModel: selectClaudeModel,
 
   async enableConnector(driver, name, ctx) {
     const toggle = `role=menuitemcheckbox[name="${cssString(name)}"]`;

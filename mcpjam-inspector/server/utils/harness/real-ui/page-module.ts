@@ -144,6 +144,19 @@ export interface RealUiPageModule {
     keep?: readonly string[],
   ): Promise<void>;
   openNewChat(driver: PageDriver, ctx: StepContext): Promise<void>;
+  /**
+   * The vendor's name for a model MCPJam names by id ("claude-opus-5-5" is
+   * claude.ai's "Opus 5.5"), or undefined for a model the site doesn't offer
+   * by that name. Absent where the module can't pick a chat's model.
+   */
+  modelNameFor?(modelId: string): string | undefined;
+  /** The model the open chat is set to, as the site names it. */
+  currentModel?(driver: PageDriver): Promise<string | undefined>;
+  /**
+   * Sets the open chat to `name` and resolves once the site shows it; stops
+   * the turn when the site doesn't offer it or won't switch to it.
+   */
+  selectModel?(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
   enableConnector(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
   /** Sends `prompt` once; resolves with the chat it landed in, when known. */
   send(

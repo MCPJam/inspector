@@ -233,6 +233,7 @@ export async function runWebClientHarnessTurn(
       projectId: options.projectId!,
       serverIds,
       prompt: lastUserText(messages),
+      modelId: options.modelId,
       runId,
       turnId,
       ...(options.evalIterationId ? { iterationId: options.evalIterationId } : {}),
@@ -285,6 +286,10 @@ export async function runWebClientHarnessTurn(
     // Another replica's late frames are drained before the turn is told.
     await watch.close();
     const calls = withTurnCalls(result.toolCalls, watch.calls());
+    // The vendor's name for the model its chat used, where the turn couldn't
+    // set the run's own (a model the site has no name for).
+    const modelId =
+      result.ok && result.page.model && !result.page.modelPinned ? result.page.model : options.modelId;
     const traceOf = (failed: boolean): PersistedTurnTrace => ({
       ...inspectorDiscoveryRunMetadata(undefined, true),
       turnId: result.turnId,
@@ -297,11 +302,11 @@ export async function runWebClientHarnessTurn(
         startedAt: result.startedAt,
         endedAt: result.endedAt,
         promptIndex,
-        modelId: options.modelId,
+        modelId,
         failed,
       }),
       finishReason: failed ? "error" : "stop",
-      modelId: options.modelId,
+      modelId,
     });
     // A Stop ends the turn as the person's, whatever the page was doing.
     if (!result.ok && options.abortSignal?.aborted) return { messageHistory: messages, aborted: true };

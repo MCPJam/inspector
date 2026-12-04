@@ -390,6 +390,26 @@ inChromium("driveRealUiTurn on the fixture vendor", { timeout: 90_000 }, () => {
     expect(vendor.sends).toEqual([]);
   });
 
+  it("sets a new chat to the run's model before sending, and records the model either way", async () => {
+    const picked: string[] = [];
+    const fixture = createFixtureWebPageModule(vendor.url);
+    const module: RealUiPageModule = {
+      ...fixture,
+      modelNameFor: (id) => (id === "claude-opus-5-5" ? "Opus 5.5" : undefined),
+      currentModel: async () => "Haiku 5.5",
+      selectModel: async (_driver, name) => {
+        picked.push(name);
+      },
+    };
+    const pinned = await turn(await signedInDriver(), createMemorySendJournal(), { module, modelId: "claude-opus-5-5" });
+    expect(picked).toEqual(["Opus 5.5"]);
+    expect(pinned).toMatchObject({ model: "Opus 5.5", modelPinned: true });
+    const shown = await turn(await signedInDriver(), createMemorySendJournal(), { module, modelId: "gpt-5" });
+    expect(picked).toEqual(["Opus 5.5"]);
+    expect(shown.model).toBe("Haiku 5.5");
+    expect(shown.modelPinned).toBeUndefined();
+  });
+
   it("does not click send when the run is stopped while the send is recorded", async () => {
     const stop = new AbortController();
     const module = countingSends();
