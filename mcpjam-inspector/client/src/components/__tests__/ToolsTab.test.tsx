@@ -10,6 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { ToolsTab } from "../ToolsTab";
 import { ProjectScopedToolsTab } from "../tools/ProjectScopedToolsTab";
+import { WebApiError } from "@/lib/apis/web/base";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
 
 function deferred<T>() {
@@ -622,7 +623,9 @@ describe("ToolsTab", () => {
     mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
     mockGetToolExecutionResultApi
       .mockResolvedValueOnce({ status: "pending" })
-      .mockRejectedValueOnce(new Error("Transient result read failure"))
+      .mockRejectedValueOnce(
+        new WebApiError(503, null, "Transient result read failure"),
+      )
       .mockResolvedValueOnce({
         status: "completed",
         result: { content: [{ type: "text", text: "Table booked after expiry" }] },
