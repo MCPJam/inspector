@@ -16,6 +16,7 @@ const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const MAX_ACTOR_BYTES = 16 * 1024 * 1024;
 const MAX_RECORDS = 16;
 const MAX_ACTOR_RECORDS = 2;
+const MAX_INTERRUPTED_RECEIPTS = 256;
 export type CompletedTurnOwner = { subject: string; projectId: string };
 export function retryableIngest(outcome: PersistChatOutcome): boolean {
   if (outcome.outcome !== "failed") return false;
@@ -82,10 +83,8 @@ export class CompletedTurnPersistence {
     owner: InterruptedTurnOwner, outcome: PersistChatOutcome, lease?: InterruptedTurnLease, local?: LocalSettlement,
   ) {
     const key = JSON.stringify([owner.subject, owner.projectId, owner.chatSessionId, owner.turnId]);
-    for (const [id, entry] of this.interrupted) {
-      if (!entry.local?.active && entry.expiresAt <= Date.now()) this.interrupted.delete(id);
-    }
-    if (this.interrupted.size >= 256 && !this.interrupted.has(key)) {
+    this.pruneInterrupted();
+    if (this.interrupted.size >= MAX_INTERRUPTED_RECEIPTS && !this.interrupted.has(key)) {
       const oldest = [...this.interrupted].find(([, entry]) => !entry.local?.release);
       if (oldest) this.interrupted.delete(oldest[0]);
     }
@@ -161,6 +160,13 @@ export class CompletedTurnPersistence {
     return entry && (entry.local?.active || entry.expiresAt > Date.now()) ? entry : undefined;
   }
 
+  private pruneInterrupted() {
+    const now = Date.now();
+    for (const [id, entry] of this.interrupted) {
+      if (!entry.local?.active && entry.expiresAt <= now) this.interrupted.delete(id);
+    }
+  }
+
   register(
     owner: CompletedTurnOwner,
     body: string,
@@ -169,6 +175,11 @@ export class CompletedTurnPersistence {
     interrupted = false,
   ): string | undefined {
     if (HOSTED_MODE) return createCompletedTurnTicket({ ...owner, chatSessionId, turnId }, body, interrupted);
+    if (this.interrupted.size >= MAX_INTERRUPTED_RECEIPTS) {
+      this.pruneInterrupted();
+      if ([...this.interrupted.values()].filter((entry) => entry.local?.release).length >= MAX_INTERRUPTED_RECEIPTS)
+        return;
+    }
     const bytes = Buffer.byteLength(body);
     const records = [...this.records.values()];
     const own = records.filter((record) => record.subject === owner.subject);
