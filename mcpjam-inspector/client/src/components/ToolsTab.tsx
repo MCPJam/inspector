@@ -41,6 +41,11 @@ import {
   type CompletedToolExecutionHandler,
 } from "@/hooks/use-tool-execution-result-recovery";
 import {
+  matchesElicitationExecution,
+  type ToolExecutionContext,
+} from "./tools/active-elicitation";
+import { trackCreatedToolTask } from "./tools/track-created-tool-task";
+import {
   useToolElicitationResponse,
   type ElicitationResponseHandler,
 } from "@/hooks/use-tool-elicitation-response";
@@ -48,6 +53,7 @@ import {
   executeToolApi,
   getToolElicitationStatusApi,
   listTools,
+  type ToolExecutionResultResponse,
   type ToolExecutionResponse,
   type TaskOptions,
   type ServedFromCache,
@@ -57,7 +63,7 @@ import {
   getTaskCapabilities,
   type TasksSupport,
 } from "@/lib/apis/mcp-tasks-api";
-import { getTrackedTaskScope, trackTask } from "@/lib/task-tracker";
+import { getTrackedTaskScope } from "@/lib/task-tracker";
 import { validateToolOutput } from "@/lib/schema-utils";
 import {
   driveScopeStepUpFromChallenge,
@@ -270,8 +276,8 @@ export function ToolsTab({
     },
     [activeElicitationRef],
   );
-  const checkActiveElicitation = useCallback(() => {
-    retrievePendingExecutionResults();
+  const checkActiveElicitation = useCallback((signal?: AbortSignal) => {
+    retrievePendingExecutionResults(signal);
     const current = activeElicitationRef.current;
     if (!current) return;
     void getToolElicitationStatusApi(current.executionId, current.requestId)
@@ -283,13 +289,16 @@ export function ToolsTab({
           latest.requestId === current.requestId
         ) {
           setElicitationExpired(true);
-          void retrieveExecutionResult(current.executionId);
+          void retrieveExecutionResult(current.executionId, signal);
         }
       })
       .catch(() => {
-        loggerRef.current.warn("Could not check pending elicitation status", {
-          requestId: current.requestId,
-        });
+        loggerRef.current.warn(
+          "Couldn't check the tool request status. Reconnect to retry.",
+          {
+            requestId: current.requestId,
+          },
+        );
       });
   }, [
     activeElicitationRef,
@@ -820,27 +829,8 @@ export function ToolsTab({
   // its per-execution record. A single shared ref here was a bug — a second
   // execution started while an elicitation was pending overwrote it, so the
   // resumed first execution's task was filed under the second call's scope.
-  const trackCreatedTask = (
-    response: Extract<ToolExecutionResponse, { status: "task_created" }>,
-    toolName: string,
-    scopeAtCall: string | undefined,
-  ) => {
-    if (!serverName) return;
-    const { task } = response;
-    trackTask({
-      taskId: task.taskId,
-      serverId: serverName,
-      wire: response.wire ?? (tasksWire === "none" ? "legacy" : tasksWire),
-      createdAt: task.createdAt,
-      toolName,
-      primitiveType: "tool",
-      primitiveName: toolName,
-      ...(scopeAtCall !== undefined ? { scope: scopeAtCall } : {}),
-    });
-  };
-
   const handleExecutionResponse = (
-    response: ToolExecutionResponse,
+    response: ToolExecutionResponse | ToolExecutionResultResponse,
     toolName: string,
     scopeAtCall: string | undefined,
     replayDescriptor?: DirectScopeStepUpReplayDescriptor,
@@ -848,14 +838,26 @@ export function ToolsTab({
       pendingReplay?: PendingDirectScopeStepUpReplay;
       outputSchema?: Tool["outputSchema"];
       executionGeneration?: number;
+      executionContext?: ToolExecutionContext;
     },
   ) => {
     const isStaleExecution =
-      options?.executionGeneration !== undefined &&
-      options.executionGeneration !== executionGenerationRef.current;
+      (options?.executionGeneration !== undefined &&
+        options.executionGeneration !== executionGenerationRef.current) ||
+      (options?.executionContext?.serverId !== undefined &&
+        options.executionContext.serverId !== serverName);
     if (isStaleExecution) {
       if ("status" in response && response.status === "task_created") {
-        trackCreatedTask(response, toolName, scopeAtCall);
+        trackCreatedToolTask(
+          response,
+          options?.executionContext ?? {
+            executionGeneration: options?.executionGeneration ?? 0,
+            serverId: serverName,
+            tasksWire,
+            toolName,
+            scope: scopeAtCall,
+          },
+        );
       }
       return;
     }
@@ -865,8 +867,16 @@ export function ToolsTab({
         : null;
 
     if ("result" in response && response.status === "completed") {
-      setActiveElicitation(null);
-      setElicitationExpired(false);
+      const preserveExpiredElicitation =
+        elicitationExpired &&
+        matchesElicitationExecution(
+          activeElicitationRef.current,
+          options?.executionContext,
+        );
+      if (!preserveExpiredElicitation) {
+        setActiveElicitation(null);
+        setElicitationExpired(false);
+      }
       setResponseDurationMs(durationMs);
       const callResult = response.result;
       setResult(callResult);
@@ -895,28 +905,39 @@ export function ToolsTab({
       return;
     }
 
+    if ("status" in response && response.status === "result_too_large") {
+      setResponseDurationMs(response.durationMs);
+      setNormalizedError(null);
+      setError(
+        `The tool result exceeded the ${Math.floor(response.maxBytes / (1024 * 1024))} MiB limit and could not be kept. The tool was not rerun.`,
+      );
+      return;
+    }
+
     if ("status" in response && response.status === "elicitation_required") {
       const executionGeneration =
-        options?.executionGeneration ?? executionGenerationRef.current;
-      trackExecutionResult(response.executionId, {
-        executionGeneration,
-        toolName,
-        scope: scopeAtCall,
-        outputSchema: tools[toolName]?.outputSchema,
-      });
-      setResponseDurationMs(durationMs);
-      setElicitationExpired(false);
-      setActiveElicitation({
+        options?.executionGeneration ??
+        options?.executionContext?.executionGeneration ??
+        executionGenerationRef.current;
+      const executionContext = {
+        ...options?.executionContext,
         executionId: response.executionId,
         requestId: response.requestId,
         executionGeneration,
+        serverId: options?.executionContext?.serverId ?? serverName,
+        tasksWire: options?.executionContext?.tasksWire ?? tasksWire,
+        toolName,
+        outputSchema:
+          options?.executionContext?.outputSchema ?? tools[toolName]?.outputSchema,
+        scope: scopeAtCall,
+      };
+      trackExecutionResult(executionContext);
+      setResponseDurationMs(durationMs);
+      setElicitationExpired(false);
+      setActiveElicitation({
+        ...executionContext,
         request: response.request,
         timestamp: response.timestamp,
-        toolName,
-        outputSchema: tools[toolName]?.outputSchema,
-        // Rides on the record so the resume files any task_created under the
-        // originating call's scope.
-        ...(scopeAtCall !== undefined ? { scope: scopeAtCall } : {}),
       });
       checkActiveElicitation();
       return;
@@ -931,7 +952,16 @@ export function ToolsTab({
       // count doesn't prematurely throw a later legitimate step-up.
       resetStepUpOnSuccess(toolName, replayDescriptor);
 
-      trackCreatedTask(response, toolName, scopeAtCall);
+      trackCreatedToolTask(
+        response,
+        options?.executionContext ?? {
+          executionGeneration: options?.executionGeneration ?? 0,
+          serverId: serverName,
+          tasksWire,
+          toolName,
+          scope: scopeAtCall,
+        },
+      );
 
       logger.info("Background task created", {
         toolName,
@@ -1055,7 +1085,13 @@ export function ToolsTab({
   };
 
   lateResultHandlerRef.current = (execution, response) => {
-    if (execution.executionGeneration !== executionGenerationRef.current) return;
+    if (
+      execution.executionGeneration !== executionGenerationRef.current ||
+      execution.serverId !== serverName ||
+      (activeElicitationRef.current?.executionId === execution.executionId &&
+        activeElicitationRef.current.requestId !== execution.requestId)
+    )
+      return;
     handleExecutionResponse(
       response,
       execution.toolName,
@@ -1064,6 +1100,7 @@ export function ToolsTab({
       {
         outputSchema: execution.outputSchema,
         executionGeneration: execution.executionGeneration,
+        executionContext: execution,
       },
     );
   };
@@ -1076,6 +1113,7 @@ export function ToolsTab({
       {
         outputSchema: elicitation.outputSchema,
         executionGeneration: elicitation.executionGeneration,
+        executionContext: elicitation,
       },
     );
 
@@ -1097,6 +1135,15 @@ export function ToolsTab({
     if (pending.descriptor.kind !== "tool") return;
     const descriptor = pending.descriptor;
     const executionGeneration = ++executionGenerationRef.current;
+    const scopeAtReplay = getTrackedTaskScope();
+    const executionContext: ToolExecutionContext = {
+      executionGeneration,
+      serverId: descriptor.serverName,
+      tasksWire,
+      toolName: descriptor.toolName,
+      scope: scopeAtReplay,
+      outputSchema: tools[descriptor.toolName]?.outputSchema,
+    };
     traceChatAuthRecovery("direct_resume", {
       toolCallId: pending.callId,
       projectId: pending.projectId,
@@ -1120,9 +1167,9 @@ export function ToolsTab({
         handleExecutionResponse(
           response,
           descriptor.toolName,
-          getTrackedTaskScope(),
+          scopeAtReplay,
           descriptor,
-          { pendingReplay: pending, executionGeneration },
+          { pendingReplay: pending, executionGeneration, executionContext },
         );
       })
       .catch((error) => {
@@ -1190,6 +1237,14 @@ export function ToolsTab({
     }
 
     const executionGeneration = ++executionGenerationRef.current;
+    const executionContext: ToolExecutionContext = {
+      executionGeneration,
+      serverId: serverName,
+      tasksWire,
+      toolName: selectedTool,
+      scope: scopeAtCall,
+      outputSchema: tools[selectedTool]?.outputSchema,
+    };
     setToolCallRunning(true);
     setError("");
     setNormalizedError(null);
@@ -1239,7 +1294,7 @@ export function ToolsTab({
         parameters: params,
         ...(taskOptions ? { taskOptions } : {}),
         ...(allowTaskResult !== undefined ? { allowTaskResult } : {}),
-      }, { executionGeneration });
+      }, { executionGeneration, executionContext });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error";
       logger.error("Tool execution network error", {
@@ -1542,6 +1597,7 @@ export function ToolsTab({
         onResponse={async (action, parameters) => {
           if (elicitationExpired) {
             if (action === "cancel") {
+              resetElicitationLoading(activeElicitationRef.current?.requestId);
               setActiveElicitation(null);
               setElicitationExpired(false);
             }

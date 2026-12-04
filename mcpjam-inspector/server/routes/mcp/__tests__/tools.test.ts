@@ -8,6 +8,9 @@ import {
   type MockMCPClientManager,
 } from "./helpers/index.js";
 import type { Hono } from "hono";
+import { SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client";
+import { parseChallengeHeader } from "@mcpjam/sdk";
+import { recordConnectionEffectiveAuth } from "../../../utils/connection-effective-auth.js";
 
 const mockBroadcastElicitation = vi.hoisted(() => vi.fn());
 vi.mock("../elicitation.js", async (importOriginal) => ({
@@ -311,6 +314,55 @@ describe("POST /api/mcp/tools/execute", () => {
       expect(manager.clearElicitationHandler).toHaveBeenCalledTimes(1);
     });
 
+    it("does not rebroadcast a terminal failure returned by response HTTP", async () => {
+      type Result = { content: { type: "text"; text: string }[] };
+      let failExecution!: (error: Error) => void;
+      manager.executeTool.mockImplementation(
+        () =>
+          new Promise<Result>((_resolve, reject) => {
+            failExecution = reject;
+          }),
+      );
+      const ownerSession = "tab-response-error";
+      const executeResponsePromise = app.request("/api/mcp/tools/execute", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-MCP-Tools-Session": ownerSession,
+        },
+        body: JSON.stringify({ serverId: "test-server", toolName: "book_table" }),
+      });
+      await vi.waitFor(() => expect(manager.setElicitationHandler).toHaveBeenCalled());
+      const handler = manager.setElicitationHandler.mock.calls[0][1];
+      const pendingAnswer = handler({ message: "Choose a date" });
+      const executeResponse = await executeResponsePromise;
+      const { data } = await expectJson(executeResponse);
+      expect(executeResponse.status).toBe(202);
+
+      const responsePromise = postJson(app, "/api/mcp/tools/respond", {
+        executionId: data.executionId,
+        requestId: data.requestId,
+        response: { action: "accept", content: { date: "2027-01-15" } },
+      });
+      await expect(pendingAnswer).resolves.toMatchObject({ action: "accept" });
+      failExecution(new Error("tool failed after response"));
+      const response = await responsePromise;
+      expect(response.status).toBe(500);
+      await expectJson(response);
+
+      expect(mockBroadcastElicitation).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "tool_execution_finished",
+          executionId: data.executionId,
+        }),
+      );
+      const cachedResult = await app.request(
+        `/api/mcp/tools/execution/${data.executionId}/result`,
+        { headers: { "X-MCP-Tools-Session": ownerSession } },
+      );
+      expect(cachedResult.status).toBe(404);
+    });
+
     it("returns a late terminal result only to its originating tool session", async () => {
       type Result = { content: { type: "text"; text: string }[] };
       let finishExecution!: (result: Result) => void;
@@ -380,6 +432,9 @@ describe("POST /api/mcp/tools/execute", () => {
           }),
       );
       const ownerSession = "tab-error-owner";
+      const challengeHeader =
+        'Bearer error="invalid_token", scope="orders:read"';
+      recordConnectionEffectiveAuth(manager, "test-server", "discover");
       const executeResponsePromise = app.request("/api/mcp/tools/execute", {
         method: "POST",
         headers: {
@@ -400,7 +455,16 @@ describe("POST /api/mcp/tools/execute", () => {
       const { data } = await expectJson(executeResponse);
       expect(executeResponse.status).toBe(202);
 
-      failExecution(new Error("Tool failed after the form expired"));
+      failExecution(
+        new SdkHttpError(
+          SdkErrorCode.ClientHttpAuthentication,
+          "Tool failed after the form expired",
+          {
+            status: 401,
+            authChallenge: parseChallengeHeader(challengeHeader),
+          },
+        ),
+      );
       await expect(pendingAnswer).rejects.toThrow("Execution finished");
       await vi.waitFor(() => {
         expect(mockBroadcastElicitation).toHaveBeenCalledWith({
@@ -417,6 +481,11 @@ describe("POST /api/mcp/tools/execute", () => {
       expect(await ownerResponse.json()).toMatchObject({
         status: "failed",
         error: "Tool failed after the form expired",
+        authChallenge: {
+          source: "http_401",
+          requiredScope: "orders:read",
+          effectiveAuth: "discover",
+        },
       });
 
       const otherTabResponse = await app.request(resultPath, {
@@ -458,9 +527,13 @@ describe("POST /api/mcp/tools/execute", () => {
       const firstResponse = await firstExecution;
       await expectJson(firstResponse);
 
-      const secondExecution = postJson(app, "/api/mcp/tools/execute", {
-        serverId: "test-server",
-        toolName: "book_table",
+      const secondExecution = app.request("/api/mcp/tools/execute", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-MCP-Tools-Session": "tab-owner-b",
+        },
+        body: JSON.stringify({ serverId: "test-server", toolName: "book_table" }),
       });
       await vi.waitFor(() => {
         expect(manager.setElicitationHandler).toHaveBeenCalledTimes(2);
@@ -475,8 +548,14 @@ describe("POST /api/mcp/tools/execute", () => {
       expect(manager.clearElicitationHandler).not.toHaveBeenCalled();
       const statusResponse = await app.request(
         `/api/mcp/tools/execution/${secondData.executionId}/elicitation/${secondData.requestId}/status`,
+        { headers: { "X-MCP-Tools-Session": "tab-owner-b" } },
       );
       expect(await statusResponse.json()).toEqual({ pending: true });
+      const foreignStatusResponse = await app.request(
+        `/api/mcp/tools/execution/${secondData.executionId}/elicitation/${secondData.requestId}/status`,
+        { headers: { "X-MCP-Tools-Session": "tab-owner-a" } },
+      );
+      expect(await foreignStatusResponse.json()).toEqual({ pending: false });
 
       const responsePromise = postJson(app, "/api/mcp/tools/respond", {
         executionId: secondData.executionId,

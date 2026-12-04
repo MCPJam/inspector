@@ -3,10 +3,12 @@ import { describeError } from "@mcpjam/sdk";
 import { Hono } from "hono";
 import {
   connectionEffectiveAuth,
+  readAuthChallenge,
   stampErrorAuthChallenge,
   toolResultAuthChallengeFields,
 } from "../../utils/connection-effective-auth.js";
 import {
+  extractInsufficientScopeChallenge,
   jsonError,
   serializeMcpError,
 } from "../../utils/mcp-error-serialize.js";
@@ -20,11 +22,15 @@ export type TerminalExecutionResult =
       error: string;
       normalized: ReturnType<typeof describeError>;
       durationMs: number;
+      authChallenge?: ReturnType<typeof readAuthChallenge>;
+      insufficientScope?: ReturnType<typeof extractInsufficientScopeChallenge>;
     };
 
 export type CompletedExecutionResult = {
   ownerSession: string;
-  response: TerminalExecutionResult;
+  response:
+    | TerminalExecutionResult
+    | { status: "result_too_large"; maxBytes: number; durationMs: number };
   serverId: string;
   toolName: string;
 };
@@ -46,14 +52,35 @@ export type FinishedExecutionContext = {
 
 const RESULT_RETENTION_MS = 5 * 60 * 1000;
 const MAX_RESULTS = 100;
+export const MAX_RETAINED_RESULT_BYTES = 8 * 1024 * 1024;
+type CachedResult = CompletedExecutionResult & {
+  expiresAt: number;
+  bytes: number;
+};
 const results = new Map<
   string,
-  CompletedExecutionResult & { expiresAt: number }
+  CachedResult
 >();
+let retainedBytes = 0;
+
+function removeResult(executionId: string) {
+  const entry = results.get(executionId);
+  if (!entry) return;
+  results.delete(executionId);
+  retainedBytes -= entry.bytes;
+}
+
+function serializedBytes(value: unknown) {
+  try {
+    return Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
 
 function pruneExpiredResults(now = Date.now()) {
   for (const [executionId, entry] of results) {
-    if (entry.expiresAt <= now) results.delete(executionId);
+    if (entry.expiresAt <= now) removeResult(executionId);
   }
 }
 
@@ -63,12 +90,36 @@ export function storeCompletedExecutionResult(
 ) {
   const now = Date.now();
   pruneExpiredResults(now);
-  results.set(executionId, { ...result, expiresAt: now + RESULT_RETENTION_MS });
-  while (results.size > MAX_RESULTS) {
+  removeResult(executionId);
+  const originalBytes = serializedBytes(result);
+  const storedResult: CompletedExecutionResult =
+    originalBytes > MAX_RETAINED_RESULT_BYTES
+      ? {
+          ownerSession: result.ownerSession,
+          response: {
+            status: "result_too_large",
+            maxBytes: MAX_RETAINED_RESULT_BYTES,
+            durationMs: result.response.durationMs,
+          },
+          serverId: "",
+          toolName: "",
+        }
+      : result;
+  const bytes = serializedBytes(storedResult);
+  while (
+    results.size >= MAX_RESULTS ||
+    retainedBytes + bytes > MAX_RETAINED_RESULT_BYTES
+  ) {
     const oldestExecutionId = results.keys().next().value;
     if (oldestExecutionId === undefined) break;
-    results.delete(oldestExecutionId);
+    removeResult(oldestExecutionId);
   }
+  results.set(executionId, {
+    ...storedResult,
+    expiresAt: now + RESULT_RETENTION_MS,
+    bytes,
+  });
+  retainedBytes += bytes;
 }
 
 export function getCompletedExecutionResult(
@@ -81,7 +132,7 @@ export function getCompletedExecutionResult(
 }
 
 export function deleteCompletedExecutionResult(executionId: string) {
-  results.delete(executionId);
+  removeResult(executionId);
 }
 
 export function serializeTerminalExecutionError(
@@ -89,11 +140,15 @@ export function serializeTerminalExecutionError(
   durationMs: number,
 ): TerminalExecutionResult {
   const details = serializeMcpError(error);
+  const authChallenge = readAuthChallenge(error);
+  const insufficientScope = extractInsufficientScopeChallenge(error);
   const response: TerminalExecutionResult = {
     status: "failed",
     error: String(details.message ?? error),
     normalized: describeError(error),
     durationMs,
+    ...(authChallenge ? { authChallenge } : {}),
+    ...(insufficientScope ? { insufficientScope } : {}),
   };
   return scrubDeliveredSecretsDeep(response);
 }
@@ -132,6 +187,8 @@ export function publishFinishedExecution(
       toolName: context.toolName,
     });
   }
+  context.finalResult = undefined;
+  context.finalError = undefined;
   broadcast({ type: "tool_execution_finished", executionId: context.id });
 }
 
@@ -151,7 +208,7 @@ export function registerCompletedExecutionResultRoute(
         ? c.json({ status: "pending" }, 202)
         : c.json({ error: "Execution result not found" }, 404);
     }
-    if (completed.response.status === "failed")
+    if (completed.response.status !== "completed")
       return c.json(completed.response);
 
     try {

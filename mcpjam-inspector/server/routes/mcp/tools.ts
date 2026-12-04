@@ -39,7 +39,7 @@ import {
   publishFinishedExecution,
   registerCompletedExecutionResultRoute,
   serializeTerminalExecutionError,
-  type TerminalExecutionResult,
+  type FinishedExecutionContext,
 } from "./completed-execution-results.js";
 
 const tools = new Hono();
@@ -52,22 +52,10 @@ type ElicitationPayload = {
   serverId: string;
 };
 
-type ExecutionContext = {
-  id: string;
-  serverId: string;
+type ExecutionContext = FinishedExecutionContext & {
   handlerToken: symbol;
-  toolName: string;
-  startedAtMs: number;
   execPromise: Promise<ListToolsResult>;
   queue: ElicitationPayload[];
-  ownerSession?: string;
-  elicitationReturned?: boolean;
-  responseInProgress?: boolean;
-  resultDelivered?: boolean;
-  executionFinished?: boolean;
-  finishedEventPublished?: boolean;
-  finalResult?: ListToolsResult;
-  finalError?: TerminalExecutionResult;
   waiter?: (payload: ElicitationPayload) => void;
 };
 
@@ -311,11 +299,16 @@ tools.post("/execute", async (c) => {
     outcome: { result: ListToolsResult } | { error: unknown },
   ) => {
     if ("result" in outcome) context.finalResult = outcome.result;
-    else
+    else {
+      stampErrorAuthChallenge(
+        outcome.error,
+        connectionEffectiveAuth(manager, serverId),
+      );
       context.finalError = serializeTerminalExecutionError(
         outcome.error,
         getExecutionDurationMs(context),
       );
+    }
     context.executionFinished = true;
     resetExecution(context, () => manager.clearElicitationHandler(serverId));
     publishFinishedExecution(context, broadcastElicitation);
@@ -533,6 +526,7 @@ tools.post("/respond", async (c) => {
     resetExecution(context, () =>
       c.mcpClientManager.clearElicitationHandler(context.serverId),
     );
+    if (context.finalError) context.resultDelivered = true;
     publishFinishedExecution(context, broadcastElicitation);
     stampErrorAuthChallenge(
       error,
@@ -544,10 +538,16 @@ tools.post("/respond", async (c) => {
 
 tools.get("/execution/:executionId/elicitation/:requestId/status", (c) => {
   const { executionId, requestId } = c.req.param();
+  const ownerSession = c.req.header("X-MCP-Tools-Session");
+  const context = activeExecutions.get(executionId);
   const pending = pendingResponses.get(requestId);
   return c.json({
     pending:
-      activeExecutions.has(executionId) && pending?.executionId === executionId,
+      Boolean(
+        ownerSession &&
+          context?.ownerSession === ownerSession &&
+          pending?.executionId === executionId,
+      ),
   });
 });
 

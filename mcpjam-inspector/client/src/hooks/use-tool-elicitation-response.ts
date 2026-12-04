@@ -98,7 +98,9 @@ export function useToolElicitationResponse({
         }
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Unknown error";
+          error instanceof Error
+            ? error.message
+            : "Couldn't send the response. Reconnect to retry.";
         logger.error("Error responding to elicitation", {
           requestId: elicitation.requestId,
           action,
@@ -130,7 +132,8 @@ export function useToolElicitationResponse({
     ],
   );
 
-  const resetLoading = useCallback(() => {
+  const resetLoading = useCallback((requestId?: string) => {
+    if (requestId && loadingRequestIdRef.current !== requestId) return;
     loadingRequestIdRef.current = null;
     setLoading(false);
   }, []);

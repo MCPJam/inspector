@@ -18,8 +18,8 @@ type ElicitationExpiredEvent = {
 export function useTaskElicitation(
   enabled: boolean = true,
   onExpired?: (event: ElicitationExpiredEvent) => void,
-  onConnected?: () => void,
-  onExecutionFinished?: (executionId: string) => void,
+  onConnected?: (signal: AbortSignal) => void,
+  onExecutionFinished?: (executionId: string, signal: AbortSignal) => void,
 ) {
   const [elicitation, setElicitation] = useState<TaskElicitationRequest | null>(
     null,
@@ -44,9 +44,10 @@ export function useTaskElicitation(
     }
     if (typeof EventSource === "undefined") return;
 
+    const controller = new AbortController();
     const es = new EventSource(addTokenToUrl("/api/mcp/elicitation/stream"));
     eventSourceRef.current = es;
-    es.onopen = () => onConnectedRef.current?.();
+    es.onopen = () => onConnectedRef.current?.(controller.signal);
 
     es.onmessage = (ev) => {
       try {
@@ -79,7 +80,7 @@ export function useTaskElicitation(
           data?.type === "tool_execution_finished" &&
           typeof data.executionId === "string"
         ) {
-          onExecutionFinishedRef.current?.(data.executionId);
+          onExecutionFinishedRef.current?.(data.executionId, controller.signal);
         }
       } catch {
         // Silently ignore malformed SSE messages
@@ -91,6 +92,7 @@ export function useTaskElicitation(
     };
 
     return () => {
+      controller.abort();
       es.close();
       eventSourceRef.current = null;
     };

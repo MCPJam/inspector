@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useToolExecutionResultRecovery } from "../use-tool-execution-result-recovery";
+import { WebApiError } from "@/lib/apis/web/base";
 
 const { getResult } = vi.hoisted(() => ({ getResult: vi.fn() }));
 
@@ -21,6 +22,10 @@ describe("useToolExecutionResultRecovery", () => {
     getResult.mockReset();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("re-reads once when completion is notified during a pending read", async () => {
     const firstRead = deferred<{ status: "pending" }>();
     const completed = {
@@ -34,7 +39,11 @@ describe("useToolExecutionResultRecovery", () => {
     const handler = vi.fn();
     const handlerRef = { current: handler };
     const execution = {
+      executionId: "execution-1",
+      requestId: "request-1",
       executionGeneration: 1,
+      serverId: "server-1",
+      tasksWire: "none" as const,
       toolName: "book_table",
       scope: "scope-1",
     };
@@ -42,12 +51,15 @@ describe("useToolExecutionResultRecovery", () => {
       useToolExecutionResultRecovery(handlerRef),
     );
 
-    act(() => result.current.trackExecution("execution-1", execution));
+    act(() => result.current.trackExecution(execution));
     let initialRead!: Promise<void>;
     act(() => {
       initialRead = result.current.retrieve("execution-1");
     });
-    act(() => result.current.retrieveAfterNotification("execution-1"));
+    const notification = new AbortController();
+    act(() =>
+      result.current.retrieveAfterNotification("execution-1", notification.signal),
+    );
 
     expect(getResult).toHaveBeenCalledTimes(1);
     await act(async () => {
@@ -56,9 +68,166 @@ describe("useToolExecutionResultRecovery", () => {
     });
 
     expect(getResult).toHaveBeenCalledTimes(2);
-    expect(getResult).toHaveBeenNthCalledWith(1, "execution-1");
-    expect(getResult).toHaveBeenNthCalledWith(2, "execution-1");
+    expect(getResult).toHaveBeenNthCalledWith(
+      1,
+      "execution-1",
+      expect.any(AbortSignal),
+    );
+    expect(getResult).toHaveBeenNthCalledWith(
+      2,
+      "execution-1",
+      expect.any(AbortSignal),
+    );
     expect(handler).toHaveBeenCalledWith(execution, completed);
     expect(result.current.pendingCount).toBe(0);
+  });
+
+  it("uses the current subscription after an earlier signal is aborted", async () => {
+    const firstRead = deferred<{ status: "pending" }>();
+    const completed = {
+      status: "completed" as const,
+      result: { content: [{ type: "text", text: "done" }] },
+    };
+    const secondRead = deferred<typeof completed>();
+    getResult.mockReturnValueOnce(firstRead.promise).mockReturnValueOnce(secondRead.promise);
+    const handler = vi.fn();
+    const { result } = renderHook(() =>
+      useToolExecutionResultRecovery({ current: handler }),
+    );
+    act(() =>
+      result.current.trackExecution({
+        executionId: "execution-reconnect",
+        requestId: "request-reconnect",
+        executionGeneration: 1,
+        serverId: "server-1",
+        tasksWire: "none",
+        toolName: "book_table",
+      }),
+    );
+
+    const previousSubscription = new AbortController();
+    let firstRequest!: Promise<void>;
+    act(() => {
+      firstRequest = result.current.retrieve(
+        "execution-reconnect",
+        previousSubscription.signal,
+        true,
+      );
+    });
+    await act(async () => {
+      firstRead.resolve({ status: "pending" });
+      await firstRequest;
+    });
+    previousSubscription.abort();
+
+    const currentSubscription = new AbortController();
+    let secondRequest!: Promise<void>;
+    act(() => {
+      secondRequest = result.current.retrieve(
+        "execution-reconnect",
+        currentSubscription.signal,
+      );
+    });
+
+    expect(getResult).toHaveBeenCalledTimes(2);
+    expect((getResult.mock.calls[1][1] as AbortSignal).aborted).toBe(false);
+    await act(async () => {
+      secondRead.resolve(completed);
+      await secondRequest;
+    });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries only the result GET after one completion notification", async () => {
+    vi.useFakeTimers();
+    const completed = {
+      status: "completed",
+      result: { content: [{ type: "text", text: "done" }] },
+      durationMs: 12,
+    };
+    getResult
+      .mockRejectedValueOnce(new WebApiError(503, null, "unavailable"))
+      .mockResolvedValueOnce(completed);
+    const handler = vi.fn();
+    const { result } = renderHook(() =>
+      useToolExecutionResultRecovery({ current: handler }),
+    );
+
+    act(() => result.current.trackExecution({
+      executionId: "execution-retry",
+      requestId: "request-retry",
+      executionGeneration: 1,
+      serverId: "server-1",
+      tasksWire: "none",
+      toolName: "book_table",
+    }));
+    const notification = new AbortController();
+    act(() =>
+      result.current.retrieveAfterNotification("execution-retry", notification.signal),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(getResult).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(getResult).toHaveBeenCalledTimes(2);
+    expect(handler).toHaveBeenCalledWith(
+      expect.objectContaining({ executionId: "execution-retry" }),
+      completed,
+    );
+    expect(result.current.pendingCount).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels a scheduled retry on clear and unmount", async () => {
+    vi.useFakeTimers();
+    getResult.mockRejectedValue(new WebApiError(503, null, "unavailable"));
+    const { result, unmount } = renderHook(() =>
+      useToolExecutionResultRecovery({ current: vi.fn() }),
+    );
+    act(() => result.current.trackExecution({
+      executionId: "execution-clear",
+      requestId: "request-clear",
+      executionGeneration: 1,
+      serverId: "server-1",
+      tasksWire: "none",
+      toolName: "book_table",
+    }));
+    act(() => result.current.retrieveAfterNotification("execution-clear"));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => result.current.clearExecution("execution-clear"));
+    expect(vi.getTimerCount()).toBe(0);
+
+    act(() => result.current.trackExecution({
+      executionId: "execution-unmount",
+      requestId: "request-unmount",
+      executionGeneration: 2,
+      serverId: "server-1",
+      tasksWire: "none",
+      toolName: "book_table",
+    }));
+    const unmountSignal = new AbortController();
+    act(() =>
+      result.current.retrieveAfterNotification("execution-unmount", unmountSignal.signal),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    unmountSignal.abort();
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(getResult).toHaveBeenCalledTimes(2);
   });
 });

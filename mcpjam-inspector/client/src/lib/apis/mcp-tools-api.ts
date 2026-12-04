@@ -76,6 +76,8 @@ export type ToolExecutionResponse =
       error: string;
       normalized?: NormalizedError;
       durationMs?: number;
+      insufficientScope?: ToolInsufficientScopeChallenge;
+      authChallenge?: AuthChallengeSignal;
     }
   | {
       status: "elicitation_required";
@@ -121,6 +123,10 @@ export type ToolExecutionResponse =
       /** The HTTP status of the failed request, when one was received. */
       status?: number;
     };
+
+export type ToolExecutionResultResponse =
+  | Extract<ToolExecutionResponse, { status: "completed" | "failed" }>
+  | { status: "result_too_large"; maxBytes: number; durationMs: number };
 
 // SEP-2350 challenge plumbing now lives in the surface-agnostic
 // `insufficient-scope` module (shared by tools / resources / prompts). Re-export
@@ -577,6 +583,7 @@ export async function getToolElicitationStatusApi(
 
   const res = await authFetch(
     `/api/mcp/tools/execution/${encodeURIComponent(executionId)}/elicitation/${encodeURIComponent(requestId)}/status`,
+    { headers: toolsSessionHeaders() },
   );
   if (!res.ok) {
     throw new WebApiError(
@@ -591,8 +598,9 @@ export async function getToolElicitationStatusApi(
 
 export async function getToolExecutionResultApi(
   executionId: string,
+  signal?: AbortSignal,
 ): Promise<
-  | Extract<ToolExecutionResponse, { status: "completed" | "failed" }>
+  | ToolExecutionResultResponse
   | { status: "pending" }
   | null
 > {
@@ -600,7 +608,7 @@ export async function getToolExecutionResultApi(
 
   const res = await authFetch(
     `/api/mcp/tools/execution/${encodeURIComponent(executionId)}/result`,
-    { headers: toolsSessionHeaders() },
+    { headers: toolsSessionHeaders(), ...(signal ? { signal } : {}) },
   );
   if (res.status === 202) return { status: "pending" };
   if (res.status === 404) return null;
@@ -608,13 +616,59 @@ export async function getToolExecutionResultApi(
     throw new WebApiError(
       res.status,
       null,
-      "Couldn't retrieve the tool result. Reconnect to retry.",
+      "Couldn't retrieve the tool result. The tool may have completed; reconnect to check the existing result.",
     );
   }
-  return (await res.json()) as Extract<
-    ToolExecutionResponse,
-    { status: "completed" | "failed" }
-  >;
+  const response: unknown = await res.json();
+  if (!response || typeof response !== "object" || !("status" in response)) {
+    throw new WebApiError(
+      res.status,
+      null,
+      "Couldn't retrieve the tool result. The tool may have completed; reconnect to check the existing result.",
+    );
+  }
+  const body = response as Record<string, unknown>;
+  if (body.status === "pending") return { status: "pending" };
+  if (body.status === "completed" && body.result && typeof body.result === "object") {
+    return narrowCompletedAuthChallenge(
+      body as ToolExecutionResponse,
+    ) as Extract<ToolExecutionResultResponse, { status: "completed" }>;
+  }
+  if (body.status === "failed" && typeof body.error === "string") {
+    const normalized = isNormalizedError(body.normalized)
+      ? body.normalized
+      : undefined;
+    const insufficientScope = parseInsufficientScopeChallenge(
+      body.insufficientScope,
+    );
+    const authChallenge = parseAuthChallenge(body.authChallenge);
+    return {
+      status: "failed",
+      error: body.error,
+      ...(typeof body.durationMs === "number"
+        ? { durationMs: body.durationMs }
+        : {}),
+      ...(normalized ? { normalized } : {}),
+      ...(insufficientScope ? { insufficientScope } : {}),
+      ...(authChallenge ? { authChallenge } : {}),
+    };
+  }
+  if (
+    body.status === "result_too_large" &&
+    typeof body.maxBytes === "number" &&
+    typeof body.durationMs === "number"
+  ) {
+    return {
+      status: "result_too_large",
+      maxBytes: body.maxBytes,
+      durationMs: body.durationMs,
+    };
+  }
+  throw new WebApiError(
+    res.status,
+    null,
+    "Couldn't retrieve the tool result. The tool may have completed; reconnect to check the existing result.",
+  );
 }
 
 export interface ToolsMetadataAggregate {

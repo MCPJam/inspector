@@ -84,6 +84,14 @@ describe("getToolElicitationStatusApi", () => {
       code: null,
       message: "Couldn't check the tool request status. Reconnect to retry.",
     });
+    expect(authFetchMock).toHaveBeenCalledWith(
+      "/api/mcp/tools/execution/exec-1/elicitation/req-1/status",
+      {
+        headers: expect.objectContaining({
+          "X-MCP-Tools-Session": expect.any(String),
+        }),
+      },
+    );
   });
 });
 
@@ -116,7 +124,8 @@ describe("getToolExecutionResultApi", () => {
     );
 
     await executeToolApi("server-1", "book_table", {});
-    await getToolExecutionResultApi("exec/one");
+    const resultSignal = new AbortController().signal;
+    await getToolExecutionResultApi("exec/one", resultSignal);
 
     const expectedSession = toolsSessionHeaders()["X-MCP-Tools-Session"];
     expect(authFetchMock).toHaveBeenCalledWith(
@@ -129,7 +138,10 @@ describe("getToolExecutionResultApi", () => {
     );
     expect(authFetchMock).toHaveBeenCalledWith(
       "/api/mcp/tools/execution/exec%2Fone/result",
-      { headers: { "X-MCP-Tools-Session": expectedSession } },
+      {
+        headers: { "X-MCP-Tools-Session": expectedSession },
+        signal: resultSignal,
+      },
     );
   });
 
@@ -144,7 +156,58 @@ describe("getToolExecutionResultApi", () => {
     expect(error).toMatchObject({
       status: 503,
       code: null,
-      message: "Couldn't retrieve the tool result. Reconnect to retry.",
+      message:
+        "Couldn't retrieve the tool result. The tool may have completed; reconnect to check the existing result.",
+    });
+  });
+
+  it("narrows recovered auth challenges and normalized errors", async () => {
+    authFetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: "completed",
+          result: { content: [] },
+          authChallenge: { malformed: true },
+        }),
+        { status: 200 },
+      ),
+    );
+    const completed = await getToolExecutionResultApi("exec-1");
+    expect(completed).toMatchObject({ status: "completed" });
+    expect(completed).not.toHaveProperty("authChallenge");
+
+    authFetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: "failed",
+          error: "failed",
+          normalized: { malformed: true },
+          insufficientScope: { requiredScope: 1 },
+          authChallenge: { malformed: true },
+        }),
+        { status: 200 },
+      ),
+    );
+    const failed = await getToolExecutionResultApi("exec-2");
+    expect(failed).toEqual({ status: "failed", error: "failed" });
+  });
+
+  it("accepts the explicit oversized-result outcome", async () => {
+    authFetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: "result_too_large",
+          maxBytes: 8 * 1024 * 1024,
+          durationMs: 5,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(getToolExecutionResultApi("exec-oversize")).resolves.toEqual({
+      status: "result_too_large",
+      maxBytes: 8 * 1024 * 1024,
+      durationMs: 5,
     });
   });
 });
