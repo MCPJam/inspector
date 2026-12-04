@@ -5,7 +5,12 @@ import type {
 } from "../types.js";
 import { CHECK_ERAS } from "../types.js";
 import { jsonRpcResult } from "../raw-http.js";
-import { concurrentProbe, PING_ANSWERED_AS_JSON } from "./concurrent-probe.js";
+import {
+  concurrentProbe,
+  listingAnsweredAsJson,
+  PING_ANSWERED_AS_JSON,
+} from "./concurrent-probe.js";
+import { inspectSseStreamMessages } from "./sse-stream-messages.js";
 import {
   blockedResult,
   errorMessage,
@@ -26,7 +31,6 @@ import {
   rawRequest,
   pollingOutcome,
   resumePolledStream,
-  streamAnswersRequest,
   type RawHttpResult,
 } from "../raw-http.js";
 
@@ -52,7 +56,7 @@ export const TRANSPORT_CHECK_METADATA = {
     category: "transport",
     title: "Notification POST Accepted",
     description:
-      "A POST carrying only a JSON-RPC notification is answered with HTTP 202 Accepted and no body.",
+      "An accepted notification-only POST returns HTTP 202 Accepted with no body. An HTTP error leaves acceptance unverified.",
   },
   "get-stream-or-405": {
     id: "get-stream-or-405",
@@ -536,6 +540,7 @@ export async function runTransportChecks(
         ctx.config.protocolVersion ?? DEFAULT_LEGACY_PROTOCOL_VERSION;
       const multiStreamStartedAt = Date.now();
       const probe = concurrentProbe(session.capabilities);
+      const firstRequestId = 1000;
       const settledResponses = await Promise.allSettled(
         Array.from({ length: 3 }).map((_, index) =>
           rawRequest(ctx, {
@@ -546,13 +551,17 @@ export async function runTransportChecks(
               }),
               Accept: "text/event-stream, application/json",
             },
-            body: probe.body(1000 + index),
+            body: probe.body(firstRequestId + index),
+            observeSse: true,
           }).then((response) =>
-            // A polled answer needs a call-back; the three wait at once.
-            resumePolledStream(ctx, response, {
-              sessionId: activeSessionId,
-              protocolVersion: streamVersion,
-            }),
+            // A local deadline is not a server handoff to polling.
+            response.bodyTimedOut
+              ? response
+              : resumePolledStream(ctx, response, {
+                  sessionId: activeSessionId,
+                  protocolVersion: streamVersion,
+                  inspectAllMessages: true,
+                }),
           ),
         ),
       );
@@ -598,8 +607,23 @@ export async function runTransportChecks(
             ),
         );
 
+      const inspection = inspectSseStreamMessages(
+        sseResponses,
+        streamVersion,
+        firstRequestId,
+      );
       const polling = pollingOutcome(sseResponses);
-      if (sseResponses.length === 0) {
+      if ("violation" in inspection) {
+        const { message, ...evidence } = inspection.violation;
+        results.push(
+          failedResult(
+            TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
+            Date.now() - multiStreamStartedAt,
+            message,
+            { ...acceptance, ...evidence },
+          ),
+        );
+      } else if (sseResponses.length === 0) {
         results.push(
           answered === 0 && !anyRequestError
             ? // Every request was turned down with an HTTP status. A server may
@@ -618,21 +642,16 @@ export async function runTransportChecks(
                 `None of the three concurrent requests was accepted (${requestErrors.filter((error) => error !== undefined).length} failed before any HTTP answer), so no stream came back to check.`,
                 { ...acceptance, contentTypes },
               )
-            : probe.capability === undefined
-            ? notApplicableResult(
+            : // Every answer was JSON, which the spec allows ("either"
+              // text/event-stream or application/json), so nothing failed, but
+              // no stream was opened: the rule this check grades is about
+              // streams, and a pass would claim SSE works unseen (catalog 16.S1).
+              notApplicableResult(
                 TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                PING_ANSWERED_AS_JSON,
-                { probeMethod: probe.method, contentTypes },
-              )
-            : passedResult(
-                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                Date.now() - multiStreamStartedAt,
-                {
-                  message:
-                    "Concurrent requests returned JSON responses instead of SSE streams",
-                  contentTypes,
-                  ...acceptance,
-                },
+                probe.capability === undefined
+                  ? PING_ANSWERED_AS_JSON
+                  : listingAnsweredAsJson(probe.method),
+                { ...acceptance, contentTypes },
               ),
         );
       } else if (polling.unreadMessage !== undefined) {
@@ -648,96 +667,61 @@ export async function runTransportChecks(
           ),
         );
       } else {
-        // For the details. Only DELIMITED frames count: a stream cut mid-frame
-        // leaves an unterminated tail, which is not a delivered event.
-        const eventCounts = sseResponses.map(
-          ({ response }) =>
-            response.sse?.filter((event) => event.terminated).length ?? 0,
-        );
-        const readErrors = sseResponses.map(
-          ({ response }) => response.bodyError,
-        );
-        // Only the streams that came back: each must be read to the end and
-        // carry the JSON-RPC response to its own request, not just any event.
-        const unansweredStreams = sseResponses
-          .filter(
-            ({ response, index }) =>
-              !streamAnswersRequest(response.sse, 1000 + index),
-          )
-          .map(({ index }) => index);
-        const allStreamsReadable =
-          readErrors.every((error) => error === undefined) &&
-          unansweredStreams.length === 0;
-
+        const { incompleteMessage, ...evidence } = inspection;
+        const check = TRANSPORT_CHECK_METADATA["server-sse-streams-functional"];
+        const details = {
+          ...acceptance,
+          ...evidence,
+          ...polling.resumedDetail,
+          contentTypes,
+          sseStreamCount: sseResponses.length,
+          sseResponseIndexes: sseResponses.map(({ index }) => index),
+        };
         results.push(
-          allStreamsReadable
-            ? passedResult(
-                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                Date.now() - multiStreamStartedAt,
-                {
-                  eventCounts,
-                  sseStreamCount: sseResponses.length,
-                  ...acceptance,
-                  ...polling.resumedDetail,
-                },
-              )
-            : failedResult(
-                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                Date.now() - multiStreamStartedAt,
-                unansweredStreams.length > 0
-                  ? "One or more concurrent SSE streams ended without the JSON-RPC response to its request"
-                  : "One or more concurrent SSE streams could not be read to the end",
-                {
-                  contentTypes,
-                  ...acceptance,
-                  eventCounts,
-                  unansweredStreams,
-                  readErrors,
-                  sseStreamCount: sseResponses.length,
-                  sseResponseIndexes: sseResponses.map(({ index }) => index),
-                  ...polling.resumedDetail,
-                },
-              ),
+          incompleteMessage
+            ? couldNotRunResult(check, incompleteMessage, details)
+            : passedResult(check, Date.now() - multiStreamStartedAt, details),
         );
       }
     }
     if (selectedCheckIds.has("notification-post-accepted")) {
-      // The notification under test is the one the handshake already sent.
-      // `notifications/initialized` is the one notification every client
-      // sends, so "cannot accept" has no legitimate reading here, and a second
-      // copy would be a notification no conforming client sends.
+      const check = TRANSPORT_CHECK_METADATA["notification-post-accepted"];
       const { response, durationMs } = initialized;
-      const hasBody = response.bodyText !== "";
-      results.push(
-        // A body that could not be read to completion leaves the "no body"
-        // half of the requirement unestablished. Certifying a pass off a
-        // broken read would claim a fact the run never observed, and failing
-        // would blame the server for our own truncated read.
-        response.bodyError !== undefined
-          ? couldNotRunResult(
-              TRANSPORT_CHECK_METADATA["notification-post-accepted"],
-              `Response body could not be read to completion (${response.bodyError}), so "202 Accepted with no body" could not be confirmed`,
-              { status: response.status },
-            )
-          : response.status === 202 && !hasBody
-          ? passedResult(
-              TRANSPORT_CHECK_METADATA["notification-post-accepted"],
-              durationMs,
-              { status: response.status },
-            )
-          : failedResult(
-              TRANSPORT_CHECK_METADATA["notification-post-accepted"],
-              durationMs,
-              response.status === 202
-                ? "Server answered a notification-only POST with HTTP 202 but included a body; the requirement is 202 Accepted with no body"
-                : `Expected HTTP 202 Accepted with no body for a notification-only POST, got HTTP ${response.status}`,
-              {
-                status: response.status,
-                contentType: response.headers["content-type"] ?? "",
-                bodyPreview: response.bodyText.slice(0, 200),
-              },
-            ),
-      );
+      const { status, bodyText, bodyError } = response;
+      if (status >= 400 && status < 600) {
+        results.push(
+          couldNotRunResult(
+            check,
+            `The notification POST got HTTP ${status}. The spec allows an HTTP error when the server cannot accept the notification, so this run could not verify the empty 202 response.`,
+            { status },
+          ),
+        );
+      } else if (bodyError !== undefined) {
+        results.push(
+          couldNotRunResult(
+            check,
+            `Response body could not be read to completion (${bodyError}), so "202 Accepted with no body" could not be confirmed`,
+            { status },
+          ),
+        );
+      } else if (status === 202 && bodyText === "") {
+        results.push(passedResult(check, durationMs, { status }));
+      } else {
+        results.push(
+          failedResult(
+            check,
+            durationMs,
+            status === 202
+              ? "Server answered a notification-only POST with HTTP 202 but included a body. An accepted notification requires 202 Accepted with no body."
+              : `Expected HTTP 202 Accepted with no body or an HTTP error for a notification-only POST, got HTTP ${status}`,
+            {
+              status,
+              contentType: response.headers["content-type"] ?? "",
+              bodyPreview: bodyText.slice(0, 200),
+            },
+          ),
+        );
+      }
     }
 
     if (selectedCheckIds.has("get-stream-or-405")) {

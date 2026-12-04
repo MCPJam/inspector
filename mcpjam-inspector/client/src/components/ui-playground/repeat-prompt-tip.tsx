@@ -7,6 +7,7 @@ import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import { useAnnouncementSlot } from "@/components/announcement-slot";
 import { SaveAsTestCaseAction } from "@/components/chat-v2/shared/save-as-test-case-action";
+import { useOpenSessionDraft } from "@/components/chat-v2/shared/use-open-session-draft";
 import { usePromoteCapability } from "@/hooks/usePromoteCapability";
 import { track } from "@/lib/analytics";
 import {
@@ -67,6 +68,7 @@ export function RepeatPromptTip({
   const current = match?.chatSessionId === chatSessionId ? match : null;
   const [hidden, setHidden] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const sessionDraft = useOpenSessionDraft(projectId);
   const checkedKey = useRef<string | null>(null);
   const excludeRef = useRef<string[]>([]);
   excludeRef.current = excludeChatSessionIds ?? [];
@@ -152,7 +154,15 @@ export function RepeatPromptTip({
                   location: "playground",
                 });
                 setHidden(true);
-                setDialogOpen(true);
+                if (!sessionDraft.enabled) return setDialogOpen(true);
+                void sessionDraft
+                  .open({
+                    projectId,
+                    session: { chatSessionId },
+                    promptIndex: current.turn.promptIndex,
+                    serverNames,
+                  })
+                  .then((outcome) => outcome === "no-suite" && setDialogOpen(true));
               }}
             >
               Save as test case
