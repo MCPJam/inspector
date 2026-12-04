@@ -35,6 +35,7 @@ import type { SecretScrubber } from "./secrets/secret-scrubber";
 import type { LiveChatTraceUsage } from "@/shared/live-chat-trace";
 import type { ChatOrigin } from "./chat-origin.js";
 import type { EventAtTurn } from "@/shared/event-at-turn";
+import { serviceCredentialHeaders } from "../services/service-credential.js";
 
 const DEFAULT_INGEST_TIMEOUT_MS = 5_000;
 /**
@@ -354,6 +355,8 @@ export interface PersistedTurnTrace {
 // reaches, can name it without pulling in this file's server imports.
 export type { ChatOrigin };
 
+export type SwarmInputOrigin = "mcp_app" | "persona_typed";
+
 interface PersistChatSessionOptions {
   chatSessionId: string;
   modelId: string;
@@ -386,6 +389,8 @@ interface PersistChatSessionOptions {
   serverId?: string;
   visitorDisplayName?: string;
   sessionMessages?: unknown[];
+  /** Host-only annotations keyed to positions in this exact transcript. */
+  swarmInputOrigins?: { messageIndex: number; origin: SwarmInputOrigin }[];
   messages?: unknown[];
   /**
    * The system prompt as SENT — turn-injected sections included.
@@ -644,6 +649,9 @@ function buildIngestBody(
       : {}),
     ...(options.sessionMessages
       ? { sessionMessages: options.sessionMessages }
+      : {}),
+    ...(options.swarmInputOrigins?.length
+      ? { swarmInputOrigins: options.swarmInputOrigins }
       : {}),
     ...(options.messages ? { messages: options.messages } : {}),
     ...(options.systemPrompt ? { systemPrompt: options.systemPrompt } : {}),
@@ -910,6 +918,7 @@ export async function persistChatSessionToConvex(
     "content-type": "application/json",
     ...(options.authHeader ? { authorization: options.authHeader } : {}),
     ...options.forwardHeaders,
+    ...(options.swarmInputOrigins?.length ? serviceCredentialHeaders() : {}),
   };
   const turnTraceUpdateId =
     options.requireTraceReceipt && options.turnTrace
