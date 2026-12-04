@@ -55,6 +55,11 @@ on:
         required: false
         default: false
         type: boolean
+      python_ignore_deferred:
+        description: "Security fix only: publish a Python minor or major even while parity items are deferred"
+        required: false
+        default: false
+        type: boolean
       fresh_conformance:
         description: "Run the local harness conformance gate in this release, even when an earlier run has evidence for these inputs"
         required: false
@@ -343,7 +348,10 @@ jobs:
           DEPLOY_WEBAPP: ${{ inputs.deploy_webapp }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PYTHON_DEFERRED_FILE: ${{ runner.temp }}/python-deferred.json
+          PYTHON_IGNORE_DEFERRED: ${{ inputs.python_ignore_deferred }}
         run: |
+          (cd sdk && npx tsx scripts/list-deferred.ts "$PYTHON_DEFERRED_FILE")
           node .github/scripts/unpublished-versions.mjs --with-python > "$RUNNER_TEMP/unpublished.json"
           cat "$RUNNER_TEMP/unpublished.json"
           node .github/scripts/release-plan.mjs "$RUNNER_TEMP/unpublished.json"
@@ -1474,6 +1482,7 @@ jobs:
             echo "::error::The Inspector Docker image was not tagged: docker-publish was ${DOCKER_PUBLISHED}. $retry"
             exit 1
           fi
+          # A Python version the deferred hold kept back has publish_python=false: not due.
           if [ "$PUBLISH_PYTHON" = "true" ] && [ "$PYTHON_PUBLISHED" != "success" ]; then
             echo "::error::Nothing reached PyPI: publish-python was ${PYTHON_PUBLISHED}. $retry"
             exit 1

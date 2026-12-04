@@ -2,7 +2,13 @@
 // completion of an Inspector release whose desktop build failed after npm.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { githubReleaseExists, needsInspectorArtifacts, planRelease } from "./release-plan.mjs";
+import {
+  githubReleaseExists,
+  latestPythonFinal,
+  needsInspectorArtifacts,
+  planRelease,
+  pythonDeferredHold,
+} from "./release-plan.mjs";
 import { pypiFiles, unpublishedVersions } from "./unpublished-versions.mjs";
 
 const inspector = (newVersion = "3.15.0") => ({ name: "@mcpjam/inspector", newVersion });
@@ -131,4 +137,31 @@ test("a Python version rides along with an npm release", () => {
   assert.equal(plan.publish_python, "true");
   assert.equal(plan.publish_inspector, "true");
   assert.equal(plan.scope, "inspector-only");
+});
+
+test("holds a Python minor, major or GA while parity items are deferred", () => {
+  const deferred = ["Host (deferred PS-1)"];
+  for (const [version, latestFinal] of [["1.0.0", null], ["1.1.0", "1.0.3"], ["2.0.0", "1.4.0"]]) {
+    const result = pythonDeferredHold({ version, latestFinal, deferred, ignoreDeferred: false });
+    assert.equal(result.hold, true, version);
+    assert.match(result.summary, /`Host \(deferred PS-1\)`/);
+  }
+});
+
+test("never holds a pre-release, a patch, or a release with nothing deferred; an override is recorded", () => {
+  const deferred = ["Host (deferred PS-1)"];
+  assert.equal(pythonDeferredHold({ version: "1.0.0-beta.2", latestFinal: null, deferred, ignoreDeferred: false }).hold, false);
+  assert.equal(pythonDeferredHold({ version: "1.0.4", latestFinal: "1.0.3", deferred, ignoreDeferred: false }).hold, false);
+  assert.equal(pythonDeferredHold({ version: "1.1.0", latestFinal: "1.0.3", deferred: [], ignoreDeferred: false }).hold, false);
+  const override = pythonDeferredHold({ version: "1.1.0", latestFinal: "1.0.3", deferred, ignoreDeferred: true });
+  assert.equal(override.hold, false);
+  assert.match(override.summary, /python_ignore_deferred/);
+});
+
+test("reads PyPI's newest final release and fails closed on errors", async () => {
+  const answer = (status, body) => async () => ({ status, ok: status === 200, json: async () => body });
+  const releases = { "1.0.0b1": [], "1.0.0": [], "1.2.0": [], "1.10.1": [], "2.0.0rc1": [] };
+  assert.equal(await latestPythonFinal(answer(200, { releases })), "1.10.1");
+  assert.equal(await latestPythonFinal(answer(404, {})), null);
+  await assert.rejects(latestPythonFinal(answer(503, {})), /HTTP 503/);
 });

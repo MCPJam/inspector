@@ -1,6 +1,6 @@
 {
   "name": "@mcpjam/python",
-  "version": "0.0.0",
+  "version": "1.0.0-beta.3",
   "private": true,
   "description": "The mcpjam Python SDK. npm only versions it and typechecks its generator.",
   "type": "module",
