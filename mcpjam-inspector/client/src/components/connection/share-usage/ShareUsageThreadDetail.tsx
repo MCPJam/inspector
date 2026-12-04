@@ -191,8 +191,8 @@ export function SwarmJudgeSection({
             <span className="font-medium">Ungraded</span>
             <span className="min-w-0 flex-1 text-muted-foreground">
               {partial?.reasonCodes.includes("unresolved_receiver")
-                ? "The judge couldn’t verify which tool call received the handoff."
-                : "The judge couldn’t produce a grade."}
+                ? "The judge couldn’t verify which tool call received the handoff. Run the judge again."
+                : "The judge couldn’t produce a grade. Run the judge again."}
             </span>
             {!requestError && (
               <Button

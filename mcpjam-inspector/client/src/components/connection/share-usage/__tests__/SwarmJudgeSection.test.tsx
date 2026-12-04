@@ -115,7 +115,7 @@ describe("SwarmJudgeSection", () => {
     expect(checkRunsMock).toHaveBeenCalledWith({ chatSessionId: "session-1" });
     expect(screen.getByText("Ungraded")).toBeVisible();
     expect(
-      screen.getByText("The judge couldn’t verify which tool call received the handoff."),
+      screen.getByText(/the judge couldn’t verify which tool call received the handoff/i),
     ).toBeVisible();
     await userEvent.click(screen.getByText("Criteria with cited evidence (2)"));
     expect(screen.getByText("Open App A")).toBeVisible();
@@ -131,7 +131,7 @@ describe("SwarmJudgeSection", () => {
       />,
     );
     expect(screen.getByText("Ungraded")).toBeVisible();
-    expect(screen.getByText("The judge couldn’t produce a grade.")).toBeVisible();
+    expect(screen.getByText(/the judge couldn’t produce a grade/i)).toBeVisible();
     expect(screen.queryByText("Criteria with cited evidence (2)")).not.toBeInTheDocument();
     expect(screen.queryByText("Open App A")).not.toBeInTheDocument();
   });
@@ -425,7 +425,7 @@ describe("SwarmJudgeSection", () => {
     );
     expect(screen.getByText("Ungraded")).toBeInTheDocument();
     expect(
-      screen.getByText("The judge couldn’t produce a grade."),
+      screen.getByText(/the judge couldn’t produce a grade/i),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /retry/i }));
