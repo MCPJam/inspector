@@ -869,22 +869,27 @@ export function ToolsTab({
       }
       return;
     }
+    const isTerminalOrigin =
+      options?.recoveredTerminalResult === true ||
+      ("terminalExecutionFailure" in response &&
+        response.terminalExecutionFailure === true);
+    const matchesActiveElicitation = matchesElicitationExecution(
+      activeElicitationRef.current,
+      options?.executionContext,
+    );
+    if (isTerminalOrigin && matchesActiveElicitation) {
+      setElicitationExpired(true);
+    }
     const durationMs =
       "durationMs" in response && typeof response.durationMs === "number"
         ? response.durationMs
         : null;
 
     if ("result" in response && response.status === "completed") {
-      const matchesActiveElicitation = matchesElicitationExecution(
-        activeElicitationRef.current,
-        options?.executionContext,
-      );
       const preserveExpiredElicitation =
         matchesActiveElicitation &&
-        (elicitationExpired || options?.recoveredTerminalResult === true);
-      if (preserveExpiredElicitation) {
-        setElicitationExpired(true);
-      } else if (matchesActiveElicitation) {
+        (elicitationExpired || isTerminalOrigin);
+      if (!preserveExpiredElicitation && matchesActiveElicitation) {
         setActiveElicitation(null);
         setElicitationExpired(false);
       }
@@ -1000,15 +1005,6 @@ export function ToolsTab({
     }
 
     if ("error" in response && response.error) {
-      if (
-        options?.recoveredTerminalResult &&
-        matchesElicitationExecution(
-          activeElicitationRef.current,
-          options.executionContext,
-        )
-      ) {
-        setElicitationExpired(true);
-      }
       setResponseDurationMs(durationMs);
       setError(response.error as string);
       // Preserve the rich describer block when the response carried one

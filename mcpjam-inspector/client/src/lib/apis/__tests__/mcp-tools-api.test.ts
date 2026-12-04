@@ -94,22 +94,36 @@ describe("getToolElicitationStatusApi", () => {
     );
   });
 
-  it("returns a result-unavailable state for 404 and empty result bodies", async () => {
-    authFetchMock
-      .mockResolvedValueOnce(new Response(null, { status: 404 }))
-      .mockResolvedValueOnce(
-        new Response("null", {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-      );
+  it("returns unavailable for 404 and preserves hosted null compatibility", async () => {
+    authFetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }));
 
     await expect(getToolExecutionResultApi("exec-404")).resolves.toEqual({
       status: "result_unavailable",
     });
-    await expect(getToolExecutionResultApi("exec-empty")).resolves.toEqual({
-      status: "result_unavailable",
-    });
+
+    isHostedModeMock.mockReturnValue(true);
+    await expect(getToolExecutionResultApi("exec-hosted")).resolves.toBeNull();
+  });
+
+  it("throws WebApiError for malformed or unrecognized 200 result bodies", async () => {
+    for (const [index, body] of [
+      "null",
+      JSON.stringify({ status: "unknown" }),
+      "not-json",
+    ].entries()) {
+      authFetchMock.mockResolvedValueOnce(
+        new Response(body, {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      const error = await getToolExecutionResultApi(
+        "exec-invalid-" + index,
+      ).catch((reason: unknown) => reason);
+
+      expect(error).toBeInstanceOf(WebApiError);
+      expect(error).toMatchObject({ status: 200, code: null });
+    }
   });
 });
 

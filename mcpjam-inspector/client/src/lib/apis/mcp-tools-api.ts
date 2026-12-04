@@ -627,9 +627,20 @@ export async function getToolExecutionResultApi(
       "Couldn't retrieve the tool result. The tool may have completed; reconnect to check the existing result.",
     );
   }
-  const response: unknown = await res.json();
+  const invalidResultResponse = () =>
+    new WebApiError(
+      res.status,
+      null,
+      "Couldn't retrieve the tool result. The tool may have completed; reconnect to check the existing result.",
+    );
+  let response: unknown;
+  try {
+    response = await res.json();
+  } catch {
+    throw invalidResultResponse();
+  }
   if (!response || typeof response !== "object" || !("status" in response)) {
-    return { status: "result_unavailable" };
+    throw invalidResultResponse();
   }
   const body = response as Record<string, unknown>;
   if (body.status === "pending") return { status: "pending" };
@@ -668,7 +679,7 @@ export async function getToolExecutionResultApi(
       durationMs: body.durationMs,
     };
   }
-  return { status: "result_unavailable" };
+  throw invalidResultResponse();
 }
 
 export interface ToolsMetadataAggregate {

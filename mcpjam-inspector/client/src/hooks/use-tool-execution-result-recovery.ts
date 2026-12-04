@@ -35,7 +35,6 @@ export function useToolExecutionResultRecovery(handlerRef: {
   const pending = useRef(new Map<string, PendingToolExecutionResult>());
   const fetching = useRef(new Set<string>());
   const retryAfterSignal = useRef(new Set<string>());
-  const completionNotified = useRef(new Set<string>());
   const retryAttempts = useRef(new Map<string, number>());
   const retryControllers = useRef(new Map<string, AbortController>());
   const notificationSignals = useRef(new Map<string, AbortSignal>());
@@ -57,7 +56,6 @@ export function useToolExecutionResultRecovery(handlerRef: {
     retryControllers.current.delete(executionId);
     notificationSignals.current.delete(executionId);
     retryAfterSignal.current.delete(executionId);
-    completionNotified.current.delete(executionId);
     retryAttempts.current.delete(executionId);
     setPendingCount(pending.current.size);
   }, []);
@@ -68,13 +66,12 @@ export function useToolExecutionResultRecovery(handlerRef: {
     retryControllers.current.clear();
     notificationSignals.current.clear();
     retryAfterSignal.current.clear();
-    completionNotified.current.clear();
     retryAttempts.current.clear();
     setPendingCount(0);
   }, []);
 
   const retrieve = useCallback(
-    async (executionId: string, signal?: AbortSignal, notifiedFinished = false) => {
+    async (executionId: string, signal?: AbortSignal) => {
       if (
         !pending.current.has(executionId) ||
         !retryControllers.current.has(executionId) ||
@@ -83,9 +80,6 @@ export function useToolExecutionResultRecovery(handlerRef: {
       )
         return;
       notificationSignals.current.set(executionId, signal);
-      if (notifiedFinished) {
-        completionNotified.current.add(executionId);
-      }
       if (fetching.current.has(executionId)) {
         retryAfterSignal.current.add(executionId);
         return;
@@ -169,7 +163,6 @@ export function useToolExecutionResultRecovery(handlerRef: {
             return;
           }
           retryAfterSignal.current.delete(executionId);
-          completionNotified.current.delete(executionId);
           retryAttempts.current.delete(executionId);
           notificationSignals.current.delete(executionId);
           controller.abort();
@@ -210,7 +203,7 @@ export function useToolExecutionResultRecovery(handlerRef: {
 
   const retrieveAfterNotification = useCallback(
     (executionId: string, signal?: AbortSignal) => {
-      void retrieve(executionId, signal, true);
+      void retrieve(executionId, signal);
     },
     [retrieve],
   );
