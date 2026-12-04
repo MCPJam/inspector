@@ -114,6 +114,7 @@ beforeEach(() => {
   toastSuccess.mockReset();
   trackMock.mockReset();
   startMock.mockReset();
+  startMock.mockResolvedValue({ redirected: true, shouldDismiss: false });
   upgradeState.pricingVersion = "v1";
   upgradeState.isLoadingBilling = false;
   upgradeState.currentPlan = "free";
