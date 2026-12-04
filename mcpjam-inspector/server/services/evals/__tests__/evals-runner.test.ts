@@ -500,11 +500,14 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         modelApiKeys: {},
       });
 
-      expect(result?.quickRunIterationOutcomes).toHaveLength(1);
+      expect(result?.quickRunIterationOutcomes).toHaveLength(3);
       expect(result?.quickRunIterationOutcomes?.[0]).toMatchObject({
         creditsExhausted: true,
         creditRecovery: { action: "raise_budget", actor: "owner_or_admin" },
       });
+      expect(
+        result?.quickRunIterationOutcomes?.slice(1).map((outcome) => outcome.skipped),
+      ).toEqual([true, true]);
       const skipped = convexClient.action.mock.calls.filter(
         ([name, args]) =>
           name === "testSuites:updateTestIteration" &&
@@ -544,11 +547,14 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       modelApiKeys: {},
     });
 
-    expect(result?.quickRunIterationOutcomes).toHaveLength(1);
+    expect(result?.quickRunIterationOutcomes).toHaveLength(3);
     expect(result?.quickRunIterationOutcomes?.[0]).toMatchObject({
       creditsExhausted: true,
       creditRecovery: { action: "raise_budget", actor: "owner_or_admin" },
     });
+    expect(
+      result?.quickRunIterationOutcomes?.slice(1).map((outcome) => outcome.skipped),
+    ).toEqual([true, true]);
   });
 
   // The same captured code path, for a gateway throttle: retryable, so the
