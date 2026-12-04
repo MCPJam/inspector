@@ -17,6 +17,7 @@ export type CheckRunKind = "checks" | "judge";
 export type CheckRunStatus = "running" | "completed" | "failed";
 
 export interface SwarmPartialFinding {
+  criterionRef?: string;
   criterion?: string;
   citations: Array<{ section: string; index: number }>;
 }

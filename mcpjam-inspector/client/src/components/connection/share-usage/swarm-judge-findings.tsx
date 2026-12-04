@@ -54,3 +54,13 @@ export function SwarmJudgeFindings({
     </details>
   );
 }
+
+export function swarmJudgeFailureMessage(reasonCodes: string[] = []) {
+  if (reasonCodes.includes("unmatched_criterion"))
+    return "The judge couldn’t match this attempt’s answer to the saved goal. Run the judge again.";
+  if (reasonCodes.includes("unresolved_relationship"))
+    return "The judge couldn’t verify that the required App follow-up led to the receiving call. Run the judge again.";
+  if (reasonCodes.includes("unresolved_receiver"))
+    return "The judge couldn’t verify which tool call received the handoff. Run the judge again.";
+  return "The judge couldn’t produce a grade. Run the judge again.";
+}

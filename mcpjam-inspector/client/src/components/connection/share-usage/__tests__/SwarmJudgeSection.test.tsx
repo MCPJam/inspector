@@ -74,6 +74,77 @@ import {
 } from "../ShareUsageThreadDetail";
 
 describe("SwarmJudgeSection", () => {
+  it("explains unmatched references for only the current attempt with no citations list", () => {
+    checkRunsMock.mockReturnValue([
+      {
+        checkRunId: "swarm_judge:session-1:sched:current",
+        runKind: "judge",
+        status: "failed",
+        swarmPartialFindings: {
+          outcome: "partial",
+          reasonCodes: ["missing_source_clause", "unmatched_criterion"],
+          findings: [],
+        },
+      },
+    ]);
+    const { rerender } = render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed", generationId: "sched:current" }}
+      />,
+    );
+    expect(screen.getByText("Ungraded")).toBeVisible();
+    expect(
+      screen.getByText(
+        /couldn’t match this attempt’s answer to the saved goal/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/Criteria with cited evidence/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    expect(requestJudgeMock).not.toHaveBeenCalled();
+    rerender(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed", generationId: "sched:retry" }}
+      />,
+    );
+    expect(
+      screen.queryByText(/couldn’t match this attempt’s answer/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/couldn’t produce a grade/)).toBeVisible();
+  });
+
+  it("explains an unresolved App relationship separately from receiving-tool lookup", () => {
+    checkRunsMock.mockReturnValue([
+      {
+        checkRunId: "swarm_judge:session-1:sched:current",
+        runKind: "judge",
+        status: "failed",
+        swarmPartialFindings: {
+          outcome: "partial",
+          reasonCodes: ["unresolved_relationship"],
+          findings: [],
+        },
+      },
+    ]);
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed", generationId: "sched:current" }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        /couldn’t verify that the required App follow-up led to the receiving call/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/Criteria with cited evidence/),
+    ).not.toBeInTheDocument();
+  });
+
   afterEach(() => {
     requestJudgeMock.mockReset().mockResolvedValue(null);
     requestAutomaticJudgeMock.mockReset().mockResolvedValue({ ok: true });

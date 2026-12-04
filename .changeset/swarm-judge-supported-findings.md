@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Show criteria with cited evidence when a Swarm session remains ungraded.
+Explain why a Swarm session remains ungraded and show any criteria with cited evidence.
