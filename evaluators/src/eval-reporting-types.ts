@@ -34,6 +34,11 @@ export type McpCallSpanFields = {
   mcpServerName?: string;
   mcpServerVersion?: string;
   authChallenge?: { kind: "http_401" | "http_403_insufficient_scope" | "tool_result_meta"; status?: 401 | 403 };
+  /**
+   * The W3C `traceparent` MCPJam's own engine sent on this `tools/call`,
+   * naming this span's exported ids. Only MCPJam's engines set it.
+   */
+  traceparent?: string;
 };
 
 export type EvalTraceSpanInput = {

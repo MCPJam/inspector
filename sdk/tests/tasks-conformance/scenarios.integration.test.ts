@@ -868,7 +868,9 @@ describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
     );
 
     expect(entry.status).toBe("passed");
-    expect(fixture.tasks()).toHaveLength(0);
+    // The undeclared call made none; the one task is T4's declared call,
+    // which shows the tool does make a task when asked (catalog T4.W1).
+    expect(fixture.tasks()).toHaveLength(1);
   });
 
   it("still fails a task payload labelled complete: it is not a valid tool result", async () => {
