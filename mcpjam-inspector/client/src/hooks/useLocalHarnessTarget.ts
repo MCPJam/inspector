@@ -406,14 +406,23 @@ export function useLocalHarnessController(
   const flagEnabled = useLocalHarnessFlag(harnessId);
   const offerable = !HOSTED_MODE && flagEnabled;
 
-  const scopeToken = useMemo(() => ({}), [projectId, userKey, inScope, scopeKey, harnessId, offerable]);
+  // Availability is shared by clients using the same project and harness.
+  // Folder choices and pending approvals also belong to the active client.
+  const availabilityScope = useMemo(
+    () => ({ projectId, userKey, harnessId, inScope, offerable }),
+    [projectId, userKey, harnessId, inScope, offerable],
+  );
+  const scopeToken = useMemo(
+    () => ({ availabilityScope, scopeKey }),
+    [availabilityScope, scopeKey],
+  );
   const currentScope = useRef(scopeToken);
   currentScope.current = scopeToken;
   const [availabilityResult, setAvailability] = useState<{
-    scope: object;
+    scope: typeof availabilityScope;
     value: LocalHarnessAvailabilityView;
   } | null>(null);
-  const availability = availabilityResult?.scope === scopeToken
+  const availability = availabilityResult?.scope === availabilityScope
     ? availabilityResult.value
     : null;
   const [availabilityError, setAvailabilityError] =
@@ -546,7 +555,7 @@ export function useLocalHarnessController(
     void fetchLocalHarnessAvailability(projectId, harnessId).then((result) => {
       if (cancelled) return;
       if (result.ok) {
-        setAvailability({ scope: scopeToken, value: result.availability });
+        setAvailability({ scope: availabilityScope, value: result.availability });
         setAvailabilityError(null);
         setRuntimeStatus(result.availability.runtimeStatus);
       } else {
@@ -559,7 +568,7 @@ export function useLocalHarnessController(
     return () => {
       cancelled = true;
     };
-  }, [offerable, inScope, refreshToken, projectId, harnessId, scopeToken]);
+  }, [offerable, inScope, refreshToken, projectId, harnessId, availabilityScope]);
 
   // Re-read on remount, focus and reconnect. Cheap, and it is what makes a
   // second window notice the first one's finished install.

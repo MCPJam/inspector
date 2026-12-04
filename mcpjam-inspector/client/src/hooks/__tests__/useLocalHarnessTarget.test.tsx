@@ -403,6 +403,22 @@ describe("phases", () => {
     expect(mintConsentMock).not.toHaveBeenCalled();
   });
 
+  it("keeps Windows setup available when switching clients on the same harness", async () => {
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: windowsWithoutOwnershipProof,
+    });
+    const { result, rerender } = render();
+    await waitFor(() => expect(result.current.phase).toBe("needs-consent"));
+
+    rerender({ scopeKey: "host-2:claude-code" });
+
+    expect(result.current.availability).toEqual(windowsWithoutOwnershipProof);
+    expect(result.current.phase).toBe("needs-consent");
+    expect(result.current.resolveSendTarget()).toBeNull();
+    expect(fetchAvailabilityMock).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps setup hidden when the Windows member is ineligible", async () => {
     fetchAvailabilityMock.mockResolvedValue({
       ok: true,
