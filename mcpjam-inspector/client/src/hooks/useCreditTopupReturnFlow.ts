@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { track } from "@/lib/analytics";
 
@@ -126,6 +126,9 @@ export function useCreditTopupReturnFlowBilling({
   const [awaitingSessionId, setAwaitingSessionId] = useState<string | null>(
     null,
   );
+  // Clearing awaitingSessionId re-runs the effect, which must not handle the
+  // same return again if the URL still carries its params.
+  const handledReturnRef = useRef(false);
   const { entries } = usePaymentsHistory(
     awaitingSessionId ? organizationId : null,
   );
@@ -147,11 +150,12 @@ export function useCreditTopupReturnFlowBilling({
       }
       return;
     }
-    if (!enabled) return;
+    if (!enabled || handledReturnRef.current) return;
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const topupParam = params.get("topup");
     if (topupParam !== "success" && topupParam !== "cancelled") return;
+    handledReturnRef.current = true;
     const sessionId = params.get("session_id");
 
     params.delete("topup");
