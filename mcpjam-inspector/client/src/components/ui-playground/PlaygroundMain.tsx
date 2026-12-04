@@ -176,6 +176,7 @@ import {
   AlertDialogTitle,
 } from "@mcpjam/design-system/alert-dialog";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
 import { ModelDefinition } from "@/shared/types";
@@ -1331,6 +1332,9 @@ export function PlaygroundMain({
   });
   const localHarnessRequested =
     localHarnessInScope && localHarness.requestedTarget === "local-native";
+  const initialLocalHarnessSetup =
+    localHarness.availability?.setupAvailable === true &&
+    localHarness.availability.preferredVenue !== "local";
   const localHarnessResolveSendTarget = localHarness.resolveSendTarget;
   const localHarnessExecutionOption = useMemo(
     () => ({
@@ -1359,7 +1363,7 @@ export function PlaygroundMain({
   // would be six dialogs racing one approval, and a compare view would open
   // several at once.
   const [localHarnessDialog, setLocalHarnessDialog] = useState<{
-    trigger: "first_send" | "chip";
+    trigger: "first_send" | "chip" | "setup";
   } | null>(null);
   // Set after a COLD install finishes, so the composer can say what to do next
   // rather than leaving the user to guess whether anything happened.
@@ -3198,7 +3202,8 @@ export function PlaygroundMain({
    */
   const localHarnessBlocksSend =
     localHarnessRequested &&
-    (localHarness.phase === "installing" ||
+    (localHarness.availability?.status === "ownership-unprovable" ||
+      localHarness.phase === "installing" ||
       localHarness.phase === "authorizing" ||
       localHarness.phase === "unavailable");
   // Out of credits, a send on a locked MCPJam model could only be refused, so
@@ -5089,15 +5094,10 @@ export function PlaygroundMain({
   }, [error, localHarnessRequested, localAutoApprove.request]);
 
   // Handle follow-up messages from widgets
-  // Refresh launch credentials without changing durable user authorization.
   const ensureLocalHarnessReadyForSend =
-    useCallback(async (setup = false): Promise<boolean> => {
-      // A send only needs readiness when this machine is the requested target.
-      // An explicit Set up does regardless: "requested" means a durable
-      // authorization already exists (`preferredVenue === "local"`), and setup
-      // is what creates it — so on a machine that never set this harness up,
-      // returning here made the button do nothing at all.
-      if (!setup && !localHarnessRequested) {
+    useCallback(async (action: "send" | "repair" | "setup" = "send", workspaceGrantId?: string): Promise<boolean> => {
+      if (action === "send" && localHarnessBlocksSend) return false;
+      if (action === "send" && !localHarnessRequested) {
         return !localHarnessSetupBlocksSend({
           inScope: localHarnessInScope,
           phase: localHarness.phase,
@@ -5105,7 +5105,7 @@ export function PlaygroundMain({
       }
       // A ready target sends without a readiness round trip (the turn's own
       // route re-checks it); only Off still confirms consent first.
-      if (!setup && localHarness.phase === "ready") {
+      if (action === "send" && localHarness.phase === "ready") {
         try {
           return await localAutoApprove.ensure();
         } catch (error) {
@@ -5125,12 +5125,13 @@ export function PlaygroundMain({
         // has its own runtime, authorization and stored consent.
         await ensureLocalHarnessReady(
           convexProjectId,
-          setup,
+          action === "setup",
           undefined,
           undefined,
           localHarness.harnessId ?? "claude-code",
+          workspaceGrantId,
         );
-        return await localAutoApprove.ensure();
+        return action !== "send" || await localAutoApprove.ensure();
       } catch (error) {
         toast.error(
           error instanceof Error
@@ -5145,6 +5146,7 @@ export function PlaygroundMain({
     },
     [
       localHarnessRequested,
+      localHarnessBlocksSend,
       localHarnessInScope,
       convexProjectId,
       localHarness.phase,
@@ -6582,6 +6584,13 @@ export function PlaygroundMain({
    * it rather than replacing it. Overwriting it would disable the visible Send
    * and hide the control that re-enables it.
    */
+  const openLocalHarnessSetup = () => {
+    if (initialLocalHarnessSetup) {
+      setLocalHarnessDialog({ trigger: "setup" });
+      return;
+    }
+    void ensureLocalHarnessReadyForSend("repair").then(() => localHarness.refresh());
+  };
   const localHarnessNotice =
     localHarnessInScope &&
     (localHarness.phase !== "unavailable" || localHarnessRequested) ? (
@@ -6591,16 +6600,8 @@ export function PlaygroundMain({
             ? { ...localHarness, phase: "authorizing" }
             : localHarness
         }
-        onRetry={() => {
-          void ensureLocalHarnessReadyForSend().then(() =>
-            localHarness.refresh(),
-          );
-        }}
-        onSetup={() => {
-          void ensureLocalHarnessReadyForSend(true).then(() =>
-            localHarness.refresh(),
-          );
-        }}
+        onRetry={openLocalHarnessSetup}
+        onSetup={openLocalHarnessSetup}
       />
     ) : null;
   const localHarnessReadyNotice =
@@ -6669,7 +6670,7 @@ export function PlaygroundMain({
     localHarnessInScope && localHarness.phase !== "unavailable"
       ? {
           target: localHarness.requestedTarget,
-          phase: localHarness.phase,
+          phase: localHarnessPreparing ? "authorizing" : localHarness.phase,
           ...(localHarness.harnessName
             ? { harnessName: localHarness.harnessName }
             : {}),
@@ -6684,7 +6685,9 @@ export function PlaygroundMain({
             localHarness.select(target);
             track("local_harness_target_selected", { target });
           },
-          onOpenDetails: () => setLocalHarnessDialog({ trigger: "chip" }),
+          onOpenDetails: () => setLocalHarnessDialog({
+            trigger: initialLocalHarnessSetup ? "setup" : "chip",
+          }),
         }
       : undefined;
 
@@ -7491,11 +7494,22 @@ export function PlaygroundMain({
           }}
           controller={localHarness}
           scopeKey={localHarnessScopeKey}
-          trigger={localHarnessDialog.trigger}
+          trigger={localHarnessDialog.trigger === "setup" ? "chip" : localHarnessDialog.trigger}
+          onSetup={localHarnessDialog.trigger === "setup" ? (workspaceGrantId) => {
+            void ensureLocalHarnessReadyForSend("setup", workspaceGrantId).then(() =>
+              localHarness.refresh(),
+            );
+          } : undefined}
           {...(window.electronAPI?.localHarness?.pickWorkspace
             ? {
-                onPickWorkspace: () =>
-                  window.electronAPI!.localHarness!.pickWorkspace(),
+                onPickWorkspace: async () => {
+                  const authorization = await getApiAuthorizationHeader();
+                  if (!authorization) throw new Error("Sign in to choose a folder for this client");
+                  return window.electronAPI!.localHarness!.pickWorkspace(
+                    authorization,
+                    localHarness.harnessId ?? "claude-code",
+                  );
+                },
               }
             : {})}
           onAuthorized={() => {
