@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findCompactionCut } from "../cut.js";
+import { assertSafeCompactionCut, findCompactionCut } from "../cut.js";
 import {
   buildCompactedContextView,
   buildContextCompactionSummaryInput,
@@ -94,6 +94,34 @@ describe("context compaction cuts and views", () => {
     expect(
       buildContextCompactionSummaryInput(messages, undefined, 3, createSummary),
     ).toEqual(messages.slice(0, 3));
+  });
+
+  it("allows a cut after a provider-executed result inline in assistant content", () => {
+    const messages: ContextCompactionMessage[] = [
+      { role: "user", content: "Take a screenshot." },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "call-inline",
+            toolName: "screenshot",
+            input: {},
+            providerExecuted: true,
+          },
+          {
+            type: "tool-result",
+            toolCallId: "call-inline",
+            toolName: "screenshot",
+            output: "captured",
+          },
+        ],
+      },
+      { role: "assistant", content: "The screenshot is ready." },
+      { role: "user", content: "Continue." },
+    ];
+
+    expect(() => assertSafeCompactionCut(messages, 2)).not.toThrow();
   });
 
   it("treats typed UI tool parts as cut barriers", () => {

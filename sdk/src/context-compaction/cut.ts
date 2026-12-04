@@ -21,17 +21,19 @@ export function assertSafeCompactionCut(
 ): void {
   const pendingToolCalls = new Set<string>();
   for (const message of messages.slice(0, covers)) {
-    if (message.role === "assistant") {
-      for (const part of partsOf(message)) {
+    for (const part of partsOf(message)) {
+      if (message.role === "assistant") {
         const toolCall = contextCompactionToolCall(part);
         if (toolCall && !toolCall.completed) {
           pendingToolCalls.add(toolCall.toolCallId);
         }
       }
-    } else if (message.role === "tool") {
-      for (const part of partsOf(message)) {
+      if (message.role === "tool" || message.role === "assistant") {
         const object = isContextCompactionObject(part) ? part : undefined;
-        if (typeof object?.toolCallId === "string") {
+        if (
+          object?.type === "tool-result" &&
+          typeof object.toolCallId === "string"
+        ) {
           pendingToolCalls.delete(object.toolCallId);
         }
       }

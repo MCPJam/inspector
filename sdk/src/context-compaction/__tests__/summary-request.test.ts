@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ModelMessage } from "ai";
+import type { ImagePart, ModelMessage } from "ai";
 import {
   buildContextCompactionSummaryBlock,
   buildContextCompactionSummaryRequest,
@@ -104,6 +104,72 @@ describe("context compaction summary requests", () => {
       type: "image",
       image,
     });
+  });
+
+  it("preserves bare provider references for user image parts", () => {
+    const reference = { openai: "file-test" } as ImagePart["image"];
+    const messages: ModelMessage[] = [
+      {
+        role: "user",
+        content: [
+          { type: "file", mediaType: "image/png", data: reference },
+        ],
+      },
+    ];
+
+    const request = buildContextCompactionSummaryRequest(messages);
+    const content = request.messages[0]?.content;
+
+    expect(Array.isArray(content)).toBe(true);
+    if (!Array.isArray(content)) throw new Error("Expected image content parts.");
+    expect(content.find((part) => part.type === "image")).toMatchObject({
+      type: "image",
+      image: reference,
+      mediaType: "image/png",
+    });
+  });
+
+  it("preserves tool-result screenshots as image parts instead of transcript text", () => {
+    const base64 = "iVBORw0KGgo=";
+    const messages: ModelMessage[] = [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "screenshot-1",
+            toolName: "screenshot",
+            output: {
+              type: "content",
+              value: [
+                {
+                  type: "file",
+                  mediaType: "image/png",
+                  data: { type: "data", data: base64 },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ];
+
+    const content = buildContextCompactionSummaryRequest(messages).messages[0]?.content;
+
+    expect(Array.isArray(content)).toBe(true);
+    if (!Array.isArray(content)) throw new Error("Expected transcript parts.");
+    expect(content.find((part) => part.type === "image")).toMatchObject({
+      type: "image",
+      image: base64,
+      mediaType: "image/png",
+    });
+    const transcriptText = content
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("");
+    expect(transcriptText).toContain('<tool-result name="screenshot"');
+    expect(transcriptText).toContain('<tool-image mediaType="image/png"/>');
+    expect(transcriptText).not.toContain(base64);
   });
 
   it("marks tool text as data and asks the summary to identify sources", () => {
