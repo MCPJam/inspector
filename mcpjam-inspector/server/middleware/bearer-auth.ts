@@ -29,6 +29,8 @@ import {
   isDiscordServiceToken,
 } from "./surface-service-auth.js";
 import { refuseUnservableSession } from "./session-revocation.js";
+import { rateLimitResponse } from "../lib/rate-limit-contract.js";
+import { guardWorkosValidation } from "./preauth-flood-guard.js";
 import { hasServiceCredential, isServiceCredentialUnavailableError, WORKOS_API_KEY_FEATURE } from "../services/service-credential.js";
 import {
   evictExchangedApiKey,
@@ -137,6 +139,19 @@ function consumeWorkOSToken(keyId: string): number | null {
 const API_KEY_RATE_LIMITED =
   "API key rate limit exceeded. Slow down and retry.";
 
+const EVAL_ADMISSION_PATH =
+  /^\/api\/v1\/projects\/[^/]+\/eval-ingest\/(start-run|pay-iteration)$/;
+
+function usesBackendEvalAdmission(c: Context): boolean {
+  return (
+    c.req.method === "POST" &&
+    EVAL_ADMISSION_PATH.test(c.req.path) &&
+    !/^(1|true|on)$/i.test(
+      process.env.MCPJAM_EVAL_INGEST_RESTORE_GATEWAY_LIMIT?.trim() ?? "",
+    )
+  );
+}
+
 /**
  * Debit the credential's bucket once per request (a middleware mounted on a
  * parent and a child router must not count twice), or answer 429.
@@ -149,8 +164,11 @@ function refuseOverRateLimit(
   if (getRequestLocal(c, "workosRateLimitConsumed")) return null;
   const waitMs = consumeWorkOSToken(bucketKey);
   if (waitMs !== null) {
-    return c.json({ code: ErrorCode.RATE_LIMITED, message }, 429, {
-      "Retry-After": String(Math.ceil(waitMs / 1000)),
+    return rateLimitResponse(c, {
+      message,
+      waitMs,
+      capacity: WORKOS_RATE_BURST,
+      reason: "org-rate",
     });
   }
   setRequestLocal(c, "workosRateLimitConsumed", true);
@@ -231,6 +249,8 @@ export async function bearerAuthMiddleware(
   // WorkOS API key branch. Real WorkOS JWTs begin with `eyJ`, so an
   // `sk_` prefix is unambiguous; this branch never falls through.
   if (token.startsWith("sk_")) {
+    const flooded = guardWorkosValidation(c, token);
+    if (flooded) return flooded;
     if (isTokenExchangeEnabled()) {
       const handled = await authenticateApiKeyByExchange(c, next, token);
       if (handled !== FALL_BACK_TO_LOCAL_VALIDATION) return handled;
@@ -534,12 +554,10 @@ async function authenticateApiKeyByExchange(
 
   const exchanged = result.value;
   c.set("analyticsUserId", exchanged.externalId);
-  const limited = refuseOverRateLimit(
-    c,
-    exchanged.apiKeyId,
-    API_KEY_RATE_LIMITED,
-  );
-  if (limited) return limited;
+  if (!usesBackendEvalAdmission(c)) {
+    const limited = refuseOverRateLimit(c, exchanged.apiKeyId, API_KEY_RATE_LIMITED);
+    if (limited) return limited;
+  }
 
   setRequestLocal(c, "exchangedConvexBearer", {
     token: exchanged.token,
@@ -597,12 +615,14 @@ async function authenticateAgentRegistration(
   next: Next,
   claims: AgentRegistrationClaims,
 ): Promise<Response | void> {
-  const limited = refuseOverRateLimit(
-    c,
-    `agent:${claims.registrationId}`,
-    "Agent rate limit exceeded. Slow down and retry.",
-  );
-  if (limited) return limited;
+  if (!isTokenExchangeEnabled() || !usesBackendEvalAdmission(c)) {
+    const limited = refuseOverRateLimit(
+      c,
+      `agent:${claims.registrationId}`,
+      "Agent rate limit exceeded. Slow down and retry.",
+    );
+    if (limited) return limited;
+  }
 
   let caller = getRequestLocal(c, "workosAgentCaller");
   if (!caller) {
