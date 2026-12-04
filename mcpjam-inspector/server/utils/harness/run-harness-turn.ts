@@ -158,6 +158,7 @@ import { StreamTurnDriver } from "../stream-turn-driver.js";
 import {
   getHarnessAdapter,
   buildBrokerDummyAuth,
+  supportsDurableManagedToolResults,
   type HarnessAuth,
 } from "./registry.js";
 import type { HarnessV1PermissionMode, HarnessV1NetworkSandboxSession } from "@ai-sdk/harness";
@@ -1871,6 +1872,10 @@ export async function runHarnessTurn(
         }),
       });
       turnMcpPlan = mcpPlan;
+      if ((options.harnessApiInput || isFormResume) &&
+          !supportsDurableManagedToolResults(harnessAdapter, mcpPlan.delivery)) {
+        throw new Error("This client cannot resume MCP forms on this connection. Use a client that supports MCP forms.");
+      }
       const approvalRefusal = harnessToolApprovalRefusalReason({
         adapter: harnessAdapter,
         mcpClient: mcpPlan.delivery === "host-tools" ? "mcpjam" : "harness",

@@ -165,7 +165,13 @@ import {
   playgroundHarnessBoxUnavailableReason,
   type PlaygroundBoxReason,
 } from "../../utils/harness/playground-box.js";
-import { getHarnessAdapter, harnessUsesExternalAccount, supportsDurableApiApprovals } from "../../utils/harness/registry.js";
+import { configuredHarnessMcpDelivery } from "../../utils/harness/harness-mcp-plan.js";
+import {
+  getHarnessAdapter,
+  harnessUsesExternalAccount,
+  supportsDurableApiApprovals,
+  supportsDurableManagedToolResults,
+} from "../../utils/harness/registry.js";
 import type { HarnessBox } from "../../utils/harness/harness-box.js";
 import {
   assertHarnessDispatchable,
@@ -1416,9 +1422,10 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       );
     }
     const engine: ChatSessionEngine = engineDecision.engine;
+    const adapter = engine.kind === "harness" ? getHarnessAdapter(engine.harness) : undefined;
     // `toolMode`, not the host's switch, narrows what an API turn runs.
     const frozenHostConfigId = target.resolvedEnvironment?.host.hostConfigId;
-    if (interactive && (engine.kind !== "harness" || !supportsDurableApiApprovals(getHarnessAdapter(engine.harness)) || !frozenHostConfigId ||
+    if (interactive && (!adapter || !supportsDurableApiApprovals(adapter) || !frozenHostConfigId ||
         (savedTurn && savedTurn.hostConfigId !== frozenHostConfigId)))
       return v1Error(c, "FEATURE_NOT_SUPPORTED", "This saved runtime or configuration cannot resume a durable approval.");
     const requireToolApproval = interactive || appliedToolApproval(
@@ -1627,9 +1634,11 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       !resumeInput &&
       runtimeChatSessionId &&
       c.get("authMethod") === "workos_api_key" &&
-      engine.kind === "harness" &&
-      engine.harness === "codex" &&
-      getHarnessAdapter(engine.harness).mcpDelivery === "mcpjam",
+      adapter &&
+      supportsDurableManagedToolResults(
+        adapter,
+        configuredHarnessMcpDelivery({ mcpClient: adapter.mcpDelivery }),
+      ),
     );
     const apiTurnMrtr = apiTurnMrtrEnabled
       ? createApiTurnMrtrRegistration({

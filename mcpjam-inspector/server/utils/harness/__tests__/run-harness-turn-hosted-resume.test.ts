@@ -183,7 +183,12 @@ vi.mock("../registry.js", async (importOriginal) => {
           },
         };
       }
+      const adapter = actual.isHarnessId(harnessState.harnessId)
+        ? actual.getHarnessAdapter(harnessState.harnessId)
+        : undefined;
       return {
+        pinnedRuntimeVersion: adapter?.pinnedRuntimeVersion,
+        durableManagedToolResultVersion: adapter?.durableManagedToolResultVersion,
         id: harnessState.harnessId,
         displayName: "Claude Code",
         defaultPermissionMode: "allow-all",
@@ -989,10 +994,10 @@ describe("runHarnessTurn hosted resume", () => {
     }
   }, 20_000);
 
-  it("delivers a completed Codex host-call result through the runner without replay", async () => {
+  it.each(["codex", "opencode"] as const)("delivers a completed %s host-call result through the runner without replay", async (harness) => {
     const paused = {
       type: "continue-turn",
-      harnessId: "codex",
+      harnessId: harness,
       specificationVersion: "harness-v1",
       data: { threadId: "thread-1", bridge: BRIDGE },
       mcpjamApiInputOperation: {
@@ -1022,7 +1027,7 @@ describe("runHarnessTurn hosted resume", () => {
     const originalToolResult = new Promise<unknown>((resolve) => {
       resolveOriginalToolResult = resolve;
     });
-    harnessState.harnessId = "codex";
+    harnessState.harnessId = harness;
     harnessState.expectToolResultContinuation = true;
     harnessState.resolveOriginalToolResult = resolveOriginalToolResult;
     harnessState.claimedState = {
@@ -1034,7 +1039,7 @@ describe("runHarnessTurn hosted resume", () => {
 
     const result = await runHarnessTurn({
       ...options(),
-      harness: "codex",
+      harness,
       selectedServers: ["server"],
       mcpClientManager: {
         getServerConfig: vi.fn(() => ({ url: "https://server.test/mcp" })),
