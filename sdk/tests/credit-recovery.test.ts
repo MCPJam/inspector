@@ -372,6 +372,38 @@ describe("the decision summary's next action on an account_limit trial", () => {
     );
   });
 
+  it("gives a trial the credit stop skipped the refused trial's step", () => {
+    const [fixture] = recoveryCases;
+    const summary = assembleEvalRunDecisionSummary({
+      projectId: "project-1",
+      run: { id: "run-1", status: "failed", result: "failed" },
+      iterations: [
+        {
+          id: "iteration-1",
+          iterationNumber: 1,
+          status: "failed",
+          result: "failed",
+          error: "refused",
+          infraError: {
+            class: "account_limit",
+            recovery: fixture!.body.recovery,
+          },
+        },
+        {
+          id: "iteration-2",
+          iterationNumber: 2,
+          status: "skipped",
+          result: "failed",
+          error: "Remaining iterations were skipped.",
+        },
+      ],
+      page: { complete: true },
+    });
+    expect(
+      summary.diagnostics.items.map((item) => item.nextAction)
+    ).toEqual([fixture!.expectedRecovery, fixture!.expectedRecovery]);
+  });
+
   it("ignores a recovery on a class that is not a credit refusal", () => {
     expect(
       nextActionFor({
@@ -452,6 +484,49 @@ describe("the error describer", () => {
       expect(described.nextSteps).toEqual([fixture.expectedRecovery]);
     }
   );
+
+  it.each([
+    ["spend_budget_reached", "Spend budget reached"],
+    ["wallet_locked", "Credit spending paused"],
+  ])("keeps the reason a %s refusal gives beside its step", (code, title) => {
+    const recovery = {
+      version: 1,
+      reason: code === "wallet_locked" ? "wallet_locked" : "budget_reached",
+      action: code === "wallet_locked" ? "contact_support" : "raise_budget",
+      actor: code === "wallet_locked" ? "support" : "caller",
+    };
+    const described = describeError(
+      Object.assign(new Error("refused"), {
+        details: { ok: false, code, error: "refused", recovery },
+      })
+    );
+    expect(described.title).toBe(title);
+    expect(described.title).not.toMatch(/credits/i);
+    expect(described.oneLine).not.toMatch(/out of|no credits/i);
+    expect(described.nextSteps).toEqual([
+      formatCreditRecovery(parseCreditRecovery(recovery)!),
+    ]);
+  });
+
+  it("keeps the spend-budget reason on the platform client's 429", () => {
+    const fixture = recoveryCases.find(
+      (candidate) => candidate.__name === "spend-cap-member"
+    )!;
+    const described = describeError(
+      new PlatformApiError(
+        "This organization's spend budget is reached.",
+        "RATE_LIMITED",
+        {
+          status: 429,
+          details: {
+            reason: "ORGANIZATION_SPEND_BUDGET_REACHED",
+            recovery: fixture.body.recovery,
+          },
+        }
+      )
+    );
+    expect(described.title).toBe("Spend budget reached");
+  });
 
   it("keeps the HTTP classification for a 403 without MCPJam's refusal code", () => {
     const described = describeError(
