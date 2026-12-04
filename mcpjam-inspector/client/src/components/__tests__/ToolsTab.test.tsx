@@ -477,6 +477,171 @@ describe("ToolsTab", () => {
     expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
   });
 
+  it("clears a recovered unavailable error when direct Submit succeeds", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-unavailable-before-submit",
+      requestId: "req-unavailable-before-submit",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    const unavailableRead = deferred<{ status: "result_unavailable" }>();
+    const submittedResult = deferred<{
+      status: "completed";
+      result: { content: { type: "text"; text: string }[] };
+    }>();
+    mockGetToolExecutionResultApi.mockReturnValueOnce(unavailableRead.promise);
+    mockRespondToElicitationApi.mockReturnValueOnce(submittedResult.promise);
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    const answer = screen.getByTestId("elicitation-answer");
+    await userEvent.setup().type(answer, "July 2");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() =>
+      expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1),
+    );
+    fireEvent.click(screen.getByTestId("elicitation-accept"));
+    await waitFor(() =>
+      expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1),
+    );
+
+    await act(async () => {
+      unavailableRead.resolve({ status: "result_unavailable" });
+      await unavailableRead.promise;
+    });
+    expect(
+      await screen.findByText(
+        "Couldn't retrieve the tool result. The tool may have completed; check the original operation for its outcome.",
+      ),
+    ).toBeInTheDocument();
+    expect(answer).toHaveValue("July 2");
+    expect(answer).toBeDisabled();
+
+    await act(async () => {
+      submittedResult.resolve({
+        status: "completed",
+        result: {
+          content: [{ type: "text", text: "Booked from direct Submit" }],
+        },
+      });
+      await submittedResult.promise;
+    });
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Results" }));
+    expect(await screen.findByText(/Booked from direct Submit/)).toBeVisible();
+    expect(
+      screen.queryByText(/Couldn't retrieve the tool result/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores an unavailable result read that completes after direct Submit", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-submit-before-unavailable",
+      requestId: "req-submit-before-unavailable",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    const lateUnavailableRead = deferred<{ status: "result_unavailable" }>();
+    mockGetToolExecutionResultApi.mockReturnValueOnce(
+      lateUnavailableRead.promise,
+    );
+    mockRespondToElicitationApi.mockResolvedValueOnce({
+      status: "completed",
+      result: {
+        content: [{ type: "text", text: "Direct Submit finished first" }],
+      },
+    });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() =>
+      expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1),
+    );
+    const resultSignal = mockGetToolExecutionResultApi.mock.calls[0][
+      1
+    ] as AbortSignal;
+    fireEvent.click(screen.getByTestId("elicitation-accept"));
+    await waitFor(() =>
+      expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1),
+    );
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Results" }));
+    expect(await screen.findByText(/Direct Submit finished first/)).toBeVisible();
+    expect(resultSignal.aborted).toBe(true);
+
+    await act(async () => {
+      lateUnavailableRead.resolve({ status: "result_unavailable" });
+      await lateUnavailableRead.promise;
+      await Promise.resolve();
+    });
+    expect(
+      screen.queryByText(/Couldn't retrieve the tool result/),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Direct Submit finished first/)).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+  });
+
   it("does not expire a newer request when an older response returns 410", async () => {
     mockListTools.mockResolvedValue({
       tools: [

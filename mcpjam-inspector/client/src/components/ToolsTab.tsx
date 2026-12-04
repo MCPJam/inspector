@@ -886,13 +886,14 @@ export function ToolsTab({
         : null;
 
     if ("result" in response && response.status === "completed") {
-      const preserveExpiredElicitation =
-        matchesActiveElicitation &&
-        (elicitationExpired || isTerminalOrigin);
-      if (!preserveExpiredElicitation && matchesActiveElicitation) {
+      const preserveTerminalElicitation =
+        matchesActiveElicitation && isTerminalOrigin;
+      if (!preserveTerminalElicitation && matchesActiveElicitation) {
         setActiveElicitation(null);
         setElicitationExpired(false);
       }
+      setError("");
+      setNormalizedError(null);
       setResponseDurationMs(durationMs);
       const callResult = response.result;
       setResult(callResult);
