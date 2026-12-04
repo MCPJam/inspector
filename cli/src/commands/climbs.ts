@@ -84,17 +84,17 @@ export function registerClimbsCommands(cloud: Command): void {
         .requiredOption("--mock <id-or-name>", "The mock server holding the change")
         .requiredOption("--summary <text>", "What changed in the mock (up to 500 characters)")
         .option("--aim <key>", "The target key the change should move (required for a change round)")
-        .option("--version <n>", "The mock version to run (default: its head)")
+        .option("--mock-version <n>", "The mock version to run (default: its head)")
         .option("--baseline", "Run the mock unchanged to measure noise")
     ),
     submitClimbRoundOperation,
-    (options: Options & { climb: string; mock: string; summary: string; aim?: string; version?: string; baseline?: boolean }) => ({
+    (options: Options & { climb: string; mock: string; summary: string; aim?: string; mockVersion?: string; baseline?: boolean }) => ({
       project: options.project,
       climb: options.climb,
       mock: options.mock,
       summary: options.summary,
       aim: options.aim,
-      version: parseIntegerOption(options.version, "--version", { min: 1 }),
+      version: parseIntegerOption(options.mockVersion, "--mock-version", { min: 1 }),
       kind: options.baseline ? ("baseline" as const) : ("change" as const),
     })
   );
