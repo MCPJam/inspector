@@ -55,6 +55,11 @@ on:
         required: false
         default: false
         type: boolean
+      python_ignore_deferred:
+        description: "Security fix only: publish a Python minor or major even while parity items are deferred"
+        required: false
+        default: false
+        type: boolean
       fresh_conformance:
         description: "Run the local harness conformance gate in this release, even when an earlier run has evidence for these inputs"
         required: false
@@ -157,10 +162,12 @@ jobs:
   # `require_staging_green: false` relies on, so a skip_verify release that
   # also deploys the webapp ships a SHA no staging run has smoked.
   #
-  # A push to `main` cancels the staging run before it, and `main` takes
-  # merges every few minutes, so this commit's own run rarely finishes. A
-  # green run on any later `main` commit counts too: that commit contains
-  # this one, so staging has run this code. A failed run on this exact
+  # A staging deploy never cancels a running one, but a newer push replaces
+  # a pending one, and `main` takes merges every few minutes, so this
+  # commit's own run often never starts. A green run on any later `main`
+  # commit counts too: that commit contains this one, so staging has run
+  # this code. Since running deploys always finish, one arrives within about
+  # two deploy lengths however fast `main` moves. A failed run on this exact
   # commit fails the release at once; a failed later one does not, since a
   # still later run may pass.
   #
@@ -343,7 +350,10 @@ jobs:
           DEPLOY_WEBAPP: ${{ inputs.deploy_webapp }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PYTHON_DEFERRED_FILE: ${{ runner.temp }}/python-deferred.json
+          PYTHON_IGNORE_DEFERRED: ${{ inputs.python_ignore_deferred }}
         run: |
+          (cd sdk && npx tsx scripts/list-deferred.ts "$PYTHON_DEFERRED_FILE")
           node .github/scripts/unpublished-versions.mjs --with-python > "$RUNNER_TEMP/unpublished.json"
           cat "$RUNNER_TEMP/unpublished.json"
           node .github/scripts/release-plan.mjs "$RUNNER_TEMP/unpublished.json"
@@ -1442,23 +1452,25 @@ jobs:
   # host catalog with staging's live one, so it does not depend on anything
   # this release deploys and runs beside the rest instead of inside
   # `finalize`, where its install held up the GitHub release by a minute.
-  # The run's verdict on what it was for: the versions it set out to ship are
-  # on npm (or, for a desktop-only run, the GitHub release exists). Skipped
-  # jobs count as success in GitHub, so without this a run whose tests failed
-  # and were re-run shows green with nothing published. A run that stood down
-  # (preflight skipped) shipped nothing on purpose and stays green.
+  # The run's verdict on what it was for: selected npm/PyPI versions and the
+  # Inspector Docker tag were published, or a desktop-only GitHub release exists.
+  # Skipped jobs count as success in GitHub, so without this a run whose tests
+  # failed and were re-run shows green with nothing published. A run that stood
+  # down (preflight skipped) shipped nothing on purpose and stays green.
   shipped:
-    needs: [preflight, publish-packages, publish-python, finalize]
+    needs: [preflight, publish-packages, docker-publish, publish-python, finalize]
     if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 2
+    timeout-minutes: 30
     permissions: {}
     steps:
       - name: Require that this run shipped
         env:
           PUBLISH_ANY: ${{ needs.preflight.outputs.publish_any }}
+          PUBLISH_INSPECTOR: ${{ needs.preflight.outputs.publish_inspector }}
           DESKTOP_ONLY: ${{ needs.preflight.outputs.desktop_only }}
           PUBLISHED: ${{ needs.publish-packages.result }}
+          DOCKER_PUBLISHED: ${{ needs.docker-publish.result }}
           PUBLISH_PYTHON: ${{ needs.preflight.outputs.publish_python }}
           PYTHON_PUBLISHED: ${{ needs.publish-python.result }}
           FINALIZED: ${{ needs.finalize.result }}
@@ -1468,6 +1480,11 @@ jobs:
             echo "::error::Nothing reached npm: publish-packages was ${PUBLISHED}. $retry"
             exit 1
           fi
+          if [ "$PUBLISH_INSPECTOR" = "true" ] && [ "$DOCKER_PUBLISHED" != "success" ]; then
+            echo "::error::The Inspector Docker image was not tagged: docker-publish was ${DOCKER_PUBLISHED}. $retry"
+            exit 1
+          fi
+          # A Python version the deferred hold kept back has publish_python=false: not due.
           if [ "$PUBLISH_PYTHON" = "true" ] && [ "$PYTHON_PUBLISHED" != "success" ]; then
             echo "::error::Nothing reached PyPI: publish-python was ${PYTHON_PUBLISHED}. $retry"
             exit 1
@@ -1477,6 +1494,125 @@ jobs:
             exit 1
           fi
           echo "Shipped."
+
+      - name: Set up Node.js for the published package check
+        if: >-
+          needs.preflight.outputs.publish_inspector == 'true' &&
+          needs.publish-packages.result == 'success' &&
+          needs.docker-publish.result == 'success'
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Verify published Inspector artifacts
+        if: >-
+          needs.preflight.outputs.publish_inspector == 'true' &&
+          needs.publish-packages.result == 'success' &&
+          needs.docker-publish.result == 'success'
+        env:
+          INSPECTOR_VERSION: ${{ needs.preflight.outputs.inspector_version }}
+          INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS: "900"
+          INSPECTOR_NPM_VISIBILITY_POLL_SECONDS: "15"
+          INSPECTOR_NPM_VISIBILITY_REQUEST_TIMEOUT_MS: "10000"
+        run: |
+          install_dir="$(mktemp -d "$RUNNER_TEMP/inspector-install.XXXXXX")"
+          trap 'rm -rf "$install_dir"' EXIT
+          visibility_clock_us() {
+            if [ -n "${EPOCHREALTIME:-}" ]; then
+              printf '%s\n' "${EPOCHREALTIME/./}"
+            else
+              printf '%s000000\n' "$(date +%s)"
+            fi
+          }
+          visibility_now_us="$(visibility_clock_us)"
+          visibility_deadline_us=$((visibility_now_us + INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS * 1000000))
+          # A published version can take time to appear on the registry.
+          while true; do
+            visibility_now_us="$(visibility_clock_us)"
+            remaining_us=$((visibility_deadline_us - visibility_now_us))
+            if (( remaining_us <= 0 )); then
+              echo "::error::@mcpjam/inspector@$INSPECTOR_VERSION was not visible on npm within ${INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS}s."
+              [ ! -s "$install_dir/npm-view-error" ] || cat "$install_dir/npm-view-error" >&2
+              exit 1
+            fi
+
+            request_timeout_ms=$((remaining_us / 1000))
+            if (( request_timeout_ms <= 0 )); then
+              echo "::error::@mcpjam/inspector@$INSPECTOR_VERSION was not visible on npm within ${INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS}s."
+              exit 1
+            fi
+            if (( request_timeout_ms > INSPECTOR_NPM_VISIBILITY_REQUEST_TIMEOUT_MS )); then
+              request_timeout_ms=$INSPECTOR_NPM_VISIBILITY_REQUEST_TIMEOUT_MS
+            fi
+            request_process_timeout_ms=$((request_timeout_ms - 1000))
+            if (( request_process_timeout_ms <= 0 )); then
+              echo "::error::@mcpjam/inspector@$INSPECTOR_VERSION was not visible on npm within ${INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS}s."
+              [ ! -s "$install_dir/npm-view-error" ] || cat "$install_dir/npm-view-error" >&2
+              exit 1
+            fi
+            npm_fetch_timeout_ms=$((request_process_timeout_ms - 1000))
+            if (( npm_fetch_timeout_ms <= 0 )); then
+              npm_fetch_timeout_ms=$((request_process_timeout_ms / 2))
+            fi
+            if (( npm_fetch_timeout_ms <= 0 )); then
+              npm_fetch_timeout_ms=1
+            fi
+            request_timeout_seconds="$(printf '%d.%03d' "$((request_process_timeout_ms / 1000))" "$((request_process_timeout_ms % 1000))")"
+
+            if timeout --signal=TERM --kill-after=1s "${request_timeout_seconds}s" npm --fetch-retries=0 --fetch-timeout="$npm_fetch_timeout_ms" view "@mcpjam/inspector@$INSPECTOR_VERSION" version >"$install_dir/npm-view-result" 2>"$install_dir/npm-view-error"; then
+              visibility_now_us="$(visibility_clock_us)"
+              if (( visibility_now_us >= visibility_deadline_us )); then
+                echo "::error::@mcpjam/inspector@$INSPECTOR_VERSION was not visible on npm within ${INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS}s."
+                exit 1
+              fi
+              visible_version="$(<"$install_dir/npm-view-result")"
+              if [ "$visible_version" = "$INSPECTOR_VERSION" ]; then
+                break
+              fi
+              echo "::error::npm returned '$visible_version' while checking @mcpjam/inspector@$INSPECTOR_VERSION."
+              exit 1
+            else
+              npm_status=$?
+              npm_error="$(<"$install_dir/npm-view-error")"
+              retry_reason=""
+              case "$npm_status" in
+                124|137|143)
+                  retry_reason="npm visibility process timeout"
+                  ;;
+                *)
+                  case "$npm_error" in
+                    *"code ETARGET"*|*"code E404"*) ;;
+                    *"ETIMEDOUT"*|*"ECONNECTIONTIMEOUT"*|*"EIDLETIMEOUT"*|*"ERESPONSETIMEOUT"*|*"ETRANSFERTIMEOUT"*|*"ERR_SOCKET_TIMEOUT"*|*"network timeout at:"*)
+                      retry_reason="npm registry request timeout"
+                      ;;
+                    *)
+                      printf '%s\n' "$npm_error" >&2
+                      exit "$npm_status"
+                      ;;
+                  esac
+                  ;;
+              esac
+              if [ -n "$retry_reason" ]; then
+                echo "::notice::${retry_reason}; retrying while the npm visibility deadline remains."
+              fi
+            fi
+
+            visibility_now_us="$(visibility_clock_us)"
+            remaining_us=$((visibility_deadline_us - visibility_now_us))
+            if (( remaining_us <= 0 )); then
+              echo "::error::@mcpjam/inspector@$INSPECTOR_VERSION was not visible on npm within ${INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS}s."
+              cat "$install_dir/npm-view-error" >&2
+              exit 1
+            fi
+            remaining_seconds=$(((remaining_us + 999999) / 1000000))
+            sleep_seconds="$INSPECTOR_NPM_VISIBILITY_POLL_SECONDS"
+            if (( sleep_seconds > remaining_seconds )); then
+              sleep_seconds="$remaining_seconds"
+            fi
+            sleep "$sleep_seconds"
+          done
+          npm install --prefix "$install_dir" --no-audit --no-fund "@mcpjam/inspector@$INSPECTOR_VERSION"
+          docker pull "mcpjam/mcp-inspector:v$INSPECTOR_VERSION"
 
   catalog-parity:
     needs: preflight

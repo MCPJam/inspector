@@ -19,6 +19,7 @@ import { upstreamRefusalFromResponse } from "../../../services/upstream-refusal.
 
 const {
   environmentQueryMock,
+  anyUnattendedLocalHarnessMock,
   runEvalsWithManagerMock,
   prepareEvalRunMock,
   runEvalTestCaseWithManagerMock,
@@ -38,6 +39,7 @@ const {
     lastArgs: undefined as unknown[] | undefined,
   },
   environmentQueryMock: vi.fn(),
+  anyUnattendedLocalHarnessMock: vi.fn(async () => false),
   runEvalsWithManagerMock: vi.fn(),
   prepareEvalRunMock: vi.fn(),
   runEvalTestCaseWithManagerMock: vi.fn(),
@@ -46,6 +48,11 @@ const {
   generateNegativeEvalTestsWithManagerMock: vi.fn(),
   managerConfigsMock: vi.fn(),
   disconnectAllServersMock: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("../../../utils/harness/local/run-resources.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../utils/harness/local/run-resources.js")>(),
+  anyUnattendedLocalHarness: anyUnattendedLocalHarnessMock,
 }));
 
 vi.mock("@mcpjam/sdk", async () => {
@@ -370,6 +377,7 @@ describe("web routes — evals", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    anyUnattendedLocalHarnessMock.mockReset().mockResolvedValue(false);
     testGuestKeyDir = mkdtempSync(path.join(os.tmpdir(), "evals-guest-test-"));
     process.env.GUEST_JWT_KEY_DIR = testGuestKeyDir;
     initGuestTokenSecret();
@@ -1013,7 +1021,8 @@ describe("web routes — evals", () => {
       servers: [{ serverId: "env-srv", name: "billing" }],
     };
 
-    it("streams on the environment's servers as its client, whatever the body sent", async () => {
+    it.each([false, true])("streams on the environment's own servers (hosted retry: %s)", async (retry) => {
+      anyUnattendedLocalHarnessMock.mockResolvedValue(retry);
       environmentQueryMock.mockResolvedValueOnce(resolvedEnvironment);
       streamEvalTestCaseWithManagerMock.mockResolvedValueOnce(
         new ReadableStream<Uint8Array>({
@@ -1032,6 +1041,9 @@ describe("web routes — evals", () => {
           testCaseId: "test-case-1",
           environmentId: "env-1",
           idempotencyKey: "click-1234567",
+          ...(retry && {
+            retryTarget: { hostId: "host-env", modelId: "openai/gpt-5", venue: "hosted" },
+          }),
         },
         token,
       );
@@ -1042,8 +1054,10 @@ describe("web routes — evals", () => {
           projectId: "project-1",
           environmentId: "env-1",
           serverSource: "environment_only",
+          ...(retry && { runtimeVenue: "hosted" }),
         },
       );
+      if (retry) expect(anyUnattendedLocalHarnessMock).not.toHaveBeenCalled();
       // Connected as the environment's client…
       expect(loadSuiteHostConfigMock).toHaveBeenCalledWith(
         expect.anything(),
@@ -1056,7 +1070,9 @@ describe("web routes — evals", () => {
         expect.objectContaining({
           environmentId: "env-1",
           idempotencyKey: "click-1234567",
-          resolvedEnvironment,
+          resolvedEnvironment: retry
+            ? { ...resolvedEnvironment, runtimeVenue: "hosted" }
+            : resolvedEnvironment,
           serverIds: ["env-srv"],
           serverNames: ["billing"],
         }),

@@ -132,13 +132,17 @@ type _McpSuiteKeys = Expect<
   >
 >;
 
-const OAUTH_PROTOCOL_VERSIONS = [
+export const OAUTH_PROTOCOL_VERSIONS = [
   "2025-03-26",
   "2025-06-18",
   "2025-11-25",
   "2026-07-28",
 ] as const;
-const REGISTRATION_STRATEGIES = ["cimd", "dcr", "preregistered"] as const;
+export const REGISTRATION_STRATEGIES = [
+  "cimd",
+  "dcr",
+  "preregistered",
+] as const;
 
 type _OAuthEnums = [
   Expect<Equal<(typeof OAUTH_PROTOCOL_VERSIONS)[number], OAuthProtocolVersion>>,
@@ -207,6 +211,15 @@ const oauthOptions = {
     .optional(),
   oauthConformanceChecks: z.boolean().optional(),
   readinessIds: z.array(z.enum(MCP_OAUTH_READINESS_IDS)).optional(),
+  /** The tool and the scope to leave out for `oauth_insufficient_scope_403`. */
+  insufficientScopeProbe: z
+    .object({
+      toolName: z.string().optional(),
+      scope: z.string().optional(),
+      arguments: record.optional(),
+    })
+    .strict()
+    .optional(),
   /** Called with each progress message; not waited on. */
   onProgress: callbackRef.optional(),
 };

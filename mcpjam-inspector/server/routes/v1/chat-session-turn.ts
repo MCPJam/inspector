@@ -1957,6 +1957,8 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
       mcpClientManager: manager,
       selectedServerIds,
       unavailableServerIds: Object.keys(unavailable),
+      isGuest: Boolean(c.get("guestId")),
+      hostedMode: true,
       authContext: { kind: "user_bearer", token: authHeader },
       sourceType: "direct",
       origin: "api",
