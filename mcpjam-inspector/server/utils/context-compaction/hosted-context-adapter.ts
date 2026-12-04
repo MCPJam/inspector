@@ -2,7 +2,6 @@ import type { ModelMessage, UIMessageChunk } from "ai";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import {
   mergeLiveChatTraceUsage,
-  type LiveChatTraceEvent,
   type LiveChatTraceUsage,
 } from "@/shared/live-chat-trace";
 import {
@@ -11,6 +10,7 @@ import {
 } from "@mcpjam/sdk/internal/context-compaction";
 import { attachContextCompactionMetadata } from "./history-metadata.js";
 import {
+  HostedContextCompactionSummaryError,
   hostedContextCompactionTelemetry,
   type HostedContextCompactionController,
   type HostedContextCompactionResult,
@@ -53,27 +53,62 @@ export function systemPromptWithHostedContextCompaction(
     : instruction;
 }
 
-export function recordHostedContextCompactionFailure(
-  context: Pick<
-    HostedContextCompactionStepContext,
-    "modelId" | "stepIndex" | "traceTurn" | "writer"
-  >,
-  trigger: "refusal" | "usage",
-  startedAt: number,
+type HostedContextCompactionOutcome =
+  | { outcome: "success"; result: HostedContextCompactionResult }
+  | {
+      outcome: "failure";
+      trigger: "refusal" | "usage";
+      startedAt: number;
+      error: unknown;
+    };
+
+function failedCompactionSummary(error: unknown) {
+  if (error instanceof HostedContextCompactionSummaryError) return error;
+  return error instanceof Error &&
+    error.cause instanceof HostedContextCompactionSummaryError
+    ? error.cause
+    : undefined;
+}
+
+export function recordHostedContextCompactionTelemetry(
+  context: HostedContextCompactionStepContext,
+  outcome: HostedContextCompactionOutcome,
 ): void {
-  const telemetry = hostedContextCompactionTelemetry({
-    outcome: "failure",
-    trigger,
+  const summary =
+    outcome.outcome === "failure"
+      ? failedCompactionSummary(outcome.error)
+      : undefined;
+  const common = {
     modelId: context.modelId,
     turnId: context.traceTurn.turnId,
     promptIndex: context.traceTurn.promptIndex,
     stepIndex: context.stepIndex,
     turnStartedAt: context.traceTurn.turnStartedAt,
-    startedAt,
-    endedAt: Date.now(),
-  });
+  };
+  const telemetry =
+    outcome.outcome === "success"
+      ? hostedContextCompactionTelemetry({
+          ...common,
+          outcome: "success",
+          result: outcome.result,
+        })
+      : hostedContextCompactionTelemetry({
+          ...common,
+          outcome: "failure",
+          trigger: outcome.trigger,
+          startedAt: outcome.startedAt,
+          endedAt: Date.now(),
+          ...(summary ? { summary } : {}),
+        });
   context.traceTurn.turnSpans.push(telemetry.span);
   if (context.writer) writeTraceEvent(context.writer, telemetry.event);
+  const usage = outcome.outcome === "success" ? outcome.result.usage : summary?.usage;
+  if (usage) {
+    context.traceTurn.turnUsage = mergeLiveChatTraceUsage(
+      context.traceTurn.turnUsage,
+      { ...usage, totalTokens: usage.inputTokens + usage.outputTokens },
+    );
+  }
 }
 
 export async function prepareHostedContextCompactionStep(
@@ -94,18 +129,18 @@ export async function prepareHostedContextCompactionStep(
         context.firstStep === true,
       ));
   } catch (error) {
-    recordHostedContextCompactionFailure(context, "usage", startedAt);
+    recordHostedContextCompactionTelemetry(context, {
+      outcome: "failure",
+      trigger: "usage",
+      startedAt,
+      error,
+    });
     throw error;
   }
   if (result?.newlyCompacted) {
-    recordHostedContextCompaction({
+    recordHostedContextCompactionTelemetry(context, {
+      outcome: "success",
       result,
-      modelId: context.modelId,
-      stepIndex: context.stepIndex,
-      trace: context.traceTurn,
-      emit: (event) => {
-        if (context.writer) writeTraceEvent(context.writer, event);
-      },
     });
   }
   const request = hostedRequestMessages(context.messageHistory, result);
@@ -128,33 +163,6 @@ function hostedRequestMessages(
     messages: prepared?.messages ?? messages,
     startIndex: prepared ? 0 : undefined,
   };
-}
-
-function recordHostedContextCompaction(args: {
-  result: HostedContextCompactionResult;
-  modelId: string;
-  stepIndex: number;
-  trace: HostedContextCompactionStepContext["traceTurn"];
-  emit: (event: LiveChatTraceEvent) => void;
-}): void {
-  const telemetry = hostedContextCompactionTelemetry({
-    outcome: "success",
-    result: args.result,
-    modelId: args.modelId,
-    turnId: args.trace.turnId,
-    promptIndex: args.trace.promptIndex,
-    stepIndex: args.stepIndex,
-    turnStartedAt: args.trace.turnStartedAt,
-  });
-  args.trace.turnSpans.push(telemetry.span);
-  args.emit(telemetry.event);
-  if (args.result.usage) {
-    args.trace.turnUsage = mergeLiveChatTraceUsage(args.trace.turnUsage, {
-      ...args.result.usage,
-      totalTokens:
-        args.result.usage.inputTokens + args.result.usage.outputTokens,
-    });
-  }
 }
 
 function attachHostedCompactionToAssistantParts<T extends object>(args: {

@@ -17,9 +17,12 @@ export function hostedContextCompactionTelemetry(args: {
       trigger: "refusal" | "usage";
       startedAt: number;
       endedAt: number;
+      summary?: Pick<HostedContextCompactionResult, "usage" | "cost">;
     }
 )): { span: EvalTraceSpan; event: LiveChatTraceEvent } {
   const result = args.outcome === "success" ? args.result : undefined;
+  const summary =
+    result ?? (args.outcome === "failure" ? args.summary : undefined);
   const trigger =
     args.outcome === "success" ? args.result.trigger ?? "usage" : args.trigger;
   const startedAt =
@@ -30,8 +33,9 @@ export function hostedContextCompactionTelemetry(args: {
     args.outcome === "success"
       ? args.result.endedAt ?? Date.now()
       : args.endedAt;
-  const inputTokens = result?.usage?.inputTokens;
-  const outputTokens = result?.usage?.outputTokens;
+  const inputTokens = summary?.usage?.inputTokens;
+  const outputTokens = summary?.usage?.outputTokens;
+  const summaryTokens = result?.summaryTokens ?? summary?.usage?.outputTokens;
   const span: EvalTraceSpan = {
     id: randomUUID(),
     name: CONTEXT_COMPACTION_SPAN_NAME,
@@ -44,7 +48,7 @@ export function hostedContextCompactionTelemetry(args: {
     status: args.outcome === "success" ? "ok" : "error",
     ...(inputTokens !== undefined ? { inputTokens } : {}),
     ...(outputTokens !== undefined ? { outputTokens } : {}),
-    ...(result?.cost ? { cost: result.cost } : {}),
+    ...(summary?.cost ? { cost: summary.cost } : {}),
     ...(inputTokens !== undefined && outputTokens !== undefined
       ? { totalTokens: inputTokens + outputTokens }
       : {}),
@@ -61,9 +65,7 @@ export function hostedContextCompactionTelemetry(args: {
     ...(result?.inputTokensBefore !== undefined
       ? { inputTokensBefore: result.inputTokensBefore }
       : {}),
-    ...(result?.summaryTokens !== undefined
-      ? { summaryTokens: result.summaryTokens }
-      : {}),
+    ...(summaryTokens !== undefined ? { summaryTokens } : {}),
     outcome: args.outcome,
   };
   return { span, event };

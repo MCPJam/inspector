@@ -39,6 +39,32 @@ export interface HostedContextCompactionSummary {
   cost?: ModelCallCostEvidence;
 }
 
+export class HostedContextCompactionSummaryError extends Error {
+  constructor(message: string, readonly usage?: ContextCompactionUsage,
+    readonly cost?: ModelCallCostEvidence) {
+    super(message);
+  }
+}
+
+const compactionSummaryMessage = (
+  record: ContextCompactionRecord,
+  nonce = contextCompactionRecordNonce(record),
+): ModelMessage =>
+  ({
+    role: "user",
+    content: buildContextCompactionSummaryBlock(record.summary, nonce),
+  }) as ModelMessage;
+
+function compactedContextMessages(
+  messages: ModelMessage[],
+  record: ContextCompactionRecord,
+  summaryNonce = contextCompactionRecordNonce(record),
+): ModelMessage[] {
+  return buildCompactedContextView(messages, record, (value) =>
+    compactionSummaryMessage(value, summaryNonce),
+  ).map((message) => stripContextCompactionMetadata(message) as ModelMessage);
+}
+
 export async function requestHostedContextSummary(args: {
   messages: ModelMessage[];
   tools: readonly { name: string }[];
@@ -98,25 +124,11 @@ export async function requestHostedContextSummary(args: {
     throw new Error(`Context summary request failed with HTTP ${response.status}.`);
   }
   const body: unknown = await response.json();
-  if (!isRecord(body) || body.ok !== true || !Array.isArray(body.messages)) {
-    throw new Error("Context summary request returned an invalid response.");
+  if (!isRecord(body)) {
+    throw new HostedContextCompactionSummaryError(
+      "Context summary request returned an invalid response.",
+    );
   }
-  let text = "";
-  for (const message of body.messages) {
-    if (!isRecord(message) || message.role !== "assistant") continue;
-    if (typeof message.content === "string") text += message.content;
-    else if (Array.isArray(message.content)) {
-      for (const part of message.content) {
-        if (isRecord(part) && part.type === "tool-call") {
-          throw new Error("Context summary model returned a tool call.");
-        }
-        if (isRecord(part) && part.type === "text" && typeof part.text === "string") {
-          text += part.text;
-        }
-      }
-    }
-  }
-  if (!text.trim()) throw new Error("Context summary model returned no text.");
   const usageValue = isRecord(body.usage) ? body.usage : undefined;
   const usage =
     usageValue &&
@@ -128,6 +140,27 @@ export async function requestHostedContextSummary(args: {
         }
       : undefined;
   const cost = parseModelCallCostEvidence(body.cost);
+  const fail = (message: string) =>
+    new HostedContextCompactionSummaryError(message, usage, cost);
+  if (body.ok !== true || !Array.isArray(body.messages)) {
+    throw fail("Context summary request returned an invalid response.");
+  }
+  let text = "";
+  for (const message of body.messages) {
+    if (!isRecord(message) || message.role !== "assistant") continue;
+    if (typeof message.content === "string") text += message.content;
+    else if (Array.isArray(message.content)) {
+      for (const part of message.content) {
+        if (isRecord(part) && part.type === "tool-call") {
+          throw fail("Context summary model returned a tool call.");
+        }
+        if (isRecord(part) && part.type === "text" && typeof part.text === "string") {
+          text += part.text;
+        }
+      }
+    }
+  }
+  if (!text.trim()) throw fail("Context summary model returned no text.");
   return {
     text,
     ...(usage ? { usage } : {}),
@@ -135,7 +168,8 @@ export async function requestHostedContextSummary(args: {
   };
 }
 
-export interface HostedContextCompactionResult {
+export interface HostedContextCompactionResult
+  extends Omit<HostedContextCompactionSummary, "text"> {
   messages: ModelMessage[];
   record: ContextCompactionRecord;
   summaryNonce: string;
@@ -143,26 +177,19 @@ export interface HostedContextCompactionResult {
   trigger?: "refusal" | "usage";
   inputTokensBefore?: number;
   summaryTokens?: number;
-  usage?: ContextCompactionUsage;
-  cost?: ModelCallCostEvidence;
   startedAt?: number;
   endedAt?: number;
 }
 
+type HostedContextCompactionStep = (
+  messages: ModelMessage[], firstStep: boolean
+) => Promise<HostedContextCompactionResult | undefined>;
+
 export interface HostedContextCompactionController {
   readonly enabled: boolean;
-  recognizesRefusal(
-    refusal: ContextLengthRefusal,
-    messageCount: number,
-  ): boolean;
-  beforeStep(
-    messages: ModelMessage[],
-    firstStep: boolean,
-  ): Promise<HostedContextCompactionResult | undefined>;
-  onRefusal(
-    messages: ModelMessage[],
-    firstStep: boolean,
-  ): Promise<HostedContextCompactionResult | undefined>;
+  recognizesRefusal(refusal: ContextLengthRefusal, messageCount: number): boolean;
+  beforeStep: HostedContextCompactionStep;
+  onRefusal: HostedContextCompactionStep;
 }
 
 export function createHostedContextCompactionController(args: {
@@ -192,7 +219,6 @@ export function createHostedContextCompactionController(args: {
     messageCount: number;
   } | undefined;
   let lastRefusalAttemptMessageCount: number | undefined;
-
   const lookup = {
     ...(args.projectId && args.chatSessionId
       ? { projectId: args.projectId, chatId: args.chatSessionId }
@@ -223,14 +249,7 @@ export function createHostedContextCompactionController(args: {
       messages,
       existing,
       covers,
-      (record) =>
-        ({
-          role: "user",
-          content: buildContextCompactionSummaryBlock(
-            record.summary,
-            contextCompactionRecordNonce(record),
-          ),
-        }) as ModelMessage,
+      compactionSummaryMessage,
     );
     const { summary, startedAt } = await summarizeForCompaction(
       () => args.summarize(summaryInput, previousSummaryNonce),
@@ -256,23 +275,9 @@ export function createHostedContextCompactionController(args: {
       : created;
     compactionsThisTurn += 1;
     const summaryNonce = contextCompactionRecordNonce(record);
-    const view = buildCompactedContextView(
-      messages,
-      record,
-      (value) =>
-        ({
-          role: "user",
-          content: buildContextCompactionSummaryBlock(
-            value.summary,
-            summaryNonce,
-          ),
-        }) as ModelMessage,
-    );
     const previousUsage = findLatestUsage(messages);
     return {
-      messages: view.map((message) =>
-        stripContextCompactionMetadata(message) as ModelMessage,
-      ),
+      messages: compactedContextMessages(messages, record, summaryNonce),
       record,
       summaryNonce,
       newlyCompacted: true,
@@ -311,60 +316,38 @@ export function createHostedContextCompactionController(args: {
     async beforeStep(messages, firstStep) {
       if (!enabled) return undefined;
       const existing = await findLatestRecord(messages, lookup);
-      if (existing) {
-        const usage = latestUsageAfterRecord(messages, existing);
-        const usageWasAttempted =
-          usage !== undefined &&
+      const usage = existing
+        ? latestUsageAfterRecord(messages, existing)
+        : findLatestUsage(messages);
+      if (
+        usage &&
+        !(
           lastUsageAttempt?.usage === usage &&
-          lastUsageAttempt.messageCount === messages.length;
-        const trigger = usage && !usageWasAttempted
-          ? contextCompactionTrigger({
-              settings,
-              compactionsThisTurn,
-              usage,
-              contextWindowTokens: args.contextWindowTokens,
-            })
-          : undefined;
-        if (trigger === "usage" && usage) {
-          lastUsageAttempt = { usage, messageCount: messages.length };
-          const compacted = await compact(messages, firstStep, trigger, existing);
-          if (compacted) return compacted;
-        }
-        return {
-          messages: buildCompactedContextView(
-            messages,
-            existing,
-            (record) =>
-              ({
-                role: "user",
-                content: buildContextCompactionSummaryBlock(
-                  record.summary,
-                  contextCompactionRecordNonce(record),
-                ),
-              }) as ModelMessage,
-          ).map((message) =>
-            stripContextCompactionMetadata(message) as ModelMessage,
-          ),
-          record: existing,
-          summaryNonce: contextCompactionRecordNonce(existing),
-          newlyCompacted: false,
-        };
-      }
-      const usage = findLatestUsage(messages);
-      const trigger = contextCompactionTrigger({
-        settings,
-        compactionsThisTurn,
-        usage,
-        contextWindowTokens: args.contextWindowTokens,
-      });
-      if (trigger === "usage" && usage) {
-        const usageWasAttempted =
-          lastUsageAttempt?.usage === usage &&
-          lastUsageAttempt.messageCount === messages.length;
-        if (usageWasAttempted) return undefined;
+          lastUsageAttempt?.messageCount === messages.length
+        ) &&
+        contextCompactionTrigger({
+            settings,
+            compactionsThisTurn,
+            usage,
+            contextWindowTokens: args.contextWindowTokens,
+          }) === "usage"
+      ) {
         lastUsageAttempt = { usage, messageCount: messages.length };
+        const compacted = await compact(
+          messages,
+          firstStep,
+          "usage",
+          existing ?? null,
+        );
+        if (compacted) return compacted;
       }
-      return trigger ? compact(messages, firstStep, trigger, null) : undefined;
+      if (!existing) return undefined;
+      return {
+        messages: compactedContextMessages(messages, existing),
+        record: existing,
+        summaryNonce: contextCompactionRecordNonce(existing),
+        newlyCompacted: false,
+      };
     },
     async onRefusal(messages, firstStep) {
       lastRefusalAttemptMessageCount = messages.length;

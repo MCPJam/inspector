@@ -210,6 +210,114 @@ describe("hosted compaction follow-up behavior", () => {
     );
   });
 
+  it("records provider usage and cost when rejecting a summary tool call", async () => {
+    const summaryCost = {
+      calculationVersion: 1,
+      currency: "USD",
+      completeness: "complete",
+      amountUsd: 0.01,
+      source: "list_price",
+      funding: "customer",
+    };
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          messages: [
+            {
+              role: "assistant",
+              content: [
+                {
+                  type: "tool-call",
+                  toolCallId: "call-1",
+                  toolName: "echo",
+                  input: {},
+                },
+              ],
+            },
+          ],
+          usage: { inputTokens: 3096, outputTokens: 368 },
+          cost: summaryCost,
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubEnv("CONVEX_HTTP_URL", "https://summary.test");
+    vi.stubGlobal("fetch", fetchMock);
+
+    const traceTurn: Parameters<
+      typeof prepareHostedContextCompactionStep
+    >[0]["traceTurn"] = {
+      turnId: "turn-1",
+      promptIndex: 1,
+      turnStartedAt: 0,
+      turnSpans: [],
+    };
+    const write = vi.fn();
+    const contextCompaction = createController((messages, summaryNonce) =>
+      requestHostedContextSummary({
+        messages,
+        tools: [],
+        modelId: "test-model",
+        endpointPath: "/stream",
+        headers: {},
+        turnId: "turn-1",
+        promptIndex: 1,
+        stepIndex: 1,
+        summaryNonce,
+      }),
+    );
+
+    try {
+      await expect(
+        prepareHostedContextCompactionStep({
+          contextCompaction,
+          messageHistory: [
+            { role: "user", content: "Earlier request" },
+            {
+              role: "assistant",
+              content: [
+                {
+                  type: "text",
+                  text: "Earlier response",
+                  providerOptions: {
+                    mcpjam: { usage: { inputTokens: 9_000, outputTokens: 200 } },
+                  },
+                },
+              ],
+            },
+            { role: "user", content: "Continue" },
+          ],
+          firstStep: true,
+          modelId: "test-model",
+          stepIndex: 1,
+          traceTurn,
+          writer: { write },
+        }),
+      ).rejects.toMatchObject({ message: "Context length exceeded" });
+
+      expect(traceTurn.turnSpans).toMatchObject([
+        {
+          name: "Context compaction",
+          status: "error",
+          inputTokens: 3096,
+          outputTokens: 368,
+          totalTokens: 3464,
+          cost: summaryCost,
+        },
+      ]);
+      expect(traceTurn.turnUsage).toMatchObject({
+        inputTokens: 3096,
+        outputTokens: 368,
+        totalTokens: 3464,
+      });
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("treats invalid environment settings as disabled and warns once", async () => {
     const warning = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const summarize = vi.fn(async () => ({ text: "Should not be called." }));

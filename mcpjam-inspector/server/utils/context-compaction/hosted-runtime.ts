@@ -17,11 +17,11 @@ import {
   type HostedContextCompactionController,
   type HostedContextCompactionResult,
 } from "./hosted.js";
-import type {
-  HostedContextCompactionOptions,
-  HostedContextCompactionStepContext,
+import {
+  recordHostedContextCompactionTelemetry,
+  type HostedContextCompactionOptions,
+  type HostedContextCompactionStepContext,
 } from "./hosted-context-adapter.js";
-import { recordHostedContextCompactionFailure } from "./hosted-context-adapter.js";
 
 export type {
   HostedContextCompactionOptions,
@@ -30,7 +30,7 @@ export type {
 export {
   completeHostedContextCompactionStep,
   prepareHostedContextCompactionStep,
-  recordHostedContextCompactionFailure,
+  recordHostedContextCompactionTelemetry,
   systemPromptWithHostedContextCompaction,
 } from "./hosted-context-adapter.js";
 export type {
@@ -235,7 +235,12 @@ export async function retryHostedContextCompaction<T>(args: {
       args.context.firstStep === true,
     );
   } catch (error) {
-    recordHostedContextCompactionFailure(args.context, "refusal", startedAt);
+    recordHostedContextCompactionTelemetry(args.context, {
+      outcome: "failure",
+      trigger: "refusal",
+      startedAt,
+      error,
+    });
     if (args.context.abortSignal?.aborted || isAbortError(error)) throw error;
     return undefined;
   }

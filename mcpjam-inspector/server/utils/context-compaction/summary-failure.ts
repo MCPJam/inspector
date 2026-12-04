@@ -12,9 +12,9 @@ export async function summarizeForCompaction<T>(
     if (trigger !== "usage" || signal?.aborted || isAbortError(error)) {
       throw error;
     }
-    throw Object.assign(new Error("Context length exceeded"), {
-      failureCode: "context_length_exceeded",
-      status: 400,
-    });
+    throw Object.assign(
+      new Error("Context length exceeded", { cause: error }),
+      { failureCode: "context_length_exceeded", status: 400 },
+    );
   }
 }
