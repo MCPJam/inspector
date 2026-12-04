@@ -5,6 +5,7 @@ import {
   resolveScoreDefinition,
 } from "@mcpjam/sdk/contract";
 import { Syringe, Wrench } from "lucide-react";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { CheckRow } from "@/components/evals/evaluator-library/check-row";
 import { ScorecardEvaluatorCard } from "@/components/evals/evaluator-library/scorecard-evaluator-card";
 import { VerdictPill } from "@/components/evals/evaluator-library/verdict-pill";
@@ -33,6 +34,12 @@ type Story = StoryObj<typeof meta>;
 export const Verdicts: Story = {
   render: () => (
     <Grid>
+      <Specimen label="Run results" width={760}>
+        <div className="flex flex-wrap gap-2">
+          <ResultBadge tone="passed">Passed</ResultBadge>
+          <ResultBadge tone="failed">Failed</ResultBadge>
+        </div>
+      </Specimen>
       <Specimen label="Evaluator results" width={760}>
         <div className="flex flex-wrap gap-2">
           {(

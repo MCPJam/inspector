@@ -72,20 +72,20 @@ describe("getIterationResultBadgeClass", () => {
           status: "completed",
         }),
       ),
-    ).toContain("bg-destructive/50");
+    ).toContain("bg-destructive/10");
   });
 });
 
 describe("suitePassCriteriaCompactBadgeClassNames", () => {
   it("uses the shared failure tone for a failed suite outcome", () => {
     const classes = suitePassCriteriaCompactBadgeClassNames("failed");
-    expect(classes).toContain("bg-destructive/50");
+    expect(classes).toContain("bg-destructive/10");
     expect(classes).toContain("text-[10px]");
   });
 
   it("uses the shared pass tone for passed and warning for passed_with_failures", () => {
     expect(suitePassCriteriaCompactBadgeClassNames("passed")).toContain(
-      "bg-success/50",
+      "bg-success/15",
     );
     expect(
       suitePassCriteriaCompactBadgeClassNames("passed_with_failures"),

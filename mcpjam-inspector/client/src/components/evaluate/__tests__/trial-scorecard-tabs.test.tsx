@@ -320,9 +320,8 @@ describe("TrialScorecard inspector and chain views", () => {
     expect(banner).toHaveClass("bg-destructive/5");
     const badge = within(banner).getByTestId("iteration-verdict-label");
     expect(badge).toHaveTextContent("Timed out");
-    expect(badge).toHaveClass("bg-transparent", "dark:bg-transparent", "text-foreground");
-    expect(badge).not.toHaveClass("bg-destructive/50");
-    expect(badge).not.toHaveClass("dark:bg-destructive/35");
+    expect(badge).toHaveClass("bg-transparent", "text-result-fail");
+    expect(badge).not.toHaveClass("bg-destructive/10");
   });
 
   it("uses the failed evaluator and reason in the iteration banner", () => {

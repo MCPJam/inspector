@@ -148,7 +148,7 @@ export function TrialScorecardTabs({
               <IterationResultBadge
                 result={verdict.result}
                 label={verdict.label}
-                className={verdictPassed || verdictFailed ? "bg-transparent dark:bg-transparent" : undefined}
+                className={verdictPassed || verdictFailed ? "bg-transparent" : undefined}
                 data-testid="iteration-verdict-label"
               />
             </>

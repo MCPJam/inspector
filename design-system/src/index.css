@@ -446,7 +446,6 @@
   --color-ring: var(--ring);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
-  /* Outcome text and icons need more contrast than the status fill colors. */
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-info: var(--info);
@@ -493,6 +492,11 @@
   --shadow-2xl: var(--shadow-2xl);
   --shadow-chrome-panel: var(--shadow-chrome-panel);
   --shadow-chrome-tab: var(--shadow-chrome-tab);
+}
+
+/* Blend toward the reading color to keep small labels legible on tinted surfaces. */
+@utility text-result-fail {
+  color: color-mix(in oklab, var(--destructive) 60%, var(--foreground));
 }
 
 /* Header button icons tip on hover, as on mcpjam.com. Mark an icon with

@@ -33,8 +33,7 @@ describe("Scorecard report", () => {
     expect(screen.getAllByText("End-to-end latency ≤ 30s")).toHaveLength(1);
     expect(screen.getByText("Actual")).toBeVisible();
     expect(screen.getByText("Passed")).toHaveClass(
-      "border-success",
-      "bg-success/50",
+      "bg-success/15",
       "text-foreground",
     );
     // Two lines, not three: the reason leads ACTUAL and the evidence follows
