@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { FileText, Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -78,13 +78,20 @@ function ReviewBody({
   const undo = useMutation(undoFinding);
   const propose = useMutation(proposeFindings);
 
-  const [step, setStep] = useState<Step>("queue");
+  const [step, setStepState] = useState<Step>("queue");
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
   const { traces, load } = useTraces();
   const [fixes, setFixes] = useState<Record<string, FixIn>>({});
   const [focusId, setFocusId] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ what: string; next: string; cause: unknown } | null>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  // The button that changes the step unmounts with it, and focus would fall to the
+  // page, where the keys do nothing. Keep focus on the view.
+  const setStep = (next: Step) => {
+    setStepState(next);
+    viewRef.current?.focus();
+  };
 
   const attempt = useCallback(
     async (what: string, next: string, fn: () => Promise<unknown>) => {
@@ -173,7 +180,8 @@ function ReviewBody({
       if (k === "n") return e.preventDefault(), setComposing(true);
       if (k === "x") return noteOn("nothing_to_note", { kind: "session" }, "", true);
     } else if (step === "sort") {
-      const at = cards.findIndex((c) => c.id === focusId);
+      // The first card shows as focused before any key moves it, so keys act on it too.
+      const at = cards.findIndex((c) => c.id === (focusId ?? cards[0]?.id));
       const card = cards[at];
       if (k === "j") return setFocusId(cards[Math.min(cards.length - 1, at + 1)]?.id ?? null);
       if (k === "k") return setFocusId(cards[Math.max(0, at - 1)]?.id ?? null);
@@ -293,6 +301,7 @@ function ReviewBody({
   return (
     <div
       className="flex min-h-0 flex-1 flex-col outline-none"
+      ref={viewRef}
       data-testid="review-view"
       data-step={step}
       tabIndex={-1}

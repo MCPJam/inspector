@@ -135,6 +135,24 @@ describe("ReviewView", () => {
     expect(screen.getByTestId("guess-hidden")).toBeTruthy();
   });
 
+  it("accepts the card that shows as focused by keyboard, before any card is moved to", async () => {
+    const user = userEvent.setup();
+    render(<ReviewView runId="r1" />);
+    await user.click(screen.getByRole("button", { name: /Sort your notes/ }));
+    await user.keyboard("w");
+    await user.keyboard("a");
+    await waitFor(() =>
+      expect(mutations.calls).toContainEqual([
+        "reviewFindings:decide",
+        {
+          suggestion: { runKind: "eval", runId: "r1", id: "sg1" },
+          decision: "accept",
+          fixIn: "server",
+        },
+      ]),
+    );
+  });
+
   it("accepts a suggestion with where the fix belongs", async () => {
     const user = userEvent.setup();
     render(<ReviewView runId="r1" />);
