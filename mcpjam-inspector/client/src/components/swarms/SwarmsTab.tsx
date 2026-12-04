@@ -412,9 +412,27 @@ export function SwarmsTab({
   // New-journey form, lifted so `ui_open_journey_form` can open it (the
   // prefill-over-commit posture — a journey targets hosts + sets fan-out
   // config, so the human finishes and submits it).
-  const [journeyFormOpen, setJourneyFormOpen] = useState(false);
+  const [journeyForm, setJourneyForm] = useState<{
+    id: number;
+    personaId: string;
+    goalSeed: string;
+  }>();
+  const journeyFormId = useRef(0);
+  const activeJourneyForm =
+    journeyForm?.personaId === selectedPersona?._id ? journeyForm : undefined;
+  const selectPersona = useCallback((id: string) => {
+    setSelectedPersonaId(id);
+    setJourneyForm(undefined);
+  }, []);
+  const openJourneyForm = (personaId: string, goalSeed = "") => {
+    const next = { id: ++journeyFormId.current, personaId, goalSeed };
+    setJourneyForm((current) =>
+      current?.personaId === personaId && current.goalSeed === goalSeed
+        ? current
+        : next,
+    );
+  };
   const [personaTab, setPersonaTab] = useState("configuration");
-  const [journeyGoalSeed, setJourneyGoalSeed] = useState("");
   const [creatingPersona, setCreatingPersona] = useState(false);
   const [personaAutoEditId, setPersonaAutoEditId] = useState<string | null>(
     null,
@@ -431,7 +449,7 @@ export function SwarmsTab({
       } as any);
       setPersonaAutoEditId(row._id);
       setPersonaTab("configuration");
-      setSelectedPersonaId(row._id);
+      selectPersona(row._id);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Failed to create persona",
@@ -439,7 +457,7 @@ export function SwarmsTab({
     } finally {
       setCreatingPersona(false);
     }
-  }, [projectId, creatingPersona, createPersona]);
+  }, [projectId, creatingPersona, createPersona, selectPersona]);
 
   const [runLinkId, setRunLinkId] = useState(deepLink.threadId ? undefined : deepLink.runId);
   const linkedRun = useQuery(
@@ -677,7 +695,7 @@ export function SwarmsTab({
           role,
           notes,
         } as any);
-        setSelectedPersonaId(row._id);
+        selectPersona(row._id);
         return {
           status: "persona_created",
           personaId: row._id,
@@ -707,9 +725,8 @@ export function SwarmsTab({
         }
         const goal =
           typeof payload?.goal === "string" ? payload.goal.trim() : "";
-        setJourneyGoalSeed(goal);
         setPersonaTab("configuration");
-        setJourneyFormOpen(true);
+        openJourneyForm(persona._id, goal);
         return {
           status: "form_opened",
           personaId: persona._id,
@@ -985,11 +1002,7 @@ export function SwarmsTab({
                 creating={creatingPersona}
                 tab={personaTab}
                 onTabChange={setPersonaTab}
-                onSelect={(id) => {
-                  setSelectedPersonaId(id);
-                  setJourneyFormOpen(false);
-                  setJourneyGoalSeed("");
-                }}
+                onSelect={selectPersona}
                 onCreate={() => void handleCreatePersona()}
                 onGenerate={() => setGenerateMode("persona")}
                 onSave={(patch) => updatePersona({ personaRefId: selectedPersona._id, ...patch })}
@@ -1005,13 +1018,13 @@ export function SwarmsTab({
                   <div
                     className={cn(
                       "mb-3",
-                      journeyFormOpen
+                      activeJourneyForm
                         ? "space-y-2"
                         : "flex items-center justify-between",
                     )}
                   >
                     <h3 className="text-base font-semibold">Goals</h3>
-                    {journeyFormOpen ? null : (
+                    {activeJourneyForm ? null : (
                       <Button
                         type="button"
                         size="sm"
@@ -1025,18 +1038,23 @@ export function SwarmsTab({
                       </Button>
                     )}
                     <NewJourneyButton
+                      key={activeJourneyForm?.id}
                       projectId={projectId}
                       environments={environments}
                       hosts={hosts ?? []}
                       siblingGoals={journeys}
-                      open={journeyFormOpen}
-                      onOpenChange={(o) => {
-                        setJourneyFormOpen(o);
-                        // Drop the agent prefill on close so a later manual
-                        // open starts blank.
-                        if (!o) setJourneyGoalSeed("");
+                      open={Boolean(activeJourneyForm)}
+                      onOpenChange={(open) => {
+                        if (open) {
+                          openJourneyForm(selectedPersona._id);
+                        } else {
+                          // A save can finish after the user opens a different draft.
+                          setJourneyForm((current) =>
+                            current === activeJourneyForm ? undefined : current,
+                          );
+                        }
                       }}
-                      goalSeed={journeyGoalSeed}
+                      goalSeed={activeJourneyForm?.goalSeed ?? ""}
                       onCreate={async (draft) => {
                         const { environmentIds, ...target } = draft;
                         await createJourney({
@@ -1147,7 +1165,7 @@ export function SwarmsTab({
               ...draft,
             } as any);
           }}
-          onPersonaCreated={setSelectedPersonaId}
+          onPersonaCreated={selectPersona}
         />
       ) : null}
     </div>
@@ -1443,10 +1461,6 @@ function NewJourneyForm({
     hosts,
   });
   const inherited = inheritedGoalTarget(siblingGoals);
-  useEffect(() => {
-    setGoal(goalSeed);
-  }, [goalSeed]);
-  const setOpen = onOpenChange;
 
   return (
     <div
@@ -1486,7 +1500,7 @@ function NewJourneyForm({
           type="button"
           size="sm"
           variant="ghost"
-          onClick={() => setOpen(false)}
+          onClick={() => onOpenChange(false)}
         >
           Cancel
         </Button>
@@ -1505,8 +1519,7 @@ function NewJourneyForm({
                   : { hostIds: [], environmentIds: await target.resolve() }),
                 config: { sessionsPerTarget: 1, maxTurns: 6 },
               });
-              setOpen(false);
-              setGoal("");
+              onOpenChange(false);
             } catch (err) {
               // Keep the form and its text: the goal is retried, not retyped.
               setError(newGoalErrorMessage(err));
