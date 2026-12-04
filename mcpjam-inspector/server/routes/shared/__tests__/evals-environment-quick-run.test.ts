@@ -17,6 +17,12 @@ const actionMock = vi.hoisted(() => vi.fn());
 const mutationMock = vi.hoisted(() => vi.fn(async () => null));
 const streamTestCaseMock = vi.hoisted(() => vi.fn());
 const runEvalSuiteMock = vi.hoisted(() => vi.fn());
+const shouldUseLocalHarnessMock = vi.hoisted(() => vi.fn(async () => false));
+
+vi.mock("../../../utils/harness/local/run-resources.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../utils/harness/local/run-resources.js")>(),
+  shouldUseLocalHarness: shouldUseLocalHarnessMock,
+}));
 
 vi.mock("convex/browser", () => ({
   ConvexHttpClient: class MockConvexHttpClient {
@@ -143,6 +149,7 @@ function queryName(reference: string | Parameters<typeof getFunctionName>[0]) {
 describe("environment quick runs", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    shouldUseLocalHarnessMock.mockReset().mockResolvedValue(false);
     clientManager.listTools.mockReset().mockResolvedValue({ tools: [] });
     clientManager.getConnectionStatus.mockReset().mockReturnValue("connected");
     process.env.CONVEX_URL = "https://example.convex.cloud";
@@ -206,6 +213,77 @@ describe("environment quick runs", () => {
   afterEach(() => {
     delete process.env.CONVEX_URL;
     delete process.env.CONVEX_HTTP_URL;
+  });
+
+  it("commits one retry with the original client, model and venue", async () => {
+    actionMock.mockResolvedValueOnce(commitResponse({ iterationIds: ["iter-1"] }));
+    await prepareSingleCaseExecution(
+      clientManager as never,
+      baseRequest({
+        retryTarget: { hostId: "host-1", modelId: "openai/gpt-5", venue: "hosted" },
+        testCaseOverrides: { runs: 5 },
+      }),
+    );
+    expect(actionCalls("testSuites:startQuickRunIterations")).toHaveLength(1);
+    expect(actionCalls("testSuites:startQuickRunIterations")[0]?.[1]).toMatchObject({
+      count: 1,
+      environment: { environmentId: "env-1" },
+    });
+  });
+
+  it("re-resolves an environment preflight for a hosted retry when a local runner is ready", async () => {
+    shouldUseLocalHarnessMock.mockResolvedValue(true);
+    const hostedEnvironment = { ...RESOLVED, runtimeVenue: "hosted" };
+    queryMock.mockResolvedValueOnce(hostedEnvironment);
+    actionMock.mockResolvedValueOnce(commitResponse({ iterationIds: ["iter-1"] }));
+    const prepared = await prepareSingleCaseExecution(
+      clientManager as never,
+      baseRequest({
+        runtimeVenue: "local",
+        resolvedEnvironment: { ...RESOLVED, runtimeVenue: "local" },
+        retryTarget: { hostId: "host-1", modelId: "openai/gpt-5", venue: "hosted" },
+      }),
+    );
+    expect(queryMock).toHaveBeenCalledWith(
+      "projectEnvironments:resolveEnvironmentForLaunch",
+      expect.objectContaining({ runtimeVenue: "hosted" }),
+    );
+    expect(shouldUseLocalHarnessMock).not.toHaveBeenCalled();
+    expect(prepared.harnessRuntimeVenue).toBe("hosted");
+    expect(actionCalls("testSuites:startQuickRunIterations")[0]?.[1]).toMatchObject({
+      count: 1,
+      environment: { environmentId: "env-1", runtimeVenue: "hosted" },
+    });
+  });
+
+  it("refuses a removed legacy client before starting a billable attempt", async () => {
+    await expect(
+      prepareSingleCaseExecution(
+        clientManager as never,
+        baseRequest({
+          environmentId: undefined,
+          namedHostId: "host-original",
+          serverIds: ["srv-1"],
+          model: "gpt-5",
+          provider: "openai",
+          retryTarget: { hostId: "host-original", modelId: "openai/gpt-5", venue: "hosted" },
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("original client") });
+    expect(actionMock).not.toHaveBeenCalled();
+    expect(mutationMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { hostId: "another-client", modelId: "openai/gpt-5", venue: "hosted" },
+    { hostId: "host-1", modelId: "another-model", venue: "hosted" },
+    { hostId: "host-1", modelId: "openai/gpt-5", venue: "local" },
+    { hostId: "host-1", modelId: "openai/gpt-5", venue: "hosted", revision: 2 },
+  ])("refuses a retry when the original target is unavailable: %o", async (retryTarget) => {
+    await expect(
+      prepareSingleCaseExecution(clientManager as never, baseRequest({ retryTarget })),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(actionCalls("testSuites:startQuickRunIterations")).toHaveLength(0);
   });
 
   it("commits every attempt before execution and runs the committed rows", async () => {

@@ -1,8 +1,18 @@
 import { buildEvalServerPreview } from "../evaluate/eval-server-preview-model";
-import { readEvalServerPreviewDraft } from "../evaluate/eval-server-preview-state";
+import {
+  readEvalServerPreviewDraft,
+  writeEvalServerPreviewDraft,
+} from "../evaluate/eval-server-preview-state";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import * as errorReporting from "@/lib/error-reporting";
 import userEvent from "@testing-library/user-event";
 import { executeInspectorCommand } from "@/lib/inspector-command-handlers";
@@ -445,17 +455,6 @@ describe("EvaluateTab", () => {
         return mocks.evalIterationQuota;
       if (name === "billing:getOrganizationBillingStatus" && mocks.pricingVersion)
         return { pricingVersion: mocks.pricingVersion };
-      if (name === "evalPreparations:get")
-        return {
-          status: "ready",
-          suites: buildEvalServerPreview({ id: "srv-a", name: "server-a" })
-            .suites,
-          dueAt: 0,
-        };
-      if (name === "evalPreparations:getReview") {
-        const draft = readEvalServerPreviewDraft("srv-a");
-        return draft ? { revision: 1, draft } : null;
-      }
       return undefined;
     });
     mocks.route.current = { type: "suite-overview", suiteId: "suite-a" };
@@ -920,17 +919,13 @@ describe("EvaluateTab", () => {
     );
   });
 
-  it("opens today's case editor from a first-run case and can return", async () => {
-    const { writeEvalServerPreviewDraft } =
-      await import("../evaluate/eval-server-preview-state");
-    const { buildEvalServerPreview } =
-      await import("../evaluate/eval-server-preview-model");
+  it("reopens and edits the first-run case draft without preparation queries", async () => {
     const preview = buildEvalServerPreview({
       id: "srv-a",
       name: "server-a",
     });
     const suiteId = preview.suites[0]!.id;
-    const caseId = preview.suites[0]!.cases[0]!.id;
+    const draftCase = preview.suites[0]!.cases[0]!;
     writeEvalServerPreviewDraft("srv-a", {
       suites: preview.suites,
       openSuiteIds: [suiteId],
@@ -942,7 +937,7 @@ describe("EvaluateTab", () => {
     mocks.route.current = {
       type: "test-edit",
       suiteId,
-      testId: caseId,
+      testId: draftCase.id,
       fromEvalServer: "srv-a",
     };
     mocks.useEvalQueries.mockImplementation(() => ({
@@ -952,7 +947,7 @@ describe("EvaluateTab", () => {
     }));
 
     const user = userEvent.setup();
-    render(<EvaluateTab projectId="ws-1" />);
+    const view = render(<EvaluateTab projectId="ws-1" />);
 
     // Preview IDs must never reach queries that validate persisted suite IDs.
     for (const [args] of mocks.useEvalQueries.mock.calls) {
@@ -961,16 +956,65 @@ describe("EvaluateTab", () => {
     expect(screen.getByTestId("eval-server-case-edit")).toBeInTheDocument();
     expect(screen.getByTestId("simple-case-form")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", {
-        name: preview.suites[0]!.cases[0]!.title,
-      }),
+      screen.getByRole("heading", { name: draftCase.title }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Back" }));
-    expect(mocks.navigatePlaygroundEvalsRoute).toHaveBeenCalledWith({
+    await user.click(screen.getByRole("button", { name: draftCase.title }));
+    const titleField = screen.getByRole("textbox", { name: "Case title" });
+    await user.clear(titleField);
+    await user.type(titleField, "Updated draft");
+    await user.keyboard("{Enter}");
+    expect(readEvalServerPreviewDraft("srv-a")?.suites[0]?.cases[0]?.title).toBe(
+      "Updated draft",
+    );
+
+    const header = within(screen.getByTestId("evals-header"));
+    await user.click(header.getByRole("button", { name: "Evaluate" }));
+    expect(mocks.navigatePlaygroundEvalsRoute).toHaveBeenLastCalledWith({
+      type: "list",
+    });
+
+    await user.click(screen.getByRole("button", { name: "Create suite" }));
+    expect(mocks.navigatePlaygroundEvalsRoute).toHaveBeenLastCalledWith({
       type: "eval-server",
       serverId: "srv-a",
     });
+    mocks.route.current = { type: "eval-server", serverId: "srv-a" };
+    view.rerender(<EvaluateTab projectId="ws-1" />);
+    expect(screen.getByTestId("create-suite-page")).toBeInTheDocument();
+    expect(
+      mocks.useQuery.mock.calls.some(([name]) =>
+        String(name).startsWith("evalPreparations:"),
+      ),
+    ).toBe(false);
+  });
+
+  it("opens Create suite from a saved first-run case without a session draft", () => {
+    mocks.route.current = {
+      type: "test-edit",
+      suiteId: "first-run-suite",
+      testId: "first-run-case",
+      fromEvalServer: "srv-a",
+    };
+    render(<EvaluateTab projectId="ws-1" />);
+
+    expect(screen.getByTestId("create-suite-page")).toBeInTheDocument();
+    expect(mocks.createSuitePage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initialName: "server-a",
+        initialServerId: "srv-a",
+        recoveringCaseDraft: true,
+      }),
+    );
+    expect(
+      mocks.useQuery.mock.calls.some(([name]) =>
+        String(name).startsWith("evalPreparations:"),
+      ),
+    ).toBe(false);
+    expect(mocks.createTestSuiteMutation).not.toHaveBeenCalled();
+    for (const [args] of mocks.useEvalQueries.mock.calls) {
+      expect(args.selectedSuiteId).toBeNull();
+    }
   });
 
   it("renders the create-suite page instead of the landing header on /evaluate/create", () => {
@@ -985,6 +1029,44 @@ describe("EvaluateTab", () => {
     ).toBeNull();
     expect(screen.queryByTestId("evals-suites-landing")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each([
+    ["srv-a", "server-a"],
+    ["removed-server", undefined],
+  ])(
+    "uses the create-suite form for a saved first-run link to %s",
+    (serverId, name) => {
+      mocks.route.current = { type: "eval-server", serverId };
+
+      render(<EvaluateTab projectId="ws-1" />);
+
+      expect(screen.getByTestId("create-suite-page")).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Evaluate" })).toBeNull();
+      expect(mocks.createSuitePage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          initialName: name,
+          initialServerId: serverId,
+        }),
+      );
+    },
+  );
+
+  it("resets the create form when switching from a saved server link to ordinary creation", () => {
+    mocks.route.current = { type: "eval-server", serverId: "srv-a" };
+    const view = render(<EvaluateTab projectId="ws-1" />);
+    const linkedForm = screen.getByTestId("create-suite-page");
+
+    mocks.route.current = { type: "create" };
+    view.rerender(<EvaluateTab projectId="ws-1" />);
+
+    expect(screen.getByTestId("create-suite-page")).not.toBe(linkedForm);
+    expect(mocks.createSuitePage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        initialName: null,
+        initialServerId: null,
+      }),
+    );
   });
 
   it("renders sdk-created suites instead of redirecting them away", () => {

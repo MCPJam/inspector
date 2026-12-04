@@ -466,8 +466,8 @@ function buildHandlerOptions(
   ) => void,
 ): MCPJamHandlerOptions {
   const wrappedOnConversationComplete: MCPJamHandlerOptions["onConversationComplete"] =
-    async (fullHistory, turnTrace, harnessSessionCommit, turnResult) => {
-      captureTranscript(fullHistory, turnTrace, harnessSessionCommit);
+    async (...completion) => {
+      captureTranscript(completion[0], completion[1], completion[2]);
       if (
         opts.persistMode === "handler" &&
         typeof opts.onConversationComplete === "function"
@@ -478,12 +478,7 @@ function buildHandlerOptions(
         // Swallowing it here would make `undefined` mean both "this caller
         // reports nothing" and "the outcome was dropped in transit", and the
         // engine reads the first meaning: a failed ingest would look saved.
-        return await opts.onConversationComplete(
-          fullHistory,
-          turnTrace,
-          harnessSessionCommit,
-          turnResult,
-        );
+        return await opts.onConversationComplete(...completion);
       }
       return undefined;
     };

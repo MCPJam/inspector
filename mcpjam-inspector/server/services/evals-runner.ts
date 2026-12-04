@@ -5368,6 +5368,9 @@ const runLocalIteration = async ({
   }
   if (runId === null && compareRunId) {
     iterationMetadataBase.compareRunId = compareRunId;
+    if (hostPolicy?.namedHostId) {
+      iterationMetadataBase.quickRunNamedHostId = hostPolicy.namedHostId;
+    }
   }
   if (test.frozenRun) iterationMetadataBase.frozenRun = test.frozenRun;
   const resolvedSteps = resolveSteps(test);
@@ -6950,6 +6953,9 @@ const runHostedIterationWithBrowser = async (
   }
   if (runId === null && compareRunId) {
     iterationMetadataBase.compareRunId = compareRunId;
+    if (hostPolicy?.namedHostId) {
+      iterationMetadataBase.quickRunNamedHostId = hostPolicy.namedHostId;
+    }
   }
   const resolvedSteps = resolveSteps(test);
 

@@ -73,6 +73,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "logging-capability-declared": "side-effecting",
   // The spec does not promise completion/complete is free of side effects.
   "completion-complete": "side-effecting",
+  "completions-capability-declared": "side-effecting",
   "capabilities-consistent": "read-only",
   "tools-list": "read-only",
   "tools-input-schemas-valid": "read-only",
@@ -94,6 +95,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "post-response-content-type": "side-effecting",
   "modern-client-handshake": "read-only",
   "modern-server-discover": "read-only",
+  // Reads the run's own list calls; sends nothing.
+  "modern-declared-list-answered": "passive",
   // Sends the operator's tool fixtures with the tasks extension declared
   // (catalog 23.F2), so it may change server state.
   "modern-result-type-present": "side-effecting",

@@ -29,9 +29,10 @@ import {
   MODULE_LOAD_ERROR_COPY,
 } from "@/lib/module-load-error";
 import { EvalsEmptyHero } from "./evaluate/evals-empty-hero";
-import { PreparedEvalServerPage } from "./evaluate/prepared-eval-server-page";
-import { savePreparedEvalSuites } from "./evaluate/launch-prepared-evals";
-import { previewCaseTitleFromDraft } from "./evaluate/eval-server-case-edit-page";
+import {
+  EvalServerCaseEditPage,
+  previewCaseTitleFromDraft,
+} from "./evaluate/eval-server-case-edit-page";
 import {
   runExcalidrawQuickstart,
   EXCALIDRAW_QUICKSTART_SUITE_NAME,
@@ -252,11 +253,14 @@ function EvaluateTabContent({
     (billingStatus?.catalogPlanId?.endsWith("_v2") ? "v2" : undefined);
   // PlanLimitDialog only handles legacy quota limits.
   const canOpenEvalLimitDialog = Boolean(billingStatus && pricingVersion !== "v2");
-  const { servers: projectServers = [], isLoading: isProjectServersLoading } =
-    useProjectServers({
-      isAuthenticated,
-      projectId: projectId ?? null,
-    });
+  const {
+    servers: projectServers = [],
+    isLoading: isProjectServersLoading,
+    isBootstrapping: areProjectServersBootstrapping,
+  } = useProjectServers({
+    isAuthenticated,
+    projectId: projectId ?? null,
+  });
   const mutations = useEvalMutations({ isDirectGuest });
   const convex = useConvex();
   const createServerAttachmentMutation = useMutation(
@@ -276,8 +280,9 @@ function EvaluateTabContent({
   const environmentCapabilities = useEnvironmentCapabilities(projectId);
 
   // Prepared cases belong to the server review draft, not persisted test suites.
-  const isPreparedCaseEdit =
-    route.type === "test-edit" && Boolean(route.fromEvalServer);
+  const fromEvalServerId =
+    route.type === "test-edit" ? route.fromEvalServer : undefined;
+  const isPreparedCaseEdit = Boolean(fromEvalServerId);
   const selectedSuiteId = isPreparedCaseEdit
     ? null
     : route.type === "suite-overview" ||
@@ -1426,84 +1431,38 @@ function EvaluateTabContent({
     return isNestedDetail ? nestedPageLabel : suiteBreadcrumbLabel;
   };
 
-  const evalServer =
-    route.type === "eval-server"
-      ? (emptyHeroServers.find((server) => server.id === route.serverId) ?? {
-          id: route.serverId,
-          name: "Connected server",
-        })
+  const linkedServerId =
+    route.type === "eval-server" ? route.serverId : fromEvalServerId;
+  const linkedServer = emptyHeroServers.find(
+    (server) => server.id === linkedServerId,
+  );
+  const cachedCaseTitle =
+    route.type === "test-edit" && fromEvalServerId && linkedServer
+      ? previewCaseTitleFromDraft(fromEvalServerId, route.suiteId, route.testId)
       : null;
-  const fromEvalServerId =
-    route.type === "test-edit" ? route.fromEvalServer : undefined;
-  const evalServerReturn = fromEvalServerId
-    ? (emptyHeroServers.find((server) => server.id === fromEvalServerId) ?? {
-        id: fromEvalServerId,
-        name: "Connected server",
-      })
-    : null;
+  const waitingForDraftServer =
+    isPreparedCaseEdit &&
+    (isProjectServersLoading || areProjectServersBootstrapping);
+  const isCreateRoute =
+    route.type === "create" ||
+    (Boolean(linkedServerId) &&
+      !waitingForDraftServer &&
+      cachedCaseTitle === null);
 
   const handleBackToEvalServer = useCallback((serverId: string) => {
     navigatePlaygroundEvalsRoute({ type: "eval-server", serverId });
   }, []);
 
   const renderSuitesBrowsePanel = () => {
-    const preparedServer = evalServer ?? evalServerReturn;
-    if (preparedServer && projectId) {
+    if (route.type === "test-edit" && linkedServer && cachedCaseTitle !== null) {
       return (
-        <PreparedEvalServerPage
-          key={`${projectId}:${preparedServer.id}:${route.type}`}
-          projectId={projectId}
-          server={preparedServer}
-          onExit={() => navigatePlaygroundEvalsRoute({ type: "list" })}
-          onReconnect={
-            ensureServersReady
-              ? async () => {
-                  await ensureServersReady([preparedServer.name]);
-                }
-              : undefined
-          }
-          editTarget={
-            route.type === "test-edit"
-              ? { suiteId: route.suiteId, caseId: route.testId }
-              : undefined
-          }
-          onBack={() => handleBackToEvalServer(preparedServer.id)}
-          onOpenCase={(target) =>
-            playgroundNavigation.toTestEdit(target.suiteId, target.caseId, {
-              fromEvalServer: preparedServer.id,
-            })
-          }
-          onRun={async (input) => {
-            if (!guardEvalIterationQuota())
-              throw new Error(
-                "Eval usage is unavailable. Check your usage limit before retrying.",
-              );
-            const suites = await savePreparedEvalSuites({
-              ...input,
-              projectId,
-              server: preparedServer,
-              mutate: (name, args) => convex.mutation(name as any, args),
-              environmentSuites:
-                environmentCapabilities?.createSuiteWithEnvironments === true,
-            });
-            for (const suite of suites) {
-              const launch = await handlers.handleRerun(suite, {
-                stayOnPage: true,
-                iterationOverride: input.iterationsPerCase,
-                idempotencyKey: `prepared:${input.reviewKey}:${suite._id}`,
-              });
-              if (!launch || launch.failedCount > 0) {
-                throw new Error(
-                  "Some evaluations could not start. Retry to launch the remaining clients.",
-                );
-              }
-            }
-            if (suites[0])
-              navigatePlaygroundEvalsRoute({
-                type: "suite-overview",
-                suiteId: suites[0]._id,
-              });
-          }}
+        <EvalServerCaseEditPage
+          key={JSON.stringify([linkedServer.id, route.suiteId, route.testId])}
+          server={linkedServer}
+          suiteId={route.suiteId}
+          caseId={route.testId}
+          onBack={() => handleBackToEvalServer(linkedServer.id)}
+          backLabel="Create suite"
         />
       );
     }
@@ -1533,7 +1492,10 @@ function EvaluateTabContent({
       />
     );
 
-    if (isLandingList && overviewQueries.isOverviewLoading) {
+    if (
+      waitingForDraftServer ||
+      (isLandingList && overviewQueries.isOverviewLoading)
+    ) {
       return landingLoading;
     }
 
@@ -1752,7 +1714,7 @@ function EvaluateTabContent({
       isDirectGuest={isDirectGuest}
       overlay={<EvaluateTour tour={evaluateTour} />}
       header={
-        route.type === "create" ? undefined : (
+        isCreateRoute ? undefined : (
           <EvalsHeader
             onSetupRun={() => setSuiteAction("run")}
             onAddCase={() => setSuiteAction("case")}
@@ -1800,11 +1762,11 @@ function EvaluateTabContent({
                 ? () => evaluateTour.open("replay")
                 : undefined
             }
-            isDetail={Boolean(hasDetailRoute) || route.type === "eval-server"}
+            isDetail={Boolean(hasDetailRoute || linkedServerId)}
             parentCrumb={
               route.type === "test-edit" && route.fromEvalServer
                 ? {
-                    label: evalServerReturn?.name ?? "Connected server",
+                    label: linkedServer?.name ?? "Connected server",
                     onClick: () =>
                       handleBackToEvalServer(route.fromEvalServer!),
                   }
@@ -1829,15 +1791,7 @@ function EvaluateTabContent({
                     : undefined
             }
           >
-            {route.type === "eval-server"
-              ? evalServer?.name
-              : route.type === "test-edit" && route.fromEvalServer
-                ? (previewCaseTitleFromDraft(
-                    route.fromEvalServer,
-                    route.suiteId,
-                    route.testId,
-                  ) ?? nestedPageLabel)
-                : renderPlaygroundBreadcrumb()}
+            {cachedCaseTitle ?? renderPlaygroundBreadcrumb()}
           </EvalsHeader>
         )
       }
@@ -1849,21 +1803,25 @@ function EvaluateTabContent({
         {judgeRunIds.map((runId) => (
           <LaunchedCaseJudge key={runId} runId={runId} />
         ))}
-        {evalIterationLimit && route.type !== "create" && (
+        {evalIterationLimit && !isCreateRoute && (
           <EvalIterationLimitNotice
             limit={evalIterationLimit}
             className="mx-6 mt-3 shrink-0"
           />
         )}
-        {route.type === "create" ? (
+        {isCreateRoute ? (
           <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <CreateSuitePage
+              key={linkedServerId ? `server:${linkedServerId}` : "create"}
               onCancel={handleCancelCreateSuite}
               onSubmit={handleCreateSuite}
               hostsEnabled={hostsEnabled}
               projectId={projectId}
-              initialName={createSuitePrefillName}
-              initialServerId={createSuitePrefillServerId}
+              initialName={
+                linkedServerId ? linkedServer?.name : createSuitePrefillName
+              }
+              initialServerId={linkedServerId ?? createSuitePrefillServerId}
+              recoveringCaseDraft={isPreparedCaseEdit}
               existingSuiteNames={existingSuiteNames}
             />
           </div>
