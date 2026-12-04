@@ -318,6 +318,7 @@ import {
   getHarnessResumeEligibility,
   markHarnessTurnResultUnknown,
   releaseHarnessSessionState,
+  settleStoppedHarnessLease,
   type HarnessOwnerRef,
   type HarnessCallerSessionCommitPayload,
 } from "./harness-session-state.js";
@@ -1160,7 +1161,8 @@ export async function runHarnessTurn(
   // Copies the CLI's session files off the box once the commit has landed.
   let saveSnapshotAfterCommit: (() => void) | undefined;
   let sandboxWorkDir: string | undefined;
-  let releaseHarnessLease: ((recoveryBearer?: string) => Promise<void>) | undefined;
+  let releaseHarnessLease: (() => Promise<void>) | undefined;
+  let settleLocalStoppedLease: ((bearer: string) => Promise<boolean>) | undefined;
   let claimedHostedLease: InterruptedTurnLease | undefined;
   let markClaimedTurnUnknown: (() => Promise<void>) | undefined;
   // Broker-delivery run identity, set after the lease is installed into E2B's
@@ -2434,12 +2436,18 @@ export async function runHarnessTurn(
                 signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
               }),
             );
+            if (!HOSTED_MODE) {
+              settleLocalStoppedLease = (bearer) => settleStoppedHarnessLease({
+                owner, leaseId, stoppedRequestId: requestId, bearer,
+                signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
+              });
+            }
           }
           // Bounded: every caller of this is on the terminal path, and a
           // stalled release would hold the turn open exactly like the broker
           // revoke did. A missed release is recovered by the lane's lease TTL.
-          releaseHarnessLease = (recoveryBearer) =>
-            (recoveryBearer ? Promise.resolve(recoveryBearer) : cleanupAuthorization())
+          releaseHarnessLease = () =>
+            cleanupAuthorization()
               .then((bearer) =>
                 releaseHarnessSessionState({
               owner,
@@ -5506,12 +5514,15 @@ export async function runHarnessTurn(
           // The recovery request returns its own receipt. Let the UI stream and
           // connection close while holding the lane for that bounded retry.
           const cleanupFinished = new Promise<void>((resolve) => { finishLocalCleanup = resolve; });
+          const settle = !hasUnsettledAction && mustRetainHarnessLease(true)
+            ? settleLocalStoppedLease
+            : undefined;
           localInterruptedRetry = finishPendingPersist(outcome, receiptWriter, receipt, undefined,
-            async (saved, bearer) => {
-              if (hasUnsettledAction || !mustRetainHarnessLease(true) || !interruptedSaveConfirmed(saved)) return;
+            settle && (async (saved, bearer) => {
+              if (!interruptedSaveConfirmed(saved)) return true;
               await cleanupFinished;
-              await releaseHarnessLease?.(bearer);
-            },
+              return settle(bearer);
+            }),
           ).catch((error): PersistChatOutcome => {
             reportMarkError(error);
             return { outcome: "failed", failureKind: "exception" };

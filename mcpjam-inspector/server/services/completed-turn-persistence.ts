@@ -35,15 +35,23 @@ function preserveCommitEvidence(outcome: PersistChatOutcome, previous?: PersistC
 }
 
 export type InterruptedTurnOwner = CompletedTurnOwner & { chatSessionId: string; turnId: string };
+type ConfirmedSave = Extract<PersistChatOutcome, { outcome: "saved" | "duplicate" }>;
+type RecoveryAuthorization = (signal: AbortSignal) => Promise<string>;
+type LocalSettlement = {
+  handle: string;
+  release?: (bearer: string) => Promise<boolean>;
+  active?: boolean;
+};
 type InterruptedReceipt = {
   outcome: PersistChatOutcome;
   expiresAt: number;
   pending?: { lease?: InterruptedTurnLease };
+  local?: LocalSettlement;
 };
 export type LocalRecoveryFinalizer = (
-  outcome: PersistChatOutcome,
+  outcome: ConfirmedSave,
   bearer: string,
-) => Promise<void>;
+) => Promise<boolean>;
 type RecordEntry = CompletedTurnOwner & {
   body: string;
   bytes: number;
@@ -70,19 +78,22 @@ export class CompletedTurnPersistence {
   // receipt to the shared backend so the same request ID works on any replica.
   private interrupted = new Map<string, InterruptedReceipt>();
 
-  async rememberInterrupted(owner: InterruptedTurnOwner, outcome: PersistChatOutcome, lease?: InterruptedTurnLease) {
+  async rememberInterrupted(
+    owner: InterruptedTurnOwner, outcome: PersistChatOutcome, lease?: InterruptedTurnLease, local?: LocalSettlement,
+  ) {
     const key = JSON.stringify([owner.subject, owner.projectId, owner.chatSessionId, owner.turnId]);
     for (const [id, entry] of this.interrupted) {
-      if (entry.expiresAt <= Date.now()) this.interrupted.delete(id);
+      if (!entry.local?.active && entry.expiresAt <= Date.now()) this.interrupted.delete(id);
     }
     if (this.interrupted.size >= 256 && !this.interrupted.has(key)) {
-      const oldest = this.interrupted.keys().next();
-      if (!oldest.done) this.interrupted.delete(oldest.value);
+      const oldest = [...this.interrupted].find(([, entry]) => !entry.local?.release);
+      if (oldest) this.interrupted.delete(oldest[0]);
     }
     const entry: InterruptedReceipt = {
       outcome,
       expiresAt: Date.now() + COMPLETED_TURN_RETRY_TTL_MS,
       ...(HOSTED_MODE ? { pending: { lease } } : {}),
+      local,
     };
     this.interrupted.set(key, entry);
     if (HOSTED_MODE) {
@@ -105,9 +116,15 @@ export class CompletedTurnPersistence {
     return true;
   }
 
-  async findInterrupted(owner: InterruptedTurnOwner) {
+  async findInterrupted(owner: InterruptedTurnOwner, authorize?: RecoveryAuthorization) {
     const entry = this.interruptedEntry(owner);
-    if (!HOSTED_MODE) return entry?.outcome;
+    if (!HOSTED_MODE) {
+      if (entry?.local?.release) {
+        if (authorize) this.publishLocalSettlement(entry, authorize);
+        return;
+      }
+      return entry?.outcome;
+    }
     if (entry?.pending && !(await this.publishInterrupted(owner, entry))) return;
     return readHostedInterruptedSave(owner);
   }
@@ -118,9 +135,30 @@ export class CompletedTurnPersistence {
     return confirmed;
   }
 
+  private publishLocalSettlement(entry: InterruptedReceipt, authorize: RecoveryAuthorization) {
+    const local = entry.local;
+    if (!local?.release || local.active) return;
+    const release = local.release;
+    local.active = true;
+    void authorize(AbortSignal.timeout(10_000))
+      .then(release)
+      .then((acknowledged) => {
+        if (acknowledged) local.release = undefined;
+      })
+      .catch((error) => {
+        logger.warn("[chat-session-persistence] local recovery cleanup failed", {
+          errorName: error instanceof Error ? error.name : typeof error,
+        });
+      })
+      .finally(() => {
+        entry.expiresAt = Date.now() + COMPLETED_TURN_RETRY_TTL_MS;
+        local.active = false;
+      });
+  }
+
   private interruptedEntry(owner: InterruptedTurnOwner): InterruptedReceipt | undefined {
     const entry = this.interrupted.get(JSON.stringify([owner.subject, owner.projectId, owner.chatSessionId, owner.turnId]));
-    return entry && entry.expiresAt > Date.now() ? entry : undefined;
+    return entry && (entry.local?.active || entry.expiresAt > Date.now()) ? entry : undefined;
   }
 
   register(
@@ -198,7 +236,7 @@ export class CompletedTurnPersistence {
     owner: CompletedTurnOwner & { chatSessionId: string; turnId: string },
     persist: (body: string, signal: AbortSignal) => Promise<PersistChatOutcome>,
     interrupted = false,
-    getRecoveryBearer?: (signal: AbortSignal) => Promise<string>,
+    authorize?: RecoveryAuthorization,
   ): Promise<PersistChatOutcome | "missing" | "busy" | "pending"> {
     if (id.startsWith(HOSTED_PERSIST_RETRY_PREFIX)) {
       const ticket = readCompletedTurnTicket(id, owner);
@@ -220,6 +258,11 @@ export class CompletedTurnPersistence {
       } finally {
         this.hostedRetries.delete(id);
       }
+    }
+    const cached = this.interruptedEntry(owner);
+    if (cached?.local?.handle === id && authorize) {
+      await authorize(AbortSignal.timeout(10_000));
+      return (await this.findInterrupted(owner, authorize)) ?? "pending";
     }
     const record = this.records.get(id);
     // A guessed handle never changes the rightful owner's wait or claim.
@@ -247,22 +290,17 @@ export class CompletedTurnPersistence {
       if (interrupted || (previous?.outcome === "failed" && previous.retryHandle === id)) {
         outcome = preserveCommitEvidence(outcome, previous);
         if (retryableIngest(outcome)) return outcome;
-        await this.rememberInterrupted(owner, outcome);
-        // The retry deadline bounds ingest. Keep the confirmed receipt even if
-        // the remaining local teardown runs past that deadline.
-        record.finish(outcome);
-        const finalizeRecovery = record.finalizeRecovery;
-        if (finalizeRecovery && getRecoveryBearer &&
-          (outcome.outcome === "saved" || outcome.outcome === "duplicate")) {
+        const finalize = record.finalizeRecovery;
+        let local: LocalSettlement | undefined;
+        if (finalize && (outcome.outcome === "saved" || outcome.outcome === "duplicate")) {
           const confirmed = outcome;
-          void getRecoveryBearer(AbortSignal.timeout(10_000))
-            .then((bearer) => finalizeRecovery(confirmed, bearer))
-            .catch((error) => {
-              logger.warn("[chat-session-persistence] local recovery cleanup failed", {
-                errorName: error instanceof Error ? error.name : typeof error,
-              });
-            });
+          local = { handle: id, release: (bearer) => finalize(confirmed, bearer) };
         }
+        await this.rememberInterrupted(owner, outcome, undefined, local);
+        // Release the ingest bytes and its waiter. The receipt owns any
+        // remaining lease settlement, including retries after teardown.
+        record.finish(outcome);
+        if (local) return (await this.findInterrupted(owner, authorize)) ?? "pending";
       } else {
         record.finish(outcome);
       }

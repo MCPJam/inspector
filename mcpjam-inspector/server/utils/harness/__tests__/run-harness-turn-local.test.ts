@@ -999,8 +999,10 @@ describe("runHarnessTurn local continuity", () => {
     const owner = { subject: "actor", projectId: "project-1", chatSessionId: "chat-1", turnId: `local-request-${settled}` };
     vi.stubEnv("CONVEX_HTTP_URL", "https://test.convex.site");
     const savedBodies: string[] = [];
+    const releases: { body: unknown; bearer: string | null }[] = [];
+    let recoveryBearer = "fresh-actor";
     vi.spyOn(bearerAuth, "bearerAuthMiddleware").mockImplementation(async (c, next) => {
-      if (c.req.header("authorization") !== "Bearer fresh-actor") return c.json({ error: "expired" }, 401);
+      if (c.req.header("authorization") !== `Bearer ${recoveryBearer}`) return c.json({ error: "expired" }, 401);
       c.set("authMethod", "authkit_jwt");
       c.set("workosUserId", owner.subject);
       c.set("workosSessionId", "session");
@@ -1010,6 +1012,14 @@ describe("runHarnessTurn local continuity", () => {
     const app = new Hono().route("/api/web/chat-persistence", routes);
     const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       if (String(url).endsWith("/web/authorize-project")) return Response.json({ chatEnvironments: true });
+      if (String(url).endsWith("/web/harness/session-state/release")) {
+        releases.push({ body: JSON.parse(String(init?.body)), bearer: new Headers(init?.headers).get("authorization") });
+        if (releases.length === 1) {
+          recoveryBearer = "refreshed-actor";
+          return Response.json({ ok: false, error: "Service unavailable" }, { status: 503 });
+        }
+        return Response.json({ ok: true, settled: true });
+      }
       expect(String(url)).toBe("https://test.convex.site/ingest-chat");
       expect(new Headers(init?.headers).get("authorization")).toBe("Bearer fresh-actor");
       savedBodies.push(String(init?.body));
@@ -1046,13 +1056,24 @@ describe("runHarnessTurn local continuity", () => {
     expect(harnessState.discardState).toHaveBeenCalledOnce();
     expect(releaseHarnessSessionState).not.toHaveBeenCalled();
     expect(savedBodies).toHaveLength(0);
-    const { recover } = createStoppedTurnRecovery((url, init) => app.request(String(url), {
-      ...init, headers: { "content-type": "application/json", authorization: "Bearer fresh-actor" },
-    }), { open: () => undefined, failed: vi.fn() });
-    const [receipt] = await recover(owner, owner.turnId).finally(() => {
-      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+    const responses: number[] = [];
+    const { recover } = createStoppedTurnRecovery(async (url, init) => {
+      const result = await app.request(String(url), {
+        ...init, headers: { "content-type": "application/json", authorization: `Bearer ${recoveryBearer}` },
+      });
+      responses.push(result.status);
+      return result;
+    }, { open: () => undefined, failed: vi.fn() });
+    const recovering = recover(owner, owner.turnId);
+    try {
+      if (settled) {
+        await vi.waitFor(() => expect(responses).toEqual([202]));
+        expect(releases).toHaveLength(0);
+      }
+    } finally {
       cleanup.resolve();
-    });
+    }
+    const [receipt] = await recovering;
     await response;
     transport.mockRestore();
     expect(receipt).toMatchObject({ outcome: "saved", version: 2, turnId: owner.turnId });
@@ -1071,18 +1092,20 @@ describe("runHarnessTurn local continuity", () => {
     );
     const claim = vi.mocked(claimHarnessSessionState).mock.lastCall![0];
     if (settled) {
-      await vi.waitFor(() => expect(releaseHarnessSessionState).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ owner: claim.owner, leaseId: claim.leaseId, bearer: "fresh-actor" }),
-      ));
-      expect(harnessState.discardState.mock.invocationCallOrder[0]!).toBeLessThan(
-        vi.mocked(releaseHarnessSessionState).mock.invocationCallOrder[0]!,
-      );
+      const binding = { ...claim.owner, leaseId: claim.leaseId, stoppedRequestId: claim.requestId };
+      expect(releases).toEqual([
+        { body: binding, bearer: "Bearer fresh-actor" },
+        { body: binding, bearer: "Bearer refreshed-actor" },
+      ]);
+      expect(responses).toEqual([202, 202, 200]);
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
       expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
     } else {
       expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ owner: claim.owner, leaseId: claim.leaseId, requestId: owner.turnId }),
       );
       expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+      expect(releases).toHaveLength(0);
     }
     expect(harnessState.teardown).toHaveBeenCalledOnce();
     expect(commitHarnessSessionState).not.toHaveBeenCalled();

@@ -386,6 +386,26 @@ export async function releaseHarnessSessionState(args: {
   }
 }
 
+export async function settleStoppedHarnessLease(args: {
+  owner: HarnessOwnerRef;
+  leaseId: string;
+  stoppedRequestId: string;
+  bearer: string;
+  signal: AbortSignal;
+}): Promise<boolean> {
+  const result = await postSessionState(
+    "release",
+    args.bearer,
+    { ...args.owner, leaseId: args.leaseId, stoppedRequestId: args.stoppedRequestId },
+    args.signal,
+  );
+  if (result.ok && result.payload.settled === true) return true;
+  logger.warn("[harness-session-state] stopped lease settlement unacknowledged", {
+    status: result.ok ? 502 : result.status,
+  });
+  return false;
+}
+
 /** One server a session-handle turn binds, with the policy digest its envelope carries. */
 export type HarnessSessionTurnServer = {
   serverId: string;

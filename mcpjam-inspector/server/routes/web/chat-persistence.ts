@@ -50,7 +50,7 @@ routes.post("/", async (c) => {
       await authorize(AbortSignal.timeout(10_000));
     if (!handle) {
       await authorize(AbortSignal.timeout(10_000));
-      const outcome = await completedTurnPersistence.findInterrupted(owner);
+      const outcome = await completedTurnPersistence.findInterrupted(owner, authorize);
       if (!outcome) return c.json({ pending: true }, 202);
       if (outcome.outcome !== "failed" || !outcome.retryHandle) return c.json(buildPersistReceiptData(outcome, body));
       handle = outcome.retryHandle;
@@ -86,9 +86,10 @@ routes.post("/", async (c) => {
     if (result === "missing") {
       // Another recovery can settle and close the handle after our lookup.
       if (!body.retryHandle) {
-        const settled = await completedTurnPersistence.findInterrupted(owner);
+        const settled = await completedTurnPersistence.findInterrupted(owner, authorize);
         if (settled && (settled.outcome !== "failed" || !settled.retryHandle))
           return c.json(buildPersistReceiptData(settled, body));
+        if (!settled) return c.json({ pending: true }, 202);
       }
       return c.json({ error: "This reply can no longer be saved here." }, 404);
     }

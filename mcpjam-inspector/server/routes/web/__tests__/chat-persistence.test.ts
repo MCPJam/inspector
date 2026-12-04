@@ -135,17 +135,20 @@ it("keeps a confirmed local receipt when lease cleanup outlasts the retry deadli
   const owner = { subject: "actor", projectId: "project", chatSessionId: "chat", turnId: "slow-cleanup" };
   const id = store.register(owner, "{}", owner.chatSessionId, owner.turnId, true)!;
   const cleanup = Promise.withResolvers<void>();
-  const finalize = vi.fn(async () => { await cleanup.promise; });
+  const finalize = vi.fn(async () => { await cleanup.promise; return true; });
   const waiter = store.wait(id, finalize);
   await vi.advanceTimersByTimeAsync(COMPLETED_TURN_RETRY_TTL_MS - 1);
   const receipt = { outcome: "saved", version: 2 } as const;
   const recover = store.retry(id, owner, async () => receipt, true, async () => "fresh-actor");
   await vi.advanceTimersByTimeAsync(2);
-  await expect(recover).resolves.toEqual(receipt);
+  await expect(recover).resolves.toBe("pending");
   await expect(waiter).resolves.toEqual(receipt);
-  await expect(store.findInterrupted(owner)).resolves.toEqual(receipt);
+  await vi.advanceTimersByTimeAsync(COMPLETED_TURN_RETRY_TTL_MS + 1);
+  await expect(store.findInterrupted(owner)).resolves.toBeUndefined();
   expect(finalize).toHaveBeenCalledExactlyOnceWith(receipt, "fresh-actor");
   cleanup.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  await expect(store.findInterrupted(owner)).resolves.toEqual(receipt);
 });
 
 it("rejects forged scope and replacement bodies without consuming the owner; revocation releases its waiter", async () => {
