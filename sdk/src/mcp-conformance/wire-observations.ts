@@ -77,6 +77,14 @@ export interface ObservedWireMessage {
    * may be answered with `resultType: "task"` (tasks.md:61).
    */
   requestDeclaresTasks?: true;
+  /**
+   * Set when the message carries a non-null id that is not the id of the
+   * request it came back to, including an id on the answer to a frame that
+   * had none (a notification). Such a response cannot be tied to the request
+   * it answers. A `null` id is left alone: JSON-RPC answers with it when the
+   * request id could not be detected.
+   */
+  unmatchedId?: true;
   /** Human-readable provenance, e.g. `POST tools/list`. Never a verdict. */
   origin: string;
 }
@@ -210,6 +218,12 @@ export class WireObservationRecorder {
           ? { requestDeclaresTasks: true as const }
           : {}),
         ...(record !== undefined && "id" in record ? { id } : {}),
+        ...(record !== undefined &&
+        "id" in record &&
+        id !== null &&
+        !sameId(id, requestId)
+          ? { unmatchedId: true as const }
+          : {}),
         ...(record !== undefined && "id" in record && sameId(id, requestId)
           ? (() => {
               const mismatch = idEchoMismatchOf(requestId, id);
@@ -246,6 +260,12 @@ export class WireObservationRecorder {
           ? { requestMethod: options.requestMethod }
           : {}),
         ...(record !== undefined && "id" in record ? { id } : {}),
+        ...(record !== undefined &&
+        "id" in record &&
+        id !== null &&
+        !sameId(id, options.requestId)
+          ? { unmatchedId: true as const }
+          : {}),
         ...(record !== undefined &&
         "id" in record &&
         sameId(id, options.requestId)

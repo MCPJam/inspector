@@ -114,6 +114,64 @@ function filteringAdvice(result: MCPConformanceResult) {
 }
 
 describe("modern logging conformance", () => {
+  it.each(["2025-11-25", MODERN] as const)(
+    "cannot run S005 when %s requires authentication",
+    async (protocolVersion) => {
+      const result = await new MCPConformanceTest({
+        serverUrl: "http://127.0.0.1:1234/mcp",
+        protocolVersion,
+        fetchFn: async () =>
+          new Response("Authentication required", { status: 401 }),
+        checkIds: ["logging-capability-declared"],
+        logProbe: { toolName: EMIT_LOG_TOOL_NAME },
+        checkTimeout: 10_000,
+      }).run();
+
+      expect(
+        byId(result.checks, "logging-capability-declared")
+      ).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+    }
+  );
+
+  it("checks the logging capability through the managed client", async () => {
+    const serverUrl = await serve(
+      createLoggingFixtureHandler({ mode: "conforming" })
+    );
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: MODERN,
+      checkIds: ["logging-capability-declared"],
+      logProbe: { toolName: EMIT_LOG_TOOL_NAME },
+      checkTimeout: 10_000,
+    }).run();
+
+    expect(byId(result.checks, "logging-capability-declared")).toMatchObject({
+      status: "passed",
+      details: { probedTool: EMIT_LOG_TOOL_NAME, logMessageCount: 4 },
+    });
+  });
+
+  it("checks the logging capability through the legacy client", async () => {
+    const serverUrl = await serve(
+      createLoggingFixtureHandler({ mode: "conforming" })
+    );
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: "2025-11-25",
+      checkIds: ["logging-capability-declared"],
+      logProbe: { toolName: EMIT_LOG_TOOL_NAME },
+      checkTimeout: 10_000,
+    }).run();
+
+    expect(byId(result.checks, "logging-capability-declared")).toMatchObject({
+      status: "passed",
+      details: { probedTool: EMIT_LOG_TOOL_NAME, logMessageCount: 4 },
+    });
+  });
+
   for (const protocolVersion of [MODERN, undefined]) {
     it(`uses per-request logging with ${
       protocolVersion ?? "auto-detected"

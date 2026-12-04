@@ -32,8 +32,7 @@ import {
 } from "@mcpjam/design-system/table";
 import { ShareUsageThreadDetail } from "@/components/connection/share-usage/ShareUsageThreadDetail";
 import { modelLabelForSession } from "@/components/connection/share-usage/session-client-model";
-import { buildSwarmSessionPath } from "@/lib/app-navigation";
-import { getShareableAppOrigin } from "@/lib/scenario-session";
+import { buildSwarmPath } from "@/lib/app-navigation";
 import { SWARM_QUERIES, type JourneySessionRow } from "@/lib/swarm-api";
 import { JourneyHostLogoMark } from "./journey-host-logo";
 import { lifecycleChip } from "./swarm-verdict-presentation";
@@ -81,6 +80,7 @@ export function SwarmPersonaConversations({
   const [clientFilter, setClientFilter] = useState(all);
   const [statusFilter, setStatusFilter] = useState(all);
   const [selectedId, setSelectedId] = useState<string>();
+  const [actionMenuContainer, setActionMenuContainer] = useState<HTMLDivElement | null>(null);
   const sessionTrigger = useRef<HTMLButtonElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const goalNames = new Map(
@@ -98,7 +98,7 @@ export function SwarmPersonaConversations({
       client: row.conversation?.clientName || host?.name || unknown,
       hostStyle: row.conversation?.hostStyle ?? host?.hostStyle,
       server: row.conversation?.serverNames?.join(", ") || "—",
-      model: modelLabelForSession(row.modelId ?? row.conversation?.modelId) ?? "—",
+      model: modelLabelForSession(row.modelId ?? row.conversation?.modelId),
       status: status.charAt(0).toUpperCase() + status.slice(1).toLowerCase(),
       date: dateFormat.format(row.startedAt),
     };
@@ -127,7 +127,7 @@ export function SwarmPersonaConversations({
         >
           Conversations
         </h3>
-        <div className="flex flex-wrap gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           {filters.map(({ label, placeholder, value, set, options }) => (
             <Select key={label} value={value} onValueChange={set}>
               <SelectTrigger aria-label={label} className="h-8 w-auto min-w-0 max-w-44 shrink-0 gap-1.5 px-2.5 text-xs">
@@ -180,7 +180,7 @@ export function SwarmPersonaConversations({
                       <span className="truncate">{item.client}</span>
                     </span>
                   </TableCell>
-                  <TableCell className="whitespace-normal [overflow-wrap:anywhere]">{item.model}</TableCell>
+                  <TableCell className="whitespace-normal [overflow-wrap:anywhere]">{item.model ?? "—"}</TableCell>
                   <TableCell>
                     <Badge variant="secondary" className={`rounded-sm text-[11px] font-semibold tracking-[0.06em] uppercase ${statusStyles.get(item.status.toLowerCase()) ?? "text-muted-foreground"}`}>
                       {item.status}
@@ -229,24 +229,29 @@ export function SwarmPersonaConversations({
               else listHeading.current?.focus();
             }}
           >
-            <SheetHeader className="max-h-[30dvh] shrink-0 overflow-y-auto border-b border-border/40 pr-12">
+            <SheetHeader className="max-h-[30dvh] shrink-0 overflow-y-auto border-b border-border/40 pr-20">
               <SheetTitle className="[overflow-wrap:anywhere]">{selected.goal}</SheetTitle>
               <SheetDescription>
-                {personaName} · {selected.client} · {selected.date}
+                {personaName} · {selected.client}{selected.model && ` / ${selected.model}`} · {selected.date}
               </SheetDescription>
             </SheetHeader>
+            <div ref={setActionMenuContainer} className="absolute right-10 top-2" />
             <div className="min-h-0 flex-1">
               <ShareUsageThreadDetail
                 threadId={selected.row.id}
-                sessionLink={
-                  selected.row.journeyRunId && selected.row.hostId
-                    ? `${getShareableAppOrigin()}${buildSwarmSessionPath({
-                        personaRefId,
-                        runId: selected.row.journeyRunId,
-                        hostId: selected.row.hostId,
-                        threadId: selected.row.id,
-                      })}`
-                    : undefined
+                hideHeader
+                actionMenuContainer={actionMenuContainer}
+                shareTarget={
+                  selected.row.journeyRunId
+                    ? {
+                        projectId: selected.row.projectId,
+                        resourceName: `${personaName} session`,
+                        path: buildSwarmPath(selected.row.journeyRunId, {
+                          tab: "sessions",
+                          session: selected.row.id,
+                        }),
+                      }
+                    : null
                 }
                 hideInternalScreenshotCalls
                 promote={

@@ -117,6 +117,7 @@ function buildHostedEngineStub(captureCalls: unknown[]) {
       toolCalls: [],
       toolResults: [],
       turnTrace: TURN_TRACE,
+      turnResult: { state: "finished", dispatch: "not-started" },
     };
   });
 }
@@ -989,6 +990,47 @@ describe("drainAssistantTurn — engine error surfacing", () => {
       ),
     ).rejects.toThrow(/engine caught an error mid-turn/i);
   });
+
+  it.each([
+    {
+      state: "awaiting",
+      turnResult: {
+        state: "awaiting",
+        reason: "approval",
+        resumable: true,
+        dispatch: "not-started",
+      },
+      expected: "turn is awaiting approval (resumable; dispatch not-started)",
+    },
+    {
+      state: "cancelled",
+      turnResult: { state: "cancelled", dispatch: "unknown" },
+      expected: "turn is cancelled (dispatch unknown)",
+    },
+  ])(
+    "preserves the $state Swarm disposition when the hosted turn has no text or trace",
+    async ({ turnResult, expected }) => {
+      resolveSyntheticModelSourceMock.mockResolvedValue({ source: "mcpjam" });
+      runAssistantTurnMock.mockImplementation(async () => ({
+        messages: [],
+        newMessages: [],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnResult,
+      }));
+
+      await expect(
+        drainAssistantTurn(
+          baseArgs({
+            sourceType: "swarm",
+            journeyRunId: "run-1",
+            hostId: "host-1",
+          }) as Parameters<typeof drainAssistantTurn>[0],
+        ),
+      ).rejects.toThrow(expected);
+    },
+  );
 
   it("does not throw on a missing turnTrace when the abort signal fired (cancellation, not failure)", async () => {
     resolveSyntheticModelSourceMock.mockResolvedValue({ source: "mcpjam" });

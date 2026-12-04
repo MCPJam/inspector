@@ -134,6 +134,7 @@ import { TurnTiming } from "../../utils/turn-timing.js";
 import { harnessTurnEventSink } from "../../utils/harness/harness-turn-event.js";
 import { resolveHostModelDefinition } from "../../utils/org-model-config.js";
 import {
+  assertChatHarnessSessionCommit,
   markUncommittedHarnessLaneUnknown,
   type HarnessSessionCommitPayload,
 } from "../../utils/harness/harness-session-state.js";
@@ -1956,6 +1957,8 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
       mcpClientManager: manager,
       selectedServerIds,
       unavailableServerIds: Object.keys(unavailable),
+      isGuest: Boolean(c.get("guestId")),
+      hostedMode: true,
       authContext: { kind: "user_bearer", token: authHeader },
       sourceType: "direct",
       origin: "api",
@@ -2015,7 +2018,9 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
         lastEngineError = event;
       },
     } as never);
-    unsettledHarnessCommit = result.harnessSessionCommit;
+    unsettledHarnessCommit = assertChatHarnessSessionCommit(
+      result.harnessSessionCommit,
+    );
     unsettledHarnessRequestId = result.harnessRequestId;
 
     await runtime.finalizeUsage(result);
