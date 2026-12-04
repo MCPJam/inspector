@@ -915,8 +915,15 @@ describe("runHarnessTurn hosted resume", () => {
       }]);
       const revoke = vi.mocked(revokeHarnessModelBroker);
       revoke.mockClear();
+      const requestAbort = new AbortController();
+      commit.mockImplementationOnce(async (args) => {
+        requestAbort.abort();
+        expect(args.signal?.aborted).toBe(false);
+        return true;
+      });
       await runHarnessTurn({
         ...turn, harnessApiApproval: { ...identity, resuming: true },
+        abortSignal: requestAbort.signal,
         messages: [
           ...turn.messages,
           { role: "assistant", content: [{ type: "tool-approval-request", ...approvedCall }] },

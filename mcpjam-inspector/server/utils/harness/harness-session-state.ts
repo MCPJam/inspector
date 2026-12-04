@@ -570,6 +570,12 @@ export async function markUncommittedHarnessLaneUnknown(args: {
   }
 }
 
+export class ApiFormCommitUnconfirmedError extends Error {
+  constructor() {
+    super("The runtime could not confirm the form pause. Read the turn's inputs.");
+  }
+}
+
 export async function commitHarnessSessionState(args: {
   apiInputPause?: import("./api-turn-mrtr-suspension.js").ApiTurnInputPause;
   guardedApprovalIds?: string[];
@@ -610,6 +616,7 @@ export async function commitHarnessSessionState(args: {
   const res = await postSessionState("commit", args.bearer, body, args.signal);
   if (!res.ok) {
     logger.warn("[harness-session-state] commit failed", { error: res.error });
+    if (args.apiInputPause && res.status >= 500) throw new ApiFormCommitUnconfirmedError();
     return false;
   }
   return true;

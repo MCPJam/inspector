@@ -318,6 +318,7 @@ import {
   shouldAdoptSandboxSkills,
 } from "./adopt-sandbox-skills.js";
 import {
+  ApiFormCommitUnconfirmedError,
   claimHarnessSessionState,
   sessionClaimConflictMessage,
   getHarnessResumeEligibility,
@@ -5180,9 +5181,8 @@ export async function runHarnessTurn(
               computerId,
               runtimeFingerprint,
               bearer: await currentAuthorization(),
-              signal: AbortSignal.any([effectiveAbortSignal, AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS)]),
+              signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
             }, (state) => org.commitState(approvalPolicyStamp ? stampNativeForwardingPolicy(state, approvalPolicyStamp) : state));
-            effectiveAbortSignal.throwIfAborted();
             if (!ok) {
               await destroySuspension();
               suspendedState = undefined;
@@ -5278,6 +5278,12 @@ export async function runHarnessTurn(
           // stop()/destroy() threw → no resume payload to commit. Drop any
           // half-built commit and retain the lane if dispatch cannot be ruled out.
           capturedHarnessCommit = undefined;
+          // The backend may have committed the pause before we lost its
+          // response. Keep the bridge and let the durable lease settle.
+          if (finalizeErr instanceof ApiFormCommitUnconfirmedError) {
+            retainLocalState = true;
+            throw finalizeErr;
+          }
           if (suspensionStarted && !localPrepared) {
             try {
               await destroySuspension();

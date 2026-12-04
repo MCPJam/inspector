@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ApiFormCommitUnconfirmedError,
   claimHarnessSessionState,
   commitHarnessSessionState,
   getHarnessResumeEligibility,
@@ -364,6 +365,28 @@ describe("getHarnessResumeEligibility", () => {
 });
 
 describe("commitHarnessSessionState", () => {
+  it("distinguishes a lost form commit response from a rejected commit", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new Error("connection closed");
+    }));
+    await expect(commitHarnessSessionState({
+      owner: OWNER,
+      leaseId: "lease",
+      expectedStateVersion: 1,
+      harnessSessionId: "h1",
+      resumeState: {},
+      computerId: "comp",
+      runtimeFingerprint: "fp",
+      bearer: "t",
+      apiInputPause: {
+        turnId: "turn", executionOwnerToken: "owner", continuationId: "continuation",
+        operationId: "op", serverId: "server", hostId: "host", hostConfigId: "config",
+        toolCallId: "call", toolName: "tool", toolInputDigest: "digest",
+        resumeRequestJson: "{}", pendingInputRequests: [],
+      },
+    })).rejects.toBeInstanceOf(ApiFormCommitUnconfirmedError);
+  });
+
   it("returns false (non-fatal) when the commit endpoint rejects", async () => {
     mockFetch(
       () =>
