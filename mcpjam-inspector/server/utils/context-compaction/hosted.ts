@@ -48,21 +48,18 @@ export class HostedContextCompactionSummaryError extends Error {
 
 const compactionSummaryMessage = (
   record: ContextCompactionRecord,
-  nonce = contextCompactionRecordNonce(record),
 ): ModelMessage =>
   ({
     role: "user",
-    content: buildContextCompactionSummaryBlock(record.summary, nonce),
+    content: buildContextCompactionSummaryBlock(record.summary, contextCompactionRecordNonce(record)),
   }) as ModelMessage;
 
 function compactedContextMessages(
   messages: ModelMessage[],
   record: ContextCompactionRecord,
-  summaryNonce = contextCompactionRecordNonce(record),
 ): ModelMessage[] {
-  return buildCompactedContextView(messages, record, (value) =>
-    compactionSummaryMessage(value, summaryNonce),
-  ).map((message) => stripContextCompactionMetadata(message) as ModelMessage);
+  return buildCompactedContextView(messages, record, compactionSummaryMessage)
+    .map((message) => stripContextCompactionMetadata(message) as ModelMessage);
 }
 
 export async function requestHostedContextSummary(args: {
@@ -286,7 +283,7 @@ export function createHostedContextCompactionController(args: {
     const summaryNonce = contextCompactionRecordNonce(record);
     const previousUsage = findLatestUsage(messages);
     return {
-      messages: compactedContextMessages(messages, record, summaryNonce),
+      messages: compactedContextMessages(messages, record),
       record,
       summaryNonce,
       newlyCompacted: true,
