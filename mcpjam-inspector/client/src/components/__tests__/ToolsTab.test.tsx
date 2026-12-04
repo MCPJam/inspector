@@ -117,10 +117,6 @@ vi.mock("../ElicitationDialog", () => ({
       <>
         {expired && (
           <>
-            <p role="alert">
-              Couldn't send this form. The request expired, but your answers are
-              still here. Run the tool again to request a new form.
-            </p>
             <button
               data-testid="elicitation-close"
               onClick={() => onResponse("cancel")}
@@ -267,9 +263,7 @@ describe("ToolsTab", () => {
       ),
     );
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The request expired",
-    );
+    expect(await screen.findByTestId("elicitation-close")).toBeTruthy();
     fireEvent.click(screen.getByTestId("elicitation-close"));
     fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
     await waitFor(() => expect(eventSources).toHaveLength(2));
@@ -285,7 +279,7 @@ describe("ToolsTab", () => {
         }),
       ),
     );
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByTestId("elicitation-close")).toBeNull();
 
     act(() => eventSources[1].onopen?.(new Event("open")));
     await waitFor(() => {
@@ -294,16 +288,14 @@ describe("ToolsTab", () => {
         "req-current",
       );
     });
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByTestId("elicitation-close")).toBeNull();
 
     act(() => eventSources[1].onerror?.(new Event("error")));
     act(() => eventSources[1].onopen?.(new Event("open")));
     await waitFor(() => {
       expect(mockGetToolElicitationStatusApi).toHaveBeenCalledTimes(3);
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The request expired",
-    );
+    expect(await screen.findByTestId("elicitation-close")).toBeTruthy();
     expect(screen.getByTestId("elicitation-accept")).toBeDisabled();
     fireEvent.click(screen.getByTestId("elicitation-accept"));
     expect(mockRespondToElicitationApi).not.toHaveBeenCalled();

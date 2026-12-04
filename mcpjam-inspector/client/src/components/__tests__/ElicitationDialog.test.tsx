@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ElicitationDialog } from "../ElicitationDialog";
+import {
+  ELICITATION_EXPIRED_MESSAGE,
+  ElicitationDialog,
+} from "../ElicitationDialog";
 import type { DialogElicitation } from "../ToolsTab";
 
 const onResponse = vi.fn(async () => {});
@@ -51,8 +54,8 @@ describe("ElicitationDialog", () => {
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Couldn't send this form. The request expired",
+    expect(screen.getByRole("alert").textContent).toBe(
+      ELICITATION_EXPIRED_MESSAGE,
     );
     expect(screen.getByLabelText("date")).toBeDisabled();
     expect(screen.queryByRole("button", { name: /accept/i })).toBeNull();

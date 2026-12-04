@@ -36,6 +36,9 @@ import {
   validateField,
 } from "./elicitation/schema";
 
+export const ELICITATION_EXPIRED_MESSAGE =
+  "This request expired. Your answers are still visible. Run the tool again to open a new form.";
+
 interface ElicitationDialogProps {
   elicitationRequest: DialogElicitation | null;
   onResponse: (
@@ -248,8 +251,7 @@ export function ElicitationDialog({
           {expired && (
             <Alert variant="warning">
               <AlertDescription>
-                Couldn't send this form. The request expired, but your answers
-                are still here. Run the tool again to request a new form.
+                {ELICITATION_EXPIRED_MESSAGE}
               </AlertDescription>
             </Alert>
           )}
