@@ -30,6 +30,8 @@ import {
   orgKeysRefusalCodeOf,
 } from "@/lib/org-keys-refusal";
 import { cn } from "@/lib/utils";
+import { trackBillingErrorAction } from "@/lib/billing-error-telemetry";
+import type { BillingErrorAction, BillingErrorCode } from "@/shared/billing-error-event";
 import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
 
 interface ErrorBoxProps {
@@ -45,6 +47,8 @@ interface ErrorBoxProps {
   canTopUp?: boolean;
   onTopUp?: () => void;
   creditActionLabel?: string;
+  /** What the credit button's label offers, for `billing_error_action`. */
+  creditAction?: BillingErrorAction;
   /** When top-up is the relevant fix but the current user lacks permission
    * to buy credits, render an "ask org admin" hint instead of the button. */
   askAdminToTopUp?: boolean;
@@ -97,6 +101,7 @@ export function ErrorBox({
   canTopUp,
   onTopUp,
   creditActionLabel = "Buy credits to keep chatting",
+  creditAction = "buy_credits",
   askAdminToTopUp,
   walletLocked,
   limitKind,
@@ -113,6 +118,13 @@ export function ErrorBox({
   const errorDetailsJson = parseErrorDetails(errorDetails);
 
   const refusalCode = code ?? errorDetailsJson?.code;
+  // The billing banners' buttons report the person's next step, then act.
+  const reported =
+    (errorCode: BillingErrorCode, action: BillingErrorAction, run?: () => void) =>
+    () => {
+      trackBillingErrorAction({ errorCode, action, activity: "chat" });
+      run?.();
+    };
   if (refusalCode === "account_suspended") {
     return <div role="alert" className="rounded border border-warning bg-warning/20 p-4 text-warning-foreground">
       Account suspended. <a className="underline" href="mailto:founders@mcpjam.com">Contact support</a> to request a review.
@@ -124,8 +136,8 @@ export function ErrorBox({
       <p>MCPJam&apos;s shared free allowance is currently unavailable.</p>
       {typeof resetAt === "number" && Number.isFinite(resetAt) && <p>Resets {new Date(resetAt).toLocaleString()}.</p>}
       <div className="flex gap-2">
-        <Button variant="outline" onClick={() => useModelPickerIntentStore.getState().requestOpenProvidersTab()}>Use your own API key</Button>
-        {canTopUp && onTopUp && <Button variant="outline" onClick={onTopUp}>{creditActionLabel}</Button>}
+        <Button variant="outline" onClick={reported("platform_free_budget_exhausted", "use_own_key", () => useModelPickerIntentStore.getState().requestOpenProvidersTab())}>Use your own API key</Button>
+        {canTopUp && onTopUp && <Button variant="outline" onClick={reported("platform_free_budget_exhausted", creditAction, onTopUp)}>{creditActionLabel}</Button>}
       </div>
     </div>;
   }
@@ -142,12 +154,12 @@ export function ErrorBox({
         </p>
         <div className="flex flex-wrap gap-2">
           {canTopUp && onTopUp && (
-            <Button variant="outline" onClick={onTopUp}>
+            <Button variant="outline" onClick={reported("free_tier_model_restricted", "upgrade", onTopUp)}>
               Compare plans
             </Button>
           )}
           {onManageOrgProviders && (
-            <Button variant="outline" onClick={onManageOrgProviders}>
+            <Button variant="outline" onClick={reported("free_tier_model_restricted", "use_own_key", onManageOrgProviders)}>
               {MANAGE_AI_PROVIDERS}
             </Button>
           )}

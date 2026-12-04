@@ -9,7 +9,13 @@ import {
 } from "@/lib/mcpjam-limit";
 import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
 
+const billingAction = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/billing-error-telemetry", () => ({
+  trackBillingErrorAction: billingAction,
+}));
+
 beforeEach(() => {
+  billingAction.mockReset();
   useMCPJamLimitDialogStore.setState({
     authStatus: "loading",
     hasPendingLimit: false,
@@ -533,3 +539,45 @@ describe("ErrorBox declined card", () => {
   });
 });
 
+
+describe("ErrorBox billing banner actions", () => {
+  const actions = () => billingAction.mock.calls.map(([input]) => input.action);
+
+  it("reports what the person picks on the free allowance banner", () => {
+    const onTopUp = vi.fn();
+    render(
+      <ErrorBox message="Unavailable" code="platform_free_budget_exhausted" canTopUp
+        onTopUp={onTopUp} creditActionLabel="Compare plans" creditAction="upgrade" />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use your own API key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+
+    expect(billingAction).toHaveBeenCalledWith({
+      errorCode: "platform_free_budget_exhausted",
+      action: "use_own_key",
+      activity: "chat",
+    });
+    expect(actions()).toEqual(["use_own_key", "upgrade"]);
+    expect(onTopUp).toHaveBeenCalledOnce();
+  });
+
+  it("calls the credit button buying credits unless told otherwise", () => {
+    render(<ErrorBox message="Unavailable" code="platform_free_budget_exhausted" canTopUp onTopUp={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Buy credits to keep chatting" }));
+    expect(actions()).toEqual(["buy_credits"]);
+  });
+
+  it("reports the free-tier banner's plan and provider buttons", () => {
+    render(
+      <ErrorBox message="Restricted" code="free_tier_model_restricted" canTopUp
+        onTopUp={vi.fn()} onManageOrgProviders={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+    fireEvent.click(screen.getByRole("button", { name: "Manage AI providers" }));
+
+    expect(billingAction).toHaveBeenCalledWith(
+      expect.objectContaining({ errorCode: "free_tier_model_restricted" }),
+    );
+    expect(actions()).toEqual(["upgrade", "use_own_key"]);
+  });
+});

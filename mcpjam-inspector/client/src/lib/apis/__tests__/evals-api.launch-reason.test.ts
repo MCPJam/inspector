@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createFetchResponse } from "@/test";
 
 const authFetchMock = vi.fn();
+const trackMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/analytics", () => ({ track: trackMock }));
 
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: false }));
 
@@ -29,6 +32,7 @@ async function refusedLaunch(details: Record<string, unknown>): Promise<unknown>
 describe("a refused eval launch", () => {
   beforeEach(() => {
     authFetchMock.mockReset();
+    trackMock.mockReset();
   });
 
   it("keeps the refusal's reason and rule on the thrown error", async () => {
@@ -52,5 +56,39 @@ describe("a refused eval launch", () => {
 
     expect(launchReasonOf(failure)).toEqual({});
     expect(runsOnMcpjamInstead(failure)).toBe(false);
+  });
+});
+
+describe("an eval launch the organization cannot pay for", () => {
+  const billingRefusals = () =>
+    trackMock.mock.calls.filter(([event]) => event === "billing_error_shown");
+
+  beforeEach(() => {
+    authFetchMock.mockReset();
+    trackMock.mockReset();
+  });
+
+  it.each(["PLATFORM_FEE_REQUIRED", "ORGANIZATION_SPEND_BUDGET_REACHED"])(
+    "reports %s as a billing refusal",
+    async (reason) => {
+      await refusedLaunch({ reason });
+
+      expect(billingRefusals()).toEqual([
+        [
+          "billing_error_shown",
+          expect.objectContaining({
+            error_code: reason,
+            backend_code: reason,
+            display: "message",
+            activity: "eval_run",
+          }),
+        ],
+      ]);
+    },
+  );
+
+  it("reports no other launch refusal", async () => {
+    await refusedLaunch({ reason: "EVAL_CODE_EVALUATORS_UNAVAILABLE" });
+    expect(billingRefusals()).toEqual([]);
   });
 });

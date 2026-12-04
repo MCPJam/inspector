@@ -3,6 +3,11 @@ import { useUpgradeCheckout } from "@/hooks/use-upgrade-checkout";
 import { useUpgradeRequestRecipients } from "@/hooks/use-upgrade-request-recipients";
 import { useNativeHarnessTrial } from "@/hooks/use-native-harness-trial";
 import { track } from "@/lib/analytics";
+import {
+  trackBillingErrorAction,
+  trackBillingErrorShown,
+} from "@/lib/billing-error-telemetry";
+import type { BillingErrorAction } from "@/shared/billing-error-event";
 import { useOptionalSharedAppState } from "@/state/app-state-context";
 import {
   useNativeHarnessLimitDialogStore,
@@ -93,6 +98,15 @@ function NativeHarnessUpgradeDialog({
       request_recipient_count: recipients.length,
       effective_plan: upgrade.effectivePlan,
     });
+    // Only a refusal opens this dialog (`notifyMCPJamLimitError`).
+    trackBillingErrorShown({
+      errorCode: "native_harness_trial_exhausted",
+      backendCode: "native_harness_trial_exhausted",
+      limitKind: "native_harness",
+      display: "dialog",
+      organizationId,
+      plan: upgrade.effectivePlan,
+    });
   }, [
     audience,
     isReady,
@@ -104,7 +118,14 @@ function NativeHarnessUpgradeDialog({
 
   if (!isReady) return null;
 
+  const reportAction = (action: BillingErrorAction) =>
+    trackBillingErrorAction({
+      errorCode: "native_harness_trial_exhausted",
+      action,
+      organizationId,
+    });
   const dismiss = () => {
+    reportAction("dismissed");
     onClose();
     track("plan_limit_dialog_dismissed", {
       ...WALL,
@@ -113,6 +134,7 @@ function NativeHarnessUpgradeDialog({
     });
   };
   const startUpgrade = async () => {
+    reportAction("upgrade");
     // Checkout can outlast its notice: one that replaced it stays open.
     const { noticeSerial } = useNativeHarnessLimitDialogStore.getState();
     const result = await upgrade.start();
@@ -121,6 +143,7 @@ function NativeHarnessUpgradeDialog({
   };
   const switchClients = async () => {
     if (!switchProjectId) return;
+    reportAction("switch_client");
     // As with checkout, a notice that replaced this one stays open.
     const { noticeSerial } = useNativeHarnessLimitDialogStore.getState();
     const result = await harnessSwitch.switchClients();
@@ -148,6 +171,7 @@ function NativeHarnessUpgradeDialog({
       isSwitching={harnessSwitch.isSwitching}
       onUpgrade={() => void startUpgrade()}
       onSwitch={() => void switchClients()}
+      onRequestUpgrade={() => reportAction("request_owner")}
       onDismiss={dismiss}
     />
   );

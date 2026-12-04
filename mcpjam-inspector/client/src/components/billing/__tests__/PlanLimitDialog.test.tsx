@@ -55,6 +55,11 @@ vi.mock("@/lib/toast", () => ({
 }));
 
 vi.mock("@/lib/analytics", () => ({ track: trackMock }));
+const billingError = vi.hoisted(() => ({ shown: vi.fn(), action: vi.fn() }));
+vi.mock("@/lib/billing-error-telemetry", () => ({
+  trackBillingErrorShown: billingError.shown,
+  trackBillingErrorAction: billingError.action,
+}));
 
 vi.mock("@/hooks/use-upgrade-checkout", async (importOriginal) => {
   const actual =
@@ -136,6 +141,8 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/evals");
   window.sessionStorage.clear();
   usePlanLimitDialogStore.setState({ isOpen: false, limit: null });
+  billingError.shown.mockReset();
+  billingError.action.mockReset();
 });
 
 /**
@@ -152,6 +159,42 @@ function arriveFromCheckout(
   window.history.replaceState(null, "", url);
 }
 
+describe("PlanLimitDialog billing_error events", () => {
+  const actions = () => billingError.action.mock.calls.map(([{ action }]) => action);
+
+  it("reports the refusal once, then upgrade and dismissal", async () => {
+    const user = userEvent.setup();
+    openEvalLimit();
+    render(<PlanLimitDialog />).rerender(<PlanLimitDialog />);
+    expect(billingError.shown).toHaveBeenCalledExactlyOnceWith({
+      errorCode: "billing_limit_reached",
+      limitKind: "eval_iterations",
+      display: "dialog",
+      activity: "eval_run",
+      organizationId: "org-1",
+      plan: "free",
+    });
+    await user.click(screen.getByTestId("upgrade-plan-cta"));
+    await user.click(screen.getByRole("button", { name: /close/i }));
+    expect(actions()).toEqual(["upgrade", "dismissed"]);
+  });
+
+  it("reports a request to the owner and an Enterprise inquiry", async () => {
+    const user = userEvent.setup();
+    upgradeState.canManageBilling = false;
+    recipientsState.current = { recipients: [{ email: "dana@acme.test" }], isLoading: false };
+    openEvalLimit();
+    const view = render(<PlanLimitDialog />);
+    await user.click(screen.getByTestId("request-upgrade-mail"));
+    view.unmount();
+    upgradeState.effectivePlan = "team";
+    openEvalLimit();
+    render(<PlanLimitDialog />);
+    await user.click(screen.getByTestId("plan-limit-enterprise-cta"));
+    expect(actions()).toEqual(["request_owner", "contact_sales"]);
+  });
+});
+
 describe("PlanLimitDialog", () => {
   it.each(["free", "pro", "team"])(
     "suppresses the legacy wall for V2 %s",
@@ -167,6 +210,7 @@ describe("PlanLimitDialog", () => {
         expect.anything(),
       );
       expect(startMock).not.toHaveBeenCalled();
+      expect(billingError.shown).not.toHaveBeenCalled();
     },
   );
   it("does not flash the legacy upsell while V2 billing resolves", () => {

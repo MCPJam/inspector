@@ -194,6 +194,10 @@ export const ANALYTICS_EVENTS = {
   // paid seat, scheduled plan change, or confirmed cancellation).
   billing_action_succeeded: { source: "client" },
   billing_flow_failed: { source: "client" },
+  // BA-66: one per billing or limit refusal a person sees, then what they did
+  // next. Closed values only (shared/billing-error-event.ts).
+  billing_error_shown: { source: "client" },
+  billing_error_action: { source: "client" },
   credit_topup_checkout_started: { source: "client" },
   credit_topup_checkout_failed: { source: "client" },
   credit_topup_return_cancelled: { source: "client" },

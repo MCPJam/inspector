@@ -1,6 +1,8 @@
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 const billingState = vi.hoisted(() => ({ effectivePlan: "team", canManageBilling: true, isLoadingBilling: false }));
 vi.mock("@/hooks/use-upgrade-checkout", () => ({ useUpgradeCheckout: () => billingState }));
+const billingAction = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/billing-error-telemetry", () => ({ trackBillingErrorAction: billingAction }));
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
@@ -191,6 +193,20 @@ describe("TopupGatedErrorBox", () => {
     fireEvent.click(screen.getByRole("button", { name: label }));
     expect(purchase).not.toHaveBeenCalled();
     expect(useMCPJamLimitDialogStore.getState()).toMatchObject({ organizationId: "billed-org" });
+  });
+
+  it.each([
+    ["free", true, true, "Compare plans", "upgrade"],
+    ["free", false, true, "Request upgrade", "request_owner"],
+    ["team", true, true, "Buy credits to keep chatting", "buy_credits"],
+    ["team", false, false, "Request credits", "request_owner"],
+  ])("reports a %s viewer's credit button on the free allowance banner", (plan, owner, manager, label, action) => {
+    Object.assign(billingState, { effectivePlan: plan, canManageBilling: owner, isLoadingBilling: false });
+    billingAction.mockReset();
+    presetQueryShouldThrow = false;
+    render(<TopupGatedErrorBox message="Unavailable" code="platform_free_budget_exhausted" canTopUp canManageCredits={manager} organizationId="billed-org" onTopUp={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(billingAction).toHaveBeenCalledExactlyOnceWith({ errorCode: "platform_free_budget_exhausted", action, activity: "chat" });
   });
 
   it("does not advertise an upgrade before billing resolves", () => {

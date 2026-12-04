@@ -9,6 +9,7 @@ import {
 import { listHostedTools } from "@/lib/apis/web/tools-api";
 import { authFetch } from "@/lib/session-token";
 import { notifyMCPJamLimitError } from "@/lib/mcpjam-limit";
+import { trackEvalLaunchRefusal } from "@/lib/billing-error-telemetry";
 import {
   aiLaunchProblemsOf,
   type AiLaunchProblem,
@@ -418,6 +419,7 @@ async function postEvalRequest<TResponse>(
     const details = (errorBody as { details?: { reason?: unknown; rule?: unknown } } | null | undefined)?.details;
     if (typeof details?.reason === "string") {
       (error as Error & { reason?: string }).reason = details.reason;
+      trackEvalLaunchRefusal(details.reason);
     }
     if (typeof details?.rule === "string") {
       (error as Error & { rule?: string }).rule = details.rule;
