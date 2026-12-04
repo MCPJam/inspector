@@ -619,9 +619,8 @@ export function SuiteRunReviewContent({
                 {replayButton}
                 <PreflightNotice>
                   <p id={replayWarningId}>
-                    {nonReplayableCount} of {cases.length} cases{" "}
-                    {nonReplayableCount === 1 ? "needs" : "need"} a model and
-                    will fail in replay.
+                    {nonReplayableCount} of {cases.length} cases will fail
+                    without a model.
                   </p>
                 </PreflightNotice>
               </div>
