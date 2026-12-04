@@ -12,6 +12,9 @@
  * a turn with.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { InsufficientScopeError } from "@modelcontextprotocol/client";
 import { MCPClientManager } from "@mcpjam/sdk";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
@@ -38,6 +41,7 @@ const harnessState = vi.hoisted(() => ({
   nativeAgentEnabled: false,
   nativeHarness: undefined as unknown,
   nativeSandboxProvider: undefined as unknown,
+  nativeCodex: undefined as Awaited<ReturnType<typeof startHostFormSandbox>> | undefined,
   nativeStarts: [] as Array<{ sessionId: string; resumeFrom?: unknown }>,
   nativePrompts: [] as unknown[],
   detach: vi.fn(async () => ({})),
@@ -143,31 +147,52 @@ vi.mock("@ai-sdk/harness/agent", async (importOriginal) => {
   };
 });
 
-vi.mock("../registry.js", () => ({
-  // Broker-only credential delivery (COMP-23): the turn builds dummy auth
-  // pointed at the broker proxy; there is no per-adapter resolveAuth anymore.
-  buildBrokerDummyAuth: vi.fn(() => ({
-    anthropic: {
-      apiKey: "",
-      authToken: "mcpjam-broker-dummy",
-      baseUrl: "https://broker.example",
-    },
-  })),
-  getHarnessAdapter: vi.fn(() => ({
-    id: harnessState.harnessId,
-    displayName: "Claude Code",
-    defaultPermissionMode: "allow-all",
-    supportsSkills: false,
-    skills: { writeFolder: ".claude/skills", readFolders: [".claude/skills"] },
-    fileChangeToolName: "Write",
-    mcpDelivery: "mcpjam",
-    supportsModel: vi.fn(() => true),
-    createHarness: vi.fn(
-      () => harnessState.nativeHarness ?? { harnessId: harnessState.harnessId },
-    ),
-    parseToolName: vi.fn((toolName: string) => ({ toolName })),
-  })),
-}));
+vi.mock("../registry.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../registry.js")>();
+  return {
+    ...actual,
+    buildBrokerDummyAuth: vi.fn((...args: Parameters<typeof actual.buildBrokerDummyAuth>) =>
+      harnessState.nativeCodex ? actual.buildBrokerDummyAuth(...args) : {
+        anthropic: {
+          apiKey: "",
+          authToken: "mcpjam-broker-dummy",
+          baseUrl: "https://broker.example",
+        },
+      }),
+    getHarnessAdapter: vi.fn(() => {
+      if (harnessState.nativeCodex) {
+        const codex = actual.getHarnessAdapter("codex");
+        if (codex.mcpDelivery !== "mcpjam") throw new Error("Expected the Codex host-tool adapter");
+        return {
+          ...codex,
+          createHarness(...args: Parameters<typeof codex.createHarness>) {
+            const harness = codex.createHarness(...args);
+            return {
+              ...harness,
+              // The local sandbox has the pinned dependencies installed already.
+              getBootstrap: async () => ({
+                ...getCodexAppServerBootstrap(),
+                commands: [],
+              }),
+            };
+          },
+        };
+      }
+      return {
+        id: harnessState.harnessId,
+        displayName: "Claude Code",
+        defaultPermissionMode: "allow-all",
+        supportsSkills: false,
+        skills: { writeFolder: ".claude/skills", readFolders: [".claude/skills"] },
+        fileChangeToolName: "Write",
+        mcpDelivery: "mcpjam",
+        supportsModel: vi.fn(() => true),
+        createHarness: vi.fn(() => harnessState.nativeHarness ?? { harnessId: harnessState.harnessId }),
+        parseToolName: vi.fn((toolName: string) => ({ toolName })),
+      };
+    }),
+  };
+});
 
 vi.mock("../resolve-sandbox.js", () => ({
   resolveHarnessSandbox: vi.fn(async () => ({
@@ -214,7 +239,7 @@ vi.mock("../harness-model-broker.js", () => ({
   revokeHarnessModelBroker: vi.fn(async () => {}),
   startHarnessModelBroker: vi.fn(async () => ({
     ok: true,
-    proxyBaseUrl: "https://broker.example",
+    proxyBaseUrl: harnessState.nativeCodex?.modelBaseUrl ?? "https://broker.example",
   })),
 }));
 vi.mock("../harness-box-reservation.js", () => ({
@@ -236,6 +261,10 @@ import { parseHarnessToolName } from "../mcp-config.js";
 import { getHarnessAdapter } from "../registry.js";
 import { handleJsonRpc } from "../../../services/mcp-http-bridge.js";
 import { runHarnessTurn } from "../run-harness-turn";
+import { getCodexAppServerBootstrap } from "../codex-appserver/codex-appserver-bootstrap.js";
+import { startHostFormSandbox } from "../codex-appserver/__tests__/live/host-form-process.js";
+import { revokeHarnessModelBroker } from "../harness-model-broker.js";
+import { MrtrSuspendedSignal } from "../../mrtr-hosted-collector.js";
 import {
   claimHarnessSessionState,
   commitHarnessSessionState,
@@ -452,6 +481,7 @@ describe("runHarnessTurn hosted resume", () => {
     harnessState.nativeAgentEnabled = false;
     harnessState.nativeHarness = undefined;
     harnessState.nativeSandboxProvider = undefined;
+    harnessState.nativeCodex = undefined;
     harnessState.nativeStarts = [];
     harnessState.nativePrompts = [];
     snapshotRestore.available = false;
@@ -469,6 +499,7 @@ describe("runHarnessTurn hosted resume", () => {
     harnessState.nativeAgentEnabled = false;
     harnessState.nativeHarness = undefined;
     harnessState.nativeSandboxProvider = undefined;
+    harnessState.nativeCodex = undefined;
     harnessState.afterPart = undefined;
   });
 
@@ -802,6 +833,156 @@ describe("runHarnessTurn hosted resume", () => {
       continueFrom: paused,
     });
   });
+
+  it.skipIf(!process.env.MCPJAM_CODEX_BIN)("commits a form checkpoint while continuing the native Codex approval", async () => {
+    const codexBin = process.env.MCPJAM_CODEX_BIN;
+    if (!codexBin) throw new Error("Missing pinned Codex executable");
+    const dir = await mkdtemp(join(tmpdir(), "hosted-codex-api-form-"));
+    const native = await startHostFormSandbox(dir, codexBin);
+    try {
+      harnessState.harnessId = "codex";
+      harnessState.nativeAgentEnabled = true;
+      harnessState.nativeCodex = native;
+      harnessState.nativeSandboxProvider = native.provider;
+      const pending = [{
+        key: "form", mode: "form" as const, message: "Choose a value",
+        requestedSchema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+      }];
+      const signal = new MrtrSuspendedSignal("continuation-1", 0, "operation-1", pending);
+      const initialExecute = vi.fn(async () => { throw signal; });
+      const replacementExecute = vi.fn();
+      const manager = new MCPClientManager();
+      vi.spyOn(manager, "getServerConfig").mockReturnValue({ url: "https://fixture.test/mcp" });
+      vi.spyOn(manager, "getToolsForAiSdk").mockResolvedValue({
+        echo: {
+          inputSchema: z.object({ value: z.string() }),
+          needsApproval: true,
+          execute: initialExecute,
+        },
+      });
+      const onEngineError = vi.fn();
+      const turn = hostedTurnOptions({
+        harness: "codex", modelId: "openai/gpt-5-nano", provider: "openai",
+        selectedServers: ["server"], mcpClientManager: manager,
+        requireToolApproval: true, onEngineError,
+        harnessSandboxBinding: { sandboxRowId: "sandbox-row-1", sandboxId: "sandbox-1" },
+        persistMode: "caller",
+      });
+      const identity = {
+        turnId: "public-turn", executionOwnerToken: "lease-owner",
+        hostConfigId: "frozen-host", resumeRequestJson: "{}",
+      };
+      const claim = vi.mocked(claimHarnessSessionState);
+      claim.mockResolvedValueOnce({ ok: true, laneId: "lane", stateVersion: 0, state: null, fingerprintChanged: false });
+      const commit = vi.mocked(commitHarnessSessionState);
+      await runHarnessTurn({
+        ...turn, harnessApiApproval: { ...identity, resuming: false },
+      }, "none");
+      expect(onEngineError, native.diagnostics()).not.toHaveBeenCalled();
+      expect(native.spawns()).toBe(1);
+      const nativePid = await native.nativePid();
+      const [bridgePort] = native.resolvedPorts;
+      expect(bridgePort).toBeGreaterThan(0);
+      const approval = commit.mock.lastCall?.[0];
+      const pendingApproval = approval?.guardedApprovalIds?.[0];
+      if (!approval || !pendingApproval) throw new Error("Missing saved native approval");
+      const approvalState = z.object({
+        pendingToolApprovals: z.array(z.object({ approvalId: z.string(), toolCallId: z.string() })),
+      }).parse(approval.resumeState);
+      const approvedCall = approvalState.pendingToolApprovals.find(({ approvalId }) => approvalId === pendingApproval);
+      if (!approvedCall) throw new Error("Missing the approved call binding");
+      expect(initialExecute).not.toHaveBeenCalled();
+      claim.mockResolvedValueOnce({
+        ok: true, laneId: "lane", stateVersion: 1, fingerprintChanged: false,
+        state: {
+          harnessSessionId: approval.harnessSessionId, computerId: approval.computerId,
+          resumeState: approval.resumeState, awaitingApproval: true,
+        },
+      });
+      harnessState.approvalContinuations = [{ approvalId: pendingApproval, approved: true }];
+      const capture = vi.fn(() => [{
+        continuationId: signal.continuationId, signal,
+        event: {
+          kind: "input_required" as const, version: 1 as const, continuationId: signal.continuationId,
+          serverId: "server", method: "tools/call" as const, round: 0,
+          inputRequests: pending, expiresAt: Date.now() + 60_000,
+        },
+      }]);
+      const revoke = vi.mocked(revokeHarnessModelBroker);
+      revoke.mockClear();
+      await runHarnessTurn({
+        ...turn, harnessApiApproval: { ...identity, resuming: true },
+        messages: [
+          ...turn.messages,
+          { role: "assistant", content: [{ type: "tool-approval-request", ...approvedCall }] },
+          { role: "tool", content: [{ type: "tool-approval-response", approvalId: pendingApproval, approved: true }] },
+        ],
+        harnessApiInput: {
+          ...identity, hostId: "host",
+          capture,
+        },
+      }, "none");
+      expect(onEngineError, native.diagnostics()).not.toHaveBeenCalled();
+      expect(initialExecute).toHaveBeenCalledTimes(1);
+      expect(capture).toHaveBeenCalledOnce();
+      const saved = commit.mock.lastCall?.[0];
+      if (!saved?.apiInputPause) throw new Error("No public form checkpoint was committed");
+      expect(commit).toHaveBeenCalledTimes(2);
+      const formCommitOrder = commit.mock.invocationCallOrder[1];
+      expect(capture.mock.invocationCallOrder[0]).toBeLessThan(formCommitOrder);
+      expect(revoke).toHaveBeenCalledOnce();
+      expect(formCommitOrder).toBeLessThan(revoke.mock.invocationCallOrder[0]);
+      expect(saved.apiInputPause).toMatchObject({
+        continuationId: "continuation-1", operationId: "operation-1",
+        serverId: "server", pendingInputRequests: pending,
+      });
+      expect(saved.resumeState).toMatchObject({
+        mcpjamApiInputOperation: { continuationId: "continuation-1", operationId: "operation-1" },
+        pendingToolResults: [expect.objectContaining({
+          toolCallId: saved.apiInputPause.toolCallId,
+          toolName: saved.apiInputPause.toolName,
+          input: JSON.stringify({ value: "request" }),
+        })],
+      });
+      expect(native.spawns()).toBe(1);
+      expect(await native.nativePid()).toBe(nativePid);
+      expect(native.resolvedPorts.slice(1)).toEqual([bridgePort]);
+      expect(native.teardown).toEqual([]);
+      claim.mockResolvedValueOnce({
+        ok: true, laneId: "lane", stateVersion: 2, fingerprintChanged: false,
+        state: {
+          harnessSessionId: saved.harnessSessionId, computerId: saved.computerId,
+          resumeState: JSON.parse(JSON.stringify(saved.resumeState)), awaitingApproval: false,
+        },
+      });
+      harnessState.approvalContinuations = [];
+      vi.mocked(manager.getToolsForAiSdk).mockResolvedValue({
+        echo: { inputSchema: z.object({ value: z.string() }), execute: replacementExecute },
+      });
+      const result = await runHarnessTurn({
+        ...turn, harnessApiInputResume: {
+          turnId: identity.turnId, executionOwnerToken: identity.executionOwnerToken,
+          serverId: saved.apiInputPause.serverId, toolCallId: saved.apiInputPause.toolCallId,
+          toolName: saved.apiInputPause.toolName, input: { value: "request" },
+          result: { content: [{ type: "text", text: "original operation complete" }] },
+        },
+      }, "none");
+      expect(onEngineError, native.diagnostics()).not.toHaveBeenCalled();
+      expect(replacementExecute).not.toHaveBeenCalled();
+      expect(native.spawns()).toBe(1);
+      expect(native.resolvedPorts.slice(1)).toEqual([bridgePort, bridgePort]);
+      expect(JSON.stringify(result.messageHistory)).toContain("Original operation complete.");
+      const matchingResults = native.model.requests.flatMap(({ body }) => body?.input ?? [])
+        .filter((input) => JSON.stringify(input).includes("original operation complete"));
+      expect(matchingResults).toEqual([expect.objectContaining({
+        type: "function_call_output",
+        call_id: "call_fake_1_0",
+      })]);
+    } finally {
+      await native.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
 
   it("delivers a completed Codex host-call result through the runner without replay", async () => {
     const paused = {

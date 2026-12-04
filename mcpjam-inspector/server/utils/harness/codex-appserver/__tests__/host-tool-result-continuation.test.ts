@@ -57,7 +57,7 @@ async function collect(stream: AsyncIterable<{ type: string }>) {
 }
 
 describe("Codex retained host-tool result continuation", () => {
-  it("delivers the final result to the original host call after agent replacement", async () => {
+  it("delivers the final result after approval and form suspensions", async () => {
     const bridgeStateDir = await mkdtemp(join(tmpdir(), "codex-form-resume-"));
     const token = "retained-bridge-test-token";
     let bridge: Awaited<ReturnType<typeof runBridge>> | undefined;
@@ -122,20 +122,21 @@ describe("Codex retained host-tool result continuation", () => {
         },
       });
 
+      const { port } = bridge;
       const harness = createCodexAppServer();
-      const sandbox = createSandbox(bridge.port);
+      const sandbox = createSandbox(port);
       const resumeState: HarnessV1ResumeSessionState = {
         type: "resume-session",
         harnessId: "codex",
         specificationVersion: "harness-v1",
         data: {
-          threadId: "retained-thread",
-          bridge: { port: bridge.port, token, lastSeenEventId: 0 },
+          bridge: { port, token, lastSeenEventId: 0 },
         },
       };
       const firstAgent = new HarnessAgent({
         harness,
         permissionMode: "allow-reads",
+        toolApproval: { server__echo: "user-approval" },
         tools: {
           server__echo: {
             inputSchema,
@@ -150,6 +151,20 @@ describe("Codex retained host-tool result continuation", () => {
       });
       const first = await firstAgent.stream({ session: firstSession, prompt: "echo" });
       await collect(first.fullStream);
+      expect(initialExecute).not.toHaveBeenCalled();
+      const approvalState = await firstSession.suspendTurn();
+      const [approval] = approvalState.pendingToolApprovals ?? [];
+      if (!approval) throw new Error("The host tool did not request approval");
+      firstSession = await firstAgent.createSession({
+        sessionId: "session",
+        sandboxSession: sandbox,
+        continueFrom: approvalState,
+      });
+      const approved = await firstAgent.continueStream({
+        session: firstSession,
+        toolApprovalContinuations: [{ approvalId: approval.approvalId, approved: true }],
+      });
+      await collect(approved.fullStream);
       if (!finishSuspension) throw new Error("The host tool did not suspend the turn");
       const { continueState: pauseState, pause } = await finishSuspension();
       const savedState = JSON.parse(JSON.stringify(pauseState));
