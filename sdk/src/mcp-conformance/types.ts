@@ -82,12 +82,12 @@ export const MCP_CHECK_IDS = [
   "modern-name-header-mismatch",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
-  // required standard header is a distinct validation-failure condition from a
-  // present-but-wrong one, and the case-insensitivity rule is an ACCEPTANCE
-  // MUST rather than a rejection MUST.
+  // required header is a distinct failure from a present-but-wrong one, and
+  // case-insensitivity is an ACCEPTANCE MUST rather than a rejection MUST.
   "modern-missing-method-header-rejected",
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
+  "modern-input-requests-known-kinds",
   "modern-removed-methods-not-found",
   "modern-resource-not-found-invalid-params",
   // SEP-2164's other half: the right error CODE and a non-ambiguous answer are
@@ -253,6 +253,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-missing-method-header-rejected": ["modern"],
   "modern-header-names-case-insensitive": ["modern"],
   "modern-undeclared-capability-error": ["modern"],
+  "modern-input-requests-known-kinds": ["modern"],
   "modern-removed-methods-not-found": ["modern"],
   "modern-resource-not-found-invalid-params": ["modern"],
   "modern-resource-read-no-empty-contents": ["modern"],

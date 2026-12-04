@@ -106,6 +106,10 @@ import {
   type TemplateListing,
 } from "./resource-templates.js";
 import {
+  INPUT_REQUEST_CAPABILITIES,
+  runInputRequestKindsCheck,
+} from "./input-request-kinds.js";
+import {
   compareAcknowledgedFilter,
   checkSubscriptionFilter,
   isSubscriptionNotificationMethod,
@@ -290,6 +294,13 @@ const MODERN_CHECK_METADATA = {
     title: "Undeclared Client Capability",
     description:
       "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
+  },
+  "modern-input-requests-known-kinds": {
+    id: "modern-input-requests-known-kinds",
+    category: "protocol",
+    title: "Input Requests Known Kinds",
+    description:
+      "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
   },
   "modern-cache-hint-coverage": {
     id: "modern-cache-hint-coverage",
@@ -1564,6 +1575,37 @@ async function runUnsupportedVersionCheck(
         details
       )
     : passedResult(meta, Date.now() - startedAt, details);
+}
+
+/** S132; the grading lives in `input-request-kinds.ts`. */
+async function runInputRequestKinds(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-input-requests-known-kinds"];
+  const probe = ctx.config.inputRequiredProbe;
+  const discover = probe && (await discoverOnce(ctx, state));
+  if (discover && jsonRpcResult(discover) === undefined) {
+    const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
+    return blamedOnDiscover(couldNotRunResult(meta, reason), state);
+  }
+  return await runInputRequestKindsCheck(meta, startedAt, {
+    probe,
+    toolsAdvertised:
+      !discover || advertisedCapabilities(discover).tools !== undefined,
+    signal: ctx.config.signal,
+    send: (params, round) =>
+      modernToolCall(ctx, state, {
+        id: 8132 + round * 10,
+        method: "tools/call",
+        params,
+        name: String(params.name),
+        clientCapabilities: INPUT_REQUEST_CAPABILITIES,
+      }),
+    badArgs: (tool, args, status) =>
+      badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
+  });
 }
 
 async function runUndeclaredCapabilityCheck(
@@ -2927,6 +2969,8 @@ async function runModernCheck(
       return await runUnsupportedVersionCheck(ctx);
     case "modern-undeclared-capability-error":
       return await runUndeclaredCapabilityCheck(ctx, state);
+    case "modern-input-requests-known-kinds":
+      return await runInputRequestKinds(ctx, state, startedAt);
     case "modern-removed-methods-not-found":
       return await runRemovedMethodsCheck(ctx);
     case "modern-resource-not-found-invalid-params":

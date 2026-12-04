@@ -120,10 +120,11 @@ export interface ConformanceProfile {
  * v2026-11-30.1 removes the localhost Origin acceptance check.
  * v2026-12-03.1 adds the logging capability declaration check.
  * v2026-12-03.2 adds the S007 declared list answered check.
+ * v2026-12-04.1 adds the S132 input request kinds check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-03.2",
+  version: "2026-12-04.1",
   scored: [
     "server-initialize",
     "ping",
@@ -154,6 +155,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-name-header-mismatch",
     "modern-unsupported-version-error",
     "modern-undeclared-capability-error",
+    "modern-input-requests-known-kinds",
     "modern-removed-methods-not-found",
     "modern-resource-not-found-invalid-params",
     "modern-logs-require-log-level",
