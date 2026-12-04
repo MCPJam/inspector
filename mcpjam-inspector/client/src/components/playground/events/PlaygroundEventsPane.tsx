@@ -1,7 +1,8 @@
 import { useAuth } from "@workos-inc/authkit-react";
 import { toast } from "sonner";
 import { useState } from "react";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth } from "convex/react";
+import { getFunctionName } from "convex/server";
 import { Plus } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Textarea } from "@mcpjam/design-system/textarea";
@@ -14,7 +15,11 @@ import {
   DialogTitle,
 } from "@mcpjam/design-system/dialog";
 import { EventTriggersTab } from "@/components/EventTriggersTab";
-import { EVENT_TRIGGERS_API } from "@/lib/apis/event-triggers-api";
+import {
+  EVENT_TRIGGERS_API,
+  type EventTriggerRow,
+} from "@/lib/apis/event-triggers-api";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { useCurrentSearchParam } from "@/lib/app-navigation";
 import { EventDataView } from "@/components/events/EventsFeedPanel";
 import { simulationDataFromSchema } from "@/components/events/event-utils";
@@ -43,6 +48,7 @@ export function PlaygroundEventsPane() {
         <Button
           variant="ghost"
           size="sm"
+          disabled={runtime.subscriptionStatusUnavailable}
           onClick={() => {
             setAdding(true);
           }}
@@ -52,7 +58,13 @@ export function PlaygroundEventsPane() {
         </Button>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        {runtime.bindings.length === 0 ? (
+        {runtime.subscriptionStatusUnavailable ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            Could not load event subscriptions. Reload the page to try again.
+          </p>
+        ) : null}
+        {runtime.bindings.length === 0 &&
+        !runtime.subscriptionStatusUnavailable ? (
           <p className="py-3 text-xs text-muted-foreground">
             Connect a server event to see how your agent responds.
           </p>
@@ -89,13 +101,6 @@ export function PlaygroundEventsPane() {
             );
           })
         )}
-        {runtime.subscriptionStatusUnavailable &&
-        runtime.bindings.length > 0 ? (
-          <p className="text-xs text-muted-foreground">
-            Could not load the latest connection status. Events still reach the
-            agent.
-          </p>
-        ) : null}
         {runtime.feed.error ? (
           <p role="alert" className="text-xs text-destructive">
             {runtime.feed.error}
@@ -253,12 +258,12 @@ function BackgroundRules({ projectId }: { projectId: string | null }) {
   const isMember = isAuthenticated && !!user;
   const legacy = useCurrentSearchParam("background") === "1";
   const triggerId = useCurrentSearchParam("triggerId");
-  const rows = useQuery(
-    EVENT_TRIGGERS_API.list,
+  const { data: rows, error } = useSoftQuery<EventTriggerRow[]>(
+    getFunctionName(EVENT_TRIGGERS_API.list),
     projectId && isMember ? { projectId } : "skip",
   );
   const [open, setOpen] = useState(legacy);
-  if (!rows?.length && !legacy) return null;
+  if (error || (!rows?.length && !legacy)) return null;
   return (
     <>
       <Button

@@ -31,6 +31,7 @@ export function EventsSidebar({
   selectedEventName,
   onSelectEvent,
   subscriptions,
+  subscriptionsUnavailable,
   selectedSubscriptionId,
   onSelectSubscription,
   entries,
@@ -47,6 +48,7 @@ export function EventsSidebar({
   selectedEventName: string | null;
   onSelectEvent: (eventName: string) => void;
   subscriptions: EventsSubscriptionView[];
+  subscriptionsUnavailable: boolean;
   selectedSubscriptionId: string | null;
   onSelectSubscription: (id: string) => void;
   entries: EventsFeedEntryView[];
@@ -79,13 +81,16 @@ export function EventsSidebar({
       : activeTab === "subscriptions"
         ? visibleSubscriptions.length
         : visibleEntries.length;
-  const emptyText = needle
-    ? `No ${activeTab === "events" ? "event types" : activeTab} match your search.`
-    : activeTab === "events"
-      ? "This server lists no event types."
-      : activeTab === "subscriptions"
-        ? "No subscriptions yet. Choose an event to subscribe."
-        : "No occurrences yet. They appear here as events arrive.";
+  const emptyText =
+    activeTab === "subscriptions" && subscriptionsUnavailable
+      ? "Subscriptions unavailable"
+      : needle
+        ? `No ${activeTab === "events" ? "event types" : activeTab} match your search.`
+        : activeTab === "events"
+          ? "This server lists no event types."
+          : activeTab === "subscriptions"
+            ? "No subscriptions yet. Choose an event to subscribe."
+            : "No occurrences yet. They appear here as events arrive.";
 
   return (
     <div className="flex h-full min-w-0 flex-col border-r border-border bg-background">

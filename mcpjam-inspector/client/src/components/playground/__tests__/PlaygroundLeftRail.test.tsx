@@ -16,6 +16,7 @@ import { useComparePaneStore } from "@/stores/compare-pane-store";
 import { createServer } from "@/test/factories";
 import type { ServerWithName } from "@/state/app-types";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
+import { getFunctionName, type FunctionReference } from "convex/server";
 
 /**
  * Zero-server Tools rail: connecting a server must happen in place. The empty
@@ -32,9 +33,46 @@ const playgroundState = vi.hoisted(() => ({
   servers: {} as Record<string, ServerWithName>,
   areServersHydrated: true,
   ensureServersReady: vi.fn(),
+  eventsUnavailable: false,
+  triggerListError: undefined as Error | undefined,
 }));
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+
+vi.mock("../events/PlaygroundEventsProvider", () => ({
+  usePlaygroundEvents: () =>
+    playgroundState.eventsUnavailable
+      ? {
+          bindings: [],
+          feed: { error: null },
+          projectId: "project",
+          subscriptionStatusUnavailable: true,
+        }
+      : null,
+}));
+
+vi.mock("@workos-inc/authkit-react", () => ({
+  useAuth: () => ({ user: { email: "guest@example.com" } }),
+}));
+
+vi.mock("convex/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("convex/react")>()),
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (
+      args !== "skip" &&
+      getFunctionName(ref) === "eventTriggers:list" &&
+      playgroundState.triggerListError
+    ) {
+      throw playgroundState.triggerListError;
+    }
+  },
+  useQueries: (queries: { result?: { query: FunctionReference<"query"> } }) =>
+    queries.result &&
+    getFunctionName(queries.result.query) === "eventTriggers:list"
+      ? { result: playgroundState.triggerListError }
+      : {},
+}));
 
 vi.mock("@/components/chat-v2/history/ChatHistoryRail", () => ({
   ChatHistoryRail: () => <div data-testid="chat-history-rail" />,
@@ -170,8 +208,29 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     playgroundState.servers = {};
     playgroundState.areServersHydrated = true;
     playgroundState.ensureServersReady.mockReset();
+    playgroundState.eventsUnavailable = false;
+    playgroundState.triggerListError = undefined;
     useComparePaneStore.setState({ panes: [], selectedPaneId: null });
     vi.mocked(track).mockClear();
+  });
+
+  it("keeps the Events pane open when the guest's triggers read is refused", () => {
+    playgroundState.eventsUnavailable = true;
+    playgroundState.triggerListError = new Error("Project access denied");
+    render(<PlaygroundLeftRail />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Events" }));
+
+    expect(screen.getByRole("button", { name: "Connect event" })).toBeDisabled();
+    expect(screen.getByText(/could not load event subscriptions/i)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /background triggers/i }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+    expect(screen.getByRole("button", { name: "Tools" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("connects from the empty state without leaving the Playground", () => {

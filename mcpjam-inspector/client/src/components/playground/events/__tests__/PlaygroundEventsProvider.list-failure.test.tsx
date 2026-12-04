@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import {
   PlaygroundEventsProvider,
   usePlaygroundEvents,
@@ -7,7 +8,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   list: undefined as unknown,
-  requests: [] as unknown[],
+  requests: [] as { query: FunctionReference<"query">; args: unknown }[],
 }));
 vi.mock("@/hooks/useEventsEnabled", () => ({
   useEventsEnabledState: () => true,
@@ -15,9 +16,10 @@ vi.mock("@/hooks/useEventsEnabled", () => ({
 // `useQueries` hands a query's server error back as a value; `useQuery`
 // throws it during render.
 vi.mock("convex/react", () => ({
-  useQueries: (queries: Record<string, unknown>) => {
-    mocks.requests.push(queries);
-    return "result" in queries ? { result: mocks.list } : {};
+  useQueries: (queries: Record<string, (typeof mocks.requests)[number]>) => {
+    if (!queries.result) return {};
+    mocks.requests.push(queries.result);
+    return { result: mocks.list };
   },
   useMutation: () => vi.fn(),
 }));
@@ -34,11 +36,8 @@ vi.mock("@/components/events/use-events-feed", () => ({
 }));
 vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: () => true }));
 vi.mock("@/lib/events-traffic", () => ({ logEventsFeedEntries: vi.fn() }));
-vi.mock("@/lib/apis/mcp-events-api", () => ({
-  EVENT_SUBSCRIPTIONS_API: {
-    list: "eventSubscriptions:list",
-    create: "eventSubscriptions:create",
-  },
+vi.mock("@/lib/apis/mcp-events-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apis/mcp-events-api")>()),
   loadEventsCatalog: vi.fn(),
   hostedSubscriptionRowToView: (row: unknown) => row,
 }));
@@ -77,12 +76,9 @@ describe("the hosted subscription list", () => {
   it("reads the project's list and reports no failure when it loads", () => {
     mocks.list = [];
     renderPlayground();
-    expect(mocks.requests).toContainEqual({
-      result: {
-        query: expect.anything(),
-        args: { projectId: "project" },
-      },
-    });
+    expect(
+      mocks.requests.map(({ query, args }) => [getFunctionName(query), args]),
+    ).toContainEqual(["eventSubscriptions:list", { projectId: "project" }]);
     expect(runtime?.subscriptionStatusUnavailable).toBe(false);
   });
 });

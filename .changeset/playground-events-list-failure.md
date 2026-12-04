@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Keep the hosted Playground open when the Events subscription list fails to load. The Events pane shows a short notice instead.
+Keep Playground and chat open when event subscriptions, background triggers, or trigger runs fail to load.

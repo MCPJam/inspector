@@ -14,6 +14,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import { getFunctionName, type FunctionReference } from "convex/server";
 
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
 
@@ -21,7 +22,7 @@ const mockLoadEventsCatalog = vi.fn();
 const mockFetchViewerToken = vi.fn();
 const mockFetchSlotState = vi.fn();
 const mutations = new Map<unknown, ReturnType<typeof vi.fn>>();
-let hostedRows: unknown[] | undefined = [];
+let hostedRows: unknown[] | Error | undefined = [];
 
 vi.mock("@/lib/apis/mcp-events-api", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -63,8 +64,16 @@ vi.mock("@/hooks/useClients", () => ({
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
-  useQuery: (_ref: unknown, args: unknown) =>
-    args === "skip" ? undefined : hostedRows,
+  useQuery: (_ref: unknown, args: unknown) => {
+    if (args === "skip") return undefined;
+    if (hostedRows instanceof Error) throw hostedRows;
+    return hostedRows;
+  },
+  useQueries: (queries: { result?: { query: FunctionReference<"query"> } }) =>
+    queries.result &&
+    getFunctionName(queries.result.query) === "eventSubscriptions:list"
+      ? { result: hostedRows }
+      : {},
   useMutation: (ref: unknown) => {
     if (!mutations.has(ref))
       mutations.set(ref, vi.fn().mockResolvedValue(hostedRow));
@@ -195,8 +204,30 @@ describe("EventsTab (hosted)", () => {
       protocolVersion: "2026-07-28",
     });
     mockFetchViewerToken
+      .mockReset()
       .mockResolvedValueOnce(viewerToken("tok_1"))
       .mockResolvedValueOnce(viewerToken("tok_2"));
+  });
+
+  it("keeps the catalog open when the subscription list is refused", async () => {
+    hostedRows = new Error("Project access denied");
+    render(
+      <EventsTab
+        serverConfig={serverConfig()}
+        serverName="github"
+        projectId="proj_1"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /issue.created/ }));
+    expect(
+      await screen.findByText(/could not load event subscriptions/i),
+    ).toBeVisible();
+    expect(subscribeButton()).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("tab", { name: /^Subscriptions/ }));
+    expect(screen.getByText("Subscriptions unavailable")).toBeVisible();
+    expect(screen.queryByText(/no subscriptions yet/i)).not.toBeInTheDocument();
   });
 
   it("opens the inbox stream with a viewer token and reconnects with a fresh one", async () => {
