@@ -520,8 +520,7 @@ const EXPIRED_KEY_BODY = {
 const FALL_BACK_TO_LOCAL_VALIDATION = Symbol("fall back to local validation");
 
 /**
- * An `sk_` key through the backend's token exchange (`MCPJAM_TOKEN_EXCHANGE`,
- * `services/token-exchange.ts`). The backend validates the key and answers
+ * An `sk_` key through the backend's token exchange. The backend validates the key and answers
  * with a token for the key's user in the key's organization, which routes
  * then send instead of acting-as (`getConvexBearerForRequest`, the caller
  * context). Same identity variables, rate limit and refusals as local

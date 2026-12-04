@@ -7,9 +7,9 @@
  * the key's organization, for at most 10 minutes. This server never picks the
  * user: it forwards the caller's own credential.
  *
- * Behind `MCPJAM_TOKEN_EXCHANGE`. Off, `bearer-auth.ts` validates keys itself
- * and calls the backend with acting-as, exactly as before, so turning the
- * switch off is the rollback.
+ * Eval starts and iteration payments always request an exchange. Other API
+ * routes opt in with `MCPJAM_TOKEN_EXCHANGE`. Older backends that do not
+ * implement the exchange still use gateway validation.
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { z } from "zod";
