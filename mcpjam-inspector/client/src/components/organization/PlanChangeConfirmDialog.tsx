@@ -40,6 +40,9 @@ interface PlanChangeConfirmDialogProps {
   /** No paid subscription yet, so confirming opens Stripe checkout rather than
    * changing an existing subscription. */
   isNewSubscription: boolean;
+  /** Confirming updates the subscription in place and charges the card on
+   * file, with no Stripe page after this dialog. */
+  chargesCardOnFile?: boolean;
   isStarting: boolean;
   onConfirm: () => void;
 }
@@ -97,6 +100,7 @@ export function PlanChangeConfirmDialog({
   currentPlanName,
   seatQuantity,
   isNewSubscription,
+  chargesCardOnFile = false,
   isStarting,
   onConfirm,
 }: PlanChangeConfirmDialogProps) {
@@ -113,7 +117,9 @@ export function PlanChangeConfirmDialog({
         <DialogHeader>
           <DialogTitle>Confirm your plan</DialogTitle>
           <DialogDescription>
-            Review the plan and billing cycle. Payment is completed on Stripe.
+            {chargesCardOnFile
+              ? "Review the plan and billing cycle. Confirming charges the organization's card on file."
+              : "Review the plan and billing cycle. Payment is completed on Stripe."}
           </DialogDescription>
         </DialogHeader>
 
@@ -225,7 +231,9 @@ export function PlanChangeConfirmDialog({
             data-testid="plan-confirm-cta"
           >
             {isStarting
-              ? "Redirecting…"
+              ? chargesCardOnFile
+                ? "Upgrading…"
+                : "Redirecting…"
               : isNewSubscription
               ? "Continue to checkout"
               : `Confirm ${entry.displayName}`}

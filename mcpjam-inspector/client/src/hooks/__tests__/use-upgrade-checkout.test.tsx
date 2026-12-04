@@ -19,6 +19,7 @@ const {
     isLoadingPlanCatalog: false,
     canManageBilling: true,
     canUpgradePlan: undefined as boolean | undefined,
+    plan: "free",
   },
   startPlanChange: vi.fn(),
   toastError: vi.fn(),
@@ -30,8 +31,8 @@ const {
 vi.mock("@/hooks/useOrganizationBilling", () => ({
   useOrganizationBilling: () => ({
     billingStatus: {
-      plan: "free",
-      effectivePlan: "free",
+      plan: billingState.plan,
+      effectivePlan: billingState.plan,
       organizationName: "Acme Robotics",
       canManageBilling: billingState.canManageBilling,
       canUpgradePlan: billingState.canUpgradePlan,
@@ -82,6 +83,7 @@ beforeEach(() => {
   billingState.isLoadingPlanCatalog = false;
   billingState.canManageBilling = true;
   billingState.canUpgradePlan = undefined;
+  billingState.plan = "free";
   startPlanChange.mockReset();
   startPlanChange.mockResolvedValue({ kind: "updated", subscription: {} });
   toastError.mockReset();
@@ -137,6 +139,46 @@ describe("useUpgradeCheckout", () => {
       );
     },
   );
+
+  it("holds an admin's Pro to Team change until the admin confirms it", async () => {
+    billingState.canManageBilling = false;
+    billingState.canUpgradePlan = true;
+    billingState.plan = "pro";
+    billingState.planCatalog = planCatalog(["monthly"]);
+    const { result } = renderHook(() =>
+      useUpgradeCheckout({
+        organizationId: "org-1",
+        origin: "native_harness",
+        limitKind: "native_harness_turns",
+      }),
+    );
+
+    let outcome: Awaited<ReturnType<typeof result.current.start>>;
+    await act(async () => {
+      outcome = await result.current.start();
+    });
+
+    expect(outcome!).toEqual({ redirected: false, shouldDismiss: false });
+    expect(startPlanChange).not.toHaveBeenCalled();
+    expect(result.current.paidChangeConfirmation).toMatchObject({
+      plan: "team",
+      interval: "monthly",
+      chargesCardOnFile: true,
+    });
+
+    await act(async () => {
+      outcome = await result.current.start({ confirmPaidPlanChange: true });
+    });
+
+    expect(startPlanChange).toHaveBeenCalledWith(
+      expect.stringContaining("upgrade=return"),
+      "team",
+      "monthly",
+      { confirmPaidPlanChange: true },
+    );
+    expect(outcome!).toEqual({ redirected: false, shouldDismiss: true });
+    expect(result.current.paidChangeConfirmation).toBeNull();
+  });
 
   it("defaults to annual, then switches to monthly when pricing only supports monthly", async () => {
     const view = renderHook(() =>

@@ -533,6 +533,10 @@ export function getBillingErrorMessage(
     }
   }
 
+  if (payload.code === "billing_plan_change_confirmation_required") {
+    return "Review the new plan and price, then confirm the upgrade.";
+  }
+
   if (payload.code === "billing_organization_context_required") {
     return (
       payload.message ??
