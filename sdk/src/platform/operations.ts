@@ -4778,7 +4778,10 @@ export const runEvalSuiteOperation: PlatformOperation<
       );
     }
 
-    const launchInput = withLaunchKey(input);
+    // A single launch without a key goes out unkeyed, so the backend's
+    // fingerprint dedup still absorbs a retry after a lost reply. Its refusal
+    // creates no run, so the replay gets a key of its own.
+    const launchInput = plan.kind === "group" ? withLaunchKey(input) : input;
     const knobs = runKnobBody(launchInput, caseIds);
     const projectInfo = toSelectedProjectInfo(project);
     const suiteInfo = { id: suite.id, name: suite.name };
@@ -4788,7 +4791,10 @@ export const runEvalSuiteOperation: PlatformOperation<
       projectId: project.id,
       suiteId: suite.id,
       input: pinnedReplayInput(
-        { ...rawInput, idempotencyKey: launchInput.idempotencyKey },
+        withLaunchKey({
+          ...rawInput,
+          idempotencyKey: launchInput.idempotencyKey,
+        }),
         {
           targets:
             plan.kind === "group"

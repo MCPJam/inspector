@@ -447,7 +447,7 @@ describe("run_eval_suite target selection", () => {
       { client },
     );
     expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
-      { suiteId: "suite-1", idempotencyKey: expect.any(String) },
+      { suiteId: "suite-1" },
     ]);
     expect(result.outcome).toBe("started");
     expect(result.runId).toBe("run-single");
@@ -468,7 +468,6 @@ describe("run_eval_suite target selection", () => {
       {
         suiteId: "suite-1",
         namedHostId: "host-claude",
-        idempotencyKey: expect.any(String),
       },
     ]);
     expect(result.targets[0]).toMatchObject({
@@ -718,7 +717,6 @@ describe("run_eval_suite target selection", () => {
         {
           suiteId: "suite-1",
           namedHostId: "host-claude",
-          idempotencyKey: expect.any(String),
         },
       ]);
       expect(result.targets[0]).toMatchObject({
@@ -1185,7 +1183,7 @@ describe("run_eval_suite target selection", () => {
     expect(result.idempotencyKey).toBe(body?.idempotencyKey);
   });
 
-  it("keys a keyless single launch and replays a refusal under that key", async () => {
+  it("keys only the replay of a keyless single launch's refusal", async () => {
     const recovery = {
       version: 1,
       reason: "allowance_exhausted",
@@ -1200,14 +1198,14 @@ describe("run_eval_suite target selection", () => {
     const [body] = bodiesTo(fetchMock, "/eval-runs") as Array<{
       idempotencyKey?: string;
     }>;
-    expect(body?.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+    expect(body).not.toHaveProperty("idempotencyKey");
     expect((error as PlatformApiError).details?.resume).toEqual({
       tool: "run_eval_suite",
       arguments: {
         project: "project-1",
         suite: "suite-1",
         iterations: 2,
-        idempotencyKey: body?.idempotencyKey,
+        idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
       },
     });
   });
@@ -1226,11 +1224,7 @@ describe("run_eval_suite target selection", () => {
     );
     expect(result.outcome).toBe("started");
     expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
-      {
-        suiteId: "suite-1",
-        resumeFromRunId: "run-stopped",
-        idempotencyKey: expect.any(String),
-      },
+      { suiteId: "suite-1", resumeFromRunId: "run-stopped" },
     ]);
     expect(bodiesTo(fetchMock, "/eval-run-groups")).toHaveLength(0);
     // The suite's current attachments may not describe the stopped run's
@@ -1316,16 +1310,27 @@ describe("run_eval_suite target selection", () => {
     ]);
   });
 
-  it("echoes a minted key on a single launch's receipt", async () => {
+  it("echoes the caller's key on a single launch's receipt", async () => {
     const { client, fetchMock } = makeClient();
     const result = await runEvalSuiteOperation.execute(
-      { suite: "Smoke" },
+      { suite: "Smoke", idempotencyKey: "caller-key" },
       { client },
     );
     const [body] = bodiesTo(fetchMock, "/eval-runs") as Array<{
       idempotencyKey?: string;
     }>;
-    expect(result.idempotencyKey).toBe(body?.idempotencyKey);
+    expect(body?.idempotencyKey).toBe("caller-key");
+    expect(result.idempotencyKey).toBe("caller-key");
+  });
+
+  it("sends an unkeyed single launch without a key", async () => {
+    const { client, fetchMock } = makeClient();
+    const result = await runEvalSuiteOperation.execute(
+      { suite: "Smoke" },
+      { client },
+    );
+    expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([{ suiteId: "suite-1" }]);
+    expect(result).not.toHaveProperty("idempotencyKey");
   });
 
   it.each([
