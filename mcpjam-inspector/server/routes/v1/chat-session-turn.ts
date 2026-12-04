@@ -2173,7 +2173,12 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
         message,
         lastEngineError?.infra,
       );
-      if (refusal) throw refusal;
+      if (refusal) {
+        // The broker refused before generation. Protected turns have already
+        // crossed the backend's begin_model boundary and cannot be released here.
+        if (!executionOwnerToken) modelCallStarted = false;
+        throw refusal;
+      }
       return v1Error(
         c,
         rateLimited ? "RATE_LIMITED" : "INTERNAL_ERROR",

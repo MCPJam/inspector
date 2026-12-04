@@ -622,7 +622,7 @@ describe("host targeting dispatches the real harness", () => {
   });
 
   it("returns a public configuration refusal from harness setup", async () => {
-    runUnifiedAssistantTurnMock.mockImplementation(async (args: {
+    runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
       onEngineError: (event: { message: string; infra: InfraFailureEvidence }) => void;
     }) => {
       args.onEngineError({ message: "Configure the gateway's Responses API.",
@@ -634,6 +634,28 @@ describe("host targeting dispatches the real harness", () => {
     expect(await response.json()).toMatchObject({
       code: "FEATURE_NOT_SUPPORTED", details: { code: "capability_missing" },
     });
+    expect(mutationMock).toHaveBeenCalledWith(
+      "chatSessions:releaseTurnLease",
+      { turnId: "turn_1" },
+    );
+  });
+
+  it("keeps the turn lease after an uncertain model failure with the same code", async () => {
+    runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
+      onEngineError: (event: { message: string; infra: InfraFailureEvidence }) => void;
+    }) => {
+      args.onEngineError({
+        message: "The provider returned an error.",
+        infra: { source: "harness_runtime", code: "capability_missing", httpStatus: 400 },
+      });
+      return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+    });
+
+    expect((await turn(firstTurn({ hostId: HOST }))).status).toBe(500);
+    expect(mutationMock).not.toHaveBeenCalledWith(
+      "chatSessions:releaseTurnLease",
+      expect.anything(),
+    );
   });
 
   it("runs the harness an explicit hostId names, using the host's own servers", async () => {
