@@ -67,7 +67,12 @@ export function isLocalPlaygroundElicitationDataPart(
     return false;
   }
   if (event.kind === "request") {
-    return typeof event.message === "string" && typeof event.timestamp === "string";
+    return (
+      "message" in event &&
+      typeof event.message === "string" &&
+      "timestamp" in event &&
+      typeof event.timestamp === "string"
+    );
   }
   return event.kind === "completed" || event.kind === "aborted";
 }
