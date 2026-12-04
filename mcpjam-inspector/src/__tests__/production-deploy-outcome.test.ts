@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import {
   buildDeploymentNotification,
@@ -568,38 +568,46 @@ describe("Inspector production deployment outcome notifications", () => {
   });
 
   it("recovers a transient gateway failure and reads the last job page", async () => {
-    const pages: string[] = [];
-    const notification = await fetchDeploymentNotification(
-      workflowRun("Deploy Webapp"),
-      {
-        repository,
-        serverUrl,
-        apiUrl,
-        token: "test-token",
-        fetchImpl: async (input: URL | RequestInfo) => {
-          const url = new URL(input.toString());
-          const page = url.searchParams.get("page");
-          if (!page)
-            return Response.json({
-              id: 41,
-              name: "Deploy Webapp",
-              path: ".github/workflows/deploy-webapp.yml",
-            });
-          pages.push(page);
-          if (pages.length === 1) return new Response(null, { status: 502 });
-          const jobs =
-            page === "1"
-              ? Array.from({ length: 30 }, (_, i) => ({
-                  name: `build-${i}`,
-                  conclusion: "success",
-                }))
-              : [{ name: "deploy", conclusion: "failure" }];
-          return Response.json({ total_count: 31, jobs });
+    vi.useFakeTimers();
+    try {
+      const pages: string[] = [];
+      const notificationPromise = fetchDeploymentNotification(
+        workflowRun("Deploy Webapp"),
+        {
+          repository,
+          serverUrl,
+          apiUrl,
+          token: "test-token",
+          fetchImpl: async (input: URL | RequestInfo) => {
+            const url = new URL(input.toString());
+            const page = url.searchParams.get("page");
+            if (!page)
+              return Response.json({
+                id: 41,
+                name: "Deploy Webapp",
+                path: ".github/workflows/deploy-webapp.yml",
+              });
+            pages.push(page);
+            if (pages.length === 1)
+              return new Response(null, { status: 502 });
+            const jobs =
+              page === "1"
+                ? Array.from({ length: 30 }, (_, i) => ({
+                    name: `build-${i}`,
+                    conclusion: "success",
+                  }))
+                : [{ name: "deploy", conclusion: "failure" }];
+            return Response.json({ total_count: 31, jobs });
+          },
         },
-      },
-    );
-    expect(pages).toEqual(["1", "1", "2"]);
-    expect(notification?.kind).toBe("failed");
+      );
+      await vi.runAllTimersAsync();
+      const notification = await notificationPromise;
+      expect(pages).toEqual(["1", "1", "2"]);
+      expect(notification?.kind).toBe("failed");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops when GitHub returns an empty page before its reported total", async () => {

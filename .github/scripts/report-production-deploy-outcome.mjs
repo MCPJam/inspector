@@ -289,6 +289,7 @@ export async function fetchDeploymentNotification(
     let page = 1;
     let totalCount = 0;
     do {
+      // Use 30-job pages to avoid gateway failures seen with larger attempt histories.
       const jobPage = await getGitHubJson(
         `${prefix}/runs/${run.id}/attempts/${attempt}/jobs?per_page=30&page=${page}`,
         { apiUrl, token, fetchImpl },
