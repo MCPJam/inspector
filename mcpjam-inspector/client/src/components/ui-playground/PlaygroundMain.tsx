@@ -176,6 +176,7 @@ import {
   AlertDialogTitle,
 } from "@mcpjam/design-system/alert-dialog";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
 import { ModelDefinition } from "@/shared/types";
@@ -7498,8 +7499,14 @@ export function PlaygroundMain({
           } : undefined}
           {...(window.electronAPI?.localHarness?.pickWorkspace
             ? {
-                onPickWorkspace: () =>
-                  window.electronAPI!.localHarness!.pickWorkspace(),
+                onPickWorkspace: async () => {
+                  const authorization = await getApiAuthorizationHeader();
+                  if (!authorization) throw new Error("Sign in to choose a folder for this client");
+                  return window.electronAPI!.localHarness!.pickWorkspace(
+                    authorization,
+                    localHarness.harnessId ?? "claude-code",
+                  );
+                },
               }
             : {})}
           onAuthorized={() => {
