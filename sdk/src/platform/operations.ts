@@ -15992,7 +15992,19 @@ const generationGroundingInput = z.object({
   journeyCount: z.number().int().min(1).max(5).optional(),
 });
 
+/**
+ * On by default for the operations, so the CLI, the hosted MCP server and the
+ * public agent ask for it; the deprecated `generate_journeys` does not.
+ */
+const searchDocsInput = z
+  .boolean()
+  .optional()
+  .describe(
+    "Search the product's public docs and ground the drafts in them (default true). Drafts then list their source pages, and the response says which evidence was used. Pass false to draft from the tool list only, which is faster."
+  );
+
 const generatePersonasInput = generationGroundingInput.extend({
+  searchDocs: searchDocsInput,
   personaCount: z
     .number()
     .int()
@@ -16051,6 +16063,7 @@ export const generatePersonasOperation: PlatformOperation<
         ...(input.existingPersonas?.length
           ? { existingPersonas: input.existingPersonas }
           : {}),
+        searchDocs: input.searchDocs !== false,
       },
       { signal }
     );
@@ -16071,6 +16084,7 @@ const generateJourneysInput = generationGroundingInput.extend({
 });
 
 const generateGoalsInput = generationGroundingInput.extend({
+  searchDocs: searchDocsInput,
   persona: z
     .object({
       name: z.string().min(1),
@@ -16135,6 +16149,7 @@ export const generateGoalsOperation: PlatformOperation<
           : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(goalDraftCount !== undefined ? { goalCount: goalDraftCount } : {}),
+        searchDocs: input.searchDocs !== false,
       },
       { signal }
     );

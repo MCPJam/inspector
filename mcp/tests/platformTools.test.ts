@@ -3,6 +3,7 @@ import {
   ALL_OPERATIONS,
   PLATFORM_FEATURE_KEYS,
   expandComposeModelChoices,
+  generateGoalsOperation,
   getPluginVersionOperation,
   listProjectPluginsOperation,
   listProjectServersOperation,
@@ -1898,5 +1899,36 @@ describe("swarm run launch tools", () => {
     expect(registered("stop_swarm_run").config.description).not.toContain(
       "COSTS MONEY"
     );
+  });
+});
+
+describe("generate_goals searches the product's docs", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("sends searchDocs: true and is not cut at the 30 s client default", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (target: unknown, init?: RequestInit) => {
+        if (new URL(String(target)).pathname.endsWith("/projects"))
+          return Response.json(PROJECTS_PAGE);
+        bodies.push(JSON.parse(String(init?.body)));
+        // The docs search makes generation slower than an ordinary read.
+        await new Promise((resolve) => setTimeout(resolve, 45_000));
+        return Response.json({ journeys: [{ goal: "Plan a trip" }] });
+      })
+    );
+
+    const pending = runPlatformOperation(
+      fakeToolContext({ bearerToken: "user-jwt" }),
+      generateGoalsOperation,
+      { environmentId: "env-1", persona: { name: "Ada", role: "buyer" } }
+    );
+    await vi.advanceTimersByTimeAsync(46_000);
+    const result = (await pending) as ToolResult;
+
+    expect(bodies).toEqual([expect.objectContaining({ searchDocs: true })]);
+    expect(result.isError).toBeUndefined();
   });
 });
