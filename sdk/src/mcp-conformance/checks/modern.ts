@@ -3152,11 +3152,12 @@ export async function runModernChecks(
     return results;
   }
 
-  let cacheable: Array<{ method: string; result: RawHttpResult }> | undefined;
-  const cacheableProbes = async () => {
-    cacheable ??= await collectCacheableResults(ctx, state);
-    return cacheable;
-  };
+  // One collection per run, failed or not: a check after a failed one grades
+  // the same results, not a second probe that may answer differently.
+  let cacheable:
+    Promise<Array<{ method: string; result: RawHttpResult }>> | undefined;
+  const cacheableProbes = () =>
+    (cacheable ??= collectCacheableResults(ctx, state));
   let cacheableOps:
     | Awaited<ReturnType<typeof collectCacheableOperations>>
     | undefined;

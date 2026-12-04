@@ -300,10 +300,43 @@ describe("S041 grades the resultType value (2026-07-28)", () => {
       expect(verdict(byId(result.checks, ID)), ID).toBe(known);
       expect(verdict(byId(result.checks, PRESENT)), PRESENT).toBe(present);
       if (known === "failed") {
-        expect(byId(result.checks, ID).error?.message).toContain('tools/list: "partial"');
+        expect(byId(result.checks, ID).error?.message).toContain(
+          'tools/list: "partial"'
+        );
       }
     }
   );
+
+  it("grades the one collection both checks share, not a second probe", async () => {
+    const handler = createFixtureHandler();
+    let toolsLists = 0;
+    const result = await new MCPConformanceTest({
+      serverUrl: "http://localhost/mcp",
+      protocolVersion: "2026-07-28",
+      // Check 23 runs first and hits the unreachable list.
+      checkIds: [PRESENT, ID],
+      readinessIds: [],
+      checkTimeout: 2_000,
+      fetchFn: async (input, init) => {
+        const request = new Request(input, init);
+        const method = request.headers.get("Mcp-Method");
+        if (method === "prompts/list") throw new TypeError("fetch failed");
+        const response = await handler.fetch(request);
+        if (method !== "tools/list") return response;
+        // "partial" the first time; a second probe would see "complete".
+        const body = await response.json();
+        body.result.resultType = ++toolsLists === 1 ? "partial" : "complete";
+        return Response.json(body, { headers: response.headers });
+      },
+    }).run();
+    expect(toolsLists).toBe(1);
+    expect(verdict(byId(result.checks, PRESENT)), PRESENT).toBe(
+      "could-not-run"
+    );
+    const known = byId(result.checks, ID);
+    expect(verdict(known), ID).toBe("failed");
+    expect(known.error?.message).toContain('tools/list: "partial"');
+  });
 
   it("W1: could not run behind a login wall", async () => {
     const { check } = await run({ status: 401 });
