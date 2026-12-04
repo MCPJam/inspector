@@ -365,11 +365,8 @@ describe("getHarnessResumeEligibility", () => {
 });
 
 describe("commitHarnessSessionState", () => {
-  it("distinguishes a lost form commit response from a rejected commit", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      throw new Error("connection closed");
-    }));
-    await expect(commitHarnessSessionState({
+  function commitForm() {
+    return commitHarnessSessionState({
       owner: OWNER,
       leaseId: "lease",
       expectedStateVersion: 1,
@@ -384,7 +381,30 @@ describe("commitHarnessSessionState", () => {
         toolCallId: "call", toolName: "tool", toolInputDigest: "digest",
         resumeRequestJson: "{}", pendingInputRequests: [],
       },
-    })).rejects.toBeInstanceOf(ApiFormCommitUnconfirmedError);
+    });
+  }
+
+  it("recovers a lost form commit request with the same lease and checkpoint", async () => {
+    const fetchCommit = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("connection closed"))
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetchCommit);
+    await expect(commitForm()).resolves.toBe(true);
+    expect(fetchCommit).toHaveBeenCalledTimes(2);
+    const requests = fetchCommit.mock.calls.map(([url, init]) => [url, init?.body]);
+    expect(requests[1]).toEqual(requests[0]);
+  });
+
+  it("keeps a form commit unconfirmed when the retry loses the version fence", async () => {
+    const fetchCommit = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("connection closed"))
+      .mockResolvedValueOnce(Response.json(
+        { ok: false, error: "harness_commit_version_conflict" },
+        { status: 409 },
+      ));
+    vi.stubGlobal("fetch", fetchCommit);
+    await expect(commitForm()).rejects.toBeInstanceOf(ApiFormCommitUnconfirmedError);
+    expect(fetchCommit).toHaveBeenCalledTimes(2);
   });
 
   it("returns false (non-fatal) when the commit endpoint rejects", async () => {

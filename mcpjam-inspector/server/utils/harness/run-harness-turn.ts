@@ -5360,6 +5360,7 @@ export async function runHarnessTurn(
       onEngineError?.({
         message: errorText,
         rawText: errorText,
+        ...(err instanceof ApiFormCommitUnconfirmedError ? { code: ApiFormCommitUnconfirmedError.code } : {}),
         promptIndex,
         // This catch covers the WHOLE turn, preparation included: the throws
         // for a missing projectId, a missing auth bearer and disabled broker

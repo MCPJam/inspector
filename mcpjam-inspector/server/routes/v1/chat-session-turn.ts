@@ -167,6 +167,7 @@ import {
 } from "../../utils/harness/playground-box.js";
 import { getHarnessAdapter, harnessUsesExternalAccount, supportsDurableApiApprovals } from "../../utils/harness/registry.js";
 import type { HarnessBox } from "../../utils/harness/harness-box.js";
+import { ApiFormCommitUnconfirmedError } from "../../utils/harness/harness-session-state.js";
 import {
   assertHarnessDispatchable,
   engineLabel,
@@ -2069,6 +2070,20 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       if (pause?.status === "pending") {
         leaseSettled = true;
         return v1Resource(c, pause, 202);
+      }
+      if (lastEngineError?.code === ApiFormCommitUnconfirmedError.code) {
+        captureTurnEvent(c, {
+          startedAt,
+          outcome: "failed",
+          toolCallCount: result.toolCalls.length,
+          engine: engineLabel(engine),
+        });
+        return v1Error(
+          c,
+          "INTERNAL_ERROR",
+          lastEngineError.message,
+          { reason: ApiFormCommitUnconfirmedError.code, turnId: leaseTurnId },
+        );
       }
     }
     if (resumeApproval) {

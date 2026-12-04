@@ -840,8 +840,12 @@ describe("runHarnessTurn hosted resume", () => {
     });
   });
 
-  it.skipIf(!process.env.MCPJAM_CODEX_BIN).each([true, false])(
-    "keeps the native Codex bridge after a form checkpoint (commit acknowledged: %s)", async (acknowledged) => {
+  it.skipIf(!process.env.MCPJAM_CODEX_BIN).each([
+    { acknowledged: true, disconnected: true },
+    { acknowledged: false, disconnected: true },
+    { acknowledged: false, disconnected: false },
+  ])(
+    "keeps the native Codex bridge after a form checkpoint ($acknowledged, $disconnected)", async ({ acknowledged, disconnected }) => {
     const codexBin = process.env.MCPJAM_CODEX_BIN;
     if (!codexBin) throw new Error("Missing pinned Codex executable");
     const dir = await mkdtemp(join(tmpdir(), "hosted-codex-api-form-"));
@@ -919,7 +923,7 @@ describe("runHarnessTurn hosted resume", () => {
       revoke.mockClear();
       const requestAbort = new AbortController();
       commit.mockImplementationOnce(async (args) => {
-        requestAbort.abort();
+        if (disconnected) requestAbort.abort();
         expect(args.signal?.aborted).toBe(false);
         if (!acknowledged) throw new ApiFormCommitUnconfirmedError();
         return true;
@@ -937,7 +941,14 @@ describe("runHarnessTurn hosted resume", () => {
           capture,
         },
       }, "none");
-      expect(onEngineError, native.diagnostics()).not.toHaveBeenCalled();
+      if (!acknowledged && !disconnected) {
+        expect(onEngineError, native.diagnostics()).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ code: ApiFormCommitUnconfirmedError.code }),
+        );
+        onEngineError.mockClear();
+      } else {
+        expect(onEngineError, native.diagnostics()).not.toHaveBeenCalled();
+      }
       expect(initialExecute).toHaveBeenCalledTimes(1);
       expect(capture).toHaveBeenCalledOnce();
       const saved = commit.mock.lastCall?.[0];
