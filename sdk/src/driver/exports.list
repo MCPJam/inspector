@@ -3609,6 +3609,7 @@ platform:requestEvalRunJudgeOperation	app-internal
 platform:requestSessionExportOperation	app-internal
 platform:requestStudyInsightsOperation	app-internal
 platform:requestSwarmRunInsightsOperation	app-internal
+platform:requestSwarmRunJudgeOperation	app-internal
 platform:requestUserTestingInsightsOperation	not-applicable undocumented
 platform:requestWaveInsightsOperation	not-applicable undocumented
 platform:resetComputerOperation	app-internal
