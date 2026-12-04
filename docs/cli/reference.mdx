@@ -1729,6 +1729,20 @@ per-case grades. `status: null` means that judge was never requested for the
 run, different from a judge that ran and graded nothing. In `--format human`,
 each judge that actually graded gets a one-line summary.
 
+### Why did the judge pass or fail this trial?
+
+For a scored trial, `.run.judges.goalCompletion.cases[]` contains the goal
+completion judge's explanation in `reason` when available. Inspect each case
+with:
+
+```sh
+mcpjam cloud eval status --run "$RUN_ID" --format json \
+  | jq '.run.judges.goalCompletion.cases[]? | {caseKey, iterationId, score, passed, reason}'
+```
+
+If grading is still pending, run the same command again after it finishes. It
+reads the existing run; you do not need to rerun the eval or judge.
+
 The run's `accounts` list says which account it used on each server. In
 `--format human` it prints as one line per server, the same lines
 [`eval run --wait`](#output-and-exit-codes) prints.
