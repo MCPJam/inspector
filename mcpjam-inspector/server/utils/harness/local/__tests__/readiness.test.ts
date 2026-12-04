@@ -20,7 +20,7 @@ vi.mock("../../../feature-flag-source.js", async (original) => ({
   ...await original<typeof import("../../../feature-flag-source.js")>(),
   resolveFeatureFlagSource: () => ({ kind: flagSource.kind, answers: {} }),
 }));
-vi.mock("../runtime-install.js", () => ({ readRuntimeInstallStatus: mocks.status, installRuntimePack: mocks.install, startRuntimeInstall: vi.fn(), startBackgroundRuntimeUpdate: mocks.background, MANUAL_UPDATES_MESSAGE: "managed by your administrator", manifestWithExpectedBundleDigest: (value: unknown) => value }));
+vi.mock("../runtime-install.js", () => ({ expectedPackFor: () => ({ packVersion: "1", treeDigest: "sha256:verified" }), readRuntimeInstallStatus: mocks.status, installRuntimePack: mocks.install, startRuntimeInstall: vi.fn(), startBackgroundRuntimeUpdate: mocks.background, MANUAL_UPDATES_MESSAGE: "managed by your administrator", manifestWithExpectedBundleDigest: (value: unknown) => value }));
 vi.mock("../runtime-update-policy.js", () => ({ readLocalRuntimeUpdatePolicy: async () => ({ policy: mocks.policy(), source: null }) }));
 vi.mock("../runtime-identity.js", () => ({ resolveManagedBundle: async () => ({ ok: true, runtime: { runtimeId: "verified-runtime", adapterVersion: "1", digest: "sha256:verified" } }) }));
 vi.mock("../availability.js", () => ({ localHarnessManifestsForDevelopment: (value: unknown) => value }));
@@ -45,6 +45,7 @@ import { reportEndedKeptRuntime } from "../parked-runtime.js";
 import { HarnessTurnRecord } from "../../harness-turn-event.js";
 import { TurnTiming } from "../../../turn-timing.js";
 import { setRegisteredKeyId } from "../instance-key.js";
+import { localHarnessConsentTerms } from "../consent-terms.js";
 const actor = { credential: "authkit" as const, subject: "user", userId: "authkit:user" };
 beforeEach(() => {
   vi.clearAllMocks();
@@ -313,9 +314,34 @@ describe("a turn never waits on a download it does not need", () => {
 
   it("installs for an explicit setup as the user's gesture, which never backs off", async () => {
     mocks.status.mockResolvedValue({ state: "absent", packVersion: "1" });
-    mocks.install.mockResolvedValue({ state: "ready", runtimeRoot: "/runtime", packVersion: "1", digest: "sha256:new" });
-    await setupLocalHarness({ bearer: "session", projectId: "project", workspacePath: "/workspace" });
-    expect(mocks.install).toHaveBeenCalledWith({ harnessId: "claude-code", trigger: "gesture" });
+    const expectedPack = { packVersion: "1", treeDigest: "sha256:verified" };
+    mocks.install.mockResolvedValue({ state: "ready", runtimeRoot: "/runtime", packVersion: expectedPack.packVersion, digest: expectedPack.treeDigest });
+    await setupLocalHarness({
+      bearer: "session", projectId: "project", workspaceGrantId: "chosen-workspace",
+      expect: localHarnessConsentTerms("machine", expectedPack),
+    });
+    expect(mocks.install).toHaveBeenCalledWith({ harnessId: "claude-code", trigger: "gesture", expectedPack });
+  });
+
+  it("refuses a changed pack before authorizing a folder or starting an install", async () => {
+    mocks.status.mockResolvedValue({ state: "absent", packVersion: "1" });
+    await expect(setupLocalHarness({
+      bearer: "session", projectId: "project", workspaceGrantId: "chosen-workspace",
+      expect: localHarnessConsentTerms("machine", { packVersion: "1", treeDigest: "sha256:old" }),
+    })).rejects.toMatchObject({ changed: ["treeDigest"] });
+    expect(mocks.resolveWorkspace).not.toHaveBeenCalled();
+    expect(mocks.authorize).not.toHaveBeenCalled();
+    expect(mocks.install).not.toHaveBeenCalled();
+    expect(mocks.grant).not.toHaveBeenCalled();
+  });
+
+  it("does not mint readiness for a different pack after first-time setup installs", async () => {
+    mocks.status.mockResolvedValue({ state: "ready", runtimeRoot: "/runtime", packVersion: "2", digest: "sha256:new" });
+    await expect(ensureLocalHarnessTarget({
+      bearer: "session", projectId: "project", scope: "attended",
+      expect: localHarnessConsentTerms("machine", { packVersion: "1", treeDigest: "sha256:verified" }),
+    })).rejects.toMatchObject({ changed: ["packVersion", "treeDigest"] });
+    expect(mocks.grant).not.toHaveBeenCalled();
   });
 
   it("repairs a missing pack using the custom folder in the existing authorization", async () => {

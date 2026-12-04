@@ -103,7 +103,7 @@ import {
 import { openChatDeepLink } from "@/components/host-workspace/chat-deep-links";
 import { ChatDeepLinkProvider } from "@/components/chat-v2/thread/chat-links";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
-import { ensureLocalHarnessReady } from "@/lib/local-harness-consent";
+import { ensureLocalHarnessReady, type LocalHarnessConsentExpectations } from "@/lib/local-harness-consent";
 import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
 import { resolveRestoredModel } from "@/lib/model-selection";
 import {
@@ -5095,7 +5095,7 @@ export function PlaygroundMain({
 
   // Handle follow-up messages from widgets
   const ensureLocalHarnessReadyForSend =
-    useCallback(async (action: "send" | "repair" | "setup" = "send", workspaceGrantId?: string): Promise<boolean> => {
+    useCallback(async (action: "send" | "repair" | "setup" = "send", setupApproval?: { workspaceGrantId: string; expect: LocalHarnessConsentExpectations }): Promise<boolean> => {
       if (action === "send" && localHarnessBlocksSend) return false;
       if (action === "send" && !localHarnessRequested) {
         return !localHarnessSetupBlocksSend({
@@ -5129,7 +5129,8 @@ export function PlaygroundMain({
           undefined,
           undefined,
           localHarness.harnessId ?? "claude-code",
-          workspaceGrantId,
+          setupApproval?.workspaceGrantId,
+          setupApproval?.expect,
         );
         return action !== "send" || await localAutoApprove.ensure();
       } catch (error) {
@@ -7495,10 +7496,16 @@ export function PlaygroundMain({
           controller={localHarness}
           scopeKey={localHarnessScopeKey}
           trigger={localHarnessDialog.trigger === "setup" ? "chip" : localHarnessDialog.trigger}
-          onSetup={localHarnessDialog.trigger === "setup" ? (workspaceGrantId) => {
-            void ensureLocalHarnessReadyForSend("setup", workspaceGrantId).then(() =>
-              localHarness.refresh(),
-            );
+          onSetup={localHarnessDialog.trigger === "setup" ? (workspaceGrantId, expect) => {
+            void ensureLocalHarnessReadyForSend("setup", { workspaceGrantId, expect }).then((ready) => {
+              if (ready) {
+                track("local_harness_consent_granted", {
+                  trigger: "chip",
+                  cold: localHarness.runtimeStatus?.state !== "ready",
+                });
+              }
+              localHarness.refresh();
+            });
           } : undefined}
           {...(window.electronAPI?.localHarness?.pickWorkspace
             ? {

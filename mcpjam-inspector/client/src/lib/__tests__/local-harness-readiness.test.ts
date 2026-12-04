@@ -10,7 +10,11 @@ it("authorizes once, polls the install, then renews readiness without another ap
     .mockResolvedValueOnce(Response.json({ state: "downloading", percent: 50 }))
     .mockResolvedValueOnce(Response.json({ state: "ready" }))
     .mockResolvedValueOnce(Response.json(ready));
-  const pending = ensureLocalHarnessReady("project", true, undefined, undefined, "claude-code", "chosen-workspace");
+  const expectations = {
+    machineId: "machine", packVersion: "1", treeDigest: "sha256:verified",
+    permissionProfile: "workspace-edits", policyVersion: "policy",
+  };
+  const pending = ensureLocalHarnessReady("project", true, undefined, undefined, "claude-code", "chosen-workspace", expectations);
   await vi.advanceTimersByTimeAsync(2000);
   await expect(pending).resolves.toEqual(ready);
   expect(request.mock.calls.map(([url]) => url)).toEqual([
@@ -18,9 +22,9 @@ it("authorizes once, polls the install, then renews readiness without another ap
     "/api/mcp/local-harness/runtime/status", "/api/mcp/local-harness/readiness",
   ]);
   expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({
-    projectId: "project", accepted: true, workspaceGrantId: "chosen-workspace",
+    projectId: "project", accepted: true, workspaceGrantId: "chosen-workspace", expect: expectations,
   });
-  expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ projectId: "project" });
+  expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ projectId: "project", expect: expectations });
   expect(loadStoredLocalHarnessConsent("project")).toEqual(ready);
 });
 it("exposes installation failure instead of automatically looping through retries", async () => {

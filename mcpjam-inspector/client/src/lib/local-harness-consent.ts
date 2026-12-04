@@ -27,6 +27,7 @@
  * returns a tilde-shortened display root and nothing else.
  */
 import { authFetch } from "@/lib/session-token";
+import type { LocalHarnessConsentExpectations } from "@/shared/local-harness-consent-terms";
 import {
   DEFAULT_LOCAL_HARNESS_ID,
   LOCAL_HARNESS_IDS,
@@ -577,14 +578,7 @@ export async function registerLocalHarnessWorkspace(
   };
 }
 
-/** The terms a user approved, sent back for the server to compare. */
-export interface LocalHarnessConsentExpectations {
-  machineId: string;
-  packVersion: string;
-  treeDigest: string;
-  permissionProfile: string;
-  policyVersion: string;
-}
+export type { LocalHarnessConsentExpectations } from "@/shared/local-harness-consent-terms";
 
 export type MintConsentResult =
   | { ok: true; consent: StoredLocalHarnessConsent }
@@ -739,11 +733,11 @@ export async function stopAllLocalHarnessSessions(): Promise<boolean> {
 }
 
 /** Durable authorization lives on the server; this cache is only a launch credential. */
-export async function ensureLocalHarnessReady(projectId: string, setup = false, signal?: AbortSignal, onProgress?: (message: string) => void, harnessId: LocalHarnessClientId = DEFAULT_LOCAL_HARNESS_ID, workspaceGrantId?: string): Promise<StoredLocalHarnessConsent> {
+export async function ensureLocalHarnessReady(projectId: string, setup = false, signal?: AbortSignal, onProgress?: (message: string) => void, harnessId: LocalHarnessClientId = DEFAULT_LOCAL_HARNESS_ID, workspaceGrantId?: string, expect?: LocalHarnessConsentExpectations): Promise<StoredLocalHarnessConsent> {
   const name = LOCAL_HARNESS_CLIENT_NAMES[harnessId];
   const response = await authFetch(`/api/mcp/local-harness/${setup ? "setup" : "readiness"}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ projectId, ...(harnessId !== DEFAULT_LOCAL_HARNESS_ID ? { harnessId } : {}), ...(setup ? { accepted: true, workspaceGrantId } : {}) }),
+    body: JSON.stringify({ projectId, ...(harnessId !== DEFAULT_LOCAL_HARNESS_ID ? { harnessId } : {}), ...(setup ? { accepted: true, workspaceGrantId } : {}), expect }),
     signal,
   });
   const result = await response.json();
@@ -765,7 +759,7 @@ export async function ensureLocalHarnessReady(projectId: string, setup = false, 
       if (!statusResponse.ok) throw new Error(`Could not check ${name} installation. Please retry.`);
       const status = await statusResponse.json();
       onProgress?.(status.state === "downloading" ? `Downloading ${name}: ${Math.round(status.percent ?? 0)}%` : `${name}: ${status.state}`);
-      if (status.state === "ready") return ensureLocalHarnessReady(projectId, false, signal, undefined, harnessId);
+      if (status.state === "ready") return ensureLocalHarnessReady(projectId, false, signal, undefined, harnessId, undefined, expect);
       if (!["downloading", "verifying", "extracting", "installing"].includes(status.state)) throw new Error(status.message ?? `${name} installation was interrupted. Please retry.`);
     }
   }

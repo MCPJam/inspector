@@ -9,7 +9,7 @@ import { resolveLocalHarnessActor, type LocalHarnessActor } from "./acting-user.
 import { authorizeLocalHarness, readLocalHarnessAuthorization } from "./authorization.js";
 import { getLocalMachineId, grantLocalHarnessConsent, registerWorkspaceGrant, resolveWorkspaceGrant, type HarnessGrantBinding, type MintedHarnessGrant } from "./grants.js";
 import { rememberLaunchCredentials, reusableLaunchCredentials } from "./launch-credentials.js";
-import { readRuntimeInstallStatus, installRuntimePack, startRuntimeInstall, startBackgroundRuntimeUpdate, manifestWithExpectedBundleDigest, MANUAL_UPDATES_MESSAGE } from "./runtime-install.js";
+import { expectedPackFor, readRuntimeInstallStatus, installRuntimePack, startRuntimeInstall, startBackgroundRuntimeUpdate, manifestWithExpectedBundleDigest, MANUAL_UPDATES_MESSAGE } from "./runtime-install.js";
 import { readLocalRuntimeUpdatePolicy, type RuntimeInstallTrigger } from "./runtime-update-policy.js";
 import { noteRuntimeMetricsActor } from "./runtime-metrics.js";
 import { refreshRevocations } from "./runtime-revocation.js";
@@ -22,6 +22,8 @@ import { readLocalInstanceIdentity, setRegisteredKeyId } from "./instance-key.js
 import { registerLocalInstance } from "../harness-model-broker.js";
 import { noteTurnRuntimeStatus } from "./turn-runtime-status.js";
 import { invalidateLocalTurnParks } from "./approval-park.js";
+import { compareLocalHarnessConsent, localHarnessConsentTerms } from "./consent-terms.js";
+import type { LocalHarnessConsentExpectations } from "../../../../shared/local-harness-consent-terms.js";
 
 import { evaluateLocalHarnessRollout, localHarnessRolloutAnswer } from "../../analytics.js";
 import { resolveFeatureFlagSource } from "../../feature-flag-source.js";
@@ -89,20 +91,27 @@ export class LocalAutoApproveConsentRequiredError extends Error {
   constructor() { super("Allow commands without asking before turning Tool Approval off on this computer."); }
 }
 
-export async function setupLocalHarness(args: { bearer: string; projectId: string; workspacePath?: string; workspaceGrantId?: string; waitForInstall?: boolean; harnessId?: SupportedLocalHarnessId }) {
+export async function setupLocalHarness(args: { bearer: string; projectId: string; workspaceGrantId?: string; waitForInstall?: boolean; harnessId?: SupportedLocalHarnessId; expect?: LocalHarnessConsentExpectations }) {
   const harnessId = args.harnessId ?? DEFAULT_LOCAL_HARNESS_ID;
   const actor = await verifyLocalHarnessMember(args.bearer, args.projectId, undefined, harnessId);
   const machineId = await getLocalMachineId();
+  if (args.expect) {
+    const status = await readRuntimeInstallStatus({ harnessId });
+    const target = localPackTarget();
+    const pack = status.state === "ready"
+      ? { packVersion: status.packVersion, treeDigest: status.digest }
+      : target && expectedPackFor(harnessId, target);
+    if (!pack) throw new Error("No local runtime is available for this computer.");
+    const conflict = compareLocalHarnessConsent(args.expect, localHarnessConsentTerms(machineId, pack));
+    if (conflict) throw conflict;
+  }
   let workspaceGrantId = args.workspaceGrantId;
   if (workspaceGrantId !== undefined) {
     const workspace = await resolveWorkspaceGrant(workspaceGrantId);
     if (!workspace.ok) throw new Error(workspace.message);
   } else {
-    let path = args.workspacePath;
-    if (!path) {
-      path = join(homedir(), ".mcpjam", "harness-workspaces", createHash("sha256").update(args.projectId).digest("hex").slice(0, 24));
-      await mkdir(path, { recursive: true, mode: 0o700 });
-    }
+    const path = join(homedir(), ".mcpjam", "harness-workspaces", createHash("sha256").update(args.projectId).digest("hex").slice(0, 24));
+    await mkdir(path, { recursive: true, mode: 0o700 });
     const workspace = await registerWorkspaceGrant(path);
     if (!workspace.ok) throw new Error(workspace.message);
     workspaceGrantId = workspace.grant.workspaceGrantId;
@@ -119,6 +128,7 @@ export async function setupLocalHarness(args: { bearer: string; projectId: strin
     harnessId,
     scope: "attended",
     trigger: "gesture",
+    expect: args.expect,
   });
 }
 
@@ -127,6 +137,8 @@ export async function ensureLocalHarnessTarget(args: {
   /** Folder just authorized by setup, or registered scratch space from a trusted scheduler. */
   workspaceGrantId?: string;
   waitForInstall?: boolean;
+  /** The first-time setup terms, including when readiness finishes that install. */
+  expect?: LocalHarnessConsentExpectations;
   requireToolApproval?: boolean;
   /** Verified once at the signed-in launch; only trusted schedulers pass this. */
   trustedActor?: LocalHarnessActor;
@@ -170,11 +182,16 @@ export async function ensureLocalHarnessTarget(args: {
     // Nothing selectable is installed: a first-time install, the one case
     // that waits (with progress, through the 202 the route answers).
     if ((await readLocalRuntimeUpdatePolicy()).policy === "manual") throw new Error(MANUAL_UPDATES_MESSAGE);
+    const installOptions = {
+      harnessId,
+      trigger: args.trigger ?? "readiness",
+      ...(args.expect && { expectedPack: { packVersion: args.expect.packVersion, treeDigest: args.expect.treeDigest } }),
+    } satisfies Parameters<typeof startRuntimeInstall>[0];
     if (args.waitForInstall === false) {
-      const started = await startRuntimeInstall({ harnessId, trigger: args.trigger ?? "readiness" });
+      const started = await startRuntimeInstall(installOptions);
       if (started.kind !== "ready" && started.kind !== "refused") throw new LocalRuntimePreparingError(`Installing ${name}`);
       status = started.kind === "ready" ? await readRuntimeInstallStatus({ harnessId }) : started.status;
-    } else status = await installRuntimePack({ harnessId, trigger: args.trigger ?? "readiness" });
+    } else status = await installRuntimePack(installOptions);
   }
   // Runtimes kept between turns on a pack this build no longer selects
   // (revoked, replaced, or none usable) end now, not at their next turn.
@@ -184,6 +201,13 @@ export async function ensureLocalHarnessTarget(args: {
   });
   if (status.state === "revoked") throw new Error(status.message);
   if (status.state !== "ready") throw new Error(`${name} installation is ${status.state}. Retry setup when the runtime is available.`);
+  if (args.expect) {
+    const conflict = compareLocalHarnessConsent(args.expect, localHarnessConsentTerms(machineId, {
+      packVersion: status.packVersion,
+      treeDigest: status.digest,
+    }));
+    if (conflict) throw conflict;
+  }
   const platform = currentLocalPlatform(process.platform);
   if (!platform) throw new Error(`This platform is not supported by local ${name}`);
   const runtime = await resolveManagedBundle({
