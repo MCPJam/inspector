@@ -1,3 +1,4 @@
+import { jsonSchema } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import * as sdk from "@mcpjam/sdk";
 import { parseChallengeHeader, type McpCallFacts } from "@mcpjam/sdk";
@@ -36,6 +37,7 @@ const FIELD_KEYS = [
   "mcpServerName",
   "mcpServerVersion",
   "authChallenge",
+  "invalidArguments",
 ];
 
 const SUMMARY_KEYS = [
@@ -157,6 +159,21 @@ describe.each(ENGINES)("tool span fields on the %s engine", (engine) => {
     expect(tool).toMatchObject({ status: "error", ...TARGET, ...cause });
     expect(error).toMatchObject(cause);
     expect(error?.serverAddress).toBeUndefined();
+  });
+
+  it("checks the arguments of an isError result against the tool's schema", async () => {
+    const tool = {
+      ...mcpTool(() => ({ isError: true, content: [] })),
+      inputSchema: jsonSchema({
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      }),
+    };
+    expect((await traced(engine, tool)).tool).toMatchObject({
+      errorType: "tool_error",
+      invalidArguments: ["query"],
+    });
   });
 
   it("tells MCPJam's deadline from the caller's cancel by the signal", async () => {
@@ -378,7 +395,7 @@ describe.each(ENGINES)("chat sign-in on the %s engine", (engine) => {
 });
 
 describe("stored and hydrated spans", () => {
-  it("hydration keeps none of the ten keys", () => {
+  it("hydration keeps none of the keys", () => {
     const span = {
       id: "tool-c1",
       name: "echo",
@@ -389,6 +406,7 @@ describe("stored and hydrated spans", () => {
       errorType: "-32602",
       errorSource: "server",
       authChallenge: { kind: "http_401", status: 401 },
+      invalidArguments: ["limit"],
     };
     const hydrated = evalTraceSpanZ.parse(span);
     for (const key of FIELD_KEYS) expect(hydrated).not.toHaveProperty(key);

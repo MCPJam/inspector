@@ -125,6 +125,34 @@ describe("tool span status", () => {
     ]);
   });
 
+  it("hands the model's arguments to describeCall", () => {
+    const seen: unknown[] = [];
+    const integration = createEvalSpanIntegration({
+      rel: () => 0,
+      describeCall: (call) => {
+        seen.push(call.arguments);
+        return {};
+      },
+    });
+    const toolCall = {
+      type: "tool-call",
+      toolCallId: "call-1",
+      toolName: "get_issue",
+      input: { key: "A-1" },
+    };
+    const event = { callId: "call", messages: [], toolCall, toolContext: {} };
+    integration.onToolExecutionStart?.(event as never);
+    integration.onToolExecutionEnd?.({
+      ...event,
+      toolExecutionMs: 1,
+      toolOutput: {
+        type: "tool-result",
+        output: { isError: true, content: [] },
+      },
+    } as never);
+    expect(seen).toEqual([{ key: "A-1" }]);
+  });
+
   it("records a tool that threw as failed", () => {
     const spans = recordToolCall({
       type: "tool-error",

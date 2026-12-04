@@ -60,6 +60,7 @@ import {
   selectGradedToolCalls,
   type TurnEvidenceResult,
 } from "./harness-evidence-turn.js";
+import { listedInputSchemaFrom } from "./harness-evidence-spans.js";
 import {
   evidenceToolCallId,
   type CanonicalMcpCall,
@@ -1189,6 +1190,7 @@ export async function driveHostedEvalTurn(
     ...(harnessEvidence?.turnId ? { turnId: harnessEvidence.turnId } : {}),
     captureEnabled: harnessEvidence?.captureEnabled === true,
     spans: turnSpans,
+    listedInputSchema: listedInputSchemaFrom(params.mcpClientManager),
     newMessages,
     // Policy-refused calls never reached a server; without this the
     // reconciler would count each one as a narrated MCP call with no wire

@@ -42,7 +42,10 @@ import {
   type MergeResult,
   type NarratedToolCall,
 } from "./harness-evidence-merge.js";
-import { annotateSpansWithEvidence } from "./harness-evidence-spans.js";
+import {
+  annotateSpansWithEvidence,
+  type ListedInputSchema,
+} from "./harness-evidence-spans.js";
 
 export type TurnEvidenceResult = {
   /** Spans to persist — provenance-annotated when capture ran. */
@@ -71,6 +74,8 @@ export type ReconcileTurnEvidenceArgs = {
   policyBlockedToolCallIds?: ReadonlySet<string>;
   /** Injectable for tests; production reads through the service token. */
   transport?: EvidenceReadTransport;
+  /** The tool's listed input schema, which an evidence row does not carry. */
+  listedInputSchema?: ListedInputSchema;
 };
 
 /**
@@ -305,7 +310,7 @@ export async function reconcileTurnEvidence(
   }
 
   return {
-    spans: annotateSpansWithEvidence(args.spans, merge),
+    spans: annotateSpansWithEvidence(args.spans, merge, args.listedInputSchema),
     // An incomplete turn gets NO synthetic messages. Its record is known to
     // have a hole, and adding reconstructed calls to a transcript that is
     // missing others would produce a transcript that is wrong in a new way

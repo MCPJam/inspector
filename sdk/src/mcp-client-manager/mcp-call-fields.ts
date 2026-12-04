@@ -9,11 +9,13 @@
  */
 
 import type { McpCallSpanFields } from "@mcpjam/evaluators/internal/eval-reporting-types";
+import { asSchema } from "ai";
 import {
   parseToolResultAuthChallenge,
   type AuthChallengeSource,
 } from "./auth-challenge.js";
 import { extractAuthChallenge, unwrapEraNegotiationCause } from "./errors.js";
+import { invalidArgumentPaths } from "./invalid-arguments.js";
 import type { McpCallFacts, McpCallTarget } from "./mcp-call-target.js";
 import { TASK_SEAM_META_KEY } from "./tool-task-seam.js";
 
@@ -33,6 +35,10 @@ export type DescribeMcpCallInput = {
   signal?: AbortSignal;
   /** A challenge the caller saw that the error or result no longer shows. */
   challenge?: { source: AuthChallengeSource };
+  /** The arguments the model sent. Without them no argument check runs. */
+  arguments?: unknown;
+  /** The input schema the model was given; defaults to the tool's own. */
+  inputSchema?: unknown;
 };
 
 type Cause = Pick<
@@ -265,6 +271,44 @@ function classify(
   return errorCause(input, facts);
 }
 
+/**
+ * Only a tool error result with no sign-in challenge, or the server's
+ * `-32602`, may come from bad arguments; any other failure gets no check.
+ */
+function checksArguments(cause: Cause): boolean {
+  return (
+    (cause.errorType === "tool_error" &&
+      cause.errorSource === "tool" &&
+      !cause.authChallenge) ||
+    (cause.errorType === "-32602" && cause.errorSource === "server")
+  );
+}
+
+function argumentCheck(
+  input: DescribeMcpCallInput
+): Pick<McpCallSpanFields, "invalidArguments"> {
+  if (input.arguments === undefined) return {};
+  const tool = isRecord(input.tool) ? input.tool : undefined;
+  try {
+    const own =
+      tool?.inputSchema === undefined
+        ? undefined
+        : asSchema(tool.inputSchema as never).jsonSchema;
+    // A schema still being resolved cannot be checked here.
+    const settled = isRecord(own) && typeof own.then !== "function";
+    const inputSchema = input.inputSchema ?? (settled ? own : undefined);
+    const paths = invalidArgumentPaths({
+      arguments: input.arguments,
+      inputSchema,
+      // A tool shared by several accounts carries the list of them.
+      linkIdAdded: Array.isArray(tool?._connectionIds),
+    });
+    return paths ? { invalidArguments: paths } : {};
+  } catch {
+    return {};
+  }
+}
+
 function readFacts(input: DescribeMcpCallInput): McpCallFacts | undefined {
   const reader = isRecord(input.tool) ? input.tool._mcpCallFacts : undefined;
   if (typeof reader !== "function") return undefined;
@@ -282,7 +326,12 @@ export function describeMcpCall(
     const facts = readFacts(input);
     const target = facts?.target ?? input.target ?? {};
     const wireFacts = input.startedAt === undefined ? undefined : facts;
-    return { ...target, ...classify(input, wireFacts) };
+    const cause = classify(input, wireFacts);
+    return {
+      ...target,
+      ...cause,
+      ...(checksArguments(cause) ? argumentCheck(input) : {}),
+    };
   } catch {
     return {};
   }

@@ -19,10 +19,61 @@
  *   span to the raw arguments and result.
  *   `evidenceStatus` — the turn's own completeness, carried per span because
  *   that is where a reader of one span needs it.
+ *   `errorSource`, `errorType` and `invalidArguments` — on a call the tool
+ *   answered with an error result, the cause and the argument check MCPJam's
+ *   engine records, worked out from the row's arguments and response.
  */
+import { describeMcpCall, type MCPClientManager } from "@mcpjam/sdk";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
-import type { MergeResult } from "./harness-evidence-merge";
+import { getManagerConnections } from "../../utils/mcp-connections.js";
+import { logger } from "../../utils/logger.js";
+import type { CanonicalMcpCall, MergeResult } from "./harness-evidence-merge";
 import { evidenceToolCallId } from "./harness-evidence-merge";
+
+/** The input schema a server listed for one of its tools, if known. */
+export type ListedInputSchema = (serverId: string, toolName: string) => unknown;
+
+/** Reads the schemas the manager captured from each `tools/list`. */
+export function listedInputSchemaFrom(
+  manager: MCPClientManager,
+): ListedInputSchema {
+  return (serverId, toolName) => {
+    if (typeof manager?.getCapturedToolDeclarations !== "function") return;
+    try {
+      const group = getManagerConnections(manager)?.[serverId];
+      const keys = group?.length ? group.map((c) => c.key) : [serverId];
+      for (const key of keys) {
+        const tool = manager
+          .getCapturedToolDeclarations(key)
+          ?.tools.find((t) => t.name === toolName);
+        if (tool?.inputSchema !== undefined) return tool.inputSchema;
+      }
+    } catch (error) {
+      // No schema means no argument check; the span keeps its cause.
+      logger.debug("Could not read a tool's listed input schema", { error });
+    }
+    return undefined;
+  };
+}
+
+/**
+ * Only a tool error result is described: a `jsonrpc_error` row holds the
+ * envelope MCPJam's bridge answered with, which does not say whether the
+ * server or MCPJam's client failed the call.
+ */
+function evidenceCallFields(
+  call: CanonicalMcpCall,
+  listedInputSchema: ListedInputSchema | undefined,
+): Partial<EvalTraceSpan> {
+  if (call.outcomeKind !== "call_tool_error") return {};
+  const inputSchema = listedInputSchema?.(call.serverId, call.toolName);
+  return describeMcpCall({
+    result: call.response,
+    ...(inputSchema === undefined
+      ? {}
+      : { arguments: call.arguments, inputSchema }),
+  });
+}
 
 /**
  * Annotate a turn's spans with the merge's findings.
@@ -34,6 +85,7 @@ import { evidenceToolCallId } from "./harness-evidence-merge";
 export function annotateSpansWithEvidence(
   spans: readonly EvalTraceSpan[],
   merge: MergeResult,
+  listedInputSchema?: ListedInputSchema,
 ): EvalTraceSpan[] {
   const complete = merge.completeness.status === "complete";
   const evidenceStatus = complete ? "complete" : "incomplete";
@@ -55,6 +107,7 @@ export function annotateSpansWithEvidence(
         wireCorroborated: true,
         evidenceRequestId: matched.requestId,
         evidenceStatus,
+        ...evidenceCallFields(matched, listedInputSchema),
       };
     }
 

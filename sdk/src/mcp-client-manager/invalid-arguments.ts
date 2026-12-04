@@ -1,0 +1,99 @@
+/**
+ * The argument paths of one failed tool call that break the tool's input
+ * schema, recorded on its span as `invalidArguments`. A path is a top-level
+ * argument name, as the backend's stored-schema check names it, so the two
+ * checks group the same calls together.
+ */
+
+import { validateAgainstSchema } from "@mcpjam/evaluators/internal/predicates/schema-validation";
+
+/** MCPJam's account selector on a tool several accounts share. */
+const LINK_ID = "link_id";
+/** The backend keeps a list of at most 8 paths of 1-128 characters. */
+const MAX_PATHS = 8;
+const MAX_PATH_CHARS = 128;
+
+// The engine names the property in its message when the failure sits on the
+// arguments object itself rather than under one argument.
+const NAMED_AT_ROOT = [
+  /^Instance does not have required property "(.*)"\.$/,
+  /^Property "(.*)" does not match (?:additional|unevaluated) properties schema\.$/,
+];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/** The first segment of a JSON pointer such as `#/filter/limit`. */
+function topSegment(at: string): string | undefined {
+  const segment = at.replace(/^#?\//, "").split("/")[0];
+  if (!segment || segment === "#") return undefined;
+  const unescaped = segment.replace(/~1/g, "/").replace(/~0/g, "~");
+  try {
+    return decodeURIComponent(unescaped);
+  } catch {
+    return unescaped;
+  }
+}
+
+function withoutLinkId(
+  schema: Record<string, unknown>
+): Record<string, unknown> {
+  const properties = isRecord(schema.properties)
+    ? { ...schema.properties }
+    : {};
+  delete properties[LINK_ID];
+  const required = Array.isArray(schema.required)
+    ? schema.required.filter((name) => name !== LINK_ID)
+    : schema.required;
+  return { ...schema, properties, required };
+}
+
+export type InvalidArgumentsInput = {
+  arguments: unknown;
+  /** The input schema the model was given, as JSON Schema. */
+  inputSchema: unknown;
+  /** MCPJam added `link_id` to this schema, so it is not the server's. */
+  linkIdAdded?: boolean;
+};
+
+/**
+ * Sorted paths, `[]` when the arguments pass, or `undefined` when they could
+ * not be checked: no usable schema, a dialect the engine cannot read, or a
+ * failure that names no argument. Never throws.
+ */
+export function invalidArgumentPaths(
+  input: InvalidArgumentsInput
+): string[] | undefined {
+  try {
+    if (!isRecord(input.inputSchema) || !isRecord(input.arguments)) {
+      return undefined;
+    }
+    let schema = input.inputSchema;
+    const declaresLinkId =
+      isRecord(schema.properties) &&
+      Object.prototype.hasOwnProperty.call(schema.properties, LINK_ID);
+    if (input.linkIdAdded) schema = withoutLinkId(schema);
+    const args = { ...input.arguments };
+    if (input.linkIdAdded || !declaresLinkId) delete args[LINK_ID];
+
+    const validation = validateAgainstSchema(schema, args);
+    if (validation.outcome === "valid") return [];
+    if (validation.outcome !== "invalid") return undefined;
+    const paths = new Set<string>();
+    for (const violation of validation.violations) {
+      const named = NAMED_AT_ROOT.map((pattern) =>
+        violation.message.match(pattern)
+      ).find(Boolean)?.[1];
+      const path = topSegment(violation.at) ?? named;
+      if (path !== undefined) paths.add(path);
+    }
+    const kept = [...paths]
+      .filter((path) => path.length >= 1 && path.length <= MAX_PATH_CHARS)
+      .sort()
+      .slice(0, MAX_PATHS);
+    return kept.length > 0 ? kept : undefined;
+  } catch {
+    return undefined;
+  }
+}

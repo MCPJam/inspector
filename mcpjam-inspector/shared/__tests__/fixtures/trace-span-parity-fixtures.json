@@ -393,6 +393,24 @@
           "resource": "skill://demo/good/references/notes.md"
         }
       }
+    },
+    {
+      "label": "failed MCP tool span carrying the argument paths that broke the tool's input schema",
+      "value": {
+        "id": "tool-call_args",
+        "name": "list_records",
+        "category": "tool",
+        "startMs": 800,
+        "endMs": 900,
+        "status": "error",
+        "toolCallId": "call_args",
+        "toolName": "list_records",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "errorType": "tool_error",
+        "errorSource": "tool",
+        "invalidArguments": ["limit"]
+      }
     }
   ],
   "reject": [

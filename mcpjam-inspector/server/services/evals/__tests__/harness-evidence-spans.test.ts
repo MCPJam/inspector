@@ -71,6 +71,57 @@ describe("a matched call", () => {
   });
 });
 
+describe("a matched call the tool answered with an error result", () => {
+  const schema = {
+    type: "object",
+    properties: { limit: { type: "integer", maximum: 100 } },
+  };
+  const failed = (over: Partial<CanonicalMcpCall>): CanonicalMcpCall => ({
+    ...call("req-1"),
+    arguments: { limit: 500 },
+    response: { isError: true, content: [{ type: "text", text: "failed" }] },
+    outcomeKind: "call_tool_error",
+    ...over,
+  });
+  const annotate = (matched: CanonicalMcpCall, lookup?: () => unknown) =>
+    annotateSpansWithEvidence(
+      [toolSpan()],
+      mergeResult({ matchedByToolCallId: new Map([["toolu_1", matched]]) }),
+      lookup,
+    )[0];
+
+  test("gains the cause and the argument check against the listed schema", () => {
+    const lookups: unknown[] = [];
+    const span = annotate(failed({}), (...args: unknown[]) => {
+      lookups.push(args);
+      return schema;
+    });
+    expect(span).toMatchObject({
+      errorSource: "tool",
+      errorType: "tool_error",
+      invalidArguments: ["limit"],
+    });
+    expect(lookups).toEqual([["server-1", "search"]]);
+  });
+
+  test("keeps the cause and gets no check without a listed schema", () => {
+    const span = annotate(failed({}), () => undefined);
+    expect(span).toMatchObject({
+      errorSource: "tool",
+      errorType: "tool_error",
+    });
+    expect(span).not.toHaveProperty("invalidArguments");
+  });
+
+  test("a jsonrpc_error row and a success get no fields", () => {
+    for (const outcomeKind of ["jsonrpc_error", "success"] as const) {
+      const span = annotate(failed({ outcomeKind }), () => schema);
+      expect(span).not.toHaveProperty("errorSource");
+      expect(span).not.toHaveProperty("invalidArguments");
+    }
+  });
+});
+
 describe("a wire-only call", () => {
   test("is marked reconstructed and carries its request id", () => {
     const [span] = annotateSpansWithEvidence(

@@ -803,6 +803,30 @@ it("records a host-executed call under the identity MCPJam registered for its na
   }
 });
 
+it("puts a relayed call's MCP fields on its tool span", async () => {
+  const fields = { errorType: "tool_error", errorSource: "tool", invalidArguments: ["limit"] };
+  projectSpy.mockImplementationOnce(async args => {
+    args.onCallFields?.({ toolCallId: "call-1", fields } as never);
+    return {
+      tools: { mcp__srv__list: {} },
+      keyToServerId: { srv: "srv-a" },
+      toolRegistry: new Map([["mcp__srv__list", { serverId: "srv-a", toolName: "list" }]]),
+    } as never;
+  });
+  harnessState.streamParts = [
+    { type: "tool-call", toolCallId: "call-1", toolName: "mcp__srv__list", input: { limit: 500 } },
+    { type: "tool-result", toolCallId: "call-1", toolName: "mcp__srv__list", output: { isError: true, content: [] } },
+    { type: "finish", finishReason: "stop" },
+  ];
+  try {
+    const result = await runHarnessTurn(baseOptions() as never, "none");
+    const span = result.turnTrace?.spans.find((s: { category: string }) => s.category === "tool");
+    expect(span).toMatchObject({ toolCallId: "call-1", serverId: "srv-a", ...fields });
+  } finally {
+    harnessState.streamParts = [{ type: "finish", finishReason: "stop" }];
+  }
+});
+
 it("ignores a host-channel envelope in the input of a runtime that doesn't wrap names", async () => {
   projectSpy.mockResolvedValueOnce({
     tools: { mcp__srv__a_b_2: {} },
