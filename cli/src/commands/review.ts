@@ -70,14 +70,13 @@ export function registerReviewCommands(cloud: Command): void {
     ),
     addSessionNoteOperation,
     (options: Options & { session: string; body: string; kind: string; anchor?: string }) => {
-      if (options.kind !== "note" && options.kind !== "nothing_to_note") {
-        throw usageError("--kind must be note or nothing_to_note.");
-      }
+      const kind = (["note", "nothing_to_note"] as const).find((k) => k === options.kind);
+      if (!kind) throw usageError("--kind must be note or nothing_to_note.");
       const anchor = options.anchor === undefined ? { kind: "session" as const } : readJsonFlag("--anchor", options.anchor);
       return {
         project: options.project,
         session: options.session,
-        kind: options.kind,
+        kind,
         body: options.body,
         anchor: anchor as { kind: "session" },
       };
