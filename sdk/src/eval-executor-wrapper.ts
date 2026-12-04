@@ -17,7 +17,30 @@ function mergeAbortSignals(
     return first;
   }
 
-  return AbortSignal.any([first, second]);
+  if (first.aborted) {
+    return AbortSignal.abort(first.reason);
+  }
+
+  if (second.aborted) {
+    return AbortSignal.abort(second.reason);
+  }
+
+  const controller = new AbortController();
+  const abort = (signal: AbortSignal) => {
+    cleanup();
+    controller.abort(signal.reason);
+  };
+  const onFirstAbort = () => abort(first);
+  const onSecondAbort = () => abort(second);
+  const cleanup = () => {
+    first.removeEventListener("abort", onFirstAbort);
+    second.removeEventListener("abort", onSecondAbort);
+  };
+
+  first.addEventListener("abort", onFirstAbort, { once: true });
+  second.addEventListener("abort", onSecondAbort, { once: true });
+
+  return controller.signal;
 }
 
 export function wrapAgentWithAbortSignal(
