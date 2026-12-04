@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { TestStep } from "@/shared/steps";
 import type { EvalCase, EvalSuite } from "../../evals/types";
 import { SuiteRunReview } from "../suite-run-review";
-import { frozenAvailability, frozenRefusal } from "../run-mode-control";
+import { canReplayToolCalls } from "../tool-call-replay";
 import { useCaseLaunches } from "../case-workspace/pending-case-launches";
 
 const flags = vi.hoisted(() => ({ recordedCases: true }));
@@ -62,52 +62,40 @@ beforeEach(() => {
   useCaseLaunches.setState({ launches: [] });
 });
 
-describe("frozen availability", () => {
+describe("tool call replay eligibility", () => {
   it("refuses what the runner refuses", () => {
-    expect(frozenRefusal({ steps: recorded })).toBeNull();
-    expect(frozenRefusal({ steps: withAgent })).toBe("agent");
-    expect(frozenRefusal({ steps: unrecorded })).toBe("nothing");
+    expect(canReplayToolCalls({ steps: recorded })).toBe(true);
+    expect(canReplayToolCalls({ steps: withAgent })).toBe(false);
+    expect(canReplayToolCalls({ steps: unrecorded })).toBe(false);
     expect(
-      frozenRefusal({
+      canReplayToolCalls({
         steps: [{ id: "t", kind: "toolCall", serverName: "s", toolName: "t", arguments: {} }],
       }),
-    ).toBeNull();
-  });
-
-  it("blocks Frozen when no case can run it, and notes the ones it skips", () => {
-    expect(frozenAvailability([{ steps: withAgent }])).toEqual({
-      blocked: "Agent steps need the model, so they can't be replayed.",
-      note: null,
-    });
-    expect(frozenAvailability([{ steps: unrecorded }]).blocked).toBe(
-      "Add a tool call step or record a run with tool calls to use Frozen.",
-    );
-    expect(
-      frozenAvailability([{ steps: withAgent }, { steps: unrecorded }]).blocked,
-    ).toBe("These cases have Agent steps or lack tool calls to replay.");
-    expect(
-      frozenAvailability([{ steps: recorded }, { steps: withAgent }]),
-    ).toEqual({
-      blocked: null,
-      note: "1 of 2 cases won't replay, because of an agent step or no recorded tool calls.",
-    });
+    ).toBe(true);
   });
 });
 
-describe("Run mode in Set up run", () => {
+describe("Replay tool calls in Set up run", () => {
   it("starts live without naming a mode", async () => {
     const user = userEvent.setup();
     const onStart = renderSheet([caseOf("one", recorded)]);
-    expect(screen.getByRole("radio", { name: /^Live/ })).toBeChecked();
+    expect(screen.queryByRole("radiogroup", { name: "Run mode" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Start run" }));
     expect(onStart.mock.calls[0]![1]).not.toHaveProperty("mode");
   });
 
-  it("sends frozen for a suite run when chosen", async () => {
+  it("warns about cases that need a model before starting a mixed suite replay", async () => {
     const user = userEvent.setup();
-    const onStart = renderSheet([caseOf("one", recorded)]);
-    await user.click(screen.getByRole("radio", { name: /^Frozen/ }));
-    await user.click(screen.getByRole("button", { name: "Start run" }));
+    const onStart = renderSheet([
+      caseOf("one", recorded),
+      caseOf("two", withAgent),
+    ]);
+    const replay = screen.getByRole("button", { name: "Replay tool calls" });
+    const guidance =
+      "1 of 2 cases requires a prompt, so a tool call only run will fail this case.";
+    expect(screen.getByText(guidance)).toBeVisible();
+    expect(replay).toHaveAccessibleDescription(guidance);
+    await user.click(replay);
     expect(onStart).toHaveBeenCalledWith(expect.anything(), {
       iterationOverride: 1,
       throwOnFailure: true,
@@ -115,28 +103,49 @@ describe("Run mode in Set up run", () => {
     });
   });
 
-  it("sends frozen for a case run when chosen", async () => {
+  it("counts every case that needs a model", () => {
+    renderSheet([
+      caseOf("one", recorded),
+      caseOf("two", withAgent),
+      caseOf("three", unrecorded),
+    ]);
+    expect(
+      screen.getByText(
+        "2 of 3 cases require a prompt, so a tool call only run will fail these cases.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("starts a case replay directly", async () => {
     const user = userEvent.setup();
     const onStart = renderSheet([caseOf("one", recorded)], vi.fn(), "Book");
-    await user.click(screen.getByRole("radio", { name: /^Frozen/ }));
-    await user.click(screen.getByRole("button", { name: "Run test case" }));
+    const replay = screen.getByRole("button", { name: "Replay tool calls" });
+    expect(screen.queryByText(/a tool call only run/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await user.hover(replay);
+    const guidance = "Run the same calls without the model.";
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(guidance);
+    expect(replay).toHaveAccessibleDescription(guidance);
+    await user.click(replay);
     expect(onStart).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ mode: "frozen", caseLaunchId: expect.any(String) }),
     );
   });
 
-  it("says why a case with an agent step can't run frozen", () => {
+  it("offers only the normal run for a case with an agent step", () => {
     renderSheet([caseOf("one", withAgent)], vi.fn(), "Pick");
-    expect(screen.getByRole("radio", { name: /^Frozen/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run test case" })).toBeEnabled();
     expect(
-      screen.getByText("Agent steps need the model, so they can't be replayed."),
-    ).toBeTruthy();
+      screen.queryByRole("button", { name: "Replay tool calls" }),
+    ).not.toBeInTheDocument();
   });
 
   it("is hidden without the flag", () => {
     flags.recordedCases = false;
     renderSheet([caseOf("one", recorded)]);
-    expect(screen.queryByRole("radiogroup", { name: "Run mode" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Replay tool calls" }),
+    ).not.toBeInTheDocument();
   });
 });
