@@ -3026,8 +3026,11 @@ internal/context-compaction:DEFAULT_CONTEXT_COMPACTION_THRESHOLD	app-internal
 internal/context-compaction:MAX_CONTEXT_COMPACTIONS_PER_TURN	app-internal
 internal/context-compaction:buildCompactedContextView	app-internal
 internal/context-compaction:buildContextCompactionSummaryBlock	app-internal
+internal/context-compaction:buildContextCompactionSummaryInput	app-internal
 internal/context-compaction:buildContextCompactionSummaryRequest	app-internal
 internal/context-compaction:canCompactThisTurn	app-internal
+internal/context-compaction:contextCompactionRecordNonce	app-internal
+internal/context-compaction:contextCompactionSystemPromptLine	app-internal
 internal/context-compaction:contextCompactionTrigger	app-internal
 internal/context-compaction:createContextCompactionRecord	app-internal
 internal/context-compaction:digestContextCompactionPrefix	app-internal
