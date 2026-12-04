@@ -1,6 +1,7 @@
 /**
  * The backend's token exchange (`POST /web/token-exchange`, mcpjam-backend
- * `convex/tokenExchangeRoutes.ts`), for `sk_` keys.
+ * `convex/tokenExchangeRoutes.ts`), for `sk_` keys. Agents and bot-linked
+ * chat users use the same call (`token-exchange-subjects.ts`).
  *
  * The backend validates the key with WorkOS, checks its organization binding,
  * expiry and owner, and answers with a delegated token for the key's user in
@@ -35,7 +36,10 @@ const gatewayAdmissionPolicy = z.object({
   mcpOperation: gatewayLimit,
 });
 
-/** Whether `sk_` keys go through the exchange. Read per call, like `config.ts`. */
+/**
+ * Whether `sk_` keys, agent tokens and bot credentials go through the
+ * exchange. Read per call, like `config.ts`.
+ */
 export function isTokenExchangeEnabled(
   env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
 ): boolean {
@@ -129,6 +133,31 @@ async function requestExchange(
   apiKey: string,
   surface: AgentSurface,
 ): Promise<ApiKeyExchange> {
+  const answer = await postExchange({
+    subject_token_type: "api_key",
+    subject_token: apiKey,
+    surface,
+  });
+  if (answer.kind !== "answered") return answer;
+  const exchanged = parseExchanged(answer.body);
+  if (!exchanged) throw new Error("Token exchange failed (200)");
+  return { kind: "exchanged", value: exchanged };
+}
+
+/** The exchange's answer, before a subject type reads its fields. */
+export type ExchangeAnswer =
+  | { kind: "answered"; body: Record<string, unknown> }
+  | { kind: "refused"; status: 401 | 403; reason?: string; message?: string }
+  | { kind: "unsupported" };
+
+/**
+ * One call to the exchange with the service credential. `unsupported` when
+ * the backend predates the route, or (for the types added after it) the
+ * subject type. Throws when the backend can't be reached or fails.
+ */
+export async function postExchange(
+  request: Record<string, unknown>,
+): Promise<ExchangeAnswer> {
   const { convexUrl, serviceToken } = getInternalBackendConfig(
     WORKOS_API_KEY_FEATURE,
   );
@@ -144,11 +173,7 @@ async function requestExchange(
         "Content-Type": "application/json",
         [INSPECTOR_SERVICE_TOKEN_HEADER]: serviceToken,
       },
-      body: JSON.stringify({
-        subject_token_type: "api_key",
-        subject_token: apiKey,
-        surface,
-      }),
+      body: JSON.stringify(request),
       signal: controller.signal,
     });
     // The exchange route never answers 404 itself; Convex routing does when
@@ -161,6 +186,10 @@ async function requestExchange(
   } finally {
     clearTimeout(timeout);
   }
+  // A backend from before a subject type was added refuses the type itself.
+  if (status === 400 && body.code === "unsupported_subject_token_type") {
+    return { kind: "unsupported" };
+  }
   if (status === 401 || status === 403) {
     return {
       kind: "refused",
@@ -169,9 +198,10 @@ async function requestExchange(
       ...(typeof body.error === "string" ? { message: body.error } : {}),
     };
   }
-  const exchanged = ok ? parseExchanged(body) : null;
-  if (!exchanged) throw new Error(`Token exchange failed (${status})`);
-  return { kind: "exchanged", value: exchanged };
+  if (!ok || body.ok !== true) {
+    throw new Error(`Token exchange failed (${status})`);
+  }
+  return { kind: "answered", body };
 }
 
 function parseJsonObject(text: string): Record<string, unknown> {

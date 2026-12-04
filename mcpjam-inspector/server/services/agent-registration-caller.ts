@@ -13,6 +13,10 @@ import type { AgentRegistrationClaim } from "./authkit-jwt.js";
 import { resolveUserByExternalId } from "./identity.js";
 import { isServiceCredentialUnavailableError } from "./service-credential.js";
 import { resolveOrganizationByWorkosId } from "./slack-backend.js";
+import {
+  exchangeAgentToken,
+  type SubjectExchange,
+} from "./token-exchange-subjects.js";
 
 export type AgentRegistrationRefusalReason =
   | "AGENT_NOT_CLAIMED"
@@ -100,5 +104,80 @@ export async function resolveAgentRegistrationCaller(
     workosUserId: userId,
     mcpjamUserId: user.value._id,
     mcpjamOrganizationId: organization.value.organizationId,
+  };
+}
+
+/** The agent's caller from the backend's token exchange (`MCPJAM_TOKEN_EXCHANGE`). */
+export type ExchangedAgentCaller =
+  | {
+      kind: "caller";
+      caller: AgentRegistrationCaller;
+      /** The backend's token for the approver: this request's Convex bearer. */
+      bearer?: { token: string; expiresAt: number };
+    }
+  /** The backend found the approver may not act in that organization now. */
+  | { kind: "forbidden"; message?: string }
+  /** The backend found the agent token itself unusable (expired since). */
+  | { kind: "token_invalid" }
+  /** The backend predates agent exchange: resolve the caller here instead. */
+  | { kind: "unsupported" };
+
+/** The backend's refusals that this server already answers for itself. */
+const EXCHANGE_REFUSALS: Record<string, AgentRegistrationRefusalReason> = {
+  agent_not_approved: "AGENT_NOT_CLAIMED",
+  agent_org_missing: "AGENT_ORG_MISSING",
+  org_unknown: "AGENT_ORG_UNLINKED",
+  user_unknown: "AGENT_USER_UNKNOWN",
+  authkit_unavailable: "LOOKUP_FAILED",
+};
+
+/**
+ * Who the agent acts for, as the backend decides it from the agent token
+ * itself, with the token it issues for them. Refusals come back in the same
+ * reasons {@link resolveAgentRegistrationCaller} gives, so the caller answers
+ * them the same way.
+ */
+export async function exchangeAgentRegistrationCaller(
+  agentToken: string,
+  claims: AgentRegistrationClaims,
+): Promise<ExchangedAgentCaller> {
+  let result: SubjectExchange;
+  try {
+    result = await exchangeAgentToken(agentToken, "rest");
+  } catch (error) {
+    return { kind: "caller", caller: lookupFailure(error) };
+  }
+  if (result.kind === "unsupported") return result;
+  if (result.kind === "refused") {
+    if (result.status === 403) {
+      return {
+        kind: "forbidden",
+        ...(result.message ? { message: result.message } : {}),
+      };
+    }
+    const reason = result.reason ? EXCHANGE_REFUSALS[result.reason] : undefined;
+    if (!reason) return { kind: "token_invalid" };
+    return {
+      kind: "caller",
+      caller: {
+        ok: false,
+        reason,
+        ...(reason === "LOOKUP_FAILED"
+          ? { error: new Error(`Token exchange refused: ${result.reason}`) }
+          : {}),
+      },
+    };
+  }
+  const { value } = result;
+  return {
+    kind: "caller",
+    caller: {
+      ok: true,
+      registrationId: claims.registrationId,
+      workosUserId: value.externalId,
+      mcpjamUserId: value.userId,
+      mcpjamOrganizationId: value.organizationId,
+    },
+    bearer: { token: value.token, expiresAt: value.expiresAt },
   };
 }

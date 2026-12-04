@@ -36,6 +36,7 @@ import {
   composeAllowedPaths,
   SLACK_ALLOWED_PATH_DELTAS,
 } from "./surface-allowed-paths.js";
+import { useBotLinkExchange } from "./bot-link-exchange.js";
 import {
   handleSurfaceServiceAuth,
   isDiscordServiceToken as isDiscordSurfaceToken,
@@ -291,18 +292,12 @@ export async function handleSlackServiceAuth(
     );
   }
 
-  let link;
-  try {
-    link = await resolveSlackActingUser(teamId, slackUserId);
-  } catch (error) {
-    // 503, NEVER 401. A backend blip must not tell a linked user to reconnect
-    // their account — they would follow the instruction, re-link, and still
-    // fail. This distinction is the whole reason the resolver throws instead
-    // of returning null.
-    logger.error("Slack account-link lookup failed", error, {
-      is_backend_unavailable: error instanceof SlackBackendUnavailable,
-    });
-    return c.json(
+  // 503, NEVER 401. A backend blip must not tell a linked user to reconnect
+  // their account — they would follow the instruction, re-link, and still
+  // fail. This distinction is the whole reason the resolver throws instead
+  // of returning null.
+  const unavailable = () =>
+    c.json(
       {
         code: ErrorCode.SERVER_UNREACHABLE,
         message:
@@ -310,10 +305,8 @@ export async function handleSlackServiceAuth(
       },
       503
     );
-  }
-
-  if (!link) {
-    return c.json(
+  const unlinked = () =>
+    c.json(
       {
         code: ErrorCode.UNAUTHORIZED,
         message: "This Slack account is not linked to MCPJam.",
@@ -321,7 +314,26 @@ export async function handleSlackServiceAuth(
       },
       401
     );
+
+  let link;
+  try {
+    link = await resolveSlackActingUser(teamId, slackUserId);
+  } catch (error) {
+    logger.error("Slack account-link lookup failed", error, {
+      is_backend_unavailable: error instanceof SlackBackendUnavailable,
+    });
+    return unavailable();
   }
+
+  if (!link) return unlinked();
+
+  const refused = await useBotLinkExchange(c, {
+    credential: token,
+    botUser: { tenant: teamId, user: slackUserId },
+    link,
+    answers: { unlinked, unavailable },
+  });
+  if (refused) return refused;
 
   // `authMethod` is what `getConvexBearerForRequest` dispatches on — presence
   // of the org/user vars is NOT sufficient, since JWT callers can carry them

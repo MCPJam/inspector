@@ -7,6 +7,7 @@ import { lookupWorkosKeyBinding } from "../services/workos-key-bindings.js";
 import {
   AGENT_REFUSAL_MESSAGES,
   AGENT_REGISTRATION_FEATURE,
+  exchangeAgentRegistrationCaller,
   resolveAgentRegistrationCaller,
   type AgentRegistrationCaller,
   type AgentRegistrationClaims,
@@ -431,7 +432,7 @@ export async function bearerAuthMiddleware(
   // cached by jose, so on the hot path this is a local signature check.
   const verdict = await classifyAuthKitBearer(token);
   if (verdict.kind === "verified" && verdict.agent) {
-    return authenticateAgentRegistration(c, next, {
+    return authenticateAgentRegistration(c, next, token, {
       ...verdict.agent,
       ...(verdict.orgId ? { workosOrganizationId: verdict.orgId } : {}),
     });
@@ -613,6 +614,7 @@ function refuseExchangedApiKey(
 async function authenticateAgentRegistration(
   c: Context,
   next: Next,
+  agentToken: string,
   claims: AgentRegistrationClaims,
 ): Promise<Response | void> {
   if (!isTokenExchangeEnabled() || !usesBackendEvalAdmission(c)) {
@@ -625,6 +627,32 @@ async function authenticateAgentRegistration(
   }
 
   let caller = getRequestLocal(c, "workosAgentCaller");
+  // With `MCPJAM_TOKEN_EXCHANGE`, the backend resolves the approver from the
+  // agent token and issues the token routes send instead of acting-as.
+  if (!caller && isTokenExchangeEnabled()) {
+    const exchanged = await exchangeAgentRegistrationCaller(agentToken, claims);
+    if (exchanged.kind === "forbidden") {
+      const message =
+        exchanged.message ?? "This agent can't act in its organization now.";
+      return c.json({ code: ErrorCode.FORBIDDEN, message }, 403);
+    }
+    if (exchanged.kind === "token_invalid") {
+      return c.json(
+        {
+          code: ErrorCode.UNAUTHORIZED,
+          message: "Invalid or expired session token",
+        },
+        401,
+      );
+    }
+    if (exchanged.kind === "caller") {
+      caller = exchanged.caller;
+      setRequestLocal(c, "workosAgentCaller", caller);
+      if (exchanged.bearer) {
+        setRequestLocal(c, "exchangedConvexBearer", exchanged.bearer);
+      }
+    }
+  }
   if (!caller) {
     caller = await resolveAgentRegistrationCaller(claims);
     setRequestLocal(c, "workosAgentCaller", caller);
@@ -641,6 +669,7 @@ async function authenticateAgentRegistration(
   logger.info("WorkOS agent request", {
     event: "auth.workos_agent",
     auth_method: "workos_agent",
+    token_exchange: Boolean(getRequestLocal(c, "exchangedConvexBearer")),
     workos_agent_registration_id: caller.registrationId,
     mcpjam_user_id: caller.mcpjamUserId,
     mcpjam_organization_id: caller.mcpjamOrganizationId,

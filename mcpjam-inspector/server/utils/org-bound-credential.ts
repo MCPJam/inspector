@@ -22,11 +22,12 @@ export function isOrgBoundCredential(
 export const EXCHANGED_BEARER_MIN_REMAINING_MS = 30_000;
 
 /**
- * The token the backend exchanged an `sk_` key for, while it has at least
- * 30 s left. It lasts at most 10 minutes and can't be renewed, because the
- * raw key isn't kept, so work that outlives it (a caller context or request
- * kept for later) takes acting-as again, as it would with the switch off.
- * I4b gives that background work grants instead.
+ * The token the backend exchanged the caller's credential for (an `sk_` key,
+ * an agent token or a bot-linked chat user), while it has at least 30 s left.
+ * It lasts at most 10 minutes and can't be renewed, because the credential
+ * isn't kept, so work that outlives it (a caller context or request kept for
+ * later) takes acting-as again, as it would with the switch off. I4b gives
+ * that background work grants instead.
  */
 export function usableExchangedBearer(
   holder: { exchangedBearer?: string; exchangedBearerExpiresAt?: number },
@@ -46,7 +47,7 @@ export function usableExchangedBearer(
 
 /**
  * How an org-bound caller's backend calls say who they act for: the token
- * the backend exchanged its `sk_` key for, while it is usable
+ * the backend exchanged its key or agent token for, while it is usable
  * (`MCPJAM_TOKEN_EXCHANGE`), else acting-as for its user and organization.
  * `undefined` for every other caller, whose own bearer goes as it is.
  */
