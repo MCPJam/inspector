@@ -7,6 +7,11 @@ payments, mints leases, serves the saved client and receives uploads.
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,7 +20,7 @@ import mcpjam
 from modes import Api, connected, eventually, fixture_calls
 
 #: One case the scripted model passes, one whose assertion it never meets.
-SUITE = """schemaVersion: "2"
+PASSING_SUITE = """schemaVersion: "2"
 mode: agentWorkflow
 reportingMode: standard
 suite:
@@ -43,6 +48,10 @@ cases:
         assertion:
           type: toolCalledAtLeastOnce
           toolName: echo
+"""
+SUITE = (
+    PASSING_SUITE
+    + """\
   - id: c_never_echoes
     title: expects an echo the model never makes
     steps:
@@ -55,8 +64,32 @@ cases:
           type: toolCalledAtLeastOnce
           toolName: echo
 """
+)
 
 PROJECT = "proj_fixture"
+
+
+@pytest.mark.parametrize(("target", "args"), [("fixture", ["--server-name", "fixture"]), ("server", [])])
+def test_suite_file_example_binds_target(
+    tmp_path: Path, fixtures: dict[str, str], target: str, args: list[str]
+) -> None:
+    suite = tmp_path / "suite.yaml"
+    suite.write_text(PASSING_SUITE.replace("    - name: fixture", f"    - name: {target}"), encoding="utf-8")
+    example = Path(__file__).resolve().parents[1] / "examples" / "run_suite_file.py"
+    result = subprocess.run(
+        [sys.executable, str(example), str(suite), fixtures["mrtr"], *args],
+        cwd=tmp_path,
+        env={**os.environ, "OPENAI_API_KEY": "sk-openai-fixture", "OPENAI_BASE_URL": fixtures["llm"]},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "Local run — PASSED" in result.stdout
+    junit = ET.parse(tmp_path / "mcpjam-junit.xml").getroot()
+    assert junit.attrib["tests"] == "1"
+    assert junit.attrib["failures"] == "0"
 
 
 @pytest.fixture(params=["async", "sync"])

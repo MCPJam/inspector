@@ -1,12 +1,14 @@
-"""Run an MCPJam suite file from Python, as `mcpjam test` does, and write JUnit XML.
+r"""Run an MCPJam suite file from Python, as `mcpjam test` does, and write JUnit XML.
 
-    MCPJAM_API_KEY=... OPENAI_API_KEY=... python examples/run_suite_file.py suite.yaml https://your-server.example/mcp
+    MCPJAM_API_KEY=... OPENAI_API_KEY=... python examples/run_suite_file.py \
+        suite.yaml https://your-server.example/mcp --server-name weather
 
-The suite file's `target.servers` names the server; this binds that name to a URL.
+Use the name from the suite file's `target.servers`. Omit the option if the name is `server`.
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 from pathlib import Path
@@ -33,4 +35,9 @@ def main(path: str, url: str, server_name: str = "server") -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1], sys.argv[2]))
+    parser = argparse.ArgumentParser(description="Run a suite file and write JUnit XML.")
+    parser.add_argument("suite", help="Path to the suite file")
+    parser.add_argument("url", help="MCP server URL")
+    parser.add_argument("--server-name", default="server", help="Name in target.servers (default: %(default)s)")
+    args = parser.parse_args()
+    sys.exit(main(args.suite, args.url, args.server_name))
