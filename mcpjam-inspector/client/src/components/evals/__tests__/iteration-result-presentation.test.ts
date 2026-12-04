@@ -58,7 +58,7 @@ describe("getIterationResultDisplayLabel", () => {
     });
     expect(getIterationResultDisplayLabel(iteration)).toBe("Left the recording");
     expect(computeIterationResult(iteration)).toBe("left_recording");
-    expect(getIterationResultBadgeClass(iteration)).not.toContain("bg-outcome-fail");
+    expect(getIterationResultBadgeClass(iteration)).not.toContain("bg-destructive");
   });
 });
 
@@ -72,20 +72,20 @@ describe("getIterationResultBadgeClass", () => {
           status: "completed",
         }),
       ),
-    ).toContain("bg-outcome-fail/10");
+    ).toContain("bg-destructive/50");
   });
 });
 
 describe("suitePassCriteriaCompactBadgeClassNames", () => {
   it("uses the shared failure tone for a failed suite outcome", () => {
     const classes = suitePassCriteriaCompactBadgeClassNames("failed");
-    expect(classes).toContain("bg-outcome-fail/10");
+    expect(classes).toContain("bg-destructive/50");
     expect(classes).toContain("text-[10px]");
   });
 
   it("uses the shared pass tone for passed and warning for passed_with_failures", () => {
     expect(suitePassCriteriaCompactBadgeClassNames("passed")).toContain(
-      "bg-outcome-pass/10",
+      "bg-success/50",
     );
     expect(
       suitePassCriteriaCompactBadgeClassNames("passed_with_failures"),

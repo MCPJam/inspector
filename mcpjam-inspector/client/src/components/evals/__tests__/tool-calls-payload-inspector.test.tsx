@@ -289,8 +289,8 @@ describe("ToolCallsPayloadInspector", () => {
 
     const failing = screen.getByRole("button", { name: /^1 echo Arguments didn’t match/ });
     const passing = screen.getByRole("button", { name: "2 echo Matched expectation" });
-    expect(failing.querySelector("svg")).toHaveClass("lucide-circle-x", "text-outcome-fail");
-    expect(passing.querySelector("svg")).toHaveClass("lucide-circle-check", "text-outcome-pass");
+    expect(failing.querySelector("svg")).toHaveClass("lucide-circle-x", "text-destructive");
+    expect(passing.querySelector("svg")).toHaveClass("lucide-circle-check", "text-success");
     expect(failing).toHaveAttribute("aria-pressed", "true");
     const card = screen.getByTestId("tool-call-payload-card");
     expect(within(card).getByText("Execution succeeded")).toBeInTheDocument();
@@ -330,28 +330,28 @@ describe("ToolCallsPayloadInspector", () => {
       origin: "builtin",
       comparisonOptions: { isNegativeTest: true },
       status: "Execution succeeded",
-      color: "text-outcome-pass",
+      color: "text-success",
     },
     {
       label: "an exempt skill call with no extras allowed",
       origin: "builtin",
       comparisonOptions: { maxExtraToolCalls: 0 },
       status: "Execution succeeded",
-      color: "text-outcome-pass",
+      color: "text-success",
     },
     {
       label: "an MCP tool named loadSkill",
       origin: "mcp",
       comparisonOptions: { maxExtraToolCalls: 0 },
       status: "The iteration exceeded the allowed number of extra calls.",
-      color: "text-outcome-fail",
+      color: "text-destructive",
     },
     {
       label: "a tool with no recorded origin",
       origin: undefined,
       comparisonOptions: { maxExtraToolCalls: 0 },
       status: "Execution succeeded",
-      color: "text-outcome-pass",
+      color: "text-success",
     },
   ] as const)(
     "uses the recorded origin for $label",
@@ -456,14 +456,14 @@ describe("ToolCallsPayloadInspector", () => {
       expect(
         screen.getByRole("button", { name: `${name} Matched expectation` })
           .firstElementChild,
-      ).toHaveClass("text-outcome-pass");
+      ).toHaveClass("text-success");
     }
   });
 
   it.each([
-    { mode: "exact" as const, color: "text-outcome-fail" },
-    { mode: "partial" as const, color: "text-outcome-pass" },
-    { mode: "ignore" as const, color: "text-outcome-pass" },
+    { mode: "exact" as const, color: "text-destructive" },
+    { mode: "partial" as const, color: "text-success" },
+    { mode: "ignore" as const, color: "text-success" },
   ])("uses $mode argument matching for the dot", ({ mode, color }) => {
     render(
       <ToolCallsPayloadInspector

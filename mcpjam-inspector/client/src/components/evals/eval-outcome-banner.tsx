@@ -1,16 +1,15 @@
 import type { ComponentProps, ReactNode } from "react";
-import { RESULT_BADGE_TONE } from "@mcpjam/design-system/result-badge";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const OUTCOME_GLYPHS = {
-  passed: { Icon: CheckCircle2, cls: "text-outcome-pass" },
-  failed: { Icon: XCircle, cls: "text-outcome-fail" },
+  passed: { Icon: CheckCircle2, cls: "text-success" },
+  failed: { Icon: XCircle, cls: "text-destructive" },
 };
 
 const TONES = {
-  passed: RESULT_BADGE_TONE.passed,
-  failed: RESULT_BADGE_TONE.failed,
+  passed: "border-success/30 bg-success/5",
+  failed: "border-destructive/30 bg-destructive/5",
   neutral: "border-border bg-muted/20",
 };
 
@@ -38,7 +37,7 @@ export function EvalOutcomeBanner({
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:justify-between">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">{heading}</div>
+          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">{heading}</div>
           {description && (
             <p className="line-clamp-2 break-words text-xs text-foreground">{description}</p>
           )}

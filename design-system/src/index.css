@@ -447,8 +447,6 @@
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   /* Outcome text and icons need more contrast than the status fill colors. */
-  --color-outcome-pass: color-mix(in oklab, var(--success) 42%, var(--foreground));
-  --color-outcome-fail: color-mix(in oklab, var(--destructive) 55%, var(--foreground));
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-info: var(--info);
