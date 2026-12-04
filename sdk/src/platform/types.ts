@@ -2504,6 +2504,11 @@ export interface PlatformEvalCaseBase {
   inputAnswers?: InputAnswer[];
   /** What the run decides when the model calls a tool that needs approval. */
   toolApprovals?: ToolApproval[];
+  /**
+   * Whether a tool call that returns an error fails the case. False only
+   * when the case turned it off.
+   */
+  failOnToolError?: boolean;
   createdAt: number | null;
   updatedAt: number | null;
 }

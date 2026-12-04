@@ -285,6 +285,10 @@ import {
 import { classifyModelIdProvider } from "@/shared/model-provider";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
 import {
+  failsOnToolError,
+  withFailOnToolError,
+} from "@/shared/tool-error-policy";
+import {
   judgeModelIdInputSchema,
   judgeModelIdSchema,
   judgeRunOverride,
@@ -818,6 +822,7 @@ const createEvalSuiteSchema = z.strictObject({
           isNegativeTest: z.boolean().optional(),
           scenario: z.string().optional(),
           intent: caseIntentSchema.optional(),
+          failOnToolError: z.boolean().optional(),
           advancedConfig: z
             .object({
               system: z.string().optional(),
@@ -997,9 +1002,10 @@ function normalizeCreateTestsToRunTests(
         : {}),
       ...(test.scenario !== undefined ? { scenario: test.scenario } : {}),
       ...(test.intent !== undefined ? { intent: test.intent } : {}),
-      ...(test.advancedConfig !== undefined
-        ? { advancedConfig: test.advancedConfig }
-        : {}),
+      ...advancedConfigWithToolErrorSetting(
+        test.advancedConfig,
+        test.failOnToolError,
+      ),
       ...(test.matchOptions !== undefined
         ? { matchOptions: toInternalMatchOptions(test.matchOptions) }
         : {}),
@@ -1020,6 +1026,21 @@ function normalizeCreateTestsToRunTests(
         : {}),
     };
   });
+}
+
+/**
+ * A suite-create item's `advancedConfig` with its top-level `failOnToolError`
+ * applied, which wins over the same key inside `advancedConfig`.
+ */
+function advancedConfigWithToolErrorSetting(
+  advancedConfig: Record<string, unknown> | undefined,
+  failOnToolError: boolean | undefined,
+): { advancedConfig?: Record<string, unknown> } {
+  const next =
+    failOnToolError === undefined
+      ? advancedConfig
+      : withFailOnToolError(advancedConfig, failOnToolError);
+  return next !== undefined ? { advancedConfig: next } : {};
 }
 
 // ── Model validation ─────────────────────────────────────────────────
@@ -2433,6 +2454,7 @@ function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
     ...(Array.isArray(testCase.toolApprovals)
       ? { toolApprovals: testCase.toolApprovals }
       : {}),
+    failOnToolError: failsOnToolError(testCase.advancedConfig),
     createdAt: testCase.createdAt ?? null,
     updatedAt: testCase.updatedAt ?? null,
   };
@@ -3112,6 +3134,11 @@ const publicCaseBodyShape = {
   inputAnswers: inputAnswersSchema.nullable().optional(),
   /** What the run decides when the model calls a tool that needs approval. Same null rules as `inputAnswers`. */
   toolApprovals: toolApprovalsSchema.nullable().optional(),
+  /**
+   * Whether a tool call that returns an error fails the case. On unless set
+   * to `false`; stored as `advancedConfig.failOnToolError`. Omitted leaves it.
+   */
+  failOnToolError: z.boolean().optional(),
 } as const;
 
 /**
@@ -3850,6 +3877,8 @@ function buildCaseMutationArgs(
     existingModels?: unknown;
     /** The persisted case's probeConfig, to merge a partial renderCheck PATCH onto. */
     existingProbeConfig?: any;
+    /** The persisted case's advancedConfig, so a PATCH keeps its other settings. */
+    existingAdvancedConfig?: Record<string, unknown>;
     /**
      * What the request negotiated. Defaults to 1 — today's contract — so a
      * caller that forgets to thread it gets the conservative behaviour rather
@@ -3994,6 +4023,14 @@ function buildCaseMutationArgs(
   // `undefined` is the only "leave it alone", exactly as the mutation reads it.
   if (body.import !== undefined) args.import = body.import;
   if (opts.forCreate && body.source !== undefined) args.source = body.source;
+  if (body.failOnToolError !== undefined) {
+    // An update that leaves nothing sends `{}`: an absent advancedConfig
+    // reads as "leave it", which would keep a stored `false`.
+    args.advancedConfig =
+      withFailOnToolError(opts.existingAdvancedConfig, body.failOnToolError) ??
+      (opts.forCreate ? undefined : {});
+    if (args.advancedConfig === undefined) delete args.advancedConfig;
+  }
 
   return args;
 }
@@ -9756,6 +9793,7 @@ evals.patch(
       existingMatchOptions: existing.matchOptions,
       existingModels: existing.models,
       existingProbeConfig: existing.probeConfig,
+      existingAdvancedConfig: existing.advancedConfig,
       vocabulary: vocabularyOf(c),
     });
     const { convexClient } = createConvexClients(token);

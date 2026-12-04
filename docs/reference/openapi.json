@@ -15363,6 +15363,10 @@
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
           },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. False only when the case turned it off."
+          },
           "toolApprovals": {
             "type": "array",
             "maxItems": 20,
@@ -15568,6 +15572,10 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
+          },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. Defaults to true; set false when the agent may recover from a tool error."
           },
           "toolApprovals": {
             "type": "array",
@@ -15793,6 +15801,10 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "Replaces the case's replies. Omitted leaves them unchanged; `null` clears them."
+          },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. Omitted leaves it unchanged."
           },
           "toolApprovals": {
             "type": ["array", "null"],
@@ -16448,6 +16460,10 @@
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
           },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. False only when the case turned it off."
+          },
           "toolApprovals": {
             "type": "array",
             "maxItems": 20,
@@ -16891,6 +16907,10 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
+          },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. Defaults to true; set false when the agent may recover from a tool error."
           },
           "toolApprovals": {
             "type": "array",
@@ -17534,6 +17554,10 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "Replaces the case's replies. Omitted leaves them unchanged; `null` clears them."
+          },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. Omitted leaves it unchanged."
           },
           "toolApprovals": {
             "type": ["array", "null"],
@@ -18457,6 +18481,10 @@
                   "type": "array",
                   "maxItems": 20,
                   "items": { "$ref": "#/components/schemas/EvalInputAnswer" }
+                },
+                "failOnToolError": {
+                  "type": "boolean",
+                  "description": "Whether a tool call that returns an error fails the case. Defaults to true. Wins over `advancedConfig.failOnToolError`."
                 },
                 "toolApprovals": {
                   "type": "array",
