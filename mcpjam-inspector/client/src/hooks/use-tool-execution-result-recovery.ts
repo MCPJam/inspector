@@ -8,22 +8,11 @@ import { WebApiError } from "@/lib/apis/web/base";
 
 export type { PendingToolExecutionResult } from "@/components/tools/active-elicitation";
 
-type TerminalToolExecution = Extract<
-  ToolExecutionResultResponse,
-  {
-    status:
-      | "completed"
-      | "failed"
-      | "result_too_large"
-      | "result_unavailable";
-  }
->;
-
 const RESULT_RETRY_DELAYS_MS = [250, 1_000, 3_000];
 
 export type CompletedToolExecutionHandler = (
   pending: PendingToolExecutionResult,
-  response: TerminalToolExecution,
+  response: ToolExecutionResultResponse,
 ) => void;
 
 export function useToolExecutionResultRecovery(handlerRef: {
@@ -85,17 +74,11 @@ export function useToolExecutionResultRecovery(handlerRef: {
         return;
       }
       fetching.current.add(executionId);
-      const resumeWithCurrentSubscription = () => {
-        const retryRequested = retryAfterSignal.current.delete(executionId);
-        const currentSignal = notificationSignals.current.get(executionId);
-        return (
-          retryRequested &&
-          pending.current.has(executionId) &&
-          retryControllers.current.has(executionId) &&
-          currentSignal !== undefined &&
-          !currentSignal.aborted
-        );
-      };
+      const resumeWithCurrentSubscription = () =>
+        retryAfterSignal.current.delete(executionId) &&
+        pending.current.has(executionId) &&
+        retryControllers.current.has(executionId) &&
+        notificationSignals.current.get(executionId)?.aborted === false;
       try {
         while (true) {
           const execution = pending.current.get(executionId);

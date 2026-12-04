@@ -1,6 +1,10 @@
 import { useCallback, useRef, useState } from "react";
 import type { ElicitResult } from "@modelcontextprotocol/client";
-import type { ActiveElicitation } from "@/components/tools/active-elicitation";
+import {
+  matchesElicitationExecution,
+  type ActiveElicitation,
+  type ElicitationExecutionIdentity,
+} from "@/components/tools/active-elicitation";
 import type { ToolExecutionResponse } from "@/lib/apis/mcp-tools-api";
 import { respondToElicitationApi } from "@/lib/apis/mcp-tools-api";
 import type { useLogger } from "@/hooks/use-logger";
@@ -9,11 +13,6 @@ export type ElicitationResponseHandler = (
   response: ToolExecutionResponse,
   elicitation: ActiveElicitation,
 ) => void;
-
-type RecoveredTerminalExecution = Pick<
-  ActiveElicitation,
-  "executionId" | "requestId" | "executionGeneration"
->;
 
 function normalizeContent(
   parameters?: Record<string, unknown>,
@@ -59,17 +58,14 @@ export function useToolElicitationResponse({
   const [loading, setLoading] = useState(false);
   const loadingRequestIdRef = useRef<string | null>(null);
   const recoveredTerminalExecutionRef =
-    useRef<RecoveredTerminalExecution | null>(null);
+    useRef<ElicitationExecutionIdentity | null>(null);
 
   const markRecoveredTerminalResult = useCallback(
-    (execution: RecoveredTerminalExecution) => {
+    (execution: ElicitationExecutionIdentity) => {
       const active = activeElicitationRef.current;
       if (
         loadingRequestIdRef.current !== execution.requestId ||
-        !active ||
-        active.executionId !== execution.executionId ||
-        active.requestId !== execution.requestId ||
-        active.executionGeneration !== execution.executionGeneration ||
+        !matchesElicitationExecution(active, execution) ||
         executionGenerationRef.current !== execution.executionGeneration
       ) {
         return;
@@ -92,12 +88,17 @@ export function useToolElicitationResponse({
 
       loadingRequestIdRef.current = elicitation.requestId;
       setLoading(true);
-      const hasRecoveredTerminalResult = () => {
-        const recovered = recoveredTerminalExecutionRef.current;
+      const hasRecoveredTerminalResult = () =>
+        matchesElicitationExecution(
+          recoveredTerminalExecutionRef.current,
+          elicitation,
+        );
+      const isCurrentElicitation = () => {
+        const active = activeElicitationRef.current;
         return (
-          recovered?.executionId === elicitation.executionId &&
-          recovered.requestId === elicitation.requestId &&
-          recovered.executionGeneration === elicitation.executionGeneration
+          active?.executionId === elicitation.executionId &&
+          active.requestId === elicitation.requestId &&
+          elicitation.executionGeneration === executionGenerationRef.current
         );
       };
       try {
@@ -107,15 +108,9 @@ export function useToolElicitationResponse({
           elicitation.requestId,
           action === "accept" && content ? { action, content } : { action },
         );
-        const latest = activeElicitationRef.current;
         const isTaskCreated =
           "status" in response && response.status === "task_created";
-        if (
-          !isTaskCreated &&
-          (latest?.executionId !== elicitation.executionId ||
-            latest.requestId !== elicitation.requestId ||
-            elicitation.executionGeneration !== executionGenerationRef.current)
-        ) {
+        if (!isTaskCreated && !isCurrentElicitation()) {
           return;
         }
         if ("error" in response && hasRecoveredTerminalResult()) return;
@@ -144,13 +139,7 @@ export function useToolElicitationResponse({
           action,
           error: message,
         });
-        if (
-          activeElicitationRef.current?.executionId ===
-            elicitation.executionId &&
-          activeElicitationRef.current.requestId === elicitation.requestId &&
-          elicitation.executionGeneration === executionGenerationRef.current &&
-          !hasRecoveredTerminalResult()
-        ) {
+        if (isCurrentElicitation() && !hasRecoveredTerminalResult()) {
           setError(message);
         }
       } finally {

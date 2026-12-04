@@ -17,6 +17,11 @@ export type PendingToolExecutionResult = ToolExecutionContext & {
   requestId: string;
 };
 
+export type ElicitationExecutionIdentity = Pick<
+  PendingToolExecutionResult,
+  "executionId" | "requestId" | "executionGeneration"
+>;
+
 /** A tool call paused on an elicitation, waiting for the user's answer. */
 export type ActiveElicitation = PendingToolExecutionResult & {
   request: ElicitRequest["params"];
@@ -24,8 +29,8 @@ export type ActiveElicitation = PendingToolExecutionResult & {
 };
 
 export function matchesElicitationExecution(
-  active: ActiveElicitation | null,
-  execution: ToolExecutionContext | undefined,
+  active: ElicitationExecutionIdentity | null,
+  execution: Partial<ElicitationExecutionIdentity> | undefined,
 ): boolean {
   return Boolean(
     active &&
