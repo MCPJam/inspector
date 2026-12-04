@@ -71,6 +71,20 @@ def test_lists_only_packages_with_code_in_the_bundle(bundle: Path) -> None:
         ("GPL-3.0-only", False),
         ("SEE LICENSE IN LICENSE", False),
         ("", False),
+        # Grouping decides it: each of these requires GPL.
+        ("(MIT OR Apache-2.0) AND GPL-3.0-only", False),
+        ("GPL-3.0-only AND (MIT OR Apache-2.0)", False),
+        ("MIT OR GPL-3.0-only AND ISC", True),
+        ("(MIT OR GPL-3.0-only) AND ISC", True),
+        ("MIT AND (ISC OR GPL-3.0-only)", True),
+        ("GPL-3.0-only OR (MIT AND GPL-3.0-only)", False),
+        # An expression it can't parse is refused, not guessed at.
+        ("(MIT", False),
+        ("MIT)", False),
+        ("MIT OR", False),
+        ("AND MIT", False),
+        ("MIT ISC", False),
+        ("MIT WITH Classpath-exception-2.0", False),
     ],
 )
 def test_license_scan(tmp_path: Path, declared: str, allowed: bool) -> None:

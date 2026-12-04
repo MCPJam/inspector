@@ -125,7 +125,7 @@ async function configuredSessionServers(
         turnId: "turn",
       },
     });
-    return buildHarnessProxyMcpJson(inputs).mcpServers;
+    return buildHarnessProxyMcpJson(inputs.servers).mcpServers;
   } finally {
     vi.stubGlobal("fetch", originalFetch);
     vi.unstubAllEnvs();

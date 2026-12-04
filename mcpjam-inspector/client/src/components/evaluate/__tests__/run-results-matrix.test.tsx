@@ -653,7 +653,8 @@ describe("run results matrix", () => {
     );
     expect(screen.getByRole("option", { name: "Failures" })).toBeVisible();
     expect(screen.getByRole("option", { name: "Passed" })).toBeVisible();
-    expect(screen.queryByRole("option", { name: "Pending" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "Running" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "Queued" })).toBeNull();
     await user.click(screen.getByRole("option", { name: "Failures" }));
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
     await user.click(
@@ -682,13 +683,18 @@ describe("run results matrix", () => {
   });
 
   it.each([
-    ["passed", "Passed"],
-    ["failed", "Failures"],
-    ["pending", "Pending"],
-    ["cancelled", "Cancelled"],
+    ["passed", "Passed", { result: "passed", status: "completed" }],
+    ["failed", "Failures", { result: "failed", status: "completed" }],
+    ["running", "Running", { result: "pending", status: "running" }],
+    [
+      "queued",
+      "Queued",
+      { result: "pending", status: "pending", startedAt: undefined },
+    ],
+    ["cancelled", "Cancelled", { result: "cancelled", status: "cancelled" }],
   ] as const)(
     "clears %s only when no visible cell still matches",
-    async (result, label) => {
+    async (filter, label, overrides) => {
       const user = userEvent.setup();
       const onFilterChange = vi.fn();
       const props = {
@@ -696,15 +702,7 @@ describe("run results matrix", () => {
         hostNamesById: names,
         onFilterChange,
       };
-      const match = iteration("match", "one", {
-        result,
-        status:
-          result === "pending"
-            ? "running"
-            : result === "cancelled"
-              ? "cancelled"
-              : "completed",
-      });
+      const match = iteration("match", "one", overrides);
       const { rerender } = render(
         <RunResultsMatrix {...props} iterations={[match]} />,
       );
@@ -718,14 +716,14 @@ describe("run results matrix", () => {
       ).toHaveTextContent(label);
       expect(onFilterChange).toHaveBeenLastCalledWith({
         search: "",
-        status: result,
+        status: filter,
       });
       rerender(
         <RunResultsMatrix
           {...props}
           iterations={[
             iteration("changed", "one", {
-              result: result === "passed" ? "failed" : "passed",
+              result: filter === "passed" ? "failed" : "passed",
             }),
           ]}
         />,
@@ -745,7 +743,7 @@ describe("run results matrix", () => {
     },
   );
 
-  it("keeps Pending while a run is live and hides it once every run is terminal", async () => {
+  it("keeps Running while a run is live and hides it once every run is terminal", async () => {
     const user = userEvent.setup();
     const live = run("one", { status: "running" });
     const { rerender } = render(
@@ -761,11 +759,12 @@ describe("run results matrix", () => {
     await user.click(
       screen.getByRole("combobox", { name: "Filter by status" }),
     );
-    expect(screen.getByRole("option", { name: "Pending" })).toBeVisible();
-    await user.click(screen.getByRole("option", { name: "Pending" }));
+    expect(screen.getByRole("option", { name: "Running" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: "Queued" })).toBeNull();
+    await user.click(screen.getByRole("option", { name: "Running" }));
     expect(
       screen.getByRole("combobox", { name: "Filter by status" }),
-    ).toHaveTextContent("Pending");
+    ).toHaveTextContent("Running");
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
     rerender(
       <RunResultsMatrix
@@ -789,13 +788,13 @@ describe("run results matrix", () => {
     await user.click(
       screen.getByRole("combobox", { name: "Filter by status" }),
     );
-    expect(screen.queryByRole("option", { name: "Pending" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "Running" })).toBeNull();
     expect(screen.getByRole("option", { name: "Failures" })).toBeVisible();
     expect(screen.queryByRole("option", { name: "Passed" })).toBeNull();
   });
 
   it.each(["pending", "running", "grading"] as const)(
-    "hides Pending when no pending cases exist while status is %s",
+    "hides Running and Queued when no unfinished cases exist while status is %s",
     async (status) => {
       const user = userEvent.setup();
       render(
@@ -808,7 +807,8 @@ describe("run results matrix", () => {
       await user.click(
         screen.getByRole("combobox", { name: "Filter by status" }),
       );
-      expect(screen.queryByRole("option", { name: "Pending" })).toBeNull();
+      expect(screen.queryByRole("option", { name: "Running" })).toBeNull();
+      expect(screen.queryByRole("option", { name: "Queued" })).toBeNull();
     },
   );
 });
