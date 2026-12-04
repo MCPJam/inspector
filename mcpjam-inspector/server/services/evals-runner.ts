@@ -49,7 +49,7 @@ import {
   peekPageToolsForChatTurn,
   pageToolsSnapshotFrom,
 } from "./browserd/page-tools-peek.js";
-import { traceContextEnabled, webmcpPageToolsMode } from "../config.js";
+import { HOSTED_MODE, traceContextEnabled, webmcpPageToolsMode } from "../config.js";
 import {
   planEvalToolTraceContext,
   type ToolTraceContextPlan,
@@ -368,6 +368,7 @@ import {
   createConcurrencyLimiter,
   MAX_CONCURRENT_RENDER_CHECKS,
 } from "./evals/run-concurrency.js";
+import { iterationConcurrencyFor, runIterationPool } from "./evals/iteration-pool.js";
 import { joinCaseJob, startRunDeadline } from "./evals/case-jobs.js";
 
 export { createConcurrencyLimiter } from "./evals/run-concurrency.js";
@@ -3825,8 +3826,6 @@ const executeTestCase = async (params: {
     ? resolveOrgTargetForEval(test, orgModelConfigTarget)
     : undefined;
 
-  const outcomes: EvalIterationOutcome[] = [];
-
   // Mirrors `streamTestCase`: pre-create all N pending iteration rows for
   // quick-run paths with runs > 1 so the iteration history shows every row
   // immediately, not one-at-a-time as the loop progresses.
@@ -3882,10 +3881,12 @@ const executeTestCase = async (params: {
     }
   }
 
-  for (let runIndex = 0; runIndex < test.runs; runIndex++) {
+  const runIteration = async (
+    runIndex: number,
+  ): Promise<EvalIterationOutcome | undefined> => {
     // A stopped run leaves this and every later committed attempt unentered;
     // `executeCommittedTestCase` settles their rows.
-    if (committedIterationIds && abortSignal?.aborted) break;
+    if (committedIterationIds && abortSignal?.aborted) return undefined;
     onCommittedAttemptEntered?.(runIndex);
     if (creditStop.exhausted) {
       // Only untouched rows are skipped. Completed evidence remains intact.
@@ -3910,12 +3911,11 @@ const executeTestCase = async (params: {
           error: creditStop.note ?? CREDITS_EXHAUSTED_NOTE,
         });
       }
-      outcomes.push({
+      return {
         evaluation: evaluateMultiTurnResults([], []),
         skipped: true,
         ...(iterationId ? { iterationId } : {}),
-      });
-      continue;
+      };
     }
     const precreatedIterationId = committedIterationIds
       ? committedIterationIds[runIndex]
@@ -4001,8 +4001,7 @@ const executeTestCase = async (params: {
         runIndex,
         test,
       );
-      outcomes.push(iterationOutcome);
-      continue;
+      return iterationOutcome;
     }
 
     if (orgByokRuntime?.kind === "cloud") {
@@ -4078,8 +4077,7 @@ const executeTestCase = async (params: {
         runIndex,
         test,
       );
-      outcomes.push(iterationOutcome);
-      continue;
+      return iterationOutcome;
     }
 
     const localParams = {
@@ -4141,10 +4139,22 @@ const executeTestCase = async (params: {
       runIndex,
       test,
     );
-    outcomes.push(iterationOutcome);
-  }
+    return iterationOutcome;
+  };
 
-  return outcomes;
+  return runIterationPool(
+    test.runs,
+    iterationConcurrencyFor({
+      hosted: HOSTED_MODE,
+      streaming,
+      harness: harnessOfHostConfig(suiteHostConfig),
+      harnessRuntimeVenue,
+      suiteHostConfig,
+      environment,
+      runId,
+    }),
+    runIteration,
+  );
 };
 
 /**
