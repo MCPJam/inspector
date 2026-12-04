@@ -1119,7 +1119,9 @@ export function ToolsTab({
         activeElicitationRef.current.requestId !== execution.requestId)
     )
       return;
-    markRecoveredTerminalResult(execution);
+    if (response.status === "completed" || response.status === "failed") {
+      markRecoveredTerminalResult(execution);
+    }
     handleExecutionResponse(
       response,
       execution.toolName,
