@@ -13,7 +13,7 @@ import {
 } from "@/shared/plugin-extensions/form-plan";
 import { PluginDescribedError } from "@/shared/plugin-operation";
 import { SchemaFormFieldControl } from "./schema-form/SchemaFormFieldControl";
-import { localDateTime, rfc3339 } from "./schema-form/date-time";
+import { localDateTime, rfc3339, validLocalDateTime } from "./schema-form/date-time";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
 import { Badge } from "@mcpjam/design-system/badge";
@@ -203,10 +203,18 @@ export function ElicitationDialog({
     // prototype, leaving Object.keys empty — the error would vanish and the
     // submit would go through unvalidated.
     const nextErrors: Record<string, string> = emptyFieldMap();
+    const submittedValues = Object.assign(emptyFieldMap(), values);
     for (const field of fields) {
+      if (standardMrtr && field.format === "date-time") {
+        if (!validLocalDateTime(values[field.name])) {
+          nextErrors[field.name] = `${fieldLabel(field)} must be a valid date and time`;
+          continue;
+        }
+        submittedValues[field.name] = rfc3339(values[field.name]);
+      }
       const error = validateField(
         field,
-        values[field.name],
+        submittedValues[field.name],
         standardMrtr ? "code-points" : "code-units",
       );
       if (error) nextErrors[field.name] = error;
@@ -219,7 +227,7 @@ export function ElicitationDialog({
     }
 
     setErrors(emptyFieldMap());
-    await onResponse(action, buildElicitationContent(fields, values));
+    await onResponse(action, buildElicitationContent(fields, submittedValues));
   };
 
   const actionsDisabled = loading || pluginPending || pluginAnswered;
@@ -324,12 +332,7 @@ export function ElicitationDialog({
                       }
                       error={error}
                       disabled={loading}
-                      onChange={(value) =>
-                        updateFieldValue(
-                          field.name,
-                          dateTime ? rfc3339(value) : value,
-                        )
-                      }
+                      onChange={(value) => updateFieldValue(field.name, value)}
                     />
                   }
                   {error && (

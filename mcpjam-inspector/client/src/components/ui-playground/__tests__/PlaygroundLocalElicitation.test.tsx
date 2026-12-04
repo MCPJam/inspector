@@ -45,7 +45,10 @@ describe("Playground local elicitation", () => {
     vi.stubGlobal("EventSource", TestEventSource);
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 
   it.each([
     ["accept", "Accept", {}],
@@ -160,6 +163,36 @@ describe("Playground local elicitation", () => {
       expect(respond).toHaveBeenCalledWith(form, "accept", {
         symbol: "😀",
         note: "😀a",
+      }),
+    );
+  });
+
+  it("preserves a skipped local time and blocks submission until corrected", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    const form = {
+      ...request,
+      origin: "mrtr" as const,
+      schema: {
+        type: "object",
+        properties: { moment: { type: "string", format: "date-time" } },
+        required: ["moment"],
+      },
+    };
+    const respond = vi.fn().mockResolvedValue(undefined);
+    render(<PlaygroundLocalElicitation requests={[form]} respond={respond} />);
+
+    const input = screen.getByLabelText("moment");
+    fireEvent.change(input, { target: { value: "2027-03-14T02:30" } });
+    expect(input).toHaveValue("2027-03-14T02:30");
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(screen.getByText("moment must be a valid date and time")).toBeInTheDocument();
+    expect(respond).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "2027-03-14T03:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() =>
+      expect(respond).toHaveBeenCalledWith(form, "accept", {
+        moment: "2027-03-14T07:30:00Z",
       }),
     );
   });
