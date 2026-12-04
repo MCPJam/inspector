@@ -165,6 +165,71 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     expect(windows.active("conn-orders")).toBeUndefined();
   });
 
+  it("records its window only from the send, and hands the video over when the window closes", async () => {
+    const env = environment();
+    const startedAt: string[] = [];
+    const videos: unknown[] = [];
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      turnId: "turn-video",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        async openBrowser(args) {
+          const opened = await env.openBrowser(args);
+          const record = opened.driver.recordScreen!.bind(opened.driver);
+          opened.driver.recordScreen = (options) => {
+            void env.journal.read("turn-video").then((entry) => startedAt.push(entry?.state ?? "none"));
+            const real = record(options);
+            return { stop: async () => (await real.stop(), { ok: false, reason: "stopped in a test" }) };
+          };
+          return opened;
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      video: true,
+      onVideo: (video) => videos.push(video),
+    });
+    expect(result.ok).toBe(true);
+    expect(startedAt).toEqual(["sending"]);
+    expect(videos).toEqual([{ ok: false, reason: "stopped in a test" }]);
+  });
+
+  it("runs the turn when its browser can't record, and says why there is no video", async () => {
+    const env = environment();
+    const videos: unknown[] = [];
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        async openBrowser(args) {
+          const opened = await env.openBrowser(args);
+          return { driver: { ...opened.driver, recordScreen: undefined }, close: opened.close };
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      video: true,
+      onVideo: (video) => videos.push(video),
+    });
+    expect(result.ok).toBe(true);
+    expect(videos).toEqual([{ ok: false, reason: "This browser can't record the vendor's page." }]);
+  });
+
   it("waits for another run's turn on the same connector, then runs", async () => {
     // Two compared runs, or two Playground panes, on one account and server.
     windows.open({ connectorId: "conn-orders", runId: "run-0", turnId: "other-turn", approve: async () => ({ allow: true }) });

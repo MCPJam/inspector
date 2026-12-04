@@ -65,6 +65,7 @@ import type { WebClientEnvironment, WebTurnOutcome } from "./web-client-environm
 import { matchWebToolCalls, type WebToolCall } from "./web-client-trace.js";
 import { captureReplyEvidence, type WebTurnEvidence } from "./evidence/capture.js";
 import { watchTurnCalls, type TurnCall } from "./turn-calls.js";
+import type { ScreenRecording, ScreenRecordingResult } from "../../utils/harness/real-ui/screen-recording.js";
 
 /** The approval this turn applies, from the turn's policy (`turnApprovalPolicy`). */
 export type WebTurnApproval = {
@@ -117,6 +118,12 @@ export type WebClientTurnInput = {
    * steps on the vendor's App: the result's `held` closes them. Off by default.
    */
   holdForSteps?: boolean;
+  /**
+   * Record the turn's window from the send until it closes, held or not, and
+   * hand the video, or why there is none, to `onVideo`. Off by default.
+   */
+  video?: boolean;
+  onVideo?: (result: ScreenRecordingResult) => void;
 };
 
 /** A finished turn whose browser and windows stay open for an eval's steps. */
@@ -293,6 +300,7 @@ export async function runWebClientTurn(
   const opened: string[] = [];
   let browser: Awaited<ReturnType<WebClientEnvironment["openBrowser"]>> | undefined;
   let held: HeldWebTurn | undefined;
+  let recording: ScreenRecording | undefined;
   let webAccountId: string | undefined;
   const blocked: HarnessPolicyBlockRecord[] = [];
   const wireCalls = (conversation: Parameters<typeof matchWebToolCalls>[0]["conversation"]) =>
@@ -342,6 +350,7 @@ export async function runWebClientTurn(
       ...(input.signal ? { signal: input.signal } : {}),
       waitUntil,
     });
+    const turnDriver = browser.driver;
     const page = await driveRealUiTurn({
       module,
       driver: browser.driver,
@@ -353,6 +362,7 @@ export async function runWebClientTurn(
       ...(input.stepTimeoutMs ? { stepTimeoutMs: input.stepTimeoutMs } : {}),
       ...(input.replyTimeoutMs ? { replyTimeoutMs: input.replyTimeoutMs } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.video ? { beforeSend: () => startVideo(turnDriver) } : {}),
     });
     try {
       input.onReply?.({ replyText: page.conversation.replyText, toolCalls: wireCalls(page.conversation.toolCalls) });
@@ -499,8 +509,34 @@ export async function runWebClientTurn(
     }
   }
 
+  /** From the send, keeping only frames the module lets be captured. */
+  function startVideo(driver: PageDriver) {
+    if (!driver.recordScreen) {
+      input.onVideo?.({ ok: false, reason: "This browser can't record the vendor's page." });
+      return;
+    }
+    recording = driver.recordScreen({ keepFrame: () => module.captureSafe(driver) });
+  }
+
+  /** Ends the video before the browser closes, and hands it over. Never throws. */
+  async function stopVideo() {
+    const open = recording;
+    recording = undefined;
+    if (!open) return;
+    const result = await open.stop();
+    try {
+      input.onVideo?.(result);
+    } catch (error) {
+      logger.warn("[web-clients] the turn's video could not be handed over", {
+        runtimeId: input.runtimeId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   /** Closes this turn's windows and browser, whichever way it ended; the browser closes either way. */
   async function closeAll() {
+    await stopVideo();
     const open = browser;
     browser = undefined;
     try {
