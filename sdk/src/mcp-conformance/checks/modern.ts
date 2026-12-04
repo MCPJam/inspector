@@ -2943,6 +2943,15 @@ async function runModernCheck(
       return await runParamHeaderBase64Check(meta, startedAt, {
         fixtures: ctx.config.fixtures.toolCalls,
         inputSchema: (name) => toolInputSchema(ctx, state, name),
+        listingComplete: async () => {
+          try {
+            const walk = await walkToolsOnce(ctx, state);
+            return walk.termination === "complete" && !walk.malformedPage;
+          } catch {
+            // A listing that could not be read is not a complete one.
+            return false;
+          }
+        },
         send: (fixture, paramHeaders) =>
           modernProbe(ctx, {
             id: 8120,

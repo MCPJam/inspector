@@ -59,15 +59,22 @@ const NO_TOOL_CALL =
 const NO_ENCODED_VALUE =
   'None of the given tool calls sends an Mcp-Param value that needs Base64 (a non-ASCII letter, a control character, leading or trailing spaces, or text that looks like =?base64?…?=), so there is no encoded header to send. To run this check, give an x-mcp-header argument a value like "ñ".';
 
-/** The first fixture that mirrors a value a client must send in Base64. */
+/**
+ * The first fixture that mirrors a value a client must send in Base64, and
+ * the fixtures whose tool the run found no schema for.
+ */
 async function findEncodedProbe(
   fixtures: readonly ParamHeaderToolCall[],
   inputSchema: (toolName: string) => Promise<unknown>
-): Promise<EncodedProbe | undefined> {
+): Promise<{ probe?: EncodedProbe; unknown: string[] }> {
+  const unknown: string[] = [];
   for (const fixture of fixtures) {
-    const scan = scanXMcpHeaderDeclarations(
-      await inputSchema(fixture.toolName)
-    );
+    const schema = await inputSchema(fixture.toolName);
+    if (schema === undefined) {
+      unknown.push(fixture.toolName);
+      continue;
+    }
+    const scan = scanXMcpHeaderDeclarations(schema);
     if (!scan.valid) continue;
     const args = fixture.arguments ?? {};
     for (const declaration of scan.declarations) {
@@ -75,7 +82,7 @@ async function findEncodedProbe(
       if (!entry) continue;
       const decoded = decodeMcpHeaderValue(entry[1]);
       if (!decoded.encoded) continue;
-      return {
+      const probe = {
         fixture,
         paramHeaders: buildMcpParamHeaders(scan.declarations, args),
         header: entry[0],
@@ -83,9 +90,10 @@ async function findEncodedProbe(
         decoded: decoded.value,
         argument: declaration.path.join("."),
       };
+      return { probe, unknown };
     }
   }
-  return undefined;
+  return { unknown };
 }
 
 export async function runParamHeaderBase64Check(
@@ -95,6 +103,8 @@ export async function runParamHeaderBase64Check(
     fixtures: readonly ParamHeaderToolCall[];
     /** The tool's declared `inputSchema`, or undefined when it is unknown. */
     inputSchema: (toolName: string) => Promise<unknown>;
+    /** Whether the run read the whole tools listing. */
+    listingComplete: () => Promise<boolean>;
     /** Sends the call with these `Mcp-Param-*` headers. */
     send: (
       fixture: ParamHeaderToolCall,
@@ -105,7 +115,19 @@ export async function runParamHeaderBase64Check(
   if (deps.fixtures.length === 0) {
     return notApplicableResult(meta, NO_TOOL_CALL);
   }
-  const probe = await findEncodedProbe(deps.fixtures, deps.inputSchema);
+  const { probe, unknown } = await findEncodedProbe(
+    deps.fixtures,
+    deps.inputSchema
+  );
+  // A tool missing from a listing that was not read to the end may still
+  // mirror an argument, so the rule went unchecked rather than not applying.
+  if (!probe && unknown.length > 0 && !(await deps.listingComplete())) {
+    return couldNotRunResult(
+      meta,
+      `The tools listing could not be read to the end, so whether ${unknown.join(", ")} mirrors an argument into an Mcp-Param header is unknown.`,
+      { toolCalls: deps.fixtures.map((fixture) => fixture.toolName) }
+    );
+  }
   if (!probe) {
     return notApplicableResult(meta, NO_ENCODED_VALUE, {
       toolCalls: deps.fixtures.map((fixture) => fixture.toolName),

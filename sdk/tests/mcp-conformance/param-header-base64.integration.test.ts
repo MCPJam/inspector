@@ -150,6 +150,19 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
     expect(calls(log)).toEqual([]);
   });
 
+  it.each(["malformed", "unreachable"] as const)(
+    "could not run when the tools listing is %s, so the header is unknown",
+    async (how) => {
+      const { check, log } = await run({
+        server: { brokenListing: { nth: 1, how } },
+        toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+      });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.error?.message).toContain("tools listing");
+      expect(calls(log)).toEqual([]);
+    }
+  );
+
   it("W1: could not run behind a login wall", async () => {
     const { check } = await run({
       status: 401,
