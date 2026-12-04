@@ -99,6 +99,7 @@ import { MCP_TASKS_EXTENSION_ID } from "../../mcp-client-manager/tasks-dispatch.
 import {
   runResultTypeCheck,
   runResultTypeKnownCheck,
+  seenResultTypeFailure,
 } from "./result-type.js";
 import {
   templateMayMatch,
@@ -537,6 +538,8 @@ interface ModernRunState {
    * per fixture is enough for both.
    */
   toolFixturesSentDeclaringTasks?: boolean;
+  /** The cacheable results got so far, kept when a later request fails. */
+  cacheableSeen?: Array<{ method: string; result: RawHttpResult }>;
 }
 
 /** One raw `tools/list` walk, recorded like every other probe. */
@@ -792,6 +795,7 @@ async function collectCacheableResults(
   const collected: Array<{ method: string; result: RawHttpResult }> = [
     { method: "server/discover", result: discover },
   ];
+  state.cacheableSeen = collected;
 
   // Check 23 still needs the raw discriminator when the discovery reply is invalid.
   // Its capabilities cannot be used to select follow-up requests.
@@ -3186,24 +3190,27 @@ export async function runModernChecks(
         continue;
       }
       // A request the run's timer ended, or one that never reached the
-      // server, leaves the resultType unseen; it does not show a wrong one.
-      if (RESULT_TYPE_CHECK_IDS.has(id) && isUnansweredRequest(error)) {
+      // server, leaves its resultType unseen; it does not show a wrong one.
+      // A wrong value in the results got before it still fails.
+      const unreachable = isUnreachable(error);
+      if (
+        RESULT_TYPE_CHECK_IDS.has(id) &&
+        (unreachable || isUnansweredRequest(error))
+      ) {
+        const meta = MODERN_CHECK_METADATA[id];
         const timeout = ctx.config.checkTimeout;
         results.push(
-          couldNotRunResult(
-            MODERN_CHECK_METADATA[id],
-            checkTimedOutMessage(timeout),
-            checkTimedOutDetails(timeout)
-          )
-        );
-        continue;
-      }
-      if (RESULT_TYPE_CHECK_IDS.has(id) && isUnreachable(error)) {
-        results.push(
-          couldNotRunResult(
-            MODERN_CHECK_METADATA[id],
-            `The server could not be reached, so no result was seen: ${errorMessage(error)}`
-          )
+          seenResultTypeFailure(id, meta, state.cacheableSeen, startedAt) ??
+            (unreachable
+              ? couldNotRunResult(
+                  meta,
+                  `The server could not be reached, so no result was seen: ${errorMessage(error)}`
+                )
+              : couldNotRunResult(
+                  meta,
+                  checkTimedOutMessage(timeout),
+                  checkTimedOutDetails(timeout)
+                ))
         );
         continue;
       }

@@ -271,6 +271,40 @@ describe("S041 grades the resultType value (2026-07-28)", () => {
     }
   });
 
+  it.each([
+    ["partial", "failed", "could-not-run"],
+    [undefined, "could-not-run", "failed"],
+    ["complete", "could-not-run", "could-not-run"],
+  ] as const)(
+    "grades the results got before a later list cannot be reached (tools/list resultType %s)",
+    async (toolsResultType, known, present) => {
+      const handler = createFixtureHandler();
+      const result = await new MCPConformanceTest({
+        serverUrl: "http://localhost/mcp",
+        protocolVersion: "2026-07-28",
+        checkIds: [ID, PRESENT],
+        readinessIds: [],
+        checkTimeout: 2_000,
+        fetchFn: async (input, init) => {
+          const request = new Request(input, init);
+          const method = request.headers.get("Mcp-Method");
+          if (method === "prompts/list") throw new TypeError("fetch failed");
+          const response = await handler.fetch(request);
+          if (method !== "tools/list") return response;
+          const body = await response.json();
+          if (toolsResultType === undefined) delete body.result.resultType;
+          else body.result.resultType = toolsResultType;
+          return Response.json(body, { headers: response.headers });
+        },
+      }).run();
+      expect(verdict(byId(result.checks, ID)), ID).toBe(known);
+      expect(verdict(byId(result.checks, PRESENT)), PRESENT).toBe(present);
+      if (known === "failed") {
+        expect(byId(result.checks, ID).error?.message).toContain('tools/list: "partial"');
+      }
+    }
+  );
+
   it("W1: could not run behind a login wall", async () => {
     const { check } = await run({ status: 401 });
     expect(verdict(check)).toBe("could-not-run");

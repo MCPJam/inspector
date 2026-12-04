@@ -177,6 +177,25 @@ export function runResultTypeKnownCheck(
   return passedResult(meta, Date.now() - startedAt, details);
 }
 
+/**
+ * When a later request got no answer: the failure the results got before it
+ * already show, if any. Without one the check could not run, since the
+ * unseen result may hold the problem.
+ */
+export function seenResultTypeFailure(
+  id: string,
+  meta: CheckMetadata,
+  probes: Array<{ method: string; result: RawHttpResult }> | undefined,
+  startedAt: number
+): MCPCheckResult | undefined {
+  if (!probes?.length) return undefined;
+  const graded =
+    id === "modern-result-type-known"
+      ? runResultTypeKnownCheck(meta, probes, startedAt)
+      : runResultTypeCheck(meta, probes, startedAt);
+  return graded.status === "failed" ? graded : undefined;
+}
+
 /** A `resultType` as shown in the details: strings as they are, else JSON. */
 function shownResultType(value: unknown): string {
   if (typeof value === "string") return value;
