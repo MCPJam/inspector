@@ -154,6 +154,12 @@ describe("Cursor Eval native session continuity", () => {
       ...(evalRunId ? { evalRunId } : {}),
       evalHostConfigId: "host-config-1",
       harnessSandboxBinding: { sandboxRowId: "row-1", sandboxId: "sandbox-1" },
+      selectedServers: ["receipts"],
+      harnessMcpProxy: {
+        plane: "web-authorized",
+        mode: "direct",
+        publicBaseUrl: "https://inspector.test",
+      },
       prompt: "first prompt",
     });
     const owner = {
@@ -194,6 +200,7 @@ describe("Cursor Eval native session continuity", () => {
       expect(runAssistantTurnMock).toHaveBeenNthCalledWith(turn.promptIndex + 1,
         expect.objectContaining({
           sourceType: "eval",
+          selectedServerIds: ["receipts"],
           evalRequireResume: turn.promptIndex === 1,
           messages: [{ role: "user", content: turn.prompt }],
         }),
@@ -205,6 +212,65 @@ describe("Cursor Eval native session continuity", () => {
     expect(params.acc.traceMessageHistory.map((message) =>
       params.acc.traceMessagePromptIndices?.get(message),
     )).toEqual([0, 0, 1, 1]);
+  });
+
+  it("replays both prompts for local Cursor with a selected MCP server", async () => {
+    commitHarnessSessionStateMock.mockClear();
+    runAssistantTurnMock.mockClear();
+    const params = baseParams({
+      projectId: "project-1",
+      harness: "cursor",
+      modelId: "cursor/composer-2.5",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1",
+      harnessExecutionTarget: {
+        kind: "local-native",
+        workspaceGrantId: "grant-1",
+        runtimeId: "runtime-1",
+        machineId: "machine-1",
+        permissionProfile: "read-only",
+        policyVersion: "test-policy",
+        grantToken: "test-grant",
+        actingUserId: "user-1",
+      },
+      selectedServers: ["receipts"],
+      harnessMcpProxy: {
+        plane: "web-authorized",
+        mode: "direct",
+        publicBaseUrl: "https://inspector.test",
+      },
+      prompt: "Write a receipt",
+    });
+    runAssistantTurnMock
+      .mockImplementationOnce(async (options) => completedAssistantTurnResult(options))
+      .mockImplementationOnce(async (options) => completedAssistantTurnResult(options));
+
+    const first = await driveHostedEvalTurn(params);
+    const second = await driveHostedEvalTurn({
+      ...params,
+      promptIndex: 1,
+      prompt: "Recall the receipt",
+    });
+
+    expect(first.kind).toBe("completed");
+    expect(second.kind).toBe("completed");
+    expect(runAssistantTurnMock).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      selectedServerIds: ["receipts"],
+      evalRequireResume: false,
+      messages: [{ role: "user", content: "Write a receipt" }],
+    }));
+    expect(runAssistantTurnMock).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      harnessExecutionTarget: params.harnessExecutionTarget,
+      selectedServerIds: ["receipts"],
+      evalRequireResume: false,
+      messages: [
+        { role: "user", content: "Write a receipt" },
+        { role: "assistant", content: "done" },
+        { role: "user", content: "Recall the receipt" },
+      ],
+    }));
+    expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
   });
 });
 

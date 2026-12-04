@@ -70,6 +70,7 @@ import { runUnifiedAssistantTurn } from "../../utils/turn-execution.js";
 import {
   commitEvalHarnessTurnCheckpoint,
   createEvalHarnessOwnerRef,
+  deferCursorEvalContinuity,
 } from "../../utils/harness/eval-harness-continuity.js";
 import {
   getHarnessAdapter,
@@ -627,6 +628,8 @@ export async function driveHostedEvalTurn(
     params.harness !== undefined &&
     isHarnessId(params.harness) &&
     getHarnessAdapter(params.harness).mcpNativeDelivery !== "web-connector";
+  const latestPromptOnlyInput =
+    nativeSdkHarness && !deferCursorEvalContinuity(params.harness, params);
   const pinned = acc.pendingNativeToolResults?.splice(0) ?? [];
   const pinnedStatuses = acc.pendingNativeStatusMessages?.splice(0) ?? [];
   const pinnedContext = [
@@ -642,7 +645,7 @@ export async function driveHostedEvalTurn(
     ? [...pinnedContext, { type: "text" as const, text: params.prompt }]
     : params.prompt;
   const inputMessages: ModelMessage[] =
-    nativeSdkHarness
+    latestPromptOnlyInput
       ? [{ role: "user", content: nativePrompt }]
       : [...acc.messageHistory];
 
@@ -1000,7 +1003,7 @@ export async function driveHostedEvalTurn(
                       ? { evalHostConfigId: params.evalHostConfigId }
                       : {}),
                     evalRequireResume:
-                      nativeSdkHarness &&
+                      latestPromptOnlyInput &&
                       params.evalExecutionAttemptId !== undefined &&
                       params.acc.committedNativeCheckpointAttemptId ===
                         params.evalExecutionAttemptId,
@@ -1137,7 +1140,7 @@ export async function driveHostedEvalTurn(
   // holds would leave the persisted trace unprovenanced while the in-memory
   // one looked right.
   const engineSpans = (turnResult.turnTrace?.spans ?? []).map((span) =>
-    nativeSdkHarness
+    latestPromptOnlyInput
       ? { ...span, promptIndex: params.promptIndex }
       : span,
   );
@@ -1305,7 +1308,7 @@ export async function driveHostedEvalTurn(
     );
   }
 
-  if (nativeSdkHarness && params.evalIterationId && params.harness) {
+  if (latestPromptOnlyInput && params.evalIterationId && params.harness) {
     try {
       const expectedOwner = createEvalHarnessOwnerRef({
         projectId: params.projectId,

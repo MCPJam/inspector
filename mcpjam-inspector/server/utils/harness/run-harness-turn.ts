@@ -80,6 +80,7 @@ import {
   requiredEvalNativeSessionId,
   evalHarnessCommitOwner,
   evalHarnessOwnerForTurn,
+  deferCursorEvalContinuity,
 } from "./eval-harness-continuity.js";
 export { toToolResultOutput } from "./tool-result-output.js";
 import {
@@ -1868,6 +1869,11 @@ export async function runHarnessTurn(
       }
       const enhancedApps = mcpPlan.forwardingKind === "profiled";
       const useNativeForwarding = mcpPlan.forwardingKind !== undefined;
+      const cursorEvalContinuityDeferred =
+        sourceType === "eval" &&
+        deferCursorEvalContinuity(harnessAdapter.id, options);
+      const evalContinuitySourceType = cursorEvalContinuityDeferred ? undefined : sourceType;
+      const evalRequireResume = options.evalRequireResume && !cursorEvalContinuityDeferred;
       assertHarnessMcpDiscoveryGate({
         required: options.requireNativeToolDiscovery, plan: mcpPlan, harnessId: harnessAdapter.id,
         pinnedRuntimeVersion: harnessAdapter.pinnedRuntimeVersion, adapterVersion: forwardingRuntime?.configurationVersion,
@@ -2260,7 +2266,7 @@ export async function runHarnessTurn(
         ? warmHarnessRuntimeFingerprint(sessionConfiguration)
         : approvalConfiguration;
       const evalOwner = evalHarnessOwnerForTurn(
-        sourceType,
+        evalContinuitySourceType,
         options,
         harnessAdapter.id,
         modelId,
@@ -2312,7 +2318,7 @@ export async function runHarnessTurn(
       let settledScopeHandoff = false;
       let decided: DecidedCall[] | undefined;
       assertEvalHarnessClaimIdentity({
-        sourceType,
+        sourceType: evalContinuitySourceType,
         evalIterationId,
         projectId,
         authHeader,
@@ -2456,7 +2462,7 @@ export async function runHarnessTurn(
             });
               });
           assertEvalResumeCheckpoint(
-            ownerType === "eval-case" && options.evalRequireResume === true,
+            ownerType === "eval-case" && evalRequireResume === true,
             continuity.state,
           );
           if (warmAgentPilot && !claim.supportsApprovalFence) {
@@ -3143,7 +3149,7 @@ export async function runHarnessTurn(
       // Hosted boxes start the CLI without its non-essential traffic; a local
       // run keeps the person's own CLI settings.
       const nativeResumeId = requiredEvalNativeSessionId(
-        sourceType === "eval" && options.evalRequireResume === true,
+        evalContinuitySourceType === "eval" && evalRequireResume === true,
         harnessAdapter.id,
         continuity?.state,
       );
@@ -3609,7 +3615,7 @@ export async function runHarnessTurn(
         ? continuity?.state ?? undefined
         : undefined;
       assertEvalResumeCheckpoint(
-        sourceType === "eval" && options.evalRequireResume === true,
+        evalContinuitySourceType === "eval" && evalRequireResume === true,
         resumable,
       );
       // Categorical reason to surface to the client (never a raw sandbox id).
@@ -3700,7 +3706,7 @@ export async function runHarnessTurn(
       } else if (resumable) {
         try {
           const retainEvalBridge =
-            sourceType === "eval" && options.evalRequireResume === true &&
+            evalContinuitySourceType === "eval" && evalRequireResume === true &&
             !localPrepared;
           session = await agent.createSession({
             sessionId: resumable.harnessSessionId,
@@ -3719,8 +3725,8 @@ export async function runHarnessTurn(
           // Preparation has already bound the local gateway and state directory
           // to this identity. Never fall back to an unrelated SDK-generated id.
           assertEvalNativeResumeFailure(
-            sourceType,
-            options.evalRequireResume,
+            evalContinuitySourceType,
+            evalRequireResume,
           );
           if (localPrepared || externalAccountAuth) throw resumeErr;
           logger.warn("[harness] resume failed; starting fresh", {
@@ -5125,7 +5131,15 @@ export async function runHarnessTurn(
                 }
               }
             }
-          } else if (!managedHandoffUncommitted && continuity && !aborted && !runSucceeded && session.hasUnfinishedTurn()) {
+          } else if (
+            !managedHandoffUncommitted &&
+            continuity &&
+            !aborted &&
+            !runSucceeded &&
+            // A session with an unconfirmed login clear must be destroyed.
+            !credentialCleanupError &&
+            session.hasUnfinishedTurn()
+          ) {
             suspensionStarted = true;
             failedSuspensionUncommitted = true;
             suspendedState = await session.suspendTurn();
