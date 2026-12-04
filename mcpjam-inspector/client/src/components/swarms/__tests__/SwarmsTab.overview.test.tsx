@@ -764,7 +764,7 @@ describe("Overview — history and report", () => {
     const newest = within(rows[0]!);
     expect(newest.getByText("Asana")).toBeTruthy();
     expect(newest.getAllByText("Nov 18")).toHaveLength(1);
-    expect(newest.getByText("20 sessions")).toBeTruthy();
+    expect(newest.getByText("20/20 sessions completed")).toBeTruthy();
     expect(newest.getByText("Persona One")).toBeTruthy();
     expect(newest.getByText("Persona Two")).toBeTruthy();
     expect(newest.getByTitle("Claude, Cursor")).toBeTruthy();
@@ -773,11 +773,35 @@ describe("Overview — history and report", () => {
 
     const report = within(screen.getByTestId("swarm-overview-report"));
     expect(report.getByRole("heading", { name: "Asana" })).toBeTruthy();
-    expect(report.getByText("20/20 complete")).toBeTruthy();
+    expect(report.getByText("20/20 completed")).toBeTruthy();
+    expect(report.getByText("7/10 passed")).toBeTruthy();
     expect(report.getByRole("heading", { name: "Findings" })).toBeTruthy();
     expect(report.getByRole("heading", { name: "Session flow" })).toBeTruthy();
     expect(report.queryByText("Choose a persona")).toBeNull();
     expect(report.queryByText("Server account")).toBeNull();
+  });
+
+  it("shows a completed session and a failed goal grade as separate counts", async () => {
+    const deniedRun: SwarmOverviewRun = {
+      ...overview.runs[2]!,
+      status: "completed",
+      summary: { total: 1, succeeded: 1, failed: 0, rateLimited: 0 },
+      goalScoreSummary: { gradedCount: 1, passedCount: 0, avgScore: 0.72 },
+    };
+    overviewData = {
+      ...overview,
+      runs: [deniedRun],
+      swarmRuns: overviewSwarmRuns([deniedRun]),
+    };
+    renderTab();
+
+    const history = within(await screen.findByTestId("swarm-overview-run-row"));
+    expect(history.getByText("1/1 sessions completed")).toBeTruthy();
+    const report = within(screen.getByTestId("swarm-overview-report"));
+    expect(report.getByText("Session execution")).toBeTruthy();
+    expect(report.getByText("1/1 completed")).toBeTruthy();
+    expect(report.getByText("Goal judge")).toBeTruthy();
+    expect(report.getByText("0/1 passed")).toBeTruthy();
   });
 
   it("narrows by search and restores history when filters are cleared", async () => {
@@ -819,7 +843,8 @@ describe("Overview — history and report", () => {
     fireEvent.click(waveRow("run-1"));
     expect(window.location.pathname).toBe("/swarms");
     expect(screen.getByRole("heading", { name: "Linear" })).toBeTruthy();
-    expect(screen.getByText("12/15 complete")).toBeTruthy();
+    const report = within(screen.getByTestId("swarm-overview-report"));
+    expect(report.getByText("12/15 completed")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open full swarm" }));
     expect(window.location.pathname).toBe("/swarms/run-1");
   });
@@ -1674,7 +1699,7 @@ describe("Swarm run state and navigation", () => {
     renderTab();
     await screen.findByTestId("swarm-overview-runs");
     expect(within(waveRow("sr_wave")).getByText("Running")).toBeTruthy();
-    expect(within(waveRow("run-1")).getByText("12 sessions")).toBeTruthy();
+    expect(within(waveRow("run-1")).getByText("12/15 sessions completed")).toBeTruthy();
     expect(within(waveRow("run-1")).queryByText("Completed with issues")).toBeNull();
   });
 
@@ -1846,7 +1871,7 @@ describe("Swarm run page and Overview — read from the server", () => {
     const starting = within(rows()[0]!);
     expect(starting.getByText("Swarm")).toBeTruthy();
     expect(starting.getByText("Running")).toBeTruthy();
-    expect(starting.getByText("0 sessions")).toBeTruthy();
+    expect(starting.queryByText(/sessions completed/)).toBeNull();
     fireEvent.click(rows()[0]!);
     fireEvent.click(await screen.findByRole("button", { name: "Open full swarm" }));
     expect(window.location.pathname).toBe("/swarms/sr_starting");
@@ -1873,7 +1898,7 @@ describe("Swarm run page and Overview — read from the server", () => {
     await screen.findByTestId("swarm-overview-runs");
 
     expect(rows()).toHaveLength(2);
-    expect(within(waveRow("sr_both")).getByText("14 sessions")).toBeTruthy();
+    expect(within(waveRow("sr_both")).getByText("14/17 sessions completed")).toBeTruthy();
   });
 
   it("names an Overview swarm run for the swarm it was launched for", async () => {

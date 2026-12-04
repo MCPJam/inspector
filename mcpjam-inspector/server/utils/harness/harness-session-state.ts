@@ -278,6 +278,7 @@ export async function claimHarnessSessionState(args: {
    *  backend reuses the stored hash (no resume churn). "" means an empty project. */
   skillsHash?: string;
   leaseId: string;
+  localStoppedProofHash?: string;
   leasedBy: string;
   leaseTtlMs: number;
   bearer: string;
@@ -294,6 +295,7 @@ export async function claimHarnessSessionState(args: {
       runtimeFingerprint: args.runtimeFingerprint,
       ...(args.skillsHash !== undefined ? { skillsHash: args.skillsHash } : {}),
       leaseId: args.leaseId,
+      ...(args.localStoppedProofHash ? { localStoppedProofHash: args.localStoppedProofHash } : {}),
       leasedBy: args.leasedBy,
       leaseTtlMs: args.leaseTtlMs,
       ...(args.requestId ? { requestId: args.requestId } : {}),
@@ -384,6 +386,31 @@ export async function releaseHarnessSessionState(args: {
   if (!res.ok) {
     logger.warn("[harness-session-state] release failed", { error: res.error });
   }
+}
+
+export async function settleStoppedHarnessLease(args: {
+  owner: HarnessOwnerRef;
+  leaseId: string;
+  requestId: string;
+  sessionDocId: string;
+  proof: string;
+  bearer: string;
+  signal: AbortSignal;
+}): Promise<boolean> {
+  const result = await postSessionState(
+    "settle-stopped",
+    args.bearer,
+    {
+      ...args.owner, leaseId: args.leaseId, requestId: args.requestId,
+      sessionDocId: args.sessionDocId, proof: args.proof,
+    },
+    args.signal,
+  );
+  if (result.ok && result.payload.settled === true) return true;
+  logger.warn("[harness-session-state] stopped lease settlement unacknowledged", {
+    status: result.ok ? 502 : result.status,
+  });
+  return false;
 }
 
 /** One server a session-handle turn binds, with the policy digest its envelope carries. */

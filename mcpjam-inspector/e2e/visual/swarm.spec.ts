@@ -24,7 +24,18 @@ for (const theme of ["light", "dark"] as const) {
       await expect(
         page.getByRole("heading", { name: "Weather Tools", exact: true }),
       ).toBeVisible();
-      if (screen === "swarm-personas") {
+      if (screen === "swarm-overview") {
+        const report = page.getByTestId("swarm-overview-report");
+        await expect(
+          report.getByText("3/3 completed", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          report.getByText("2/3 passed", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByText("3/3 sessions completed", { exact: true }),
+        ).toBeVisible();
+      } else if (screen === "swarm-personas") {
         await page
           .getByRole("button", { name: "Personas", exact: true })
           .click();

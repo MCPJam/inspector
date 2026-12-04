@@ -22,6 +22,11 @@ import {
   releaseHarnessSessionState,
 } from "../harness-session-state.js";
 
+vi.mock("../../../config.js", async (original) => ({
+  ...(await original<typeof import("../../../config.js")>()),
+  get HOSTED_MODE() { return process.env.VITE_MCPJAM_HOSTED_MODE === "true"; },
+}));
+
 const harnessState = vi.hoisted(() => ({
   streamParts: [] as Array<Record<string, unknown> & { type?: string }>,
   afterPart: undefined as (() => void | Promise<void>) | undefined,
@@ -1180,6 +1185,37 @@ describe("runHarnessTurn hosted resume", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([true, false])("binds a hosted retry lease only for a settled Stop (settled=%s)", async (settled) => {
+    const abort = new AbortController();
+    vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
+      ok: true, leaseId: "lease-1", laneId: "stop-lane",
+      stateVersion: 1, state: null, fingerprintChanged: false,
+    });
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "write-call", toolName: "write", input: {} },
+      ...(settled ? [{
+        type: "tool-result", toolCallId: "write-call", toolName: "write",
+        result: { content: [{ type: "text", text: "committed" }] },
+      }] : []),
+      { type: "text-delta", delta: "I saw the tool." },
+    ];
+    let remaining = harnessState.streamParts.length;
+    harnessState.afterPart = () => { if (--remaining === 0) abort.abort(); };
+    const onConversationComplete = vi.fn<HarnessTurnCompletion>(async () => ({
+      outcome: "failed", failureKind: "http_error", status: 401,
+      retryHandle: `${HOSTED_PERSIST_RETRY_PREFIX}ticket-1`,
+    }));
+    const result = await runHarnessTurn(hostedTurnOptions({
+      abortSignal: abort.signal, harnessStartupRequestId: "stopped-write",
+      onConversationComplete,
+    }), "ui");
+    await readHostedResponse(result);
+    expect(onConversationComplete).toHaveBeenCalledOnce();
+    const [ , trace, , , binding] = onConversationComplete.mock.calls[0]!;
+    expect(trace).toMatchObject({ turnId: "stopped-write", finishReason: "interrupted" });
+    expect(binding).toEqual(settled ? { laneId: "stop-lane", leaseId: firstHarnessClaim().leaseId } : undefined);
   });
 
 });

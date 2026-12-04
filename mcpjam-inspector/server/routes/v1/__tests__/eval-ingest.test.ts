@@ -76,6 +76,25 @@ describe("v1 eval-ingest proxies", () => {
     expect(fetchMock.mock.calls[0]).toBeDefined();
   });
 
+  it.each(["start-run", "pay-iteration"])("forwards %s rate-limit headers", async (operation) => {
+    const headers = {
+      "Retry-After": "2",
+      "X-RateLimit-Limit": "10",
+      "X-RateLimit-Remaining": "0",
+      "X-RateLimit-Reset": "1",
+      "X-MCPJam-RateLimit-Reason": "org-rate",
+    };
+    const body = { code: "RATE_LIMITED", message: "Too many requests. Wait and try again." };
+    global.fetch = vi.fn(async () => Response.json(body, { status: 429, headers }));
+    const response = await request(makeApp(), `/api/v1/projects/default/eval-ingest/${operation}`, "{}");
+    expect(response.status).toBe(429);
+    expect(await response.json()).toEqual(body);
+    for (const [header, value] of Object.entries(headers)) {
+      expect(response.headers.get(header)).toBe(value);
+      expect(response.headers.get("Access-Control-Expose-Headers")).toContain(header);
+    }
+  });
+
   it("forwards the body to the backend ingest route and passes the response through", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       backendResponse(200, {

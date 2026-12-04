@@ -420,9 +420,11 @@ function History({
                     {row.heading}
                   </span>
                   {row.date && <span className="shrink-0 text-sm text-foreground/75">{row.date}</span>}
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {row.totals.succeeded} {row.totals.succeeded === 1 ? "session" : "sessions"}
-                  </span>
+                  {row.totals.total > 0 && (
+                    <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                      {row.totals.succeeded}/{row.totals.total} sessions completed
+                    </span>
+                  )}
                   {(row.wave.state === "running" || row.wave.state === "launching") && (
                     <span className="text-xs text-muted-foreground">Running</span>
                   )}
