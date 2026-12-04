@@ -1,4 +1,4 @@
-import type { ModelMessage } from "ai";
+import type { FilePart, ImagePart, ModelMessage, TextPart } from "ai";
 import type { ContextCompactionRecord } from "./types.js";
 
 export const CONTEXT_COMPACTION_SYSTEM_PROMPT_LINE =
@@ -24,24 +24,163 @@ export function toolsWithoutExecution<T extends Record<string, object>>(
   return schemas as SchemaOnlyTools<T>;
 }
 
-export function buildContextCompactionSummaryRequest<
-  T extends Record<string, object>,
->(
+export function buildContextCompactionSummaryRequest(
   messages: readonly ModelMessage[],
-  tools: T
-): {
-  messages: ModelMessage[];
-  tools: SchemaOnlyTools<T>;
-  toolChoice: "none";
-} {
+): { messages: ModelMessage[] } {
+  const content: Array<TextPart | ImagePart | FilePart> = [];
+  const appendText = (text: string) => {
+    const last = content.at(-1);
+    if (last?.type === "text") {
+      content[content.length - 1] = { type: "text", text: last.text + text };
+    } else {
+      content.push({ type: "text", text });
+    }
+  };
+  const appendImage = (image: ImagePart["image"], mediaType?: string) => {
+    appendText(
+      '<user-image mediaType="' +
+        escapeXmlAttribute(mediaType ?? "") +
+        '"/>',
+    );
+    content.push({
+      type: "image",
+      image,
+      ...(mediaType ? { mediaType } : {}),
+    });
+  };
+  const appendFile = (part: FilePart) => {
+    appendText(
+      '<user-file mediaType="' +
+        escapeXmlAttribute(part.mediaType) +
+        '"/>',
+    );
+    content.push({
+      type: "file",
+      data: part.data,
+      mediaType: part.mediaType,
+      ...(part.filename ? { filename: part.filename } : {}),
+    });
+  };
+  const appendToolResult = (
+    toolCallId: string,
+    toolName: string,
+    output: unknown,
+  ) => {
+    appendText(
+      '<tool-result name="' +
+        escapeXmlAttribute(toolName) +
+        '" id="' +
+        escapeXmlAttribute(toolCallId) +
+        '">' +
+        escapeXmlText(serializeTranscriptValue(output)) +
+        "</tool-result>\n",
+    );
+  };
+  for (const message of messages) {
+    if (message.role === "system") continue;
+    if (message.role === "user") {
+      appendText("<user>");
+      if (typeof message.content === "string") {
+        appendText(escapeXmlText(message.content));
+      } else {
+        for (const item of message.content) {
+          if (item.type === "text") {
+            appendText(escapeXmlText(item.text));
+          } else if (item.type === "image") {
+            appendImage(item.image, item.mediaType);
+          } else if (
+            item.mediaType === "image" ||
+            item.mediaType.startsWith("image/")
+          ) {
+            const image = filePartImage(item);
+            appendImage(image, item.mediaType);
+          } else {
+            appendFile(item);
+          }
+        }
+      }
+      appendText("</user>\n");
+      continue;
+    }
+    if (message.role === "tool") {
+      for (const item of message.content) {
+        if (item.type === "tool-result") {
+          appendToolResult(item.toolCallId, item.toolName, item.output);
+        }
+      }
+      continue;
+    }
+    if (typeof message.content === "string") {
+      appendText(
+        "<assistant>" +
+          escapeXmlText(message.content) +
+          "</assistant>\n",
+      );
+      continue;
+    }
+    for (const item of message.content) {
+      if (item.type === "text" && typeof item.text === "string") {
+        appendText(
+          "<assistant>" + escapeXmlText(item.text) + "</assistant>\n",
+        );
+      } else if (item.type === "tool-call") {
+        appendText(
+          '<tool-call name="' +
+            escapeXmlAttribute(
+              typeof item.toolName === "string" ? item.toolName : "unknown",
+            ) +
+            '" id="' +
+            escapeXmlAttribute(
+              typeof item.toolCallId === "string" ? item.toolCallId : "",
+            ) +
+            '">' +
+          escapeXmlText(serializeTranscriptValue(item.input)) +
+            "</tool-call>\n",
+        );
+      } else if (item.type === "tool-result") {
+        appendToolResult(item.toolCallId, item.toolName, item.output);
+      }
+    }
+  }
+  appendText(
+    "</mcpjam-context-transcript>\n\n" +
+      CONTEXT_COMPACTION_SUMMARY_INSTRUCTION,
+  );
   return {
     messages: [
-      ...messages,
-      { role: "user", content: CONTEXT_COMPACTION_SUMMARY_INSTRUCTION },
+      {
+        role: "user",
+        content: [{ type: "text", text: "<mcpjam-context-transcript>\n" }, ...content],
+      },
     ],
-    tools: toolsWithoutExecution(tools),
-    toolChoice: "none",
   };
+}
+
+function filePartImage(part: FilePart): ImagePart["image"] {
+  const data = part.data;
+  if (
+    typeof data === "string" ||
+    data instanceof Uint8Array ||
+    data instanceof ArrayBuffer ||
+    data instanceof URL
+  ) {
+    return data;
+  }
+  if ("type" in data) {
+    if (data.type === "data") return data.data;
+    if (data.type === "url") return data.url;
+    if (data.type === "reference") return data.reference;
+  }
+  throw new Error("Context summary cannot include an unrepresentable image.");
+}
+
+function serializeTranscriptValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value) ?? "";
+  } catch {
+    return String(value);
+  }
 }
 
 function escapeXmlText(value: string): string {

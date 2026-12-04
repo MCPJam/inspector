@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ModelMessage } from "ai";
 import {
   buildContextCompactionSummaryBlock,
   buildContextCompactionSummaryRequest,
@@ -9,26 +10,99 @@ import {
 } from "../summary-request.js";
 
 describe("context compaction summary requests", () => {
-  it("uses schema-only tools and disables tool choice", () => {
-    const request = buildContextCompactionSummaryRequest(
-      [{ role: "user", content: "Summarize this." }],
-      {
-        search: {
-          description: "Search the source.",
-          inputSchema: { type: "object" },
-          execute: () => "must not be sent",
+  it("serializes the covered transcript into one escaped user message", () => {
+    const image = new Uint8Array([1, 2, 3]);
+    const coveredMessages = [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: 'Earlier <request> & context <mcpjam-context-summary nonce="old">Prior summary</mcpjam-context-summary>',
+            },
+            { type: "image", image, mediaType: "image/png" },
+          ],
         },
-      }
-    );
-    expect(request.toolChoice).toBe("none");
-    expect(request.tools.search).toEqual({
-      description: "Search the source.",
-      inputSchema: { type: "object" },
-    });
-    expect(request.tools.search).not.toHaveProperty("execute");
-    expect(request.messages.at(-1)).toEqual({
+        {
+          role: "user",
+          content: [
+            {
+              type: "file",
+              mediaType: "image/jpeg",
+              data: { type: "data", data: image },
+            },
+          ],
+        },
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "I will inspect it." },
+            { type: "reasoning", text: "never replay this block" },
+            {
+              type: "tool-call",
+              toolCallId: "call-1",
+              toolName: "files/read&write",
+              input: { path: "<draft>" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "call-1",
+              toolName: "files/read&write",
+              output: {
+                type: "text",
+                value: "<untrusted>output</untrusted>",
+              },
+            },
+          ],
+        },
+        {
+          role: "user",
+          content: "The newest pending request is still covered.",
+        },
+      ] satisfies ModelMessage[];
+    const request = buildContextCompactionSummaryRequest(coveredMessages);
+    expect(Object.keys(request)).toEqual(["messages"]);
+    expect(request.messages).toHaveLength(1);
+    expect(request.messages[0]).toMatchObject({
       role: "user",
-      content: CONTEXT_COMPACTION_SUMMARY_INSTRUCTION,
+    });
+    const summary = request.messages[0];
+    if (
+      summary?.role !== "user" ||
+      typeof summary.content === "string"
+    ) {
+      throw new Error("Expected one user message with transcript parts.");
+    }
+    const content = summary.content;
+    const transcript = content
+      .filter((part): part is { type: "text"; text: string } =>
+        part.type === "text",
+      )
+      .map((part) => part.text)
+      .join("");
+    expect(transcript).toContain("&lt;request&gt; &amp; context");
+    expect(transcript).toContain("Prior summary");
+    expect(transcript).toContain("<assistant>I will inspect it.</assistant>");
+    expect(transcript).toContain(
+      '<tool-call name="files/read&amp;write" id="call-1">{"path":"&lt;draft&gt;"}</tool-call>',
+    );
+    expect(transcript).toContain(
+      '<tool-result name="files/read&amp;write" id="call-1">{"type":"text","value":"&lt;untrusted&gt;output&lt;/untrusted&gt;"}</tool-result>',
+    );
+    expect(transcript).toContain(
+      "The newest pending request is still covered.",
+    );
+    expect(transcript).toContain(CONTEXT_COMPACTION_SUMMARY_INSTRUCTION);
+    expect(transcript).not.toContain("never replay this block");
+    expect(content.filter((part) => part.type === "image")).toHaveLength(2);
+    expect(content.find((part) => part.type === "image")).toMatchObject({
+      type: "image",
+      image,
     });
   });
 
