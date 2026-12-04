@@ -29,3 +29,29 @@ export function pendingApprovalContinuations(messages: ModelMessage[]) {
     return callId === undefined || !completed.has(callId);
   });
 }
+
+/** A resumed SDK can dispatch a saved call without repeating its tool-call event. */
+export function approvedContinuationCalls(
+  snapshot: unknown,
+  answers: ReadonlyArray<{ approvalId: string; approved: boolean }>,
+): { callIds: string[]; unbound: boolean } {
+  const pending: unknown[] = snapshot && typeof snapshot === "object" &&
+    "pendingToolApprovals" in snapshot && Array.isArray(snapshot.pendingToolApprovals)
+    ? snapshot.pendingToolApprovals : [];
+  const callIds: string[] = [];
+  let unbound = false;
+  for (const answer of answers) {
+    if (!answer.approved) continue;
+    const call = pending.find((entry: unknown) => entry && typeof entry === "object" &&
+      "approvalId" in entry && entry.approvalId === answer.approvalId);
+    if (!call || typeof call !== "object") continue;
+    if ("toolCallId" in call &&
+      typeof call.toolCallId === "string" && call.toolCallId) {
+      callIds.push(call.toolCallId);
+    } else {
+      // Older snapshots can identify the admitted approval without its call id.
+      unbound = true;
+    }
+  }
+  return { callIds, unbound };
+}

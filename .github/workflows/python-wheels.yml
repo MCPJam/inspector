@@ -1,0 +1,116 @@
+name: Python wheels
+
+# Builds mcpjam's six platform wheels, each carrying Node (checked against
+# nodejs.org's signed checksums) and the driver, then installs them on
+# native runners and runs one case with the bundled Node.
+on:
+  pull_request:
+    paths:
+      - "python/**"
+      # The driver bundles the SDK and the evaluators.
+      - "sdk/src/**"
+      - "sdk/tsup.driver.config.ts"
+      - "sdk/package.json"
+      - "evaluators/**"
+      - ".github/workflows/python-wheels.yml"
+  push:
+    branches: [main]
+    paths:
+      - "python/**"
+      # The driver bundles the SDK and the evaluators.
+      - "sdk/src/**"
+      - "sdk/tsup.driver.config.ts"
+      - "sdk/package.json"
+      - "evaluators/**"
+      - ".github/workflows/python-wheels.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-wheels-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build platform wheels
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: python/.node-version
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Build the driver
+        run: |
+          npm run build -w @mcpjam/evaluators
+          npm run build:driver -w @mcpjam/sdk
+
+      # build_wheels.py checks Node against the release team's keyring at a
+      # pinned commit, so the build never trusts a moving branch.
+      - name: Build the wheels
+        run: |
+          python -m pip install --quiet uv==0.11.32
+          python -m uv run --project python --frozen python python/scripts/build_wheels.py --out python/dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-wheels
+          path: python/dist/*.whl
+          if-no-files-found: error
+
+  smoke:
+    name: Smoke (${{ matrix.platform }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, platform: manylinux_2_28_x86_64 }
+          - { os: ubuntu-24.04-arm, platform: manylinux_2_28_aarch64 }
+          - { os: macos-latest, platform: macosx_13_0_arm64 }
+          - { os: windows-latest, platform: win_amd64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            python/scripts
+            sdk/package.json
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: python-wheels
+          path: wheels
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install the wheel into a fresh environment
+        run: |
+          python -m venv "$RUNNER_TEMP/smoke"
+          if [ -d "$RUNNER_TEMP/smoke/Scripts" ]; then bin="$RUNNER_TEMP/smoke/Scripts"; else bin="$RUNNER_TEMP/smoke/bin"; fi
+          echo "SMOKE_PYTHON=$bin/python" >> "$GITHUB_ENV"
+          "$bin/python" -m pip install --quiet wheels/mcpjam-*-py3-none-${{ matrix.platform }}.whl "mcp>=2"
+
+      - name: Run one case with the bundled Node
+        working-directory: ${{ runner.temp }}
+        run: |
+          # The path goes in as an argument: inside a JS string, Windows backslashes become escapes.
+          engine="$(node -p "require(process.argv[1]).version" "$GITHUB_WORKSPACE/sdk/package.json")"
+          "$SMOKE_PYTHON" "$GITHUB_WORKSPACE/python/scripts/smoke_wheel.py" --engine-version "$engine"

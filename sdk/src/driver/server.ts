@@ -1,9 +1,13 @@
 import { readSdkVersion } from "../sdk-version.js";
+import { setSdkLanguage } from "../telemetry.js";
 import { createDriverContext, type MethodHandlers } from "./context.js";
 import { DriverError, DriverErrorCode } from "./errors.js";
 import { HandleTable } from "./handles.js";
 import { evalHandlers } from "./handlers/evals.js";
 import { functionHandlers } from "./handlers/functions.js";
+import { reportingHandlers } from "./handlers/reporting.js";
+import { gateHandlers } from "./handlers/gates.js";
+import { suiteFileHandlers } from "./handlers/suite-files.js";
 import { hostRunnerHandlers } from "./handlers/host-runner.js";
 import { mcpClientManagerHandlers } from "./handlers/mcp-client-manager.js";
 import {
@@ -38,6 +42,8 @@ export function serveDriver(connection: RpcConnection): {
         );
       }
       client = hello;
+      // The SDK's usage events say which SDK ran them (decision D40).
+      if (hello.name === "python") setSdkLanguage("python");
       return {
         protocolVersion: DRIVER_PROTOCOL_VERSION,
         sdkVersion: readSdkVersion(),
@@ -51,7 +57,10 @@ export function serveDriver(connection: RpcConnection): {
     ...mcpClientManagerHandlers,
     ...hostRunnerHandlers,
     ...evalHandlers,
+    ...gateHandlers,
     ...functionHandlers,
+    ...reportingHandlers,
+    ...suiteFileHandlers,
   };
 
   for (const method of Object.keys(protocolMethods) as ProtocolMethod[]) {
