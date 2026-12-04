@@ -358,6 +358,7 @@ const mockUseChatSession = {
   tokenUsage: null,
   resetChat: vi.fn(),
   loadChatSession: vi.fn(async () => undefined),
+  recoverStoppedChat: vi.fn(async () => false),
   rewindToMessage: vi.fn(),
   detachToLocalFork: vi.fn(async () => ({ chatSessionId: "forked-session" })),
   consumePersistReceipt: vi.fn(() => null),
