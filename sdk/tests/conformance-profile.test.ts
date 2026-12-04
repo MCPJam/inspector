@@ -53,7 +53,9 @@ describe("conformance profile manifest", () => {
     // The reviewable record. Every id here ran against real servers and
     // reported a real verdict this profile version chose not to grade yet;
     // promoting one is a version bump, and this list is where that shows up.
-    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([]);
+    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
+      "prompt-image-data-base64",
+    ]);
   });
 
   it("has no duplicate entries", () => {

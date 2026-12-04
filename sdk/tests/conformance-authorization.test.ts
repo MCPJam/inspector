@@ -18,6 +18,7 @@ import {
   LOGIN_REJECTED_MESSAGE,
 } from "../src/conformance-login.js";
 import { MCPConformanceTest } from "../src/mcp-conformance/index.js";
+import { conformanceProfile } from "../src/conformance-profile.js";
 import { scoreFromProtocolResult } from "../src/conformance-score.js";
 import { MCPAppsConformanceTest } from "../src/apps-conformance/index.js";
 import {
@@ -127,7 +128,10 @@ describe("protocol conformance against a server that requires authorization", ()
     // so nothing is applicable and there is no score, only an incomplete run.
     expect(score.applicable).toBe(0);
     expect(score.score).toBeNull();
-    expect(score.couldNotRun).toBe(result.checks.length);
+    const scoredIds = new Set(conformanceProfile("mcp-protocol").scored);
+    expect(score.couldNotRun).toBe(
+      result.checks.filter((check) => scoredIds.has(check.id)).length,
+    );
     for (const check of result.checks) {
       expect(missingInputMessage(check), check.id).toBe(LOGIN_NEEDED_MESSAGE);
     }

@@ -15,6 +15,7 @@ describe("MCPConformanceTest", () => {
   // tools declare no outputSchema, so it has nothing to grade here.
   const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
+  const PROMPT_IMAGE_CHECK = "prompt-image-data-base64";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
 
@@ -36,7 +37,9 @@ describe("MCPConformanceTest", () => {
       for (const check of result.checks) {
         const applies = appliesToThisServer(check.id);
         const expectedStatus =
-          applies && check.id !== LOGGING_CAPABILITY_CHECK
+          applies &&
+          check.id !== LOGGING_CAPABILITY_CHECK &&
+          check.id !== PROMPT_IMAGE_CHECK
             ? "passed"
             : "skipped";
         expect([check.id, check.status]).toEqual([
@@ -66,9 +69,8 @@ describe("MCPConformanceTest", () => {
       expect(result.categorySummary.security.passed).toBe(1);
       expect(result.categorySummary.transport.passed).toBe(6);
 
-      // The run stamps WHICH questions it asked. Every check in today's pool is
-      // scored by the frozen profile, so nothing is pending and the score is
-      // computed over the full applicable set — the state PR 1 must preserve.
+      // The run stamps WHICH questions it asked. Prompt-image remains visible
+      // but pending until a profile explicitly includes it.
       const profile = conformanceProfile("mcp-protocol");
       expect(result.profile).toMatchObject({
         profileId: "mcp-protocol",
@@ -76,14 +78,14 @@ describe("MCPConformanceTest", () => {
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
         // Every gap-program check ran (or era-skipped) and reported a real
         // verdict. v2026-11-02.1 scores every one of them.
-        pendingCheckIds: [],
+        pendingCheckIds: ["prompt-image-data-base64"],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(0);
-      // Nothing is pending. Checks needing absent probes are nonblocking and
-      // do not enter the score; other legacy-applicable checks are scored.
+      expect(score.pending).toBe(1);
+      // Prompt-image is pending; checks needing absent probes are nonblocking
+      // and do not enter the score; other applicable checks score.
       const legacyScored = result.checks.filter(
         (check) =>
           appliesToThisServer(check.id) && check.skipReason !== "could-not-run",
