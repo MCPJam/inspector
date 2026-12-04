@@ -56,7 +56,9 @@ vi.mock("@/hooks/use-org-models-handoff", () => ({
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
 vi.mock("@/components/chat-v2/chat-input/model/provider-logo", () => ({
-  ProviderLogo: () => <span aria-hidden="true" />,
+  ProviderLogo: ({ provider }: { provider: string }) => (
+    <span aria-hidden="true" data-testid={`provider-${provider}`} />
+  ),
 }));
 
 vi.mock("@/stores/preferences/preferences-provider", () => ({
@@ -142,6 +144,26 @@ describe("modelsPillTriggerLabel", () => {
 });
 
 describe("ModelsPill", () => {
+  it("names each selected model and shows its provider in the workspace", () => {
+    renderPill(
+      {
+        includeClientDefaults: true,
+        explicitTargets: [
+          { modelId: "google/gemini-2.5-flash" },
+          { modelId: "locked-model" },
+        ],
+      },
+      { variant: "workspace" },
+    );
+
+    const trigger = screen.getByRole("button", { name: "Models" });
+    expect(trigger).toHaveTextContent("Client defaults");
+    expect(trigger).toHaveTextContent("Gemini 2.5 Flash");
+    expect(trigger).toHaveTextContent("Locked");
+    expect(within(trigger).getByTestId("provider-google")).toBeVisible();
+    expect(within(trigger).getByTestId("provider-openai")).toBeVisible();
+  });
+
   it("labels the trigger models, or the inherited client-default name", () => {
     const { unmount } = render(
       <ModelsPill

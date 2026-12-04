@@ -42,6 +42,7 @@ import {
   collectStepSpanIdsWithChildren,
   type TraceRevealSelection,
 } from "./trace-timeline";
+import { traceTurnEventsByPromptIndex } from "./trace-turn-event";
 import {
   RecordedTraceToolbar,
   type TimelineFilter,
@@ -60,6 +61,8 @@ import { buildAppToolInvocationsFromBrowserSteps } from "./widget-tool-calls-to-
 import type { TestStep } from "@/shared/steps";
 import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import { ToolCallsDiffView } from "./tool-calls-diff-view";
+import { RefusedToolCalls } from "./refused-tool-calls";
+import { extractRefusedToolCalls } from "@/shared/eval-tool-call-projection";
 import { TraceToolCallAccounts } from "./run-accounts-context";
 import {
   TraceRawView,
@@ -182,6 +185,8 @@ interface TraceViewerProps {
   forcedViewMode?: "timeline" | "chat" | "raw" | "tools" | "browser" | "steps";
   /** Hide the internal toolbar when the parent shell provides its own tabs. */
   hideToolbar?: boolean;
+  /** Swarm Chat omits internal screenshot-only Computer Use calls. */
+  hideInternalScreenshotCalls?: boolean;
   /** Let the active panel fill the available height instead of clamping to a max height. */
   fillContent?: boolean;
   /** Where the trace timeline puts its span detail; see `TraceTimeline`. */
@@ -418,6 +423,7 @@ export function TraceViewer({
   verdictWord,
   forcedViewMode,
   hideToolbar = false,
+  hideInternalScreenshotCalls = false,
   fillContent = false,
   hideTranscriptRevealControls = false,
   onRevealNavigateToChat,
@@ -500,8 +506,17 @@ export function TraceViewer({
       ),
     [actualToolCalls, trace]
   );
+  // Listed beside the comparison, never in it: these never ran.
+  const refusedToolCalls = useMemo(
+    () => extractRefusedToolCalls(getTraceMessages(trace)),
+    [trace]
+  );
   const turnRuntimeByPromptIndex = useMemo(
     () => getTraceTurnRuntimeByPromptIndex(trace),
+    [trace]
+  );
+  const turnEventByPromptIndex = useMemo(
+    () => traceTurnEventsByPromptIndex(trace),
     [trace]
   );
   // PR 7: browser-rendered MCP App eval artifacts (render observations +
@@ -644,8 +659,16 @@ export function TraceViewer({
         toolServerMap,
         connectedServerIds,
         toolResultDisplay: "tool-card",
+        hideInternalScreenshotCalls,
       }),
-    [preparedTrace, trace, toolsMetadata, toolServerMap, connectedServerIds]
+    [
+      preparedTrace,
+      trace,
+      toolsMetadata,
+      toolServerMap,
+      connectedServerIds,
+      hideInternalScreenshotCalls,
+    ]
   );
 
   // Frozen replay: when simply VIEWING a completed run, show the live App from
@@ -715,15 +738,18 @@ export function TraceViewer({
   }, [hasSteps]);
 
   useEffect(() => {
+    // Parent-controlled views cannot switch to Timeline on Escape.
+    if (forcedViewMode) return;
     if (effectiveViewMode !== "raw" && effectiveViewMode !== "chat") return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
       setViewMode("timeline");
     };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [effectiveViewMode]);
+    // Let an open dialog or popover handle Escape first.
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [effectiveViewMode, forcedViewMode]);
 
   function handleRevealInTranscript(selection: TraceRevealSelection) {
     const highlightedIds = new Set<string>();
@@ -1093,6 +1119,7 @@ export function TraceViewer({
                   hasRecordedSpans ? timelineViewportMaxMs : undefined
                 }
                 turnRuntimeByPromptIndex={turnRuntimeByPromptIndex}
+                turnEventByPromptIndex={turnEventByPromptIndex}
                 fillContent={fillContent}
                 detailPlacement={traceDetailPlacement}
                 iterationCost={iterationCost}
@@ -1209,6 +1236,7 @@ export function TraceViewer({
                 actual={gradedActualToolCalls}
                 isLoading={isLoading}
                 headerTrailing={toolsCompareLayoutToggle}
+                refused={refusedToolCalls}
               />
             ) : (
               <>
@@ -1273,6 +1301,10 @@ export function TraceViewer({
                     )}
                   </div>
                 </div>
+                <RefusedToolCalls
+                  calls={refusedToolCalls}
+                  className="max-h-[40%] shrink-0 overflow-auto"
+                />
               </>
             )}
           </div>

@@ -80,8 +80,8 @@ export function formatModelCost(amountUsd: number): string {
 
 export const COST_SOURCE_LABEL: Record<CostSource, string> = {
   provider_reported: "Provider-reported",
-  list_price: "Estimated at list price",
-  customer_rate: "Estimated at your rates",
+  list_price: "Estimated from public prices",
+  customer_rate: "Estimated from your prices",
   runner_reported: "Runner-reported",
 };
 
@@ -129,7 +129,7 @@ export type CostView = {
   estimated: boolean;
   sourceLabel?: string;
   completeness: "complete" | "partial" | "unavailable";
-  /** "N of M calls priced", for sums; partly priced calls count as priced. */
+  /** "N of M calls priced", for sums missing some cost; partly priced calls count as priced. */
   coverage?: string;
   /** Why a call is partial or unavailable. */
   note?: string;
@@ -182,7 +182,10 @@ function describeRollup(rollup: ModelCostRollup): CostView {
     estimated: rollup.sources.some(isEstimate),
     sourceLabel: rollupSourceLabel(rollup.sources),
     completeness: rollup.completeness,
-    coverage: `${priced} of ${rollup.totalCalls} ${noun} priced${partly}`,
+    coverage:
+      priced < rollup.totalCalls || rollup.partialCalls > 0
+        ? `${priced} of ${rollup.totalCalls} ${noun} priced${partly}`
+        : undefined,
     parts: [],
   };
 }

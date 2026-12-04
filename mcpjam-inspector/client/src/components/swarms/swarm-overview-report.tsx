@@ -40,6 +40,13 @@ export function SwarmOverviewReport({
   showEnvironment: boolean;
   onOpenSwarm: (id: string) => void;
 }) {
+  const goalJudge = { passedCount: 0, gradedCount: 0 };
+  for (const run of row.wave.runs) {
+    if (!run.goalScoreSummary) continue;
+    goalJudge.passedCount += run.goalScoreSummary.passedCount;
+    goalJudge.gradedCount += run.goalScoreSummary.gradedCount;
+  }
+
   return (
     <article
       className="@container h-full overflow-y-auto bg-background p-4 sm:p-6"
@@ -63,6 +70,7 @@ export function SwarmOverviewReport({
           environments={showEnvironment ? row.environments : []}
           hostStyleByName={hostStyleByName}
           sessions={row.totals}
+          goalJudge={goalJudge}
         />
       </header>
       <section aria-labelledby="swarm-overview-findings" className="space-y-2">
@@ -111,7 +119,7 @@ function OverviewFindings({
   projectId: string;
   personas: readonly FindingsPersonaDoc[];
 }) {
-  const waveGroupId = row.wave.anchor.swarmRunGroupId;
+  const waveGroupId = row.wave.anchor?.swarmRunGroupId;
   const signals = useQuery(
     waveSignalsQuery,
     waveGroupId ? { projectId, swarmRunGroupId: waveGroupId } : "skip",
@@ -129,7 +137,7 @@ function OverviewFindings({
   const envelope = useInsightsEnvelope({
     kind: "journey_run",
     projectId,
-    runId: row.wave.anchor.runId,
+    runId: row.wave.anchor?.runId,
   });
   return (
     <SwarmFindingsTab

@@ -10,6 +10,9 @@ const runProtocolConformanceMock = vi.hoisted(() => vi.fn());
 const runAppsConformanceMock = vi.hoisted(() => vi.fn());
 const authorizeServerMock = vi.hoisted(() => vi.fn());
 
+// The route authorizes a saved mock as the caller; these cases use ordinary servers.
+vi.mock("../mock-dial.js", () => ({ mockDialForRequest: () => undefined }));
+
 vi.mock("../auth.js", async () => {
   const { z } = await import("zod");
   return {
@@ -101,6 +104,7 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
   it("forwards the named probe tools to the protocol run", async () => {
     const res = await postProtocol({
       logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
+      loggingCapabilityProbe: { toolName: "capability-logs" },
       inputRequiredProbe: { toolName: "ask-user" },
       toolCallProbe: { toolName: "weather" },
     });
@@ -109,6 +113,7 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
     expect(runProtocolConformanceMock).toHaveBeenCalledWith(
       expect.objectContaining({
         logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
+        loggingCapabilityProbe: { toolName: "capability-logs" },
         inputRequiredProbe: { toolName: "ask-user" },
         toolCallProbe: { toolName: "weather" },
       }),

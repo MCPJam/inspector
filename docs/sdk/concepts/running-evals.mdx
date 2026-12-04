@@ -207,6 +207,8 @@ The built-in predicate types. **Measures** is the link of the [user-value chain]
 | `widgetRenderLatencyUnder` | User value | Every rendered widget mounted in strictly under a millisecond budget |
 | `widgetNoConsoleErrors` | User value | No widget render captured console errors |
 | `turnCountUnder` | User value | The iteration used strictly fewer than N user turns |
+| `serverAsked` | Response | A server asked a question containing the given text |
+| `approvalDecided` | User value | A call to the tool was approved, or denied, as stated |
 | `noEndingQuestion` | User value | **Observation.** The final message does not end with a question. Advisory only |
 | `toolLatencyUnder` | Response | Every observed call settled under a millisecond ceiling |
 | `toolResultContains` | Response | A tool result contains a substring |
@@ -287,7 +289,9 @@ const agent = new HostRunner({
 
 ### Handle Rate Limits
 
-Reduce concurrency for rate-limited APIs:
+On hosted MCPJam, overlapping CI jobs can run suites in parallel with one `MCPJAM_API_KEY`. Eval starts and iteration payments are exempt from the [general API key limit](/reference/api-keys) of 60 requests per minute and a burst of 10. Each `EvalSuite.run()` starts its own run, including when `mcpjam.enabled: false` keeps results local. See [eval identity and local data](/cli/local-evals#eval-identity-and-local-data) for the start request and retry window.
+
+If a model or tool API rate-limits calls during a suite, lower the number of iterations running at once:
 
 ```typescript
 await suite.run(agent, {

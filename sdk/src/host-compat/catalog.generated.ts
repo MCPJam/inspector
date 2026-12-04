@@ -222,6 +222,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       progressiveToolDiscovery: false,
       serverIds: [],
@@ -361,6 +362,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             push: true,
             webhook: true,
           },
+          "com.mcpjam/trace-context": {
+            toolCalls: true,
+          },
         },
         initialize: {
           clientInfo: {
@@ -428,7 +432,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1795996800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -465,6 +469,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 1,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       serverIds: [],
       optionalServerIds: [],
@@ -744,7 +749,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1795996800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -782,6 +787,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 1,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       serverIds: [],
       optionalServerIds: [],
@@ -987,10 +993,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               },
             },
             permissions: {
-              mode: "custom",
-              allow: {
-                clipboardWrite: true,
-              },
+              mode: "deny-all",
             },
             sandboxAttrs: ["allow-forms"],
             sameOriginAppIframe: true,
@@ -1042,7 +1045,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               },
             },
             resourcePrefersBorder: true,
-            downloadFile: true,
+            downloadFile: false,
             requestTeardown: false,
             widgetDisplayModeRequests: "accept",
           },
@@ -1098,6 +1101,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 1,
       requireToolApproval: true,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       progressiveToolDiscovery: true,
       serverIds: [],
@@ -1184,6 +1188,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 1,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       progressiveToolDiscovery: true,
       serverIds: [],
@@ -1460,6 +1465,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 1,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       progressiveToolDiscovery: true,
       serverIds: [],
@@ -1932,8 +1938,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
-      progressiveToolDiscovery: false,
+      progressiveToolDiscovery: true,
       serverIds: [],
       optionalServerIds: [],
       builtInToolIds: [],
@@ -2064,9 +2071,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         extensions: {
-          "com.mcpjam/events": {
-            webhook: true,
-          },
+          "com.mcpjam/events": {},
         },
         mcpProtocolVersion: "auto",
         paginationTraversal: "full",
@@ -2283,8 +2288,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
-      progressiveToolDiscovery: false,
+      progressiveToolDiscovery: true,
       serverIds: [],
       optionalServerIds: [],
       builtInToolIds: [],
@@ -2413,9 +2419,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         extensions: {
-          "com.mcpjam/events": {
-            webhook: true,
-          },
+          "com.mcpjam/events": {},
         },
         mcpProtocolVersion: "auto",
         toolResultAuthChallenge: "prompt",
@@ -2538,15 +2542,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--color-border-tertiary": "rgba(255, 255, 255, 0.15)",
           "--color-border-inverse": "rgb(237, 237, 237)",
           "--color-border-ghost": "transparent",
-          "--color-border-info": "rgb(255, 255, 255)",
+          "--color-border-info": "rgb(2, 133, 255)",
           "--color-border-danger": "rgb(255, 103, 100)",
           "--color-border-success": "rgb(64, 201, 119)",
           "--color-border-warning": "rgb(226, 85, 7)",
           "--color-border-disabled": "rgba(255, 255, 255, 0.2)",
-          "--color-ring-primary": "rgb(255, 255, 255)",
-          "--color-ring-secondary": "rgb(255, 255, 255)",
-          "--color-ring-inverse": "rgb(255, 255, 255)",
-          "--color-ring-info": "rgb(255, 255, 255)",
+          "--color-ring-primary": "rgb(2, 133, 255)",
+          "--color-ring-secondary": "rgb(2, 133, 255)",
+          "--color-ring-inverse": "rgb(2, 133, 255)",
+          "--color-ring-info": "rgb(2, 133, 255)",
           "--color-ring-danger": "rgb(255, 103, 100)",
           "--color-ring-success": "rgb(64, 201, 119)",
           "--color-ring-warning": "rgb(226, 85, 7)",
@@ -2580,11 +2584,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--font-heading-xl-line-height": "1",
           "--font-heading-2xl-line-height": "1",
           "--font-heading-3xl-line-height": "1",
-          "--border-radius-xs": "1.75px",
-          "--border-radius-sm": "3.5px",
-          "--border-radius-md": "5.25px",
-          "--border-radius-lg": "7px",
-          "--border-radius-xl": "10.5px",
+          "--border-radius-xs": "2px",
+          "--border-radius-sm": "4px",
+          "--border-radius-md": "6px",
+          "--border-radius-lg": "8px",
+          "--border-radius-xl": "12px",
           "--border-radius-full": "9999px",
           "--border-width-regular": "1px",
           "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -2599,7 +2603,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "chatgpt-work",
@@ -2607,8 +2611,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
-      progressiveToolDiscovery: false,
+      progressiveToolDiscovery: true,
       serverIds: [],
       optionalServerIds: [],
       builtInToolIds: [],
@@ -2672,15 +2677,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--color-border-tertiary": "rgba(255, 255, 255, 0.15)",
             "--color-border-inverse": "rgb(237, 237, 237)",
             "--color-border-ghost": "transparent",
-            "--color-border-info": "rgb(255, 255, 255)",
+            "--color-border-info": "rgb(2, 133, 255)",
             "--color-border-danger": "rgb(255, 103, 100)",
             "--color-border-success": "rgb(64, 201, 119)",
             "--color-border-warning": "rgb(226, 85, 7)",
             "--color-border-disabled": "rgba(255, 255, 255, 0.2)",
-            "--color-ring-primary": "rgb(255, 255, 255)",
-            "--color-ring-secondary": "rgb(255, 255, 255)",
-            "--color-ring-inverse": "rgb(255, 255, 255)",
-            "--color-ring-info": "rgb(255, 255, 255)",
+            "--color-ring-primary": "rgb(2, 133, 255)",
+            "--color-ring-secondary": "rgb(2, 133, 255)",
+            "--color-ring-inverse": "rgb(2, 133, 255)",
+            "--color-ring-info": "rgb(2, 133, 255)",
             "--color-ring-danger": "rgb(255, 103, 100)",
             "--color-ring-success": "rgb(64, 201, 119)",
             "--color-ring-warning": "rgb(226, 85, 7)",
@@ -2714,11 +2719,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             "--font-heading-xl-line-height": "1",
             "--font-heading-2xl-line-height": "1",
             "--font-heading-3xl-line-height": "1",
-            "--border-radius-xs": "1.75px",
-            "--border-radius-sm": "3.5px",
-            "--border-radius-md": "5.25px",
-            "--border-radius-lg": "7px",
-            "--border-radius-xl": "10.5px",
+            "--border-radius-xs": "2px",
+            "--border-radius-sm": "4px",
+            "--border-radius-md": "6px",
+            "--border-radius-lg": "8px",
+            "--border-radius-xl": "12px",
             "--border-radius-full": "9999px",
             "--border-width-regular": "1px",
             "--shadow-hairline": "rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px",
@@ -2947,8 +2952,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
-      progressiveToolDiscovery: false,
+      progressiveToolDiscovery: true,
       serverIds: [],
       optionalServerIds: [],
       builtInToolIds: [],
@@ -3255,6 +3261,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       progressiveToolDiscovery: false,
       serverIds: [],
@@ -3439,6 +3446,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       progressiveToolDiscovery: true,
       serverIds: [],
@@ -3569,6 +3577,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/trace-context": {
+            toolCalls: true,
+          },
+        },
         initialize: {
           supportedProtocolVersions: ["2025-03-26"],
           clientInfo: {
@@ -3802,8 +3815,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--shadow-lg": "0 4px 6px -4px #00000019, 0 10px 15px -3px #00000019",
         },
       },
-      supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-      verifiedAt: 1794355200000,
+      supportedProtocolVersions: [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ],
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: false,
@@ -3840,6 +3858,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       progressiveToolDiscovery: false,
       serverIds: [],
@@ -4050,7 +4069,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -4087,6 +4106,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: false,
       progressiveToolDiscovery: true,
       serverIds: [],
@@ -4124,7 +4144,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
-        paginationTraversal: "firstPageOnly",
+        paginationTraversal: "full",
         toolListChanged: {
           listens: true,
           refetches: true,
@@ -4140,7 +4160,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "Cursor",
-              version: "3.29.9",
+              version: "3.32.24",
             },
           },
           sandbox: {
@@ -4213,7 +4233,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: false,
       supportedProtocolVersions: ["2025-11-25", "2026-07-28"],
-      verifiedAt: 1794528000000,
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: false,
@@ -4250,6 +4270,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 1,
       requireToolApproval: true,
+      runUnloadedToolCalls: true,
       respectToolVisibility: false,
       serverIds: [],
       optionalServerIds: [],
@@ -4348,8 +4369,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 1,
       requireToolApproval: true,
+      runUnloadedToolCalls: true,
       respectToolVisibility: false,
-      progressiveToolDiscovery: false,
+      progressiveToolDiscovery: true,
       serverIds: [],
       optionalServerIds: [],
       builtInToolIds: [],
@@ -4413,7 +4435,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1795996800000,
       styleVariablesByTheme: {
         light: {
           "--color-background-primary": "rgb(255, 255, 255)",
@@ -4615,6 +4637,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       progressiveToolDiscovery: true,
       serverIds: [],
@@ -4763,7 +4786,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "chatgpt",
-              version: "26.1103.60933",
+              version: "26.1120.50957",
             },
           },
           pluginExtensions: {
@@ -4802,8 +4825,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             updateModelContext: true,
             message: true,
             toolInfo: false,
-            downloadFile: false,
-            sandboxPermissions: false,
+            downloadFile: true,
+            sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
             cspConnectDomains: {
@@ -4854,7 +4877,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: false,
       supportedProtocolVersions: ["2025-06-18"],
-      verifiedAt: 1794528000000,
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         structuredContent: "preferred",
       },
@@ -4864,6 +4887,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: true,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       progressiveToolDiscovery: true,
       serverIds: [],
@@ -4940,6 +4964,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 1,
       requireToolApproval: true,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       progressiveToolDiscovery: true,
       serverIds: [],
@@ -5036,7 +5061,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1796083200000,
       compatibilityEvidence: {
         profileLabel: "Copilot",
         sourceUrl:
@@ -5324,6 +5349,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: true,
       respectToolVisibility: true,
       progressiveToolDiscovery: false,
       serverIds: [],
@@ -5368,18 +5394,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         },
         locale: "en-US",
         timeZone: "America/Los_Angeles",
-        userAgent: "ms-copilot",
+        userAgent: "officeweb_fullpage|client=M365ChatClient",
         platform: "desktop",
-        deviceCapabilities: {
-          touch: false,
-          hover: true,
-        },
-        safeAreaInsets: {
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-        },
       },
       mcpProfile: {
         profileVersion: 1,
@@ -5440,6 +5456,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             sameOriginAppIframe: true,
           },
           mcpAppsOverrides: {
+            safeAreaInsets: false,
             availableDisplayModes: ["inline", "fullscreen"],
             toolInputPartial: false,
             toolCancelled: false,
@@ -5637,7 +5654,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794441600000,
+      verifiedAt: 1795996800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -5674,6 +5691,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       systemPrompt: "",
       temperature: 0.7,
       requireToolApproval: false,
+      runUnloadedToolCalls: false,
       respectToolVisibility: false,
       progressiveToolDiscovery: true,
       serverIds: [],
@@ -5732,7 +5750,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       hostContext: {
         theme: "dark",
         displayMode: "inline",
-        availableDisplayModes: ["inline"],
+        availableDisplayModes: ["inline", "fullscreen"],
         containerDimensions: {
           width: 494,
           maxHeight: 720,
@@ -5826,6 +5844,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/trace-context": {
+            toolCalls: true,
+          },
+        },
         paginationTraversal: "full",
         toolListChanged: {
           listens: true,
@@ -5842,7 +5865,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "Visual Studio Code",
-              version: "1.143.1",
+              version: "1.148.0",
             },
           },
           compatRuntime: {
@@ -5866,7 +5889,6 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             allowFeatures: {
               "cross-origin-isolated": "'src'",
               autoplay: "'src'",
-              "local-network-access": "'src'",
               "clipboard-read": "'src'",
             },
             browserStorage: {
@@ -5878,7 +5900,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           },
           mcpAppsOverrides: {
             safeAreaInsets: false,
-            availableDisplayModes: ["inline"],
+            availableDisplayModes: ["inline", "fullscreen"],
             toolInputPartial: true,
             toolCancelled: true,
             hostContextChanged: true,
@@ -6088,7 +6110,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-11-25"],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1796169600000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "gemini",
@@ -6126,7 +6148,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           supportedProtocolVersions: ["2025-11-25"],
           clientInfo: {
             name: "google-adk",
-            version: "2.14.0",
+            version: "2.14.1",
           },
         },
         apps: {
@@ -6411,7 +6433,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       temperature: 1,
       requireToolApproval: false,
       respectToolVisibility: true,
-      progressiveToolDiscovery: false,
+      progressiveToolDiscovery: true,
       serverIds: [],
       optionalServerIds: [],
       builtInToolIds: [],
@@ -6531,7 +6553,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       temperature: 1,
       requireToolApproval: false,
       respectToolVisibility: true,
-      progressiveToolDiscovery: false,
+      progressiveToolDiscovery: true,
       serverIds: [],
       optionalServerIds: [],
       builtInToolIds: [],
