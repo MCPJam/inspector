@@ -8,7 +8,12 @@ import {
   TRACESTATE_META_KEY,
 } from "@modelcontextprotocol/client";
 import { MCPClientManager } from "../src/mcp-client-manager/index.js";
+import { withToolCallMetadata } from "../src/mcp-client-manager/tool-call-metadata.js";
 import { createLoggingFixtureHandler } from "./support/logging-fixture.js";
+import {
+  createTraceContextFixtureHandler,
+  type TraceContextFixtureCall,
+} from "./support/trace-context-fixture.js";
 import {
   createCapturingFetch,
   getWireField,
@@ -203,4 +208,183 @@ describe("trace context — wire propagation", () => {
       }
     }
   );
+});
+
+// ───────── per tool call: what MCPJam's own engines send (KES-1071) ─────────
+
+/** Every revision a connection can pin. */
+const ALL_VERSIONS = [...LEGACY_VERSIONS, "2026-07-28"] as const;
+const SENT = "00-0314779cfdca14a9f7277cd4e3c053b5-f6a66155ff235b33-01";
+const OTHER = "00-e666118a144fa616d070a302701bd352-3bc229f77f7b2902-01";
+
+describe("trace context — per tool call", () => {
+  let served: ServedFixture;
+  let manager: MCPClientManager;
+  let cap: ReturnType<typeof createCapturingFetch>;
+  let realFetch: typeof fetch;
+  let calls: TraceContextFixtureCall[];
+
+  beforeEach(async () => {
+    calls = [];
+    const httpServer = http.createServer(
+      toNodeHandler(
+        createTraceContextFixtureHandler({ onCall: (c) => calls.push(c) })
+      )
+    );
+    await new Promise<void>((resolve) =>
+      httpServer.listen(0, "127.0.0.1", resolve)
+    );
+    const { port } = httpServer.address() as AddressInfo;
+    served = {
+      url: `http://127.0.0.1:${port}/mcp`,
+      close: () =>
+        new Promise<void>((resolve) => httpServer.close(() => resolve())),
+    };
+    realFetch = globalThis.fetch;
+    cap = createCapturingFetch(realFetch);
+    globalThis.fetch = cap.fetch as typeof fetch;
+  });
+
+  afterEach(async () => {
+    globalThis.fetch = realFetch;
+    await manager?.disconnectAllServers().catch(() => {});
+    await served.close();
+  });
+
+  async function connect(
+    version: string,
+    options: ConstructorParameters<typeof MCPClientManager>[1] = {}
+  ) {
+    manager = new MCPClientManager({}, options);
+    await manager.connectToServer("srv", {
+      url: served.url,
+      mcpProtocolVersion: version,
+      timeout: 10_000,
+    });
+  }
+
+  /** Runs one model tool call through the AI SDK tool, as the engines do. */
+  async function call(
+    tool: string,
+    args: Record<string, unknown>,
+    traceparent?: string
+  ): Promise<unknown> {
+    const tools = await manager.getToolsForAiSdk(["srv"]);
+    const options = { toolCallId: `call_${tool}`, messages: [] };
+    return (
+      tools[tool] as unknown as {
+        execute: (input: unknown, options: object) => Promise<unknown>;
+      }
+    ).execute(
+      args,
+      traceparent ? withToolCallMetadata(options, { traceparent }) : options
+    );
+  }
+
+  /** The sorted raw `_meta` keys of every `tools/call` since `from`. */
+  function toolCallMetas(from = 0): Array<Record<string, unknown>> {
+    return requestExchanges(cap.exchanges, from)
+      .filter((e) => getWireField(e.request.json, "method") === "tools/call")
+      .map(
+        (e) =>
+          (getWireField(e.request.json, ["params", "_meta"]) ?? {}) as Record<
+            string,
+            unknown
+          >
+      );
+  }
+
+  const keys = (meta: Record<string, unknown>) => Object.keys(meta).sort();
+
+  // The 2026-07-28 envelope every request carries; 2025 requests carry none.
+  const ENVELOPE = [
+    "io.modelcontextprotocol/clientCapabilities",
+    "io.modelcontextprotocol/clientInfo",
+    "io.modelcontextprotocol/protocolVersion",
+  ];
+  const LOG_LEVEL = "io.modelcontextprotocol/logLevel";
+
+  describe.each(ALL_VERSIONS)("%s", (version) => {
+    const modern = version === "2026-07-28";
+
+    it("with a progress handler: today's keys, plus traceparent when attached", async () => {
+      await connect(version, { progressHandler: () => {} });
+      await call("echo_meta", {});
+      await call("echo_meta", {}, SENT);
+      const [without, withValue] = toolCallMetas();
+      const today = [...(modern ? ENVELOPE : []), "progressToken"].sort();
+      expect(keys(without!)).toEqual(today);
+      expect(keys(withValue!)).toEqual([...today, "traceparent"].sort());
+      expect(withValue!.traceparent).toBe(SENT);
+      expect(calls.map((c) => c.meta.traceparent)).toEqual([undefined, SENT]);
+    });
+
+    it("with a per-request log level: today's keys, plus traceparent when attached", async () => {
+      await connect(version);
+      manager.setPerRequestLogLevel("srv", "warning");
+      await call("echo_meta", {});
+      await call("echo_meta", {}, SENT);
+      const [without, withValue] = toolCallMetas();
+      const today = modern ? [...ENVELOPE, LOG_LEVEL].sort() : [];
+      expect(keys(without!)).toEqual(today);
+      expect(keys(withValue!)).toEqual([...today, "traceparent"].sort());
+      // No other method carries it, and no companion key is sent.
+      for (const exchange of requestExchanges(cap.exchanges)) {
+        const meta = getWireField(exchange.request.json, ["params", "_meta"]);
+        const method = getWireField(exchange.request.json, "method");
+        if (method !== "tools/call") {
+          expect(hasWireField(meta, [TRACEPARENT_META_KEY]), method).toBe(
+            false
+          );
+        }
+        expect(hasWireField(meta, [TRACESTATE_META_KEY])).toBe(false);
+        expect(hasWireField(meta, [BAGGAGE_META_KEY])).toBe(false);
+      }
+    });
+
+    it("two parallel calls to one server each carry their own value", async () => {
+      await connect(version);
+      await Promise.all([
+        call("echo_meta", { note: "a" }, SENT),
+        call("echo_meta", { note: "b" }, OTHER),
+      ]);
+      const byNote = Object.fromEntries(
+        calls.map((c) => [c.args.note, c.meta.traceparent])
+      );
+      expect(byNote).toEqual({ a: SENT, b: OTHER });
+    });
+  });
+
+  it("every multi-round-trip leg carries the value, with an input collector registered", async () => {
+    manager = new MCPClientManager();
+    manager.setMrtrInputCollector("srv", async ({ inputRequests }) =>
+      Object.fromEntries(
+        Object.keys(inputRequests).map((key) => [
+          key,
+          { action: "accept", content: { answer: "yes" } },
+        ])
+      )
+    );
+    await manager.connectToServer("srv", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      timeout: 10_000,
+    });
+    const result = (await call("confirm_meta", { topic: "t1" }, SENT)) as {
+      content: Array<{ text: string }>;
+    };
+    const legs = toolCallMetas();
+    expect(legs.length).toBe(2);
+    for (const meta of legs) expect(meta.traceparent).toBe(SENT);
+    expect(JSON.parse(result.content[0]!.text)).toEqual({
+      answer: "yes",
+      legs: [SENT, SENT],
+    });
+  });
+
+  it("the plain path, with no collector, carries it too", async () => {
+    await connect("2026-07-28");
+    await call("echo_meta", {}, SENT);
+    expect(toolCallMetas().map((meta) => meta.traceparent)).toEqual([SENT]);
+  });
 });

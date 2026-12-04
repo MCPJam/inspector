@@ -164,6 +164,7 @@ export function streamDirectChatWithLiveTrace(options: {
   onEngineError?: RunDirectChatTurnOptions["onEngineError"];
   transformStepMessages?: RunDirectChatTurnOptions["transformStepMessages"];
   priceStepCall?: RunDirectChatTurnOptions["priceStepCall"];
+  toolTraceContext?: RunDirectChatTurnOptions["toolTraceContext"];
   onPersistError?: RunDirectChatTurnOptions["onPersistError"];
   onStreamComplete?: () => void | Promise<void>;
   formatError?: (error: unknown) => string;

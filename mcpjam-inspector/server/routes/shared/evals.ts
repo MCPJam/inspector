@@ -4068,6 +4068,14 @@ export async function prepareSingleCaseExecution(
 }
 
 /** Is this iteration row finished? */
+type EvalIterationRow = { _id: string; status?: unknown };
+
+const getTestIteration = makeFunctionReference<
+  "query",
+  { iterationId: string },
+  EvalIterationRow | null
+>("testSuites:getTestIteration");
+
 function isTerminalIteration(iteration: unknown): boolean {
   const status = (iteration as { status?: unknown } | null)?.status;
   return (
@@ -4084,19 +4092,20 @@ function isTerminalIteration(iteration: unknown): boolean {
 /** The runner options an environment quick run adds (none for legacy). */
 function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
   committedQuickRunIterationIds?: string[];
+  evalHostConfigId?: string;
   projectEnvironmentId?: string;
   pinnedSkillSource?: PinnedSkillSource;
 } {
   const environment = prepared.environment;
+  const evalHostConfigId = environment?.committed.execution.hostConfigId;
   if (!environment) {
-    return {
-      ...(prepared.accountCommit
-        ? { committedQuickRunIterationIds: prepared.accountCommit.iterationIds }
-        : {}),
-    };
+    return prepared.accountCommit
+      ? { committedQuickRunIterationIds: prepared.accountCommit.iterationIds }
+      : {};
   }
   return {
     committedQuickRunIterationIds: environment.committed.iterationIds,
+    ...(evalHostConfigId ? { evalHostConfigId } : {}),
     projectEnvironmentId: environment.resolved.environmentRef.environmentId,
     ...(environment.frozenSkills?.pinnedSkillSource
       ? { pinnedSkillSource: environment.frozenSkills.pinnedSkillSource }
@@ -4115,9 +4124,7 @@ async function replayedQuickRunIteration(
   const iterationIds = (prepared.environment?.committed ?? prepared.accountCommit)!.iterationIds;
   const repetitions = await Promise.all(
     iterationIds.map((iterationId) =>
-      prepared.convexClient.query("testSuites:getTestIteration" as any, {
-        iterationId,
-      }),
+      prepared.convexClient.query(getTestIteration, { iterationId }),
     ),
   );
   return {
@@ -4213,7 +4220,7 @@ export async function runEvalTestCaseWithManager(
     expectedIterations.map(async ({ iterationId, outcome }) => {
       if (!iterationId) return quickRunUnavailableIteration(outcome);
       const iteration = await convexClient.query(
-        "testSuites:getTestIteration" as any,
+        getTestIteration,
         { iterationId },
       );
       return iteration ?? quickRunUnavailableIteration(outcome);
@@ -4704,8 +4711,7 @@ export async function streamEvalTestCaseWithManager(
           },
         });
 
-        // Finalization may race the first read. Wait briefly for this attempt's
-        // terminal row, then report its actual status when the stream closes.
+        // Poll every committed iteration and keep each repetition's outcome.
         const expectedIterations = committed
           ? [
               ...committed.iterationIds.map((iterationId, index) => ({
@@ -4727,13 +4733,19 @@ export async function streamEvalTestCaseWithManager(
             let latestIteration: unknown = null;
             for (let attempt = 0; attempt < 6; attempt++) {
               latestIteration = await convexClient.query(
-                "testSuites:getTestIteration" as any,
+                getTestIteration,
                 { iterationId },
               );
               if (isTerminalIteration(latestIteration)) break;
               if (attempt < 5) {
                 await new Promise((resolve) => setTimeout(resolve, 150));
               }
+            }
+            if (!isTerminalIteration(latestIteration)) {
+              latestIteration = await convexClient.query(
+                getTestIteration,
+                { iterationId },
+              );
             }
             return latestIteration ?? quickRunUnavailableIteration(outcome);
           }),

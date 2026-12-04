@@ -49,6 +49,7 @@ describe("SDK analytics boundary", () => {
         iterations: 12,
         concurrency: 3,
         sdk_version: expect.stringMatching(SEMVER),
+        sdk_language: "typescript",
         $geoip_disable: true,
         $process_person_profile: false,
         $insert_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
@@ -161,6 +162,7 @@ describe("conformance run ping", () => {
           suite: "protocol",
           mode: "single",
           sdk_version: expect.stringMatching(SEMVER),
+          sdk_language: "typescript",
           $geoip_disable: true,
           $process_person_profile: false,
           $insert_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
@@ -243,6 +245,7 @@ describe("sdk_run_completed", () => {
           entry_point: "suite_file",
           outcome: "failed",
           sdk_version: expect.stringMatching(SEMVER),
+          sdk_language: "typescript",
           is_ci: expect.any(Boolean),
           duration_ms: expect.any(Number),
           iterations: 4,
@@ -347,5 +350,40 @@ describe("sdk_run_completed", () => {
     expect(conformance.properties).not.toHaveProperty("suite");
     expect(conformance.properties).not.toHaveProperty("mode");
     expect(conformance.properties.sdk_version).toBe("1.2.3");
+  });
+});
+
+describe("sdk_language", () => {
+  it("says python on every event once the Python driver's handshake sets it", async () => {
+    telemetry.setSdkLanguage("python");
+    telemetry.captureSdkRun(1, 1);
+    await telemetry.flushSdkTelemetry();
+    await telemetry.captureConformanceRun("sdk", RUN);
+    await telemetry.startSdkRunTelemetry("eval_test").finish("passed");
+    const languages = network.mock.calls.flatMap(([, init]) =>
+      JSON.parse(init.body).batch.map(
+        (event: { properties: { sdk_language?: string } }) =>
+          event.properties.sdk_language
+      )
+    );
+    expect(languages).toEqual(["python", "python", "python"]);
+  });
+
+  it("drops a language outside the allowlist without dropping the event", async () => {
+    const body = JSON.stringify({
+      batch: [
+        {
+          event: "eval_test_run_triggered",
+          properties: { iterations: 1, concurrency: 1, sdk_language: "rust" },
+        },
+      ],
+    });
+    await telemetry.sdkAnalyticsTransport("https://us.i.posthog.com/batch/", {
+      method: "POST",
+      body,
+    });
+    const [event] = sentBatch();
+    expect(event.properties).toMatchObject({ iterations: 1, concurrency: 1 });
+    expect(event.properties).not.toHaveProperty("sdk_language");
   });
 });

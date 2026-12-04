@@ -82,6 +82,10 @@ const DOCS_BASE = "/troubleshooting/error-codes";
  */
 const ERROR_ORIGINS: Record<string, ErrorOrigin> = {
   "generation/invalid_output": "ambiguous",
+  "swarm/attempt_failed": "ambiguous",
+  "swarm/app_view_replaced": "ambiguous",
+  "swarm/spend_budget_reached": "user_config",
+  "swarm/native_harness_trial_exhausted": "user_config",
   // --- The server answered, and the answer was the problem -----------------
   // This is a server-side error only when the wire evidence identifies the
   // server as the failing boundary. Keep protocol codes that can also be
@@ -1071,6 +1075,46 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Try generation again. If it keeps failing, contact support with the request ID.",
     ],
     "generation-failed"
+  ),
+
+  "swarm/attempt_failed": entry(
+    "swarm/attempt_failed",
+    "Couldn't complete the session",
+    "Try running the session again.",
+    ["Unexpected session stop"],
+    ["If the session keeps failing, share the error details with support."],
+    "unknown-error"
+  ),
+
+  "swarm/app_view_replaced": entry(
+    "swarm/app_view_replaced",
+    "MCP App reloaded mid-session",
+    "The MCP App reloaded while the session was using it. Try running the session again.",
+    ["The session tried to use tools from the MCP App before it reloaded."],
+    ["If the error keeps happening, share the error details with support."],
+    "unknown-error"
+  ),
+  "swarm/spend_budget_reached": entry(
+    "swarm/spend_budget_reached",
+    "Organization spend budget",
+    "The organization's spend budget blocked this session. Ask an owner or admin to raise it.",
+    ["The session would exceed the spend budget set by the organization."],
+    [
+      "If you're an owner or admin, use the MCPJam API to raise the spend budget.",
+    ],
+    "unknown-error",
+    "warning"
+  ),
+  "swarm/native_harness_trial_exhausted": entry(
+    "swarm/native_harness_trial_exhausted",
+    "Native harness trial limit",
+    "This organization has used up its free trial for clients that use their own harness. Switch to MCPJam Harness or ask an owner to upgrade the plan.",
+    ["Everyone in the organization shares the trial allowance."],
+    [
+      "Choose MCPJam Harness for the client to keep testing on the current plan.",
+    ],
+    "unknown-error",
+    "warning"
   ),
 
   // --- Internal / unknown ---

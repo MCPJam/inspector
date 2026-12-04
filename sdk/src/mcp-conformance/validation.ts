@@ -167,7 +167,11 @@ function normalizeProtocolVersion(
 
 function normalizeToolProbe(
   probe: MCPConformanceConfig["inputRequiredProbe"],
-  optionName: "inputRequiredProbe" | "logProbe" | "logLevelFilteringProbe"
+  optionName:
+    | "inputRequiredProbe"
+    | "logProbe"
+    | "loggingCapabilityProbe"
+    | "logLevelFilteringProbe"
 ): NormalizedMCPConformanceConfig["inputRequiredProbe"] {
   if (!probe) {
     return undefined;
@@ -347,6 +351,10 @@ export function normalizeMCPConformanceConfig(
       "inputRequiredProbe"
     ),
     logProbe: normalizeLogProbe(config.logProbe),
+    loggingCapabilityProbe: normalizeToolProbe(
+      config.loggingCapabilityProbe,
+      "loggingCapabilityProbe"
+    ),
     ...(config.logLevelFilteringProbe
       ? {
           logLevelFilteringProbe: normalizeLogProbe(

@@ -49,8 +49,8 @@ function withLogLevelMeta(
 /**
  * Wrap in the `TraceContextMetaClient` decorator when a
  * `traceContextProvider` is supplied, else return the client untouched. No
- * provider means no `traceparent`/`tracestate`/`baggage` keys ever reach the
- * wire — the default, since MCPJam runs no OpenTelemetry tracer.
+ * provider means this layer adds no `traceparent`/`tracestate`/`baggage` key;
+ * a tool call's own `metadata` still reaches the wire unchanged.
  */
 function withTraceContextMeta(
   client: ManagedMcpClient,
@@ -110,8 +110,8 @@ export interface CreateManagedMcpClientArgs {
    * Optional live accessor for the ambient OpenTelemetry trace context to
    * propagate. When provided, the returned client is wrapped in
    * `TraceContextMetaClient`, which injects the reserved `traceparent` /
-   * `tracestate` / `baggage` `_meta` keys on the modern era only. Omit (the
-   * default everywhere in MCPJam) and no such key is ever emitted.
+   * `tracestate` / `baggage` `_meta` keys on the modern era only. Omit (as
+   * MCPJam's apps do) and this layer emits none.
    */
   traceContextProvider?: ConnectionTraceContextProvider;
 }

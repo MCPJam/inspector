@@ -15,6 +15,7 @@ import { useQuery } from "convex/react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { DetailPageHeader } from "@/components/shared/detail-page-header";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
@@ -30,7 +31,6 @@ import {
   serializeSelectionParam,
   type SelectionRef,
 } from "@/hooks/scenario-usage-filters";
-import { getShareableAppOrigin } from "@/lib/scenario-session";
 import {
   StopSwarmRunButton,
   useStopSwarmRun,
@@ -220,20 +220,6 @@ export function SwarmRunDetail({
     },
     [navigate, selParam, swarmId],
   );
-
-  const handleShare = useCallback(async () => {
-    const url = `${getShareableAppOrigin()}${buildSwarmPath(swarmId, {
-      tab,
-      session: sessionParam ?? undefined,
-      sel: selParam ?? undefined,
-    })}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success("Link copied");
-    } catch {
-      toast.error("Could not copy link");
-    }
-  }, [selParam, sessionParam, swarmId, tab]);
 
   const handleOpenSession = useCallback(
     (sessionId: string, criterionId?: string) => {
@@ -492,16 +478,18 @@ export function SwarmRunDetail({
                 Back to the run
               </Button>
             ) : null}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="rounded-lg"
-              onClick={() => void handleShare()}
-              data-testid="swarm-run-detail-share"
-            >
-              Share
-            </Button>
+            <ProjectLinkShareButton
+              testId="swarm-run-detail-share"
+              target={{
+                projectId,
+                resourceName: heading,
+                path: buildSwarmPath(view.swarmRunId, {
+                  tab: sessionParam ? (live ? "run" : "findings") : tab,
+                  sel: selParam ?? undefined,
+                  finding: findingParam ?? undefined,
+                }),
+              }}
+            />
             <Button
               type="button"
               size="sm"
@@ -698,6 +686,7 @@ export function SwarmRunDetail({
             personaRefId={sessionsPersonaFilter}
             onPersonaRefIdChange={setSessionsPersonaFilter}
             initialThreadId={sessionParam}
+            swarmRunId={view.swarmRunId}
             runLabels={runLabels}
             goalLabels={goalLabels}
             journeyRunIds={runIds}

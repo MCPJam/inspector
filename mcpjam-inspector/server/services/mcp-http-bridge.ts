@@ -1,3 +1,4 @@
+import { nativeToolCallId } from "../utils/harness/forwarding/native-results.js";
 import { MCPClientManager, describeError } from "@mcpjam/sdk";
 import type { NormalizedError } from "@mcpjam/sdk";
 import { z } from "zod";
@@ -32,7 +33,7 @@ export type JsonRpcBridgeOptions = {
   onToolCallError?: (context: {
     error: unknown;
     serverId: string;
-    toolCallId?: string;
+    claudeToolUseId?: string;
     toolName?: string;
     toolInput?: unknown;
   }) => void | Promise<void>;
@@ -555,9 +556,8 @@ export async function handleJsonRpc(
             await options.onToolCallError?.({
               error: e,
               serverId: targetServerId,
-              ...(typeof id === "string" || typeof id === "number"
-                ? { toolCallId: String(id) }
-                : {}),
+              // The JSON-RPC id identifies only this transport exchange.
+              claudeToolUseId: nativeToolCallId(params),
               ...(observedToolName ? { toolName: observedToolName } : {}),
               toolInput: observedToolInput,
             });

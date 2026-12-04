@@ -2,10 +2,12 @@ import type { MCPClientCheckDefinition } from "../types.js";
 import {
   caughtErrorResult,
   couldNotRunResult,
+  errorMessage,
   declaredListRefusal,
   failedResult,
   passedResult,
   listErrorResult,
+  notApplicableResult,
 } from "./helpers.js";
 import { checkToolInputSchema } from "./tool-input-schema.js";
 
@@ -70,16 +72,35 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
       const checkDialect =
         protocolVersion !== undefined && protocolVersion >= "2025-11-25";
       try {
+        // The manager turns a refused tools/list (-32601, "not implemented")
+        // into an empty list; kept here so it is not read as "no tools".
+        let refused: unknown;
         const result = await ctx.manager.listTools(ctx.serverId, undefined, {
           cacheMode: "bypass",
           signal: ctx.config.signal,
+          onMethodUnavailable: (error) => {
+            refused = error;
+          },
         });
         const tools = result.tools ?? [];
 
+        if (refused !== undefined) {
+          // The schemas went unchecked; Tools List grades the refusal itself.
+          return couldNotRunResult(
+            this,
+            `The server refused tools/list (${errorMessage(refused)}), so there was no input schema to check`,
+            { toolCount: 0 }
+          );
+        }
+
+        // An empty list is allowed, and with no tool there is no schema to
+        // check: a pass here would certify nothing (catalog 7.S1).
         if (tools.length === 0) {
-          return passedResult(this, Date.now() - startedAt, {
-            toolCount: 0,
-          });
+          return notApplicableResult(
+            this,
+            "The server lists no tools, so there is no input schema to check",
+            { toolCount: 0 }
+          );
         }
 
         const violations: Array<{ tool: string; reason: string }> = [];

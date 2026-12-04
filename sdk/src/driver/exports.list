@@ -208,22 +208,23 @@
 .:MAX_SKILL_RESOURCE_ENTRIES	app-internal
 .:MAX_SKILL_TOTAL_BYTES	app-internal
 .:MAX_SUITE_FILE_BYTES	app-internal
-.:MCPAppsConformanceSuite	deferred PS-1
-.:MCPAppsConformanceTest	deferred PS-1
+.:MCPAppsConformanceSuite	python
+.:MCPAppsConformanceTest	python
 .:MCPAuthError	app-internal
 .:MCPClientManager	python
-.:MCPConformanceSuite	deferred PS-1
-.:MCPConformanceTest	deferred PS-1
+.:MCPConformanceSuite	python
+.:MCPConformanceTest	python
 .:MCPError	not-applicable undocumented
 .:MCPEventsWireError	deferred PS-1
 .:MCPJAM_EVENTS_EXTENSION_ID	not-applicable undocumented
 .:MCPJAM_TASKS_POLICY_EXTENSION_ID	not-applicable undocumented
+.:MCPJAM_TRACE_CONTEXT_EXTENSION_ID	app-internal
 .:MCPSkillsWireError	not-applicable undocumented
-.:MCPTasksConformanceTest	deferred PS-1
+.:MCPTasksConformanceTest	python
 .:MCPTasksWireError	not-applicable undocumented
 .:MCP_APPS_CHECK_CATEGORIES	app-internal
 .:MCP_APPS_CHECK_IDS	app-internal
-.:MCP_APPS_READINESS_IDS	deferred PS-1
+.:MCP_APPS_READINESS_IDS	python
 .:MCP_APPS_SELECTABLE_CHECK_IDS	app-internal
 .:MCP_AUTHORIZATION_SERVER_METADATA_FORMS	not-applicable undocumented
 .:MCP_CHECK_CATEGORIES	app-internal
@@ -287,8 +288,8 @@
 .:OAUTH_CHECK_INTRUSIVENESS	not-applicable undocumented
 .:OAUTH_CHECK_SOURCES	not-applicable undocumented
 .:OAUTH_EMULATION_FIELDS	not-applicable undocumented
-.:OAuthConformanceSuite	deferred PS-1
-.:OAuthConformanceTest	deferred PS-1
+.:OAuthConformanceSuite	python
+.:OAuthConformanceTest	python
 .:OAuthProxyError	app-internal
 .:OBSERVABLE_FEATURE_IDS	not-applicable undocumented
 .:OPENAI_AGENT_METADATA_PATH	not-applicable undocumented
@@ -1055,8 +1056,8 @@
 .:remoteForEndpoint	not-applicable undocumented
 .:renameToolNamePart	app-internal
 .:renameToolNamesInMessages	app-internal
-.:renderConformanceReportJUnitXml	deferred PS-1
-.:renderConformanceReportJson	deferred PS-1
+.:renderConformanceReportJUnitXml	python
+.:renderConformanceReportJson	python
 .:renderConformanceRunJUnitXml	not-applicable undocumented
 .:renderDirectoryExportMarkdown	app-internal
 .:renderStructuredRunHtml	python
@@ -1081,6 +1082,7 @@
 .:resolveExecutionBudgets	app-internal
 .:resolveExecutionBudgetsForSurface	not-applicable undocumented
 .:resolveHostEventDeliveryModes	not-applicable undocumented
+.:resolveHostTraceContext	app-internal
 .:resolveKnownServerIds	not-applicable undocumented
 .:resolveLazyAuthProbeMode	not-applicable undocumented
 .:resolveModelVisibleMcpToolResults	app-internal
@@ -1113,7 +1115,7 @@
 .:runClaudeOptionalFeatureChecks	not-applicable undocumented
 .:runClaudeSubmissionChecks	not-applicable undocumented
 .:runClaudeToolChecks	not-applicable undocumented
-.:runConformance	deferred PS-1
+.:runConformance	python
 .:runEmulatedOAuthPreflight	deferred PS-1
 .:runEvaluatorContextFromIterations	not-applicable undocumented
 .:runEvaluators	not-applicable undocumented
@@ -1222,13 +1224,14 @@
 .:taskLifecycleKey	not-applicable undocumented
 .:taskModeForSurface	app-internal
 .:tlsTrustFailure	app-internal
-.:toConformanceReport	deferred PS-1
+.:toConformanceReport	python
 .:toDeclaredSurface	not-applicable undocumented
 .:toEvaluatorRawOutcome	not-applicable undocumented
 .:toEvaluatorResult	not-applicable undocumented
 .:toModelCallCostEvidence	app-internal
 .:toScoreRawOutcome	not-applicable undocumented
 .:toTaskLifecycleSnapshot	not-applicable undocumented
+.:toolCallMetadataOf	app-internal
 .:toolNamesFromPathKey	not-applicable undocumented
 .:toolTaskSeamOptionsFor	app-internal
 .:totalInputTokens	not-applicable undocumented
@@ -1274,6 +1277,7 @@
 .:withInputRequired	not-applicable undocumented
 .:withProviderSafeToolNames	app-internal
 .:withSkillsExtensionCapability	app-internal
+.:withToolCallMetadata	app-internal
 .:withUniqueToolCallIds	app-internal
 .:withXaaEnterprisePolicy	not-applicable undocumented
 .:withoutStructuredContentRule	app-internal

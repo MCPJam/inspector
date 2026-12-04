@@ -153,13 +153,17 @@ describe("tools-x-mcp-header-declarations-valid", () => {
     expect(check.details).toMatchObject({ toolCount: 2, declaringTools: 1 });
   });
 
-  it("passes vacuously when no tool declares anything", async () => {
+  it("is not applicable when no tool declares anything (8.S2)", async () => {
     const serverUrl = await serveTools([
       { name: "ping", inputSchema: objectSchema({}) },
     ]);
     const { check } = await runCheck(serverUrl);
-    expect(check.status).toBe("passed");
-    expect(check.details).toMatchObject({ declaringTools: 0 });
+    // x-mcp-header is optional: with no declaration there is nothing to grade.
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+      details: { declaringTools: 0 },
+    });
   });
 
   it("fails a declaration that is not statically reachable", async () => {
