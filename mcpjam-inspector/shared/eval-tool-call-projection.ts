@@ -62,11 +62,13 @@ function readToolName(call: Record<string, unknown>): string | null {
 }
 
 /**
- * A web client's own tool (claude.ai's `ToolSearch`), as its turn labels it:
- * the call never came through MCPJam, so no grade counts it.
+ * A web client turn's call no grade counts: the vendor's own tool (claude.ai's
+ * `ToolSearch`), which never came through MCPJam, or one read back cut short
+ * from the shared log sink, whose arguments are not the ones the server got.
  */
-function isWebClientTool(item: Record<string, unknown>): boolean {
-  return asRecord(asRecord(item.providerOptions)?.mcpjam)?.webClientMatch === "client-tool";
+function isUngradedWebClientCall(item: Record<string, unknown>): boolean {
+  const mcpjam = asRecord(asRecord(item.providerOptions)?.mcpjam);
+  return mcpjam?.webClientMatch === "client-tool" || mcpjam?.truncated === true;
 }
 
 function readToolCallId(call: Record<string, unknown>): string | undefined {
@@ -139,7 +141,7 @@ export function extractToolCallsFromConversation(
     if (Array.isArray(msg.content)) {
       for (const rawItem of msg.content) {
         const item = asRecord(rawItem);
-        if (!item || item.type !== "tool-call" || isWebClientTool(item)) continue;
+        if (!item || item.type !== "tool-call" || isUngradedWebClientCall(item)) continue;
         const toolName = readToolName(item);
         if (!toolName) continue;
         const toolCallId = readToolCallId(item);

@@ -1,0 +1,199 @@
+/**
+ * A Claude web or ChatGPT web eval turn: graded from the turn's transcript,
+ * whose calls carry the arguments MCPJam forwarded (D13, ED12), with the
+ * client's own tools and calls cut short in the log sink left out; and no
+ * MCPJam render of an App the vendor draws itself (D12).
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const runAssistantTurnMock = vi.fn();
+vi.mock("../../../utils/assistant-turn.js", () => ({
+  runAssistantTurn: (...args: unknown[]) => runAssistantTurnMock(...args),
+}));
+
+import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
+import type { DriveHostedEvalTurnParams } from "../drive-hosted-eval-turn";
+import type { BrowserSessionContext } from "../../browser-session-context.js";
+import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration.js";
+import { createDiscoveryState, DEFAULT_TOOL_DISCOVERY_POLICY } from "@mcpjam/sdk";
+import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
+import { matchToolCalls } from "@/shared/eval-matching";
+import { webTurnMessages, type WebToolCall } from "../../web-clients/web-client-trace";
+
+const manager = { id: "manager" };
+const selection = {
+  source: "org",
+  modelId: "anthropic/claude-sonnet-4.5",
+  connectionRef: { kind: "orgProvider", id: "orgprov_1" },
+};
+
+/** A browser with no page: nothing in these turns renders a widget. */
+function browserWithoutWidgets(): BrowserSessionContext {
+  const noWidget = async () => ({ ok: false, reason: "no widget mounted" });
+  return {
+    computerUseSupported: false,
+    computerUseVersion: null,
+    computerWidgetTools: {},
+    widgetRenderObservations: [],
+    browserInteractionSteps: [],
+    prepareAdvertisedTools: undefined,
+    scriptedCheckFailures: [],
+    mountedWidgetToolName: null,
+    drainFollowUps: () => [],
+    getModelContext: () => undefined,
+    setActivePromptIndex: vi.fn(),
+    setActiveAuthoredStepId: vi.fn(),
+    setActiveWidgetChecks: vi.fn(),
+    flushActiveWidgetChecks: vi.fn(),
+    noteToolCallInput: vi.fn(),
+    handleEngineToolResult: vi.fn(async () => {}),
+    handleDirectToolResultChunk: vi.fn(async () => {}),
+    renderPinnedToolResult: vi.fn(async () => {}),
+    replayInteractStep: noWidget,
+    evaluateWidgetAssertion: noWidget,
+    setKeepWidgetsMountedForSteps: vi.fn(),
+    drainNewArtifacts: () => ({ observations: [], steps: [] }),
+    dismissCarriedWidget: vi.fn(async () => {}),
+    collectVideo: async () => null,
+    dispose: async () => {},
+  };
+}
+
+/** A prepared turn with no tools and progressive discovery off. */
+const PREPARED: PrepareChatV2Result = {
+  allTools: {},
+  enhancedSystemPrompt: "sys",
+  resolvedTemperature: undefined,
+  scrubMessages: (messages) => messages,
+  progressivePlan: {
+    enabled: false,
+    reasons: [],
+    policy: DEFAULT_TOOL_DISCOVERY_POLICY,
+    catalog: [],
+    totalTokenEstimate: 0,
+  },
+  discoveryState: createDiscoveryState(),
+  effectiveUiTools: [],
+  reservedAgainstPageTools: new Set(),
+};
+
+function params(
+  overrides: Partial<DriveHostedEvalTurnParams>,
+): DriveHostedEvalTurnParams {
+  return {
+    promptIndex: 0,
+    prompt: "hello",
+    turnTimeoutMs: 5 * 60_000,
+    browser: browserWithoutWidgets(),
+    prepared: PREPARED,
+    modelDefinition: { id: "m", provider: "anthropic" } as never,
+    modelId: "anthropic/m",
+    selectedServers: ["srv"],
+    mcpClientManager: manager as never,
+    evalAuthContext: { kind: "user_bearer", token: "t" },
+    endpointPath: "/stream",
+    extraBodyFields: undefined,
+    toolChoice: undefined,
+    abortSignal: undefined,
+    maxSteps: 5,
+    runStartedAt: Date.now(),
+    isAborted: () => false,
+    extractToolCalls: () => [],
+    acc: {
+      messageHistory: [],
+      traceMessageHistory: [],
+      capturedSpans: [],
+      accumulatedUsage: {},
+      toolsCalledByPrompt: [],
+    },
+    ...overrides,
+  };
+}
+
+
+const saved = { conversationId: "c-1", url: "https://claude.ai/chat/c-1", replyText: "Drawn.", toolCalls: [] };
+const result = { content: [{ type: "text", text: "drawn" }] };
+
+/** The web turn's own calls, as P2's transcript stores them. */
+const CALLS: WebToolCall[] = [
+  { toolName: "ToolSearch", match: "client-tool", toolUseId: "toolu_search" },
+  {
+    toolName: "create_view",
+    match: "tool-use-id",
+    toolUseId: "toolu_draw",
+    ledgerEntryId: "entry-1",
+    serverId: "srv",
+    input: { elements: "[box MCPJam]" },
+    outcome: { isError: false, result, at: 2 },
+  },
+  {
+    toolName: "read_me",
+    match: "wire-only",
+    ledgerEntryId: "entry-2",
+    serverId: "srv",
+    input: { _truncated: true },
+    truncated: true,
+  },
+];
+
+async function runTurn(harness: DriveHostedEvalTurnParams["harness"]) {
+  const browser = browserWithoutWidgets();
+  runAssistantTurnMock.mockImplementationOnce(
+    async (options: {
+      messages: unknown[];
+      onToolCall: (event: unknown) => void;
+      onToolResult: (event: unknown) => Promise<void>;
+    }) => {
+      const call = { toolCallId: "toolu_draw", toolName: "create_view", input: CALLS[1]!.input, stepIndex: 0, promptIndex: 0, serverId: "srv" };
+      options.onToolCall(call);
+      await options.onToolResult({ ...call, output: result, rawResult: result, isError: false });
+      return {
+        messages: [...options.messages, ...webTurnMessages(saved, CALLS, "turn-1")],
+        usage: {},
+        turnTrace: { spans: [] },
+      };
+    },
+  );
+  const acc = {
+    messageHistory: [],
+    traceMessageHistory: [],
+    capturedSpans: [],
+    accumulatedUsage: {},
+    toolsCalledByPrompt: [] as never[],
+  };
+  await driveHostedEvalTurn(
+    params({
+      harness,
+      browser,
+      acc,
+      extractToolCalls: (messages) => extractToolCallsFromConversation({ messages }) as never,
+    }),
+  );
+  return { browser, graded: (acc.toolsCalledByPrompt[0] ?? []) as Array<{ toolName: string; arguments: unknown }> };
+}
+
+describe("a web client eval turn", () => {
+  beforeEach(() => runAssistantTurnMock.mockReset());
+
+  it("grades the arguments MCPJam forwarded, both ways, and leaves out client tools and truncated calls", async () => {
+    const { graded } = await runTurn("claude-web");
+    expect(graded.map((call) => [call.toolName, call.arguments])).toEqual([
+      ["create_view", { elements: "[box MCPJam]" }],
+    ]);
+    const expected = (elements: string) => [{ toolName: "create_view", arguments: { elements } }];
+    expect(matchToolCalls(expected("[box MCPJam]"), graded as never).passed).toBe(true);
+    expect(matchToolCalls(expected("[a circle]"), graded as never).passed).toBe(false);
+  });
+
+  it("never renders the App MCPJam's eval browser would, since the vendor drew it", async () => {
+    const { browser } = await runTurn("claude-web");
+    expect(browser.noteToolCallInput).not.toHaveBeenCalled();
+    expect(browser.handleEngineToolResult).not.toHaveBeenCalled();
+  });
+
+  it("still renders for a harness that has no page of its own", async () => {
+    const { browser } = await runTurn("claude-code");
+    expect(browser.noteToolCallInput).toHaveBeenCalledTimes(1);
+    expect(browser.handleEngineToolResult).toHaveBeenCalledTimes(1);
+  });
+});
