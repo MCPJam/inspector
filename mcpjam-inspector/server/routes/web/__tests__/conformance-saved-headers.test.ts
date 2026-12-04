@@ -129,11 +129,15 @@ describe("hosted conformance — vaulted headers", () => {
         expectedTargetUrl: URL,
       }),
     );
-    const config = checkConformanceConnectionMock.mock.calls[0][0];
+    const [config, , , binding] = checkConformanceConnectionMock.mock.calls[0];
     expect(config.requestInit.headers).toEqual({
       Authorization: "Bearer vaulted",
     });
-    expect(config.credentialHeaderNames).toEqual(["Authorization"]);
+    // The backend's origins, not ones rebuilt from the URL.
+    expect(binding).toEqual({
+      headerNames: ["Authorization"],
+      boundOrigins: ["https://mcp.example.test"],
+    });
   });
 
   it("the protocol run sends the revealed header and its binding", async () => {

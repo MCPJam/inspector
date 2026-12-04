@@ -353,13 +353,11 @@ conformanceWeb.post("/connection-check", async (c) =>
         url: resolved.serverUrl,
         accessToken: resolved.accessToken,
         requestInit: { headers: resolved.customHeaders },
-        ...(resolved.credentialBinding
-          ? { credentialHeaderNames: [...resolved.credentialBinding.headerNames] }
-          : {}),
         ...(resolved.transport ? { baseFetch: resolved.transport } : {}),
       },
       parsed.protocolVersion,
       { requestStartedAt, signal: c.req.raw.signal, runTimeoutSeconds: parsed.runTimeoutSeconds, remainingRunTimeoutMs: parsed.remainingRunTimeoutMs },
+      resolved.credentialBinding,
     );
   }),
 );
