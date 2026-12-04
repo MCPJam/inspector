@@ -9,6 +9,11 @@ export type ConformancePromptOverrides = Partial<
   Record<string, ConformancePromptOverride>
 >;
 
+export interface ConvexPromptArgumentEntry {
+  key: string;
+  value: string;
+}
+
 const PROMPT_OVERRIDE_CHECK_IDS = [
   "prompt-image-data-base64",
 ] as const satisfies readonly MCPCheckId[];
@@ -57,14 +62,33 @@ export function decodePromptOverrides(value: unknown): ConformancePromptOverride
     if (!isRecord(raw) || typeof raw.promptName !== "string" || !raw.promptName.trim())
       throw new Error();
     const args = raw.arguments;
-    if (
-      args !== undefined &&
-      (!isRecord(args) || Object.values(args).some((item) => typeof item !== "string"))
-    )
-      throw new Error();
+    let argumentsRecord: Record<string, string> | undefined;
+    if (args !== undefined) {
+      const entries = Array.isArray(args)
+        ? args.map((entry) => {
+            if (
+              !isRecord(entry) ||
+              typeof entry.key !== "string" ||
+              typeof entry.value !== "string"
+            )
+              throw new Error();
+            return { key: entry.key, value: entry.value };
+          })
+        : isRecord(args)
+          ? Object.entries(args).map(([key, value]) => {
+              if (typeof value !== "string") throw new Error();
+              return { key, value };
+            })
+          : undefined;
+      if (!entries || new Set(entries.map(({ key }) => key)).size !== entries.length)
+        throw new Error();
+      argumentsRecord = Object.fromEntries(
+        entries.map(({ key, value }) => [key, value]),
+      );
+    }
     overrides[id] = {
-      promptName: raw.promptName.trim(),
-      ...(args ? { arguments: args as Record<string, string> } : {}),
+      promptName: raw.promptName,
+      ...(argumentsRecord ? { arguments: argumentsRecord } : {}),
     };
   }
   return overrides;

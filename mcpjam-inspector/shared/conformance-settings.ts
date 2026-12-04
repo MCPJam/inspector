@@ -44,6 +44,7 @@ import {
   promptOverridesForRun,
   type ConformancePromptOverrides,
 } from "./conformance-prompt-overrides";
+import type { StoredConformanceProbes } from "./conformance-prompt-storage";
 
 export { promptSelectionInputStatus } from "./conformance-prompt-overrides";
 export type { ConformancePromptOverride } from "./conformance-prompt-overrides";
@@ -728,19 +729,6 @@ export function conformanceSuiteConfigs(
     tasks: tasksSdkFields(tasksRunOptions(settings.probes, selection)),
   };
 }
-
-export type StoredConformanceProbe = Omit<
-  ConformanceProbe,
-  "arguments" | "inputResponses"
-> & {
-  arguments?: string;
-  inputResponses?: string;
-};
-export type StoredConformanceProbes = Partial<
-  Record<Exclude<keyof ConformanceProbes, "promptOverrides">, StoredConformanceProbe>
-> & {
-  promptOverrides?: ConformanceProbes["promptOverrides"];
-};
 
 // JSON strings preserve tool-defined keys that Convex object fields cannot hold.
 export function encodeStoredProbes(
