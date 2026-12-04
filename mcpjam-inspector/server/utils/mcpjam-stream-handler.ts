@@ -2112,6 +2112,7 @@ function scrubMessagesForBackend(
   selectedServers?: string[],
   preserveReasoningFromIndex?: number,
   keepAllReasoning?: boolean,
+  historyPresentation?: HistoryPresentation,
 ): ModelMessage[] {
   let pruned: ModelMessage[];
   if (keepAllReasoning) {
@@ -2186,7 +2187,8 @@ function scrubMessagesForBackend(
     mcpClientManager,
     selectedServers,
   );
-  return normalizeModelMessagesForConvex(scrubbed);
+  const normalized = normalizeModelMessagesForConvex(scrubbed);
+  return historyPresentation ? presentHistoryForModel(normalized, tools, historyPresentation) : normalized;
 }
 
 function safelyEmitLiveTextDelta(
@@ -5592,6 +5594,7 @@ export async function runChatEngineLoop(
           selectedServers,
           traceTurn.promptMessageStartIndex,
           usesOpenAiResponsesApi(resolvedEndpointPath, extraBodyFields),
+          options.historyPresentation,
         ),
     });
   traceTurn.traceparentFor = bindToolTraceContext(

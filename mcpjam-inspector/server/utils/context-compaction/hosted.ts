@@ -79,9 +79,7 @@ export async function requestHostedContextSummary(args: {
   summaryNonce?: string;
 }): Promise<HostedContextCompactionSummary> {
   const request = buildContextCompactionSummaryRequest(args.messages);
-  const summaryBodyFields = { ...args.extraBodyFields };
-  delete summaryBodyFields.tools;
-  delete summaryBodyFields.toolChoice;
+  const summaryBodyFields = { ...args.extraBodyFields, tools: undefined, toolChoice: undefined };
   const response = await fetch(
     `${process.env.CONVEX_HTTP_URL}${args.endpointPath}`,
     {
