@@ -1,0 +1,191 @@
+/**
+ * S120 (`modern-param-header-base64-decoded`): a server that compares an
+ * `Mcp-Param-*` header with the body must decode a Base64 value first.
+ *
+ * 2026-07-28 basic/transports/streamable-http.mdx, Value Encoding: "servers
+ * **MUST** decode an encoded `Mcp-Name` or `Mcp-Param-{Name}` value before
+ * comparing it to the corresponding request body value". A client sends the
+ * `=?base64?…?=` form only for a value that cannot ride as plain ASCII (a
+ * non-ASCII letter, a control character, leading or trailing spaces, or text
+ * that looks like the marker), so the check needs the operator's tool call
+ * with such a value. Without one there is nothing to send.
+ */
+
+import { describe, expect, it } from "vitest";
+import {
+  MCPConformanceTest,
+  type MCPCheckId,
+  type MCPCheckResult,
+} from "../../src/mcp-conformance/index.js";
+import {
+  REGION_TOOL,
+  regionServerFetch,
+  type RegionServerLog,
+  type RegionServerOptions,
+} from "../support/region-tool-server.js";
+import {
+  PROTOCOL_CHECK_INTRUSIVENESS,
+  isBackgroundSafeCheck,
+} from "../../src/server-features/check-intrusiveness.js";
+import { checkRef } from "../../src/server-features/check-map/index.js";
+
+const ID: MCPCheckId = "modern-param-header-base64-decoded";
+/** "ñ" as a client sends it: UTF-8, then Base64, inside the marker. */
+const ENCODED_N = "=?base64?w7E=?=";
+
+const verdict = (check: MCPCheckResult) =>
+  check.status === "skipped" ? check.skipReason : check.status;
+
+async function run(options: {
+  server?: RegionServerOptions;
+  toolCalls?: Array<{ toolName: string; arguments?: Record<string, unknown> }>;
+  protocolVersion?: string;
+  /** Every request answers this status with a JSON body (a login wall). */
+  status?: number;
+  /** The tool call answers this status with an HTML page (a gateway). */
+  callGateway?: number;
+}): Promise<{ check: MCPCheckResult; log: RegionServerLog }> {
+  const log: RegionServerLog = [];
+  const server = regionServerFetch(options.server ?? {}, log);
+  const result = await new MCPConformanceTest({
+    serverUrl: "http://localhost/mcp",
+    protocolVersion: options.protocolVersion ?? "2026-07-28",
+    checkIds: [ID],
+    readinessIds: [],
+    checkTimeout: 5_000,
+    ...(options.toolCalls ? { fixtures: { toolCalls: options.toolCalls } } : {}),
+    fetchFn: async (input, init) => {
+      if (options.status) {
+        return Response.json({ error: "unauthorized" }, { status: options.status });
+      }
+      const method = new Headers(init?.headers).get("Mcp-Method");
+      if (options.callGateway && method === "tools/call") {
+        log.push("tools/call (gateway)");
+        return new Response("<html>Bad gateway</html>", {
+          status: options.callGateway,
+          headers: { "Content-Type": "text/html" },
+        });
+      }
+      return server(input, init);
+    },
+  }).run();
+  const check = result.checks.find((entry) => entry.id === ID);
+  if (!check) throw new Error(`check ${ID} not found`);
+  return { check, log };
+}
+
+const calls = (log: RegionServerLog) =>
+  log.filter((line) => line.startsWith("tools/call"));
+
+describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-28)", () => {
+  it("P1: passes when the server accepts the encoded header", async () => {
+    const { check, log } = await run({
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
+    expect(calls(log)).toEqual([`tools/call Mcp-Param-Region=${ENCODED_N}`]);
+    expect(check.details).toMatchObject({
+      probedTool: REGION_TOOL,
+      header: "Mcp-Param-Region",
+      sent: ENCODED_N,
+      decoded: "ñ",
+    });
+  });
+
+  it("F1: fails when the server compares the raw header and refuses it with -32020", async () => {
+    const { check } = await run({
+      server: { compareRaw: true },
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain(
+      `refused tools/call ${REGION_TOOL} with HTTP 400 and -32020`
+    );
+    expect(check.error?.message).toContain(
+      `Mcp-Param-Region: ${ENCODED_N} decodes to "ñ", the value of arguments.region`
+    );
+  });
+
+  it("covers the other values a client encodes, like leading spaces", async () => {
+    const { check, log } = await run({
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: " us-west1" } }],
+    });
+    expect(check.status).toBe("passed");
+    expect(calls(log)).toEqual(["tools/call Mcp-Param-Region==?base64?IHVzLXdlc3Qx?="]);
+  });
+
+  it("calls only the first tool call whose value needs Base64", async () => {
+    const { check, log } = await run({
+      toolCalls: [
+        { toolName: REGION_TOOL, arguments: { region: "us-west1" } },
+        { toolName: REGION_TOOL, arguments: { region: "ñ" } },
+      ],
+    });
+    expect(check.status).toBe("passed");
+    expect(calls(log)).toEqual([`tools/call Mcp-Param-Region=${ENCODED_N}`]);
+  });
+
+  it("S1: is not applicable without a tool call, and sends none", async () => {
+    const { check, log } = await run({});
+    expect(verdict(check)).toBe("not-applicable");
+    expect(check.error?.message).toContain("fixtures.toolCalls");
+    expect(calls(log)).toEqual([]);
+  });
+
+  it("S1: is not applicable when every value can ride as plain ASCII", async () => {
+    const { check, log } = await run({
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "us-west1" } }],
+    });
+    expect(verdict(check)).toBe("not-applicable");
+    expect(check.error?.message).toContain("needs Base64");
+    expect(calls(log)).toEqual([]);
+  });
+
+  it("S1: is not applicable when the tool declares no x-mcp-header", async () => {
+    const { check, log } = await run({
+      server: { listingsWithoutTheMark: 99 },
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(verdict(check)).toBe("not-applicable");
+    expect(calls(log)).toEqual([]);
+  });
+
+  it("W1: could not run behind a login wall", async () => {
+    const { check } = await run({
+      status: 401,
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.details?.httpStatus).toBe(401);
+  });
+
+  it("could not run when something in front of the server answers the call", async () => {
+    const { check } = await run({
+      callGateway: 502,
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("HTTP 502");
+  });
+
+  it.each(["2025-11-25", "2025-06-18", "2025-03-26"])(
+    "is not applicable on %s",
+    async (protocolVersion) => {
+      const { check } = await run({
+        protocolVersion,
+        toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+      });
+      expect(verdict(check)).toBe("not-applicable");
+    }
+  );
+
+  it("is not run in the background: it calls the operator's tool", () => {
+    const backgroundSafe = (
+      Object.keys(PROTOCOL_CHECK_INTRUSIVENESS) as MCPCheckId[]
+    ).filter((id) => isBackgroundSafeCheck(checkRef("protocol", id)));
+    expect(backgroundSafe).not.toContain(ID);
+    expect(PROTOCOL_CHECK_INTRUSIVENESS[ID as keyof typeof PROTOCOL_CHECK_INTRUSIVENESS]).toBe(
+      "side-effecting"
+    );
+  });
+});

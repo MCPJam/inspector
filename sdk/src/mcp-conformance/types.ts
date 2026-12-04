@@ -80,6 +80,7 @@ export const MCP_CHECK_IDS = [
   "modern-protocol-version-header-mismatch",
   "modern-method-header-mismatch",
   "modern-name-header-mismatch",
+  "modern-param-header-base64-decoded",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
   // required standard header is a distinct validation-failure condition from a
@@ -249,6 +250,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-protocol-version-header-mismatch": ["modern"],
   "modern-method-header-mismatch": ["modern"],
   "modern-name-header-mismatch": ["modern"],
+  "modern-param-header-base64-decoded": ["modern"],
   "modern-unsupported-version-error": ["modern"],
   "modern-missing-method-header-rejected": ["modern"],
   "modern-header-names-case-insensitive": ["modern"],
@@ -376,12 +378,11 @@ export interface MCPConformanceConfig {
   };
   /**
    * Tool the logging checks and advice may call to make the server emit log
-   * records. Pick one that logs when asked, or the run shows little.
-   * It must be safe to call repeatedly: `modern-logs-require-log-level` calls
-   * it without a level and with debug, and the
-   * `logging-capability-declared` check requests debug logs, and the
-   * `readiness-log-level-filtering` advice calls it once more with `level`.
-   * Opt-in for the same reason as
+   * records. Pick one that logs when asked, or the run shows little. It must
+   * be safe to call repeatedly: `modern-logs-require-log-level` calls it
+   * without a level and with debug, the `logging-capability-declared` check
+   * requests debug logs, and the `readiness-log-level-filtering` advice calls
+   * it once more with `level`. Opt-in for the same reason as
    * {@link MCPConformanceConfig.inputRequiredProbe}: no metadata says which
    * tool logs, and the check must not fire arbitrary side-effecting tools.
    *

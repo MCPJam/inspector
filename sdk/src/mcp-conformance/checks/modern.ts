@@ -105,6 +105,7 @@ import {
   walkResourceTemplates,
   type TemplateListing,
 } from "./resource-templates.js";
+import { runParamHeaderBase64Check } from "./param-header-base64.js";
 import {
   compareAcknowledgedFilter,
   checkSubscriptionFilter,
@@ -262,6 +263,13 @@ const MODERN_CHECK_METADATA = {
     title: "Mcp-Name Header Mismatch",
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-base64-decoded": {
+    id: "modern-param-header-base64-decoded",
+    category: "protocol",
+    title: "Base64 Mcp-Param Header Decoded",
+    description:
+      "A Base64 Mcp-Param header (=?base64?…?=) is decoded before the server compares it with the body, so a correctly encoded value is accepted.",
   },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
@@ -2919,6 +2927,35 @@ async function runModernCheck(
       return await runMethodHeaderMismatchCheck(ctx);
     case "modern-name-header-mismatch":
       return await runNameHeaderMismatchCheck(ctx, state);
+    case "modern-param-header-base64-decoded": {
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (jsonRpcResult(discover) === undefined) {
+        const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
+        return blamedOnDiscover(couldNotRunResult(meta, reason), state);
+      }
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(
+          meta,
+          "Server does not advertise the tools capability"
+        );
+      }
+      return await runParamHeaderBase64Check(meta, startedAt, {
+        fixtures: ctx.config.fixtures.toolCalls,
+        inputSchema: (name) => toolInputSchema(ctx, state, name),
+        send: (fixture, paramHeaders) =>
+          modernProbe(ctx, {
+            id: 8120,
+            method: "tools/call",
+            params: {
+              name: fixture.toolName,
+              arguments: fixture.arguments ?? {},
+            },
+            name: fixture.toolName,
+            paramHeaders,
+          }),
+      });
+    }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);
     case "modern-header-names-case-insensitive":

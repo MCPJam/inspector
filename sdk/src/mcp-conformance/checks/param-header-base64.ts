@@ -1,0 +1,144 @@
+/**
+ * S120 (`modern-param-header-base64-decoded`), 2026-07-28
+ * basic/transports/streamable-http.mdx, Value Encoding: "servers **MUST**
+ * decode an encoded `Mcp-Name` or `Mcp-Param-{Name}` value before comparing it
+ * to the corresponding request body value".
+ *
+ * A client sends the `=?base64?…?=` form only for a value that cannot ride as
+ * plain ASCII: a non-ASCII letter, a control character, leading or trailing
+ * spaces, or text that looks like the marker. Nothing in a tool's metadata
+ * says which call is safe to make, so the check sends one of the operator's
+ * `toolCalls` fixtures, the first whose `x-mcp-header` argument holds such a
+ * value, with the headers a conforming client builds. A server that compares
+ * the header text without decoding it refuses the call with `-32020`.
+ */
+
+import {
+  buildMcpParamHeaders,
+  decodeMcpHeaderValue,
+  scanXMcpHeaderDeclarations,
+} from "../../mcp-client-manager/mcp-header-mirror.js";
+import type { MCPCheckResult } from "../types.js";
+import {
+  answeredInFrontOfServer,
+  inFrontOfServerMessage,
+  jsonRpcError,
+  type RawHttpResult,
+} from "../raw-http.js";
+import {
+  couldNotRunResult,
+  failedResult,
+  notApplicableResult,
+  passedResult,
+} from "./helpers.js";
+
+type CheckMetadata = Parameters<typeof passedResult>[0];
+
+const HEADER_MISMATCH_CODE = -32020;
+
+export interface ParamHeaderToolCall {
+  toolName: string;
+  arguments?: Record<string, unknown>;
+}
+
+/** The call the check sends, and the encoded header it is about. */
+interface EncodedProbe {
+  fixture: ParamHeaderToolCall;
+  /** Every `Mcp-Param-*` header a client sends with this call. */
+  paramHeaders: Record<string, string>;
+  header: string;
+  sent: string;
+  decoded: string;
+  /** The argument the header mirrors, as a dotted path. */
+  argument: string;
+}
+
+const NO_TOOL_CALL =
+  'No tool call was given, so no Mcp-Param header is sent. To run this check, add a fixtures.toolCalls entry for a tool with an x-mcp-header argument, and give that argument a value with a non-ASCII letter, like region: "ñ".';
+
+const NO_ENCODED_VALUE =
+  'None of the given tool calls sends an Mcp-Param value that needs Base64 (a non-ASCII letter, a control character, leading or trailing spaces, or text that looks like =?base64?…?=), so there is no encoded header to send. To run this check, give an x-mcp-header argument a value like "ñ".';
+
+/** The first fixture that mirrors a value a client must send in Base64. */
+async function findEncodedProbe(
+  fixtures: readonly ParamHeaderToolCall[],
+  inputSchema: (toolName: string) => Promise<unknown>
+): Promise<EncodedProbe | undefined> {
+  for (const fixture of fixtures) {
+    const scan = scanXMcpHeaderDeclarations(
+      await inputSchema(fixture.toolName)
+    );
+    if (!scan.valid) continue;
+    const args = fixture.arguments ?? {};
+    for (const declaration of scan.declarations) {
+      const [entry] = Object.entries(buildMcpParamHeaders([declaration], args));
+      if (!entry) continue;
+      const decoded = decodeMcpHeaderValue(entry[1]);
+      if (!decoded.encoded) continue;
+      return {
+        fixture,
+        paramHeaders: buildMcpParamHeaders(scan.declarations, args),
+        header: entry[0],
+        sent: entry[1],
+        decoded: decoded.value,
+        argument: declaration.path.join("."),
+      };
+    }
+  }
+  return undefined;
+}
+
+export async function runParamHeaderBase64Check(
+  meta: CheckMetadata,
+  startedAt: number,
+  deps: {
+    fixtures: readonly ParamHeaderToolCall[];
+    /** The tool's declared `inputSchema`, or undefined when it is unknown. */
+    inputSchema: (toolName: string) => Promise<unknown>;
+    /** Sends the call with these `Mcp-Param-*` headers. */
+    send: (
+      fixture: ParamHeaderToolCall,
+      paramHeaders: Record<string, string>
+    ) => Promise<RawHttpResult>;
+  }
+): Promise<MCPCheckResult> {
+  if (deps.fixtures.length === 0) {
+    return notApplicableResult(meta, NO_TOOL_CALL);
+  }
+  const probe = await findEncodedProbe(deps.fixtures, deps.inputSchema);
+  if (!probe) {
+    return notApplicableResult(meta, NO_ENCODED_VALUE, {
+      toolCalls: deps.fixtures.map((fixture) => fixture.toolName),
+    });
+  }
+
+  const result = await deps.send(probe.fixture, probe.paramHeaders);
+  const toolName = probe.fixture.toolName;
+  const details = {
+    probedTool: toolName,
+    header: probe.header,
+    sent: probe.sent,
+    decoded: probe.decoded,
+    httpStatus: result.status,
+  };
+  if (answeredInFrontOfServer(result)) {
+    return couldNotRunResult(
+      meta,
+      inFrontOfServerMessage(`tools/call ${toolName}`, result),
+      details
+    );
+  }
+  const error = jsonRpcError(result);
+  if (error?.code === HEADER_MISMATCH_CODE) {
+    return failedResult(
+      meta,
+      Date.now() - startedAt,
+      `The server refused tools/call ${toolName} with HTTP ${result.status} and -32020 (${error.message}), although ${probe.header}: ${probe.sent} decodes to ${JSON.stringify(probe.decoded)}, the value of arguments.${probe.argument}. A server must decode a Base64 header value before comparing it with the body.`,
+      { ...details, jsonRpcCode: error.code }
+    );
+  }
+  return passedResult(meta, Date.now() - startedAt, {
+    ...details,
+    answer: error ? `JSON-RPC error ${error.code}` : "result",
+  });
+}
