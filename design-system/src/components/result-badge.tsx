@@ -6,7 +6,7 @@ export const RESULT_BADGE_BASE =
   "inline-flex shrink-0 items-center whitespace-nowrap rounded border-0 px-1.5 py-1 text-[10px] font-semibold uppercase";
 
 export const RESULT_BADGE_TONE = {
-  passed: "bg-success/15 text-foreground",
+  passed: "bg-success/15 text-foreground dark:text-result-pass",
   failed: "bg-destructive/10 text-result-fail",
   warning: "bg-warning/20 text-foreground",
   neutral: "bg-muted text-muted-foreground",
