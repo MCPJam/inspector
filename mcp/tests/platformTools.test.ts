@@ -1324,7 +1324,7 @@ describe("runPlatformOperation", () => {
      * Answers the launch's project and suite reads, then refuses the POST for
      * credits, so the SDK attaches the real replay it builds.
      */
-    function stubCreditRefusedLaunch() {
+    function stubCreditRefusedLaunch(idempotentReplay?: boolean) {
       vi.stubGlobal(
         "fetch",
         vi.fn(async (target: unknown, init?: RequestInit) => {
@@ -1338,6 +1338,9 @@ describe("runPlatformOperation", () => {
                   recovery,
                   retryAfterMs: 60_000,
                   internal: "not for agents",
+                  ...(idempotentReplay === undefined
+                    ? {}
+                    : { idempotentReplay }),
                 },
               },
               { status: 429 }
@@ -1392,7 +1395,40 @@ describe("runPlatformOperation", () => {
       );
     });
 
-    it("ends the sequence when the offered replay is refused again", async () => {
+    it("ends the sequence when the backend says the key was already refused", async () => {
+      stubCreditRefusedLaunch(true);
+
+      // By names, so argument equality alone would offer the call again.
+      const replay = await launch({
+        project: "p1",
+        suite: "s1",
+        idempotencyKey: "k",
+      });
+
+      expect(replay.content[0]?.text ?? "").toContain("still blocked");
+      expect(replay.structuredContent?.error).toMatchObject({
+        creditRecovery: recovery,
+        stillBlocked: true,
+      });
+      expect(replay.structuredContent?.error).not.toHaveProperty("resume");
+    });
+
+    it("keeps the resume on a keyed first launch named by canonical ids", async () => {
+      stubCreditRefusedLaunch(false);
+      const input = { project: "proj_1", suite: "suite_1", idempotencyKey: "k" };
+
+      const result = await launch(input);
+
+      expect(result.structuredContent?.error).toMatchObject({
+        creditRecovery: recovery,
+        resume: { tool: "run_eval_suite", arguments: input },
+      });
+      expect(result.structuredContent?.error).not.toHaveProperty(
+        "stillBlocked"
+      );
+    });
+
+    it("without the backend's signal, ends the sequence when the offered replay is refused again", async () => {
       stubCreditRefusedLaunch();
       const first = await launch({ project: "p1", suite: "s1" });
       const { resume } = first.structuredContent?.error as {
@@ -1412,7 +1448,7 @@ describe("runPlatformOperation", () => {
       expect(replay.structuredContent?.error).not.toHaveProperty("resume");
     });
 
-    it("ends the sequence when a stopped run's resume is refused", async () => {
+    it("without the backend's signal, ends the sequence when a stopped run's resume is refused", async () => {
       stubCreditRefusedLaunch();
 
       const result = await launch({

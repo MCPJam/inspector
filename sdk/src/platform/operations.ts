@@ -4341,6 +4341,8 @@ export type RunEvalTargetResult =
       error: { code: string; message: string; recovery?: CreditRecovery };
       /** A credit refusal a person must clear: the call that re-launches it. */
       resume?: EvalResumeInstruction;
+      /** This launch replayed a key already refused for credits: no call to offer. */
+      stillBlocked?: true;
     };
 
 export type RunEvalSuiteResult = {
