@@ -4789,7 +4789,18 @@ export const runEvalSuiteOperation: PlatformOperation<
       suiteId: suite.id,
       input: pinnedReplayInput(
         { ...rawInput, idempotencyKey: launchInput.idempotencyKey },
-        plan.kind === "group" ? plan.targets : plan.target ? [plan.target] : []
+        {
+          targets:
+            plan.kind === "group"
+              ? plan.targets
+              : plan.target
+                ? [plan.target]
+                : [],
+          ...(plan.kind === "single" && plan.serverIds
+            ? { serverIds: plan.serverIds }
+            : {}),
+          ...(caseIds ? { caseIds } : {}),
+        }
       ),
     };
 

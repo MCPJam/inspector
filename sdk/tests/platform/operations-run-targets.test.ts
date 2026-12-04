@@ -1106,6 +1106,70 @@ describe("run_eval_suite target selection", () => {
     });
   });
 
+  it("pins a named group's replay to the environment ids it launched", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
+      groupFailures: {
+        "env-prod": { code: "FORBIDDEN", message: "Out of credits.", recovery },
+      },
+    });
+    const result = await runEvalSuiteOperation.execute(
+      {
+        suite: "Smoke",
+        environments: ["Staging", "env-prod"],
+        idempotencyKey: "group-key",
+      },
+      { client },
+    );
+    const failed = result.targets.find((target) => target.status === "failed");
+    expect(failed && "resume" in failed ? failed.resume : undefined).toEqual({
+      tool: "run_eval_suite",
+      arguments: {
+        project: "project-1",
+        suite: "suite-1",
+        environments: ["env-stg", "env-prod"],
+        idempotencyKey: "group-key",
+      },
+    });
+  });
+
+  it("pins an implicit single target and named cases to the ids it launched", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg"] }),
+      singleRefusal: recovery,
+    });
+    const error = await runEvalSuiteOperation
+      .execute(
+        { suite: "Smoke", cases: ["echo works"], idempotencyKey: "k" },
+        { client },
+      )
+      .catch((caught: unknown) => caught);
+    expect((error as PlatformApiError).details?.resume).toEqual({
+      tool: "run_eval_suite",
+      arguments: {
+        project: "project-1",
+        suite: "suite-1",
+        environments: ["env-stg"],
+        cases: ["case-1"],
+        idempotencyKey: "k",
+      },
+    });
+  });
+
   it("mints a group key for a keyless fan-out so its replay dedupes", async () => {
     const { client, fetchMock } = makeClient({
       detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
@@ -1201,7 +1265,7 @@ describe("run_eval_suite target selection", () => {
     expect(resume.arguments).toEqual({
       project: "project-1",
       suite: "suite-1",
-      client: "Claude",
+      hosts: ["host-claude"],
       idempotencyKey: expect.any(String),
     });
 
