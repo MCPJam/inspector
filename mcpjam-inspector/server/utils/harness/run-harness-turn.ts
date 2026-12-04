@@ -5574,6 +5574,24 @@ export async function runHarnessTurn(
         await releaseHarnessLease?.();
       }
     }
+    // Swarm owns transcript persistence for inline turns. Return observed
+    // evidence even if the turn ended before it could checkpoint a session.
+    if (
+      streamSink === "none" &&
+      sourceType === "swarm" &&
+      driver &&
+      (aborted || turnErrored) &&
+      !capturedTurnTrace
+    ) {
+      flushInterruptedSegment?.();
+      if (capturedSpans.length > 0 || messageHistory.length > messages.length) {
+        driver.usage ??= usage;
+        capturedTurnTrace = {
+          ...driver.buildPersistedTrace(),
+          finishReason: turnErrored ? "error" : "interrupted",
+        };
+      }
+    }
     // A kept runtime whose turn did not commit is not the one the lane names.
     if (keptPark && !localStateCommitted) await endParkIfWaiting(keptPark, "continuation-failed");
     if (discardLocalState && !retainLocalState) {

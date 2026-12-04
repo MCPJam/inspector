@@ -2920,6 +2920,7 @@ describe("runSyntheticHostSession — execution budgets", () => {
       toolResults: [],
       turnTrace: withTrace ? {
         ...TURN_TRACE,
+        finishReason: "interrupted",
         spans: [{ type: "tool", name: "fixture-search", toolCallId: "call-1" }],
       } : undefined,
     };
@@ -2939,8 +2940,12 @@ describe("runSyntheticHostSession — execution budgets", () => {
         { role: "user", content: "draw me a box" },
         { role: "assistant", content: "partial answer" },
       ],
-      turnTrace: { spans: [{ name: "fixture-search", toolCallId: "call-1" }] },
+      turnTrace: {
+        finishReason: "interrupted",
+        spans: [{ name: "fixture-search", toolCallId: "call-1" }],
+      },
     });
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
     expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
     expect(emit.mock.calls.map(([event]) => event.type)).not.toContain("turn_finish");
     expect(emit).toHaveBeenLastCalledWith(expect.objectContaining({ type: "session_complete", status: "failed" }));
