@@ -46,6 +46,11 @@ import type { PlatformSessionBrowserOperationResult } from "./types.js";
  * product catalog unchanged.
  */
 import { z } from "zod";
+import {
+  goalLineageCreateInputShape,
+  goalLineageUpdateInputShape,
+  pickGoalLineage,
+} from "./goal-lineage.js";
 import { stableStringifyJson } from "../widget-runtime/json-utils.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
@@ -13651,6 +13656,7 @@ const createGoalInput = z.object({
     .describe(
       "The goal-completion judge that grades each session against the goal. Omit it for the managed defaults (enabled, automatic, the default judge model)."
     ),
+  ...goalLineageCreateInputShape,
   idempotencyKey: z.string().trim().min(1).max(200).optional(),
 });
 
@@ -13696,6 +13702,7 @@ export const createGoalOperation: PlatformOperation<
           ? { environmentIds: input.environmentIds }
           : {}),
         ...(input.judge !== undefined ? { judge: input.judge } : {}),
+        ...pickGoalLineage(input),
       },
       {
         signal,
@@ -13729,6 +13736,7 @@ const updateGoalInput = goalSelectorInput.extend({
     .describe(
       "Only the judge fields you pass change; a new model drops the stored selection unless it names the same model. null clears the judge back to the managed defaults."
     ),
+  ...goalLineageUpdateInputShape,
 });
 
 export type UpdateGoalInput = z.infer<typeof updateGoalInput>;
@@ -13773,6 +13781,7 @@ export const updateGoalOperation: PlatformOperation<
           ? { setupWrites: input.setupWrites }
           : {}),
         ...(input.judge !== undefined ? { judge: input.judge } : {}),
+        ...pickGoalLineage(input),
       },
       { signal }
     );

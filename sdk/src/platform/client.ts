@@ -46,6 +46,10 @@ import { PlatformApiError } from "./errors.js";
 import { asciiJson, clientDeclarationHeaders } from "./client-declaration.js";
 import { readSdkVersion } from "../sdk-version.js";
 import type {
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+} from "./goal-lineage.js";
+import type {
   PlatformScenarioSummary,
   PlatformScenarioDetail,
   PlatformGoal,
@@ -4382,7 +4386,7 @@ export class PlatformApiClient extends ExportDestinationClient {
       hostIds?: string[];
       /** Omitted: the managed defaults. */
       judge?: PlatformGoalJudgeWrite;
-    },
+    } & PlatformGoalLineage,
     options?: RequestOptions
   ): Promise<PlatformGoal> {
     const { projectId, ...body } = params;
@@ -4416,7 +4420,7 @@ export class PlatformApiClient extends ExportDestinationClient {
       setupWrites?: boolean;
       /** Fields named are changed; `null` clears the judge to the defaults. */
       judge?: PlatformGoalJudgeWrite | null;
-    },
+    } & PlatformGoalLineageUpdate,
     options?: RequestOptions
   ): Promise<PlatformGoal> {
     const { projectId, goalId, ...body } = params;

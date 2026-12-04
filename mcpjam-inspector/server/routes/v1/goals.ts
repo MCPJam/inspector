@@ -88,6 +88,14 @@ import {
   toGoalJudgeDto,
   type GoalJudgeRowFields,
 } from "./goal-judge.js";
+import {
+  frozenGoalDto,
+  goalLineageArgs,
+  goalLineageCreateShape,
+  goalLineageFields,
+  goalLineageUpdateShape,
+  type GoalLineage,
+} from "./goal-lineage.js";
 
 const goals = new Hono();
 
@@ -185,7 +193,9 @@ function nextCursorFrom(result: {
 
 // ── Convex row shapes (hand-mirrored from convex/journeys.ts + journeyRuns.ts) ──
 
-type JourneyRow = GoalJudgeRowFields & {
+type GoalRowExtras = GoalJudgeRowFields & GoalLineage;
+
+type JourneyRow = GoalRowExtras & {
   _id: string;
   projectId: string;
   personaRefId: string;
@@ -230,7 +240,8 @@ type JourneyRunRow = {
     rateLimited: number;
   }>;
   error?: string;
-  snapshot?: {
+  snapshot?: GoalLineage & {
+    goal?: string;
     hosts?: Array<{
       hostId: string;
       hostName?: string;
@@ -300,6 +311,7 @@ function toGoalDto(row: JourneyRow, surface: Surface) {
     projectId: row.projectId,
     name: row.name,
     goal: row.goal,
+    ...(surface.legacy ? {} : goalLineageFields(row)),
     personaId: row.personaRefId,
     // The swarm CONTAINER this goal was authored under, if any. Exposed as
     // an opaque id, not as a nested resource — see the header on why "swarm"
@@ -495,6 +507,7 @@ function createSchemaFor(surface: Surface) {
     setupWrites: z.boolean().optional(),
     /** The goal-completion judge; omitted means the managed defaults. */
     judge: goalJudgeWriteSchema.optional(),
+    ...(surface.legacy ? {} : goalLineageCreateShape),
   });
 }
 
@@ -540,6 +553,7 @@ function updateSchemaFor(surface: Surface) {
       maxTurns: maxTurnsField.optional(),
       setupWrites: z.boolean().optional(),
       judge: goalJudgeWriteSchema.nullable().optional(),
+      ...(surface.legacy ? {} : goalLineageUpdateShape),
     })
     .refine((value) => Object.keys(value).length > 0, {
       message: `Provide at least one ${noun} field to update.`,
@@ -866,6 +880,7 @@ both(
           ...(judge !== undefined
             ? { judgeConfig: judgeConfigForWrite(judge) }
             : {}),
+          ...goalLineageArgs(body),
           ...(idempotencyKey ? { idempotencyKey } : {}),
         } as never,
       )) as JourneyRow;
@@ -914,6 +929,7 @@ both(
           journeyRefId: goalId,
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.goal !== undefined ? { goal: body.goal } : {}),
+          ...goalLineageArgs(body),
           ...(body.hostIds !== undefined ? { hostIds: body.hostIds } : {}),
           // `null` is forwarded VERBATIM — it is the clear signal upstream
           // too, so collapsing it to `undefined` here would turn "stop using
@@ -1064,6 +1080,7 @@ both(
 
     return v1Resource(c, {
       ...toGoalRunDto(run, surface),
+      ...(surface.legacy ? {} : { frozenGoal: frozenGoalDto(run.snapshot) }),
       ...(insights ? { insights } : {}),
     });
   },
