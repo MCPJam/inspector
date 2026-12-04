@@ -159,6 +159,8 @@ jobs:
           MCPJAM_FORM_CONTRACT_BACKEND: ${{ github.workspace }}/.public-form-backend
         run: |
           npm run build -w @mcpjam/evaluators
+          npm run telemetry:catalogs -w @mcpjam/inspector
+          npm run bundle:codex-appserver-bridge -w @mcpjam/inspector
           npm exec -w @mcpjam/inspector -- vitest run --project server utils/harness/codex-appserver/__tests__/host-tool-result-continuation.test.ts
 
   test:
