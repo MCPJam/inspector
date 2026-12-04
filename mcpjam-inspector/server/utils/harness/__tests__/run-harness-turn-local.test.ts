@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { createHash } from "node:crypto";
 import * as bearerAuth from "../../../middleware/bearer-auth.js";
 import { persistChatSessionToConvex, type PersistedTurnTrace } from "../../chat-ingestion.js";
 import { createStoppedTurnRecovery } from "../../../../client/src/lib/stopped-turn-persistence.js";
@@ -1023,7 +1024,7 @@ describe("runHarnessTurn local continuity", () => {
       expect(String(url)).toBe("https://test.convex.site/ingest-chat");
       expect(new Headers(init?.headers).get("authorization")).toBe("Bearer fresh-actor");
       savedBodies.push(String(init?.body));
-      return Response.json({ version: 2 });
+      return Response.json({ version: 2, sessionId: "saved-chat-row" });
     });
     const onConversationComplete = vi.fn(async (history: ModelMessage[], trace: PersistedTurnTrace) =>
       persistChatSessionToConvex({
@@ -1092,7 +1093,14 @@ describe("runHarnessTurn local continuity", () => {
     );
     const claim = vi.mocked(claimHarnessSessionState).mock.lastCall![0];
     if (settled) {
-      const binding = { ...claim.owner, leaseId: claim.leaseId, requestId: claim.requestId };
+      const { proof } = releases[0].body as { proof: string };
+      expect(proof).toMatch(/^[a-f0-9]{64}$/);
+      expect(claim.localStoppedProofHash).toBe(createHash("sha256").update(proof).digest("hex"));
+      expect(JSON.stringify(receipt)).not.toContain(proof);
+      const binding = {
+        ...claim.owner, leaseId: claim.leaseId, requestId: claim.requestId,
+        proof, sessionDocId: "saved-chat-row",
+      };
       expect(releases).toEqual([
         { body: binding, bearer: "Bearer fresh-actor" },
         { body: binding, bearer: "Bearer refreshed-actor" },

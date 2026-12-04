@@ -1,4 +1,5 @@
 import type { PersistChatOutcome } from "../chat-ingestion.js";
+import { createHash, randomBytes } from "node:crypto";
 import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
 import {
   assertHarnessPromptAllowed,
@@ -1162,7 +1163,7 @@ export async function runHarnessTurn(
   let saveSnapshotAfterCommit: (() => void) | undefined;
   let sandboxWorkDir: string | undefined;
   let releaseHarnessLease: (() => Promise<void>) | undefined;
-  let settleLocalStoppedLease: ((bearer: string) => Promise<boolean>) | undefined;
+  let settleLocalStoppedLease: ((bearer: string, sessionDocId: string) => Promise<boolean>) | undefined;
   let claimedHostedLease: InterruptedTurnLease | undefined;
   let markClaimedTurnUnknown: (() => Promise<void>) | undefined;
   // Broker-delivery run identity, set after the lease is installed into E2B's
@@ -2350,6 +2351,13 @@ export async function runHarnessTurn(
           ...(executionScope ? { executionScope } : {}),
         };
         const leaseId = crypto.randomUUID();
+        // Only this local Inspector keeps the preimage, independently of the
+        // lease ID. Send it solely after a confirmed save and settled cleanup.
+        const localStoppedProof =
+          !HOSTED_MODE && harnessExecutionTarget && interruptedRequestId &&
+          (!executionScope || (executionScope.kind === "project" && executionScope.projectId === projectId))
+            ? randomBytes(32).toString("hex")
+            : undefined;
         // A runtime that binds approvals renumbers them per process: a decision names its call too.
         decided =
           isApprovalResume &&
@@ -2374,6 +2382,7 @@ export async function runHarnessTurn(
           runtimeFingerprint,
           ...(skillsHash !== undefined ? { skillsHash } : {}),
           leaseId,
+          ...(localStoppedProof ? { localStoppedProofHash: createHash("sha256").update(localStoppedProof).digest("hex") } : {}),
           leasedBy: `${HARNESS_INSTANCE_ID}:${turnId}`,
           leaseTtlMs: HARNESS_LEASE_TTL_MS,
           bearer: await currentAuthorization(),
@@ -2436,9 +2445,9 @@ export async function runHarnessTurn(
                 signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
               }),
             );
-            if (!HOSTED_MODE) {
-              settleLocalStoppedLease = (bearer) => settleStoppedHarnessLease({
-                owner, leaseId, requestId, bearer,
+            if (localStoppedProof) {
+              settleLocalStoppedLease = (bearer, sessionDocId) => settleStoppedHarnessLease({
+                owner, leaseId, requestId, bearer, sessionDocId, proof: localStoppedProof,
                 signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
               });
             }
@@ -5521,7 +5530,7 @@ export async function runHarnessTurn(
             settle && (async (saved, bearer) => {
               if (!interruptedSaveConfirmed(saved)) return true;
               await cleanupFinished;
-              return settle(bearer);
+              return !!saved.sessionDocId && settle(bearer, saved.sessionDocId);
             }),
           ).catch((error): PersistChatOutcome => {
             reportMarkError(error);
