@@ -7,6 +7,7 @@ import {
 import { inspectorAiRequestHeaders } from "../ai-request-headers.js";
 import { serviceCredentialHeaders } from "../../services/service-credential.js";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
+import type { ModelDefinition } from "@/shared/types";
 import {
   mergeLiveChatTraceUsage,
   type LiveChatTraceEvent,
@@ -17,18 +18,37 @@ import {
   type ContextLengthRefusal,
 } from "@mcpjam/sdk/internal/context-compaction";
 import {
-  attachContextCompactionMetadata,
   createHostedContextCompactionController,
   hostedContextCompactionTelemetry,
   requestHostedContextSummary,
   type HostedContextCompactionController,
   type HostedContextCompactionResult,
 } from "./hosted.js";
+import { attachContextCompactionMetadata } from "./history-metadata.js";
 
 export type {
   HostedContextCompactionController,
   HostedContextCompactionResult,
 } from "./hosted.js";
+
+export interface HostedTurnOptions {
+  isGuest?: boolean;
+  hostedMode?: boolean;
+}
+
+export function assistantTurnModelOptions(args: {
+  messages: ModelMessage[];
+  modelDefinition: ModelDefinition;
+} & HostedTurnOptions) {
+  return {
+    messages: args.messages,
+    modelId: String(args.modelDefinition.id),
+    contextWindowTokens: args.modelDefinition.contextLength,
+    isGuest: args.isGuest,
+    hostedMode: args.hostedMode,
+    provider: args.modelDefinition.provider,
+  };
+}
 
 export function prepareHostedSummaryMessages(args: {
   messages: ModelMessage[];
@@ -182,11 +202,16 @@ export async function retryHostedContextCompaction<T>(args: {
   refusal: ContextLengthRefusal;
   retry: (prepared: HostedContextCompactionResult) => Promise<T>;
 }): Promise<T | undefined> {
-  const prepared = await args.context.contextCompaction?.onRefusal(
-    args.context.messageHistory,
-    args.context.firstStep === true,
-    args.refusal,
-  );
+  let prepared: HostedContextCompactionResult | undefined;
+  try {
+    prepared = await args.context.contextCompaction?.onRefusal(
+      args.context.messageHistory,
+      args.context.firstStep === true,
+      args.refusal,
+    );
+  } catch {
+    return undefined;
+  }
   return prepared ? args.retry(prepared) : undefined;
 }
 

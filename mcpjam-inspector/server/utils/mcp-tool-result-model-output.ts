@@ -28,6 +28,7 @@ import {
 import {
   attachUiMessageCompactionMetadata,
   preserveCompactionProviderOptions,
+  tagUiMessagesWithCompactionMetadata,
 } from "./context-compaction/history-metadata.js";
 import { UI_CONTEXT_PART_TYPE, renderUiContextText } from "@/shared/ui-context";
 import { unwrapToolOutputEnvelope } from "@/shared/tool-output-envelope";
@@ -617,6 +618,7 @@ export async function convertToMcpjamModelMessages(
   messages: Parameters<typeof convertToModelMessages>[0],
   options: McpToolResultModelOutputOptions = {},
 ): Promise<ModelMessage[]> {
+  const taggedMessages = tagUiMessagesWithCompactionMetadata(messages);
   const replayOptions = {
     ...options,
     readLinkedResource: undefined,
@@ -624,11 +626,11 @@ export async function convertToMcpjamModelMessages(
   };
   const converted = await mapMcpImageToolOutputs(
     wireSafeFileData(
-      (await convertToModelMessages(messages, {
+      (await convertToModelMessages(taggedMessages.messages, {
         convertDataPart: convertMcpjamDataPart as never,
       })) as ModelMessage[],
     ),
     replayOptions,
   );
-  return attachUiMessageCompactionMetadata(converted, messages);
+  return attachUiMessageCompactionMetadata(converted, taggedMessages.markers);
 }

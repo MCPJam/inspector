@@ -1,11 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ModelMessage } from "ai";
-import { createContextCompactionRecord } from "@mcpjam/sdk/internal/context-compaction";
+import {
+  createContextCompactionRecord,
+  findLatestRecord,
+} from "@mcpjam/sdk/internal/context-compaction";
 import {
   createHostedContextCompactionController,
   type HostedContextCompactionSummary,
 } from "../hosted.js";
-import { prepareHostedContextCompactionStep } from "../hosted-runtime.js";
+import {
+  prepareHostedContextCompactionStep,
+  retryHostedContextCompaction,
+  retryHostedStreamFailure,
+  streamHostedRequestWithContextRetry,
+} from "../hosted-runtime.js";
 
 const history: ModelMessage[] = [
   { role: "user", content: "Earlier request" },
@@ -130,23 +138,73 @@ describe("hosted context compaction", () => {
       signingKeys: { current: key, accepted: [key] },
     };
     const first = await createController(summarize, options).beforeStep(history, true);
-    const signedMessage = {
-      ...history[1],
-      content: [
-        {
-          type: "text",
-          text: "Earlier reply",
-          providerOptions: { mcpjam: { compaction: first?.record } },
-        },
-      ],
-    } as ModelMessage;
-    const withRecord = [history[0]!, signedMessage, ...history.slice(2)];
+    expect(first?.record).toBeDefined();
+    const withRecord: ModelMessage[] = [
+      ...history,
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "Compacted response",
+            providerOptions: { mcpjam: { compaction: { ...first!.record } } },
+          },
+        ],
+      } as ModelMessage,
+    ];
     const controller = createController(summarize, options);
 
     const reused = await controller.beforeStep(withRecord, true);
 
     expect(reused?.newlyCompacted).toBe(false);
     expect(reused?.record).toEqual(first?.record);
+    expect(summarize).toHaveBeenCalledTimes(1);
+  });
+
+  it("compacts again when fresh usage follows an existing record", async () => {
+    const previousMessages: ModelMessage[] = [
+      { role: "user", content: "Earlier request" },
+      { role: "assistant", content: "Earlier response" },
+    ];
+    const record = await createContextCompactionRecord(
+      previousMessages,
+      "Earlier requests were summarized.",
+      1,
+    );
+    const usage = { inputTokens: 9_000, outputTokens: 200 };
+    const messages: ModelMessage[] = [
+      previousMessages[0]!,
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "Earlier response",
+            providerOptions: { mcpjam: { compaction: { ...record } } },
+          },
+        ],
+      },
+      { role: "user", content: "A later request" },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "A later response",
+            providerOptions: { mcpjam: { usage } },
+          },
+        ],
+      },
+    ];
+    const summarize = vi.fn(async () => ({ text: "Updated summary" }));
+    const controller = createController(summarize);
+
+    const compacted = await controller.beforeStep(messages, true);
+    const repeated = await controller.beforeStep(messages, true);
+
+    expect(compacted?.trigger).toBe("usage");
+    expect(compacted?.newlyCompacted).toBe(true);
+    expect(repeated?.newlyCompacted).toBe(false);
     expect(summarize).toHaveBeenCalledTimes(1);
   });
 
@@ -162,5 +220,76 @@ describe("hosted context compaction", () => {
 
     expect(result?.trigger).toBe("refusal");
     expect(summarize).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not compact again after a context refusal retry", async () => {
+    const summarize = vi.fn(async () => ({ text: "summary" }));
+    const controller = createController(summarize);
+    const refusal = {
+      error: { code: "context_length_exceeded" },
+      message: "Context length exceeded",
+      status: 400,
+    };
+
+    const first = await controller.onRefusal(history, true, refusal);
+    const second = await controller.onRefusal(history, true, refusal);
+
+    expect(first?.trigger).toBe("refusal");
+    expect(second).toBeUndefined();
+    expect(summarize).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves an HTTP refusal when summary generation fails", async () => {
+    const summarize = vi.fn(async () => {
+      throw new Error("Context summary request failed with HTTP 503.");
+    });
+    const retry = vi.fn(async () => "retried");
+    const result = await retryHostedContextCompaction({
+      context: {
+        contextCompaction: createController(summarize),
+        messageHistory: history,
+        firstStep: true,
+      },
+      refusal: {
+        error: { code: "context_length_exceeded" },
+        message: "Context length exceeded",
+        status: 400,
+      },
+      retry,
+    });
+
+    expect(result).toBeUndefined();
+    expect(retry).not.toHaveBeenCalled();
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(await findLatestRecord(history)).toBeUndefined();
+  });
+
+  it("preserves a streamed refusal when summary generation returns a tool-call error", async () => {
+    const summarize = vi.fn(async () => {
+      throw new Error("Context summary model returned a tool call.");
+    });
+    const retry = vi.fn(async () => "retried");
+    const original = Object.assign(new Error("Context length exceeded"), {
+      failureCode: "context_length_exceeded",
+      status: 400,
+    });
+    const context = {
+      contextCompaction: createController(summarize),
+      messageHistory: history,
+      firstStep: true,
+    };
+
+    await expect(
+      streamHostedRequestWithContextRetry({
+        run: async () => {
+          throw original;
+        },
+        retry: (error) =>
+          retryHostedStreamFailure({ context, error, retry }),
+      }),
+    ).rejects.toBe(original);
+    expect(retry).not.toHaveBeenCalled();
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(await findLatestRecord(history)).toBeUndefined();
   });
 });

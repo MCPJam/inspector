@@ -23,6 +23,7 @@ import {
   type ContextCompactionUsage,
   type ContextLengthRefusal,
 } from "@mcpjam/sdk/internal/context-compaction";
+import { isRecord, latestUsageAfterRecord } from "./history-metadata.js";
 import { TOOL_OUTPUT_TRUST_NOTE } from "../history-provenance.js";
 import {
   HISTORY_PROVENANCE_SECRET_ENV,
@@ -219,40 +220,6 @@ export interface HostedContextCompactionController {
   ): Promise<HostedContextCompactionResult | undefined>;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-export function attachContextCompactionMetadata<
-  T extends { providerOptions?: unknown },
->(
-  parts: readonly T[],
-  record?: ContextCompactionRecord,
-  usage?: ContextCompactionUsage,
-): T[] {
-  if (parts.length === 0 || (!record && !usage)) return [...parts];
-  const result = parts.map((part) => ({ ...part }));
-  const merge = (index: number, values: Record<string, unknown>) => {
-    const part = result[index]!;
-    const providerOptions = isRecord(part.providerOptions)
-      ? part.providerOptions
-      : {};
-    const mcpjam = isRecord(providerOptions.mcpjam)
-      ? providerOptions.mcpjam
-      : {};
-    result[index] = {
-      ...part,
-      providerOptions: {
-        ...providerOptions,
-        mcpjam: { ...mcpjam, ...values },
-      },
-    };
-  };
-  if (record) merge(0, { compaction: record });
-  if (usage) merge(result.length - 1, { usage });
-  return result;
-}
-
 export function createHostedContextCompactionController(args: {
   settings?: ContextCompactionSettings;
   environment?: NodeJS.ProcessEnv;
@@ -273,6 +240,11 @@ export function createHostedContextCompactionController(args: {
   const requireSignature = Boolean(args.hostedMode && args.hostedHistory);
   const signingKeys = args.signingKeys ?? contextCompactionSigningKeys(args.environment);
   let compactionsThisTurn = 0;
+  let lastUsageAttempt: {
+    usage: ContextCompactionUsage;
+    messageCount: number;
+  } | undefined;
+  let refusalCompactionAttempted = false;
 
   const lookup = {
     ...(args.projectId && args.chatSessionId
@@ -346,6 +318,7 @@ export function createHostedContextCompactionController(args: {
   function recognizesRefusal(refusal: ContextLengthRefusal): boolean {
     return (
       enabled &&
+      !refusalCompactionAttempted &&
       contextCompactionTrigger({
         settings,
         compactionsThisTurn,
@@ -361,6 +334,24 @@ export function createHostedContextCompactionController(args: {
       if (!enabled) return undefined;
       const existing = await findLatestRecord(messages, lookup);
       if (existing) {
+        const usage = latestUsageAfterRecord(messages, existing);
+        const usageWasAttempted =
+          usage !== undefined &&
+          lastUsageAttempt?.usage === usage &&
+          lastUsageAttempt.messageCount === messages.length;
+        const trigger = usage && !usageWasAttempted
+          ? contextCompactionTrigger({
+              settings,
+              compactionsThisTurn,
+              usage,
+              contextWindowTokens: args.contextWindowTokens,
+            })
+          : undefined;
+        if (trigger === "usage" && usage) {
+          lastUsageAttempt = { usage, messageCount: messages.length };
+          const compacted = await compact(messages, firstStep, trigger);
+          if (compacted) return compacted;
+        }
         return {
           messages: buildCompactedContextView(
             messages,
@@ -380,16 +371,25 @@ export function createHostedContextCompactionController(args: {
           newlyCompacted: false,
         };
       }
+      const usage = findLatestUsage(messages);
       const trigger = contextCompactionTrigger({
         settings,
         compactionsThisTurn,
-        usage: findLatestUsage(messages),
+        usage,
         contextWindowTokens: args.contextWindowTokens,
       });
+      if (trigger === "usage" && usage) {
+        const usageWasAttempted =
+          lastUsageAttempt?.usage === usage &&
+          lastUsageAttempt.messageCount === messages.length;
+        if (usageWasAttempted) return undefined;
+        lastUsageAttempt = { usage, messageCount: messages.length };
+      }
       return trigger ? compact(messages, firstStep, trigger) : undefined;
     },
     async onRefusal(messages, firstStep, refusal) {
       if (!recognizesRefusal(refusal)) return undefined;
+      refusalCompactionAttempted = true;
       return compact(messages, firstStep, "refusal");
     },
   };
