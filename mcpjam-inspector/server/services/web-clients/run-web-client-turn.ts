@@ -65,6 +65,7 @@ import {
 import type { WebClientEnvironment, WebTurnOutcome } from "./web-client-environment.js";
 import { matchWebToolCalls, type WebToolCall } from "./web-client-trace.js";
 import { captureReplyEvidence, type WebTurnEvidence } from "./evidence/capture.js";
+import { waitForNewestApp } from "./vendor-app-wait.js";
 import { watchTurnCalls, type TurnCall } from "./turn-calls.js";
 import type { ScreenRecording, ScreenRecordingResult } from "../../utils/harness/real-ui/screen-recording.js";
 
@@ -392,6 +393,12 @@ export async function runWebClientTurn(
           ...(input.expectsApp ? { expectApp: input.expectsApp } : {}),
         })
       : undefined;
+    // Without a capture, still wait for the vendor's App: claude.ai loads it
+    // after the reply, and its first calls (a checkpoint to restore) reach
+    // the server only while this turn's windows are open.
+    if (!input.evidence && input.expectsApp?.()) {
+      await waitForNewestApp(browser.driver, module, input.signal ? { signal: input.signal } : {});
+    }
     // An App's calls during the steps still reach this turn while its windows stay open.
     if (input.holdForSteps) held = holdTurn(browser.driver);
     else await closeAll();
