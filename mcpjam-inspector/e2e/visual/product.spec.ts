@@ -43,7 +43,7 @@ async function showFailure(page: Page) {
   await page.getByRole("button", { name: /Inspect Unknown city/ }).click();
   await page.getByRole("button", { name: "Open iteration 2 details" }).click();
   await expect(
-    page.getByRole("dialog", { name: "#2 Weather reliability" }),
+    page.getByRole("dialog", { name: "Iteration #2" }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "User value failed" }),

@@ -319,7 +319,7 @@ describe("CaseScorecard — roles", () => {
     expect(
       within(route).queryByRole("group", { name: /role/i }),
     ).not.toBeInTheDocument();
-    expect(within(route).getByText("Required")).toBeInTheDocument();
+    expect(route).toHaveAttribute("data-role", "advisory");
   });
 });
 

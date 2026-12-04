@@ -326,6 +326,10 @@ export type ScorecardRow = {
   stepId?: string;
   predicateIndex?: number;
   predicate?: Predicate;
+  expectedToolArguments?: {
+    toolName: string;
+    arguments: Record<string, unknown>;
+  }[];
   widgetAssertion?: WidgetAssertion;
   route?: RouteState;
   judge?: JudgeFacts;
@@ -734,6 +738,23 @@ export function safeResolveMatchOptions(
   }
 }
 
+function expectedToolArgumentsFor(
+  predicate: Predicate,
+): ScorecardRow["expectedToolArguments"] {
+  if (
+    predicate.type !== "toolCalledWith" ||
+    predicate.args.argumentMatching === "ignore"
+  ) {
+    return undefined;
+  }
+  return [
+    {
+      toolName: predicate.toolName,
+      arguments: predicate.args.args,
+    },
+  ];
+}
+
 function predicateRow(args: {
   predicate: Predicate;
   provenance: Exclude<ScorecardProvenance, "route" | "judge" | "step">;
@@ -743,6 +764,7 @@ function predicateRow(args: {
 }): ScorecardRow {
   const role = roleOfPredicate(args.predicate);
   const kindLabel = scorerKindLabel(args.predicate);
+  const expectedToolArguments = expectedToolArgumentsFor(args.predicate);
   return {
     key: `${args.provenance}:${args.index}`,
     stage: stageOfPredicate(args.predicate),
@@ -754,6 +776,7 @@ function predicateRow(args: {
     editable: args.editable,
     predicateIndex: args.index,
     predicate: args.predicate,
+    ...(expectedToolArguments ? { expectedToolArguments } : {}),
     tooltip: rowTooltip(kindLabel, role, false),
     join: {
       kind: "predicate",
@@ -810,6 +833,7 @@ function stepRows(
     }
     if (!isStepCheckAssert(step) || isWidgetAssertion(step.assertion)) continue;
     const predicate = step.assertion;
+    const expectedToolArguments = expectedToolArgumentsFor(predicate);
     const role = roleOfPredicate(predicate);
     const kindLabel = scorerKindLabel(predicate);
     const scope = stepScope(steps, step.id);
@@ -825,6 +849,7 @@ function stepRows(
       stepNumber,
       stepId: step.id,
       predicate,
+      ...(expectedToolArguments ? { expectedToolArguments } : {}),
       tooltip: rowTooltip(kindLabel, role, true),
       join: {
         kind: "step",
@@ -951,6 +976,7 @@ export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
     suiteJudgeRubric: input.suiteJudgeRubric,
     route,
   });
+  const hasRouteEvaluator = route.kind === "tools" || route.kind === "noTool";
 
   const routeRow: ScorecardRow = {
     key: "route",
@@ -958,13 +984,15 @@ export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
     provenance: "route",
     label: routeLabel(route),
     kindLabel: "Route",
-    // The matcher is always required: an advisory route is not a route (see
-    // `isToolCalledWithAssert`), so there is nothing here to lower.
-    role: "required",
+    role: hasRouteEvaluator ? "required" : "advisory",
     roleLock: "route",
     editable: route.kind !== "locked",
     route,
-    tooltip: rowTooltip("Tool-call matching", "required", false),
+    tooltip: rowTooltip(
+      "Tool-call matching",
+      hasRouteEvaluator ? "required" : "advisory",
+      false,
+    ),
     ...(route.kind === "tools" || route.kind === "noTool"
       ? {
           join: {
@@ -992,6 +1020,10 @@ export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
           role: "required",
           roleLock: "route",
           editable: false,
+          expectedToolArguments: route.tools.map((tool) => ({
+            toolName: tool.toolName,
+            arguments: tool.arguments,
+          })),
           expectation: `Call ${route.tools
             .map((tool) => tool.toolName)
             .filter(Boolean)
