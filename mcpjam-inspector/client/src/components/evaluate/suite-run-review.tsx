@@ -34,7 +34,6 @@ import {
   type RunPreflightState,
 } from "./suite-run-preflight";
 import { RunPreflightNotices } from "./run-preflight-notices";
-import { PreflightNotice } from "./preflight-notice";
 import type { CaseRunLaunchOptions, EvalCase, EvalSuite } from "../evals/types";
 import {
   savedCaseTargets,
@@ -618,14 +617,12 @@ export function SuiteRunReviewContent({
             (nonReplayableCount > 0 ? (
               <div className="space-y-2">
                 {replayButton}
-                <PreflightNotice>
-                  <p id={replayWarningId}>
-                    {nonReplayableCount} of {cases.length} cases{" "}
-                    {oneNonReplayableCase ? "requires" : "require"} a prompt, so
-                    a tool call only run will fail{" "}
-                    {oneNonReplayableCase ? "this case" : "these cases"}.
-                  </p>
-                </PreflightNotice>
+                <p id={replayWarningId} className="text-xs text-foreground/80">
+                  {nonReplayableCount} of {cases.length} cases{" "}
+                  {oneNonReplayableCase ? "requires" : "require"} a prompt, so a
+                  tool call only run will fail{" "}
+                  {oneNonReplayableCase ? "this case" : "these cases"}.
+                </p>
               </div>
             ) : (
               <Tooltip>
