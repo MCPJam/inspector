@@ -26336,6 +26336,37 @@
           "possibleGap": {
             "type": "boolean",
             "description": "The product's docs describe this and no tool obviously covers it. States a possibility, never that the server cannot do it."
+          },
+          "rubric": {
+            "type": "array",
+            "description": "The goal's rubric, when it had one. Only the app can set a rubric.",
+            "items": {
+              "$ref": "#/components/schemas/FrozenGoalCriterion"
+            }
+          }
+        }
+      },
+      "FrozenGoalCriterion": {
+        "type": "object",
+        "description": "One rubric criterion as the run froze it.",
+        "required": ["id", "predicate"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "predicate": {
+            "type": "object",
+            "description": "The check the criterion runs, such as `{\"type\": \"toolNeverCalled\", \"toolName\": \"delete_record\"}`.",
+            "required": ["type"],
+            "properties": {
+              "type": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
           }
         }
       },

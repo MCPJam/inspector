@@ -94,6 +94,7 @@ import {
   goalLineageCreateShape,
   goalLineageFields,
   goalLineageUpdateShape,
+  type FrozenGoalCriterion,
   type GoalLineage,
 } from "./goal-lineage.js";
 
@@ -242,6 +243,7 @@ type JourneyRunRow = {
   error?: string;
   snapshot?: GoalLineage & {
     goal?: string;
+    rubric?: FrozenGoalCriterion[];
     hosts?: Array<{
       hostId: string;
       hostName?: string;

@@ -3,12 +3,13 @@ import {
   compileSessionCase,
   type CompiledSessionCase,
   type SessionCaseInteraction,
+  type SessionCaseIssueCode,
   type SessionCaseMessage,
 } from "../contract/session-case.js";
 import { resolveProjectOrThrow } from "./operation-support.js";
 import type { PlatformOperation, PlatformOperationContext } from "./operations.js";
 import { derivePermalinks } from "./permalinks.js";
-import type { PlatformChatSessionTrace } from "./types.js";
+import type { PlatformChatMessage, PlatformChatSessionTrace } from "./types.js";
 
 const MAX_MESSAGE_PAGES = 20;
 const TITLE_CHARS = 80;
@@ -28,10 +29,27 @@ const proposeEvalCaseInput = z.object({
 });
 export type ProposeEvalCaseInput = z.infer<typeof proposeEvalCaseInput>;
 
-export type ProposedEvalCase = CompiledSessionCase & {
+export type ProposedEvalCase = Omit<CompiledSessionCase, "issues"> & {
   sessionId: string;
   projectId: string | null;
 };
+
+/** A session read for compiling: its transcript, trace and the server of each call. */
+export interface SessionCaseRead {
+  sessionId: string;
+  projectId: string | null;
+  /** The goal run behind a swarm session; null for any other session. */
+  goalRunId: string | null;
+  messages: SessionCaseMessage[];
+  /** True when the page limit stopped the read before the transcript's end. */
+  unread: boolean;
+  total: number | null;
+  /** Messages the read cut where a replay needs them whole: a prompt or a tool call's arguments. */
+  cutMessages: number;
+  trace: PlatformChatSessionTrace;
+  toolCallServers: Record<string, string>;
+  unnamedCalls: number;
+}
 
 /**
  * Reads a session and proposes the eval case it becomes: the person's side as
@@ -52,77 +70,119 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
     const projectId = input.project
       ? (await resolveProjectOrThrow(context, input.project)).project.id
       : undefined;
-    const transcript = await readMessages(context, input.session, projectId);
-    const { messages } = transcript;
-    const trace = await readTrace(context, input.session, projectId);
-    const sessionProjectId = trace.projectId ?? projectId ?? null;
-    const serverNames = sessionProjectId ? await readServerNames(context, sessionProjectId) : new Map<string, string>();
-    const { toolCallServers, unnamedCalls } = callServers(
-      trace,
-      messages,
-      serverNames
-    );
-    const compiled = compileSessionCase({
-      title: input.title ?? "Recorded session",
-      messages,
-      receipts: trace.clientActions ?? [],
-      interactions: interactionsFrom(trace),
-      // No sole server: the reads don't say which servers the session could
-      // reach, and the servers its named calls used don't prove a call that
-      // names none went to one of them.
-      toolCallServers,
-      ...(input.promptIndex !== undefined && { promptIndex: input.promptIndex }),
-    });
-    if (!input.title) {
-      const firstPrompt = compiled.case.steps.find((step) => step.kind === "prompt");
-      const title = firstPrompt?.kind === "prompt" ? titleFrom(firstPrompt.prompt) : undefined;
-      if (title) compiled.case.title = title;
-    }
-    // Receipts, the app recording and the transcript cover the whole session;
-    // spans come from the latest turns only, so a call none of the others
-    // names may be in a turn that wasn't read.
-    if (trace.turnCount > trace.turns.length && unnamedCalls > 0) {
-      compiled.notes.push(
-        `Servers were read from the last ${trace.turns.length} of ${trace.turnCount} turns. Name the server of any earlier call before running the case frozen.`
-      );
-    }
-    if (transcript.unread) {
-      const of = transcript.total === null ? "" : ` of ${transcript.total}`;
-      compiled.notes.push(
-        `Only the first ${messages.length}${of} messages were read, so later prompts are left out of this case.`
-      );
-    }
-    return { sessionId: trace.sessionId, projectId: sessionProjectId, ...compiled };
+    const read = await readSessionForCase(context, input.session, projectId);
+    const { issues: _issues, ...compiled } = compileSessionRead(read, input);
+    return { sessionId: read.sessionId, projectId: read.projectId, ...compiled };
   },
 };
+
+/**
+ * Reads what a session's case compiles from. `serverNames` reads a project's
+ * server names; pass a cached one when reading several sessions.
+ */
+export async function readSessionForCase(
+  context: PlatformOperationContext,
+  sessionId: string,
+  projectId: string | undefined,
+  serverNames: (projectId: string) => Promise<ReadonlyMap<string, string>> = (id) =>
+    readServerNames(context, id)
+): Promise<SessionCaseRead> {
+  const transcript = await readMessages(context, sessionId, projectId);
+  const trace = await readTrace(context, sessionId, projectId);
+  const sessionProjectId = trace.projectId ?? projectId ?? null;
+  const names = sessionProjectId ? await serverNames(sessionProjectId) : new Map<string, string>();
+  return {
+    ...transcript,
+    sessionId: trace.sessionId,
+    projectId: sessionProjectId,
+    trace,
+    ...callServers(trace, transcript.messages, names),
+  };
+}
+
+/**
+ * Compiles a read session. The read's own limits are notes and issues too:
+ * `spans_partial` and `transcript_unread`.
+ */
+export function compileSessionRead(
+  read: SessionCaseRead,
+  options: { title?: string; promptIndex?: number }
+): CompiledSessionCase {
+  const { trace, messages } = read;
+  const compiled = compileSessionCase({
+    title: options.title ?? "Recorded session",
+    messages,
+    receipts: trace.clientActions ?? [],
+    interactions: interactionsFrom(trace),
+    // No sole server: the reads don't say which servers the session could
+    // reach, and the servers its named calls used don't prove a call that
+    // names none went to one of them.
+    toolCallServers: read.toolCallServers,
+    ...(options.promptIndex !== undefined && { promptIndex: options.promptIndex }),
+  });
+  if (!options.title) {
+    const firstPrompt = compiled.case.steps.find((step) => step.kind === "prompt");
+    const title = firstPrompt?.kind === "prompt" ? titleFrom(firstPrompt.prompt) : undefined;
+    if (title) compiled.case.title = title;
+  }
+  const note = (code: SessionCaseIssueCode, message: string) => {
+    compiled.notes.push(message);
+    compiled.issues.push({ code, message });
+  };
+  // Receipts, the app recording and the transcript cover the whole session;
+  // spans come from the latest turns only, so a call none of the others
+  // names may be in a turn that wasn't read.
+  if (trace.turnCount > trace.turns.length && read.unnamedCalls > 0) {
+    note("spans_partial", `Servers were read from the last ${trace.turns.length} of ${trace.turnCount} turns. Name the server of any earlier call before running the case frozen.`);
+  }
+  if (read.unread) {
+    const of = read.total === null ? "" : ` of ${read.total}`;
+    note("transcript_unread", `Only the first ${messages.length}${of} messages were read, so later prompts are left out of this case.`);
+  }
+  return compiled;
+}
 
 async function readMessages(
   context: PlatformOperationContext,
   sessionId: string,
   projectId: string | undefined
-): Promise<{
-  messages: SessionCaseMessage[];
-  /** True when the page limit stopped the read before the transcript's end. */
-  unread: boolean;
-  total: number | null;
-}> {
+): Promise<Pick<SessionCaseRead, "goalRunId" | "messages" | "unread" | "total" | "cutMessages">> {
   const messages: SessionCaseMessage[] = [];
   let afterMessageIndex: number | undefined;
   let total: number | null = null;
+  let goalRunId: string | null = null;
+  let cutMessages = 0;
   for (let page = 0; page < MAX_MESSAGE_PAGES; page++) {
     const detail = await context.client.getChatSession(
       { sessionId, projectId, ...(afterMessageIndex !== undefined && { afterMessageIndex }) },
       { signal: context.signal }
     );
     messages.push(...detail.messages.map(({ role, content }) => ({ role, content })));
+    cutMessages += detail.messages.filter(cutForReplay).length;
     total = detail.messageCount;
+    goalRunId = detail.goalRunId ?? goalRunId;
     if (detail.nextMessageIndex === undefined) {
-      return { messages, unread: false, total };
+      return { messages, unread: false, total, goalRunId, cutMessages };
     }
     // The route's window starts AT this index: it is the first unread message.
     afterMessageIndex = detail.nextMessageIndex;
   }
-  return { messages, unread: true, total };
+  return { messages, unread: true, total, goalRunId, cutMessages };
+}
+
+/**
+ * Whether the read cut a prompt, or a tool call's arguments, that a replay
+ * needs whole. A cut with no path named is assumed to.
+ */
+function cutForReplay(message: PlatformChatMessage): boolean {
+  if (!message.truncated) return false;
+  if (message.role === "user" || !message.truncatedFields?.length) return true;
+  const parts = Array.isArray(message.content) ? message.content : [];
+  return message.truncatedFields.some(({ path }) => {
+    const index = /^(?:content)?\[(\d+)\]/.exec(path)?.[1];
+    const part = index === undefined ? undefined : (parts[Number(index)] as { type?: unknown } | undefined);
+    return index === undefined || part?.type === "tool-call";
+  });
 }
 
 /** The latest turns' spans, with the session's receipts and app recording. */

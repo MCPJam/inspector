@@ -60,6 +60,7 @@ export type {
 } from "./goal-judge.js";
 export type {
   PlatformFrozenGoal,
+  PlatformFrozenGoalCriterion,
   PlatformGoalLineage,
   PlatformGoalLineageUpdate,
   PlatformGoalSource,

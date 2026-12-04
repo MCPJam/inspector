@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { PlatformApiClient } from "../../src/platform/client.js";
-import { proposeEvalCaseOperation } from "../../src/platform/propose-eval-case-operation.js";
+import {
+  compileSessionRead,
+  proposeEvalCaseOperation,
+  readSessionForCase,
+} from "../../src/platform/propose-eval-case-operation.js";
 
 const messages = [
   { index: 0, role: "user", content: [{ type: "text", text: "Book me a flight to Lima" }] },
@@ -394,5 +398,27 @@ describe("propose_eval_case", () => {
     expect(proposeEvalCaseOperation.name).toBe("propose_eval_case");
     expect(proposeEvalCaseOperation.readOnly).toBe(true);
     expect(proposeEvalCaseOperation.inputSchema.safeParse({ session: "s", promptIndex: -1 }).success).toBe(false);
+  });
+});
+
+describe("the session reader propose_eval_cases shares", () => {
+  it("counts the messages cut where a replay needs them whole: a prompt or a tool call's arguments", async () => {
+    const transcript = [
+      { ...messages[0], truncated: true },
+      { ...messages[1], truncated: true, truncatedFields: [{ path: "content[0].input.city", reason: "length" }] },
+      { ...messages[2], truncated: true, truncatedFields: [{ path: "content[0].text", reason: "length" }] },
+    ];
+    const { client } = setup(undefined, { transcript });
+    const read = await readSessionForCase({ client }, "session-1", undefined);
+    expect(read.cutMessages).toBe(2);
+    expect(read.goalRunId).toBeNull();
+  });
+
+  it("codes every note, the read's own included", async () => {
+    const { client } = setup(undefined, { turns: [turns[1]], receipts: [] });
+    const read = await readSessionForCase({ client }, "session-1", undefined);
+    const compiled = compileSessionRead(read, {});
+    expect(compiled.issues.map((issue) => issue.code)).toEqual(["server_unnamed", "spans_partial"]);
+    expect(compiled.issues.map((issue) => issue.message)).toEqual(compiled.notes);
   });
 });

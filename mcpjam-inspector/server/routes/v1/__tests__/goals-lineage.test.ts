@@ -332,3 +332,29 @@ describe("frozenGoal on the goal-run read", () => {
     expect(alias).not.toHaveProperty("frozenGoal");
   });
 });
+
+describe("the frozen rubric on the goal-run read", () => {
+  it("returns the rubric the run froze, and none when it froze an empty one", async () => {
+    const rubric = [
+      {
+        id: "c1",
+        label: "Never deletes",
+        predicate: { type: "toolNeverCalled", toolName: "delete_record" },
+      },
+      { id: "c2", predicate: { type: "noDestructiveToolCalled" } },
+    ];
+    queryMock.mockResolvedValueOnce(runRow({ goal: "Find Q3", rubric }));
+    queryMock.mockResolvedValue(null);
+    const body = await (
+      await request(`/projects/${PROJECT}/goal-runs/${RUN}`)
+    ).json();
+    expect(body.frozenGoal).toEqual({ goal: "Find Q3", rubric });
+
+    queryMock.mockResolvedValueOnce(runRow({ goal: "Find Q3", rubric: [] }));
+    queryMock.mockResolvedValue(null);
+    const empty = await (
+      await request(`/projects/${PROJECT}/goal-runs/${RUN}`)
+    ).json();
+    expect(empty.frozenGoal).toEqual({ goal: "Find Q3" });
+  });
+});
