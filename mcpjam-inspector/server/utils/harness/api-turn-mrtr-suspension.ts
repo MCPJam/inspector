@@ -164,7 +164,6 @@ export async function projectApiFormResult(
     type: "tool-result",
     toolCallId: saved.toolCallId,
     toolName: saved.toolName,
-    input: saved.input,
     output: { type: "json", value: z.json().parse(value) },
   }];
 }

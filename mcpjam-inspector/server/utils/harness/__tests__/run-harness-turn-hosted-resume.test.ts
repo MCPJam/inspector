@@ -830,7 +830,6 @@ describe("runHarnessTurn hosted resume", () => {
       type: "tool-result" as const,
       toolCallId: "host-call-1",
       toolName: "mcp__server__echo",
-      input: { value: "request" },
       output: { type: "json" as const, value: projectedResult },
     }];
     let resolveOriginalToolResult!: (value: unknown) => void;
