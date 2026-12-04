@@ -3,6 +3,7 @@ import { setSdkLanguage } from "../telemetry.js";
 import { createDriverContext, type MethodHandlers } from "./context.js";
 import { DriverError, DriverErrorCode } from "./errors.js";
 import { HandleTable } from "./handles.js";
+import { conformanceHandlers } from "./handlers/conformance.js";
 import { evalHandlers } from "./handlers/evals.js";
 import { functionHandlers } from "./handlers/functions.js";
 import { reportingHandlers } from "./handlers/reporting.js";
@@ -61,6 +62,7 @@ export function serveDriver(connection: RpcConnection): {
     ...functionHandlers,
     ...reportingHandlers,
     ...suiteFileHandlers,
+    ...conformanceHandlers,
   };
 
   for (const method of Object.keys(protocolMethods) as ProtocolMethod[]) {

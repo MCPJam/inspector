@@ -18,6 +18,11 @@ class _Model(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
 
 
+class OAuthReportOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    oauth_unscored_check_ids: list[str] | None = Field(default=None, alias="oauthUnscoredCheckIds")
+
+
 class EvalResultInputExpectedToolCallsItem(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     tool_name: str = Field(alias="toolName")
@@ -752,6 +757,392 @@ class MCPClientManagerReadResourceParams(_Model):
     meta: dict[str, Any] | None = Field(default=None, alias="_meta")
 
 
+class MCPConformanceSuiteConfigDefaultsInputRequiredProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigDefaultsLogProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+    level: Literal["debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"] | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigDefaultsLogLevelFilteringProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+    level: Literal["debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"] | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigDefaultsFixturesToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigDefaultsFixturesPromptGetsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    prompt_name: str = Field(alias="promptName")
+    arguments: dict[str, str] | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigDefaultsFixtures(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_calls: list[MCPConformanceSuiteConfigDefaultsFixturesToolCallsItem] | None = Field(default=None, alias="toolCalls")
+    prompt_gets: list[MCPConformanceSuiteConfigDefaultsFixturesPromptGetsItem] | None = Field(default=None, alias="promptGets")
+
+
+class MCPConformanceSuiteConfigDefaults(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    access_token: str | None = Field(default=None, alias="accessToken")
+    custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
+    check_timeout: int | None = Field(default=None, alias="checkTimeout")
+    categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
+    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-protocol-version-header-required", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"]] | None = Field(default=None, alias="readinessIds")
+    client_name: str | None = Field(default=None, alias="clientName")
+    protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
+    input_required_probe: MCPConformanceSuiteConfigDefaultsInputRequiredProbe | None = Field(default=None, alias="inputRequiredProbe")
+    log_probe: MCPConformanceSuiteConfigDefaultsLogProbe | None = Field(default=None, alias="logProbe")
+    log_level_filtering_probe: MCPConformanceSuiteConfigDefaultsLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
+    fixtures: MCPConformanceSuiteConfigDefaultsFixtures | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigRunsItemInputRequiredProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigRunsItemLogProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+    level: Literal["debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"] | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigRunsItemLogLevelFilteringProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+    level: Literal["debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"] | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigRunsItemFixturesToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigRunsItemFixturesPromptGetsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    prompt_name: str = Field(alias="promptName")
+    arguments: dict[str, str] | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigRunsItemFixtures(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_calls: list[MCPConformanceSuiteConfigRunsItemFixturesToolCallsItem] | None = Field(default=None, alias="toolCalls")
+    prompt_gets: list[MCPConformanceSuiteConfigRunsItemFixturesPromptGetsItem] | None = Field(default=None, alias="promptGets")
+
+
+class MCPConformanceSuiteConfigRunsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    access_token: str | None = Field(default=None, alias="accessToken")
+    custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
+    check_timeout: int | None = Field(default=None, alias="checkTimeout")
+    categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
+    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-protocol-version-header-required", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"]] | None = Field(default=None, alias="readinessIds")
+    client_name: str | None = Field(default=None, alias="clientName")
+    protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
+    input_required_probe: MCPConformanceSuiteConfigRunsItemInputRequiredProbe | None = Field(default=None, alias="inputRequiredProbe")
+    log_probe: MCPConformanceSuiteConfigRunsItemLogProbe | None = Field(default=None, alias="logProbe")
+    log_level_filtering_probe: MCPConformanceSuiteConfigRunsItemLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
+    fixtures: MCPConformanceSuiteConfigRunsItemFixtures | None = Field(default=None)
+    label: str | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfig(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str | None = Field(default=None)
+    server_url: str = Field(alias="serverUrl")
+    defaults: MCPConformanceSuiteConfigDefaults | None = Field(default=None)
+    runs: list[MCPConformanceSuiteConfigRunsItem]
+
+
+class MCPConformanceConfigInputRequiredProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPConformanceConfigLogProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+    level: Literal["debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"] | None = Field(default=None)
+
+
+class MCPConformanceConfigLogLevelFilteringProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+    level: Literal["debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"] | None = Field(default=None)
+
+
+class MCPConformanceConfigFixturesToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPConformanceConfigFixturesPromptGetsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    prompt_name: str = Field(alias="promptName")
+    arguments: dict[str, str] | None = Field(default=None)
+
+
+class MCPConformanceConfigFixtures(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_calls: list[MCPConformanceConfigFixturesToolCallsItem] | None = Field(default=None, alias="toolCalls")
+    prompt_gets: list[MCPConformanceConfigFixturesPromptGetsItem] | None = Field(default=None, alias="promptGets")
+
+
+class MCPConformanceConfig(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    server_url: str = Field(alias="serverUrl")
+    access_token: str | None = Field(default=None, alias="accessToken")
+    custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
+    check_timeout: int | None = Field(default=None, alias="checkTimeout")
+    categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
+    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-protocol-version-header-required", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"]] | None = Field(default=None, alias="readinessIds")
+    client_name: str | None = Field(default=None, alias="clientName")
+    protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
+    input_required_probe: MCPConformanceConfigInputRequiredProbe | None = Field(default=None, alias="inputRequiredProbe")
+    log_probe: MCPConformanceConfigLogProbe | None = Field(default=None, alias="logProbe")
+    log_level_filtering_probe: MCPConformanceConfigLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
+    fixtures: MCPConformanceConfigFixtures | None = Field(default=None)
+
+
+class OAuthConformanceSuiteConfigDefaultsAuthInteractive(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["interactive"]
+    open_url: Any | None = Field(default=None, alias="openUrl")
+
+
+class OAuthConformanceSuiteConfigDefaultsAuthHeadless(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["headless"]
+
+
+class OAuthConformanceSuiteConfigDefaultsAuthClientCredentials(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["client_credentials"]
+    client_id: str = Field(alias="clientId")
+    client_secret: str = Field(alias="clientSecret")
+
+
+class OAuthConformanceSuiteConfigDefaultsClientPreregistered(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    client_id: str = Field(alias="clientId")
+    client_secret: str | None = Field(default=None, alias="clientSecret")
+
+
+class OAuthConformanceSuiteConfigDefaultsClient(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    preregistered: OAuthConformanceSuiteConfigDefaultsClientPreregistered | None = Field(default=None)
+    dynamic_registration: dict[str, Any] | None = Field(default=None, alias="dynamicRegistration")
+    client_id_metadata_url: str | None = Field(default=None, alias="clientIdMetadataUrl")
+
+
+class OAuthConformanceSuiteConfigDefaultsVerificationProfile(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    enabled: bool | None = Field(default=None)
+    expect_same_account: bool | None = Field(default=None, alias="expectSameAccount")
+
+
+class OAuthConformanceSuiteConfigDefaultsVerificationCallTool(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str
+    params: dict[str, Any] | None = Field(default=None)
+
+
+class OAuthConformanceSuiteConfigDefaultsVerification(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    profile: OAuthConformanceSuiteConfigDefaultsVerificationProfile | None = Field(default=None)
+    list_tools: bool | None = Field(default=None, alias="listTools")
+    call_tool: OAuthConformanceSuiteConfigDefaultsVerificationCallTool | None = Field(default=None, alias="callTool")
+    timeout: int | None = Field(default=None)
+
+
+class OAuthConformanceSuiteConfigDefaults(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
+    registration_strategy: Literal["cimd", "dcr", "preregistered"] | None = Field(default=None, alias="registrationStrategy")
+    auth: OAuthConformanceSuiteConfigDefaultsAuth | None = Field(default=None)
+    client: OAuthConformanceSuiteConfigDefaultsClient | None = Field(default=None)
+    scopes: str | None = Field(default=None)
+    custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
+    redirect_url: str | None = Field(default=None, alias="redirectUrl")
+    allow_private_network: bool | None = Field(default=None, alias="allowPrivateNetwork")
+    step_timeout: int | None = Field(default=None, alias="stepTimeout")
+    verification: OAuthConformanceSuiteConfigDefaultsVerification | None = Field(default=None)
+    oauth_conformance_checks: bool | None = Field(default=None, alias="oauthConformanceChecks")
+    readiness_ids: list[Literal["readiness-oauth-iss-advertised"]] | None = Field(default=None, alias="readinessIds")
+    on_progress: Any | None = Field(default=None, alias="onProgress")
+
+
+class OAuthConformanceSuiteConfigFlowsItemAuthInteractive(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["interactive"]
+    open_url: Any | None = Field(default=None, alias="openUrl")
+
+
+class OAuthConformanceSuiteConfigFlowsItemAuthHeadless(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["headless"]
+
+
+class OAuthConformanceSuiteConfigFlowsItemAuthClientCredentials(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["client_credentials"]
+    client_id: str = Field(alias="clientId")
+    client_secret: str = Field(alias="clientSecret")
+
+
+class OAuthConformanceSuiteConfigFlowsItemClientPreregistered(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    client_id: str = Field(alias="clientId")
+    client_secret: str | None = Field(default=None, alias="clientSecret")
+
+
+class OAuthConformanceSuiteConfigFlowsItemClient(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    preregistered: OAuthConformanceSuiteConfigFlowsItemClientPreregistered | None = Field(default=None)
+    dynamic_registration: dict[str, Any] | None = Field(default=None, alias="dynamicRegistration")
+    client_id_metadata_url: str | None = Field(default=None, alias="clientIdMetadataUrl")
+
+
+class OAuthConformanceSuiteConfigFlowsItemVerificationProfile(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    enabled: bool | None = Field(default=None)
+    expect_same_account: bool | None = Field(default=None, alias="expectSameAccount")
+
+
+class OAuthConformanceSuiteConfigFlowsItemVerificationCallTool(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str
+    params: dict[str, Any] | None = Field(default=None)
+
+
+class OAuthConformanceSuiteConfigFlowsItemVerification(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    profile: OAuthConformanceSuiteConfigFlowsItemVerificationProfile | None = Field(default=None)
+    list_tools: bool | None = Field(default=None, alias="listTools")
+    call_tool: OAuthConformanceSuiteConfigFlowsItemVerificationCallTool | None = Field(default=None, alias="callTool")
+    timeout: int | None = Field(default=None)
+
+
+class OAuthConformanceSuiteConfigFlowsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
+    registration_strategy: Literal["cimd", "dcr", "preregistered"] | None = Field(default=None, alias="registrationStrategy")
+    auth: OAuthConformanceSuiteConfigFlowsItemAuth | None = Field(default=None)
+    client: OAuthConformanceSuiteConfigFlowsItemClient | None = Field(default=None)
+    scopes: str | None = Field(default=None)
+    custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
+    redirect_url: str | None = Field(default=None, alias="redirectUrl")
+    allow_private_network: bool | None = Field(default=None, alias="allowPrivateNetwork")
+    step_timeout: int | None = Field(default=None, alias="stepTimeout")
+    verification: OAuthConformanceSuiteConfigFlowsItemVerification | None = Field(default=None)
+    oauth_conformance_checks: bool | None = Field(default=None, alias="oauthConformanceChecks")
+    readiness_ids: list[Literal["readiness-oauth-iss-advertised"]] | None = Field(default=None, alias="readinessIds")
+    on_progress: Any | None = Field(default=None, alias="onProgress")
+    label: str | None = Field(default=None)
+
+
+class OAuthConformanceSuiteConfig(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str | None = Field(default=None)
+    server_url: str = Field(alias="serverUrl")
+    defaults: OAuthConformanceSuiteConfigDefaults | None = Field(default=None)
+    flows: list[OAuthConformanceSuiteConfigFlowsItem]
+
+
+class OAuthConformanceConfigAuthInteractive(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["interactive"]
+    open_url: Any | None = Field(default=None, alias="openUrl")
+
+
+class OAuthConformanceConfigAuthHeadless(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["headless"]
+
+
+class OAuthConformanceConfigAuthClientCredentials(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["client_credentials"]
+    client_id: str = Field(alias="clientId")
+    client_secret: str = Field(alias="clientSecret")
+
+
+class OAuthConformanceConfigClientPreregistered(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    client_id: str = Field(alias="clientId")
+    client_secret: str | None = Field(default=None, alias="clientSecret")
+
+
+class OAuthConformanceConfigClient(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    preregistered: OAuthConformanceConfigClientPreregistered | None = Field(default=None)
+    dynamic_registration: dict[str, Any] | None = Field(default=None, alias="dynamicRegistration")
+    client_id_metadata_url: str | None = Field(default=None, alias="clientIdMetadataUrl")
+
+
+class OAuthConformanceConfigVerificationProfile(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    enabled: bool | None = Field(default=None)
+    expect_same_account: bool | None = Field(default=None, alias="expectSameAccount")
+
+
+class OAuthConformanceConfigVerificationCallTool(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str
+    params: dict[str, Any] | None = Field(default=None)
+
+
+class OAuthConformanceConfigVerification(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    profile: OAuthConformanceConfigVerificationProfile | None = Field(default=None)
+    list_tools: bool | None = Field(default=None, alias="listTools")
+    call_tool: OAuthConformanceConfigVerificationCallTool | None = Field(default=None, alias="callTool")
+    timeout: int | None = Field(default=None)
+
+
+class OAuthConformanceConfig(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    server_url: str = Field(alias="serverUrl")
+    protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] = Field(alias="protocolVersion")
+    registration_strategy: Literal["cimd", "dcr", "preregistered"] = Field(alias="registrationStrategy")
+    auth: OAuthConformanceConfigAuth | None = Field(default=None)
+    client: OAuthConformanceConfigClient | None = Field(default=None)
+    scopes: str | None = Field(default=None)
+    custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
+    redirect_url: str | None = Field(default=None, alias="redirectUrl")
+    allow_private_network: bool | None = Field(default=None, alias="allowPrivateNetwork")
+    step_timeout: int | None = Field(default=None, alias="stepTimeout")
+    verification: OAuthConformanceConfigVerification | None = Field(default=None)
+    oauth_conformance_checks: bool | None = Field(default=None, alias="oauthConformanceChecks")
+    readiness_ids: list[Literal["readiness-oauth-iss-advertised"]] | None = Field(default=None, alias="readinessIds")
+    on_progress: Any | None = Field(default=None, alias="onProgress")
+
+
 class PromptResultNewLatency1(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
     e2e_ms: float = Field(alias="e2eMs")
@@ -841,6 +1232,140 @@ class ReportEvalResultsInput(_Model):
     agent: Any | None = Field(default=None)
     executor: Any | None = Field(default=None)
     mcp_client_manager: Any | None = Field(default=None, alias="mcpClientManager")
+
+
+class RunConformanceConfigProtocolInputRequiredProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class RunConformanceConfigProtocolLogProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+    level: Literal["debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"] | None = Field(default=None)
+
+
+class RunConformanceConfigProtocolLogLevelFilteringProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+    level: Literal["debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"] | None = Field(default=None)
+
+
+class RunConformanceConfigProtocolFixturesToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class RunConformanceConfigProtocolFixturesPromptGetsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    prompt_name: str = Field(alias="promptName")
+    arguments: dict[str, str] | None = Field(default=None)
+
+
+class RunConformanceConfigProtocolFixtures(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_calls: list[RunConformanceConfigProtocolFixturesToolCallsItem] | None = Field(default=None, alias="toolCalls")
+    prompt_gets: list[RunConformanceConfigProtocolFixturesPromptGetsItem] | None = Field(default=None, alias="promptGets")
+
+
+class RunConformanceConfigProtocol(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    access_token: str | None = Field(default=None, alias="accessToken")
+    custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
+    check_timeout: int | None = Field(default=None, alias="checkTimeout")
+    categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
+    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-protocol-version-header-required", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"]] | None = Field(default=None, alias="readinessIds")
+    client_name: str | None = Field(default=None, alias="clientName")
+    protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
+    input_required_probe: RunConformanceConfigProtocolInputRequiredProbe | None = Field(default=None, alias="inputRequiredProbe")
+    log_probe: RunConformanceConfigProtocolLogProbe | None = Field(default=None, alias="logProbe")
+    log_level_filtering_probe: RunConformanceConfigProtocolLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
+    fixtures: RunConformanceConfigProtocolFixtures | None = Field(default=None)
+
+
+class RunConformanceConfigOauthAuthInteractive(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["interactive"]
+    open_url: Any | None = Field(default=None, alias="openUrl")
+
+
+class RunConformanceConfigOauthAuthHeadless(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["headless"]
+
+
+class RunConformanceConfigOauthAuthClientCredentials(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["client_credentials"]
+    client_id: str = Field(alias="clientId")
+    client_secret: str = Field(alias="clientSecret")
+
+
+class RunConformanceConfigOauthClientPreregistered(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    client_id: str = Field(alias="clientId")
+    client_secret: str | None = Field(default=None, alias="clientSecret")
+
+
+class RunConformanceConfigOauthClient(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    preregistered: RunConformanceConfigOauthClientPreregistered | None = Field(default=None)
+    dynamic_registration: dict[str, Any] | None = Field(default=None, alias="dynamicRegistration")
+    client_id_metadata_url: str | None = Field(default=None, alias="clientIdMetadataUrl")
+
+
+class RunConformanceConfigOauthVerificationProfile(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    enabled: bool | None = Field(default=None)
+    expect_same_account: bool | None = Field(default=None, alias="expectSameAccount")
+
+
+class RunConformanceConfigOauthVerificationCallTool(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str
+    params: dict[str, Any] | None = Field(default=None)
+
+
+class RunConformanceConfigOauthVerification(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    profile: RunConformanceConfigOauthVerificationProfile | None = Field(default=None)
+    list_tools: bool | None = Field(default=None, alias="listTools")
+    call_tool: RunConformanceConfigOauthVerificationCallTool | None = Field(default=None, alias="callTool")
+    timeout: int | None = Field(default=None)
+
+
+class RunConformanceConfigOauth(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    server_url: str = Field(alias="serverUrl")
+    protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] = Field(alias="protocolVersion")
+    registration_strategy: Literal["cimd", "dcr", "preregistered", "auto"] = Field(alias="registrationStrategy")
+    auth: RunConformanceConfigOauthAuth | None = Field(default=None)
+    client: RunConformanceConfigOauthClient | None = Field(default=None)
+    scopes: str | None = Field(default=None)
+    custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
+    redirect_url: str | None = Field(default=None, alias="redirectUrl")
+    allow_private_network: bool | None = Field(default=None, alias="allowPrivateNetwork")
+    step_timeout: int | None = Field(default=None, alias="stepTimeout")
+    verification: RunConformanceConfigOauthVerification | None = Field(default=None)
+    oauth_conformance_checks: bool | None = Field(default=None, alias="oauthConformanceChecks")
+    readiness_ids: list[Literal["readiness-oauth-iss-advertised"]] | None = Field(default=None, alias="readinessIds")
+    on_progress: Any | None = Field(default=None, alias="onProgress")
+
+
+class RunConformanceConfig(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    server: StdioServerConfig | HttpServerConfig
+    suites: list[Literal["protocol", "apps", "tasks", "oauth"]] | None = Field(default=None)
+    protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
+    protocol: RunConformanceConfigProtocol | None = Field(default=None)
+    oauth: RunConformanceConfigOauth | None = Field(default=None)
+    engine_version: str | None = Field(default=None, alias="engineVersion")
+    on_progress: Any | None = Field(default=None, alias="onProgress")
 
 
 class SuiteFileServerBinding(_Model):
@@ -940,6 +1465,51 @@ class UploadEvalArtifactInput(_Model):
 
 
 EvaluatorDescriptor = EvaluatorDescriptorAssertion | EvaluatorDescriptorJudge | EvaluatorDescriptorCustom
+
+
+OAuthConformanceSuiteConfigDefaultsAuth = OAuthConformanceSuiteConfigDefaultsAuthInteractive | OAuthConformanceSuiteConfigDefaultsAuthHeadless | OAuthConformanceSuiteConfigDefaultsAuthClientCredentials
+
+
+OAuthConformanceSuiteConfigFlowsItemAuth = OAuthConformanceSuiteConfigFlowsItemAuthInteractive | OAuthConformanceSuiteConfigFlowsItemAuthHeadless | OAuthConformanceSuiteConfigFlowsItemAuthClientCredentials
+
+
+OAuthConformanceConfigAuth = OAuthConformanceConfigAuthInteractive | OAuthConformanceConfigAuthHeadless | OAuthConformanceConfigAuthClientCredentials
+
+
+RunConformanceConfigOauthAuth = RunConformanceConfigOauthAuthInteractive | RunConformanceConfigOauthAuthHeadless | RunConformanceConfigOauthAuthClientCredentials
+
+
+class ConformanceReportMethods(Remote):
+    _kind = "ConformanceReport"
+
+    async def render_json(self) -> Any:
+        """Calls ``ConformanceReport.renderJson`` on the driver."""
+        return await self._invoke(
+            "ConformanceReport.renderJson",
+            {
+            },
+        )
+
+    async def render_junit_xml(self) -> Any:
+        """Calls ``ConformanceReport.renderJunitXml`` on the driver."""
+        return await self._invoke(
+            "ConformanceReport.renderJunitXml",
+            {
+            },
+        )
+
+
+class ConformanceResultMethods(Remote):
+    _kind = "ConformanceResult"
+
+    async def to_report(self, options: OAuthReportOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``ConformanceResult.toReport`` on the driver."""
+        return await self._invoke(
+            "ConformanceResult.toReport",
+            {
+            "options": coerce(options, (OAuthReportOptions,)),
+            },
+        )
 
 
 class EvalExecutionContextMethods(Remote):
@@ -1523,6 +2093,54 @@ class MCPClientManagerMethods(Remote):
         )
 
 
+class MCPConformanceSuiteMethods(Remote):
+    _kind = "MCPConformanceSuite"
+
+    async def run(self) -> Any:
+        """Calls ``MCPConformanceSuite.run`` on the driver."""
+        return await self._invoke(
+            "MCPConformanceSuite.run",
+            {
+            },
+        )
+
+
+class MCPConformanceTestMethods(Remote):
+    _kind = "MCPConformanceTest"
+
+    async def run(self) -> Any:
+        """Calls ``MCPConformanceTest.run`` on the driver."""
+        return await self._invoke(
+            "MCPConformanceTest.run",
+            {
+            },
+        )
+
+
+class OAuthConformanceSuiteMethods(Remote):
+    _kind = "OAuthConformanceSuite"
+
+    async def run(self) -> Any:
+        """Calls ``OAuthConformanceSuite.run`` on the driver."""
+        return await self._invoke(
+            "OAuthConformanceSuite.run",
+            {
+            },
+        )
+
+
+class OAuthConformanceTestMethods(Remote):
+    _kind = "OAuthConformanceTest"
+
+    async def run(self) -> Any:
+        """Calls ``OAuthConformanceTest.run`` on the driver."""
+        return await self._invoke(
+            "OAuthConformanceTest.run",
+            {
+            },
+        )
+
+
 class PromptResultMethods(Remote):
     _kind = "PromptResult"
 
@@ -1669,6 +2287,16 @@ async def resolve_match_options(suite: EvalMatchOptions | Mapping[str, Any] | No
     )
 
 
+async def run_conformance(config: RunConformanceConfig | Mapping[str, Any]) -> Any:
+    """Calls ``functions.runConformance`` on the driver."""
+    return await call_function(
+        "runConformance",
+        {
+        "config": coerce(config, (RunConformanceConfig,)),
+        },
+    )
+
+
 async def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str, Any]) -> Any:
     """Calls ``functions.runSuiteFile`` on the driver."""
     return await call_function(
@@ -1715,4 +2343,4 @@ STANDARD_CHECKS: Any = _json.loads("[{\"id\":\"connection.success\",\"name\":\"S
 
 
 #: The module-level functions above; the sync API mirrors each one.
-FUNCTIONS = ("all_gating_evaluators_passed", "create_custom_provider", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_suite_file", "supported_reasoning_efforts", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")
+FUNCTIONS = ("all_gating_evaluators_passed", "create_custom_provider", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_conformance", "run_suite_file", "supported_reasoning_efforts", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")
