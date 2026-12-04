@@ -1360,15 +1360,22 @@ export function IterationDetails({
         </>
       ) : scorecard ? (
         previewTraceMode === "scorecard" ? (
-          scorecard.render({
-            envelope: blobEnvelope,
-            trace: blob ?? null,
-            envelopeLoading: loading,
-            reviewActive: Boolean(enableJudgeReview && iteration.suiteRunId),
-            judgeHidden,
-            onJudgeVisibilityChange: setJudgeHidden,
-            scoresSection,
-          })
+          // The full layout is a fixed-height column, so the scorecard
+          // scrolls itself; otherwise its lower rows are clipped.
+          <div
+            className={cn(layoutMode === "full" && "min-h-0 flex-1 overflow-y-auto")}
+            data-testid="iteration-scorecard-scroll"
+          >
+            {scorecard.render({
+              envelope: blobEnvelope,
+              trace: blob ?? null,
+              envelopeLoading: loading,
+              reviewActive: Boolean(enableJudgeReview && iteration.suiteRunId),
+              judgeHidden,
+              onJudgeVisibilityChange: setJudgeHidden,
+              scoresSection,
+            })}
+          </div>
         ) : (
           !hasTrace && previewTraceMode === "tools" ? (
             <div className="space-y-3" data-testid="iteration-tools-without-trace">{toolCallsGrids}</div>
