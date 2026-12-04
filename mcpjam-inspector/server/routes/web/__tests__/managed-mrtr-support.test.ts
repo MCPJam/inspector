@@ -4,7 +4,6 @@ import { withMrtrCollectorSupport } from "../managed-mrtr-support.js";
 
 describe("managed MRTR collector support", () => {
   const config: MCPServerConfig = {
-    transportType: "http",
     url: "https://mcp.example.test/mcp",
   };
   const collector: MrtrInputCollector = async () => ({});
