@@ -285,9 +285,30 @@ describe("claude.ai", () => {
     });
     const walled = cannedDriver({
       url: "https://claude.ai/chat/x",
-      texts: { body: "", ".dframe-pane-primary": "You've reached your usage limit until 3 PM" },
+      texts: { body: "", '[role="alert"]': "You've reached your usage limit until 3 PM" },
     });
     expect(await claudeWebPageModule.blocker(walled)).toMatchObject({ kind: "plan_limit" });
+    const interstitial = cannedDriver({
+      url: "https://claude.ai/new",
+      texts: { body: "claude.ai Just a moment… Verify you are human" },
+    });
+    expect(await claudeWebPageModule.blocker(interstitial)).toMatchObject({
+      kind: "needs_sign_in",
+      reason: "human_check",
+    });
+  });
+
+  it("never reads a tool result or reply in the chat as a human check or a plan wall", async () => {
+    const quoted = "Just a moment… Verify you are human. You've reached your usage limit until 3 PM";
+    const chat = cannedDriver({
+      url: "https://claude.ai/chat/x",
+      texts: {
+        body: quoted,
+        ".dframe-pane-primary": quoted,
+        '[data-testid="chat-input"]': "",
+      },
+    });
+    expect(await claudeWebPageModule.blocker(chat)).toBeUndefined();
   });
 
   it("stops waiting for a control at a password prompt, as the account's sign-in, not a changed page", async () => {
@@ -665,6 +686,22 @@ describe("chatgpt.com", () => {
     });
     expect(await chatgptWebPageModule.answerApproval(own, ["MCPJam orders 1a2b3c4d"])).toBe(true);
     expect(own.click).toHaveBeenCalledWith(`${dialog} >> role=button[name="Confirm"]`);
+  });
+
+  it("reads a plan wall and a human check only from ChatGPT's own page, never from the chat", async () => {
+    const quoted = "Just a moment… You've reached the Free plan limit for GPT-5";
+    const chat = cannedDriver({
+      url: "https://chatgpt.com/c/x",
+      texts: { body: quoted, main: quoted, '[contenteditable="true"][aria-label="Ask ChatGPT"]': "" },
+    });
+    expect(await chatgptWebPageModule.blocker(chat)).toBeUndefined();
+    const walled = cannedDriver({
+      url: "https://chatgpt.com/c/x",
+      texts: { body: "", '[role="dialog"]': "You've reached the Free plan limit for GPT-5" },
+    });
+    expect(await chatgptWebPageModule.blocker(walled)).toMatchObject({ kind: "plan_limit" });
+    const interstitial = cannedDriver({ url: "https://chatgpt.com/", texts: { body: "Just a moment..." } });
+    expect(await chatgptWebPageModule.blocker(interstitial)).toMatchObject({ reason: "human_check" });
   });
 
   it("stops waiting for a control at a human check, as the account's sign-in, not a changed page", async () => {

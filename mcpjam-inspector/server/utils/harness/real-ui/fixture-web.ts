@@ -52,7 +52,11 @@ export function createFixtureWebPageModule(baseUrl: string): RealUiPageModule {
     },
 
     async blocker(driver) {
-      return commonBlocker(driver, { challengeSelectors: [], step: "reply" });
+      return commonBlocker(driver, {
+        challengeSelectors: [],
+        appSelectors: ['[data-testid="composer"], [data-testid="reply-status"]'],
+        step: "reply",
+      });
     },
 
     async ensureConnector(driver, connector, ctx) {

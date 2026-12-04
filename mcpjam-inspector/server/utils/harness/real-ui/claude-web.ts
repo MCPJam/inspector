@@ -25,10 +25,12 @@ import {
   needsSignIn,
   pageChanged,
   requirePlaywrightSelectors,
+  siteNoticeSays,
   waitVisibleUnlessBlocked,
   type ConversationToolCall,
   type RealUiPageModule,
   type RealUiStep,
+  type SiteChecks,
   type StepContext,
 } from "./page-module.js";
 import {
@@ -53,6 +55,7 @@ const CHAT_PATH = /^\/chat\/([0-9a-f-]{36})$/;
 const CONNECTORS = `${ORIGIN}/customize/connectors/yours`;
 const PLAN_LIMIT =
   /you(?:'|’)ve (?:reached|hit) your (?:usage )?limit|out of free messages|upgrade to (?:add|connect) more/i;
+const CHECKS: SiteChecks = { challengeSelectors: [CHALLENGE], appSelectors: [COMPOSER] };
 /**
  * MCPJam names its own connectors "MCPJam <label> <8 hex digits>", a name a
  * person calling theirs after MCPJam ("MCPJam", "MCPJam server") doesn't
@@ -72,7 +75,7 @@ async function onSite(driver: PageDriver): Promise<URL> {
 }
 
 const waitVisible = (driver: PageDriver, selector: string, ctx: StepContext, what: string, step: RealUiStep) =>
-  waitVisibleUnlessBlocked(driver, selector, ctx, { what, step, challengeSelectors: [CHALLENGE] });
+  waitVisibleUnlessBlocked(driver, selector, ctx, { ...CHECKS, what, step });
 
 /**
  * Waits for `done` while adding a connector. An account handoff (a consent
@@ -87,7 +90,7 @@ async function waitConnectorUnlessBlocked(
 ): Promise<void> {
   await driver.waitFor(
     async () => {
-      const blocked = await commonBlocker(driver, { challengeSelectors: [CHALLENGE], step: "connector" });
+      const blocked = await commonBlocker(driver, { ...CHECKS, step: "connector" });
       if (blocked) throw new RealUiError(blocked);
       return done();
     },
@@ -250,13 +253,10 @@ export const claudeWebPageModule: RealUiPageModule = {
   },
 
   async blocker(driver) {
-    const found = await commonBlocker(driver, {
-      challengeSelectors: [CHALLENGE],
-      step: "reply",
-    });
+    const found = await commonBlocker(driver, { ...CHECKS, step: "reply" });
     if (found) return found;
-    const pane = (await driver.readText(PANE)) ?? "";
-    return PLAN_LIMIT.test(pane)
+    // Only claude.ai's own notice: the chat can quote a plan wall's words.
+    return (await siteNoticeSays(driver, PLAN_LIMIT))
       ? { kind: "plan_limit", step: "reply", message: "The Claude account has reached its plan's limit." }
       : undefined;
   },
