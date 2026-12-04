@@ -6,6 +6,10 @@ import { HandleTable } from "./handles.js";
 import { conformanceHandlers } from "./handlers/conformance.js";
 import { appsTasksConformanceHandlers } from "./handlers/conformance-apps-tasks.js";
 import { evalHandlers } from "./handlers/evals.js";
+import { eventsHandlers } from "./handlers/events.js";
+import { hostCompatHandlers } from "./handlers/host-compat.js";
+import { oauthEmulationHandlers } from "./handlers/oauth-emulation.js";
+import { museReadinessHandlers } from "./handlers/muse-readiness.js";
 import { functionHandlers } from "./handlers/functions.js";
 import { reportingHandlers } from "./handlers/reporting.js";
 import { gateHandlers } from "./handlers/gates.js";
@@ -59,6 +63,10 @@ export function serveDriver(connection: RpcConnection): {
     ...mcpClientManagerHandlers,
     ...hostRunnerHandlers,
     ...evalHandlers,
+    ...eventsHandlers,
+    ...hostCompatHandlers,
+    ...oauthEmulationHandlers,
+    ...museReadinessHandlers,
     ...gateHandlers,
     ...functionHandlers,
     ...reportingHandlers,
