@@ -29,7 +29,8 @@ vi.mock("convex/browser", () => ({
     setAuth = vi.fn();
     query = (...args: unknown[]) => queryMock(...args);
     mutation = (...args: unknown[]) => mutationMock(...(args as []));
-    action = (...args: unknown[]) => actionMock(...args);
+    action = (ref: Parameters<typeof convexFunctionName>[0], ...args: unknown[]) =>
+      actionMock(convexFunctionName(ref), ...args);
   },
 }));
 
@@ -117,6 +118,19 @@ function baseRequest(overrides: Record<string, unknown> = {}) {
   } as Parameters<typeof streamEvalTestCaseWithManager>[1];
 }
 
+function legacyRetryRequest(model: string, namedHostId = "host-attached") {
+  return baseRequest({
+    environmentId: undefined,
+    namedHostId,
+    serverIds: ["srv-1"],
+    model,
+    provider: "openai",
+    quickRunAccounts: { plan: [], serverIds: ["srv-1"] },
+    retryTarget: { hostId: namedHostId, modelId: "openai/gpt-5", venue: "hosted" },
+    testCaseOverrides: { runs: 5 },
+  });
+}
+
 function commitResponse(overrides: Record<string, unknown> = {}) {
   return {
     iterationIds: ["iter-1", "iter-2"],
@@ -142,7 +156,7 @@ function actionCalls(name: string) {
   return actionMock.mock.calls.filter((call) => call[0] === name);
 }
 
-function queryName(reference: string | Parameters<typeof getFunctionName>[0]) {
+function convexFunctionName(reference: string | Parameters<typeof getFunctionName>[0]) {
   return typeof reference === "string" ? reference : getFunctionName(reference);
 }
 
@@ -158,7 +172,7 @@ describe("environment quick runs", () => {
       ref: string | Parameters<typeof getFunctionName>[0],
       args?: unknown,
     ) => {
-      const name = queryName(ref);
+      const name = convexFunctionName(ref);
       if (name === "projectEnvironments:resolveEnvironmentForLaunch") {
         return RESOLVED;
       }
@@ -168,12 +182,16 @@ describe("environment quick runs", () => {
           title: "Refund",
           query: "Refund",
           testSuiteId: "suite-1",
+          evalTestSuiteId: "suite-1",
           projectId: "project-1",
           models: [{ model: "openai/gpt-5-mini", provider: "openai" }],
         };
       }
       if (name === "testSuites:getSuiteRunServerSelection") {
         return { serverIds: ["srv-1"], serverNames: ["billing"] };
+      }
+      if (name === "testSuites:getTestSuite") {
+        return { hostAttachments: [{ namedHostId: "host-attached" }] };
       }
       if (name === "hosts:getHost") {
         return { config: { hostStyle: "claude", systemPrompt: "Live." } };
@@ -260,16 +278,40 @@ describe("environment quick runs", () => {
     await expect(
       prepareSingleCaseExecution(
         clientManager as never,
-        baseRequest({
-          environmentId: undefined,
-          namedHostId: "host-original",
-          serverIds: ["srv-1"],
-          model: "gpt-5",
-          provider: "openai",
-          retryTarget: { hostId: "host-original", modelId: "openai/gpt-5", venue: "hosted" },
-        }),
+        legacyRetryRequest("gpt-5", "host-original"),
       ),
     ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("original client") });
+    expect(actionMock).not.toHaveBeenCalled();
+    expect(mutationMock).not.toHaveBeenCalled();
+  });
+
+  it("commits one legacy retry on the attached client and matching model", async () => {
+    actionMock.mockResolvedValueOnce({ iterationIds: ["iter-1"], replayed: false });
+    const prepared = await prepareSingleCaseExecution(
+      clientManager as never,
+      legacyRetryRequest("gpt-5"),
+    );
+    const commits = actionCalls("testSuites:startQuickRunIterations");
+    expect(commits).toHaveLength(1);
+    expect(commits[0]?.[1]).toMatchObject({
+      count: 1,
+      namedHostId: "host-attached",
+      runtimeVenue: "hosted",
+      testCaseSnapshot: { model: "gpt-5", provider: "openai" },
+    });
+    expect(prepared.accountCommit?.iterationIds).toEqual(["iter-1"]);
+  });
+
+  it("refuses a legacy retry with a different model before commit", async () => {
+    await expect(
+      prepareSingleCaseExecution(
+        clientManager as never,
+        legacyRetryRequest("gpt-5-mini"),
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining("original client or model"),
+    });
     expect(actionMock).not.toHaveBeenCalled();
     expect(mutationMock).not.toHaveBeenCalled();
   });
@@ -482,7 +524,7 @@ describe("environment quick runs", () => {
       expect(events).not.toContain("someone-elses-iteration");
     }
     expect(queryMock.mock.calls.some(([reference]) =>
-      queryName(reference) === "testSuites:listTestIterations",
+      convexFunctionName(reference) === "testSuites:listTestIterations",
     )).toBe(false);
     expect(mutationMock).not.toHaveBeenCalledWith("testSuites:updateTestCase", expect.anything());
   });
@@ -535,7 +577,7 @@ describe("environment quick runs", () => {
       (args as any)?.iterationId === "iter-1",
     )).toBe(true);
     expect(queryMock.mock.calls.some(([reference]) =>
-      queryName(reference) === "testSuites:listTestIterations",
+      convexFunctionName(reference) === "testSuites:listTestIterations",
     )).toBe(false);
   });
 
@@ -549,7 +591,7 @@ describe("environment quick runs", () => {
     const iteration = { _id: "iter-1", status, result: "failed" };
     const query = queryMock.getMockImplementation()!;
     queryMock.mockImplementation((reference, ...args) =>
-      queryName(reference) === "testSuites:getTestIteration"
+      convexFunctionName(reference) === "testSuites:getTestIteration"
         ? iteration
         : query(reference, ...args),
     );
