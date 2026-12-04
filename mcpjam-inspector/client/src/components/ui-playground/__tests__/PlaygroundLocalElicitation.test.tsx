@@ -105,6 +105,65 @@ describe("Playground local elicitation", () => {
     expect(TestEventSource.instances).toHaveLength(0);
   });
 
+  it("submits a July date-time with an RFC 3339 timezone", async () => {
+    const form = {
+      ...request,
+      origin: "mrtr" as const,
+      schema: {
+        type: "object",
+        properties: { moment: { type: "string", format: "date-time" } },
+        required: ["moment"],
+      },
+    };
+    const respond = vi.fn().mockResolvedValue(undefined);
+    render(<PlaygroundLocalElicitation requests={[form]} respond={respond} />);
+
+    const localTime = "2027-01-15T09:30";
+    fireEvent.change(screen.getByLabelText("moment"), {
+      target: { value: localTime },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+
+    await waitFor(() =>
+      expect(respond).toHaveBeenCalledWith(form, "accept", {
+        moment: new Date(localTime).toISOString().replace(".000Z", "Z"),
+      }),
+    );
+  });
+
+  it("validates July string bounds by Unicode code points", async () => {
+    const form = {
+      ...request,
+      origin: "mrtr" as const,
+      schema: {
+        type: "object",
+        properties: {
+          symbol: { type: "string", maxLength: 1 },
+          note: { type: "string", minLength: 2 },
+        },
+        required: ["symbol", "note"],
+      },
+    };
+    const respond = vi.fn().mockResolvedValue(undefined);
+    render(<PlaygroundLocalElicitation requests={[form]} respond={respond} />);
+
+    fireEvent.change(screen.getByLabelText("symbol"), { target: { value: "😀" } });
+    fireEvent.change(screen.getByLabelText("note"), { target: { value: "😀" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(screen.getByText("note must be at least 2 characters")).toBeInTheDocument();
+    expect(screen.queryByText("symbol must be at most 1 character")).not.toBeInTheDocument();
+    expect(respond).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("note"), { target: { value: "😀a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() =>
+      expect(respond).toHaveBeenCalledWith(form, "accept", {
+        symbol: "😀",
+        note: "😀a",
+      }),
+    );
+  });
+
   it("does not send a second answer while the first is pending", async () => {
     let resolveResponse!: () => void;
     const respond = vi.fn().mockReturnValue(

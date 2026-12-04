@@ -204,7 +204,11 @@ export function ElicitationDialog({
     // submit would go through unvalidated.
     const nextErrors: Record<string, string> = emptyFieldMap();
     for (const field of fields) {
-      const error = validateField(field, values[field.name]);
+      const error = validateField(
+        field,
+        values[field.name],
+        standardMrtr ? "code-points" : "code-units",
+      );
       if (error) nextErrors[field.name] = error;
     }
 
@@ -315,11 +319,16 @@ export function ElicitationDialog({
                     <SchemaFormFieldControl
                       field={field}
                       id={`elicitation-field-${field.name}`}
-                      value={dateTime ? localDateTime(values[field.name]) : values[field.name]}
+                      value={
+                        dateTime ? localDateTime(values[field.name]) : values[field.name]
+                      }
                       error={error}
                       disabled={loading}
                       onChange={(value) =>
-                        updateFieldValue(field.name, dateTime ? rfc3339(value) : value)
+                        updateFieldValue(
+                          field.name,
+                          dateTime ? rfc3339(value) : value,
+                        )
                       }
                     />
                   }
