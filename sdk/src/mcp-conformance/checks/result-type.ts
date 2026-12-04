@@ -235,27 +235,46 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * A `task` result only shows up on a `tools/call`. After every family has
- * run, this adds the `tools/call` answers the run got, including the
- * operator's fixture call the two checks send in an explicit run, to both
- * verdicts: a missing value fails check 23, a value outside the supported set
- * fails S041, and the values read are listed in each one's details.
+ * "Every result MUST include a `resultType` field" (basic/index.mdx), not only
+ * the ones the two checks ask for. After every family has run, this adds the
+ * results the run got off the wire to both verdicts: the `tools/call` answers
+ * (the operator's fixture calls included), `prompts/get`, `resources/read`,
+ * and the `tasks/get` sent for a task a fixture call started. A missing value
+ * fails check 23, a value outside the supported set fails S041, and the values
+ * read are listed in each one's details.
+ *
+ * Only answers to a request sent at the run's protocol version count: a
+ * result to an older version's request has no `resultType` to give. A method
+ * the check already probed itself is left to its own grade.
  *
  * Only a verdict a check reached itself is extended, recognised by the
  * `tasksAdvertised` it records. A skip for another reason (no readable
  * discovery, a 2025 run) stays as it is: without a discovery there is no
  * supported set to grade against. S041's own not-applicable (no result
- * carried a value) turns into a verdict when a tool result carries one.
+ * carried a value) turns into a verdict when a wire result carries one.
  */
-export function withRecordedToolCallResultTypes(
+export function withRecordedResultTypes(
   checks: MCPCheckResult[],
-  observations: readonly ObservedWireMessage[]
+  observations: readonly ObservedWireMessage[],
+  protocolVersion: string
 ): MCPCheckResult[] {
-  const toolResults = observations
-    .filter((entry) => entry.requestMethod === "tools/call")
-    .map((entry) => asRecord(asRecord(entry.message)?.result))
-    .filter((result): result is Record<string, unknown> => result !== undefined);
-  if (toolResults.length === 0) return checks;
+  const wireResults: Array<{
+    method: string;
+    result: Record<string, unknown>;
+  }> = [];
+  for (const entry of observations) {
+    const result = asRecord(asRecord(entry.message)?.result);
+    if (
+      result === undefined ||
+      entry.requestMethod === undefined ||
+      entry.unmatchedId ||
+      entry.requestProtocolVersion !== protocolVersion
+    ) {
+      continue;
+    }
+    wireResults.push({ method: entry.requestMethod, result });
+  }
+  if (wireResults.length === 0) return checks;
 
   return checks.map((check) => {
     const known = check.id === "modern-result-type-known";
@@ -270,31 +289,39 @@ export function withRecordedToolCallResultTypes(
       return check;
     }
 
-    const problems = new Set<string>();
-    let missing = false;
+    const probed = asRecord(check.details?.resultTypes) ?? {};
+    const results = wireResults.filter(({ method }) => !(method in probed));
+    if (results.length === 0) return check;
+
+    const missing = new Set<string>();
+    const problems = new Map<string, Set<string>>();
+    const seen = new Map<string, Set<string>>();
     let carried = false;
-    for (const result of toolResults) {
+    for (const { method, result } of results) {
+      const values = seen.get(method) ?? new Set<string>();
+      values.add(shownResultType(result.resultType));
+      seen.set(method, values);
       const problem = resultTypeProblem(result.resultType, { tasksAdvertised });
-      if (problem === "missing") missing = true;
-      else {
-        carried = true;
-        if (problem) problems.add(problem);
+      if (problem === "missing") {
+        missing.add(method);
+        continue;
       }
+      carried = true;
+      if (!problem) continue;
+      const found = problems.get(method) ?? new Set<string>();
+      found.add(problem);
+      problems.set(method, found);
     }
     // Check 23 grades presence only, S041 the value only.
-    if (known) missing = false;
+    if (known) missing.clear();
     else problems.clear();
-    // With no tool result carrying a value either, S041 stays not applicable.
+    // With no wire result carrying a value either, S041 stays not applicable.
     if (ownSkip && !carried) return check;
 
-    const resultTypes = {
-      ...(asRecord(check.details?.resultTypes) ?? {}),
-      "tools/call": [
-        ...new Set(
-          toolResults.map((result) => shownResultType(result.resultType))
-        ),
-      ].join(", "),
-    };
+    const resultTypes = { ...probed };
+    for (const [method, values] of seen) {
+      resultTypes[method] = [...values].join(", ");
+    }
     const details = { ...check.details, resultTypes };
     // A not-applicable S041 that now has a value to grade is a fresh verdict.
     const meta = {
@@ -303,22 +330,24 @@ export function withRecordedToolCallResultTypes(
       title: check.title,
       description: check.description,
     };
-    if (!missing && problems.size === 0) {
+    if (missing.size === 0 && problems.size === 0) {
       return check.status === "failed"
         ? { ...check, details }
         : passedResult(meta, check.durationMs, details);
     }
 
-    const toolMessage = resultTypeFailureMessage(
-      missing ? ["tools/call"] : [],
-      [...problems].map((problem) => ({ method: "tools/call", problem }))
+    const wireMessage = resultTypeFailureMessage(
+      [...missing],
+      [...problems].flatMap(([method, found]) =>
+        [...found].map((problem) => ({ method, problem }))
+      )
     );
     return failedResult(
       meta,
       check.durationMs,
       check.status === "failed" && check.error?.message
-        ? `${check.error.message}. ${toolMessage}`
-        : toolMessage,
+        ? `${check.error.message}. ${wireMessage}`
+        : wireMessage,
       details
     );
   });

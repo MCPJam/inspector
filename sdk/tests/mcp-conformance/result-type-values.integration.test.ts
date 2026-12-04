@@ -178,7 +178,7 @@ describe("S041 grades the resultType value (2026-07-28)", () => {
     const { check } = await run({
       resultTypes: { "server/discover": "input_required" },
     });
-    expect(check.status).not.toBe("failed");
+    expect(check.status).toBe("passed");
   });
 
   it("S1: is not applicable when no result carries a resultType, and check 23 fails that", async () => {
@@ -268,6 +268,26 @@ describe("S041 grades the resultType value (2026-07-28)", () => {
       const check = byId(result.checks, id);
       expect(verdict(check), id).toBe("could-not-run");
       expect(check.error?.message, id).toContain("could not be reached");
+    }
+  });
+
+  it("does not read a TypeError of our own that mentions fetch as an unreachable server", async () => {
+    const result = await new MCPConformanceTest({
+      serverUrl: "http://localhost/mcp",
+      protocolVersion: "2026-07-28",
+      checkIds: [ID, PRESENT],
+      readinessIds: [],
+      checkTimeout: 2_000,
+      // A bug in a fetch wrapper, not a refused connection.
+      fetchFn: async () => {
+        throw new TypeError("fetchFn is not a function");
+      },
+    }).run();
+    for (const id of [ID, PRESENT]) {
+      const check = byId(result.checks, id);
+      expect(check.error?.message ?? "", id).not.toContain(
+        "could not be reached"
+      );
     }
   });
 

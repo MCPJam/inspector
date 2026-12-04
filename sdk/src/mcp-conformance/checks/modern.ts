@@ -121,7 +121,7 @@ import {
 } from "../raw-listen.js";
 
 /** Wire revision the modern checks frame their probes with when unpinned. */
-const MODERN_WIRE_VERSION = "2026-07-28";
+export const MODERN_WIRE_VERSION = "2026-07-28";
 
 /** A protocol version no server supports — for the unsupported-version probe. */
 const UNSUPPORTED_WIRE_VERSION = "1999-01-01";
@@ -816,10 +816,11 @@ async function collectCacheableResults(
  * In an explicit run, the resultType checks (23 and S041) send the operator's
  * `toolCalls` fixtures with the tasks extension declared, the one request a
  * server may answer with `resultType: "task"` (tasks.md:61), once per run.
- * The answers are recorded, and both checks grade every recorded `tools/call`
- * once all families have run (`withRecordedToolCallResultTypes`), so a "task"
- * from a server that does not advertise the extension fails S041. A
- * background run carries no fixtures and sends nothing here.
+ * The answers are recorded, and both checks grade every recorded result
+ * once all families have run (`withRecordedResultTypes`), so a "task" from a
+ * server that does not advertise the extension fails S041. A call answered
+ * with a task gets one `tasks/get` for it, whose result must carry a
+ * `resultType` too. A background run carries no fixtures and sends nothing.
  */
 async function callToolFixturesDeclaringTasks(
   ctx: RawHttpCheckContext,
@@ -827,15 +828,32 @@ async function callToolFixturesDeclaringTasks(
 ): Promise<void> {
   if (state.toolFixturesSentDeclaringTasks) return;
   state.toolFixturesSentDeclaringTasks = true;
+  const clientCapabilities = { extensions: { [MCP_TASKS_EXTENSION_ID]: {} } };
   for (const [index, fixture] of ctx.config.fixtures.toolCalls.entries()) {
     try {
-      await modernToolCall(ctx, state, {
-        id: 7700 + index,
-        method: "tools/call",
-        params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
-        name: fixture.toolName,
-        clientCapabilities: { extensions: { [MCP_TASKS_EXTENSION_ID]: {} } },
-      });
+      const call = jsonRpcResult(
+        await modernToolCall(ctx, state, {
+          id: 7700 + index,
+          method: "tools/call",
+          params: {
+            name: fixture.toolName,
+            arguments: fixture.arguments ?? {},
+          },
+          name: fixture.toolName,
+          clientCapabilities,
+        })
+      );
+      if (call?.resultType === "task" && typeof call.taskId === "string") {
+        // `Mcp-Name` carries the task id here, as the client sends it
+        // (SEP-2663).
+        await modernProbe(ctx, {
+          id: 7800 + index,
+          method: "tasks/get",
+          params: { taskId: call.taskId },
+          name: call.taskId,
+          clientCapabilities,
+        });
+      }
     } catch {
       // A call that gets no answer leaves nothing to grade; the run goes on.
       ctx.config.signal?.throwIfAborted();
@@ -2781,11 +2799,6 @@ export async function subscriptionCloseAdvice(
   };
 }
 
-/**
- * A check that read nothing because the shared `server/discover` probe got no
- * result names that probe's check: it is where to look first. The status stays
- * in `details`, so a 401 is still recognized as a login to fix.
- */
 /** The two checks that grade `resultType`, on every result the run got. */
 const RESULT_TYPE_CHECK_IDS = new Set<ModernCheckId>([
   "modern-result-type-present",
@@ -2805,15 +2818,23 @@ function isUnansweredRequest(error: unknown): boolean {
 
 /**
  * A request that never reached the server: fetch rejects it with a
- * `TypeError` (Node puts the errno, like `ECONNREFUSED`, in its `cause`).
+ * `TypeError`, "fetch failed" in Node (with the errno, like `ECONNREFUSED`, in
+ * its `cause`) and "Failed to fetch" in browsers. Any other `TypeError` is a
+ * bug on our side, and must not read as an unreachable server.
  */
 function isUnreachable(error: unknown): boolean {
   return (
     error instanceof TypeError &&
-    (extractNodeErrno(error) !== undefined || /fetch/i.test(error.message))
+    (extractNodeErrno(error) !== undefined ||
+      /^(fetch failed|failed to fetch)$/i.test(error.message))
   );
 }
 
+/**
+ * A check that read nothing because the shared `server/discover` probe got no
+ * result names that probe's check: it is where to look first. The status stays
+ * in `details`, so a 401 is still recognized as a login to fix.
+ */
 function blamedOnDiscover(
   result: MCPCheckResult,
   state: ModernRunState
