@@ -139,6 +139,7 @@ export const routePaths = {
   swarms: "/swarms",
   environments: "/environments",
   sessions: "/sessions",
+  climbs: "/climbs",
   playground: "/playground",
   triggers: "/triggers",
   support: "/settings/support",

@@ -1,0 +1,153 @@
+import { useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { useMutation, useQuery } from "convex/react";
+import { Button } from "@mcpjam/design-system/button";
+import { Card } from "@mcpjam/design-system/card";
+import { Skeleton } from "@mcpjam/design-system/skeleton";
+import { useAppNavigate } from "@/lib/app-navigation";
+import { EmptyState } from "@/components/ui/empty-state";
+import { toast } from "@/lib/toast";
+import { Mountain } from "lucide-react";
+import { getClimb, getProjectServers, stopClimb } from "./climb-api";
+import { formatBaseline, plural, runPath } from "./climb-format";
+import { STATE_WORD } from "./ClimbList";
+import { RoundDetail, RoundVerdict } from "./ClimbRound";
+
+export function ClimbPage({
+  climbId,
+  projectId,
+}: {
+  climbId: string;
+  projectId: string;
+}) {
+  const navigate = useAppNavigate();
+  const detail = useQuery(getClimb, { climbId });
+  const servers = useQuery(getProjectServers, { projectId });
+  const stop = useMutation(stopClimb);
+  const [picked, setPicked] = useState<number | null>(null);
+
+  if (detail === undefined) {
+    return (
+      <div className="flex flex-col gap-3 p-6" role="status" aria-label="Loading climb">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-32 w-full" />
+      </div>
+    );
+  }
+  const { climb, baseline, rounds } = detail;
+  const changes = rounds.filter((r) => r.kind === "change");
+  const baselineRound = rounds.find((r) => r.kind === "baseline");
+  const selected =
+    changes.find((r) => r.number === picked) ?? changes[changes.length - 1];
+  const server = servers?.find((s) => s._id === climb.serverId)?.name;
+  const baselinePath = runPath(climb.suiteId, climb.baselineRunId);
+
+  const onStop = async () => {
+    try {
+      await stop({ climbId });
+    } catch {
+      toast.error("Could not stop the climb. Check your connection and try again.");
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-6 p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 w-fit text-muted-foreground"
+            onClick={() => navigate("/climbs")}
+          >
+            <ArrowLeft /> Back to climbs
+          </Button>
+          <h1 className="text-xl font-semibold tracking-tight">
+            Climb on {server ?? "a server"}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {STATE_WORD[climb.state]} ·{" "}
+            <a
+              href={baselinePath}
+              className="underline underline-offset-2"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate(baselinePath);
+              }}
+            >
+              Baseline run
+            </a>
+          </p>
+        </div>
+        {climb.state !== "stopped" ? (
+          <Button variant="outline" size="sm" onClick={onStop}>
+            Stop climb
+          </Button>
+        ) : null}
+      </div>
+
+      <section className="flex flex-col gap-2" aria-label="Climb for">
+        <h2 className="text-lg font-semibold tracking-tight">Climb for</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {climb.targets.map((t) => (
+            <Card key={t.key} className="gap-1 px-4 py-3 shadow-none">
+              <span className="text-sm font-medium">{t.title}</span>
+              <span className="text-sm text-muted-foreground">
+                {formatBaseline(t, baseline[t.key])}
+              </span>
+            </Card>
+          ))}
+        </div>
+      </section>
+
+      {!baselineRound ? (
+        <EmptyState
+          icon={Mountain}
+          className="py-8"
+          title="Run the baseline on the mock first"
+          description="Run the suite once on a mock with no changes. From an agent, use submit_climb_round with kind baseline. Change rounds start after it."
+        />
+      ) : changes.length === 0 ? (
+        <EmptyState
+          icon={Mountain}
+          className="py-8"
+          title="No rounds yet"
+          description="An agent adds a round with the submit_climb_round operation. It shows here once its run starts."
+        />
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
+          <ol className="flex flex-col gap-1" aria-label="Rounds">
+            <li className="rounded-md border border-dashed p-3 text-sm">
+              <span className="font-medium">Baseline on the mock</span>
+              <span className="block text-xs text-muted-foreground">
+                Noise: {plural(climb.noise?.passIterations ?? 0, "iteration")}
+              </span>
+            </li>
+            {changes.map((r) => (
+              <li key={r._id}>
+                <button
+                  type="button"
+                  aria-current={r === selected}
+                  onClick={() => setPicked(r.number)}
+                  className="flex w-full flex-col gap-1 rounded-md border p-3 text-left aria-[current=true]:bg-accent"
+                >
+                  <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    Round {r.number}
+                    <RoundVerdict round={r} />
+                  </span>
+                  <span className="text-sm">{r.summary}</span>
+                  {r.aimKey ? (
+                    <span className="text-xs text-muted-foreground">
+                      Aims at {climb.targets.find((t) => t.key === r.aimKey)?.title ?? r.aimKey}
+                    </span>
+                  ) : null}
+                </button>
+              </li>
+            ))}
+          </ol>
+          {selected ? <RoundDetail climb={climb} round={selected} /> : null}
+        </div>
+      )}
+    </div>
+  );
+}
