@@ -47,7 +47,7 @@ describe("SwarmsTabHeader", () => {
 
     const header = screen.getByTestId("swarms-tab-header-chrome");
     const tagline = within(header).queryByText(
-      "Simulated users try your server in each client and show you how it performs.",
+      "Design synthetic testing agents with unique personas and goals, then run automated user journeys to see how users actually interact with your MCP server.",
     );
     expect(Boolean(tagline)).toBe(value === "overview");
     expect(header).toHaveClass("border-b");

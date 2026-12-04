@@ -42,6 +42,12 @@ describe("runUnifiedAssistantTurn", () => {
       toolCalls: [],
       toolResults: [],
       turnTrace: { spans: [] },
+      turnResult: {
+        state: "awaiting",
+        reason: "approval",
+        resumable: true,
+        dispatch: "not-started",
+      },
       usage: { totalTokens: 3 },
       finishReason: "stop",
     });
@@ -66,6 +72,12 @@ describe("runUnifiedAssistantTurn", () => {
     expect(res.newMessages).toEqual([asstMsg]);
     expect(res.messages).toEqual([userMsg, asstMsg]);
     expect(res.aborted).toBe(false);
+    expect(res.turnResult).toEqual({
+      state: "awaiting",
+      reason: "approval",
+      resumable: true,
+      dispatch: "not-started",
+    });
   });
 
   it("hosted: hands the runtime's harness selection to the turn, typed", async () => {

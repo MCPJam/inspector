@@ -72,15 +72,54 @@ def bundled_packages(metafile: Path, base: Path) -> list[Package]:
 
 
 def _allowed(expression: str) -> bool:
-    """An SPDX expression is allowed when every AND term has an allowed id
-    and every OR has at least one."""
-    expression = expression.strip().strip("()")
-    if not expression:
+    """An SPDX expression is allowed when, with each license id checked against
+    ``ALLOWED_LICENSES``, it comes out true: every AND term must be allowed and
+    at least one OR choice, AND binding tighter than OR and parentheses
+    grouping. One it can't parse (unbalanced parentheses, a dangling operator,
+    ``WITH``) is refused, as is an empty one."""
+    tokens = re.findall(r"\(|\)|[^\s()]+", expression)
+    position = 0
+
+    def peek() -> str | None:
+        return tokens[position] if position < len(tokens) else None
+
+    def advance() -> str:
+        nonlocal position
+        if position >= len(tokens):
+            raise ValueError("expression ended early")
+        position += 1
+        return tokens[position - 1]
+
+    def atom() -> bool:
+        token = advance()
+        if token == "(":
+            value = either()
+            if advance() != ")":
+                raise ValueError("expected a closing parenthesis")
+            return value
+        if token in (")", "AND", "OR", "WITH"):
+            raise ValueError(f"unexpected {token}")
+        return token in ALLOWED_LICENSES
+
+    def both() -> bool:
+        value = atom()
+        while peek() == "AND":
+            advance()
+            value = atom() and value  # parse the right side first, so a syntax error is never skipped
+        return value
+
+    def either() -> bool:
+        value = both()
+        while peek() == "OR":
+            advance()
+            value = both() or value
+        return value
+
+    try:
+        value = either()
+    except ValueError:
         return False
-    return any(
-        all(term.strip().strip("()") in ALLOWED_LICENSES for term in choice.split(" AND "))
-        for choice in expression.split(" OR ")
-    )
+    return value and position == len(tokens)
 
 
 def license_problems(packages: list[Package]) -> list[str]:
