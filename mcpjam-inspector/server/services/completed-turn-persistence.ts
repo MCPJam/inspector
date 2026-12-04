@@ -4,6 +4,11 @@ import { createCompletedTurnTicket, readCompletedTurnTicket } from "./completed-
 import { abortable } from "./sessionSimulation/target-discovery.js";
 import { randomUUID } from "node:crypto";
 import type { PersistChatOutcome } from "../utils/chat-ingestion.js";
+import {
+  readHostedInterruptedSave,
+  writeHostedInterruptedSave,
+  type InterruptedTurnLease,
+} from "./hosted-interrupted-chat-save.js";
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
@@ -17,7 +22,7 @@ export function retryableIngest(outcome: PersistChatOutcome): boolean {
   return status === undefined || status < 400 || status >= 500 || [401, 408, 425, 429].includes(status);
 }
 
-type InterruptedOwner = CompletedTurnOwner & { chatSessionId: string; turnId: string };
+export type InterruptedTurnOwner = CompletedTurnOwner & { chatSessionId: string; turnId: string };
 type RecordEntry = CompletedTurnOwner & {
   body: string;
   bytes: number;
@@ -39,11 +44,11 @@ const unavailable = (): PersistChatOutcome => ({
 export class CompletedTurnPersistence {
   private records = new Map<string, RecordEntry>();
   private hostedRetries = new Set<string>();
-  // The browser knows the stopped request ID before its generation fetch closes.
-  // Keep the outcome on the owning replica. Hosted retry tickets remain encrypted.
+  // Local recovery stays with this process. Hosted recovery also publishes the
+  // receipt to the shared backend so the same request ID works on any replica.
   private interrupted = new Map<string, { outcome: PersistChatOutcome; expiresAt: number }>();
 
-  rememberInterrupted(owner: InterruptedOwner, outcome: PersistChatOutcome) {
+  async rememberInterrupted(owner: InterruptedTurnOwner, outcome: PersistChatOutcome, lease?: InterruptedTurnLease) {
     const key = JSON.stringify([owner.subject, owner.projectId, owner.chatSessionId, owner.turnId]);
     for (const [id, entry] of this.interrupted) {
       if (entry.expiresAt <= Date.now()) this.interrupted.delete(id);
@@ -63,10 +68,16 @@ export class CompletedTurnPersistence {
           this.interrupted.set(id, { ...entry, outcome: failure });
         }
       }
+      await writeHostedInterruptedSave(owner, outcome, lease);
     }
   }
 
-  interruptedOutcome(owner: InterruptedOwner): PersistChatOutcome | undefined {
+  async findInterrupted(owner: InterruptedTurnOwner) {
+    return (HOSTED_MODE ? await readHostedInterruptedSave(owner) : undefined)
+      ?? this.interruptedOutcome(owner);
+  }
+
+  private interruptedOutcome(owner: InterruptedTurnOwner): PersistChatOutcome | undefined {
     const entry = this.interrupted.get(JSON.stringify([owner.subject, owner.projectId, owner.chatSessionId, owner.turnId]));
     return entry && entry.expiresAt > Date.now() ? entry.outcome : undefined;
   }
@@ -147,10 +158,10 @@ export class CompletedTurnPersistence {
       const body = readCompletedTurnTicket(id, owner);
       if (body === undefined) return "missing";
       if (this.hostedRetries.has(id)) return "busy";
-      const cached = this.interruptedOutcome(owner);
-      const previous = cached?.outcome === "failed" && cached.retryHandle === id ? cached : undefined;
       this.hostedRetries.add(id);
       try {
+        const cached = await this.findInterrupted(owner);
+        const previous = cached?.outcome === "failed" && cached.retryHandle === id ? cached : undefined;
         let outcome = await persist(body, AbortSignal.timeout(10_000));
         const earlierCommit = previous?.commitDisposition;
         if (earlierCommit && earlierCommit !== "not-committed" &&
@@ -158,7 +169,7 @@ export class CompletedTurnPersistence {
           outcome.commitDisposition !== "committed") {
           outcome = { ...outcome, commitDisposition: earlierCommit };
         }
-        if ((interrupted || previous) && !retryableIngest(outcome)) this.rememberInterrupted(owner, outcome);
+        if ((interrupted || previous) && !retryableIngest(outcome)) await this.rememberInterrupted(owner, outcome);
         return outcome;
       } finally {
         this.hostedRetries.delete(id);
@@ -191,7 +202,7 @@ export class CompletedTurnPersistence {
       const previous = this.interruptedOutcome(owner);
       if (interrupted || (previous?.outcome === "failed" && previous.retryHandle === id)) {
         if (retryableIngest(outcome)) return outcome;
-        this.rememberInterrupted(owner, outcome);
+        await this.rememberInterrupted(owner, outcome);
       }
       record.finish(outcome);
       return outcome;

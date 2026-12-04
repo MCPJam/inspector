@@ -48,7 +48,7 @@ routes.post("/", async (c) => {
     let handle = body.retryHandle;
     if (!handle) {
       await authorize(AbortSignal.timeout(10_000));
-      const outcome = completedTurnPersistence.interruptedOutcome(owner);
+      const outcome = await completedTurnPersistence.findInterrupted(owner);
       if (!outcome) return c.json({ pending: true }, 202);
       if (outcome.outcome !== "failed" || !outcome.retryHandle) return c.json(buildPersistReceiptData(outcome, body));
       handle = outcome.retryHandle;

@@ -23,6 +23,8 @@ import {
   retryUnknownResultMarker,
 } from "../completed-turn-finalization.js";
 import { harnessAppTools } from "./app-tools";
+import { HOSTED_MODE } from "../../config.js";
+import type { InterruptedTurnLease } from "../../services/hosted-interrupted-chat-save.js";
 import { harnessStartupPart } from "@/shared/harness-startup";
 import { withRetainedResourceSource } from "@/shared/retained-app-resources";
 import { retainedResourceExecutor, type RetainedResourcePresentation } from "./forwarding/retained-resources";
@@ -1159,6 +1161,7 @@ export async function runHarnessTurn(
   let saveSnapshotAfterCommit: (() => void) | undefined;
   let sandboxWorkDir: string | undefined;
   let releaseHarnessLease: (() => Promise<void>) | undefined;
+  let claimedHostedLease: InterruptedTurnLease | undefined;
   let markClaimedTurnUnknown: (() => Promise<void>) | undefined;
   // Broker-delivery run identity, set after the lease is installed into E2B's
   // egress transform; used to revoke + clear the rule on teardown.
@@ -2417,6 +2420,9 @@ export async function runHarnessTurn(
             // session to lose, not just a lane a failed first turn created.
             runtimeChanged: claim.fingerprintChanged && claim.stateVersion > 0,
           };
+          if (HOSTED_MODE && claim.laneId && owner.ownerType === "direct-chat") {
+            claimedHostedLease = { laneId: claim.laneId, leaseId };
+          }
           const requestId = harnessRequestId ?? options.harnessStartupRequestId;
           if (requestId) {
             markClaimedTurnUnknown = () => retryUnknownResultMarker(async () =>
@@ -5423,7 +5429,7 @@ export async function runHarnessTurn(
       capturedTurnResult.dispatch === "not-started";
     const skipInterruptedSave = cancelledBeforeDispatch && !resumedApprovalContinuation;
     if (interruptedRequestId && aborted && !turnErrored && skipInterruptedSave) {
-      options.onInterruptedSaveSkipped?.(interruptedRequestId);
+      await options.onInterruptedSaveSkipped?.(interruptedRequestId);
     }
     const interruptedSaveContext =
       interruptedRequestId &&
@@ -5469,6 +5475,11 @@ export async function runHarnessTurn(
         finishReason: "interrupted",
       };
       const receipt = { chatSessionId, turnId: interruptedRequestId };
+      const recoverableLease =
+        !hasUnsettledAction && mustRetainHarnessLease(true) &&
+        !discardLocalState && !capturedHarnessCommit
+          ? claimedHostedLease
+          : undefined;
       let interruptedOutcome: PersistChatOutcome | void;
       try {
         const outcome = await onConversationComplete(
@@ -5476,6 +5487,7 @@ export async function runHarnessTurn(
           trace,
           undefined,
           capturedTurnResult,
+          ...(recoverableLease ? [recoverableLease] : []),
         );
         // Stop ended generation. The separate, bounded transcript retry may
         // still receive fresh authorization while the browser reads its receipt.

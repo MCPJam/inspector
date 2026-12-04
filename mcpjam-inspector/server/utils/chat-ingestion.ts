@@ -1,4 +1,5 @@
 import { completedTurnPersistence, retryableIngest, type CompletedTurnOwner } from "../services/completed-turn-persistence.js";
+import type { InterruptedTurnLease } from "../services/hosted-interrupted-chat-save.js";
 import {
   classifySuccessBody,
   confirmsTranscriptCommit,
@@ -357,6 +358,7 @@ export interface PersistedTurnTrace {
 export type { ChatOrigin };
 
 interface PersistChatSessionOptions {
+  interruptedLease?: InterruptedTurnLease;
   chatSessionId: string;
   modelId: string;
   /**
@@ -898,9 +900,9 @@ export async function persistChatSessionToConvex(
 ): Promise<PersistChatOutcome> {
   const outcome = await ingestChatSession(options, c);
   if (options.turnTrace?.finishReason === "interrupted" && options.turnTrace.turnId && options.retryOwner) {
-    completedTurnPersistence.rememberInterrupted({
+    await completedTurnPersistence.rememberInterrupted({
       ...options.retryOwner, chatSessionId: options.chatSessionId, turnId: options.turnTrace.turnId,
-    }, outcome);
+    }, outcome, outcome.outcome === "failed" && outcome.retryHandle ? options.interruptedLease : undefined);
   }
   return outcome;
 }

@@ -75,6 +75,7 @@ import { runHarnessTurn } from "./harness/run-harness-turn.js";
 import type { TrustedHarnessSandboxBinding } from "./harness/resolve-sandbox.js";
 import type { HarnessCallerSessionCommitPayload } from "./harness/harness-session-state.js";
 import { classifyStreamTurnResult, type TurnDispatchState, type TurnResult } from "./turn-result";
+import type { InterruptedTurnLease } from "../services/hosted-interrupted-chat-save.js";
 import type { ExecutionScope } from "./execution-scope.js";
 import {
   httpStatusOrUndefined,
@@ -1395,8 +1396,9 @@ export interface MCPJamHandlerOptions {
     // to apply atomically with the transcript via /ingest-chat.
     harnessSessionCommit?: HarnessCallerSessionCommitPayload,
     turnResult?: TurnResult,
+    interruptedLease?: InterruptedTurnLease,
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
-  onInterruptedSaveSkipped?: (requestId: string) => void;
+  onInterruptedSaveSkipped?: (requestId: string) => Promise<void> | void;
   onStreamComplete?: (turnResult?: TurnResult) => Promise<void> | void;
   /** Starts log delivery only after the harness's MCP route and owner scopes are fixed. */
   onHarnessMcpReady?: (scopeIds?: Record<string, string>) => void;

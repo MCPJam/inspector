@@ -39,7 +39,8 @@ vi.mock("../../../utils/v1-convex-token.js", () => ({
 import routes from "../chat-persistence.js";
 import { persistChatSessionToConvex } from "../../../utils/chat-ingestion.js";
 import { finishPendingPersist, markRetainedTurnUnknownAfterPersistFailure } from "../../../utils/completed-turn-finalization.js";
-import { completedTurnPersistence } from "../../../services/completed-turn-persistence.js";
+import { CompletedTurnPersistence, completedTurnPersistence } from "../../../services/completed-turn-persistence.js";
+import { setRevokedSessionCacheForTests } from "../../../services/revoked-session-cache.js";
 import { createStoppedTurnRecovery } from "../../../../client/src/lib/stopped-turn-persistence.js";
 import { createPersistReceiptRecovery } from "../../../../client/src/lib/persist-receipt-recovery.js";
 
@@ -47,6 +48,8 @@ const app = new Hono().route("/api/web/chat-persistence", routes);
 const bodies: string[] = [];
 beforeEach(() => {
   vi.stubEnv("CONVEX_HTTP_URL", "https://convex.test");
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "");
+  setRevokedSessionCacheForTests(null);
   bodies.length = 0;
   mocks.membership = true;
   mocks.tokenBlocked = false;
@@ -74,6 +77,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  setRevokedSessionCacheForTests(undefined);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -261,7 +265,7 @@ it("returns a terminal receipt without ingest when the stopped request skipped i
     body: JSON.stringify({ projectId: owner.projectId, chatSessionId: owner.chatSessionId, turnId: owner.turnId }),
   });
   expect((await request(owner.subject)).status).toBe(202);
-  completedTurnPersistence.rememberInterrupted(owner, { outcome: "skipped" });
+  await completedTurnPersistence.rememberInterrupted(owner, { outcome: "skipped" });
 
   const response = await request(owner.subject);
   expect(response.status).toBe(200);
@@ -270,12 +274,63 @@ it("returns a terminal receipt without ingest when the stopped request skipped i
   expect(bodies).toHaveLength(0);
 });
 
+it("recovers a hosted stop by request ID on a different Inspector replica", async () => {
+  mocks.hosted = true;
+  vi.stubEnv("HISTORY_PROVENANCE_SECRET", "a-hosted-history-secret-for-cross-replica-retry-tests");
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "a-hosted-service-token-for-retry-tests");
+  const sharedReceipts = new Map<string, object>();
+  const fetchService = vi.fn<typeof fetch>(async (input, init) => {
+    if (String(input).endsWith("/internal/v1/interrupted-chat-save")) {
+      expect(new Headers(init?.headers).get("x-inspector-service-token")).toBe("a-hosted-service-token-for-retry-tests");
+      const body = JSON.parse(String(init?.body));
+      const key = JSON.stringify(body.owner);
+      if (body.operation === "write") sharedReceipts.set(key, body.receipt);
+      return body.operation === "read" && sharedReceipts.has(key)
+        ? Response.json(sharedReceipts.get(key))
+        : new Response(null, { status: 204 });
+    }
+    if (String(input).endsWith("/web/authorize-project")) {
+      return mocks.membership
+        ? Response.json({ chatEnvironments: true })
+        : Response.json({ error: "No access" }, { status: 403 });
+    }
+    expect(input).toBe("https://convex.test/ingest-chat");
+    bodies.push(String(init?.body));
+    return Response.json({ version: 2 });
+  });
+  vi.stubGlobal("fetch", fetchService);
+  const scope = { projectId: "project", chatSessionId: "chat", turnId: "hosted-cross-replica" };
+  const owner = { subject: "actor", ...scope };
+  const origin = new CompletedTurnPersistence();
+  const retryHandle = origin.register(owner, '{"scrubbed":"turn body"}', scope.chatSessionId, scope.turnId);
+  expect(retryHandle).toBeDefined();
+  await origin.rememberInterrupted(owner, { outcome: "failed", failureKind: "http_error", status: 401, retryHandle });
+  const recover = (actor: string) => app.request("/api/web/chat-persistence", {
+    method: "POST",
+    headers: { authorization: `Bearer fresh-${actor}`, "content-type": "application/json" },
+    body: JSON.stringify(scope),
+  });
+  const other = await recover("another-actor");
+  expect(other.status, await other.text()).toBe(202);
+  mocks.membership = false;
+  fetchService.mockClear();
+  expect((await recover(owner.subject)).status).toBe(403);
+  expect(fetchService).toHaveBeenCalledTimes(1);
+  expect(bodies).toHaveLength(0);
+  mocks.membership = true;
+  const result = await recover(owner.subject);
+  expect(result.status).toBe(200);
+  expect(await result.json()).toMatchObject({ outcome: "saved", version: 2 });
+  expect(await (await recover(owner.subject)).json()).toMatchObject({ outcome: "saved" });
+  expect(bodies).toEqual(['{"scrubbed":"turn body"}']);
+});
+
 it("returns the explicit save receipt on later stopped-turn lookups without reingesting", async () => {
   const scope = { projectId: "project", chatSessionId: "chat", turnId: "stopped-explicit-save" };
   const owner = { ...scope, subject: "actor" };
   const retryHandle = completedTurnPersistence.register(owner, "{}", scope.chatSessionId, scope.turnId);
   expect(retryHandle).toBeDefined();
-  completedTurnPersistence.rememberInterrupted(owner, {
+  await completedTurnPersistence.rememberInterrupted(owner, {
     outcome: "failed", failureKind: "http_error", retryHandle,
   });
   const request = (body: typeof scope & { retryHandle?: string }, actor = owner.subject) =>

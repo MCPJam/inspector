@@ -4,6 +4,8 @@ import type { TurnTiming } from "./turn-timing.js";
 import { takeEarly, type EarlyStart } from "./early-start.js";
 import { HOSTED_MODE, traceContextEnabled } from "../config.js";
 import { completedTurnPersistence } from "../services/completed-turn-persistence.js";
+import type { InterruptedTurnLease } from "../services/hosted-interrupted-chat-save.js";
+import type { TurnResult } from "./turn-result.js";
 import { assertNativeDiscovery } from "./harness/native-discovery.js";
 import { buildLocalScopeStepUpResume, buildLocalScopeStepUpCancellation, readProtectedResourceUrl } from "../services/chat-turn/local-interactions.js";
 import { createLocalScopeStepUpContinuation } from "./scope-step-up-continuation.js";
@@ -1461,6 +1463,8 @@ export async function streamChatTurn(
       fullHistory: ModelMessage[],
       turnTrace: PersistedTurnTrace,
       harnessSessionCommit?: HarnessCallerSessionCommitPayload,
+      _turnResult?: TurnResult,
+      interruptedLease?: InterruptedTurnLease,
     ) => {
       const chatHarnessSessionCommit =
         assertChatHarnessSessionCommit(harnessSessionCommit);
@@ -1518,6 +1522,7 @@ export async function streamChatTurn(
         authorizationFailure,
         ...(interrupted && HOSTED_MODE && getAuthorization ? { refreshInterruptedAuthorization: getAuthorization } : {}),
         retryOwner: persist.retryOwner,
+        interruptedLease,
         // Applied to the SERIALIZED ingest body, so it covers every payload
         // this call can carry — session messages, the tool snapshot, assistant
         // text, a nested JSON string a tool returned — without a per-field list
