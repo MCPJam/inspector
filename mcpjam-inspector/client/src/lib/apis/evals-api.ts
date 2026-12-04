@@ -151,9 +151,10 @@ export type RunTestCaseRequest = EvalRequestWithServers & {
   compareRunId?: string;
   skipLastMessageRunUpdate?: boolean;
   retryTarget?: {
-    hostId?: string;
-    modelId?: string;
-    venue?: "hosted" | "local";
+    hostId: string;
+    modelId: string;
+    venue: "hosted" | "local";
+    revision?: number;
   };
   modelApiKeys?: Record<string, string>;
   convexAuthToken?: string | null;

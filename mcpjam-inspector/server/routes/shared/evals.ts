@@ -907,9 +907,10 @@ export const RunTestCaseRequestSchema = z.object({
   compareRunId: z.string().optional(),
   retryTarget: z
     .object({
-      hostId: z.string().optional(),
-      modelId: z.string().optional(),
-      venue: z.enum(["hosted", "local"]).optional(),
+      hostId: z.string().min(1),
+      modelId: z.string().min(1),
+      venue: z.enum(["hosted", "local"]),
+      revision: z.number().int().nonnegative().optional(),
     })
     .optional(),
   skipLastMessageRunUpdate: z.boolean().optional(),
@@ -3704,13 +3705,16 @@ export async function prepareSingleCaseExecution(
     // are different refusals with different fixes.
     assertEnvironmentQuickRunModel(environmentLaunch);
     if (
-      (retryTarget?.hostId && retryTarget.hostId !== environmentLaunch.hostId) ||
-      (retryTarget?.modelId && retryTarget.modelId !== environmentLaunch.effectiveModelId)
+      retryTarget &&
+      (retryTarget.hostId !== environmentLaunch.hostId ||
+        retryTarget.modelId !== environmentLaunch.effectiveModelId ||
+        (retryTarget.revision !== undefined &&
+          retryTarget.revision !== environmentLaunch.environmentRef.revision))
     ) {
       throw new WebRouteError(
         409,
         ErrorCode.VALIDATION_ERROR,
-        "The original client or model has changed. Start a new run with the current settings.",
+        "Couldn't retry on the original environment settings. Start a new run with the current settings.",
       );
     }
   } else {
@@ -3749,6 +3753,36 @@ export async function prepareSingleCaseExecution(
 
   if (!testCase) {
     throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Test case not found");
+  }
+
+  if (retryTarget && !environmentLaunch) {
+    const getSuite = makeFunctionReference<
+      "query",
+      { suiteId: string },
+      { hostAttachments?: { namedHostId: string }[] } | null
+    >("testSuites:getTestSuite");
+    const suite = await convexClient.query(getSuite, {
+      suiteId: testCase.evalTestSuiteId,
+    });
+    if (
+      namedHostId !== retryTarget.hostId ||
+      !suite?.hostAttachments?.some(
+        (attachment) => attachment.namedHostId === namedHostId,
+      )
+    ) {
+      throw new WebRouteError(
+        409,
+        ErrorCode.VALIDATION_ERROR,
+        "Couldn't load the original client. Reattach it or start a new run.",
+      );
+    }
+    if (retryTarget.modelId !== `${provider}/${model}` || hostConfigOverride) {
+      throw new WebRouteError(
+        409,
+        ErrorCode.VALIDATION_ERROR,
+        "Couldn't retry on the original client or model. Start a new run with the current settings.",
+      );
+    }
   }
 
   assertTestCaseRunWithinCap({ ...request, testCaseOverrides }, 1, {
@@ -3798,7 +3832,7 @@ export async function prepareSingleCaseExecution(
     throw new WebRouteError(
       409,
       ErrorCode.VALIDATION_ERROR,
-      "The original local runner is unavailable. Reconnect it and retry this result.",
+      "Couldn't reach the original local runner. Reconnect it and retry this result.",
     );
   }
   // The same honesty gate the suite path applies, with the surface named: a
