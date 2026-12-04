@@ -624,6 +624,7 @@ export const startSuiteRunWithRecorder = async ({
   source,
   benchmarkRunId,
   idempotencyKey,
+  replayRunId,
   sourceHash,
   skillsOverride,
   toolDescriptionOverride,
@@ -753,6 +754,13 @@ export const startSuiteRunWithRecorder = async ({
    */
   idempotencyKey?: string;
   /**
+   * The run `findSuiteRunByIdempotencyKey` returned for `idempotencyKey`, sent
+   * by a launch that skipped its server preflight on that answer. The backend
+   * then only replays that run, and refuses with IDEMPOTENCY_REPLAY_STALE,
+   * creating nothing, when the key no longer names it.
+   */
+  replayRunId?: string;
+  /**
    * SHA-256 hex of the suite-file bytes that launched this run. Forwarded to
    * Convex `startTestSuiteRun.sourceHash` so a file-owned run records the
    * exact bytes it ran.
@@ -855,6 +863,7 @@ export const startSuiteRunWithRecorder = async ({
       // leased and the MCP session already opened.
       ...(benchmarkRunId ? { benchmarkRunId } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
+      ...(replayRunId ? { replayRunId } : {}),
       ...(sourceHash ? { sourceHash } : {}),
       ...(skillsOverride ? { skillsOverride } : {}),
       ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
@@ -880,6 +889,12 @@ export const startSuiteRunWithRecorder = async ({
         convexClient.mutation("testSuites:startTestSuiteRun" as any, args),
       );
     response = await start(mutationArgs).catch((error: unknown) => {
+      // A backend that predates replayRunId rejects it outright. Starting
+      // without it replays the key as before, minus the stale-run check.
+      if (replayRunId && /extra field `?replayRunId/.test(String(error))) {
+        const { replayRunId: _unsupported, ...older } = mutationArgs;
+        return start(older);
+      }
       // A backend that predates run accounts rejects the argument outright.
       // Every run carries it, so start without it there rather than fail
       // every launch; that backend has nowhere to keep it anyway.

@@ -23,6 +23,7 @@ import { listBaseServers, managerAccountsAtRun } from "../../utils/mcp-connectio
 import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
 import { ConvexHttpClient } from "convex/browser";
+import { ConvexError } from "convex/values";
 import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@mcpjam/sdk";
 import { readTasksPolicy } from "@mcpjam/sdk";
 import {
@@ -2495,8 +2496,8 @@ export async function fetchRunPinnedSkillsWithRetry(
 }
 
 /**
- * Whether a keyed launch that failed the server preflight was already started
- * by an earlier attempt with the same key.
+ * The run an earlier attempt with the same key started, for a keyed launch
+ * that failed the server preflight, or null.
  *
  * The backend dedupes a keyed launch inside the start mutation, which the
  * preflight runs before. Without this a retry of a started launch — a
@@ -2509,15 +2510,18 @@ export async function fetchRunPinnedSkillsWithRetry(
  * keeps the refusal: that was the behaviour before the lookup existed, and a
  * refusal never creates or charges anything.
  */
-async function keyedLaunchAlreadyStarted(
+async function keyedLaunchRunId(
   convexClient: ReturnType<typeof createConvexClients>["convexClient"],
   query:
     | "testSuites:findSuiteRunByIdempotencyKey"
     | "testSuites:findQuickRunByIdempotencyKey",
   args: { idempotencyKey: string; suiteId?: string },
-): Promise<boolean> {
+): Promise<string | null> {
   try {
-    return (await convexClient.query(query as any, args)) !== null;
+    const found = (await convexClient.query(query as any, args)) as {
+      runId: string;
+    } | null;
+    return found?.runId ?? null;
   } catch (error) {
     logger.warn(
       "[evals] Idempotent launch lookup failed; keeping the refusal",
@@ -2526,8 +2530,17 @@ async function keyedLaunchAlreadyStarted(
         error: error instanceof Error ? error.message : String(error),
       },
     );
-    return false;
+    return null;
   }
+}
+
+/** The start refused a replay because its key no longer names the looked-up run. */
+function isReplayStale(error: unknown): boolean {
+  return (
+    error instanceof ConvexError &&
+    (error.data as { code?: unknown } | undefined)?.code ===
+      "IDEMPOTENCY_REPLAY_STALE"
+  );
 }
 
 /**
@@ -2776,6 +2789,10 @@ export async function prepareEvalRun(
   // benchmark scores as a failed child run, where a refusal here would leave
   // the cell unattached and read as a coverage gap.
   let preflightRefusal: unknown;
+  // The run the key lookup found. The start then only replays it, and refuses
+  // with IDEMPOTENCY_REPLAY_STALE, creating nothing, if the key no longer
+  // names it by then.
+  let replayRunId: string | undefined;
   if (provenance.source !== "benchmark") {
     try {
       throwIfEvalToolSnapshotFailed({
@@ -2791,17 +2808,16 @@ export async function prepareEvalRun(
         }),
       });
     } catch (refusal) {
-      if (
-        !idempotencyKey ||
-        !(await keyedLaunchAlreadyStarted(
-          convexClient,
-          "testSuites:findSuiteRunByIdempotencyKey",
-          { idempotencyKey, ...(suiteId ? { suiteId } : {}) },
-        ))
-      ) {
-        throw refusal;
-      }
+      const startedRunId = idempotencyKey
+        ? await keyedLaunchRunId(
+            convexClient,
+            "testSuites:findSuiteRunByIdempotencyKey",
+            { idempotencyKey, ...(suiteId ? { suiteId } : {}) },
+          )
+        : null;
+      if (!startedRunId) throw refusal;
       preflightRefusal = refusal;
+      replayRunId = startedRunId;
     }
   }
 
@@ -2907,6 +2923,7 @@ export async function prepareEvalRun(
     // turns a valid launch into a FORBIDDEN at the wire.
     ...provenance,
     idempotencyKey,
+    ...(replayRunId ? { replayRunId } : {}),
     ...(sourceHash ? { sourceHash } : {}),
     skillsOverride,
     ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
@@ -2936,6 +2953,11 @@ export async function prepareEvalRun(
     ...(launchContext?.ciMetadata
       ? { ciMetadata: launchContext.ciMetadata }
       : {}),
+  }).catch((error: unknown) => {
+    // The looked-up run ended without running before this start, so nothing
+    // was started and the server preflight's refusal is the answer.
+    if (replayRunId && isReplayStale(error)) throw preflightRefusal;
+    throw error;
   });
   // An adopted run belongs to its original executor. Later setup gates may
   // finalize a run when they refuse, so replay must return before those gates.
@@ -3956,7 +3978,7 @@ export async function prepareSingleCaseExecution(
     } catch (refusal) {
       if (
         !idempotencyKey ||
-        !(await keyedLaunchAlreadyStarted(
+        !(await keyedLaunchRunId(
           convexClient,
           "testSuites:findQuickRunByIdempotencyKey",
           { idempotencyKey },
