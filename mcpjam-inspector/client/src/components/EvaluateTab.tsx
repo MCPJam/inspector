@@ -32,7 +32,10 @@ import {
 import { EvalsEmptyHero } from "./evaluate/evals-empty-hero";
 import { PreparedEvalServerPage } from "./evaluate/prepared-eval-server-page";
 import { savePreparedEvalSuites } from "./evaluate/launch-prepared-evals";
-import { previewCaseTitleFromDraft } from "./evaluate/eval-server-case-edit-page";
+import {
+  EvalServerCaseEditPage,
+  previewCaseTitleFromDraft,
+} from "./evaluate/eval-server-case-edit-page";
 import {
   runExcalidrawQuickstart,
   EXCALIDRAW_QUICKSTART_SUITE_NAME,
@@ -240,11 +243,14 @@ function EvaluateTabContent({
     () => getEvalIterationQuotaDisabledReason(evalIterationQuota),
     [evalIterationQuota],
   );
-  const { servers: projectServers = [], isLoading: isProjectServersLoading } =
-    useProjectServers({
-      isAuthenticated,
-      projectId: projectId ?? null,
-    });
+  const {
+    servers: projectServers = [],
+    isLoading: isProjectServersLoading,
+    isBootstrapping: areProjectServersBootstrapping,
+  } = useProjectServers({
+    isAuthenticated,
+    projectId: projectId ?? null,
+  });
   const mutations = useEvalMutations({ isDirectGuest });
   const convex = useConvex();
   const createServerAttachmentMutation = useMutation(
@@ -264,8 +270,9 @@ function EvaluateTabContent({
   const environmentCapabilities = useEnvironmentCapabilities(projectId);
 
   // Prepared cases belong to the server review draft, not persisted test suites.
-  const isPreparedCaseEdit =
-    route.type === "test-edit" && Boolean(route.fromEvalServer);
+  const fromEvalServerId =
+    route.type === "test-edit" ? route.fromEvalServer : undefined;
+  const isPreparedCaseEdit = Boolean(fromEvalServerId);
   const selectedSuiteId = isPreparedCaseEdit
     ? null
     : route.type === "suite-overview" ||
@@ -1401,28 +1408,42 @@ function EvaluateTabContent({
     return isNestedDetail ? nestedPageLabel : suiteBreadcrumbLabel;
   };
 
-  // The connector card now opens Create suite. Saved first-run links should
-  // use the same form without starting a backend preparation.
-  const linkedServerId = route.type === "eval-server" ? route.serverId : null;
-  const isCreateRoute = route.type === "create" || route.type === "eval-server";
-  const linkedServerName = emptyHeroServers.find(
+  const linkedServerId =
+    route.type === "eval-server" ? route.serverId : fromEvalServerId;
+  const linkedServer = emptyHeroServers.find(
     (server) => server.id === linkedServerId,
-  )?.name;
-  const fromEvalServerId =
-    route.type === "test-edit" ? route.fromEvalServer : undefined;
-  const evalServerReturn = fromEvalServerId
-    ? (emptyHeroServers.find((server) => server.id === fromEvalServerId) ?? {
-        id: fromEvalServerId,
-        name: "Connected server",
-      })
-    : null;
+  );
+  // A deployment with the legacy preparation API can opt into remote
+  // drafts. The release backend has no preparation endpoints to probe.
+  const preparedServer =
+    import.meta.env.VITE_MCPJAM_LEGACY_EVAL_PREPARATIONS === "true" &&
+    projectId &&
+    linkedServerId
+      ? (linkedServer ?? {
+          id: linkedServerId,
+          name: "Connected server",
+        })
+      : null;
+  const cachedCaseTitle =
+    route.type === "test-edit" && fromEvalServerId && linkedServer
+      ? previewCaseTitleFromDraft(fromEvalServerId, route.suiteId, route.testId)
+      : null;
+  const waitingForDraftServer =
+    isPreparedCaseEdit &&
+    !preparedServer &&
+    (isProjectServersLoading || areProjectServersBootstrapping);
+  const isCreateRoute =
+    route.type === "create" ||
+    (Boolean(linkedServerId) &&
+      !preparedServer &&
+      !waitingForDraftServer &&
+      cachedCaseTitle === null);
 
   const handleBackToEvalServer = useCallback((serverId: string) => {
     navigatePlaygroundEvalsRoute({ type: "eval-server", serverId });
   }, []);
 
   const renderSuitesBrowsePanel = () => {
-    const preparedServer = evalServerReturn;
     if (preparedServer && projectId) {
       return (
         <PreparedEvalServerPage
@@ -1483,6 +1504,19 @@ function EvaluateTabContent({
       );
     }
 
+    if (route.type === "test-edit" && linkedServer && cachedCaseTitle !== null) {
+      return (
+        <EvalServerCaseEditPage
+          key={JSON.stringify([linkedServer.id, route.suiteId, route.testId])}
+          server={linkedServer}
+          suiteId={route.suiteId}
+          caseId={route.testId}
+          onBack={() => handleBackToEvalServer(linkedServer.id)}
+          backLabel="Create suite"
+        />
+      );
+    }
+
     const isLandingList = route.type === "list";
     const landingLoading = (
       <div className="flex min-h-0 flex-1 items-center justify-center">
@@ -1508,7 +1542,10 @@ function EvaluateTabContent({
       />
     );
 
-    if (isLandingList && overviewQueries.isOverviewLoading) {
+    if (
+      waitingForDraftServer ||
+      (isLandingList && overviewQueries.isOverviewLoading)
+    ) {
       return landingLoading;
     }
 
@@ -1781,7 +1818,7 @@ function EvaluateTabContent({
             parentCrumb={
               route.type === "test-edit" && route.fromEvalServer
                 ? {
-                    label: evalServerReturn?.name ?? "Connected server",
+                    label: linkedServer?.name ?? "Connected server",
                     onClick: () =>
                       handleBackToEvalServer(route.fromEvalServer!),
                   }
@@ -1806,13 +1843,7 @@ function EvaluateTabContent({
                     : undefined
             }
           >
-            {route.type === "test-edit" && route.fromEvalServer
-              ? (previewCaseTitleFromDraft(
-                  route.fromEvalServer,
-                  route.suiteId,
-                  route.testId,
-                ) ?? nestedPageLabel)
-              : renderPlaygroundBreadcrumb()}
+            {cachedCaseTitle ?? renderPlaygroundBreadcrumb()}
           </EvalsHeader>
         )
       }
@@ -1833,9 +1864,10 @@ function EvaluateTabContent({
               hostsEnabled={hostsEnabled}
               projectId={projectId}
               initialName={
-                linkedServerId ? linkedServerName : createSuitePrefillName
+                linkedServerId ? linkedServer?.name : createSuitePrefillName
               }
               initialServerId={linkedServerId ?? createSuitePrefillServerId}
+              recoveringCaseDraft={isPreparedCaseEdit}
               existingSuiteNames={existingSuiteNames}
             />
           </div>

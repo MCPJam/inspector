@@ -1,7 +1,7 @@
 import { buildEvalServerPreview } from "../evaluate/eval-server-preview-model";
 import { readEvalServerPreviewDraft } from "../evaluate/eval-server-preview-state";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as errorReporting from "@/lib/error-reporting";
 import userEvent from "@testing-library/user-event";
@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   isDirectGuest: false,
   isAuthenticated: true,
   useQuery: vi.fn(),
+  savePreparedReview: vi.fn(async () => 2),
   evalIterationQuota: undefined as
     | {
         used: number;
@@ -78,7 +79,10 @@ vi.mock("convex/react", async () =>
   }),
   useConvex: () => ({ query: vi.fn().mockResolvedValue([]) }),
   useQuery: (...args: unknown[]) => mocks.useQuery(...args),
-  useMutation: () => vi.fn().mockResolvedValue({ _id: "stub-id" }),
+  useMutation: (name: unknown) =>
+    name === "evalPreparations:saveReview"
+      ? mocks.savePreparedReview
+      : vi.fn().mockResolvedValue({ _id: "stub-id" }),
   usePaginatedQuery: () => ({
     results: [],
     status: "Exhausted",
@@ -426,6 +430,8 @@ function withMixedEnvironmentSuiteA() {
 }
 
 describe("EvaluateTab", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.handleRunTestCase.mockReset().mockResolvedValue(undefined);
@@ -914,57 +920,139 @@ describe("EvaluateTab", () => {
     );
   });
 
-  it("opens today's case editor from a first-run case and can return", async () => {
-    const { writeEvalServerPreviewDraft } =
-      await import("../evaluate/eval-server-preview-state");
-    const { buildEvalServerPreview } =
-      await import("../evaluate/eval-server-preview-model");
-    const preview = buildEvalServerPreview({
-      id: "srv-a",
-      name: "server-a",
-    });
-    const suiteId = preview.suites[0]!.id;
-    const caseId = preview.suites[0]!.cases[0]!.id;
-    writeEvalServerPreviewDraft("srv-a", {
-      suites: preview.suites,
-      openSuiteIds: [suiteId],
-      step: "suites",
-      clients: [],
-      iterationsPerCase: 10,
-    });
+  it.each([false, true])(
+    "recovers the first-run case editor and its return path (remote drafts: %s)",
+    async (remoteDrafts) => {
+      vi.stubEnv("VITE_MCPJAM_LEGACY_EVAL_PREPARATIONS", String(remoteDrafts));
+      const { writeEvalServerPreviewDraft } =
+        await import("../evaluate/eval-server-preview-state");
+      const { buildEvalServerPreview } =
+        await import("../evaluate/eval-server-preview-model");
+      const preview = buildEvalServerPreview({
+        id: "srv-a",
+        name: "server-a",
+      });
+      const suiteId = preview.suites[0]!.id;
+      const caseId = preview.suites[0]!.cases[0]!.id;
+      writeEvalServerPreviewDraft("srv-a", {
+        suites: preview.suites,
+        openSuiteIds: [suiteId],
+        step: "suites",
+        clients: [],
+        iterationsPerCase: 10,
+      });
 
+      mocks.route.current = {
+        type: "test-edit",
+        suiteId,
+        testId: caseId,
+        fromEvalServer: "srv-a",
+      };
+      mocks.useEvalQueries.mockImplementation(() => ({
+        ...makeQueryState(null),
+        sortedSuites: [],
+        suiteOverview: [],
+      }));
+
+      const user = userEvent.setup();
+      const view = render(<EvaluateTab projectId="ws-1" />);
+
+      // Preview IDs must never reach queries that validate persisted suite IDs.
+      for (const [args] of mocks.useEvalQueries.mock.calls) {
+        expect(args.selectedSuiteId).toBeNull();
+      }
+      expect(screen.getByTestId("eval-server-case-edit")).toBeInTheDocument();
+      expect(screen.getByTestId("simple-case-form")).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", {
+          name: preview.suites[0]!.cases[0]!.title,
+        }),
+      ).toBeInTheDocument();
+
+      await user.click(
+        screen.getByRole("button", {
+          name: preview.suites[0]!.cases[0]!.title,
+        }),
+      );
+      const titleField = screen.getByRole("textbox", { name: "Case title" });
+      await user.clear(titleField);
+      await user.type(titleField, "Updated draft");
+      await user.keyboard("{Enter}");
+      expect(
+        readEvalServerPreviewDraft("srv-a")?.suites[0]?.cases[0]?.title,
+      ).toBe("Updated draft");
+      const args = { projectId: "ws-1", serverId: "srv-a" };
+      if (remoteDrafts) {
+        expect(mocks.useQuery).toHaveBeenCalledWith(
+          "evalPreparations:get",
+          args,
+        );
+        expect(mocks.useQuery).toHaveBeenCalledWith(
+          "evalPreparations:getReview",
+          args,
+        );
+        await waitFor(() =>
+          expect(mocks.savePreparedReview).toHaveBeenCalledWith(
+            expect.objectContaining({ ...args, expectedRevision: 1 }),
+          ),
+        );
+      } else {
+        expect(
+          mocks.useQuery.mock.calls.some(([name]) =>
+            String(name).startsWith("evalPreparations:"),
+          ),
+        ).toBe(false);
+        expect(mocks.savePreparedReview).not.toHaveBeenCalled();
+      }
+
+      await user.click(
+        screen.getByRole("button", {
+          name: remoteDrafts ? "Back" : "Create suite",
+        }),
+      );
+      expect(mocks.navigatePlaygroundEvalsRoute).toHaveBeenCalledWith({
+        type: "eval-server",
+        serverId: "srv-a",
+      });
+      mocks.route.current = { type: "eval-server", serverId: "srv-a" };
+      view.rerender(<EvaluateTab projectId="ws-1" />);
+      if (remoteDrafts) {
+        expect(screen.queryByTestId("create-suite-page")).toBeNull();
+        expect(
+          screen.getByText("Updated draft", { exact: false }),
+        ).toBeInTheDocument();
+      } else {
+        expect(screen.getByTestId("create-suite-page")).toBeInTheDocument();
+      }
+    },
+  );
+
+  it("opens Create suite from a saved first-run case without a session draft", () => {
     mocks.route.current = {
       type: "test-edit",
-      suiteId,
-      testId: caseId,
+      suiteId: "first-run-suite",
+      testId: "first-run-case",
       fromEvalServer: "srv-a",
     };
-    mocks.useEvalQueries.mockImplementation(() => ({
-      ...makeQueryState(null),
-      sortedSuites: [],
-      suiteOverview: [],
-    }));
-
-    const user = userEvent.setup();
     render(<EvaluateTab projectId="ws-1" />);
 
-    // Preview IDs must never reach queries that validate persisted suite IDs.
+    expect(screen.getByTestId("create-suite-page")).toBeInTheDocument();
+    expect(mocks.createSuitePage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initialName: "server-a",
+        initialServerId: "srv-a",
+        recoveringCaseDraft: true,
+      }),
+    );
+    expect(
+      mocks.useQuery.mock.calls.some(([name]) =>
+        String(name).startsWith("evalPreparations:"),
+      ),
+    ).toBe(false);
+    expect(mocks.createTestSuiteMutation).not.toHaveBeenCalled();
     for (const [args] of mocks.useEvalQueries.mock.calls) {
       expect(args.selectedSuiteId).toBeNull();
     }
-    expect(screen.getByTestId("eval-server-case-edit")).toBeInTheDocument();
-    expect(screen.getByTestId("simple-case-form")).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", {
-        name: preview.suites[0]!.cases[0]!.title,
-      }),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Back" }));
-    expect(mocks.navigatePlaygroundEvalsRoute).toHaveBeenCalledWith({
-      type: "eval-server",
-      serverId: "srv-a",
-    });
   });
 
   it("renders the create-suite page instead of the landing header on /evaluate/create", () => {
