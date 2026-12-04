@@ -222,6 +222,7 @@ export function SuiteRunReviewContent({
     ? cases.filter(canReplayToolCalls).length
     : 0;
   const nonReplayableCount = cases.length - replayableCount;
+  const oneNonReplayableCase = nonReplayableCount === 1;
   const replayWarningId = useId();
   const [runAccounts, setRunAccounts] = useState<SharedEvalAccountSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -619,8 +620,10 @@ export function SuiteRunReviewContent({
                 {replayButton}
                 <PreflightNotice>
                   <p id={replayWarningId}>
-                    Running only tool calls skips prompts. {nonReplayableCount}{" "}
-                    of {cases.length} cases fail.
+                    {nonReplayableCount} of {cases.length} cases{" "}
+                    {oneNonReplayableCase ? "requires" : "require"} a prompt, so
+                    a tool call only run will fail{" "}
+                    {oneNonReplayableCase ? "this case" : "these cases"}.
                   </p>
                 </PreflightNotice>
               </div>
