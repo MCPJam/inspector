@@ -8,6 +8,7 @@
 import type { PageDriver } from "./page-driver.js";
 import {
   RealUiError,
+  captureSafeOn,
   commonBlocker,
   cssString,
   needsSignIn,
@@ -49,6 +50,15 @@ export function createFixtureWebPageModule(baseUrl: string): RealUiPageModule {
       await visible(driver, '[data-testid="composer"]', ctx, "the composer");
       const me = record(await readVendorJson(driver, `${origin}/api/me`));
       return { email: text(me.email), workspace: text(me.workspace) };
+    },
+
+    async captureSafe(driver) {
+      return captureSafeOn(driver, {
+        origin,
+        newChatPaths: ["/new"],
+        chatPath: /^\/chat\/[^/]+$/,
+        blocker: (page) => this.blocker(page),
+      });
     },
 
     async blocker(driver) {

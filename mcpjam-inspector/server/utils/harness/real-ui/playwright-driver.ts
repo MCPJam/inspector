@@ -263,5 +263,24 @@ export async function createPlaywrightDriver(
         throw error;
       }
     },
+    async screenshot() {
+      stayOnSites();
+      const data = await page.screenshot({ type: "jpeg", quality: 80, timeout: ACTION_TIMEOUT_MS });
+      return { mediaType: "image/jpeg", data: new Uint8Array(data) };
+    },
+    async pointer(action) {
+      stayOnSites();
+      // Playwright aims by position only: a ref belongs to the hosted
+      // browser's accessibility observation, which this page never made.
+      if (!("x" in action.target)) {
+        throw new PageDriverError("unsupported", "This browser aims a pointer by position, not by ref.");
+      }
+      const { x, y } = action.target;
+      if (action.verb === "scroll") {
+        await page.mouse.move(x, y);
+        await page.mouse.wheel(0, action.deltaY);
+      } else if (action.verb === "click") await page.mouse.click(x, y);
+      else await page.mouse.move(x, y);
+    },
   };
 }

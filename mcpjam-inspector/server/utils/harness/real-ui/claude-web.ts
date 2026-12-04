@@ -20,6 +20,7 @@ import type { PageDriver } from "./page-driver.js";
 import {
   RealUiError,
   answerRunApproval,
+  captureSafeOn,
   commonBlocker,
   cssString,
   needsSignIn,
@@ -454,6 +455,15 @@ export const claudeWebPageModule: RealUiPageModule = {
     if ((await driver.readText(ASSISTANT)) !== undefined) signals.push("an assistant message");
     if ((await driver.readText(COMPOSER)) !== undefined) signals.push("the composer is back");
     return { finished: signals.length === 4, signals };
+  },
+
+  async captureSafe(driver) {
+    return captureSafeOn(driver, {
+      origin: ORIGIN,
+      newChatPaths: ["/new"],
+      chatPath: CHAT_PATH,
+      blocker: (page) => this.blocker(page),
+    });
   },
 
   async readConversation(driver, conversationUrl) {
