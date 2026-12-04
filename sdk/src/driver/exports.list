@@ -3314,6 +3314,7 @@ platform:PLATFORM_FEATURE_KEYS	not-applicable undocumented
 platform:PLATFORM_PERMALINK_ROUTES	app-internal
 platform:PLATFORM_V1_ERROR_CODES	not-applicable undocumented
 platform:PROJECT_DEEP_LINK_PARAM	app-internal
+platform:PROPOSE_EVAL_CASES_SIZE_BUDGET	app-internal
 platform:PlatformApiClient	app-internal
 platform:PlatformApiError	app-internal
 platform:PlatformPermalinkError	not-applicable undocumented
@@ -3590,6 +3591,7 @@ platform:platformRefusalHint	app-internal
 platform:projectResolutionError	app-internal
 platform:promoteImageOperation	app-internal
 platform:proposeEvalCaseOperation	app-internal
+platform:proposeEvalCasesOperation	app-internal
 platform:proposeEvalDescriptionRewriteOperation	app-internal
 platform:proposeFindingsOperation	app-internal
 platform:publishScenarioOperation	not-applicable undocumented

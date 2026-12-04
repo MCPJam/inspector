@@ -28,6 +28,7 @@ import {
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   listChatSessionsOperation,
   resolveProject,
   searchSessionsOperation,
@@ -416,6 +417,35 @@ export function registerSessionsCommands(program: Command): void {
       project: options.project,
       promptIndex: parseIntegerOption(options.prompt, "--prompt", { min: 0 }),
       title: options.title,
+    })
+  );
+  bindOperation(
+    addProjectOption(
+      sessions
+        .command("propose-cases")
+        .description(
+          "Turn a finished goal run, or up to 20 sessions, into proposed eval cases: a goal's case replays its passing session with the fewest tool calls and expects the goal as the run launched it. Prints { nextCursor?, skipped, cases }; save each case with `cloud eval cases create --json`."
+        )
+        .option("--goal-run <goalRunId>", "A finished goal run")
+        .option("--session <sessionId...>", "Sessions to turn into cases")
+        .option("--route-assertions", "Put a goal case's recorded route checks in its steps")
+        .option("--cursor <cursor>", "The nextCursor of the previous page")
+    ),
+    proposeEvalCasesOperation,
+    (
+      options: PlatformOptions & {
+        project?: string;
+        goalRun?: string;
+        session?: string[];
+        routeAssertions?: boolean;
+        cursor?: string;
+      }
+    ) => ({
+      project: options.project,
+      goalRunId: options.goalRun,
+      sessionIds: options.session,
+      includeRouteAssertions: options.routeAssertions,
+      cursor: options.cursor,
     })
   );
   bindOperation(

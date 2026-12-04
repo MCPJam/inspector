@@ -365,6 +365,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   test_export_destination: { command: "cloud export-destinations test" },
   summarize_recorded_app_actions: { command: "cloud sessions summarize-app-actions" },
   propose_eval_case: { command: "cloud sessions propose-case" },
+  propose_eval_cases: { command: "cloud sessions propose-cases" },
 
   // ── Tunnels ─────────────────────────────────────────────────────────────
   create_tunnel: { command: "cloud tunnel" },

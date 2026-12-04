@@ -719,7 +719,7 @@ cases:
             list_eval_suite_stage_analytics, list_eval_suites,
             get_review_queue, list_session_notes, list_review_findings,
             get_climb, list_climbs,
-            propose_eval_case,
+            propose_eval_case, propose_eval_cases,
             list_export_destinations, list_goal_run_sessions, list_goal_runs, list_goals, list_hosts,
             list_journey_run_sessions, list_journey_runs, list_journeys,
             list_models, list_organizations, list_personas,

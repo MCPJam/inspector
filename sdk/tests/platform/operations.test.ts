@@ -2947,6 +2947,7 @@ describe("operation catalog consistency", () => {
     test_export_destination: { organization: "o", destination: "d" },
     summarize_recorded_app_actions: { sessionIds: ["cs_1"] },
     propose_eval_case: { session: "cs_1" },
+    propose_eval_cases: { goalRunId: "run" },
     render_server_widget: { server: "srv", toolName: "show_map" },
     delete_sandbox_image: { image: "i" },
     search_registry_directory: {},

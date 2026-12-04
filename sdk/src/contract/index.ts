@@ -1243,6 +1243,15 @@ export * from "./eval-lifecycle.js";
 
 export * from "./recorded-app-case.js";
 export * from "./session-case.js";
+export type {
+  FrozenGoalBlock,
+  FrozenGoalCriterion,
+  ProposedRunCase,
+  ProposedRunCaseBody,
+  ProposedRunSkip,
+  RunCaseNote,
+  RunCaseNoteCode,
+} from "./run-cases.js";
 export * from "./recorded-app-trace.js";
 export * from "./input-answers.js";
 export * from "./tool-approvals.js";

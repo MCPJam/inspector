@@ -8,6 +8,7 @@ import {
   listProjectServersOperation,
   listProjectsOperation,
   listStudiesOperation,
+  proposeEvalCasesOperation,
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
@@ -732,6 +733,7 @@ describe("platform tool registration", () => {
     "test_export_destination",
       "summarize_recorded_app_actions",
       "propose_eval_case",
+      "propose_eval_cases",
       "get_capabilities",
       "list_personas",
       "get_persona",
@@ -1570,6 +1572,28 @@ describe("the permalink envelope", () => {
     expect(text).toContain(
       "https://staging.example.com/servers/srv_1?project=proj_demo"
     );
+  });
+
+  it("keeps a propose_eval_cases page at its size budget under the text cap, links included", async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `s${i}`);
+    const routes: Record<string, unknown> = { "/projects": PROJECTS_PAGE, "/servers": { items: [] } };
+    for (const id of ids) {
+      const prompt = `${id} ${"x".repeat(3_000)}`;
+      routes[`/chat-sessions/${id}/trace`] = { sessionId: id, projectId: "project-1", turnCount: 1, turns: [], clientActions: [] };
+      routes[`/chat-sessions/${id}`] = {
+        sessionId: id, projectId: "project-1", goalRunId: null, messageCount: 1,
+        messages: [{ index: 0, role: "user", content: [{ type: "text", text: prompt }] }],
+      };
+    }
+    stubPlatformFetch(routes);
+    const result = (await runPlatformOperation(fakeToolContext({ bearerToken: "jwt" }), proposeEvalCasesOperation, { sessionIds: ids })) as ToolResult;
+    const page = result.structuredContent as { nextCursor?: string; cases: unknown[] };
+    expect(page.nextCursor).toBeDefined();
+    expect(page.cases.length).toBeGreaterThan(1);
+    const text = result.content[0]!.text;
+    expect(text.startsWith("Open session: ")).toBe(true);
+    expect(text).not.toContain("…[truncated");
+    expect(text.length).toBeLessThan(24_000);
   });
 
   it("honors a staging app origin rather than the hosted default", async () => {

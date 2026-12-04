@@ -1,6 +1,7 @@
 import { getChatTurnApprovalsOperation } from "./chat-approval-operations.js";
 import { summarizeRecordedAppActionsOperation } from "./recorded-app-operations.js";
 import { proposeEvalCaseOperation } from "./propose-eval-case-operation.js";
+import { proposeEvalCasesOperation } from "./propose-eval-cases-operation.js";
 export { toolResultAuthChallengeFindings } from "../host-compat/tool-auth-compatibility.js";
 import {
   environmentNamesFor,
@@ -19852,6 +19853,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   testExportDestinationOperation,
   summarizeRecordedAppActionsOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   listGoalsOperation,
   listGoalRunsOperation,
   getGoalRunOperation,

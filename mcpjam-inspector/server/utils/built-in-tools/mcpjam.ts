@@ -573,6 +573,8 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Reads evidence from goal-run sessions outside this chat. Available through the SDK, CLI and platform MCP.",
   propose_eval_case:
     "Reads another session's stored transcript and decisions. Use Save as test case in the chat; also available through the SDK, CLI and platform MCP.",
+  propose_eval_cases:
+    "Reads other sessions' stored transcripts and decisions. Available through the SDK, CLI and platform MCP.",
   // Scenarios (user testing).
   publish_study:
     "The User Testing tab owns publishing, with the share link and access mode shown inline — a chat tool would hand back a link with none of that context.",

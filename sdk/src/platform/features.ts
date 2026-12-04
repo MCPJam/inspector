@@ -412,6 +412,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   update_export_destination: null,
   delete_export_destination: "export-destinations",
   propose_eval_case: null,
+  propose_eval_cases: null,
   summarize_recorded_app_actions: null,
   list_clients: null,
   get_client: null,
