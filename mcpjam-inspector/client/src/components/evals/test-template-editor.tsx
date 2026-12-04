@@ -3391,9 +3391,12 @@ export function TestTemplateEditor({
     if (!target) {
       return "Couldn't identify this result's original client, model, and venue. Start a new run.";
     }
+    const hostAttachments: EvalSuite["hostAttachments"] = suite?.hostAttachments;
     if (
       "namedHostId" in target &&
-      !suite?.hostAttachments?.some((attachment) => attachment.namedHostId === target.namedHostId)
+      !hostAttachments?.some(
+        (attachment) => attachment.namedHostId === target.namedHostId,
+      )
     ) {
       return "Couldn't load the original client. Reattach it or start a new run.";
     }
