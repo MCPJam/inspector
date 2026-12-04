@@ -327,7 +327,7 @@ export class ElicitationManager {
         try {
           return await serverSpecific(
             params ?? ({} as Parameters<ElicitationHandler>[0]),
-            extra?.signal
+            extra?.mcpReq?.signal ?? extra?.signal
           );
         } finally {
           this.endPending(pendingToken);
