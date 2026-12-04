@@ -619,8 +619,8 @@ export function SuiteRunReviewContent({
                 {replayButton}
                 <PreflightNotice>
                   <p id={replayWarningId}>
-                    Replay skips prompts, so {nonReplayableCount} of{" "}
-                    {cases.length} cases fail.
+                    Running only tool calls skips prompts. {nonReplayableCount}{" "}
+                    of {cases.length} cases fail.
                   </p>
                 </PreflightNotice>
               </div>

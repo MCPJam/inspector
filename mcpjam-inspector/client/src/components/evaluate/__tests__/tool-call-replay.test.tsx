@@ -91,7 +91,7 @@ describe("Replay tool calls in Set up run", () => {
       caseOf("two", withAgent),
     ]);
     const replay = screen.getByRole("button", { name: "Replay tool calls" });
-    const guidance = "Replay skips prompts, so 1 of 2 cases fail.";
+    const guidance = "Running only tool calls skips prompts. 1 of 2 cases fail.";
     expect(screen.getByText(guidance)).toBeVisible();
     expect(replay).toHaveAccessibleDescription(guidance);
     await user.click(replay);
@@ -109,7 +109,7 @@ describe("Replay tool calls in Set up run", () => {
       caseOf("three", unrecorded),
     ]);
     expect(
-      screen.getByText("Replay skips prompts, so 2 of 3 cases fail."),
+      screen.getByText("Running only tool calls skips prompts. 2 of 3 cases fail."),
     ).toBeVisible();
   });
 
@@ -117,7 +117,7 @@ describe("Replay tool calls in Set up run", () => {
     const user = userEvent.setup();
     const onStart = renderSheet([caseOf("one", recorded)], vi.fn(), "Book");
     const replay = screen.getByRole("button", { name: "Replay tool calls" });
-    expect(screen.queryByText(/Replay skips prompts/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/skips prompts/)).not.toBeInTheDocument();
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     await user.hover(replay);
     const guidance = "Run the same calls without the model.";
