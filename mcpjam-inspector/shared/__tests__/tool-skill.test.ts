@@ -76,6 +76,56 @@ describe("toolSkillSpanField", () => {
     expect(resource("https://u:p@host/a")).toBe("https://host/a");
     expect(resource("skill:// bad")).toBeUndefined();
   });
+
+  describe("a path the URL parser reads as a URL", () => {
+    const resource = (path: string) =>
+      toolSkillSpanField(toolFor({ name: "refunds", resource: path }), {}).skill
+        ?.resource;
+
+    it.each([
+      [
+        " https://user:pw@example.com/a?token=abc#part",
+        "https://example.com/a",
+      ],
+      ["\thttps://u:p@h/a?t=1", "https://h/a"],
+      ["\nhttps://u:p@h/a?t=1", "https://h/a"],
+      ["ht\ttps://u:p@h/a?t=1", "https://h/a"],
+      ["ht\ntps://u:p@h/a?t=1#f", "https://h/a"],
+      ["HTTPS://U:P@H/a?t=1#f", "https://h/a"],
+      ["file:///etc/a.md?x=1#y", "file:///etc/a.md"],
+      ["javascript:alert(1)?x=1#y", "javascript:alert(1)"],
+    ])("%j loses its user info, query and fragment", (path, kept) => {
+      const value = resource(path);
+      expect(value).toBe(kept);
+      expect(value).not.toMatch(/[@?#]/);
+    });
+
+    it.each([
+      "file://user:pw@host/etc/a.md?x=1#y",
+      "https://u:p@h:bad/a?t=1",
+      " //u:p@h/a?t=1",
+      "\tskill:// bad?t=1",
+    ])("%j, which does not parse, is left out", (path) => {
+      expect(resource(path)).toBeUndefined();
+    });
+
+    it.each(["skill://acme/refunds/a.md", "a:b"])(
+      "%j, with nothing to strip, is kept as it was",
+      (path) => {
+        expect(resource(path)).toBe(path);
+      },
+    );
+  });
+
+  it.each(["references/a.md", "./x", "../x", "scripts/../run.py"])(
+    "keeps the relative path %j as passed",
+    (path) => {
+      expect(
+        toolSkillSpanField(toolFor({ name: "refunds", resource: path }), {})
+          .skill?.resource,
+      ).toBe(path);
+    },
+  );
 });
 
 describe("scrubSkillUri", () => {
