@@ -449,8 +449,10 @@ export async function respondToTaskElicitation(
   } catch {}
 
   if (!res.ok) {
-    throw new Error(
-      body?.error || `Respond to elicitation failed (${res.status})`,
+    throw new WebApiError(
+      res.status,
+      typeof body?.code === "string" ? body.code : null,
+      typeof body?.error === "string" ? body.error : `Respond to elicitation failed (${res.status})`,
     );
   }
   return body as { ok: boolean };

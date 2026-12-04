@@ -5,6 +5,7 @@ import {
   type TaskElicitationOwner,
 } from "@/lib/apis/mcp-tasks-api";
 import { addTokenToUrl } from "@/lib/session-token";
+import { WebApiError } from "@/lib/apis/web/base";
 
 /**
  * Hook to subscribe to task-related elicitation events via SSE.
@@ -186,9 +187,11 @@ function useElicitationStream(
           current.filter((pending) => pending.requestId !== request.requestId),
         );
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Failed to respond";
-        if (message === "Unknown or expired requestId") {
+        const expired = err instanceof WebApiError && err.status === 404;
+        const message = expired
+          ? "This form expired. Send your message again to open a new form."
+          : err instanceof Error ? err.message : "Failed to respond";
+        if (expired) {
           setRequests((current) =>
             current.filter((pending) => pending.requestId !== request.requestId),
           );

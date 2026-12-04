@@ -4,6 +4,7 @@ import type { DialogElicitation } from "@/components/ToolsTab";
 import type { TaskElicitationOwner } from "@/lib/apis/mcp-tasks-api";
 import { usePlaygroundElicitation } from "@/hooks/use-task-elicitation";
 import { toast } from "sonner";
+import { WebApiError } from "@/lib/apis/web/base";
 
 export function PlaygroundLocalElicitation({
   enabled,
@@ -41,8 +42,7 @@ export function PlaygroundLocalElicitation({
         await respond(action, content);
       } catch (error) {
         toast.error(
-          error instanceof Error &&
-          error.message === "Unknown or expired requestId"
+          error instanceof WebApiError && error.status === 404
             ? "This form expired. Send your message again to open a new form."
             : "Couldn't send the response. Try again.",
         );
