@@ -73,7 +73,9 @@ describe("ReviewView", () => {
     expect(screen.getByRole("region", { name: "Passed, same cases" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Picked at random" })).toBeTruthy();
     expect(screen.getByTestId("progress").textContent).toBe("0 of 3 read, 0 with notes");
-    expect(screen.getByTestId("how-it-works")).toBeTruthy();
+    expect(screen.getByTestId("how-it-works").textContent).toContain(
+      "It picked 3 sessions. 1 is a failure from 1 group of similar failures, the most typical first. 1 passed the same cases. 1 is picked at random from the whole run.",
+    );
   });
 
   it("says why failed sessions are spread when the run has no groups", () => {
@@ -87,6 +89,9 @@ describe("ReviewView", () => {
     render(<ReviewView runId="r1" />);
     expect(screen.getByRole("region", { name: "Failed, spread across cases" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Failed, from each group" })).toBeNull();
+    const how = screen.getByTestId("how-it-works").textContent;
+    expect(how).toContain("1 is a failure spread across cases, because this run's failures are not grouped yet.");
+    expect(how).not.toContain("passed the same cases");
   });
 
   it("says when the run has no sessions", () => {

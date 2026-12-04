@@ -101,12 +101,33 @@ export function SessionReader({
   );
 }
 
-const STEPS = (total: number, failed: number) =>
+/** How the queue was picked, counted from the items it holds, so it never names a kind it has none of. */
+function howPicked(items: QueueItem[]): string {
+  const count = (kind: QueueItem["reason"]["kind"]) => items.filter((i) => i.reason.kind === kind).length;
+  const are = (n: number) => (n === 1 ? "is" : "are");
+  const typical = count("group");
+  const groups = new Set(items.flatMap((i) => (i.reason.kind === "group" ? [i.reason.groupIndex] : []))).size;
+  const spread = count("spread");
+  const passes = count("same_case");
+  const random = count("random");
+  return [
+    `It picked ${items.length} sessions.`,
+    typical > 0
+      ? `${typical} ${typical === 1 ? "is a failure" : "are failures"} from ${groups} ${groups === 1 ? "group" : "groups"} of similar failures, the most typical first.`
+      : "",
+    spread > 0
+      ? `${spread} ${spread === 1 ? "is a failure" : "are failures"} spread across cases, because this run's failures are not grouped yet.`
+      : "",
+    passes > 0 ? `${passes} passed the same cases.` : "",
+    random > 0 ? `${random} ${are(random)} picked at random from the whole run.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+const STEPS = (items: QueueItem[]) =>
   [
-    [
-      "MCPJam picks what to read",
-      `It grouped the ${failed} failed sessions by what went wrong and took the most typical of each group. It added sessions that passed the same cases and some picked at random. That is ${total} sessions.`,
-    ],
+    ["MCPJam picks what to read", howPicked(items)],
     [
       "You read and note",
       "Write what is wrong in your own words. A pass can hide trouble too. MCPJam's guess about a session stays hidden until you have left a note on it.",
@@ -126,7 +147,6 @@ export function ReviewOverview({
   suggestions: Suggestion[];
   onStart: () => void;
 }) {
-  const failed = items.filter((i) => i.result === "failed").length;
   return (
     <div className="mx-auto w-full max-w-[760px] overflow-auto px-8 py-8">
       <h2 className="text-lg font-semibold">
@@ -137,7 +157,7 @@ export function ReviewOverview({
         notes become the findings, and you decide which ones are real.
       </p>
       <ol className="mt-4 grid gap-3 md:grid-cols-3" data-testid="how-it-works">
-        {STEPS(items.length, failed).map(([title, text], i) => (
+        {STEPS(items).map(([title, text], i) => (
           <li key={title} className="rounded-md border border-border bg-card p-3">
             <p className="text-sm font-semibold">
               {i + 1}. {title}
