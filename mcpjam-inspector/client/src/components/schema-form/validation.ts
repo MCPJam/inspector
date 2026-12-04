@@ -23,6 +23,7 @@ function toStringArray(value: unknown): string[] {
 export function validateSchemaFormField(
   field: SchemaFormField,
   value: unknown,
+  stringLengthUnit: "code-points" | "code-units" = "code-units",
 ): string | null {
   const label = fieldLabel(field);
 
@@ -78,7 +79,7 @@ export function validateSchemaFormField(
     }
     case "string":
     default:
-      return validateString(field, String(value), label);
+      return validateString(field, String(value), label, stringLengthUnit);
   }
 }
 
@@ -86,13 +87,16 @@ function validateString(
   field: SchemaFormField,
   str: string,
   label: string,
+  stringLengthUnit: "code-points" | "code-units",
 ): string | null {
-  if (field.minLength !== undefined && str.length < field.minLength) {
+  const length =
+    stringLengthUnit === "code-points" ? Array.from(str).length : str.length;
+  if (field.minLength !== undefined && length < field.minLength) {
     return `${label} must be at least ${field.minLength} character${
       field.minLength === 1 ? "" : "s"
     }`;
   }
-  if (field.maxLength !== undefined && str.length > field.maxLength) {
+  if (field.maxLength !== undefined && length > field.maxLength) {
     return `${label} must be at most ${field.maxLength} character${
       field.maxLength === 1 ? "" : "s"
     }`;

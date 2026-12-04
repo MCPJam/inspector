@@ -45,7 +45,10 @@ describe("Playground local elicitation", () => {
     vi.stubGlobal("EventSource", TestEventSource);
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 
   it.each([
     ["accept", "Accept", {}],
@@ -103,6 +106,150 @@ describe("Playground local elicitation", () => {
       ),
     );
     expect(TestEventSource.instances).toHaveLength(0);
+  });
+
+  it("submits a July date-time with an RFC 3339 timezone", async () => {
+    const form = {
+      ...request,
+      origin: "mrtr" as const,
+      schema: {
+        type: "object",
+        properties: { moment: { type: "string", format: "date-time" } },
+        required: ["moment"],
+      },
+    };
+    const respond = vi.fn().mockResolvedValue(undefined);
+    render(<PlaygroundLocalElicitation requests={[form]} respond={respond} />);
+
+    const localTime = "2027-01-15T09:30";
+    fireEvent.change(screen.getByLabelText("moment"), {
+      target: { value: localTime },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+
+    await waitFor(() =>
+      expect(respond).toHaveBeenCalledWith(form, "accept", {
+        moment: new Date(localTime).toISOString().replace(".000Z", "Z"),
+      }),
+    );
+  });
+
+  it.each([
+    ["2027-01-15T09:30:00.123456789Z", "\\.123456789Z$"],
+    ["2027-01-15T09:30:00+05:30", "\\+05:30$"],
+  ])("preserves the unchanged July date-time default %s", async (value, pattern) => {
+    const form = {
+      ...request,
+      origin: "mrtr" as const,
+      schema: {
+        type: "object",
+        properties: {
+          moment: { type: "string", format: "date-time", default: value, pattern },
+        },
+        required: ["moment"],
+      },
+    };
+    const respond = vi.fn().mockResolvedValue(undefined);
+    render(<PlaygroundLocalElicitation requests={[form]} respond={respond} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+
+    await waitFor(() =>
+      expect(respond).toHaveBeenCalledWith(form, "accept", { moment: value }),
+    );
+  });
+
+  it("converts an edited July date-time default to RFC 3339", async () => {
+    const form = {
+      ...request,
+      origin: "mrtr" as const,
+      schema: {
+        type: "object",
+        properties: {
+          moment: {
+            type: "string",
+            format: "date-time",
+            default: "2027-01-15T09:30:00.123456789+05:30",
+          },
+        },
+        required: ["moment"],
+      },
+    };
+    const respond = vi.fn().mockResolvedValue(undefined);
+    render(<PlaygroundLocalElicitation requests={[form]} respond={respond} />);
+
+    const localTime = "2027-01-15T10:45";
+    fireEvent.change(screen.getByLabelText("moment"), { target: { value: localTime } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+
+    await waitFor(() =>
+      expect(respond).toHaveBeenCalledWith(form, "accept", {
+        moment: new Date(localTime).toISOString().replace(".000Z", "Z"),
+      }),
+    );
+  });
+
+  it("validates July string bounds by Unicode code points", async () => {
+    const form = {
+      ...request,
+      origin: "mrtr" as const,
+      schema: {
+        type: "object",
+        properties: {
+          symbol: { type: "string", maxLength: 1 },
+          note: { type: "string", minLength: 2 },
+        },
+        required: ["symbol", "note"],
+      },
+    };
+    const respond = vi.fn().mockResolvedValue(undefined);
+    render(<PlaygroundLocalElicitation requests={[form]} respond={respond} />);
+
+    fireEvent.change(screen.getByLabelText("symbol"), { target: { value: "😀" } });
+    fireEvent.change(screen.getByLabelText("note"), { target: { value: "😀" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(screen.getByText("note must be at least 2 characters")).toBeInTheDocument();
+    expect(screen.queryByText("symbol must be at most 1 character")).not.toBeInTheDocument();
+    expect(respond).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("note"), { target: { value: "😀a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() =>
+      expect(respond).toHaveBeenCalledWith(form, "accept", {
+        symbol: "😀",
+        note: "😀a",
+      }),
+    );
+  });
+
+  it("preserves a skipped local time and blocks submission until corrected", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    const form = {
+      ...request,
+      origin: "mrtr" as const,
+      schema: {
+        type: "object",
+        properties: { moment: { type: "string", format: "date-time" } },
+        required: ["moment"],
+      },
+    };
+    const respond = vi.fn().mockResolvedValue(undefined);
+    render(<PlaygroundLocalElicitation requests={[form]} respond={respond} />);
+
+    const input = screen.getByLabelText("moment");
+    fireEvent.change(input, { target: { value: "2027-03-14T02:30" } });
+    expect(input).toHaveValue("2027-03-14T02:30");
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(screen.getByText("moment must be a valid date and time")).toBeInTheDocument();
+    expect(respond).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "2027-03-14T03:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() =>
+      expect(respond).toHaveBeenCalledWith(form, "accept", {
+        moment: "2027-03-14T07:30:00Z",
+      }),
+    );
   });
 
   it("does not send a second answer while the first is pending", async () => {
