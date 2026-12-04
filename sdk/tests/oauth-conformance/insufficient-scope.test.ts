@@ -134,6 +134,21 @@ function withTokenAnswer(respond: () => Response | Promise<Response>) {
       : fetch(input, init)) as typeof fetch;
 }
 
+/**
+ * The real fetch, except that the first MCP request answers `status`, as a
+ * server that checks the scope on every request refuses at connect.
+ */
+function refusingFirstMcpRequest(status: number) {
+  let refused = false;
+  return ((input, init) => {
+    if (!refused && String(init?.body ?? "").includes('"jsonrpc"')) {
+      refused = true;
+      return Promise.resolve(new Response(null, { status }));
+    }
+    return fetch(input, init);
+  }) as typeof fetch;
+}
+
 const CANCEL = { toolName: "cancel_order", scope: "orders:write" };
 
 describe("runInsufficientScopeCheck", () => {
@@ -171,6 +186,33 @@ describe("runInsufficientScopeCheck", () => {
     expect(outcome.status).toBe("failed");
     expect(outcome.error?.message).toContain("HTTP 401");
   });
+
+  // The message names whichever request was refused: the client may probe
+  // with `server/discover` before `initialize`.
+  it.each([
+    [403, "passed", undefined],
+    [401, "failed", /^The server answered HTTP 401 to "[^"]+" with a valid/],
+  ] as const)(
+    "grades a %i at connect like one to the tool call",
+    async (status, grade, message) => {
+      const server = await start();
+      const { state, grantedScope } = await signIn(server);
+      const outcome = await runInsufficientScopeCheck({
+        config: configFor(server, CANCEL, "2025-11-25", {
+          fetchFn: refusingFirstMcpRequest(status),
+        }),
+        state,
+        grantedScope,
+      });
+      expect(outcome.status).toBe(grade);
+      expect(outcome.error?.message).toEqual(
+        message ? expect.stringMatching(message) : undefined
+      );
+      expect(server.requests.some((r) => r.rpcMethod === "tools/call")).toBe(
+        false
+      );
+    }
+  );
 
   it("keeps the refresh token the server rotated in", async () => {
     const server = await start();
@@ -370,11 +412,15 @@ describe("OAuthConformanceTest with the insufficient-scope probe", () => {
     expect(await run(server)).toMatchObject({ status: "passed" });
   });
 
-  it("reports could-not-run when sign-in does not finish", async () => {
+  it("reports could-not-run when an earlier step fails", async () => {
     const server = await start();
     expect(await run(server, "no_such_scope")).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",
+      error: {
+        message:
+          "An earlier step failed, so this check did not run. Fix that step and run again.",
+      },
     });
   });
 });

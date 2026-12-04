@@ -1281,8 +1281,8 @@ export class OAuthConformanceTest {
       await interactiveSession?.stop().catch(() => undefined);
     }
 
-    // The checks above run only after a complete sign-in. When the user asked
-    // for this one (a tool and a scope are set) and sign-in never finished,
+    // The checks above run only when every step of the flow passed. When the
+    // user asked for this one (a tool and a scope are set) and a step failed,
     // report that it could not run instead of leaving no row at all.
     const scopeProbe = this.config.insufficientScopeProbe;
     if (
@@ -1296,7 +1296,7 @@ export class OAuthConformanceTest {
         buildSkippedStepResult(
           "oauth_insufficient_scope_403",
           "could-not-run",
-          "Sign-in did not finish, so MCPJam has no token to leave a scope out of.",
+          "An earlier step failed, so this check did not run. Fix that step and run again.",
         ),
       );
     }

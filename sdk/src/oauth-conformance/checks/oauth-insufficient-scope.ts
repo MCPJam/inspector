@@ -185,11 +185,18 @@ export async function runInsufficientScopeCheck(
   // ── 3. The tool call ────────────────────────────────────────────────
   // The normal client, as `verify_call_tool` connects. Its `baseFetch` sees
   // every HTTP exchange, so the status of the `tools/call` POST is read there
-  // even when the client turns it into a thrown error.
+  // even when the client turns it into a thrown error. A server that checks
+  // the scope on every request refuses earlier, at connect, so the first 401
+  // or 403 to any request is kept too.
   let toolCallStatus: number | undefined;
+  let refusal: { method: string; status: number } | undefined;
   const baseFetch: typeof fetch = async (url, init) => {
     const response = await config.fetchFn(url, init);
-    if (isToolsCall(init?.body)) toolCallStatus = response.status;
+    const method = rpcMethod(init?.body);
+    if (method === "tools/call") toolCallStatus = response.status;
+    if (method && !refusal && [401, 403].includes(response.status)) {
+      refusal = { method, status: response.status };
+    }
     return response;
   };
   const timeout = config.verification.timeout ?? 30_000;
@@ -237,29 +244,36 @@ export async function runInsufficientScopeCheck(
     ...(rotated ? { rotatedRefreshToken: rotated } : {}),
   });
 
-  if (toolCallStatus === undefined) {
+  // No tool call went out when the server refused at connect: that refusal
+  // is graded the same way.
+  const status = toolCallStatus ?? refusal?.status;
+  const to =
+    toolCallStatus === undefined && refusal
+      ? `to "${refusal.method}" with`
+      : "to";
+  if (status === undefined) {
     return done(
       "skipped",
       "could-not-run",
       `MCPJam could not call "${toolName}" with the narrower token${toolError ? `: ${errorMessage(toolError)}` : ""}.`
     );
   }
-  if (toolCallStatus === 403) {
+  if (status === 403) {
     return done("passed");
   }
-  if (toolCallStatus === 401) {
+  if (status === 401) {
     return done(
       "failed",
       undefined,
-      `The server answered HTTP 401 to a valid token without "${dropScope}". A token whose scopes don't cover the request must get 403 Forbidden.`
+      `The server answered HTTP 401 ${to} a valid token without "${dropScope}". A token whose scopes don't cover the request must get 403 Forbidden.`
     );
   }
-  if (toolCallStatus >= 200 && toolCallStatus < 300) {
+  if (status >= 200 && status < 300) {
     if (toolError || isErrorResult(toolResult)) {
       return done(
         "skipped",
         "could-not-run",
-        `"${toolName}" returned an error inside HTTP ${toolCallStatus}, so MCPJam cannot tell if the missing "${dropScope}" caused it.`
+        `"${toolName}" returned an error inside HTTP ${status}, so MCPJam cannot tell if the missing "${dropScope}" caused it.`
       );
     }
     return done(
@@ -271,7 +285,7 @@ export async function runInsufficientScopeCheck(
   return done(
     "skipped",
     "could-not-run",
-    `The server answered HTTP ${toolCallStatus}, which is not about scope. Check the tool name and its arguments.`
+    `The server answered HTTP ${status}, which is not about scope. Check the tool name and its arguments.`
   );
 }
 
@@ -319,14 +333,14 @@ function isErrorResult(result: unknown): boolean {
   );
 }
 
-/** Is this request body a JSON-RPC `tools/call`? */
-function isToolsCall(body: unknown): boolean {
-  if (typeof body !== "string") return false;
+/** The JSON-RPC method a request body carries, if any. */
+function rpcMethod(body: unknown): string | undefined {
+  if (typeof body !== "string") return undefined;
   try {
-    const message = JSON.parse(body) as { method?: unknown };
-    return message.method === "tools/call";
+    const { method } = JSON.parse(body) as { method?: unknown };
+    return typeof method === "string" ? method : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
