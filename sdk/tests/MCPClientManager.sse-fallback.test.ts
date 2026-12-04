@@ -8,7 +8,10 @@ import {
   MCPClientManager,
   ProtocolVersionPinUnsupported,
 } from "../src/mcp-client-manager";
-import { createMockServer, startMockStreamableHttpServer } from "./mock-servers";
+import {
+  createMockServer,
+  startMockStreamableHttpServer,
+} from "./mock-servers";
 
 /**
  * `disableSseFallback` (Agent Plugins Phase 3): a server whose transport was
@@ -137,7 +140,9 @@ describe("MCPClientManager disableSseFallback", () => {
   const stops: Array<() => Promise<void>> = [];
 
   afterEach(async () => {
-    await Promise.all(managers.map((manager) => manager.disconnectAllServers()));
+    await Promise.all(
+      managers.map((manager) => manager.disconnectAllServers())
+    );
     managers.length = 0;
     await Promise.all(stops.map((stop) => stop()));
     stops.length = 0;

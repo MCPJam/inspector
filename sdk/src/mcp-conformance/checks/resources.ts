@@ -17,7 +17,7 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
       const startedAt = Date.now();
       try {
         const refusal = declaredListRefusal(
-          ctx.initializationInfo?.serverCapabilities?.resources !== undefined,
+          ctx.initializationInfo?.serverCapabilities?.resources !== undefined
         );
         const result = await ctx.manager.listResources(
           ctx.serverId,
@@ -41,13 +41,15 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
             `Invalid resource definitions at indexes: ${invalidResources.join(", ")}`,
             {
               resourceCount: result.resources?.length ?? 0,
-            },
+            }
           );
         }
 
         return passedResult(this, Date.now() - startedAt, {
           resourceCount: result.resources?.length ?? 0,
-          resourceUris: (result.resources ?? []).map((resource) => resource.uri),
+          resourceUris: (result.resources ?? []).map(
+            (resource) => resource.uri
+          ),
         });
       } catch (error) {
         return listErrorResult(this, startedAt, error, {

@@ -39,22 +39,19 @@ describe("MCPConformanceTest", () => {
           applies && check.id !== LOGGING_CAPABILITY_CHECK
             ? "passed"
             : "skipped";
-        expect([check.id, check.status]).toEqual([
-          check.id,
-          expectedStatus,
-        ]);
+        expect([check.id, check.status]).toEqual([check.id, expectedStatus]);
       }
       expect(
-        result.checks.find((check) => check.id === LOGGING_CAPABILITY_CHECK),
+        result.checks.find((check) => check.id === LOGGING_CAPABILITY_CHECK)
       ).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
       // The output-schema check runs on this revision, lists the tools, and
       // finds that none declares an outputSchema.
       expect(
-        result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
+        result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK)
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
       // Readiness is advisory only: it never contributes to the verdict.
       expect(
-        result.readiness.every((item) => item.severity === "warning"),
+        result.readiness.every((item) => item.severity === "warning")
       ).toBe(true);
       expect(result.categorySummary.core.passed).toBe(6);
       // `protocol-invalid-method-error` plus `wire-schema-valid`: the schema
@@ -84,7 +81,7 @@ describe("MCPConformanceTest", () => {
         (check) =>
           appliesToThisServer(check.id) &&
           check.id !== "completions-capability-declared" &&
-          check.skipReason !== "could-not-run",
+          check.skipReason !== "could-not-run"
       ).length;
       expect(score.applicable).toBe(legacyScored);
     } finally {
@@ -114,7 +111,7 @@ describe("MCPConformanceTest", () => {
 
       const result = await test.run();
       const statuses = Object.fromEntries(
-        result.checks.map((check) => [check.id, check.status]),
+        result.checks.map((check) => [check.id, check.status])
       );
 
       expect(result.passed).toBe(true);
@@ -174,7 +171,7 @@ describe("MCPConformanceTest", () => {
 
       const result = await test.run();
       const statuses = Object.fromEntries(
-        result.checks.map((check) => [check.id, check.status]),
+        result.checks.map((check) => [check.id, check.status])
       );
 
       expect(result.passed).toBe(true);

@@ -211,7 +211,12 @@ describe("supportedReasoningEfforts", () => {
       "high",
       "xhigh",
     ]);
-    for (const harness of ["claude-code", "codex", "cursor", "opencode"] as const) {
+    for (const harness of [
+      "claude-code",
+      "codex",
+      "cursor",
+      "opencode",
+    ] as const) {
       expect(harnessReasoningEfforts(harness)).toEqual([
         ...HARNESS_REASONING_EFFORTS[harness],
       ]);
@@ -385,7 +390,10 @@ describe("comparisonKey", () => {
     expect(isDefaultSelection(legacy)).toBe(true);
     expect(comparisonKey(legacy)).toBe("openai/gpt-5");
     expect(
-      comparisonKey({ ...legacy, provider: "openai" } as RequestedModelSelection)
+      comparisonKey({
+        ...legacy,
+        provider: "openai",
+      } as RequestedModelSelection)
     ).toBe("openai/gpt-5");
     expect(isDefaultSelection(HOSTED)).toBe(true);
     expect(comparisonKey(HOSTED)).toBe("openai/gpt-5");
@@ -507,15 +515,15 @@ describe("selectionDistinguishers", () => {
 
 describe("defaultReasoningEffort", () => {
   it("answers the provider default per family", () => {
-    expect(defaultReasoningEffort("anthropic/claude-sonnet-4-6", "hosted")).toBe(
-      "high"
-    );
+    expect(
+      defaultReasoningEffort("anthropic/claude-sonnet-4-6", "hosted")
+    ).toBe("high");
     expect(defaultReasoningEffort("openai/gpt-5", "hosted")).toBe("medium");
     expect(defaultReasoningEffort("openai/gpt-5.2", "hosted")).toBe("none");
     expect(defaultReasoningEffort("openai/o3", "hosted")).toBe("medium");
-    expect(defaultReasoningEffort("google/gemini-3-pro-preview", "hosted")).toBe(
-      "high"
-    );
+    expect(
+      defaultReasoningEffort("google/gemini-3-pro-preview", "hosted")
+    ).toBe("high");
     expect(defaultReasoningEffort("gpt-5", "direct", "openai")).toBe("medium");
   });
 

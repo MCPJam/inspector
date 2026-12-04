@@ -195,9 +195,7 @@ describe("check maps", () => {
  * lane owns (2025-11-25 core Tasks moved to the Tasks family).
  */
 type SchemaTarget =
-  | readonly string[]
-  | { excluded: string }
-  | { family: FeatureFamilyId };
+  readonly string[] | { excluded: string } | { family: FeatureFamilyId };
 
 const METHOD_TARGETS: Record<string, SchemaTarget> = {
   initialize: ["lifecycle.initialize"],

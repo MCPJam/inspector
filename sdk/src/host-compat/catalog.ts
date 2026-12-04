@@ -162,8 +162,7 @@ export function getTemplateMcpAppsCapabilities(
 ): McpAppsCapabilities | undefined {
   const host = getCatalogHost(catalog, hostStyle);
   const apps = host?.mcpProfile?.apps as
-    | { mcpAppsOverrides?: McpAppsCapabilities }
-    | undefined;
+    { mcpAppsOverrides?: McpAppsCapabilities } | undefined;
   return apps?.mcpAppsOverrides;
 }
 
@@ -232,8 +231,7 @@ function templateRendersOpenAiApps(
   host: HostCompatCatalogHost | undefined
 ): boolean {
   const apps = host?.mcpProfile?.apps as
-    | { compatRuntime?: { openaiApps?: boolean } }
-    | undefined;
+    { compatRuntime?: { openaiApps?: boolean } } | undefined;
   return apps?.compatRuntime?.openaiApps === true;
 }
 
@@ -247,8 +245,7 @@ function getTemplateSandboxPermissionAllow(
 ): Record<string, boolean> | undefined {
   const permissions = (
     host?.mcpProfile?.apps as
-      | { sandbox?: { permissions?: { allow?: unknown } } }
-      | undefined
+      { sandbox?: { permissions?: { allow?: unknown } } } | undefined
   )?.sandbox?.permissions;
   const allow = permissions?.allow;
   if (!allow || typeof allow !== "object" || Array.isArray(allow)) {
@@ -319,7 +316,7 @@ export function buildHostProfilesFromCatalog(
       const rendersWidgets = host.rendersMcpApps || rendersOpenAiApps;
       const templateCapabilities = getTemplateMcpAppsCapabilities(catalog, id);
       const capabilities = rendersWidgets
-        ? templateCapabilities ?? MCP_APPS_NO_CLAIMS
+        ? (templateCapabilities ?? MCP_APPS_NO_CLAIMS)
         : undefined;
       return {
         id: host.id,

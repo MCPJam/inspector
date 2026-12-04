@@ -17,7 +17,7 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
       const startedAt = Date.now();
       try {
         const refusal = declaredListRefusal(
-          ctx.initializationInfo?.serverCapabilities?.prompts !== undefined,
+          ctx.initializationInfo?.serverCapabilities?.prompts !== undefined
         );
         const result = await ctx.manager.listPrompts(ctx.serverId, undefined, {
           cacheMode: "bypass",
@@ -37,7 +37,7 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
             `Invalid prompt definitions at indexes: ${invalidPrompts.join(", ")}`,
             {
               promptCount: result.prompts?.length ?? 0,
-            },
+            }
           );
         }
 

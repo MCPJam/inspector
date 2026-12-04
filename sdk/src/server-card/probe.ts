@@ -109,7 +109,7 @@ function isFound(status: number): boolean {
 
 /** A 2xx finds the document; 404, 405 and 410 settle that there is none. */
 function settles(
-  outcome: FetchOutcome,
+  outcome: FetchOutcome
 ): outcome is Extract<FetchOutcome, { kind: "answered" }> {
   if (outcome.kind !== "answered") return false;
   const { status, body } = outcome.response;
@@ -180,7 +180,7 @@ async function discardBody(response: Response): Promise<void> {
 
 /** The parsed body, stopping at the size cap; {@link OVERSIZE} past it. */
 async function readBoundedJson(
-  response: Response,
+  response: Response
 ): Promise<unknown | typeof OVERSIZE> {
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_SERVER_CARD_DOCUMENT_BYTES) {
@@ -195,7 +195,7 @@ async function getDocument(
   config: ServerCardProbeConfig,
   url: string,
   accept: string,
-  sameOriginOnly: boolean,
+  sameOriginOnly: boolean
 ): Promise<FetchOutcome> {
   const fetchFn = config.fetchFn ?? fetch;
   if (sameOriginOnly && !onServerOrigin(url, config.serverUrl)) {
@@ -205,7 +205,7 @@ async function getDocument(
   const detachCaller = linkAbortSignal(config.signal, controller);
   const timer = setTimeout(
     () => controller.abort(),
-    config.timeoutMs ?? SERVER_CARD_REQUEST_TIMEOUT_MS,
+    config.timeoutMs ?? SERVER_CARD_REQUEST_TIMEOUT_MS
   );
   try {
     const response = await fetchFn(url, {
@@ -223,7 +223,7 @@ async function getDocument(
         assertMetadataDestinationAllowed(
           response.url,
           config.serverUrl,
-          config.allowPrivateNetwork,
+          config.allowPrivateNetwork
         );
       } catch {
         await discardBody(response);
@@ -272,13 +272,13 @@ function cardFromResponse(response: Fetched): FoundCard | undefined {
 /** Catalog entries most likely to be this server's card first. */
 function orderEntries(
   entries: AiCatalogCardEntry[],
-  hostedUrl: string,
+  hostedUrl: string
 ): AiCatalogCardEntry[] {
   const hosted = serverCardEndpointKey(hostedUrl);
   return [...entries].sort(
     (a, b) =>
       Number(b.url !== undefined && serverCardEndpointKey(b.url) === hosted) -
-      Number(a.url !== undefined && serverCardEndpointKey(a.url) === hosted),
+      Number(a.url !== undefined && serverCardEndpointKey(a.url) === hosted)
   );
 }
 
@@ -288,7 +288,7 @@ async function findCatalogCard(
   catalog: Fetched,
   entries: AiCatalogCardEntry[],
   hostedUrl: string,
-  note: (outcome: FetchOutcome) => void,
+  note: (outcome: FetchOutcome) => void
 ): Promise<FoundCard | undefined> {
   let fetches = 0;
   for (const entry of orderEntries(entries, hostedUrl)) {
@@ -304,13 +304,14 @@ async function findCatalogCard(
       }
       continue;
     }
-    if (entry.url === undefined || fetches >= MAX_CATALOG_CARD_FETCHES) continue;
+    if (entry.url === undefined || fetches >= MAX_CATALOG_CARD_FETCHES)
+      continue;
     fetches += 1;
     const outcome = await getDocument(
       config,
       entry.url,
       SERVER_CARD_MEDIA_TYPE,
-      true,
+      true
     );
     note(outcome);
     if (outcome.kind !== "answered") continue;
@@ -331,7 +332,7 @@ function summary(
   status: ProbeStatus,
   coverage: CoverageState,
   values: Partial<Record<CardKey, ProbeValue>>,
-  detail?: string,
+  detail?: string
 ): ProbeSummary<"server-card"> {
   return {
     probeId: "server-card",
@@ -344,7 +345,7 @@ function summary(
 }
 
 function cancelledSummary(
-  config: ServerCardProbeConfig,
+  config: ServerCardProbeConfig
 ): ProbeSummary<"server-card"> {
   return summary(config, "abandoned", "not-captured", {}, CANCELLED);
 }
@@ -355,7 +356,7 @@ function cancelledSummary(
  * `partial`, and a cancelled probe is `abandoned` with nothing captured.
  */
 export async function probeServerCard(
-  config: ServerCardProbeConfig,
+  config: ServerCardProbeConfig
 ): Promise<ProbeSummary<"server-card">> {
   const base = serverCardBaseUrl(config.serverUrl);
   if (!base) {
@@ -364,7 +365,7 @@ export async function probeServerCard(
       "failed",
       "not-captured",
       {},
-      "The server URL is not an HTTP URL.",
+      "The server URL is not an HTTP URL."
     );
   }
   if (cancelled(config)) return cancelledSummary(config);
@@ -382,7 +383,7 @@ export async function probeServerCard(
     config,
     catalogUrl,
     `${AI_CATALOG_MEDIA_TYPE}, application/json`,
-    false,
+    false
   );
   note(catalog);
   if (cancelled(config)) return cancelledSummary(config);
@@ -398,7 +399,7 @@ export async function probeServerCard(
         catalog.response,
         entries,
         hostedUrl,
-        note,
+        note
       );
       if (cancelled(config)) return cancelledSummary(config);
       values.catalogEntryFound = found !== undefined;
@@ -406,7 +407,12 @@ export async function probeServerCard(
   }
 
   if (!found) {
-    const hosted = await getDocument(config, hostedUrl, SERVER_CARD_MEDIA_TYPE, false);
+    const hosted = await getDocument(
+      config,
+      hostedUrl,
+      SERVER_CARD_MEDIA_TYPE,
+      false
+    );
     note(hosted);
     if (cancelled(config)) return cancelledSummary(config);
     if (hosted.kind === "answered") found = cardFromResponse(hosted.response);
@@ -418,7 +424,7 @@ export async function probeServerCard(
       "failed",
       "not-captured",
       values,
-      "Neither the AI Catalog nor the hosted Server Card location gave a usable answer.",
+      "Neither the AI Catalog nor the hosted Server Card location gave a usable answer."
     );
   }
   const coverage: CoverageState = missed > 0 ? "partial" : "complete";
@@ -440,7 +446,7 @@ export async function probeServerCard(
     serverUrl: config.runtime?.serverUrl ?? config.serverUrl,
   });
   values.corsAllowed = Boolean(
-    servedBy.headers.get("access-control-allow-origin")?.trim(),
+    servedBy.headers.get("access-control-allow-origin")?.trim()
   );
   values.cacheControl = Boolean(servedBy.headers.get("cache-control")?.trim());
   values.https = servedUrl?.protocol === "https:";

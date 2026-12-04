@@ -31,7 +31,10 @@ function makeClient(
   });
 }
 
-function requestOf(fetchMock: FetchMock, call = 0): { url: URL; init: RequestInit } {
+function requestOf(
+  fetchMock: FetchMock,
+  call = 0
+): { url: URL; init: RequestInit } {
   const [target, init] = fetchMock.mock.calls[call]!;
   return { url: new URL(String(target)), init: init as RequestInit };
 }
@@ -232,9 +235,9 @@ describe("PlatformApiClient", () => {
     expect(url.pathname).toBe("/api/v1/projects/p%2F1/servers/s%202/doctor");
     expect(init.method).toBe("POST");
     expect(init.body).toBe("{}");
-    expect(
-      new Headers(init.headers as HeadersInit).get("content-type")
-    ).toBe("application/json");
+    expect(new Headers(init.headers as HeadersInit).get("content-type")).toBe(
+      "application/json"
+    );
   });
 
   it("forwards explicit server-op bodies and chat-session filters", async () => {
@@ -248,7 +251,9 @@ describe("PlatformApiClient", () => {
     });
     await client.listChatSessions({ projectId: "p1", limit: 5 });
 
-    expect(requestOf(fetchMock, 0).init.body).toBe(JSON.stringify({ cursor: "abc" }));
+    expect(requestOf(fetchMock, 0).init.body).toBe(
+      JSON.stringify({ cursor: "abc" })
+    );
     const sessions = requestOf(fetchMock, 1).url;
     expect(sessions.pathname).toBe("/api/v1/chat-sessions");
     expect(sessions.searchParams.get("projectId")).toBe("p1");
@@ -573,7 +578,9 @@ describe("PlatformApiClient", () => {
         { code: "RATE_LIMITED", message: "Slow down" },
         {
           status: 429,
-          headers: { "retry-after": new Date(Date.now() + 30_000).toUTCString() },
+          headers: {
+            "retry-after": new Date(Date.now() + 30_000).toUTCString(),
+          },
         }
       )
     );
@@ -707,7 +714,10 @@ describe("PlatformApiClient", () => {
     // `/feedback` refuses an empty key with a 400. Dropping it here would turn
     // a caller's broken retry key into a silently keyless report.
     const fetchMock = vi.fn(async () =>
-      jsonResponse({ id: "fb_1", receivedAt: 1, duplicate: false }, { status: 201 })
+      jsonResponse(
+        { id: "fb_1", receivedAt: 1, duplicate: false },
+        { status: 201 }
+      )
     );
 
     await makeClient(fetchMock).sendFeedback(
@@ -721,7 +731,10 @@ describe("PlatformApiClient", () => {
 
   it("sends no idempotency key when none is given", async () => {
     const fetchMock = vi.fn(async () =>
-      jsonResponse({ id: "fb_1", receivedAt: 1, duplicate: false }, { status: 201 })
+      jsonResponse(
+        { id: "fb_1", receivedAt: 1, duplicate: false },
+        { status: 201 }
+      )
     );
 
     await makeClient(fetchMock).sendFeedback({
@@ -852,23 +865,22 @@ describe("PlatformApiClient", () => {
 
   /** Headers now, body never. `signal` is the only way out. */
   function stallingBodyFetch() {
-    return vi.fn(
-      (_url: unknown, init?: RequestInit) =>
-        Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: new Headers(),
-          text: () =>
-            new Promise<string>((_resolve, reject) => {
-              const fail = () =>
-                reject(new DOMException("aborted", "AbortError"));
-              if (init?.signal?.aborted) {
-                fail();
-                return;
-              }
-              init?.signal?.addEventListener("abort", fail);
-            }),
-        } as unknown as Response)
+    return vi.fn((_url: unknown, init?: RequestInit) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        text: () =>
+          new Promise<string>((_resolve, reject) => {
+            const fail = () =>
+              reject(new DOMException("aborted", "AbortError"));
+            if (init?.signal?.aborted) {
+              fail();
+              return;
+            }
+            init?.signal?.addEventListener("abort", fail);
+          }),
+      } as unknown as Response)
     );
   }
 
@@ -892,20 +904,19 @@ describe("PlatformApiClient", () => {
     const readingBody = new Promise<void>((resolve) => {
       bodyReadStarted = resolve;
     });
-    const fetchMock = vi.fn(
-      (_url: unknown, init?: RequestInit) =>
-        Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: new Headers(),
-          text: () =>
-            new Promise<string>((_resolve, reject) => {
-              init?.signal?.addEventListener("abort", () =>
-                reject(new DOMException("aborted", "AbortError"))
-              );
-              bodyReadStarted();
-            }),
-        } as unknown as Response)
+    const fetchMock = vi.fn((_url: unknown, init?: RequestInit) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        text: () =>
+          new Promise<string>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError"))
+            );
+            bodyReadStarted();
+          }),
+      } as unknown as Response)
     );
 
     // Far above any time this should take, so finishing at all proves the

@@ -37,7 +37,7 @@ describe("describeError — catalog completeness", () => {
       expect(entry.likelyCauses.length).toBeGreaterThan(0);
       expect(entry.nextSteps.length).toBeGreaterThan(0);
       expect(entry.docsAnchor.startsWith("/troubleshooting/error-codes#")).toBe(
-        true,
+        true
       );
       expect(["info", "warning", "error"]).toContain(entry.severity);
     }
@@ -163,7 +163,10 @@ const CASES: Case[] = [
   // Node errno
   {
     name: "ECONNREFUSED",
-    build: () => makeError("connect ECONNREFUSED 127.0.0.1:9999", { code: "ECONNREFUSED" }),
+    build: () =>
+      makeError("connect ECONNREFUSED 127.0.0.1:9999", {
+        code: "ECONNREFUSED",
+      }),
     expectSlug: "transport/econnrefused",
     expectRawCode: "ECONNREFUSED",
   },
@@ -241,7 +244,9 @@ const CASES: Case[] = [
   {
     name: "consent-required wording",
     build: () =>
-      new Error("OAuth consent is required for asana. Click Reconnect to continue."),
+      new Error(
+        "OAuth consent is required for asana. Click Reconnect to continue."
+      ),
     expectSlug: "auth/consent_required",
   },
   {
@@ -299,7 +304,7 @@ const CASES: Case[] = [
     name: "MCPJam daily model limit",
     build: () =>
       new Error(
-        "Daily MCPJam model limit reached. Use BYOK or try again tomorrow.",
+        "Daily MCPJam model limit reached. Use BYOK or try again tomorrow."
       ),
     expectSlug: "provider/mcpjam_limit_daily",
   },
@@ -307,7 +312,7 @@ const CASES: Case[] = [
     name: "MCPJam monthly model limit",
     build: () =>
       new Error(
-        "Monthly MCPJam model limit reached. Top up or use BYOK to keep chatting.",
+        "Monthly MCPJam model limit reached. Top up or use BYOK to keep chatting."
       ),
     expectSlug: "provider/mcpjam_limit_monthly",
   },
@@ -318,7 +323,7 @@ const CASES: Case[] = [
     name: "a daily refusal whose detail sentence mentions the month",
     build: () =>
       new Error(
-        "Daily MCPJam model limit reached. Use BYOK or try again tomorrow. Your monthly credits are unaffected.",
+        "Daily MCPJam model limit reached. Use BYOK or try again tomorrow. Your monthly credits are unaffected."
       ),
     expectSlug: "provider/mcpjam_limit_daily",
   },
@@ -350,7 +355,9 @@ const CASES: Case[] = [
   // OAuth body
   {
     name: "oauth invalid_grant body",
-    build: () => ({ body: { error: "invalid_grant", error_description: "Bad code" } }),
+    build: () => ({
+      body: { error: "invalid_grant", error_description: "Bad code" },
+    }),
     expectSlug: "oauth/invalid_grant",
   },
   {
@@ -372,7 +379,7 @@ const CASES: Case[] = [
     build: () =>
       makeError(
         "Request context not available — authentication or export lookup failed",
-        { name: "OAuthResponseError", code: "invalid_grant" },
+        { name: "OAuthResponseError", code: "invalid_grant" }
       ),
     expectSlug: "oauth/invalid_grant",
   },
@@ -453,7 +460,7 @@ describe("describeError — table-driven", () => {
 describe("describeError — invalid response format copy", () => {
   it("points at the result shape, not a retry", () => {
     const out = describeError(
-      makeError("Invalid response format", { code: -32603 }),
+      makeError("Invalid response format", { code: -32603 })
     );
     expect(out.slug).toBe("jsonrpc/invalid_response_format");
     expect(out.likelyCauses).toHaveLength(1);
@@ -465,7 +472,7 @@ describe("describeError — invalid response format copy", () => {
     const out = describeError(
       makeError("Internal error: logs mention invalid response format", {
         code: -32603,
-      }),
+      })
     );
     expect(out.slug).toBe("jsonrpc/internal_error");
   });
@@ -493,7 +500,11 @@ describe("describeError — fallback shapes (>= 8)", () => {
       { code: "INTERNAL_ERROR", message: "Hosted failure" },
       "internal/unknown",
     ],
-    ["unknown numeric code", makeError("weird", { code: -42 }), "internal/unknown"],
+    [
+      "unknown numeric code",
+      makeError("weird", { code: -42 }),
+      "internal/unknown",
+    ],
     ["bare number", 42, "internal/unknown"],
   ];
   for (const [name, input, expectSlug] of cases) {
@@ -508,7 +519,7 @@ describe("describeError — fallback shapes (>= 8)", () => {
 describe("describeError — redaction", () => {
   it("redacts bearer tokens from raw message", () => {
     const out = describeError(
-      new Error("Authorization: Bearer abcdef.ghi.jkl failed"),
+      new Error("Authorization: Bearer abcdef.ghi.jkl failed")
     );
     expect(out.rawMessage).not.toContain("abcdef.ghi.jkl");
     expect(out.rawMessage.toLowerCase()).toContain("redacted");
@@ -527,7 +538,13 @@ describe("describeError — redaction", () => {
   });
 
   it("never throws on truly unusual input", () => {
-    expect(() => describeError({ get code() { throw new Error("nope"); } })).not.toThrow();
+    expect(() =>
+      describeError({
+        get code() {
+          throw new Error("nope");
+        },
+      })
+    ).not.toThrow();
   });
 
   it("crash-safe fallback still redacts bearer tokens", () => {
@@ -537,9 +554,7 @@ describe("describeError — redaction", () => {
     // through rawMessage. The fallback must still call redactString.
     // `Object.defineProperty` is required — `Object.assign({}, {get x(){}})`
     // invokes the getter at copy time.
-    const err = new Error(
-      "Authorization: Bearer leaky.deadbeef.token failed",
-    );
+    const err = new Error("Authorization: Bearer leaky.deadbeef.token failed");
     Object.defineProperty(err, "code", {
       get(): string {
         throw new Error("classification boom");
@@ -580,9 +595,12 @@ describe("extractNodeErrno — cause walking", () => {
   it("walks one level of cause (undici fetch wrapping)", () => {
     // Reproduces Node's typical fetch-failed shape:
     // TypeError("fetch failed") with cause = SystemError carrying the errno.
-    const cause = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9999"), {
-      code: "ECONNREFUSED",
-    });
+    const cause = Object.assign(
+      new Error("connect ECONNREFUSED 127.0.0.1:9999"),
+      {
+        code: "ECONNREFUSED",
+      }
+    );
     const wrapper = Object.assign(new TypeError("fetch failed"), { cause });
     expect(extractNodeErrno(wrapper)).toBe("ECONNREFUSED");
   });
@@ -607,9 +625,12 @@ describe("describeError — fetch failed surfaces specific transport slug", () =
     // Before the cause-walking fix this fell through to the message-regex
     // fallback and produced the generic "fetch failed" slug, defeating the
     // entire point of the transport catalog for the #1 docs-chat query.
-    const cause = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9999"), {
-      code: "ECONNREFUSED",
-    });
+    const cause = Object.assign(
+      new Error("connect ECONNREFUSED 127.0.0.1:9999"),
+      {
+        code: "ECONNREFUSED",
+      }
+    );
     const wrapper = Object.assign(new TypeError("fetch failed"), { cause });
     const out = describeError(wrapper);
     expect(out.slug).toBe("transport/econnrefused");
@@ -679,10 +700,10 @@ describe("describeError — specific message wording wins over generic HTTP 401"
     // MCPAuthError still maps to auth/http_401 even if its message
     // happens to contain the word "bearer". This is the desired
     // behavior — MCPAuthError specifically means MCP-server auth.
-    const err = Object.assign(
-      new Error("Server rejected bearer token"),
-      { name: "MCPAuthError", statusCode: 401 },
-    );
+    const err = Object.assign(new Error("Server rejected bearer token"), {
+      name: "MCPAuthError",
+      statusCode: 401,
+    });
     const out = describeError(err);
     expect(out.slug).toBe("auth/http_401");
   });
@@ -764,12 +785,10 @@ describe("describeError — unclassified errors surface their raw message", () =
     const out = describeError(
       Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9999"), {
         code: "ECONNREFUSED",
-      }),
+      })
     );
     expect(out.slug).toBe("transport/econnrefused");
-    expect(out.oneLine).toBe(
-      ERROR_CATALOG["transport/econnrefused"].oneLine,
-    );
+    expect(out.oneLine).toBe(ERROR_CATALOG["transport/econnrefused"].oneLine);
     expect(out.rawMessage).toBe("connect ECONNREFUSED 127.0.0.1:9999");
   });
 
@@ -821,7 +840,7 @@ describe("describeAsSlug — explicit catalog pinning", () => {
     // the route knows it's a provider-key issue.
     const out = describeAsSlug(
       "provider/auth_error",
-      Object.assign(new Error("Invalid API key"), { statusCode: 401 }),
+      Object.assign(new Error("Invalid API key"), { statusCode: 401 })
     );
     expect(out.slug).toBe("provider/auth_error");
     expect(out.title).toBe(ERROR_CATALOG["provider/auth_error"].title);
@@ -856,7 +875,7 @@ describe("protocol version pin", () => {
     // transport symptom this failure used to be reported as, it must never
     // land in a paging bucket.
     const normalized = describeError(
-      new ProtocolVersionPinUnsupported("srv", "2026-07-28"),
+      new ProtocolVersionPinUnsupported("srv", "2026-07-28")
     );
     expect(normalized.slug).toBe("sdk/protocol_version_pin_unsupported");
     expect(ERROR_CATALOG[normalized.slug]?.origin).toBe("user_config");
@@ -877,9 +896,9 @@ describe("protocol version pin", () => {
     // `PROTOCOL_VERSION_PIN_MARKER` in
     // `mcpjam-inspector/client/src/components/chat-v2/shared/chat-helpers.ts`
     // and the fixture in `chat-v2/__tests__/protocol-version-pin-banner.test.tsx`.
-    expect(new ProtocolVersionPinUnsupported("srv", "2026-07-28").message).toContain(
-      "which this client is pinned to",
-    );
+    expect(
+      new ProtocolVersionPinUnsupported("srv", "2026-07-28").message
+    ).toContain("which this client is pinned to");
   });
 });
 
@@ -888,15 +907,20 @@ describe("a 429 is attributed to the boundary it crossed", () => {
   // server under test (`StreamableHTTPError` puts it on `.code`), so the
   // classifier alone cannot tell them apart. Only the caller knows.
   it("still reads an unqualified 429 as provider quota", () => {
-    const d = describeError(makeError("Too Many Requests", { statusCode: 429 }));
+    const d = describeError(
+      makeError("Too Many Requests", { statusCode: 429 })
+    );
     expect(d.slug).toBe("provider/quota");
     expect(originOf(d)).toBe("user_config");
   });
 
   it("reads an MCP server's 429 as the SERVER's rate limit", () => {
-    const d = describeError(makeError("Too Many Requests", { statusCode: 429 }), {
-      surface: "mcpServer",
-    });
+    const d = describeError(
+      makeError("Too Many Requests", { statusCode: 429 }),
+      {
+        surface: "mcpServer",
+      }
+    );
     expect(d.slug).toBe("server/rate_limited");
     // The user's provider settings are not at fault, so the advice must not
     // send them to a provider dashboard.
@@ -935,15 +959,19 @@ it.each(["content", "messages"])(
   }
 );
 
-
 describe("MCPJam containment refusals", () => {
   it.each([
     ["platform_free_budget_exhausted", "provider/mcpjam_platform_budget"],
     ["account_suspended", "account/suspended"],
-  ])("preserves %s without reporting provider authentication failure", (code, slug) => {
-    expect(describeError({ code, message: "Forbidden" }).slug).toBe(slug);
-    expect(describeError({ data: { code }, message: "Forbidden" }).slug).toBe(slug);
-  });
+  ])(
+    "preserves %s without reporting provider authentication failure",
+    (code, slug) => {
+      expect(describeError({ code, message: "Forbidden" }).slug).toBe(slug);
+      expect(describeError({ data: { code }, message: "Forbidden" }).slug).toBe(
+        slug
+      );
+    }
+  );
 });
 
 it.each([
@@ -980,8 +1008,8 @@ it("describes the credit exhaustion heading with plan-appropriate recovery guida
 it("classifies the shortfall even when composed copy also says out of credits", () => {
   expect(
     describeError(
-      "Out of MCPJam credits. This request needs about 30 MCPJam credits; your organization has 23 left today.",
-    ).slug,
+      "Out of MCPJam credits. This request needs about 30 MCPJam credits; your organization has 23 left today."
+    ).slug
   ).toBe("provider/mcpjam_limit_insufficient");
 });
 
@@ -995,12 +1023,12 @@ it("does not call a partial balance used up when the request needs more than is 
       creditsRequired: 30,
       error:
         "Daily MCPJam model limit reached. This request needs about 30 MCPJam credits; your organization has 23 left today.",
-    }),
+    })
   );
   expect(result.slug).toBe("provider/mcpjam_limit_insufficient");
   expect(result.title).toBe("Not enough MCPJam credits");
   expect(result.oneLine).toBe(
-    "This request needs about 30 MCPJam credits; your organization has 23 left today.",
+    "This request needs about 30 MCPJam credits; your organization has 23 left today."
   );
 });
 
@@ -1010,7 +1038,7 @@ describe("an MCP server's HTTP error answer", () => {
   class StreamableHTTPError extends Error {
     constructor(
       readonly code: number,
-      message: string,
+      message: string
     ) {
       super(`Streamable HTTP error: ${message}`);
     }
@@ -1020,7 +1048,7 @@ describe("an MCP server's HTTP error answer", () => {
     return new SdkHttpError(
       SdkErrorCode.ClientHttpNotImplemented,
       `Error POSTing to endpoint (HTTP ${status} ${statusText}): <html>…</html>`,
-      { status, statusText, text: "<html>…</html>" },
+      { status, statusText, text: "<html>…</html>" }
     );
   }
 
@@ -1028,7 +1056,9 @@ describe("an MCP server's HTTP error answer", () => {
   function connectFailure404() {
     const error = new Error(
       "Server returned HTTP 404 at https://example.com/. Check the MCP endpoint and server logs.",
-      { cause: new SseError(404, "Non-200 status code (404)", {} as ErrorEvent) },
+      {
+        cause: new SseError(404, "Non-200 status code (404)", {} as ErrorEvent),
+      }
     );
     Object.defineProperty(error, "streamableCause", {
       value: new StreamableHTTPError(404, "Not Found"),
@@ -1041,7 +1071,9 @@ describe("an MCP server's HTTP error answer", () => {
     const d = describeError(connectFailure404());
     expect(d.slug).toBe("server/http_error");
     expect(d.title).toBe("MCP server returned an HTTP error");
-    expect(d.oneLine).toBe("The MCP server answered the request with HTTP 404.");
+    expect(d.oneLine).toBe(
+      "The MCP server answered the request with HTTP 404."
+    );
     expect(d.rawCode).toBe(404);
     expect(originOf(d)).toBe("user_server");
   });
@@ -1050,18 +1082,21 @@ describe("an MCP server's HTTP error answer", () => {
     [404, "Not Found"],
     [405, "Method Not Allowed"],
     [500, "Internal Server Error"],
-  ])("reads a raw SdkHttpError %s as the server's HTTP error", (status, text) => {
-    const d = describeError(httpError(status, text));
-    expect(d.slug).toBe("server/http_error");
-    expect(d.rawCode).toBe(status);
-    // The response body never reaches the visible line.
-    expect(d.oneLine).not.toContain("<html>");
-  });
+  ])(
+    "reads a raw SdkHttpError %s as the server's HTTP error",
+    (status, text) => {
+      const d = describeError(httpError(status, text));
+      expect(d.slug).toBe("server/http_error");
+      expect(d.rawCode).toBe(status);
+      // The response body never reaches the visible line.
+      expect(d.oneLine).not.toContain("<html>");
+    }
+  );
 
   it("finds the status on the Streamable HTTP attempt beside an SSE cause", () => {
     const error = new Error(
       'Failed to connect to MCP server "srv" using HTTP transports. SSE error: fetch failed.',
-      { cause: new TypeError("fetch failed") },
+      { cause: new TypeError("fetch failed") }
     );
     Object.defineProperty(error, "streamableCause", {
       value: new StreamableHTTPError(405, "Method Not Allowed"),
@@ -1074,7 +1109,9 @@ describe("an MCP server's HTTP error answer", () => {
     // A Streamable HTTP 500, then a modern-only server's 405 to the SSE GET.
     const error = new Error(
       'Failed to connect to MCP server "srv" using HTTP transports. Streamable HTTP error: Version negotiation failed: the server answered the probe with HTTP 500. SSE error: SSE error: Non-200 status code (405).',
-      { cause: new SseError(405, "Non-200 status code (405)", {} as ErrorEvent) },
+      {
+        cause: new SseError(405, "Non-200 status code (405)", {} as ErrorEvent),
+      }
     );
     Object.defineProperty(error, "streamableCause", {
       value: httpError(500, "Internal Server Error"),
@@ -1084,7 +1121,7 @@ describe("an MCP server's HTTP error answer", () => {
     expect(d.slug).toBe("server/http_error");
     expect(d.rawCode).toBe(500);
     expect(d.oneLine).toBe(
-      "The MCP server answered the request with HTTP 500, then with HTTP 405 to the SSE fallback.",
+      "The MCP server answered the request with HTTP 500, then with HTTP 405 to the SSE fallback."
     );
   });
 
@@ -1109,10 +1146,10 @@ describe("an MCP server's HTTP error answer", () => {
     // MCPJam's own route errors and LLM provider errors carry a `status` too;
     // neither is the user's server.
     expect(
-      describeError(makeError("Project not found", { status: 404 })).slug,
+      describeError(makeError("Project not found", { status: 404 })).slug
     ).toBe("internal/unknown");
     expect(
-      describeError(makeError("Provider exploded", { statusCode: 500 })).slug,
+      describeError(makeError("Provider exploded", { statusCode: 500 })).slug
     ).toBe("internal/unknown");
   });
 });
@@ -1131,24 +1168,27 @@ describe("organization AI-key policy refusals", () => {
   it.each(CASES)("maps the %s code field to %s", (code, slug) => {
     // Ahead of the status branches: a 403 here is the org's policy, not an
     // MCP server rejecting a token.
-    expect(describeError({ code, status: 403, message: "Forbidden" }).slug).toBe(
-      slug,
-    );
+    expect(
+      describeError({ code, status: 403, message: "Forbidden" }).slug
+    ).toBe(slug);
     expect(describeError({ data: { code }, message: "x" }).slug).toBe(slug);
     expect(describeError({ body: { code }, message: "x" }).slug).toBe(slug);
     expect(orgPolicySlugForCode(code)).toBe(slug);
     expect(orgPolicySlugForCode(code.toUpperCase())).toBe(slug);
   });
 
-  it.each(CASES)("reads %s out of a JSON envelope in the message", (code, slug) => {
-    const result = describeError(
-      new Error(
-        `HTTP 403: {"ok":false,"code":"${code}","error":"Refused.","remediation":"choose_org_model"}`,
-      ),
-    );
-    expect(result.slug).toBe(slug);
-    expect(result.rawCode).toBe(code);
-  });
+  it.each(CASES)(
+    "reads %s out of a JSON envelope in the message",
+    (code, slug) => {
+      const result = describeError(
+        new Error(
+          `HTTP 403: {"ok":false,"code":"${code}","error":"Refused.","remediation":"choose_org_model"}`
+        )
+      );
+      expect(result.slug).toBe(slug);
+      expect(result.rawCode).toBe(code);
+    }
+  );
 
   it.each(CASES)(
     "reads %s from a PlatformApiError's details when the message names no code",
@@ -1159,13 +1199,13 @@ describe("organization AI-key policy refusals", () => {
       const error = new PlatformApiError(
         "Choose an organization provider.",
         "FORBIDDEN",
-        { status: 403, details: { code } },
+        { status: 403, details: { code } }
       );
       expect(error.message).not.toContain(code);
       const result = describeError(error);
       expect(result.slug).toBe(slug);
       expect(result.rawCode).toBe(code);
-    },
+    }
   );
 
   it.each(CASES)(
@@ -1179,37 +1219,37 @@ describe("organization AI-key policy refusals", () => {
       const result = describeError(wrapped);
       expect(result.slug).toBe(slug);
       expect(result.rawCode).toBe(code);
-    },
+    }
   );
 
   it("reads a distinctive code out of a stored refusal sentence", () => {
     expect(
       describeError(
-        "Model selection refused — org_keys_required: This organization requires its own provider keys for AI features.",
-      ).slug,
+        "Model selection refused — org_keys_required: This organization requires its own provider keys for AI features."
+      ).slug
     ).toBe("org/keys_required");
   });
 
   it("reads the generic-sounding codes only where the text says they are codes", () => {
     expect(
       describeError("The provider failed. (provider_unavailable, HTTP 503)")
-        .slug,
+        .slug
     ).toBe("org/provider_unavailable");
     expect(describeError("provider_auth_failed: key rejected").slug).toBe(
-      "org/provider_auth_failed",
+      "org/provider_auth_failed"
     );
     // An MCP server's own prose is not the org's provider refusing.
     expect(
-      describeError("upstream says provider_unavailable today").slug,
+      describeError("upstream says provider_unavailable today").slug
     ).not.toBe("org/provider_unavailable");
   });
 
   it("does not map unrelated codes", () => {
     expect(orgPolicySlugForCode("credential_missing")).toBeUndefined();
     expect(orgPolicySlugForCode(undefined)).toBeUndefined();
-    expect(describeError({ code: "user_rate_limit", message: "x" }).slug).not.toMatch(
-      /^org\//,
-    );
+    expect(
+      describeError({ code: "user_rate_limit", message: "x" }).slug
+    ).not.toMatch(/^org\//);
   });
 
   it("never pages for a configuration refusal", () => {
@@ -1228,7 +1268,12 @@ describe("organization AI-key policy refusals", () => {
 });
 
 it("classifies failed generation without blaming the user MCP server", () => {
-  const normalized = describeError(makeError("Generation failed. Please try again.", { code: "GENERATION_FAILED", status: 502 }));
+  const normalized = describeError(
+    makeError("Generation failed. Please try again.", {
+      code: "GENERATION_FAILED",
+      status: 502,
+    })
+  );
   expect(normalized.slug).toBe("generation/invalid_output");
   expect(normalized.title).toBe("Generation failed");
   expect(normalized.origin).toBe("ambiguous");

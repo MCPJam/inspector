@@ -31,10 +31,7 @@ import {
 const STAMP = { evaluatedAt: "2026-08-19T00:00:00.000Z" };
 const URL_UNDER_TEST = "https://mcp.example.com/mcp";
 
-function byId(
-  output: ReturnType<typeof runClaudeAuthChecks>,
-  id: string,
-) {
+function byId(output: ReturnType<typeof runClaudeAuthChecks>, id: string) {
   return output.findings.find((finding) => finding.id === id)!;
 }
 
@@ -61,7 +58,8 @@ const HEALTHY: ClaudeAuthEvidence = {
   },
   firstAuthorizationServer: {
     issuer: "https://auth.example.com",
-    metadataUrl: "https://auth.example.com/.well-known/oauth-authorization-server",
+    metadataUrl:
+      "https://auth.example.com/.well-known/oauth-authorization-server",
     reachable: true,
     document: {
       issuer: "https://auth.example.com",
@@ -80,9 +78,9 @@ describe("a healthy OAuth connector", () => {
   });
 
   it("badges the auth mode it could actually determine", () => {
-    expect(badge(runClaudeAuthChecks(HEALTHY, STAMP), "claude.auth.mode")).toMatchObject(
-      { state: "supported", provenance: "wire" },
-    );
+    expect(
+      badge(runClaudeAuthChecks(HEALTHY, STAMP), "claude.auth.mode")
+    ).toMatchObject({ state: "supported", provenance: "wire" });
   });
 });
 
@@ -109,7 +107,7 @@ describe("authorization_servers[0] is a blocker", () => {
   it("fails even though a healthy server is listed second", () => {
     const finding = byId(
       runClaudeAuthChecks(broken, STAMP),
-      "claude.auth.first-authorization-server-usable",
+      "claude.auth.first-authorization-server-usable"
     );
     expect(finding.status).toBe("violated");
     // A runtime blocker, not a recommendation: Claude cannot use the connector.
@@ -119,8 +117,10 @@ describe("authorization_servers[0] is a blocker", () => {
 
   it("names the entries it did not try, so the rule is concrete", () => {
     expect(
-      byId(runClaudeAuthChecks(broken, STAMP), "claude.auth.first-authorization-server-usable")
-        .details,
+      byId(
+        runClaudeAuthChecks(broken, STAMP),
+        "claude.auth.first-authorization-server-usable"
+      ).details
     ).toMatchObject({ otherEntries: ["https://auth.example.com"] });
   });
 
@@ -133,7 +133,7 @@ describe("authorization_servers[0] is a blocker", () => {
       "claude.auth.client-acquisition-path",
     ]) {
       expect(byId(runClaudeAuthChecks(broken, STAMP), id).status).toBe(
-        "not-evaluated",
+        "not-evaluated"
       );
     }
   });
@@ -153,9 +153,9 @@ describe("the PRM resource check is about the ENTERED url", () => {
             },
           },
         },
-        STAMP,
+        STAMP
       ),
-      "claude.auth.prm-resource-matches-entered-url",
+      "claude.auth.prm-resource-matches-entered-url"
     );
     expect(finding.status).toBe("violated");
     expect(finding.remediation).toMatch(/trailing slash/);
@@ -165,14 +165,15 @@ describe("the PRM resource check is about the ENTERED url", () => {
     // A server can declare the entered URL correctly and still have a client
     // send a non-canonical `resource`; one check cannot cover both.
     const output = runClaudeAuthChecks(HEALTHY, STAMP);
-    expect(byId(output, "claude.auth.prm-resource-matches-entered-url").status).toBe(
-      "satisfied",
-    );
+    expect(
+      byId(output, "claude.auth.prm-resource-matches-entered-url").status
+    ).toBe("satisfied");
     expect(byId(output, "claude.auth.rfc8707-resource-canonical").status).toBe(
-      "not-evaluated",
+      "not-evaluated"
     );
     expect(
-      byId(output, "claude.auth.rfc8707-resource-canonical").requiresCapabilities,
+      byId(output, "claude.auth.rfc8707-resource-canonical")
+        .requiresCapabilities
     ).toContain("interactive-oauth");
   });
 });
@@ -189,10 +190,10 @@ describe("the RFC 8707 resource parameter, once an authorization happened", () =
               token: URL_UNDER_TEST,
             },
           },
-          STAMP,
+          STAMP
         ),
-        "claude.auth.rfc8707-resource-canonical",
-      ).status,
+        "claude.auth.rfc8707-resource-canonical"
+      ).status
     ).toBe("satisfied");
   });
 
@@ -206,9 +207,9 @@ describe("the RFC 8707 resource parameter, once an authorization happened", () =
             token: `${URL_UNDER_TEST}?tenant=acme`,
           },
         },
-        STAMP,
+        STAMP
       ),
-      "claude.auth.rfc8707-resource-canonical",
+      "claude.auth.rfc8707-resource-canonical"
     );
     expect(finding.status).toBe("violated");
     expect(finding.details).toMatchObject({ endpoints: ["token"] });
@@ -219,10 +220,10 @@ describe("the RFC 8707 resource parameter, once an authorization happened", () =
       byId(
         runClaudeAuthChecks(
           { ...HEALTHY, resourceIndicatorsSent: { authorize: URL_UNDER_TEST } },
-          STAMP,
+          STAMP
         ),
-        "claude.auth.rfc8707-resource-canonical",
-      ).status,
+        "claude.auth.rfc8707-resource-canonical"
+      ).status
     ).toBe("satisfied");
   });
 });
@@ -242,9 +243,9 @@ describe("a refused resource_metadata pointer is reported, not swallowed", () =>
             rejectedPointer: "https://elsewhere.example/prm.json",
           },
         },
-        STAMP,
+        STAMP
       ),
-      "claude.auth.prm-discoverable",
+      "claude.auth.prm-discoverable"
     );
     expect(finding.status).toBe("violated");
     expect(finding.details).toMatchObject({
@@ -255,7 +256,7 @@ describe("a refused resource_metadata pointer is reported, not swallowed", () =>
   it("passes when the pointer was followed normally", () => {
     expect(
       byId(runClaudeAuthChecks(HEALTHY, STAMP), "claude.auth.prm-discoverable")
-        .status,
+        .status
     ).toBe("satisfied");
   });
 });
@@ -263,19 +264,19 @@ describe("a refused resource_metadata pointer is reported, not swallowed", () =>
 describe("canonicalResourceIndicator", () => {
   it("drops the query, fragment and default port but keeps the path", () => {
     expect(
-      canonicalResourceIndicator("https://MCP.Example.com:443/mcp?x=1#frag"),
+      canonicalResourceIndicator("https://MCP.Example.com:443/mcp?x=1#frag")
     ).toBe("https://mcp.example.com/mcp");
   });
 
   it("keeps a non-default port", () => {
     expect(canonicalResourceIndicator("https://mcp.example.com:8443/mcp")).toBe(
-      "https://mcp.example.com:8443/mcp",
+      "https://mcp.example.com:8443/mcp"
     );
   });
 
   it("does not invent a trailing slash on an origin-only URL", () => {
     expect(canonicalResourceIndicator("https://mcp.example.com")).toBe(
-      "https://mcp.example.com",
+      "https://mcp.example.com"
     );
   });
 });
@@ -290,9 +291,9 @@ describe("insufficient_scope challenges", () => {
             header: 'Bearer error="insufficient_scope"',
           },
         },
-        STAMP,
+        STAMP
       ),
-      "claude.auth.insufficient-scope-challenge-shape",
+      "claude.auth.insufficient-scope-challenge-shape"
     );
     expect(finding.status).toBe("satisfied");
     expect(finding.details).toMatchObject({ scopeOmitted: true });
@@ -304,12 +305,14 @@ describe("insufficient_scope challenges", () => {
         runClaudeAuthChecks(
           {
             ...HEALTHY,
-            insufficientScopeChallenge: { header: 'Bearer error="invalid_token"' },
+            insufficientScopeChallenge: {
+              header: 'Bearer error="invalid_token"',
+            },
           },
-          STAMP,
+          STAMP
         ),
-        "claude.auth.insufficient-scope-challenge-shape",
-      ).status,
+        "claude.auth.insufficient-scope-challenge-shape"
+      ).status
     ).toBe("violated");
   });
 
@@ -318,7 +321,7 @@ describe("insufficient_scope challenges", () => {
     // seen none says nothing about the shape the server would send.
     const finding = byId(
       runClaudeAuthChecks(HEALTHY, STAMP),
-      "claude.auth.insufficient-scope-challenge-shape",
+      "claude.auth.insufficient-scope-challenge-shape"
     );
     expect(finding.status).toBe("not-evaluated");
     expect(finding.details).toMatchObject({ missingInput: "intrusive" });
@@ -336,9 +339,9 @@ describe("insufficient_scope challenges", () => {
           },
           prm: { discoveredVia: "not-found" },
         },
-        STAMP,
+        STAMP
       ),
-      "claude.auth.insufficient-scope-challenge-shape",
+      "claude.auth.insufficient-scope-challenge-shape"
     );
     expect(finding.status).toBe("not-applicable");
   });
@@ -366,13 +369,32 @@ describe("a server that answers anonymously and publishes PRM", () => {
     expect(badge(output, "claude.auth.mode").detail).toBeDefined();
   });
 
-  it.each(["tool-error", "rpc-error"] as const)("does not grade invalid probe arguments as an auth defect (%s)", (outcome) => {
-    const output = runClaudeAuthChecks({ ...LAZY, lazyAuthProbe: {
-      attempted: true, protocolVersion: "2025-06-18", eraNote: "test",
-      protectedCall: { toolName: "read_order", selectedBy: "named", schemes: { schemes: [], source: "unresolved" }, outcome, invalidArguments: true },
-    } }, STAMP);
-    expect(byId(output, "claude.auth.unauthenticated-challenge").status).toBe("not-evaluated");
-  });
+  it.each(["tool-error", "rpc-error"] as const)(
+    "does not grade invalid probe arguments as an auth defect (%s)",
+    (outcome) => {
+      const output = runClaudeAuthChecks(
+        {
+          ...LAZY,
+          lazyAuthProbe: {
+            attempted: true,
+            protocolVersion: "2025-06-18",
+            eraNote: "test",
+            protectedCall: {
+              toolName: "read_order",
+              selectedBy: "named",
+              schemes: { schemes: [], source: "unresolved" },
+              outcome,
+              invalidArguments: true,
+            },
+          },
+        },
+        STAMP
+      );
+      expect(byId(output, "claude.auth.unauthenticated-challenge").status).toBe(
+        "not-evaluated"
+      );
+    }
+  );
 
   it("leaves its 401 contract unevaluated until a protected call is driven", () => {
     const output = runClaudeAuthChecks(LAZY, STAMP);
@@ -410,7 +432,7 @@ describe("a server whose protected call asks for sign-in but publishes no metada
         outcome: "unauthorized",
         status: 401,
         challenge: parseChallengeHeader(
-          'Bearer resource_metadata="https://elsewhere.example/prm"',
+          'Bearer resource_metadata="https://elsewhere.example/prm"'
         ),
       },
     },
@@ -560,8 +582,8 @@ describe("WWW-Authenticate on a successful response", () => {
     expect(
       byId(
         runClaudeAuthChecks(HEALTHY, STAMP),
-        "claude.auth.no-challenge-on-successful-operation",
-      ).status,
+        "claude.auth.no-challenge-on-successful-operation"
+      ).status
     ).toBe("not-applicable");
   });
 
@@ -576,10 +598,10 @@ describe("WWW-Authenticate on a successful response", () => {
           servedWithoutCredentials: true,
         },
       },
-      STAMP,
+      STAMP
     );
     expect(
-      byId(output, "claude.auth.no-challenge-on-successful-operation").status,
+      byId(output, "claude.auth.no-challenge-on-successful-operation").status
     ).toBe("violated");
   });
 
@@ -595,10 +617,10 @@ describe("WWW-Authenticate on a successful response", () => {
               servedWithoutCredentials: true,
             },
           },
-          STAMP,
+          STAMP
         ),
-        "claude.auth.no-challenge-on-successful-operation",
-      ).status,
+        "claude.auth.no-challenge-on-successful-operation"
+      ).status
     ).toBe("satisfied");
   });
 });
@@ -615,12 +637,12 @@ describe("classify, don't fail", () => {
         },
         prm: { discoveredVia: "not-found" },
       },
-      STAMP,
+      STAMP
     );
     expect(output.findings.filter((f) => f.status === "violated")).toEqual([]);
-    expect(
-      byId(output, "claude.auth.unauthenticated-challenge").status,
-    ).toBe("not-applicable");
+    expect(byId(output, "claude.auth.unauthenticated-challenge").status).toBe(
+      "not-applicable"
+    );
   });
 
   it("says a static-header connector is indistinguishable rather than guessing", () => {
@@ -635,7 +657,7 @@ describe("classify, don't fail", () => {
         prm: { discoveredVia: "not-found" },
         declaredAuthMode: "static-header",
       },
-      STAMP,
+      STAMP
     );
     const mode = badge(output, "claude.auth.mode");
     expect(mode.state).toBe("claimed");
@@ -656,8 +678,10 @@ describe("classify, don't fail", () => {
       },
     };
     expect(
-      byId(runClaudeAuthChecks(noRegistration, STAMP), "claude.auth.client-acquisition-path")
-        .status,
+      byId(
+        runClaudeAuthChecks(noRegistration, STAMP),
+        "claude.auth.client-acquisition-path"
+      ).status
     ).toBe("satisfied");
   });
 
@@ -675,9 +699,9 @@ describe("classify, don't fail", () => {
             },
           },
         },
-        STAMP,
+        STAMP
       ),
-      "claude.auth.client-acquisition-path",
+      "claude.auth.client-acquisition-path"
     );
     expect(finding.status).toBe("violated");
     // …and the remediation names the declaration that would reclassify it.
@@ -690,9 +714,12 @@ describe("PKCE and CIMD metadata", () => {
     return runClaudeAuthChecks(
       {
         ...HEALTHY,
-        firstAuthorizationServer: { ...HEALTHY.firstAuthorizationServer!, document },
+        firstAuthorizationServer: {
+          ...HEALTHY.firstAuthorizationServer!,
+          document,
+        },
       },
-      STAMP,
+      STAMP
     );
   }
 
@@ -704,8 +731,8 @@ describe("PKCE and CIMD metadata", () => {
           code_challenge_methods_supported: ["plain"],
           response_types_supported: ["code"],
         }),
-        "claude.auth.pkce-s256-advertised",
-      ).status,
+        "claude.auth.pkce-s256-advertised"
+      ).status
     ).toBe("violated");
   });
 
@@ -717,8 +744,8 @@ describe("PKCE and CIMD metadata", () => {
           code_challenge_methods_supported: ["S256"],
           response_types_supported: ["code"],
         }),
-        "claude.auth.cimd-flag-consistent",
-      ).status,
+        "claude.auth.cimd-flag-consistent"
+      ).status
     ).toBe("not-applicable");
   });
 
@@ -730,8 +757,8 @@ describe("PKCE and CIMD metadata", () => {
           code_challenge_methods_supported: ["S256"],
           response_types_supported: ["code"],
         }),
-        "claude.auth.cimd-flag-consistent",
-      ).status,
+        "claude.auth.cimd-flag-consistent"
+      ).status
     ).toBe("violated");
   });
 
@@ -743,8 +770,8 @@ describe("PKCE and CIMD metadata", () => {
           code_challenge_methods_supported: ["S256"],
           response_types_supported: ["token"],
         }),
-        "claude.auth.cimd-flag-consistent",
-      ).status,
+        "claude.auth.cimd-flag-consistent"
+      ).status
     ).toBe("violated");
   });
 });
@@ -754,9 +781,9 @@ describe("the JWT audience is evidence, never a verdict", () => {
     const finding = byId(
       runClaudeAuthChecks(
         { ...HEALTHY, accessTokenAudience: ["https://api.internal/graph"] },
-        STAMP,
+        STAMP
       ),
-      "claude.auth.access-token-audience",
+      "claude.auth.access-token-audience"
     );
     expect(finding.status).toBe("informational");
     expect(finding.class).toBe("manual-review");
@@ -766,8 +793,10 @@ describe("the JWT audience is evidence, never a verdict", () => {
 
   it("is not applicable when there was no JWT to read", () => {
     expect(
-      byId(runClaudeAuthChecks(HEALTHY, STAMP), "claude.auth.access-token-audience")
-        .status,
+      byId(
+        runClaudeAuthChecks(HEALTHY, STAMP),
+        "claude.auth.access-token-audience"
+      ).status
     ).toBe("not-applicable");
   });
 });
@@ -780,7 +809,7 @@ describe("capturing the resource indicators a flow actually sent", () => {
       resourceIndicatorsFrom({
         authorizationUrl: `https://auth.example.com/authorize?client_id=abc&resource=${encodeURIComponent(TARGET)}&state=xyz`,
         tokenRequestBody: `grant_type=authorization_code&code=c&resource=${encodeURIComponent(TARGET)}`,
-      }),
+      })
     ).toEqual({ authorize: TARGET, token: TARGET });
   });
 
@@ -792,10 +821,10 @@ describe("capturing the resource indicators a flow actually sent", () => {
     expect(
       resourceIndicatorsFrom({
         tokenRequestBody: new URLSearchParams({ resource: TARGET }),
-      }),
+      })
     ).toEqual(expected);
     expect(
-      resourceIndicatorsFrom({ tokenRequestBody: { resource: TARGET } }),
+      resourceIndicatorsFrom({ tokenRequestBody: { resource: TARGET } })
     ).toEqual(expected);
   });
 
@@ -807,7 +836,7 @@ describe("capturing the resource indicators a flow actually sent", () => {
       resourceIndicatorsFrom({
         authorizationUrl: "https://auth.example.com/authorize?client_id=abc",
         tokenRequestBody: "grant_type=authorization_code&code=c",
-      }),
+      })
     ).toBeUndefined();
     expect(resourceIndicatorsFrom({})).toBeUndefined();
   });
@@ -817,7 +846,7 @@ describe("capturing the resource indicators a flow actually sent", () => {
       resourceIndicatorsFrom({
         authorizationUrl: "not a url",
         tokenRequestBody: { resource: TARGET },
-      }),
+      })
     ).toEqual({ authorize: undefined, token: TARGET });
   });
 
@@ -828,9 +857,9 @@ describe("capturing the resource indicators a flow actually sent", () => {
     const finding = byId(
       runClaudeAuthChecks(
         { ...HEALTHY, enteredUrl: TARGET, resourceIndicatorsSent: captured },
-        STAMP,
+        STAMP
       ),
-      "claude.auth.rfc8707-resource-canonical",
+      "claude.auth.rfc8707-resource-canonical"
     );
     // Uppercased host and an explicit default port: a real value a real client
     // can send, and exactly what the canonical form exists to reject.

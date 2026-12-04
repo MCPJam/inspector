@@ -26,7 +26,7 @@ import type { ConformanceResult as OAuthConformanceResult } from "../src/oauth-c
 function check(
   id: string,
   status: OutcomeCheckLike["status"],
-  skipReason?: "not-applicable" | "could-not-run",
+  skipReason?: "not-applicable" | "could-not-run"
 ): OutcomeCheckLike {
   return {
     id,
@@ -40,7 +40,7 @@ function check(
 
 function passing(count: number): OutcomeCheckLike[] {
   return Array.from({ length: count }, (_, index) =>
-    check(`check-${index + 1}`, "passed"),
+    check(`check-${index + 1}`, "passed")
   );
 }
 
@@ -63,7 +63,7 @@ describe("computeConformanceScore", () => {
     const checks = [
       ...passing(11),
       ...Array.from({ length: 9 }, (_, index) =>
-        check(`oauth-${index + 1}`, "skipped", "not-applicable"),
+        check(`oauth-${index + 1}`, "skipped", "not-applicable")
       ),
     ];
     const score = computeConformanceScore(checks);
@@ -133,9 +133,9 @@ describe("computeConformanceScore", () => {
   it("scores a failed or incomplete run as the share that passed, advice aside", () => {
     const blocked = computeConformanceScore(
       Array.from({ length: 36 }, (_, index) =>
-        check(`unrun-${index}`, "skipped", "could-not-run"),
+        check(`unrun-${index}`, "skipped", "could-not-run")
       ),
-      [{ id: "advice", tier: "should" }],
+      [{ id: "advice", tier: "should" }]
     );
     expect(blocked.outcome).toBe("incomplete");
     expect(blocked.score).toBe(0);
@@ -147,7 +147,7 @@ describe("computeConformanceScore", () => {
         check("failed-2", "failed"),
         check("failed-3", "failed"),
       ],
-      [{ id: "advice", tier: "should" }],
+      [{ id: "advice", tier: "should" }]
     );
     expect(failing.score).toBe(88);
   });
@@ -216,7 +216,7 @@ describe("pooledConformanceScore", () => {
   it("sums counts so a small suite cannot drown inside a large one", () => {
     const protocol = computeConformanceScore(passing(30));
     const oauth = computeConformanceScore(
-      Array.from({ length: 9 }, (_, index) => check(`o-${index}`, "failed")),
+      Array.from({ length: 9 }, (_, index) => check(`o-${index}`, "failed"))
     );
 
     const pooled = pooledConformanceScore([protocol, oauth]);
@@ -265,14 +265,16 @@ describe("pooledConformanceScore", () => {
     // claiming 2025-11-25 for a pool containing versionless judgements would
     // overstate what was judged against.
     const versionless = computeConformanceScore(passing(2));
-    expect(pooledConformanceScore([a, versionless]).protocolVersion).toBeUndefined();
+    expect(
+      pooledConformanceScore([a, versionless]).protocolVersion
+    ).toBeUndefined();
 
     // A scoreless part constrains nothing — it judged nothing.
     const scoreless = computeConformanceScore([
       check("na", "skipped", "not-applicable"),
     ]);
     expect(pooledConformanceScore([a, scoreless]).protocolVersion).toBe(
-      "2025-11-25",
+      "2025-11-25"
     );
   });
 
@@ -284,10 +286,10 @@ describe("pooledConformanceScore", () => {
     const passed = computeConformanceScore(passing(1));
 
     expect(pooledConformanceScore([passed, incomplete]).outcome).toBe(
-      "incomplete",
+      "incomplete"
     );
     expect(pooledConformanceScore([passed, incomplete, failed]).outcome).toBe(
-      "failed",
+      "failed"
     );
   });
 });
@@ -325,8 +327,8 @@ describe("describeConformanceScore", () => {
       computeConformanceScore(
         [...passing(24), check("f1", "failed"), check("f2", "failed")],
         [{ id: "advice", tier: "should" }],
-        "2025-11-25",
-      ),
+        "2025-11-25"
+      )
     );
 
     expect(line).toBe(
@@ -336,7 +338,7 @@ describe("describeConformanceScore", () => {
 
   it("says why there is no number instead of inventing one", () => {
     const line = describeConformanceScore(
-      computeConformanceScore([check("a", "skipped", "not-applicable")]),
+      computeConformanceScore([check("a", "skipped", "not-applicable")])
     );
     expect(line).toBe("not scored — 0 applicable checks (1 not applicable)");
   });
@@ -344,7 +346,7 @@ describe("describeConformanceScore", () => {
 
 describe("suite adapters", () => {
   function protocolResult(
-    overrides: Partial<MCPConformanceResult> = {},
+    overrides: Partial<MCPConformanceResult> = {}
   ): MCPConformanceResult {
     return {
       passed: true,
@@ -405,7 +407,7 @@ describe("suite adapters", () => {
             message: "…",
           },
         ],
-      }),
+      })
     );
 
     expect(score.advisories).toEqual([
@@ -450,7 +452,7 @@ describe("suite adapters", () => {
             informational: true,
           },
         ],
-      }),
+      })
     );
 
     expect(score.advisories).toEqual([]);
@@ -491,7 +493,7 @@ describe("suite adapters", () => {
 
     expect(apps.advisories).toHaveLength(2);
     expect(apps.advisories.every((advisory) => advisory.tier === "may")).toBe(
-      true,
+      true
     );
     expect(apps.score).toBe(100);
 
@@ -560,7 +562,7 @@ describe("suite adapters", () => {
   });
 
   function oauthResult(
-    overrides: Partial<OAuthConformanceResult> = {},
+    overrides: Partial<OAuthConformanceResult> = {}
   ): OAuthConformanceResult {
     return {
       passed: true,
@@ -657,7 +659,7 @@ describe("suite adapters", () => {
           },
         ],
       }),
-      { unscoredCheckIds: ["oauth_token_format"] },
+      { unscoredCheckIds: ["oauth_token_format"] }
     );
     const pooled = pooledConformanceScore([flow, flow, flow]);
 
@@ -781,7 +783,7 @@ describe("suite adapters", () => {
 
   it("returns a scoreless result for a server without auth — OPTIONAL costs nothing", () => {
     const score = scoreFromOAuthResult(
-      oauthResult({ outcome: "not-applicable" }),
+      oauthResult({ outcome: "not-applicable" })
     );
 
     expect(score.score).toBeNull();

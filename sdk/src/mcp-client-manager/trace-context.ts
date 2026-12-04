@@ -66,7 +66,7 @@ export interface TraceContext {
  * send `traceparent` per tool call through `executeTool`'s `metadata`.
  */
 export type TraceContextProvider = (
-  serverId: string,
+  serverId: string
 ) => TraceContext | undefined;
 
 /** The `version-format` of a `traceparent`, decomposed. */
@@ -102,7 +102,7 @@ const ALL_ZERO_SPAN_ID = "0".repeat(16);
  * — no such version exists yet.
  */
 export function parseTraceparent(
-  value: string | undefined,
+  value: string | undefined
 ): ParsedTraceparent | undefined {
   if (typeof value !== "string") {
     return undefined;
@@ -138,7 +138,8 @@ export function isValidTraceparent(value: string | undefined): boolean {
 const TRACESTATE_MAX_MEMBERS = 32;
 const TRACESTATE_KEY_RE =
   /^(?:[a-z][a-z0-9_\-*/]{0,255}|[a-z0-9][a-z0-9_\-*/]{0,240}@[a-z][a-z0-9_\-*/]{0,13})$/;
-const TRACESTATE_VALUE_RE = /^[\x20-\x2b\x2d-\x3c\x3e-\x7e]{0,255}[\x21-\x2b\x2d-\x3c\x3e-\x7e]$/;
+const TRACESTATE_VALUE_RE =
+  /^[\x20-\x2b\x2d-\x3c\x3e-\x7e]{0,255}[\x21-\x2b\x2d-\x3c\x3e-\x7e]$/;
 
 /**
  * Whether `value` is a well-formed `tracestate` list. Empty members are
@@ -237,7 +238,7 @@ export function isValidBaggage(value: string | undefined): boolean {
  * mangled) loses the more important half.
  */
 export function sanitizeTraceContext(
-  candidate: TraceContext | undefined,
+  candidate: TraceContext | undefined
 ): TraceContext | undefined {
   if (!candidate || !isValidTraceparent(candidate.traceparent)) {
     return undefined;
@@ -260,7 +261,7 @@ export function sanitizeTraceContext(
  * as a bogus trace id in the UI.
  */
 export function extractTraceContext(
-  meta: Record<string, unknown> | undefined | null,
+  meta: Record<string, unknown> | undefined | null
 ): TraceContext | undefined {
   if (!meta || typeof meta !== "object") {
     return undefined;
@@ -282,7 +283,7 @@ export function extractTraceContext(
  * key with an empty string.
  */
 export function traceContextToMeta(
-  context: TraceContext,
+  context: TraceContext
 ): Record<string, string> {
   return {
     [TRACEPARENT_META_KEY]: context.traceparent,

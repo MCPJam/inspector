@@ -52,7 +52,10 @@ export type HandshakeFollowUp =
    */
   | { kind: "complete"; sessionId?: string };
 
-function header(headers: IncomingHttpHeaders, name: string): string | undefined {
+function header(
+  headers: IncomingHttpHeaders,
+  name: string
+): string | undefined {
   const value = headers[name];
   return Array.isArray(value) ? value[0] : value;
 }
@@ -65,7 +68,7 @@ function header(headers: IncomingHttpHeaders, name: string): string | undefined 
  */
 export function planHandshakeFollowUp(
   answer: InitializeAnswer,
-  requestedVersion: string,
+  requestedVersion: string
 ): HandshakeFollowUp {
   if (answer.statusCode < 200 || answer.statusCode >= 300) {
     return { kind: "none", reason: "refused" };
@@ -75,7 +78,7 @@ export function planHandshakeFollowUp(
   // The same decoder the other raw checks read their answers with.
   const body = decodeResponseBody(
     header(answer.headers, "content-type") ?? "",
-    answer.bodyText,
+    answer.bodyText
   );
   if (jsonRpcError(body) !== undefined) {
     return { kind: "none", reason: "error-answer", ...session };
@@ -86,7 +89,10 @@ export function planHandshakeFollowUp(
   }
 
   const answeredVersion = result.protocolVersion;
-  if (typeof answeredVersion === "string" && answeredVersion !== requestedVersion) {
+  if (
+    typeof answeredVersion === "string" &&
+    answeredVersion !== requestedVersion
+  ) {
     return { kind: "disconnect", ...session, answeredVersion };
   }
   return { kind: "complete", ...session };

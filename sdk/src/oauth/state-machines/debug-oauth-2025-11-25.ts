@@ -41,10 +41,7 @@ import {
   mergeHeadersForResourceMetadataRequest,
   normalizeHeaders,
 } from "./shared/headers.js";
-import {
-  generateRandomString,
-  generateCodeChallenge,
-} from "./shared/pkce.js";
+import { generateRandomString, generateCodeChallenge } from "./shared/pkce.js";
 import { buildResourceMetadataUrl } from "./shared/urls.js";
 import {
   AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER,
@@ -96,17 +93,14 @@ export type { OAuthFlowStep, OAuthFlowState };
 export { EMPTY_OAUTH_FLOW_STATE };
 
 // Configuration for creating the state machine (2025-11-25 specific)
-export interface DebugOAuthStateMachineConfig
-  extends BaseOAuthStateMachineConfig {
+export interface DebugOAuthStateMachineConfig extends BaseOAuthStateMachineConfig {
   registrationStrategy?: RegistrationStrategy2025_11_25; // cimd | dcr | preregistered
 }
 
-
 // Sequence-diagram previews must show the resource value the flow actually
 // sends (the decision persisted at PRM discovery), not the raw server URL.
-const previewResourceValue = (
-  flowState: OAuthFlowState,
-): string | undefined => resolveFlowResourceValue(flowState);
+const previewResourceValue = (flowState: OAuthFlowState): string | undefined =>
+  resolveFlowResourceValue(flowState);
 
 /**
  * Build the sequence of actions for the 2025-11-25 OAuth flow
@@ -176,10 +170,7 @@ export const createDebugOAuthStateMachine = (
   // MCP-leg protocol version: an emulated pinned client overrides both the
   // `MCP-Protocol-Version` header and the `initialize` body version; absent
   // emulation keeps today's exact values.
-  const mcpProtocolVersion = resolveEmulatedMcpVersion(
-    emulation,
-    "2025-11-25"
-  );
+  const mcpProtocolVersion = resolveEmulatedMcpVersion(emulation, "2025-11-25");
   const initializeProtocolVersion = resolveEmulatedMcpVersion(
     emulation,
     resolveInitializeProtocolVersion("2025-11-25")
@@ -199,9 +190,7 @@ export const createDebugOAuthStateMachine = (
   }
 
   if (registrationStrategy === "cimd" && !cimdClientId) {
-    throw new Error(
-      "Client ID metadata URL is required for CIMD registration",
-    );
+    throw new Error("Client ID metadata URL is required for CIMD registration");
   }
 
   if (registrationStrategy === "cimd") {
@@ -254,9 +243,10 @@ export const createDebugOAuthStateMachine = (
       resolvePreregisteredClientAuth(clientSecret);
     const preregInfo: Record<string, any> = {
       "Client ID": clientId,
-      "Client Secret": clientSecret || hasClientSecret
-        ? "Configured"
-        : "Not provided (public client)",
+      "Client Secret":
+        clientSecret || hasClientSecret
+          ? "Configured"
+          : "Not provided (public client)",
       "Token Auth Method": tokenEndpointAuthMethod,
       Note: note,
     };
@@ -270,7 +260,7 @@ export const createDebugOAuthStateMachine = (
         "received_client_credentials",
         "preregistered-fallback",
         "Pre-registered Client",
-        preregInfo,
+        preregInfo
       ),
     };
   };
@@ -360,7 +350,7 @@ export const createDebugOAuthStateMachine = (
                     clientName: "MCPJam Inspector",
                     clientVersion: "1.0.0",
                     id: 1,
-                  }),
+                  })
                 ),
               });
 
@@ -394,10 +384,10 @@ export const createDebugOAuthStateMachine = (
                 const wwwAuthenticateHeader =
                   response.headers["www-authenticate"];
                 const challengeParams = parseBearerAuthenticateParameters(
-                  wwwAuthenticateHeader,
+                  wwwAuthenticateHeader
                 );
                 const challengedScopes = parseScopeString(
-                  challengeParams.scope,
+                  challengeParams.scope
                 );
 
                 // Add info log for WWW-Authenticate header
@@ -422,7 +412,7 @@ export const createDebugOAuthStateMachine = (
                     state,
                     infoLogs,
                     "received_401_unauthorized",
-                    responseData,
+                    responseData
                   );
                 }
 
@@ -483,7 +473,7 @@ export const createDebugOAuthStateMachine = (
           case "received_401_unauthorized": {
             // Step 3: Extract resource metadata URL and prepare request
             const challengeParams = parseBearerAuthenticateParameters(
-              state.wwwAuthenticateHeader,
+              state.wwwAuthenticateHeader
             );
             // SEP-2350: a caller-supplied PRM URL (the step-up challenge's
             // `resource_metadata` hint) wins over the value re-derived from the
@@ -738,9 +728,7 @@ export const createDebugOAuthStateMachine = (
                 httpHistory: updatedHistory,
               });
 
-              throw new Error(
-                describeResourceMetadataRequestFailure(error)
-              );
+              throw new Error(describeResourceMetadataRequestFailure(error));
             }
             break;
 
@@ -857,9 +845,7 @@ export const createDebugOAuthStateMachine = (
 
             // Validate required AS metadata fields per RFC 8414
             if (!authServerMetadata.issuer) {
-              throw new Error(
-                AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER
-              );
+              throw new Error(AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER);
             }
             if (!authServerMetadata.authorization_endpoint) {
               throw new Error(
@@ -909,7 +895,7 @@ export const createDebugOAuthStateMachine = (
               authServerMetadata.code_challenge_methods_supported || [];
             const pkceNonConformance = describePkceMetadataNonConformance(
               supportedMethods,
-              "2025-11-25",
+              "2025-11-25"
             );
 
             // The response card already shows the complete metadata document.
@@ -932,7 +918,10 @@ export const createDebugOAuthStateMachine = (
               // Fail closed unless the caller explicitly asked to observe a
               // nonconforming server. Continuing without S256 is a silent PKCE
               // downgrade, and the downgrade is invisible on the wire.
-              if (strictConformance || requiredMetadataEnforcement !== "observe") {
+              if (
+                strictConformance ||
+                requiredMetadataEnforcement !== "observe"
+              ) {
                 updateState({
                   lastResponse: authServerResponseData,
                   httpHistory: updatedHistoryFinal,
@@ -1028,9 +1017,10 @@ export const createDebugOAuthStateMachine = (
               // Add info log for pre-registered client
               const preregInfo: Record<string, any> = {
                 "Client ID": clientId,
-                "Client Secret": clientSecret || hasClientSecret
-                  ? "Configured"
-                  : "Not provided (public client)",
+                "Client Secret":
+                  clientSecret || hasClientSecret
+                    ? "Configured"
+                    : "Not provided (public client)",
                 "Token Auth Method": tokenEndpointAuthMethod,
                 Note: "Using pre-registered client credentials from server config (skipped DCR)",
               };
@@ -1065,14 +1055,16 @@ export const createDebugOAuthStateMachine = (
                 supportedScopes: scopesSupported,
               });
 
-              const registrationRequest = buildDynamicClientRegistrationRequest({
-                registrationEndpoint:
-                  state.authorizationServerMetadata.registration_endpoint,
-                redirectUri,
-                dynamicRegistrationDefaults,
-                scope: requestedScopeValue,
-                customHeaders,
-              });
+              const registrationRequest = buildDynamicClientRegistrationRequest(
+                {
+                  registrationEndpoint:
+                    state.authorizationServerMetadata.registration_endpoint,
+                  redirectUri,
+                  dynamicRegistrationDefaults,
+                  scope: requestedScopeValue,
+                  customHeaders,
+                }
+              );
 
               // Update state with the request
               updateState({
@@ -1102,10 +1094,9 @@ export const createDebugOAuthStateMachine = (
                 return;
               }
 
-              const fallbackClient =
-                await loadFallbackPreregisteredClient(
-                  "Authorization server did not advertise registration_endpoint; using pre-registered client credentials.",
-                );
+              const fallbackClient = await loadFallbackPreregisteredClient(
+                "Authorization server did not advertise registration_endpoint; using pre-registered client credentials."
+              );
 
               if (!fallbackClient) {
                 updateState({
@@ -1119,8 +1110,7 @@ export const createDebugOAuthStateMachine = (
                 currentStep: "received_client_credentials",
                 clientId: fallbackClient.clientId,
                 clientSecret: fallbackClient.clientSecret,
-                tokenEndpointAuthMethod:
-                  fallbackClient.tokenEndpointAuthMethod,
+                tokenEndpointAuthMethod: fallbackClient.tokenEndpointAuthMethod,
                 infoLogs: fallbackClient.infoLogs,
                 error: undefined,
                 isInitiatingAuth: false,
@@ -1161,7 +1151,7 @@ export const createDebugOAuthStateMachine = (
                 }
 
                 const fallbackClient = await loadFallbackPreregisteredClient(
-                  dcr.fallbackNote,
+                  dcr.fallbackNote
                 );
 
                 if (!fallbackClient) {
@@ -1214,7 +1204,7 @@ export const createDebugOAuthStateMachine = (
                 clientId: dcr.credentials.clientId,
                 clientSecret: dcr.credentials.clientSecret,
                 tokenEndpointAuthMethod: normalizeRegisteredClientAuthMethod(
-                  dcr.clientInfo,
+                  dcr.clientInfo
                 ),
                 lastResponse: dcr.response,
                 httpHistory: dcr.httpHistory,
@@ -1910,7 +1900,7 @@ export const createDebugOAuthStateMachine = (
                     clientName: "MCPJam Inspector",
                     clientVersion: "1.0.0",
                     id: 2,
-                  }),
+                  })
                 ),
               });
 

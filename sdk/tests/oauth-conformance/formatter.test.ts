@@ -18,7 +18,7 @@ function withOutcome(result: ConformanceResult): ConformanceResult {
 }
 
 function createPassingResult(
-  overrides: Partial<ConformanceResult> = {},
+  overrides: Partial<ConformanceResult> = {}
 ): ConformanceResult {
   return withOutcome({
     passed: true,
@@ -45,7 +45,7 @@ function createPassingResult(
 }
 
 function createHtmlFailureResult(
-  overrides: Partial<ConformanceResult> = {},
+  overrides: Partial<ConformanceResult> = {}
 ): ConformanceResult {
   return withOutcome({
     passed: false,
@@ -151,15 +151,15 @@ describe("OAuth conformance human formatter", () => {
     expect(output).toContain("Step: received_authorization_code");
     expect(output).toContain("HTTP: 200 OK");
     expect(output).toContain(
-      "URL: https://auth.example.com/authorize?client_id=test-client",
+      "URL: https://auth.example.com/authorize?client_id=test-client"
     );
     expect(output).toContain("Content-Type: text/html; charset=utf-8");
     expect(output).toContain("Page title: Log in - Example");
     expect(output).toContain(
-      "Snippet: Welcome back Please sign in to continue to Example. Continue with Google",
+      "Snippet: Welcome back Please sign in to continue to Example. Continue with Google"
     );
     expect(output).toContain(
-      "Hint: Authorization endpoint returned an HTML login page instead of redirecting back to the callback URL.",
+      "Hint: Authorization endpoint returned an HTML login page instead of redirecting back to the callback URL."
     );
     expect(output).not.toContain("<html>");
     expect(output).not.toContain("window.__BOOT__");
@@ -197,10 +197,10 @@ describe("OAuth conformance human formatter", () => {
     const output = formatOAuthConformanceHuman(result);
 
     expect(output).toContain(
-      "listTools: FAIL — Server disconnected unexpectedly",
+      "listTools: FAIL — Server disconnected unexpectedly"
     );
     expect(output).toContain(
-      "callTool(execute_sql): FAIL — Tool returned error: invalid query",
+      "callTool(execute_sql): FAIL — Tool returned error: invalid query"
     );
   });
 
@@ -252,7 +252,7 @@ describe("OAuth conformance human formatter", () => {
 
     expect(output).toContain("Step: oauth_dcr_http_redirect_uri");
     expect(output).toContain(
-      "Evidence: Registered redirect_uri http://evil.example/callback was accepted and returned client_id evil-client.",
+      "Evidence: Registered redirect_uri http://evil.example/callback was accepted and returned client_id evil-client."
     );
   });
 
@@ -386,8 +386,6 @@ describe("OAuth conformance suite human formatter", () => {
 
     expect(output).toContain("[flow-verify]");
     expect(output).toContain("Verification");
-    expect(output).toContain(
-      "listTools: FAIL — MCP server closed connection",
-    );
+    expect(output).toContain("listTools: FAIL — MCP server closed connection");
   });
 });

@@ -19,13 +19,25 @@ describe("provider call identity", () => {
     };
     const usage = { inputTokens: { total: 1 }, outputTokens: { total: 1 } };
     const finishReason = { unified: "stop" as const, raw: undefined };
-    const model = withUniqueToolCallIds(new MockLanguageModelV4({
-      doGenerate: async () => ({ content: [lateResult], usage, finishReason, warnings: [] }),
-      doStream: async () => ({
-        stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([lateResult]),
+    const model = withUniqueToolCallIds(
+      new MockLanguageModelV4({
+        doGenerate: async () => ({
+          content: [lateResult],
+          usage,
+          finishReason,
+          warnings: [],
+        }),
+        doStream: async () => ({
+          stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
+            lateResult,
+          ]),
+        }),
       }),
-    }), [{ role: "assistant", content: [{ ...call, input: {} }] }]);
-    expect((await model.doGenerate({ prompt: [] })).content).toEqual([lateResult]);
+      [{ role: "assistant", content: [{ ...call, input: {} }] }]
+    );
+    expect((await model.doGenerate({ prompt: [] })).content).toEqual([
+      lateResult,
+    ]);
     const reader = (await model.doStream({ prompt: [] })).stream.getReader();
     expect((await reader.read()).value).toEqual(lateResult);
   });

@@ -111,18 +111,21 @@ export class EventsCoordinator {
 
   /** Perform the next lifecycle transition for `record`. */
   async step(record: SubscriptionRecord): Promise<StepOutcome> {
-    if (record.desiredState === "removed") return stepRemoval(this.context(), record);
+    if (record.desiredState === "removed")
+      return stepRemoval(this.context(), record);
     // A terminal observed state waits for the USER (reauthorize, resubscribe),
     // never for a timer: these are exactly the states that must not be
     // retried forever.
     if (
       record.observedState === "paused_auth" ||
       record.observedState === "terminated" ||
-      (record.observedState === "error" && record.lastError?.retryable === false)
+      (record.observedState === "error" &&
+        record.lastError?.retryable === false)
     ) {
       return this.idle();
     }
-    if (record.desiredState === "paused") return stepPause(this.context(), record);
+    if (record.desiredState === "paused")
+      return stepPause(this.context(), record);
     switch (record.mode) {
       case "webhook":
         return this.stepWebhook(record);
@@ -195,7 +198,8 @@ export class EventsCoordinator {
       };
     }
     const backoff =
-      failure.kind === "inbox_backpressure" && error instanceof InboxBackpressureError
+      failure.kind === "inbox_backpressure" &&
+      error instanceof InboxBackpressureError
         ? Math.max(error.retryAfterMs, BASE_BACKOFF_MS)
         : computeBackoffMs(failures, this.options.maxBackoffMs);
     return {
@@ -422,7 +426,9 @@ export class EventsCoordinator {
           name: record.eventName,
           arguments: record.arguments,
           cursor,
-          ...(record.maxAgeMs !== undefined ? { maxAgeMs: record.maxAgeMs } : {}),
+          ...(record.maxAgeMs !== undefined
+            ? { maxAgeMs: record.maxAgeMs }
+            : {}),
           ...(this.options.maxEventsPerPoll !== undefined
             ? { maxEvents: this.options.maxEventsPerPoll }
             : {}),

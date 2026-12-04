@@ -177,7 +177,10 @@ function paginatedPage<T>(
     return { items, nextCursor: "page-1" };
   }
 
-  return { items, nextCursor: isLastPage ? undefined : `page-${pageIndex + 1}` };
+  return {
+    items,
+    nextCursor: isLastPage ? undefined : `page-${pageIndex + 1}`,
+  };
 }
 
 function parsePageCursor(cursor: string): number {
@@ -230,10 +233,13 @@ function buildItems() {
     name: `resource-${i}`,
     mimeType: "text/plain",
   }));
-  const resourceTemplates = Array.from({ length: FIXTURE_TOTAL_ITEMS }, (_, i) => ({
-    name: `template-${i}`,
-    uriTemplate: `test://template/${i}/{id}`,
-  }));
+  const resourceTemplates = Array.from(
+    { length: FIXTURE_TOTAL_ITEMS },
+    (_, i) => ({
+      name: `template-${i}`,
+      uriTemplate: `test://template/${i}/{id}`,
+    })
+  );
   return { tools, prompts, resources, resourceTemplates };
 }
 
@@ -273,7 +279,13 @@ export function buildMultiPageFixtureServer(
 
   const { tools, prompts, resources, resourceTemplates } = buildItems();
   if (options.duplicateToolName) tools[1].name = tools[0].name;
-  if (options.declareOutputSchema) Object.assign(tools[0], { outputSchema: { type: "object", properties: { value: { type: "string" } } } });
+  if (options.declareOutputSchema)
+    Object.assign(tools[0], {
+      outputSchema: {
+        type: "object",
+        properties: { value: { type: "string" } },
+      },
+    });
 
   if (caps.tools) {
     const baseTools = options.listSlowTool
@@ -367,7 +379,12 @@ export function buildMultiPageFixtureServer(
       if (name === "echo" || name.startsWith("tool-")) {
         return {
           content: [
-            { type: "text", text: String(request.params.arguments?.message ?? `called ${name}`) },
+            {
+              type: "text",
+              text: String(
+                request.params.arguments?.message ?? `called ${name}`
+              ),
+            },
           ],
         };
       }
@@ -377,7 +394,11 @@ export function buildMultiPageFixtureServer(
 
   if (caps.resources) {
     server.setRequestHandler("resources/list", (request: any) => {
-      const { items, nextCursor } = paginatedPage(resources, request?.params?.cursor, options);
+      const { items, nextCursor } = paginatedPage(
+        resources,
+        request?.params?.cursor,
+        options
+      );
       return { resources: items, nextCursor };
     });
 
@@ -399,7 +420,11 @@ export function buildMultiPageFixtureServer(
 
   if (caps.prompts) {
     server.setRequestHandler("prompts/list", (request: any) => {
-      const { items, nextCursor } = paginatedPage(prompts, request?.params?.cursor, options);
+      const { items, nextCursor } = paginatedPage(
+        prompts,
+        request?.params?.cursor,
+        options
+      );
       return { prompts: items, nextCursor };
     });
   }
@@ -417,7 +442,9 @@ export function buildMultiPageFixtureServer(
 }
 
 /** A `createMcpHandler` bound to the fixture. Drive it with `handler.fetch(request)`. */
-export function createMultiPageFixtureHandler(options: MultiPageFixtureOptions = {}) {
+export function createMultiPageFixtureHandler(
+  options: MultiPageFixtureOptions = {}
+) {
   // Kept here, not in the server build: `createMcpHandler` builds a fresh
   // server for every request, so a count kept there would restart each time.
   const listings = { walks: 0 };
@@ -466,7 +493,9 @@ async function headerMismatchRejection(
   refuseEvery = false
 ): Promise<Response | undefined> {
   const isRequest = typeof Request !== "undefined" && input instanceof Request;
-  const headers = new Headers(isRequest ? (input as Request).headers : undefined);
+  const headers = new Headers(
+    isRequest ? (input as Request).headers : undefined
+  );
   if (init?.headers) {
     new Headers(init.headers).forEach((value, key) => headers.set(key, value));
   }
@@ -555,18 +584,23 @@ export async function serveMultiPageFixtureOnPort(
           options.refuseEveryParamHeader
         )
       : undefined;
-    return rejection ?? ((handler.fetch as any)(input, init) as Promise<Response>);
+    return (
+      rejection ?? ((handler.fetch as any)(input, init) as Promise<Response>)
+    );
   };
   const cap = createCapturingFetch(serve);
   const httpServer = http.createServer(
     toNodeHandler({ fetch: cap.fetch } as any)
   );
-  await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) =>
+    httpServer.listen(0, "127.0.0.1", resolve)
+  );
   const address = httpServer.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${address.port}/mcp`,
     exchanges: cap.exchanges,
     waitForToolCall,
-    close: () => new Promise<void>((resolve) => httpServer.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => httpServer.close(() => resolve())),
   };
 }

@@ -69,11 +69,7 @@ export {
   taskModeForSurface,
   surfaceMayDeclareTasks,
 } from "./tasks-policy.js";
-export type {
-  TasksPolicy,
-  TaskMode,
-  TaskSurface,
-} from "./tasks-policy.js";
+export type { TasksPolicy, TaskMode, TaskSurface } from "./tasks-policy.js";
 
 // A host's MCP Events support (`com.mcpjam/events`, MCPJam policy, never
 // advertised) and the modes a subscription may use. Browser-safe.

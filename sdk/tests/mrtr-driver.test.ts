@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  DialectAwareJsonSchemaValidator,
-} from "../src/mcp-client-manager/dialect-aware-json-schema-validator.js";
+import { DialectAwareJsonSchemaValidator } from "../src/mcp-client-manager/dialect-aware-json-schema-validator.js";
 import type { JsonSchemaType } from "@modelcontextprotocol/client";
 import {
   DEFAULT_MAX_MRTR_ROUNDS,
@@ -30,7 +28,9 @@ import {
  */
 
 // A form-mode elicitation request the client CAN fulfil.
-function formElicit(message: string): InputRequiredResult["inputRequests"][string] {
+function formElicit(
+  message: string
+): InputRequiredResult["inputRequests"][string] {
   return {
     method: "elicitation/create",
     params: {
@@ -46,7 +46,7 @@ function formElicit(message: string): InputRequiredResult["inputRequests"][strin
 
 function inputRequired(
   inputRequests: Record<string, unknown> | undefined,
-  requestState?: string,
+  requestState?: string
 ): InputRequiredResult {
   return {
     resultType: "input_required",
@@ -63,8 +63,10 @@ function scriptedSender(script: unknown[]): {
   sender: MrtrLegSender;
   requests: Array<{ method: MrtrMethod; params: Record<string, unknown> }>;
 } {
-  const requests: Array<{ method: MrtrMethod; params: Record<string, unknown> }> =
-    [];
+  const requests: Array<{
+    method: MrtrMethod;
+    params: Record<string, unknown>;
+  }> = [];
   let i = 0;
   const sender: MrtrLegSender = async (request) => {
     requests.push({ method: request.method, params: request.params });
@@ -80,7 +82,9 @@ const acceptAnswer = { action: "accept", content: { answer: "yes" } };
 
 describe("executeInputRequiredLeg — classification", () => {
   it("returns complete when the first result is not input_required", async () => {
-    const { sender } = scriptedSender([{ content: [{ type: "text", text: "ok" }] }]);
+    const { sender } = scriptedSender([
+      { content: [{ type: "text", text: "ok" }] },
+    ]);
     const state = initInputRequiredState({
       method: "tools/call",
       params: { name: "t", arguments: { a: 1 } },
@@ -159,7 +163,10 @@ describe("per-round replacement + requestState echo", () => {
     });
     expect(result).toEqual({ content: [{ type: "text", text: "done" }] });
     // The retry carries requestState but NO inputResponses.
-    expect(requests[1].params).toEqual({ uri: "res://x", requestState: "ONLY-STATE" });
+    expect(requests[1].params).toEqual({
+      uri: "res://x",
+      requestState: "ONLY-STATE",
+    });
     expect("inputResponses" in requests[1].params).toBe(false);
   });
 
@@ -223,7 +230,7 @@ describe("multi-input within one round", () => {
         params: { name: "t" },
         sender,
         collectInput,
-      }),
+      })
     ).rejects.toBeInstanceOf(MrtrUndeclaredInputError);
     expect(collectInput).not.toHaveBeenCalled();
   });
@@ -242,15 +249,18 @@ describe("undeclared methods and modes (Decision 8)", () => {
           params: { name: "t" },
           sender,
           collectInput: vi.fn(),
-        }),
+        })
       ).rejects.toBeInstanceOf(MrtrUndeclaredInputError);
-    },
+    }
   );
 
   it("rejects an undeclared elicitation mode", async () => {
     const { sender } = scriptedSender([
       inputRequired({
-        k: { method: "elicitation/create", params: { message: "m", mode: "voice" } },
+        k: {
+          method: "elicitation/create",
+          params: { message: "m", mode: "voice" },
+        },
       }),
     ]);
     await expect(
@@ -259,7 +269,7 @@ describe("undeclared methods and modes (Decision 8)", () => {
         params: { name: "t" },
         sender,
         collectInput: vi.fn(),
-      }),
+      })
     ).rejects.toBeInstanceOf(MrtrUnsupportedElicitationModeError);
   });
 
@@ -284,7 +294,7 @@ describe("undeclared methods and modes (Decision 8)", () => {
         sender,
         collectInput,
         supportedElicitationModes: ["form"],
-      }),
+      })
     ).rejects.toBeInstanceOf(MrtrUnsupportedElicitationModeError);
     // The round is rejected whole: nothing is ever surfaced for collection.
     expect(collectInput).not.toHaveBeenCalled();
@@ -322,9 +332,12 @@ describe("undeclared methods and modes (Decision 8)", () => {
   it("accepts url mode and absent mode (defaults to form)", () => {
     expect(() =>
       validateInputRequests({
-        u: { method: "elicitation/create", params: { message: "m", mode: "url", url: "https://x" } },
+        u: {
+          method: "elicitation/create",
+          params: { message: "m", mode: "url", url: "https://x" },
+        },
         f: formElicit("m"),
-      } as never),
+      } as never)
     ).not.toThrow();
   });
 });
@@ -339,7 +352,7 @@ describe("hostile / prototype-polluting server keys", () => {
         __proto__: formElicit("evil"),
         constructor: formElicit("evil2"),
         safe: formElicit("ok"),
-      }),
+      })
     ) as Record<string, unknown>;
     // Re-attach the two special keys as own props (JSON.stringify drops a
     // literal `__proto__`); this mirrors `JSON.parse('{"__proto__": …}')`.
@@ -379,7 +392,10 @@ describe("hostile / prototype-polluting server keys", () => {
 });
 
 describe("self-validation of accepted content (§12.1.11)", () => {
-  const strictValidator: ElicitationContentValidator = (requestedSchema, content) => {
+  const strictValidator: ElicitationContentValidator = (
+    requestedSchema,
+    content
+  ) => {
     const strict = new DialectAwareJsonSchemaValidator({
       onUnknownDialect: (d) => {
         throw new Error(`unsupported dialect ${d}`);
@@ -391,16 +407,20 @@ describe("self-validation of accepted content (§12.1.11)", () => {
   };
 
   it("rejects accepted content that violates requestedSchema", async () => {
-    const { sender } = scriptedSender([inputRequired({ q: formElicit("m") }, "S")]);
+    const { sender } = scriptedSender([
+      inputRequired({ q: formElicit("m") }, "S"),
+    ]);
     await expect(
       runInputRequiredOperation({
         method: "tools/call",
         params: { name: "t" },
         sender,
         // `answer` is required + must be a string; number fails.
-        collectInput: async () => ({ q: { action: "accept", content: { answer: 5 } } }),
+        collectInput: async () => ({
+          q: { action: "accept", content: { answer: 5 } },
+        }),
         validateContent: strictValidator,
-      }),
+      })
     ).rejects.toBeInstanceOf(MrtrInputValidationError);
   });
 
@@ -418,8 +438,12 @@ describe("self-validation of accepted content (§12.1.11)", () => {
     });
     // Decline is a RESPONSE, not an error — the retry carries it and the server
     // decides what to do.
-    expect(result).toEqual({ content: [{ type: "text", text: "declined-path" }] });
-    expect(requests[1].params.inputResponses).toEqual({ q: { action: "decline" } });
+    expect(result).toEqual({
+      content: [{ type: "text", text: "declined-path" }],
+    });
+    expect(requests[1].params.inputResponses).toEqual({
+      q: { action: "decline" },
+    });
   });
 
   it("accepts cancel as a response too", async () => {
@@ -434,14 +458,18 @@ describe("self-validation of accepted content (§12.1.11)", () => {
       collectInput: async () => ({ q: { action: "cancel" } }),
       validateContent: strictValidator,
     });
-    expect(requests[1].params.inputResponses).toEqual({ q: { action: "cancel" } });
+    expect(requests[1].params.inputResponses).toEqual({
+      q: { action: "cancel" },
+    });
   });
 });
 
 describe("MCPJam-owned round cap", () => {
   it("throws the upstream InputRequiredRoundsExceeded shape after maxRounds retries", async () => {
     // Always input_required: never completes.
-    const script = Array.from({ length: 20 }, () => inputRequired({ q: formElicit("m") }, "S"));
+    const script = Array.from({ length: 20 }, () =>
+      inputRequired({ q: formElicit("m") }, "S")
+    );
     const { sender, requests } = scriptedSender(script);
     let error: unknown;
     await runInputRequiredOperation({
@@ -487,13 +515,15 @@ describe("abort windows", () => {
         sender,
         collectInput: vi.fn(),
         signal: controller.signal,
-      }),
+      })
     ).rejects.toMatchObject({ name: "AbortError" });
   });
 
   it("propagates an abort while pending (collectInput rejects)", async () => {
     const controller = new AbortController();
-    const { sender } = scriptedSender([inputRequired({ q: formElicit("m") }, "S")]);
+    const { sender } = scriptedSender([
+      inputRequired({ q: formElicit("m") }, "S"),
+    ]);
     const collectInput = vi.fn(async () => {
       controller.abort();
       const err = new Error("user aborted");
@@ -507,7 +537,7 @@ describe("abort windows", () => {
         sender,
         collectInput,
         signal: controller.signal,
-      }),
+      })
     ).rejects.toMatchObject({ name: "AbortError" });
   });
 });
@@ -537,7 +567,7 @@ describe("entry methods + original params + resume", () => {
           expect(req.params[k]).toEqual(v);
         }
       }
-    },
+    }
   );
 
   it("resumeInputRequiredOperation runs one retry leg from a suspended state", async () => {
@@ -546,7 +576,10 @@ describe("entry methods + original params + resume", () => {
       inputRequired({ q: formElicit("m") }, "S"),
       { content: [{ type: "text", text: "resumed" }] },
     ]);
-    const state = initInputRequiredState({ method: "tools/call", params: { name: "t" } });
+    const state = initInputRequiredState({
+      method: "tools/call",
+      params: { name: "t" },
+    });
     const first = await executeInputRequiredLeg({ sender, state });
     expect(first.status).toBe("input_required");
     if (first.status !== "input_required") return;
@@ -557,11 +590,13 @@ describe("entry methods + original params + resume", () => {
       { requestWithSchema: (() => {}) as never },
       first.state,
       { q: acceptAnswer },
-      { sender },
+      { sender }
     );
     expect(resumed.status).toBe("complete");
     if (resumed.status === "complete") {
-      expect(resumed.result).toEqual({ content: [{ type: "text", text: "resumed" }] });
+      expect(resumed.result).toEqual({
+        content: [{ type: "text", text: "resumed" }],
+      });
     }
   });
 });
@@ -571,7 +606,10 @@ describe("makeRequestWithSchemaLegSender", () => {
     const requestWithSchema = vi.fn().mockResolvedValue({ ok: true });
     const sender = makeRequestWithSchemaLegSender({ requestWithSchema });
     const signal = new AbortController().signal;
-    await sender({ method: "tools/call", params: { name: "t" } }, { round: 0, signal });
+    await sender(
+      { method: "tools/call", params: { name: "t" } },
+      { round: 0, signal }
+    );
     expect(requestWithSchema).toHaveBeenCalledTimes(1);
     const [req, schema, options] = requestWithSchema.mock.calls[0];
     expect(req).toEqual({ method: "tools/call", params: { name: "t" } });

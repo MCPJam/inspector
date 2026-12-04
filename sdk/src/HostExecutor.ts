@@ -77,7 +77,8 @@ export interface HostExecutor {
    * was constructed from a `Host`. Optional because callers can also build
    * an executor without supplying a `Host` (legacy explicit-config path).
    */
-  getHostSnapshot?(): import("./host-config/public-types.js").HostJson | undefined;
+  getHostSnapshot?():
+    import("./host-config/public-types.js").HostJson | undefined;
   /**
    * Returns replay configs for the executor's attached MCP servers.
    * Optional — `HostRunner` and `HostRuntime` expose it when their

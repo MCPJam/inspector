@@ -26,11 +26,7 @@ export const PLUGIN_FEATURES = [
 ] as const;
 export type PluginFeature = (typeof PLUGIN_FEATURES)[number];
 export type PluginCapabilityStatus =
-  | "supported"
-  | "degraded"
-  | "blocked"
-  | "unsupported"
-  | "unimplemented";
+  "supported" | "degraded" | "blocked" | "unsupported" | "unimplemented";
 export type PluginService =
   | "authorized-invocation"
   | "thread-turn"

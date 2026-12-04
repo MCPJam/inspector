@@ -17,7 +17,7 @@ export interface ConformanceRunReporter {
   start(): Promise<ReportConformanceRunOutput>;
   recordSuite(
     suiteKind: ConformanceSuiteKind,
-    report: ConformanceReport,
+    report: ConformanceReport
   ): Promise<void>;
   finalize(): Promise<ReportConformanceRunOutput>;
 }
@@ -27,7 +27,7 @@ export function createConformanceRunReporter(
     ConformanceRunReportV1,
     "requestedSuites" | "protocolVersion" | "engineVersion"
   >,
-  options: ReportConformanceRunOptions = {},
+  options: ReportConformanceRunOptions = {}
 ): ConformanceRunReporter {
   let started: ReportConformanceRunOutput | null = null;
   return {
@@ -41,7 +41,7 @@ export function createConformanceRunReporter(
         started.runId,
         suiteKind,
         report,
-        options,
+        options
       );
     },
     async finalize() {
@@ -51,7 +51,4 @@ export function createConformanceRunReporter(
   };
 }
 
-export {
-  reportConformanceRun,
-  reportConformanceRunSafely,
-};
+export { reportConformanceRun, reportConformanceRunSafely };

@@ -1,10 +1,7 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import {
-  McpServer,
-  ResourceTemplate,
-} from "@modelcontextprotocol/server";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import {
   NodeStreamableHTTPServerTransport,
   type EventId,
@@ -34,7 +31,7 @@ type ConformanceServerOptions = {
 
 function shouldOmitDescription(
   omittedNames: string[] | undefined,
-  name: string,
+  name: string
 ): boolean {
   return omittedNames?.includes(name) ?? false;
 }
@@ -47,7 +44,10 @@ function parseHostHeader(value: string): string {
   }
 }
 
-function isLocalHeaderValue(value: string | undefined, type: "host" | "origin"): boolean {
+function isLocalHeaderValue(
+  value: string | undefined,
+  type: "host" | "origin"
+): boolean {
   if (!value) {
     return true;
   }
@@ -118,11 +118,13 @@ function createEventStore() {
     },
     async replayEventsAfter(
       lastEventId: EventId,
-      { send }: { send: (eventId: EventId, message: unknown) => Promise<void> },
+      { send }: { send: (eventId: EventId, message: unknown) => Promise<void> }
     ): Promise<StreamId> {
       const streamId = String(lastEventId).split("::")[0];
       const replayableEvents = [...events.values()]
-        .filter((event) => event.streamId === streamId && event.eventId > lastEventId)
+        .filter(
+          (event) => event.streamId === streamId && event.eventId > lastEventId
+        )
         .sort((left, right) => left.eventId.localeCompare(right.eventId));
 
       for (const event of replayableEvents) {
@@ -139,8 +141,8 @@ function createEventStore() {
 function createMcpServer(
   options: ConformanceServerOptions,
   transportLookup: (
-    sessionId: string,
-  ) => NodeStreamableHTTPServerTransport | undefined,
+    sessionId: string
+  ) => NodeStreamableHTTPServerTransport | undefined
 ) {
   const omittedTools = new Set(options.omitTools ?? []);
   const omittedPrompts = new Set(options.omitPrompts ?? []);
@@ -163,18 +165,23 @@ function createMcpServer(
         ...(options.omitLogging ? {} : { logging: {} }),
         completions: options.omitCompletion ? undefined : {},
       },
-    },
+    }
   );
 
-  const sendLog = async (level: "debug" | "info" | "warning" | "error", data: string) => {
-    await server.server.notification({
-      method: "notifications/message",
-      params: {
-        level,
-        data,
-        logger: "mcpjam-conformance-test-server",
-      },
-    }).catch(() => undefined);
+  const sendLog = async (
+    level: "debug" | "info" | "warning" | "error",
+    data: string
+  ) => {
+    await server.server
+      .notification({
+        method: "notifications/message",
+        params: {
+          level,
+          data,
+          logger: "mcpjam-conformance-test-server",
+        },
+      })
+      .catch(() => undefined);
   };
 
   if (!omittedTools.has("test_simple_text")) {
@@ -183,7 +190,7 @@ function createMcpServer(
       {
         description: shouldOmitDescription(
           options.omitToolDescriptions,
-          "test_simple_text",
+          "test_simple_text"
         )
           ? undefined
           : "Returns a simple text response for conformance testing.",
@@ -196,7 +203,7 @@ function createMcpServer(
             text: "This is a simple text response for testing.",
           },
         ],
-      }),
+      })
     );
   }
 
@@ -206,7 +213,7 @@ function createMcpServer(
       {
         description: shouldOmitDescription(
           options.omitToolDescriptions,
-          "test_image_content",
+          "test_image_content"
         )
           ? undefined
           : "Returns image content for conformance testing.",
@@ -220,7 +227,7 @@ function createMcpServer(
             mimeType: "image/png",
           },
         ],
-      }),
+      })
     );
   }
 
@@ -230,7 +237,7 @@ function createMcpServer(
       {
         description: shouldOmitDescription(
           options.omitToolDescriptions,
-          "test_embedded_resource",
+          "test_embedded_resource"
         )
           ? undefined
           : "Returns embedded resource content for conformance testing.",
@@ -247,7 +254,7 @@ function createMcpServer(
             },
           },
         ],
-      }),
+      })
     );
   }
 
@@ -257,7 +264,7 @@ function createMcpServer(
       {
         description: shouldOmitDescription(
           options.omitToolDescriptions,
-          "test_multiple_content_types",
+          "test_multiple_content_types"
         )
           ? undefined
           : "Returns text, image, and resource content together.",
@@ -283,7 +290,7 @@ function createMcpServer(
             },
           },
         ],
-      }),
+      })
     );
   }
 
@@ -293,7 +300,7 @@ function createMcpServer(
       {
         description: shouldOmitDescription(
           options.omitToolDescriptions,
-          "test_tool_with_logging",
+          "test_tool_with_logging"
         )
           ? undefined
           : "Emits logging notifications during execution.",
@@ -332,7 +339,7 @@ function createMcpServer(
             },
           ],
         };
-      },
+      }
     );
   }
 
@@ -342,7 +349,7 @@ function createMcpServer(
       {
         description: shouldOmitDescription(
           options.omitToolDescriptions,
-          "test_tool_with_progress",
+          "test_tool_with_progress"
         )
           ? undefined
           : "Emits progress notifications during execution.",
@@ -375,7 +382,7 @@ function createMcpServer(
             },
           ],
         };
-      },
+      }
     );
   }
 
@@ -385,7 +392,7 @@ function createMcpServer(
       {
         description: shouldOmitDescription(
           options.omitToolDescriptions,
-          "test_error_handling",
+          "test_error_handling"
         )
           ? undefined
           : "Returns a tool error for conformance testing.",
@@ -393,7 +400,7 @@ function createMcpServer(
       },
       async () => {
         throw new Error("This tool intentionally returns an error for testing");
-      },
+      }
     );
   }
 
@@ -403,7 +410,7 @@ function createMcpServer(
       {
         description: shouldOmitDescription(
           options.omitToolDescriptions,
-          "test_reconnection",
+          "test_reconnection"
         )
           ? undefined
           : "Closes the SSE stream and relies on reconnection to resume.",
@@ -412,9 +419,9 @@ function createMcpServer(
       async (_args, { sessionId, requestId }) => {
         const transport = sessionId ? transportLookup(sessionId) : undefined;
         if (transport && requestId) {
-          (transport as { closeSSEStream?: (id: unknown) => void }).closeSSEStream?.(
-            requestId,
-          );
+          (
+            transport as { closeSSEStream?: (id: unknown) => void }
+          ).closeSSEStream?.(requestId);
         }
 
         await new Promise((resolve) => setTimeout(resolve, 100));
@@ -427,7 +434,7 @@ function createMcpServer(
             },
           ],
         };
-      },
+      }
     );
   }
 
@@ -448,7 +455,7 @@ function createMcpServer(
             text: "This is the content of the static text resource.",
           },
         ],
-      }),
+      })
     );
   }
 
@@ -458,7 +465,7 @@ function createMcpServer(
       {
         description: shouldOmitDescription(
           options.omitToolDescriptions,
-          CONFORMANCE_UI_TOOL_NAME,
+          CONFORMANCE_UI_TOOL_NAME
         )
           ? undefined
           : "Returns dashboard data and advertises an MCP Apps HTML resource.",
@@ -479,11 +486,9 @@ function createMcpServer(
         ],
         structuredContent: {
           status: "ready",
-          cards: [
-            { id: "summary", label: "Summary", value: 42 },
-          ],
+          cards: [{ id: "summary", label: "Summary", value: 42 }],
         },
-      }),
+      })
     );
   }
 
@@ -504,7 +509,7 @@ function createMcpServer(
             blob: TEST_IMAGE_BASE64,
           },
         ],
-      }),
+      })
     );
   }
 
@@ -531,7 +536,7 @@ function createMcpServer(
             }),
           },
         ],
-      }),
+      })
     );
   }
 
@@ -552,7 +557,7 @@ function createMcpServer(
             text: watchedResourceContent,
           },
         ],
-      }),
+      })
     );
   }
 
@@ -600,7 +605,7 @@ function createMcpServer(
             },
           },
         ],
-      }),
+      })
     );
   }
 
@@ -611,7 +616,7 @@ function createMcpServer(
         title: "Simple Prompt",
         description: shouldOmitDescription(
           options.omitPromptDescriptions,
-          "test_simple_prompt",
+          "test_simple_prompt"
         )
           ? undefined
           : "A simple prompt without arguments.",
@@ -626,7 +631,7 @@ function createMcpServer(
             },
           },
         ],
-      }),
+      })
     );
   }
 
@@ -637,7 +642,7 @@ function createMcpServer(
         title: "Prompt With Arguments",
         description: shouldOmitDescription(
           options.omitPromptDescriptions,
-          "test_prompt_with_arguments",
+          "test_prompt_with_arguments"
         )
           ? undefined
           : "A prompt that substitutes provided arguments.",
@@ -656,7 +661,7 @@ function createMcpServer(
             },
           },
         ],
-      }),
+      })
     );
   }
 
@@ -667,7 +672,7 @@ function createMcpServer(
         title: "Prompt With Embedded Resource",
         description: shouldOmitDescription(
           options.omitPromptDescriptions,
-          "test_prompt_with_embedded_resource",
+          "test_prompt_with_embedded_resource"
         )
           ? undefined
           : "A prompt that includes resource content.",
@@ -696,7 +701,7 @@ function createMcpServer(
             },
           },
         ],
-      }),
+      })
     );
   }
 
@@ -707,7 +712,7 @@ function createMcpServer(
         title: "Prompt With Image",
         description: shouldOmitDescription(
           options.omitPromptDescriptions,
-          "test_prompt_with_image",
+          "test_prompt_with_image"
         )
           ? undefined
           : "A prompt that includes image content.",
@@ -730,7 +735,7 @@ function createMcpServer(
             },
           },
         ],
-      }),
+      })
     );
   }
 
@@ -740,16 +745,19 @@ function createMcpServer(
       resourceSubscriptions.add(request.params.uri);
       await sendLog("info", `Subscribed to resource: ${request.params.uri}`);
       return {};
-    },
+    }
   );
 
   server.server.setRequestHandler(
     "resources/unsubscribe",
     async (request: any) => {
       resourceSubscriptions.delete(request.params.uri);
-      await sendLog("info", `Unsubscribed from resource: ${request.params.uri}`);
+      await sendLog(
+        "info",
+        `Unsubscribed from resource: ${request.params.uri}`
+      );
       return {};
-    },
+    }
   );
 
   if (!options.omitLogging) {
@@ -758,28 +766,25 @@ function createMcpServer(
       async (request: any) => {
         await sendLog("info", `Log level set to: ${request.params.level}`);
         return {};
-      },
+      }
     );
   }
 
   if (!options.omitCompletion) {
-    server.server.setRequestHandler(
-      "completion/complete",
-      async () => ({
-        completion: {
-          values: ["paris", "park", "party"],
-          total: 3,
-          hasMore: false,
-        },
-      }),
-    );
+    server.server.setRequestHandler("completion/complete", async () => ({
+      completion: {
+        values: ["paris", "park", "party"],
+        total: 3,
+        hasMore: false,
+      },
+    }));
   }
 
   return server;
 }
 
 export async function startConformanceMockServer(
-  options: ConformanceServerOptions = {},
+  options: ConformanceServerOptions = {}
 ): Promise<{ server: http.Server; url: string; stop: () => Promise<void> }> {
   const transports = new Map<string, NodeStreamableHTTPServerTransport>();
   const servers = new Map<string, McpServer>();
@@ -795,7 +800,7 @@ export async function startConformanceMockServer(
             message: "Rejected request with invalid Host or Origin header",
           },
           id: null,
-        }),
+        })
       );
       return;
     }
@@ -838,7 +843,7 @@ export async function startConformanceMockServer(
         if (!sessionId && isInitializeRequest(body)) {
           let transport!: NodeStreamableHTTPServerTransport;
           const server = createMcpServer(options, (lookupSessionId) =>
-            transports.get(lookupSessionId),
+            transports.get(lookupSessionId)
           );
 
           transport = new NodeStreamableHTTPServerTransport({
@@ -878,7 +883,7 @@ export async function startConformanceMockServer(
             // `["string","integer"]`, with no null branch. The wire-schema
             // check caught this fixture doing it.
             id: requestId(body),
-          }),
+          })
         );
         return;
       }
@@ -909,10 +914,12 @@ export async function startConformanceMockServer(
             error: {
               code: -32603,
               message:
-                error instanceof Error ? error.message : "Internal server error",
+                error instanceof Error
+                  ? error.message
+                  : "Internal server error",
             },
             id: null,
-          }),
+          })
         );
       }
     }

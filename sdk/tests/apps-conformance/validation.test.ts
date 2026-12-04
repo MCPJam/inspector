@@ -6,9 +6,13 @@ import { normalizeMCPAppsConformanceConfig } from "../../src/apps-conformance/va
 
 describe("normalizeMCPAppsConformanceConfig", () => {
   it("drops retired selections without expanding them to all checks", () => {
-    const normalize = (checkIds: ("ui-tools-present" | "ui-tool-metadata-valid")[]) =>
+    const normalize = (
+      checkIds: ("ui-tools-present" | "ui-tool-metadata-valid")[]
+    ) =>
       normalizeMCPAppsConformanceConfig({ command: "echo", checkIds }).checkIds;
-    expect(normalize(["ui-tools-present", "ui-tool-metadata-valid"])).toEqual(["ui-tool-metadata-valid"]);
+    expect(normalize(["ui-tools-present", "ui-tool-metadata-valid"])).toEqual([
+      "ui-tool-metadata-valid",
+    ]);
     expect(normalize(["ui-tools-present"])).toEqual([]);
   });
 
@@ -29,9 +33,8 @@ describe("normalizeMCPAppsConformanceConfig", () => {
       },
     });
     expect(
-      (
-        normalized.serverConfig.clientCapabilities as Record<string, unknown>
-      ).extensions,
+      (normalized.serverConfig.clientCapabilities as Record<string, unknown>)
+        .extensions
     ).toEqual({
       [MCP_UI_EXTENSION_ID]: {
         mimeTypes: [MCP_UI_RESOURCE_MIME_TYPE],

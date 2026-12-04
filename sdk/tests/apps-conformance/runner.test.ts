@@ -22,7 +22,9 @@ describe("MCPAppsConformanceTest", () => {
 
       expect(result.passed).toBe(true);
       expect(result.checks).toHaveLength(MCP_APPS_CHECK_IDS.length);
-      expect(result.checks.every((check) => check.status === "passed")).toBe(true);
+      expect(result.checks.every((check) => check.status === "passed")).toBe(
+        true
+      );
       expect(result.categorySummary.tools.passed).toBe(1);
       expect(result.categorySummary.resources.passed).toBe(5);
       expect(result.discovery.uiToolCount).toBe(1);
@@ -46,7 +48,7 @@ describe("MCPAppsConformanceTest", () => {
 
       const result = await test.run();
       const statuses = Object.fromEntries(
-        result.checks.map((check) => [check.id, check.status]),
+        result.checks.map((check) => [check.id, check.status])
       );
 
       expect(result.passed).toBe(false);
@@ -162,7 +164,7 @@ describe("MCPAppsConformanceTest", () => {
               `${CONFORMANCE_UI_RESOURCE_URI} must return exactly one content entry from resources/read (got 2)`,
             ],
           }),
-        }),
+        })
       );
     } finally {
       withEphemeralClientSpy.mockRestore();

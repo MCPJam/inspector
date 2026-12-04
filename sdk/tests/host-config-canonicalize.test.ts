@@ -155,9 +155,9 @@ describe("canonicalizeHostConfigV2 — browserToolPolicy", () => {
     expect(await hash(base())).not.toBe(
       await hash(base({ browserToolPolicy: { mode: "allow_all" } }))
     );
-    expect(await hash(base({ browserToolPolicy: { mode: "allow_all" } }))).not.toBe(
-      await hash(base({ browserToolPolicy: { mode: "read_only" } }))
-    );
+    expect(
+      await hash(base({ browserToolPolicy: { mode: "allow_all" } }))
+    ).not.toBe(await hash(base({ browserToolPolicy: { mode: "read_only" } })));
   });
 
   it("hashes a widened origin allowlist differently from a narrow one", async () => {
@@ -349,7 +349,9 @@ describe("canonicalizeHostConfigV2 — browserToolPolicy", () => {
 
   it("refuses an `allowlist` mode that names nothing (it would mean everything)", () => {
     expect(() =>
-      canonicalizeHostConfigV2(base({ browserToolPolicy: { mode: "allowlist" } }))
+      canonicalizeHostConfigV2(
+        base({ browserToolPolicy: { mode: "allowlist" } })
+      )
     ).toThrow(/needs a non-empty originAllowlist or toolAllowlist/);
     expect(() =>
       canonicalizeHostConfigV2(
@@ -534,8 +536,9 @@ describe("canonicalizeHostConfigV2 — computer", () => {
   // other kind.
 
   it("accepts the runtime-minted ephemeral kind and preserves it", () => {
-    expect(canonicalizeHostConfigV2(base({ computer: ephemeral })).computer)
-      .toEqual({ kind: "ephemeral" });
+    expect(
+      canonicalizeHostConfigV2(base({ computer: ephemeral })).computer
+    ).toEqual({ kind: "ephemeral" });
   });
 
   it("hashes ephemeral distinctly from personal and from absent", async () => {
@@ -1187,9 +1190,7 @@ describe("canonicalizeHostConfigV2 — toolListChanged / toolResult probe fields
         },
       })
     );
-    const absentHash = await hash(
-      base({ mcpProfile: { profileVersion: 1 } })
-    );
+    const absentHash = await hash(base({ mcpProfile: { profileVersion: 1 } }));
     expect(emptyHash).toBe(absentHash);
   });
 

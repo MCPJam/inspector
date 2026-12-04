@@ -312,7 +312,9 @@ describe("availableBefore", () => {
       ordering: "messageOrder",
     });
     expect(availableBefore(earlierByMessage, laterByMessage)).toBe(true);
-    expect(availableBefore(laterInMessageOrderArrayFirst, laterByMessage)).toBe(true);
+    expect(availableBefore(laterInMessageOrderArrayFirst, laterByMessage)).toBe(
+      true
+    );
   });
 
   test("timed order compares settled against started, not indexes", () => {

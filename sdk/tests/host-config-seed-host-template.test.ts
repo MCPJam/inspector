@@ -186,9 +186,7 @@ describe("seedHostTemplate", () => {
         const serialized = JSON.parse(JSON.stringify(config));
         expect(serialized.progressiveToolDiscovery, id).toBe(expected);
         if (autoHosts.has(id)) {
-          expect(serialized, id).not.toHaveProperty(
-            "progressiveToolDiscovery"
-          );
+          expect(serialized, id).not.toHaveProperty("progressiveToolDiscovery");
         }
       }
     }

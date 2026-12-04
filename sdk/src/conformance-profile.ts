@@ -250,7 +250,7 @@ const PROFILES: Record<ConformanceProfileId, ConformanceProfile> = {
 };
 
 export function conformanceProfile(
-  id: ConformanceProfileId,
+  id: ConformanceProfileId
 ): ConformanceProfile {
   return PROFILES[id];
 }
@@ -282,9 +282,7 @@ function computeManifestDigest(profile: ConformanceProfile): string {
  */
 const digestCache = new WeakMap<ConformanceProfile, string>();
 
-export function conformanceProfileDigest(
-  profile: ConformanceProfile,
-): string {
+export function conformanceProfileDigest(profile: ConformanceProfile): string {
   const cached = digestCache.get(profile);
   if (cached !== undefined) {
     return cached;
@@ -345,7 +343,7 @@ export interface ProfileCheckLike {
  */
 export function partitionByProfile<T extends ProfileCheckLike>(
   checks: readonly T[],
-  profile: ConformanceProfile,
+  profile: ConformanceProfile
 ): { scored: T[]; pending: T[] } {
   const manifest = new Set<string>(profile.scored);
   const scored: T[] = [];
@@ -364,7 +362,7 @@ export function partitionByProfile<T extends ProfileCheckLike>(
  */
 export function partitionByStamp<T extends ProfileCheckLike>(
   checks: readonly T[],
-  stamp: Pick<ConformanceProfileStamp, "pendingCheckIds"> | undefined,
+  stamp: Pick<ConformanceProfileStamp, "pendingCheckIds"> | undefined
 ): { scored: T[]; pending: T[] } {
   if (!stamp || stamp.pendingCheckIds.length === 0) {
     return { scored: [...checks], pending: [] };

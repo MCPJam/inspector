@@ -22,7 +22,7 @@ vi.mock("node:dns", async () => {
   const lookup = ((
     hostname: string,
     options: unknown,
-    callback: (...args: unknown[]) => void,
+    callback: (...args: unknown[]) => void
   ) => {
     if (!hostname.endsWith(".internal.test")) {
       return actual.lookup(hostname, options as never, callback as never);
@@ -32,9 +32,8 @@ vi.mock("node:dns", async () => {
   return { ...actual, default: { ...actual, lookup }, lookup };
 });
 
-const { createPinnedStreamingFetch } = await import(
-  "../src/oauth/pinned-stream-fetch.js"
-);
+const { createPinnedStreamingFetch } =
+  await import("../src/oauth/pinned-stream-fetch.js");
 const { OAuthProxyError } = await import("../src/oauth-proxy-error.js");
 
 type Destination = { hostname: string; address?: string };
@@ -42,7 +41,7 @@ type Destination = { hostname: string; address?: string };
 const servers: http.Server[] = [];
 
 async function serve(
-  handler: http.RequestListener,
+  handler: http.RequestListener
 ): Promise<{ port: number; hits: string[] }> {
   const hits: string[] = [];
   const server = http.createServer((req, res) => {
@@ -61,8 +60,8 @@ afterEach(async () => {
         new Promise<void>((resolve) => {
           server.closeAllConnections?.();
           server.close(() => resolve());
-        }),
-    ),
+        })
+    )
   );
 });
 
@@ -74,7 +73,9 @@ const ok: http.RequestListener = (_req, res) => {
 describe("admitting private destinations one by one", () => {
   it("dials an admitted private literal in plaintext, with no loopback opt-in", async () => {
     const { port, hits } = await serve(ok);
-    const admit = vi.fn(({ hostname }: Destination) => hostname === "127.0.0.1");
+    const admit = vi.fn(
+      ({ hostname }: Destination) => hostname === "127.0.0.1"
+    );
 
     const response = await createPinnedStreamingFetch({
       admitPrivateDestination: admit,
@@ -90,17 +91,15 @@ describe("admitting private destinations one by one", () => {
 
     await expect(
       createPinnedStreamingFetch({ admitPrivateDestination: () => false })(
-        `http://127.0.0.1:${port}/mcp`,
-      ),
+        `http://127.0.0.1:${port}/mcp`
+      )
     ).rejects.toThrow(/private\/reserved host/);
     expect(hits).toEqual([]);
   });
 
   it("asks about each address a name resolved to, and pins the admitted one", async () => {
     const { port, hits } = await serve(ok);
-    const admit = vi.fn(
-      ({ address }: Destination) => address === "127.0.0.1",
-    );
+    const admit = vi.fn(({ address }: Destination) => address === "127.0.0.1");
 
     const response = await createPinnedStreamingFetch({
       admitPrivateDestination: admit,
@@ -119,8 +118,8 @@ describe("admitting private destinations one by one", () => {
 
     await expect(
       createPinnedStreamingFetch({ admitPrivateDestination: () => false })(
-        `https://mcp.internal.test:${port}/mcp`,
-      ),
+        `https://mcp.internal.test:${port}/mcp`
+      )
     ).rejects.toThrow(/resolves to a private\/reserved IP address/);
     expect(hits).toEqual([]);
   });
@@ -135,7 +134,7 @@ describe("admitting private destinations one by one", () => {
     await expect(
       createPinnedStreamingFetch({
         admitPrivateDestination: ({ hostname }) => hostname === "127.0.0.1",
-      })(`http://127.0.0.1:${first.port}/mcp`),
+      })(`http://127.0.0.1:${first.port}/mcp`)
     ).rejects.toThrow(/private\/reserved host \(localhost\)/);
     expect(first.hits).toEqual(["/mcp"]);
     expect(second.hits).toEqual([]);
@@ -175,8 +174,8 @@ describe("admitting private destinations one by one", () => {
   it("still requires https for a public destination", async () => {
     await expect(
       createPinnedStreamingFetch({ admitPrivateDestination: () => true })(
-        "http://93.184.216.34/mcp",
-      ),
+        "http://93.184.216.34/mcp"
+      )
     ).rejects.toThrow(/Refusing a plaintext connection/);
   });
 });

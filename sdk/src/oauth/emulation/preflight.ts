@@ -150,12 +150,7 @@ export type EmulatedOAuthPreflightOutcome =
 export interface EmulatedAuthAttemptResult {
   kind: EmulatedAuthAttempt["kind"];
   status:
-    | "ok"
-    | "unauthorized"
-    | "skipped"
-    | "redirected"
-    | "blocked"
-    | "error";
+    "ok" | "unauthorized" | "skipped" | "redirected" | "blocked" | "error";
   /** Which registration strategy actually ran, for `oauth` attempts. */
   registrationStrategy?: EmulatedRegistrationPreference;
   plan?: ResolvedAuthorizationPlan;
@@ -263,7 +258,9 @@ function redactDiagnostics<T>(
  * can "did the server answer a real MCP call" be judged; treating an SSE frame
  * as a non-answer would fail every streaming server.
  */
-function extractJsonRpcMessage(body: unknown): Record<string, unknown> | undefined {
+function extractJsonRpcMessage(
+  body: unknown
+): Record<string, unknown> | undefined {
   if (body && typeof body === "object" && !Array.isArray(body)) {
     return body as Record<string, unknown>;
   }
@@ -333,7 +330,9 @@ function registrationResponse(
  * dance.
  */
 function hasCommittedSideEffects(state: OAuthFlowState): boolean {
-  return countRegistrationRequests(state) > 0 || Boolean(state.authorizationUrl);
+  return (
+    countRegistrationRequests(state) > 0 || Boolean(state.authorizationUrl)
+  );
 }
 
 interface AttemptRunOutput {
@@ -499,10 +498,7 @@ export async function runEmulatedOAuthPreflight(
       const resolvedStrategy = (plan.registrationStrategy ??
         strategy) as EmulatedRegistrationPreference;
 
-      if (
-        resolvedStrategy === "cimd" ||
-        resolvedStrategy === "preregistered"
-      ) {
+      if (resolvedStrategy === "cimd" || resolvedStrategy === "preregistered") {
         attemptDivergences.push({
           kind: "identity-substituted",
           detail: `${resolvedStrategy} attempt uses an MCPJam-controlled client identity; the real client's own identity cannot be asserted`,
@@ -533,7 +529,8 @@ export async function runEmulatedOAuthPreflight(
           // models them. A profile with no dcrIdentity evidence therefore
           // registers as MCPJam — normal behavior for a `not_modeled` field,
           // and never a fabricated client name.
-          dynamicRegistration: getConformanceAuthCodeDynamicRegistrationMetadata(),
+          dynamicRegistration:
+            getConformanceAuthCodeDynamicRegistrationMetadata(),
           emulation: wireEmulation,
           clientIdMetadataUrl,
           customScopes,
@@ -680,9 +677,7 @@ export async function runEmulatedOAuthPreflight(
     }
 
     const exhaustedDetail = [
-      ...fallenThrough.map(
-        (entry) => `${entry.strategy}: ${entry.detail}`
-      ),
+      ...fallenThrough.map((entry) => `${entry.strategy}: ${entry.detail}`),
       ...(lastBlockedPlan?.blockers ?? []),
     ].join(" | ");
 
@@ -804,7 +799,9 @@ export async function runEmulatedOAuthPreflight(
             request: {
               method: "POST",
               url: serverUrl,
-              headers: { [staticCredential.headerName]: staticCredential.value },
+              headers: {
+                [staticCredential.headerName]: staticCredential.value,
+              },
             },
             response,
           } as HttpHistoryEntry,
@@ -826,7 +823,8 @@ export async function runEmulatedOAuthPreflight(
           kind: "api-key",
           status: "unauthorized",
           httpHistory: history,
-          detail: "server rejected the static credential with 401; falling through to the client's next mechanism",
+          detail:
+            "server rejected the static credential with 401; falling through to the client's next mechanism",
         });
         continue;
       }

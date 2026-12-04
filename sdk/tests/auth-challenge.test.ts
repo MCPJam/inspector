@@ -25,7 +25,8 @@ import {
 } from "../src/mcp-client-manager/errors.js";
 import { ToolDeclarationCapture } from "../src/mcp-client-manager/tool-declaration-capture.js";
 
-const PRM = "https://orders.example.com/.well-known/oauth-protected-resource/mcp";
+const PRM =
+  "https://orders.example.com/.well-known/oauth-protected-resource/mcp";
 
 describe("parseChallengeHeader", () => {
   it("reads every field of a full Bearer challenge", () => {
@@ -303,23 +304,142 @@ describe("decideAuthChallengeAction", () => {
 
   it.each([
     // [label, signal, policy, schemes, expected action, expected reason]
-    ["spec default, Bearer 401", signal("http_401"), undefined, undefined, "prompt", "honored"],
-    ["spec default, headerless 401", signal("http_401", { challengeHeader: "none" }), undefined, undefined, "prompt", "honored"],
-    ["Claude, Bearer 401", signal("http_401"), CLAUDE, undefined, "prompt", "honored"],
-    ["Claude, headerless 401", signal("http_401", { challengeHeader: "none" }), CLAUDE, undefined, "passthrough", "missing-bearer-header"],
-    ["Claude, other scheme", signal("http_401", { challengeHeader: "other-scheme" }), CLAUDE, undefined, "passthrough", "missing-bearer-header"],
-    ["Claude Code, Bearer 401", signal("http_401"), CLAUDE_CODE, undefined, "notify", "honored"],
-    ["resource-metadata trigger without pointer", signal("http_401", { hasResourceMetadata: false }), { unauthorizedChallengeTrigger: "resource-metadata" }, undefined, "passthrough", "missing-resource-metadata"],
-    ["401 passthrough host", signal("http_401"), { unauthorizedChallenge: "passthrough" }, undefined, "passthrough", "not-honored"],
-    ["spec default, _meta", signal("tool_result_meta"), undefined, OAUTH2, "passthrough", "not-honored"],
-    ["Claude, _meta", signal("tool_result_meta"), CLAUDE, OAUTH2, "passthrough", "not-honored"],
-    ["ChatGPT, _meta + oauth2", signal("tool_result_meta"), CHATGPT, OAUTH2, "prompt", "honored"],
-    ["ChatGPT, _meta + noauth", signal("tool_result_meta"), CHATGPT, NOAUTH, "passthrough", "missing-oauth2-scheme"],
-    ["ChatGPT, _meta + unresolved schemes", signal("tool_result_meta"), CHATGPT, UNRESOLVED, "notify", "schemes-unresolved"],
-    ["ChatGPT, _meta without error_description", signal("tool_result_meta", { hasErrorParams: false }), CHATGPT, OAUTH2, "passthrough", "missing-error-params"],
-    ["ChatGPT trigger oauth2-scheme only", signal("tool_result_meta", { hasErrorParams: false }), { ...CHATGPT, toolResultAuthChallengeTrigger: "oauth2-scheme" }, OAUTH2, "prompt", "honored"],
-    ["trigger any ignores schemes", signal("tool_result_meta"), { ...CHATGPT, toolResultAuthChallengeTrigger: "any" }, NOAUTH, "prompt", "honored"],
-    ["403 step-up is always honored", signal("http_403_insufficient_scope"), { unauthorizedChallenge: "passthrough" }, undefined, "prompt", "honored"],
+    [
+      "spec default, Bearer 401",
+      signal("http_401"),
+      undefined,
+      undefined,
+      "prompt",
+      "honored",
+    ],
+    [
+      "spec default, headerless 401",
+      signal("http_401", { challengeHeader: "none" }),
+      undefined,
+      undefined,
+      "prompt",
+      "honored",
+    ],
+    [
+      "Claude, Bearer 401",
+      signal("http_401"),
+      CLAUDE,
+      undefined,
+      "prompt",
+      "honored",
+    ],
+    [
+      "Claude, headerless 401",
+      signal("http_401", { challengeHeader: "none" }),
+      CLAUDE,
+      undefined,
+      "passthrough",
+      "missing-bearer-header",
+    ],
+    [
+      "Claude, other scheme",
+      signal("http_401", { challengeHeader: "other-scheme" }),
+      CLAUDE,
+      undefined,
+      "passthrough",
+      "missing-bearer-header",
+    ],
+    [
+      "Claude Code, Bearer 401",
+      signal("http_401"),
+      CLAUDE_CODE,
+      undefined,
+      "notify",
+      "honored",
+    ],
+    [
+      "resource-metadata trigger without pointer",
+      signal("http_401", { hasResourceMetadata: false }),
+      { unauthorizedChallengeTrigger: "resource-metadata" },
+      undefined,
+      "passthrough",
+      "missing-resource-metadata",
+    ],
+    [
+      "401 passthrough host",
+      signal("http_401"),
+      { unauthorizedChallenge: "passthrough" },
+      undefined,
+      "passthrough",
+      "not-honored",
+    ],
+    [
+      "spec default, _meta",
+      signal("tool_result_meta"),
+      undefined,
+      OAUTH2,
+      "passthrough",
+      "not-honored",
+    ],
+    [
+      "Claude, _meta",
+      signal("tool_result_meta"),
+      CLAUDE,
+      OAUTH2,
+      "passthrough",
+      "not-honored",
+    ],
+    [
+      "ChatGPT, _meta + oauth2",
+      signal("tool_result_meta"),
+      CHATGPT,
+      OAUTH2,
+      "prompt",
+      "honored",
+    ],
+    [
+      "ChatGPT, _meta + noauth",
+      signal("tool_result_meta"),
+      CHATGPT,
+      NOAUTH,
+      "passthrough",
+      "missing-oauth2-scheme",
+    ],
+    [
+      "ChatGPT, _meta + unresolved schemes",
+      signal("tool_result_meta"),
+      CHATGPT,
+      UNRESOLVED,
+      "notify",
+      "schemes-unresolved",
+    ],
+    [
+      "ChatGPT, _meta without error_description",
+      signal("tool_result_meta", { hasErrorParams: false }),
+      CHATGPT,
+      OAUTH2,
+      "passthrough",
+      "missing-error-params",
+    ],
+    [
+      "ChatGPT trigger oauth2-scheme only",
+      signal("tool_result_meta", { hasErrorParams: false }),
+      { ...CHATGPT, toolResultAuthChallengeTrigger: "oauth2-scheme" },
+      OAUTH2,
+      "prompt",
+      "honored",
+    ],
+    [
+      "trigger any ignores schemes",
+      signal("tool_result_meta"),
+      { ...CHATGPT, toolResultAuthChallengeTrigger: "any" },
+      NOAUTH,
+      "prompt",
+      "honored",
+    ],
+    [
+      "403 step-up is always honored",
+      signal("http_403_insufficient_scope"),
+      { unauthorizedChallenge: "passthrough" },
+      undefined,
+      "prompt",
+      "honored",
+    ],
   ] as const)("%s", (_label, input, policy, schemes, action, reason) => {
     expect(decideAuthChallengeAction(input, policy, schemes)).toEqual({
       action,
@@ -328,10 +448,18 @@ describe("decideAuthChallengeAction", () => {
   });
 
   it("explains every decision in developer copy", () => {
-    const decision = decideAuthChallengeAction(signal("tool_result_meta"), CLAUDE, OAUTH2);
-    expect(describeAuthChallengeDecision(signal("tool_result_meta"), decision, "Claude")).toContain(
-      'Claude ignores _meta["mcp/www_authenticate"]'
+    const decision = decideAuthChallengeAction(
+      signal("tool_result_meta"),
+      CLAUDE,
+      OAUTH2
     );
+    expect(
+      describeAuthChallengeDecision(
+        signal("tool_result_meta"),
+        decision,
+        "Claude"
+      )
+    ).toContain('Claude ignores _meta["mcp/www_authenticate"]');
   });
 });
 
@@ -482,7 +610,9 @@ describe("ToolDeclarationCapture keeps securitySchemes", () => {
       },
     });
     const tools = capture.read("s")!.tools;
-    expect(tools[0].securitySchemes).toEqual([{ type: "oauth2", scopes: ["x"] }]);
+    expect(tools[0].securitySchemes).toEqual([
+      { type: "oauth2", scopes: ["x"] },
+    ]);
     // Only the scheme array is kept from _meta, not the whole object.
     expect(tools[1]._meta).toEqual({ securitySchemes: [{ type: "noauth" }] });
     expect(tools[2]).not.toHaveProperty("securitySchemes");

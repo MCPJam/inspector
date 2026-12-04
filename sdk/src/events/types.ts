@@ -177,7 +177,10 @@ export interface InboxPort {
   reconcile(
     slotId: string,
     serverSubscriptionId: string
-  ): Promise<{ state: string; conflict?: { existing: string; proposed: string } }>;
+  ): Promise<{
+    state: string;
+    conflict?: { existing: string; proposed: string };
+  }>;
   /**
    * Back to `pending`, keeping the secret and URL, with its reconciled id
    * cleared and no pending expiry (C3) — after a successful unsubscribe, so

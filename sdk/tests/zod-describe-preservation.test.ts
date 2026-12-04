@@ -22,7 +22,7 @@ const SOME_DESCRIPTION = "SOME_DESCRIPTION";
 function buildDescribedToolServer(): McpServer {
   const server = new McpServer(
     { name: "zod-describe-preservation-fixture", version: "1.0.0" },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {} } }
   );
 
   server.registerTool(
@@ -35,7 +35,7 @@ function buildDescribedToolServer(): McpServer {
     },
     async (args) => ({
       content: [{ type: "text" as const, text: `Hello, ${args.name}` }],
-    }),
+    })
   );
 
   return server;
@@ -50,7 +50,10 @@ describe("zod .describe() preservation (4.2.0 regression)", () => {
     });
     const transport = new StreamableHTTPClientTransport(
       new URL("http://fixture.local/mcp"),
-      { fetch: (input, init) => handler.fetch(new Request(input as string | URL, init)) },
+      {
+        fetch: (input, init) =>
+          handler.fetch(new Request(input as string | URL, init)),
+      }
     );
 
     try {

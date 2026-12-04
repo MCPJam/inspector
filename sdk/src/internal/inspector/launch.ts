@@ -34,7 +34,7 @@ export function getNpxExecutable(platform = process.platform): string {
 export function npxInvocation(
   args: readonly string[],
   platform = process.platform,
-  findNpxCli: () => string | undefined = findBundledNpxCli,
+  findNpxCli: () => string | undefined = findBundledNpxCli
 ): NpxInvocation {
   if (platform !== "win32") {
     return { command: "npx", args: [...args], shell: false };
@@ -57,7 +57,7 @@ function findBundledNpxCli(): string | undefined {
     "node_modules",
     "npm",
     "bin",
-    "npx-cli.js",
+    "npx-cli.js"
   );
   return existsSync(npxCli) ? npxCli : undefined;
 }
@@ -65,7 +65,7 @@ function findBundledNpxCli(): string | undefined {
 function quoteCmdArgument(arg: string): string {
   if (/["%!\r\n]/.test(arg)) {
     throw operationalError(
-      `Cannot pass ${JSON.stringify(arg)} to npx through cmd.exe safely.`,
+      `Cannot pass ${JSON.stringify(arg)} to npx through cmd.exe safely.`
     );
   }
   if (/^[\w@./:=-]+$/.test(arg)) {
@@ -83,13 +83,15 @@ function quoteCmdArgument(arg: string): string {
 export async function startInspector(
   baseUrl: string,
   timeoutMs: number,
-  resolveStartScriptPath?: () => string | undefined,
+  resolveStartScriptPath?: () => string | undefined
 ): Promise<void> {
   const parsedUrl = new URL(baseUrl);
   const port = parsedUrl.port || "6274";
   const startScriptPath = resolveStartScriptPath?.();
   const localStartScriptPath =
-    startScriptPath && existsSync(startScriptPath) ? startScriptPath : undefined;
+    startScriptPath && existsSync(startScriptPath)
+      ? startScriptPath
+      : undefined;
   const invocation: NpxInvocation = localStartScriptPath
     ? {
         command: process.execPath,
@@ -140,7 +142,7 @@ export async function startInspector(
   }
 
   throw operationalError(
-    `Inspector did not become ready within ${timeoutMs}ms. Startup log: ${logPath}`,
+    `Inspector did not become ready within ${timeoutMs}ms. Startup log: ${logPath}`
   );
 }
 
@@ -171,11 +173,11 @@ export function openUrl(url: string): void {
     platform === "darwin"
       ? spawn("open", [url], { detached: true, stdio: "ignore" })
       : platform === "win32"
-      ? spawn("cmd", ["/c", "start", "", url], {
-          detached: true,
-          stdio: "ignore",
-        })
-      : spawn("xdg-open", [url], { detached: true, stdio: "ignore" });
+        ? spawn("cmd", ["/c", "start", "", url], {
+            detached: true,
+            stdio: "ignore",
+          })
+        : spawn("xdg-open", [url], { detached: true, stdio: "ignore" });
   child.on("error", () => {});
   child.unref();
 }

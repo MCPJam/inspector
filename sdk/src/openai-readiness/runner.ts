@@ -1,5 +1,8 @@
 import { runOpenAIProfileChecks } from "./checks/profile.js";
-import { openAIPackageSubmissionAnswers, openAIPackageCountries } from "./package/submission-answers.js";
+import {
+  openAIPackageSubmissionAnswers,
+  openAIPackageCountries,
+} from "./package/submission-answers.js";
 import { gradeOpenAISubmissionAnswers } from "./checks/submission-answers.js";
 /**
  * The composite readiness run, split into two halves that do not resemble each
@@ -457,7 +460,8 @@ export function gradeOpenAIReadiness(
   // down the "no input" branch would hide a caller's mistake behind a status
   // that reads like our limitation.
   const parsedProfile =
-    evidence.submissionAnswers !== undefined || evidence.submissionProfile === undefined
+    evidence.submissionAnswers !== undefined ||
+    evidence.submissionProfile === undefined
       ? {
           profile: undefined as OpenAISubmissionProfile | undefined,
           issues: [],
@@ -472,15 +476,31 @@ export function gradeOpenAIReadiness(
     evidence.hasPublishedVersion ??
     false;
 
-  const packageAnswers = openAIPackageSubmissionAnswers(evidence.package, evidence.submissionAnswers);
+  const packageAnswers = openAIPackageSubmissionAnswers(
+    evidence.package,
+    evidence.submissionAnswers
+  );
   const packageKeys = new Set(packageAnswers.map((answer) => answer.key));
-  const submissionAnswers = evidence.submissionAnswers === undefined
-    ? undefined
-    : [...evidence.submissionAnswers.filter((answer) => !packageKeys.has(answer.key)), ...packageAnswers];
-  const listingKeys = ["listing.displayName", "listing.shortDescription", "listing.description"];
+  const submissionAnswers =
+    evidence.submissionAnswers === undefined
+      ? undefined
+      : [
+          ...evidence.submissionAnswers.filter(
+            (answer) => !packageKeys.has(answer.key)
+          ),
+          ...packageAnswers,
+        ];
+  const listingKeys = [
+    "listing.displayName",
+    "listing.shortDescription",
+    "listing.description",
+  ];
   const listingCopy = submissionAnswers?.flatMap((answer) =>
-    listingKeys.includes(answer.key) && typeof answer.value === "string" && answer.value.trim()
-      ? [{ field: answer.key, text: answer.value }] : []
+    listingKeys.includes(answer.key) &&
+    typeof answer.value === "string" &&
+    answer.value.trim()
+      ? [{ field: answer.key, text: answer.value }]
+      : []
   );
 
   const answerToken = submissionAnswers?.find(
@@ -509,7 +529,9 @@ export function gradeOpenAIReadiness(
         ...runOpenAIDomainVerificationChecks(
           {
             evidence: evidence.domainVerification,
-            declaredTokenInput: evidence.submissionAnswers ? "mcp.verificationToken" : undefined,
+            declaredTokenInput: evidence.submissionAnswers
+              ? "mcp.verificationToken"
+              : undefined,
             declaredToken: evidence.submissionAnswers
               ? typeof answerToken === "string"
                 ? answerToken
@@ -623,7 +645,15 @@ export function gradeOpenAIReadiness(
             ),
             submissionAnswers ?? [],
             stamp,
-            { hasPublishedVersion, countries: openAIPackageCountries(evidence.package), annotatedTools: evidence.toolListingComplete === false ? undefined : annotatedTools, frameDomains: evidence.frameDomains }
+            {
+              hasPublishedVersion,
+              countries: openAIPackageCountries(evidence.package),
+              annotatedTools:
+                evidence.toolListingComplete === false
+                  ? undefined
+                  : annotatedTools,
+              frameDomains: evidence.frameDomains,
+            }
           )
         : runOpenAISubmissionChecks(
             {
@@ -647,12 +677,20 @@ export function gradeOpenAIReadiness(
       ),
     ],
     evidence.capabilities
-  ).map(withPortalCode).map((finding) => {
-    const reads = CHATGPT_PLUGIN_FLOW.placements.find((placement) => placement.checkId === finding.id)?.reads ?? [];
-    return submissionAnswers && (reads.some((key) => packageKeys.has(key)) || (finding.id === "openai.submission.geography" && openAIPackageCountries(evidence.package) !== undefined))
-      ? { ...finding, details: { ...finding.details, packageDerived: true } }
-      : finding;
-  });
+  )
+    .map(withPortalCode)
+    .map((finding) => {
+      const reads =
+        CHATGPT_PLUGIN_FLOW.placements.find(
+          (placement) => placement.checkId === finding.id
+        )?.reads ?? [];
+      return submissionAnswers &&
+        (reads.some((key) => packageKeys.has(key)) ||
+          (finding.id === "openai.submission.geography" &&
+            openAIPackageCountries(evidence.package) !== undefined))
+        ? { ...finding, details: { ...finding.details, packageDerived: true } }
+        : finding;
+    });
   const findings = holdToReviewerAccount(
     graded,
     CHATGPT_PLUGIN_FLOW,
@@ -1005,7 +1043,9 @@ export async function gatherOpenAIReadinessEvidence(
         lazyAuthProbe.rediscovery = {
           trigger: trigger.trigger,
           source: trigger.source,
-          prmFound: !!rediscovered.prm && rediscovered.prm.discoveredVia !== "not-found",
+          prmFound:
+            !!rediscovered.prm &&
+            rediscovered.prm.discoveredVia !== "not-found",
           ...(rediscovered.prm?.url ? { prmUrl: rediscovered.prm.url } : {}),
           ...(rediscovered.prm?.discoveredVia
             ? { discoveredVia: rediscovered.prm.discoveredVia }
@@ -1081,7 +1121,10 @@ export async function gatherOpenAIReadinessEvidence(
     evidenceSources: options.evidenceSources,
     ...(lazyAuthProbe ? { lazyAuthProbe } : {}),
     ...(options.claimedFeatures !== undefined
-      ? { claimedFeatures: normalizeFeatureClaims(options.claimedFeatures).claims }
+      ? {
+          claimedFeatures: normalizeFeatureClaims(options.claimedFeatures)
+            .claims,
+        }
       : {}),
     llmObservations: options.llmObservations,
   };

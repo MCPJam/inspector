@@ -16,7 +16,11 @@ import {
  * there is no auth provider, so without this a `401` on `resources/read` or
  * `prompts/get` arrives with no challenge at all.
  */
-const PROTECTED_METHODS = new Set(["tools/call", "resources/read", "prompts/get"]);
+const PROTECTED_METHODS = new Set([
+  "tools/call",
+  "resources/read",
+  "prompts/get",
+]);
 
 /**
  * Which operation a protected request performs: the method plus the tool or

@@ -39,7 +39,7 @@ const GATEWAY_DOWN: Answer = {
 
 /** A raw responder: `answer` decides each POST from its frame and headers. */
 async function serve(
-  answer: (frame: Frame, headers: http.IncomingHttpHeaders) => Answer,
+  answer: (frame: Frame, headers: http.IncomingHttpHeaders) => Answer
 ): Promise<string> {
   const server = http.createServer((req, res) => {
     let body = "";
@@ -59,7 +59,7 @@ async function serve(
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   closers.push(
-    () => new Promise<void>((resolve) => server.close(() => resolve())),
+    () => new Promise<void>((resolve) => server.close(() => resolve()))
   );
   return `http://127.0.0.1:${port}/mcp`;
 }
@@ -78,7 +78,7 @@ const rpcError = (id: unknown, code: number, message: string) => ({
 
 async function runChecks(
   serverUrl: string,
-  checkIds: MCPCheckId[],
+  checkIds: MCPCheckId[]
 ): Promise<MCPCheckResult[]> {
   const result = await new MCPConformanceTest({
     serverUrl,
@@ -107,29 +107,37 @@ describe("an answer from in front of the server", () => {
   it.each([
     ["HTML", GATEWAY_DOWN],
     ["JSON", json(502, { error: { code: 502, message: "Bad Gateway" } })],
-  ] as const)("skips a gateway's HTTP 502 %s reply", async (_format, answer) => {
-    const serverUrl = await serve(() => answer);
-    const checks = await runChecks(serverUrl, GRADED_ON_THE_REJECTION);
-    for (const check of checks) {
-      expect([check.id, check.status, check.skipReason]).toEqual([
-        check.id,
-        "skipped",
-        "could-not-run",
-      ]);
-      expect(check.error?.message).toMatch(/HTTP 502/);
+  ] as const)(
+    "skips a gateway's HTTP 502 %s reply",
+    async (_format, answer) => {
+      const serverUrl = await serve(() => answer);
+      const checks = await runChecks(serverUrl, GRADED_ON_THE_REJECTION);
+      for (const check of checks) {
+        expect([check.id, check.status, check.skipReason]).toEqual([
+          check.id,
+          "skipped",
+          "could-not-run",
+        ]);
+        expect(check.error?.message).toMatch(/HTTP 502/);
+      }
     }
-  });
+  );
 
   it.each([
     { result: {} },
     { error: { code: "-32601", message: "Method not found" } },
-  ])("fails an HTTP 400 JSON-RPC reply to an unknown method: %j", async (payload) => {
-    const serverUrl = await serve((frame) =>
-      json(400, { jsonrpc: "2.0", id: frame.id, ...payload }),
-    );
-    const [check] = await runChecks(serverUrl, ["protocol-invalid-method-error"]);
-    expect(check!.status).toBe("failed");
-  });
+  ])(
+    "fails an HTTP 400 JSON-RPC reply to an unknown method: %j",
+    async (payload) => {
+      const serverUrl = await serve((frame) =>
+        json(400, { jsonrpc: "2.0", id: frame.id, ...payload })
+      );
+      const [check] = await runChecks(serverUrl, [
+        "protocol-invalid-method-error",
+      ]);
+      expect(check!.status).toBe("failed");
+    }
+  );
 
   it("is not graded as the server's when a login wall answers 401", async () => {
     const serverUrl = await serve(() => ({
@@ -151,7 +159,7 @@ describe("an answer from in front of the server", () => {
     const serverUrl = await serve((frame, headers) =>
       headers["mcp-method"] === undefined
         ? { status: 400 }
-        : json(200, rpcError(frame.id, -32601, "Method not found")),
+        : json(200, rpcError(frame.id, -32601, "Method not found"))
     );
     const [missing] = await runChecks(serverUrl, [
       "modern-missing-method-header-rejected",
@@ -166,13 +174,15 @@ describe("an answer from in front of the server", () => {
         ? json(200, { jsonrpc: "2.0", id: frame.id, result: {} })
         : frame.method === "initialize"
           ? GATEWAY_DOWN
-          : json(404, rpcError(frame.id, -32601, "Method not found")),
+          : json(404, rpcError(frame.id, -32601, "Method not found"))
     );
     const [removed] = await runChecks(serverUrl, [
       "modern-removed-methods-not-found",
     ]);
     expect(removed!.status).toBe("failed");
-    expect(removed!.error?.message).toMatch(/ping: expected HTTP 404, got HTTP 200/);
+    expect(removed!.error?.message).toMatch(
+      /ping: expected HTTP 404, got HTTP 200/
+    );
     expect(removed!.error?.message).not.toMatch(/initialize/);
   });
 
@@ -180,7 +190,7 @@ describe("an answer from in front of the server", () => {
     const serverUrl = await serve((frame) =>
       frame.method === "initialize"
         ? GATEWAY_DOWN
-        : json(404, rpcError(frame.id, -32601, "Method not found")),
+        : json(404, rpcError(frame.id, -32601, "Method not found"))
     );
     const [removed] = await runChecks(serverUrl, [
       "modern-removed-methods-not-found",

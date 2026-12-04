@@ -462,8 +462,7 @@ export function buildAppPermalink(
   options: { appOrigin: string }
 ): PlatformPermalink {
   const route = PLATFORM_PERMALINK_ROUTES[resource.type] as
-    | PlatformPermalinkRoute
-    | undefined;
+    PlatformPermalinkRoute | undefined;
   if (!route) {
     throw new PlatformPermalinkError(
       `No app route for resource type "${resource.type}".`
@@ -740,7 +739,7 @@ export function derivePermalinksFor<TInput, TOutput, TContext>(
 export async function runOperationWithPermalinks<
   TInput,
   TOutput,
-  TContext extends PermalinkScopeReceiver
+  TContext extends PermalinkScopeReceiver,
 >(
   operation: PermalinkAwareOperation<TInput, TOutput, TContext>,
   input: TInput,

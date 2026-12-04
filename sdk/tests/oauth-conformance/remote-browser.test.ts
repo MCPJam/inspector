@@ -7,7 +7,9 @@ describe("createRemoteBrowserAuthorizationController", () => {
     });
 
     const session = await controller.createSession();
-    expect(session.redirectUrl).toBe("https://inspector.example/oauth/callback");
+    expect(session.redirectUrl).toBe(
+      "https://inspector.example/oauth/callback"
+    );
 
     const authorizePromise = session.authorize({
       authorizationUrl: "https://auth.example/authorize?state=abc",
@@ -57,7 +59,7 @@ describe("createRemoteBrowserAuthorizationController", () => {
     controller.deliverCode({ code: "c" });
 
     await expect(authorizePromise).rejects.toThrow(
-      /state mismatch.*received missing/i,
+      /state mismatch.*received missing/i
     );
   });
 
@@ -134,7 +136,7 @@ describe("createRemoteBrowserAuthorizationController", () => {
 
   it("requires a redirectUrl", () => {
     expect(() =>
-      createRemoteBrowserAuthorizationController({ redirectUrl: "" }),
+      createRemoteBrowserAuthorizationController({ redirectUrl: "" })
     ).toThrow(/redirectUrl is required/);
   });
 });

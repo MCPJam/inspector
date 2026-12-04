@@ -51,7 +51,10 @@ async function serve(identity: unknown): Promise<Fixture> {
       try {
         message = JSON.parse(text || "{}");
       } catch {
-        send(400, { id: null, error: { code: -32700, message: "Parse error" } });
+        send(400, {
+          id: null,
+          error: { code: -32700, message: "Parse error" },
+        });
         return;
       }
       methods.push(message.method ?? String(req.method));
@@ -62,7 +65,10 @@ async function serve(identity: unknown): Promise<Fixture> {
       if (message.method !== "server/discover") {
         send(404, {
           id: message.id ?? null,
-          error: { code: -32601, message: `Method not found: ${message.method}` },
+          error: {
+            code: -32601,
+            message: `Method not found: ${message.method}`,
+          },
         });
         return;
       }
@@ -72,7 +78,9 @@ async function serve(identity: unknown): Promise<Fixture> {
           resultType: "complete",
           supportedVersions: ["2026-07-28"],
           capabilities: {},
-          ...(identity === undefined ? {} : { _meta: { [META_KEY]: identity } }),
+          ...(identity === undefined
+            ? {}
+            : { _meta: { [META_KEY]: identity } }),
         },
       });
     });
@@ -98,7 +106,7 @@ afterEach(async () => {
 
 async function run(
   fixture: Fixture,
-  options: { checkIds?: MCPCheckId[]; advice?: boolean } = {},
+  options: { checkIds?: MCPCheckId[]; advice?: boolean } = {}
 ) {
   opened.push(fixture);
   return await new MCPConformanceTest({
@@ -111,10 +119,7 @@ async function run(
   } as never).run();
 }
 
-const byId = (
-  result: Awaited<ReturnType<typeof run>>,
-  id: MCPCheckId,
-) => {
+const byId = (result: Awaited<ReturnType<typeof run>>, id: MCPCheckId) => {
   const check = result.checks.find((entry) => entry.id === id);
   if (!check) throw new Error(`no result for ${id}`);
   return check;
@@ -169,7 +174,7 @@ describe("a 2026-07-28 server that sends no serverInfo", () => {
 describe("a 2026-07-28 server that names itself", () => {
   it("passes the handshake check and meets the advice", async () => {
     const result = await run(
-      await serve({ name: "typed-fixture", version: "1.0.0" }),
+      await serve({ name: "typed-fixture", version: "1.0.0" })
     );
 
     const handshake = byId(result, HANDSHAKE);
@@ -186,23 +191,26 @@ describe("a 2026-07-28 server that names itself", () => {
 describe("a 2026-07-28 server whose serverInfo is malformed", () => {
   const malformedIdentities = [{ name: 5 }, null, "Hello MCP"];
 
-  it.each(malformedIdentities)("fails Server Discover for %j", async (identity) => {
-    const result = await run(await serve(identity), {
-      checkIds: [HANDSHAKE, DISCOVER],
-    });
+  it.each(malformedIdentities)(
+    "fails Server Discover for %j",
+    async (identity) => {
+      const result = await run(await serve(identity), {
+        checkIds: [HANDSHAKE, DISCOVER],
+      });
 
-    const discover = byId(result, DISCOVER);
-    expect(discover.status).toBe("failed");
-    expect(discover.error?.message).toContain(
-      `${META_KEY} must carry a string name and a string version`,
-    );
-    // The handshake itself completed, so its check has nothing against it,
-    // and the advice does not report the same defect a second time.
-    expect(byId(result, HANDSHAKE).status).toBe("passed");
-    expect(adviceWarnings(result)).toEqual([]);
-    expect(adviceMet(result)).toBe(false);
-    expect(result.passed).toBe(false);
-  });
+      const discover = byId(result, DISCOVER);
+      expect(discover.status).toBe("failed");
+      expect(discover.error?.message).toContain(
+        `${META_KEY} must carry a string name and a string version`
+      );
+      // The handshake itself completed, so its check has nothing against it,
+      // and the advice does not report the same defect a second time.
+      expect(byId(result, HANDSHAKE).status).toBe("passed");
+      expect(adviceWarnings(result)).toEqual([]);
+      expect(adviceMet(result)).toBe(false);
+      expect(result.passed).toBe(false);
+    }
+  );
 });
 
 describe("the advice left out of a run", () => {

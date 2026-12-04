@@ -7,11 +7,7 @@
  * Browser-safe and pure.
  */
 
-import type {
-  ProbeValue,
-  ProbeValueKeysMap,
-  ServerProbeId,
-} from "./types.js";
+import type { ProbeValue, ProbeValueKeysMap, ServerProbeId } from "./types.js";
 
 export const PROBE_VALUE_KEYS = {
   "http-transport": [
@@ -85,7 +81,10 @@ export const PROBE_VALUE_KEYS = {
 };
 
 type Listed<P extends ServerProbeId> = (typeof PROBE_VALUE_KEYS)[P][number];
-type Unlisted<P extends ServerProbeId> = Exclude<ProbeValueKeysMap[P], Listed<P>>;
+type Unlisted<P extends ServerProbeId> = Exclude<
+  ProbeValueKeysMap[P],
+  Listed<P>
+>;
 
 // Fails to compile when the map gains a key this list does not have.
 const EVERY_KEY_LISTED: {
@@ -107,7 +106,8 @@ export const MAX_PROBE_STRING_LENGTH = 512;
 
 function boundedScalar(value: unknown): ProbeValue | undefined {
   if (value === null || typeof value === "boolean") return value;
-  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value === "number")
+    return Number.isFinite(value) ? value : undefined;
   if (typeof value === "string") return value.slice(0, MAX_PROBE_STRING_LENGTH);
   return undefined;
 }
@@ -118,7 +118,7 @@ function boundedScalar(value: unknown): ProbeValue | undefined {
  */
 export function boundedProbeValues<P extends ServerProbeId>(
   probeId: P,
-  values: Readonly<Record<string, unknown>>,
+  values: Readonly<Record<string, unknown>>
 ): Partial<Record<ProbeValueKeysMap[P], ProbeValue>> {
   const allowed: readonly string[] = PROBE_VALUE_KEYS[probeId];
   const out: Partial<Record<string, ProbeValue>> = {};
@@ -131,7 +131,7 @@ export function boundedProbeValues<P extends ServerProbeId>(
         .map(boundedScalar)
         .filter(
           (entry): entry is Exclude<ProbeValue, readonly unknown[]> =>
-            entry !== undefined && !Array.isArray(entry),
+            entry !== undefined && !Array.isArray(entry)
         );
       out[key] = entries;
       continue;

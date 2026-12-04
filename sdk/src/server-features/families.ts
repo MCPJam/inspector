@@ -36,7 +36,8 @@ const FAMILY_TABLE = {
   transports: {
     card: "base-protocol",
     name: "Transports",
-    summary: "How messages travel: stdio, Streamable HTTP or the older HTTP+SSE.",
+    summary:
+      "How messages travel: stdio, Streamable HTTP or the older HTTP+SSE.",
   },
   "transport-behavior": {
     card: "base-protocol",
@@ -162,7 +163,7 @@ export function featureFamily(id: FeatureFamilyId): FeatureFamilyDefinition {
 
 /** Families on one card, in display order. */
 export function familiesForCard(
-  card: FeatureCardId,
+  card: FeatureCardId
 ): readonly FeatureFamilyDefinition[] {
   return FEATURE_FAMILIES.filter((family) => family.card === card);
 }

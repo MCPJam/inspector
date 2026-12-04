@@ -14,7 +14,9 @@ type PendingListen = { onAcknowledged: Handler; id?: string };
 
 function subscriptionId(params: Notification["params"]): unknown {
   const meta = params?._meta;
-  return typeof meta === "object" && meta !== null && SUBSCRIPTION_ID_META_KEY in meta
+  return typeof meta === "object" &&
+    meta !== null &&
+    SUBSCRIPTION_ID_META_KEY in meta
     ? meta[SUBSCRIPTION_ID_META_KEY]
     : undefined;
 }
@@ -33,7 +35,11 @@ export class CatalogListenCapture {
     this.connection.abort();
   }
 
-  async listen<T>(filter: SubscriptionFilterShape, open: () => Promise<T>, onAcknowledged: Handler): Promise<T> {
+  async listen<T>(
+    filter: SubscriptionFilterShape,
+    open: () => Promise<T>,
+    onAcknowledged: Handler
+  ): Promise<T> {
     const pending: PendingListen = { onAcknowledged };
     this.pendingFilters.set(filter, pending);
     try {
@@ -45,8 +51,13 @@ export class CatalogListenCapture {
   }
 
   send(message: JSONRPCMessage): void {
-    if (!("method" in message) || message.method !== "subscriptions/listen" ||
-        !("id" in message) || typeof message.id !== "string") return;
+    if (
+      !("method" in message) ||
+      message.method !== "subscriptions/listen" ||
+      !("id" in message) ||
+      typeof message.id !== "string"
+    )
+      return;
     const filter = message.params?.notifications;
     if (typeof filter !== "object" || filter === null) return;
     const pending = this.pendingFilters.get(filter);
@@ -57,7 +68,11 @@ export class CatalogListenCapture {
   }
 
   receive(message: JSONRPCMessage): void {
-    if (!("method" in message) || message.method !== SubscriptionsAcknowledgedNotificationMethod) return;
+    if (
+      !("method" in message) ||
+      message.method !== SubscriptionsAcknowledgedNotificationMethod
+    )
+      return;
     const id = subscriptionId(message.params);
     if (typeof id !== "string") return;
     const pending = this.pendingIds.get(id);
@@ -76,7 +91,7 @@ export async function watchEventsCatalog(
     subscribe: (handler: Handler) => () => void;
     onChange: () => void;
     onReady?: () => void;
-  },
+  }
 ): Promise<void> {
   const listen = client.listen?.bind(client);
   if (!listen) return;
@@ -97,23 +112,36 @@ export async function watchEventsCatalog(
       subscribeResource: (params) => client.subscribeResource(params),
       unsubscribeResource: (params) => client.unsubscribeResource(params),
       setNotificationHandler(method, handler) {
-        if (method === SubscriptionsAcknowledgedNotificationMethod) acknowledged = handler;
+        if (method === SubscriptionsAcknowledgedNotificationMethod)
+          acknowledged = handler;
         if (method === EventsListChangedNotificationMethod) {
           unsubscribe = options.subscribe((notification) => {
-            if (!signal.aborted && activeId !== undefined && subscriptionId(notification.params) === activeId) {
+            if (
+              !signal.aborted &&
+              activeId !== undefined &&
+              subscriptionId(notification.params) === activeId
+            ) {
               handler(notification);
             }
           });
         }
       },
-      listen: (filter) => capture.listen(filter, () => listen(filter, { signal }), (notification) => {
-        activeId = subscriptionId(notification.params);
-        acknowledged?.(notification);
-      }),
+      listen: (filter) =>
+        capture.listen(
+          filter,
+          () => listen(filter, { signal }),
+          (notification) => {
+            activeId = subscriptionId(notification.params);
+            acknowledged?.(notification);
+          }
+        ),
     },
     onStreamChange(stream) {
       if (stream.status === "opening") return;
-      if (stream.status === "active" && stream.acknowledgedFilter?.eventsListChanged === true) {
+      if (
+        stream.status === "active" &&
+        stream.acknowledgedFilter?.eventsListChanged === true
+      ) {
         if (!signal.aborted) options.onReady?.();
       } else {
         activeId = undefined;
@@ -125,7 +153,9 @@ export async function watchEventsCatalog(
   try {
     await coordinator.setDesiredInterests({ eventsListChanged: true });
     if (!done.aborted) {
-      await new Promise<void>((resolve) => done.addEventListener("abort", () => resolve(), { once: true }));
+      await new Promise<void>((resolve) =>
+        done.addEventListener("abort", () => resolve(), { once: true })
+      );
     }
   } finally {
     unsubscribe?.();

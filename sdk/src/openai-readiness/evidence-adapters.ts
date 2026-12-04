@@ -70,7 +70,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 function stringArray(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const entries = value.filter(
-    (entry): entry is string => typeof entry === "string",
+    (entry): entry is string => typeof entry === "string"
   );
   return entries.length > 0 ? entries : undefined;
 }
@@ -90,7 +90,7 @@ function declaredCspDomains(csp: unknown): string[] | undefined {
   const record = asRecord(csp);
   if (!record) return undefined;
   const domains = Object.values(record).flatMap(
-    (value) => stringArray(value) ?? [],
+    (value) => stringArray(value) ?? []
   );
   return domains.length > 0 ? [...new Set(domains)].sort() : undefined;
 }
@@ -107,7 +107,7 @@ function declaredCspDomains(csp: unknown): string[] | undefined {
  * are.
  */
 export function adaptAppsResultToOpenAIUiEvidence(
-  options: AdaptAppsResultToOpenAIOptions,
+  options: AdaptAppsResultToOpenAIOptions
 ): EvidenceReuse<OpenAIAppsUiEvidence> {
   const source: AttributableEvidenceSource = {
     kind: OPENAI_APPS_EVIDENCE_KIND,

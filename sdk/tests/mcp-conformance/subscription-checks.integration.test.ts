@@ -316,7 +316,10 @@ describe("subscription checks when no stream can be observed", () => {
       readinessIds: [CLOSE_ADVICE],
       checkTimeout: 500,
       fetchFn: (url, init) => {
-        if (new Headers(init?.headers).get("Mcp-Method") === "subscriptions/listen") {
+        if (
+          new Headers(init?.headers).get("Mcp-Method") ===
+          "subscriptions/listen"
+        ) {
           listenSignal = init?.signal;
           return new Promise<Response>(() => {});
         }

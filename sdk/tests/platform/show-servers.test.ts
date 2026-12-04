@@ -23,7 +23,9 @@ function project(overrides: Partial<PlatformProject>): PlatformProject {
   };
 }
 
-function server(overrides: Partial<PlatformProjectServer>): PlatformProjectServer {
+function server(
+  overrides: Partial<PlatformProjectServer>
+): PlatformProjectServer {
   return {
     id: "server-id",
     projectId: "project-id",
@@ -89,7 +91,11 @@ function doctorReport(
 function platformError(
   code: string,
   message: string,
-  options: { status?: number; details?: Record<string, unknown>; retryAfter?: number } = {}
+  options: {
+    status?: number;
+    details?: Record<string, unknown>;
+    retryAfter?: number;
+  } = {}
 ): PlatformApiError {
   return new PlatformApiError(message, code, {
     status: options.status ?? 400,
@@ -164,8 +170,16 @@ describe("buildShowServersPayload", () => {
     const servers: PlatformProjectServer[] = [
       server({ id: "stdio", name: "Stdio", transportType: "stdio", url: null }),
       server({ id: "no-url", name: "No URL", url: null }),
-      server({ id: "insecure", name: "Insecure", url: "http://example.com/mcp" }),
-      server({ id: "ready", name: "Ready", url: "https://ready.example.com/mcp" }),
+      server({
+        id: "insecure",
+        name: "Insecure",
+        url: "http://example.com/mcp",
+      }),
+      server({
+        id: "ready",
+        name: "Ready",
+        url: "https://ready.example.com/mcp",
+      }),
       server({
         id: "broken",
         name: "Broken",
@@ -292,7 +306,9 @@ describe("buildShowServersPayload", () => {
     });
     expect(byId.get("broken")?.statusDetail).toBe("connect timeout");
     expect(byId.get("oauth-status")?.statusDetail).toContain("OAuth required");
-    expect(byId.get("oauth-envelope")?.statusDetail).toContain("OAuth required");
+    expect(byId.get("oauth-envelope")?.statusDetail).toContain(
+      "OAuth required"
+    );
     expect(byId.get("oauth-details")?.statusDetail).toContain("OAuth required");
     expect(byId.get("rate-limited")?.statusDetail).toContain("RATE_LIMITED");
     expect(byId.get("rate-limited")?.statusDetail).toContain("Retry after 7s");
@@ -310,9 +326,7 @@ describe("buildShowServersPayload", () => {
       name: "Old",
       organizationId: "org-a",
     });
-    expect(payload.otherProjects).toEqual([
-      { id: "project-new", name: "New" },
-    ]);
+    expect(payload.otherProjects).toEqual([{ id: "project-new", name: "New" }]);
   });
 
   it("adds compact tool, resource, and prompt summaries from the doctor report", async () => {
@@ -340,7 +354,11 @@ describe("buildShowServersPayload", () => {
             name: "summarize_project",
             description: "Summarize project state.",
             arguments: [
-              { name: "project_id", description: "Project ID.", required: true },
+              {
+                name: "project_id",
+                description: "Project ID.",
+                required: true,
+              },
             ],
           },
         ],
@@ -394,7 +412,11 @@ describe("buildShowServersPayload", () => {
             name: "summarize_project",
             description: "Summarize project state.",
             arguments: [
-              { name: "project_id", description: "Project ID.", required: true },
+              {
+                name: "project_id",
+                description: "Project ID.",
+                required: true,
+              },
             ],
           },
         ],
@@ -439,7 +461,10 @@ describe("buildShowServersPayload", () => {
       project: PROJECTS[0]!,
       projects: PROJECTS,
       servers: Array.from({ length: 10 }, (_value, index) =>
-        server({ id: `server-${index}`, url: `https://s${index}.example.com/mcp` })
+        server({
+          id: `server-${index}`,
+          url: `https://s${index}.example.com/mcp`,
+        })
       ),
       generatedAt: "2026-06-11T00:00:00.000Z",
     });

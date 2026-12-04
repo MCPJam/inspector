@@ -151,7 +151,7 @@ async function stepUntil(
   machine: { proceedToNextStep: () => Promise<void> },
   getState: () => OAuthFlowState,
   targetStep: string,
-  maxSteps = 20,
+  maxSteps = 20
 ) {
   for (let index = 0; index < maxSteps; index += 1) {
     if (getState().currentStep === targetStep) {
@@ -162,7 +162,7 @@ async function stepUntil(
   }
 
   throw new Error(
-    `Did not reach step "${targetStep}". Current step: ${getState().currentStep}`,
+    `Did not reach step "${targetStep}". Current step: ${getState().currentStep}`
   );
 }
 
@@ -173,19 +173,19 @@ describe("OAuth state machines strip MCP Authorization headers for auth server r
     await stepUntil(machine, getState, "authorization_request");
 
     const resourceMetadataRequest = requests.find(
-      (request) => request.url === RESOURCE_METADATA_URL,
+      (request) => request.url === RESOURCE_METADATA_URL
     );
     expect(resourceMetadataRequest?.headers.Authorization).toBe(
-      "Bearer leaked-token",
+      "Bearer leaked-token"
     );
 
     const authServerMetadataRequest = requests.find((request) =>
-      request.url.includes("/.well-known/oauth-authorization-server"),
+      request.url.includes("/.well-known/oauth-authorization-server")
     );
     expect(authServerMetadataRequest?.headers.Authorization).toBeUndefined();
 
     const registrationRequest = requests.find((request) =>
-      request.url.endsWith("/register"),
+      request.url.endsWith("/register")
     );
     expect(registrationRequest?.headers.Authorization).toBeUndefined();
   });
@@ -202,13 +202,15 @@ describe("OAuth state machines strip MCP Authorization headers for auth server r
 
     await stepUntil(machine, getState, "complete");
 
-    const tokenRequest = requests.find((request) => request.url.endsWith("/token"));
+    const tokenRequest = requests.find((request) =>
+      request.url.endsWith("/token")
+    );
     expect(tokenRequest?.headers.Authorization).toBeUndefined();
 
     const authenticatedProbe = requests.find(
       (request) =>
         request.url === SERVER_URL &&
-        request.headers.Authorization === "Bearer access-token",
+        request.headers.Authorization === "Bearer access-token"
     );
     expect(authenticatedProbe).toBeDefined();
   });

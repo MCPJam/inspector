@@ -17,7 +17,11 @@ const sharedMapKeywords = ["properties", "patternProperties"];
 const sharedArrayKeywords = ["allOf", "anyOf", "oneOf"];
 const dialectKeywords = {
   draft2020: {
-    singles: [...sharedSingleKeywords, "unevaluatedItems", "unevaluatedProperties"],
+    singles: [
+      ...sharedSingleKeywords,
+      "unevaluatedItems",
+      "unevaluatedProperties",
+    ],
     arrays: [...sharedArrayKeywords, "prefixItems"],
     maps: [...sharedMapKeywords, "dependentSchemas"],
     refs: ["$ref", "$dynamicRef"],
@@ -36,20 +40,22 @@ function isObject(value: unknown): value is SchemaObject {
 
 function isDraft07Reference(
   schema: SchemaObject,
-  dialect: keyof typeof dialectKeywords,
+  dialect: keyof typeof dialectKeywords
 ): boolean {
   return dialect === "draft07" && typeof schema.$ref === "string";
 }
 
 function* appliedSubschemas(
   schema: SchemaObject,
-  dialect: keyof typeof dialectKeywords,
+  dialect: keyof typeof dialectKeywords
 ): Iterable<unknown> {
   if (isDraft07Reference(schema, dialect)) return;
 
   const keywords = dialectKeywords[dialect];
   for (const key of keywords.singles) yield schema[key];
-  yield* Array.isArray(schema.items) && dialect === "draft07" ? schema.items : [schema.items];
+  yield* Array.isArray(schema.items) && dialect === "draft07"
+    ? schema.items
+    : [schema.items];
 
   for (const key of keywords.arrays) {
     const children = schema[key];
@@ -64,7 +70,7 @@ function* appliedSubschemas(
 
 function* declaredSubschemas(
   schema: SchemaObject,
-  dialect: keyof typeof dialectKeywords,
+  dialect: keyof typeof dialectKeywords
 ): Iterable<unknown> {
   if (isObject(schema.definitions)) yield* Object.values(schema.definitions);
   if (dialect === "draft2020") {
@@ -98,7 +104,7 @@ export function checkSchemaReferences(
   root: SchemaObject,
   dialect: keyof typeof dialectKeywords,
   resolve: ResolveUri,
-  validationError: (schema: Schema) => string | undefined,
+  validationError: (schema: Schema) => string | undefined
 ): SchemaIssue | undefined {
   const resources = new Map<string, SchemaObject>();
   const anchors = new Map<string, SchemaObject>();
@@ -109,13 +115,15 @@ export function checkSchemaReferences(
   function index(schema: unknown, parentUri: string, isRoot = false): void {
     if (!isObject(schema) || bases.has(schema)) return;
     // In Draft-07, a sibling $id does not change the reference's base URI.
-    const id = typeof schema.$id === "string" && !isDraft07Reference(schema, dialect)
-      ? resolve(parentUri, schema.$id)
-      : undefined;
+    const id =
+      typeof schema.$id === "string" && !isDraft07Reference(schema, dialect)
+        ? resolve(parentUri, schema.$id)
+        : undefined;
     const uri = documentUri(id ?? parentUri);
     bases.set(schema, uri);
     if (isRoot || id === uri || id === `${uri}#`) resources.set(uri, schema);
-    if (id !== undefined && id !== uri && id !== `${uri}#`) anchors.set(id, schema);
+    if (id !== undefined && id !== uri && id !== `${uri}#`)
+      anchors.set(id, schema);
 
     if (dialect === "draft2020") {
       for (const anchor of [schema.$anchor, schema.$dynamicAnchor]) {
@@ -182,7 +190,10 @@ export function checkSchemaReferences(
     if (!validated.has(target)) {
       const error = validationError(target);
       if (error) {
-        return { status: "invalid", reason: `inputSchema ${keyword} ${JSON.stringify(value)}: ${error}` };
+        return {
+          status: "invalid",
+          reason: `inputSchema ${keyword} ${JSON.stringify(value)}: ${error}`,
+        };
       }
       validated.add(target);
     }

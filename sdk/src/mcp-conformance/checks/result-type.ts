@@ -21,7 +21,9 @@ import { failedResult, passedResult } from "./helpers.js";
 const CORE_RESULT_TYPES = ["complete", "input_required"] as const;
 
 /** Whether discovery advertised the tasks extension. */
-export function advertisesTasks(capabilities: Record<string, unknown>): boolean {
+export function advertisesTasks(
+  capabilities: Record<string, unknown>
+): boolean {
   return serverDeclaresTasksExtension(capabilities);
 }
 
@@ -124,7 +126,9 @@ export function withRecordedToolCallResultTypes(
         requestDeclaresTasks: entry.requestDeclaresTasks === true,
       }))
       .filter(
-        (entry): entry is {
+        (
+          entry
+        ): entry is {
           result: Record<string, unknown>;
           requestDeclaresTasks: boolean;
         } => entry.result !== undefined
@@ -145,7 +149,9 @@ export function withRecordedToolCallResultTypes(
     const resultTypes = {
       ...(asRecord(check.details?.resultTypes) ?? {}),
       "tools/call": [
-        ...new Set(toolResults.map(({ result }) => shownResultType(result.resultType))),
+        ...new Set(
+          toolResults.map(({ result }) => shownResultType(result.resultType))
+        ),
       ].join(", "),
     };
     const details = { ...check.details, resultTypes };

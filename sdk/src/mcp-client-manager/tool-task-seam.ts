@@ -32,11 +32,11 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import type { TaskMode } from "../host-config/tasks-policy.js";
 import type { TasksWire } from "./tasks-dispatch.js";
+import { assertCallToolResult, isCallToolResult } from "./result-guards.js";
 import {
-  assertCallToolResult,
-  isCallToolResult,
-} from "./result-guards.js";
-import { isCreateTaskExtResult, assertCreateTaskExtResult } from "./tasks-ext-guards.js";
+  isCreateTaskExtResult,
+  assertCreateTaskExtResult,
+} from "./tasks-ext-guards.js";
 import type {
   TaskCreatedEvent,
   TaskCreationSurface,
@@ -155,9 +155,7 @@ export function toolTaskSeamOptionsFor(
   return { mode, ...rest };
 }
 
-function metaFor(
-  meta: ToolTaskSeamMeta
-): Record<string, unknown> {
+function metaFor(meta: ToolTaskSeamMeta): Record<string, unknown> {
   return { [TASK_SEAM_META_KEY]: meta };
 }
 
@@ -200,8 +198,9 @@ const LEGACY_MODEL_IMMEDIATE_RESPONSE_KEY =
  * Checked purely so it can be preserved and labelled; never used as output.
  */
 function readServerLegacyText(result: unknown): string | undefined {
-  const meta = (result as { _meta?: Record<string, unknown> } | null | undefined)
-    ?._meta;
+  const meta = (
+    result as { _meta?: Record<string, unknown> } | null | undefined
+  )?._meta;
   const candidate = meta?.[LEGACY_MODEL_IMMEDIATE_RESPONSE_KEY];
   return typeof candidate === "string" && candidate.length > 0
     ? candidate

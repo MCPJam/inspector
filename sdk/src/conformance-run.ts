@@ -9,7 +9,10 @@
 
 import { MCPAppsConformanceTest } from "./apps-conformance/runner.js";
 import type { MCPAppsConformanceConfig } from "./apps-conformance/types.js";
-import { toConformanceReport, type ConformanceReport } from "./conformance-reporting.js";
+import {
+  toConformanceReport,
+  type ConformanceReport,
+} from "./conformance-reporting.js";
 import {
   scoreFromAppsResult,
   scoreFromOAuthResult,
@@ -131,7 +134,7 @@ function isHeaderRecord(value: unknown): value is Record<string, string> {
 
 function withAccessToken(
   config: RunConformanceConfig,
-  accessToken: string,
+  accessToken: string
 ): RunConformanceConfig {
   if (typeof config.server.url !== "string") return config;
   const server = { ...config.server, accessToken };
@@ -151,7 +154,7 @@ function withAccessToken(
 async function runSuite(
   kind: ConformanceSuiteKind,
   config: RunConformanceConfig,
-  onAccessToken?: (token: string) => void,
+  onAccessToken?: (token: string) => void
 ): Promise<ConformanceReport> {
   const server = config.server;
   switch (kind) {
@@ -227,7 +230,7 @@ async function runSuite(
     case "oauth": {
       if (!config.oauth) {
         throw new Error(
-          "OAuth is opt-in: pass an oauth config with an explicit auth strategy",
+          "OAuth is opt-in: pass an oauth config with an explicit auth strategy"
         );
       }
       const oauth = await resolveOAuthRegistration({
@@ -237,15 +240,17 @@ async function runSuite(
           : {}),
       });
       const negotiateAfterLogin =
-        config.login && !requestedRunProtocolVersion(config) &&
+        config.login &&
+        !requestedRunProtocolVersion(config) &&
         server.url === oauth.serverUrl;
       const result = await new OAuthConformanceTest(
         { ...oauth, __suppressTelemetry: true },
         {
           resolveAuthenticatedVersion: negotiateAfterLogin
-            ? (token) => resolveRunProtocolVersion(withAccessToken(config, token))
+            ? (token) =>
+                resolveRunProtocolVersion(withAccessToken(config, token))
             : undefined,
-        },
+        }
       ).run();
       if (result.credentials?.accessToken) {
         onAccessToken?.(result.credentials.accessToken);
@@ -315,7 +320,7 @@ async function resolveOAuthRegistration(
  * parallel; OAuth only when configured) and pool the existing v1 reports.
  */
 export async function runConformance(
-  config: RunConformanceConfig,
+  config: RunConformanceConfig
 ): Promise<ConformanceRunReportV1> {
   config = withRunSignal(config);
   const requestedSuites = normalizeConformanceSuites(config.suites);
@@ -365,21 +370,24 @@ export async function runConformance(
   const oauthSelected = requestedSuites.includes("oauth");
   const requestedVersion = requestedRunProtocolVersion(config);
   if (config.login && oauthSelected) {
-    if (requestedVersion) config = { ...config, protocolVersion: requestedVersion };
+    if (requestedVersion)
+      config = { ...config, protocolVersion: requestedVersion };
     await runOAuthSuite();
   }
   try {
     // OAuth-only runs acquire their own credentials before contacting MCP.
-    if (independent.length > 0 || (!config.login && requestedVersion !== undefined)) {
+    if (
+      independent.length > 0 ||
+      (!config.login && requestedVersion !== undefined)
+    ) {
       let protocolVersion;
       try {
-        protocolVersion = await resolveRunProtocolVersion(config, Boolean(config.login));
+        protocolVersion = await resolveRunProtocolVersion(
+          config,
+          Boolean(config.login)
+        );
       } catch (error) {
-        if (
-          !config.login ||
-          oauthSelected ||
-          !isAuthorizationRefusal(error)
-        ) {
+        if (!config.login || oauthSelected || !isAuthorizationRefusal(error)) {
           throw error;
         }
         const token = await config.login();

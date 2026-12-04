@@ -6,7 +6,10 @@
  * the backend answers.
  */
 import { z } from "zod";
-import type { PlatformOperation, PlatformOperationContext } from "./operations.js";
+import type {
+  PlatformOperation,
+  PlatformOperationContext,
+} from "./operations.js";
 import {
   PROJECT_SELECTOR_DESCRIPTION,
   resolveProjectOrThrow,
@@ -19,7 +22,9 @@ import type { PlatformMockRun, PlatformMockRunClosed } from "./mock-types.js";
 
 const text = z.string().trim().min(1);
 const project = text.optional().describe(PROJECT_SELECTOR_DESCRIPTION);
-const mock = text.describe("The mock server's name or ID, as saved in the project.");
+const mock = text.describe(
+  "The mock server's name or ID, as saved in the project."
+);
 const runId = text.describe("The run's ID, as `open_mock_run` returned it.");
 
 const openInput = z.object({
@@ -30,17 +35,25 @@ const openInput = z.object({
     .int()
     .min(1)
     .optional()
-    .describe("The version to pin. Defaults to the head. Later saves do not change the run."),
+    .describe(
+      "The version to pin. Defaults to the head. Later saves do not change the run."
+    ),
   platformRunId: text
     .max(200)
     .optional()
-    .describe("The ID of the test or evaluation run this belongs to, when one exists, so the two can be matched."),
+    .describe(
+      "The ID of the test or evaluation run this belongs to, when one exists, so the two can be matched."
+    ),
 });
 const resetInput = z.object({
   project,
   mock,
   runId,
-  expectedEpoch: z.number().int().min(1).describe("The epoch of the URL you hold. Refused if the run moved on."),
+  expectedEpoch: z
+    .number()
+    .int()
+    .min(1)
+    .describe("The epoch of the URL you hold. Refused if the run moved on."),
 });
 const closeInput = z.object({ project, mock, runId });
 
@@ -51,19 +64,47 @@ type Scoped<T> = T & { project: SelectedProjectInfo };
 export type MockRunResult = Scoped<PlatformMockRun>;
 export type CloseMockRunResult = Scoped<PlatformMockRunClosed>;
 
-const permalink = derivePermalinks((result: { mockId: string; project?: { id: string } }) => [
-  { type: "project_server" as const, id: result.mockId, projectId: result.project?.id, label: "Open the mock server" },
-]);
+const permalink = derivePermalinks(
+  (result: { mockId: string; project?: { id: string } }) => [
+    {
+      type: "project_server" as const,
+      id: result.mockId,
+      projectId: result.project?.id,
+      label: "Open the mock server",
+    },
+  ]
+);
 
-type Context = Pick<PlatformOperationContext, "client" | "signal" | "onScopeResolved">;
+type Context = Pick<
+  PlatformOperationContext,
+  "client" | "signal" | "onScopeResolved"
+>;
 
-async function resolveMock(context: Context, input: { project?: string; mock: string }) {
-  const { project: resolved } = await resolveProjectOrThrow(context, input.project);
-  const found = await resolveSavedServer(context.client, resolved, input.mock, context.signal);
-  return { project: resolved, mockId: found.id, info: toSelectedProjectInfo(resolved) };
+async function resolveMock(
+  context: Context,
+  input: { project?: string; mock: string }
+) {
+  const { project: resolved } = await resolveProjectOrThrow(
+    context,
+    input.project
+  );
+  const found = await resolveSavedServer(
+    context.client,
+    resolved,
+    input.mock,
+    context.signal
+  );
+  return {
+    project: resolved,
+    mockId: found.id,
+    info: toSelectedProjectInfo(resolved),
+  };
 }
 
-export const openMockRunOperation: PlatformOperation<OpenMockRunInput, MockRunResult> = {
+export const openMockRunOperation: PlatformOperation<
+  OpenMockRunInput,
+  MockRunResult
+> = {
   name: "open_mock_run",
   title: "Open a test run of a mock server",
   description:
@@ -73,16 +114,28 @@ export const openMockRunOperation: PlatformOperation<OpenMockRunInput, MockRunRe
   permalink,
   inputSchema: openInput,
   async execute(input, context) {
-    const { project: resolved, mockId, info } = await resolveMock(context, input);
+    const {
+      project: resolved,
+      mockId,
+      info,
+    } = await resolveMock(context, input);
     const run = await context.client.openMockRun(
-      { projectId: resolved.id, mockId, version: input.version, platformRunId: input.platformRunId },
+      {
+        projectId: resolved.id,
+        mockId,
+        version: input.version,
+        platformRunId: input.platformRunId,
+      },
       { signal: context.signal }
     );
     return { ...run, project: info };
   },
 };
 
-export const resetMockRunOperation: PlatformOperation<ResetMockRunInput, MockRunResult> = {
+export const resetMockRunOperation: PlatformOperation<
+  ResetMockRunInput,
+  MockRunResult
+> = {
   name: "reset_mock_run",
   title: "Reset a test run of a mock server",
   description:
@@ -92,16 +145,28 @@ export const resetMockRunOperation: PlatformOperation<ResetMockRunInput, MockRun
   permalink,
   inputSchema: resetInput,
   async execute(input, context) {
-    const { project: resolved, mockId, info } = await resolveMock(context, input);
+    const {
+      project: resolved,
+      mockId,
+      info,
+    } = await resolveMock(context, input);
     const run = await context.client.resetMockRun(
-      { projectId: resolved.id, mockId, runId: input.runId, expectedEpoch: input.expectedEpoch },
+      {
+        projectId: resolved.id,
+        mockId,
+        runId: input.runId,
+        expectedEpoch: input.expectedEpoch,
+      },
       { signal: context.signal }
     );
     return { ...run, project: info };
   },
 };
 
-export const closeMockRunOperation: PlatformOperation<CloseMockRunInput, CloseMockRunResult> = {
+export const closeMockRunOperation: PlatformOperation<
+  CloseMockRunInput,
+  CloseMockRunResult
+> = {
   name: "close_mock_run",
   title: "Close a test run of a mock server",
   description:
@@ -111,7 +176,11 @@ export const closeMockRunOperation: PlatformOperation<CloseMockRunInput, CloseMo
   permalink: noPermalink("mutation-only"),
   inputSchema: closeInput,
   async execute(input, context) {
-    const { project: resolved, mockId, info } = await resolveMock(context, input);
+    const {
+      project: resolved,
+      mockId,
+      info,
+    } = await resolveMock(context, input);
     const closed = await context.client.closeMockRun(
       { projectId: resolved.id, mockId, runId: input.runId },
       { signal: context.signal }

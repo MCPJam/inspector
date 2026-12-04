@@ -79,8 +79,7 @@ async function run(options: {
       }
       const response = await handler.fetch(request);
       const resultType = options.resultTypes?.[method];
-      const advertise =
-        options.tasksExtension && method === "server/discover";
+      const advertise = options.tasksExtension && method === "server/discover";
       if (!(method in (options.resultTypes ?? {})) && !advertise) {
         return response;
       }

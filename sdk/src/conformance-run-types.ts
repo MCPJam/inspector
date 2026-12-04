@@ -37,10 +37,9 @@ export interface ConformanceRunReportV1 {
 }
 
 export function normalizeConformanceSuites(
-  suites: readonly string[] | undefined,
+  suites: readonly string[] | undefined
 ): ConformanceSuiteKind[] {
-  const raw =
-    suites && suites.length > 0 ? suites : DEFAULT_CONFORMANCE_SUITES;
+  const raw = suites && suites.length > 0 ? suites : DEFAULT_CONFORMANCE_SUITES;
   const seen = new Set<ConformanceSuiteKind>();
   const out: ConformanceSuiteKind[] = [];
   for (const suite of raw) {

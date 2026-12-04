@@ -157,7 +157,8 @@ export async function runSelectedClientChecks(
         continue;
       }
       if (
-        (result.status !== "skipped" || result.details?.serverAnswered === true) &&
+        (result.status !== "skipped" ||
+          result.details?.serverAnswered === true) &&
         !CONNECTION_DATA_CHECK_IDS.has(check.id)
       ) {
         timeoutStreak = 0;

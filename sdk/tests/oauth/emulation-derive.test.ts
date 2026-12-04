@@ -4,11 +4,7 @@ import type {
   HostConfigOAuthProfileV1,
   HostConfigOAuthProfileV2,
 } from "../../src/host-config/internal";
-import {
-  refuted,
-  unverifiable,
-  verified,
-} from "../support/oauth-profiles.js";
+import { refuted, unverifiable, verified } from "../support/oauth-profiles.js";
 
 const v2 = (
   fields: Omit<HostConfigOAuthProfileV2, "profileVersion">

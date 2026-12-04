@@ -39,7 +39,7 @@ function serverAnswering(answer: Answer): typeof fetch {
     if (request.method === "initialize") {
       return new Response(
         JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {} }),
-        { status: 200, headers: { "content-type": "application/json" } },
+        { status: 200, headers: { "content-type": "application/json" } }
       );
     }
     if (request.id === undefined) return new Response(null, { status: 202 });
@@ -68,7 +68,7 @@ async function grade(protocolVersion: string, answer: Answer) {
   } as never);
   const results = await runProtocolChecks(
     { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
-    SELECTED,
+    SELECTED
   );
   expect(results).toHaveLength(1);
   return results[0]!;
@@ -83,16 +83,16 @@ describe("invalidMethodStatusProblem", () => {
     "names HTTP %i as the problem on 2026-07-28",
     (status) => {
       expect(invalidMethodStatusProblem("modern", status)).toBe(
-        `Expected HTTP 404 Not Found with the -32601 error for an unrecognized method (required on 2026-07-28), got HTTP ${status}`,
+        `Expected HTTP 404 Not Found with the -32601 error for an unrecognized method (required on 2026-07-28), got HTTP ${status}`
       );
-    },
+    }
   );
 
   it.each([200, 400, 404, 500])(
     "has no rule about HTTP %i on the 2025 revisions",
     (status) => {
       expect(invalidMethodStatusProblem("legacy", status)).toBeUndefined();
-    },
+    }
   );
 });
 
@@ -116,7 +116,7 @@ describe("check 11 on 2026-07-28: the status is graded with the code", () => {
 
     expect(result.status).toBe("failed");
     expect(result.error?.message).toBe(
-      "Expected HTTP 404 Not Found with the -32601 error for an unrecognized method (required on 2026-07-28), got HTTP 200",
+      "Expected HTTP 404 Not Found with the -32601 error for an unrecognized method (required on 2026-07-28), got HTTP 200"
     );
     expect(result.details).toEqual({
       status: 200,
@@ -138,12 +138,12 @@ describe("check 11 on 2026-07-28: the status is graded with the code", () => {
   it("reads the code off an SSE answer too, and still wants 404", async () => {
     const onStream = { error: METHOD_NOT_FOUND, sse: true };
 
-    expect((await grade("2026-07-28", { status: 404, ...onStream })).status).toBe(
-      "passed",
-    );
-    expect((await grade("2026-07-28", { status: 200, ...onStream })).status).toBe(
-      "failed",
-    );
+    expect(
+      (await grade("2026-07-28", { status: 404, ...onStream })).status
+    ).toBe("passed");
+    expect(
+      (await grade("2026-07-28", { status: 200, ...onStream })).status
+    ).toBe("failed");
   });
 });
 
@@ -158,9 +158,9 @@ describe("check 11 on 2026-07-28: what it already failed is reported as before",
 
       expect(result.status).toBe("failed");
       expect(result.error?.message).toBe(
-        "Expected JSON-RPC error code -32601 (Method not found) for an unrecognized method, got -32600",
+        "Expected JSON-RPC error code -32601 (Method not found) for an unrecognized method, got -32600"
       );
-    },
+    }
   );
 
   it("fails a 404 that carries no JSON-RPC error", async () => {
@@ -169,7 +169,7 @@ describe("check 11 on 2026-07-28: what it already failed is reported as before",
 
     expect(result.status).toBe("failed");
     expect(result.error?.message).toBe(
-      "Server did not return a JSON-RPC error object for an invalid method",
+      "Server did not return a JSON-RPC error object for an invalid method"
     );
   });
 });
@@ -184,7 +184,7 @@ describe("check 11 on the 2025 revisions: no status rule, so nothing moves", () 
       });
 
       expect(result.status).toBe("passed");
-    },
+    }
   );
 
   it.each([400, 404])(
@@ -197,6 +197,6 @@ describe("check 11 on the 2025 revisions: no status rule, so nothing moves", () 
 
       expect(result.status).toBe("passed");
       expect(result.details).toMatchObject({ status });
-    },
+    }
   );
 });

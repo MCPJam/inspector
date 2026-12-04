@@ -19,7 +19,7 @@ import type {
 } from "../src/oauth-conformance/index.js";
 
 function createProtocolResult(
-  overrides: Partial<MCPConformanceResult> = {},
+  overrides: Partial<MCPConformanceResult> = {}
 ): MCPConformanceResult {
   return {
     passed: false,
@@ -77,7 +77,7 @@ function createProtocolSuiteResult(): MCPConformanceSuiteResult {
 }
 
 function createOAuthResult(
-  overrides: Partial<OAuthConformanceResult> = {},
+  overrides: Partial<OAuthConformanceResult> = {}
 ): OAuthConformanceResult {
   return {
     passed: false,
@@ -149,7 +149,7 @@ function createOAuthSuiteResult(): OAuthConformanceSuiteResult {
 }
 
 function createAppsResult(
-  overrides: Partial<MCPAppsConformanceResult> = {},
+  overrides: Partial<MCPAppsConformanceResult> = {}
 ): MCPAppsConformanceResult {
   return {
     passed: true,
@@ -215,7 +215,7 @@ describe("toConformanceReport", () => {
     expect(single.kind).toBe("oauth-conformance");
     expect(single.groups[0]?.title).toBe("2025-11-25/dcr");
     expect(single.groups[0]?.cases[0]?.output).toContain(
-      "GET https://auth.example.com/authorize",
+      "GET https://auth.example.com/authorize"
     );
     expect(suite.name).toBe("OAuth Suite");
     expect(suite.groups[1]?.title).toBe("preregistered");
@@ -240,14 +240,14 @@ describe("report outcome fields", () => {
         passed: false,
         outcome: "incomplete",
         incompleteReason: "1 of 2 selected check(s) could not run",
-      }),
+      })
     );
 
     expect(incomplete.outcome).toBe("incomplete");
     expect(incomplete.incompleteReason).toMatch(/could not run/);
 
     const failed = toConformanceReport(
-      createProtocolResult({ passed: false, outcome: "failed" }),
+      createProtocolResult({ passed: false, outcome: "failed" })
     );
     expect(failed.outcome).toBe("failed");
     expect(failed.incompleteReason).toBeUndefined();
@@ -257,7 +257,11 @@ describe("report outcome fields", () => {
     const suite = createProtocolSuiteResult();
     suite.results = [
       {
-        ...createProtocolResult({ passed: true, checks: [], outcome: "passed" }),
+        ...createProtocolResult({
+          passed: true,
+          checks: [],
+          outcome: "passed",
+        }),
         label: "Run 1",
       },
       {
@@ -283,7 +287,7 @@ describe("report outcome fields", () => {
 
   it("omits outcome for OAuth's not-applicable, which the report union does not carry", () => {
     const report = toConformanceReport(
-      createOAuthResult({ passed: true, outcome: "not-applicable" }),
+      createOAuthResult({ passed: true, outcome: "not-applicable" })
     );
 
     // Consumers keep the documented fallback: passed ? "passed" : "failed".
@@ -315,7 +319,7 @@ describe("report score", () => {
             message: "…",
           },
         ],
-      } as Partial<MCPConformanceResult>),
+      } as Partial<MCPConformanceResult>)
     );
 
     // 1/1 applicable passed; the deprecation advisory is worth 0.
@@ -329,10 +333,12 @@ describe("report score", () => {
 
   it("emits the score as properties inside each <testsuite>, never under the root", () => {
     const xml = renderConformanceReportJUnitXml(
-      toConformanceReport(createAppsResult()),
+      toConformanceReport(createAppsResult())
     );
 
-    expect(xml).toContain('<property name="mcpjam.conformance.score" value="100"/>');
+    expect(xml).toContain(
+      '<property name="mcpjam.conformance.score" value="100"/>'
+    );
     expect(xml).toContain('name="mcpjam.conformance.summary"');
     expect(xml).toContain('tests="1" failures="0" skipped="0"');
     // JUnit XSDs (Jenkins, Ant, Surefire) place <properties> under
@@ -345,9 +351,16 @@ describe("report score", () => {
     const suite = createOAuthSuiteResult();
     suite.passed = true;
     suite.results = [
-      { ...createOAuthResult({ passed: true, outcome: "passed", steps: [] }), label: "dcr" },
       {
-        ...createOAuthResult({ passed: false, outcome: "not-applicable", steps: [] }),
+        ...createOAuthResult({ passed: true, outcome: "passed", steps: [] }),
+        label: "dcr",
+      },
+      {
+        ...createOAuthResult({
+          passed: false,
+          outcome: "not-applicable",
+          steps: [],
+        }),
         label: "no-auth",
       },
     ];
@@ -360,13 +373,13 @@ describe("report score", () => {
 
   it("reports not-scored for an OAuth run against a server without auth", () => {
     const report = toConformanceReport(
-      createOAuthResult({ passed: true, outcome: "not-applicable" }),
+      createOAuthResult({ passed: true, outcome: "not-applicable" })
     );
     expect(report.score?.score).toBeNull();
 
     const xml = renderConformanceReportJUnitXml(report);
     expect(xml).toContain(
-      '<property name="mcpjam.conformance.score" value="not-scored"/>',
+      '<property name="mcpjam.conformance.score" value="not-scored"/>'
     );
   });
 });
@@ -376,9 +389,7 @@ describe("renderConformanceReportJson", () => {
     const report = toConformanceReport(createOAuthResult());
     const redacted = renderConformanceReportJson(report);
 
-    expect(
-      JSON.stringify(redacted),
-    ).not.toContain("secret-token");
+    expect(JSON.stringify(redacted)).not.toContain("secret-token");
     expect(JSON.stringify(redacted)).toContain("[REDACTED]");
   });
 });
@@ -419,7 +430,9 @@ describe("renderConformanceReportJUnitXml", () => {
           description: "Every observed message validates against the schema.",
           status: "failed",
           durationMs: 3,
-          error: { message: "ListToolsResult: must have required property 'ttlMs'" },
+          error: {
+            message: "ListToolsResult: must have required property 'ttlMs'",
+          },
         },
       ],
       profile: {
@@ -456,7 +469,8 @@ describe("renderConformanceReportJUnitXml", () => {
           id: "tasks-status-payload-shape",
           category: "lifecycle",
           title: "Task status payloads carry their required members",
-          description: "Each observed status carries what the extension states.",
+          description:
+            "Each observed status carries what the extension states.",
           status: "failed",
           durationMs: 3,
           error: { message: "completed: must carry the `result` field" },
@@ -549,9 +563,9 @@ describe("report advisories", () => {
         status: "SHOULD",
       },
     ]);
-    expect("passedAdvisories" in toConformanceReport(createProtocolResult())).toBe(
-      false
-    );
+    expect(
+      "passedAdvisories" in toConformanceReport(createProtocolResult())
+    ).toBe(false);
   });
 
   it("does not save a matrix pass that another run warned about", () => {
@@ -561,7 +575,10 @@ describe("report advisories", () => {
       title: "readiness-a title",
       specStrength: "SHOULD",
     };
-    suite.results[0]!.passedAdvice = [met, { ...met, id: "readiness-b" }] as never;
+    suite.results[0]!.passedAdvice = [
+      met,
+      { ...met, id: "readiness-b" },
+    ] as never;
     suite.results[1]!.readiness = [warning("readiness-a")] as never;
 
     const report = toConformanceReport(suite);

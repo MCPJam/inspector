@@ -24,8 +24,7 @@ export interface MockIssue {
 }
 
 export type MockValidationResult =
-  | { ok: true; definition: MockDefinition }
-  | { ok: false; issues: MockIssue[] };
+  { ok: true; definition: MockDefinition } | { ok: false; issues: MockIssue[] };
 
 const TOP_FIELDS = [
   "serverInfo",

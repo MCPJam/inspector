@@ -37,10 +37,7 @@ import { checkRole } from "./predicates/policy.js";
 import { storedPredicateSchema, type Predicate } from "./predicates/types.js";
 import type { EvalMatchOptions } from "./matchers.js";
 import type { EvalExpectedToolCall } from "./eval-reporting-types.js";
-import type {
-  PlatformEvalCase,
-  PlatformEvalStep,
-} from "./platform/types.js";
+import type { PlatformEvalCase, PlatformEvalStep } from "./platform/types.js";
 
 // ── errors ──────────────────────────────────────────────────────────────────
 
@@ -82,7 +79,10 @@ const ORDER_FROM_PUBLIC = {
   any: "ignore",
   "in-order": "superset",
   exact: "strict",
-} as const satisfies Record<string, NonNullable<EvalMatchOptions["toolCallOrder"]>>;
+} as const satisfies Record<
+  string,
+  NonNullable<EvalMatchOptions["toolCallOrder"]>
+>;
 
 export type PublicMatchOptions = {
   toolCallOrder?: keyof typeof ORDER_FROM_PUBLIC;
@@ -806,7 +806,9 @@ export function verifyCorpusLock(
   fresh: CorpusLock
 ): CorpusDrift[] {
   const drift: CorpusDrift[] = [];
-  const lockedByKey = new Map(locked.cases.map((row) => [row.scenarioKey, row]));
+  const lockedByKey = new Map(
+    locked.cases.map((row) => [row.scenarioKey, row])
+  );
   const freshByKey = new Map(fresh.cases.map((row) => [row.scenarioKey, row]));
 
   for (const [key, row] of freshByKey) {

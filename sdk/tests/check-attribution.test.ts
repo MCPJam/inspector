@@ -14,7 +14,11 @@ import { evaluatePredicate } from "../src/predicates/evaluate";
 import { buildIterationTranscript } from "../src/predicates/transcript";
 import type { IterationTranscript } from "../src/predicates/types";
 
-const size = { bytes: 10, basis: "model_visible_output", complete: true } as const;
+const size = {
+  bytes: 10,
+  basis: "model_visible_output",
+  complete: true,
+} as const;
 
 describe("an empty channel is not an empty run", () => {
   /**
@@ -118,7 +122,7 @@ describe("scoping a repeat check does not rewrite adjacency", () => {
     ] as const) {
       expect(
         evaluatePredicate(interleaved, predicate).passed,
-        predicate.toolName ?? "unscoped",
+        predicate.toolName ?? "unscoped"
       ).toBe(true);
     }
   });
@@ -131,20 +135,20 @@ describe("scoping a repeat check does not rewrite adjacency", () => {
       ],
     });
     expect(
-      evaluatePredicate(repeated, { type: "noRepeatedIdenticalCall" }).passed,
+      evaluatePredicate(repeated, { type: "noRepeatedIdenticalCall" }).passed
     ).toBe(false);
     expect(
       evaluatePredicate(repeated, {
         type: "noRepeatedIdenticalCall",
         toolName: "search",
-      }).passed,
+      }).passed
     ).toBe(false);
     // A repeat of ANOTHER tool is out of scope, not a finding.
     expect(
       evaluatePredicate(repeated, {
         type: "noRepeatedIdenticalCall",
         toolName: "list",
-      }).passed,
+      }).passed
     ).toBe(true);
   });
 });
@@ -214,7 +218,7 @@ describe("a page is graded against its own result", () => {
       resultsCaptured: true,
     });
     expect(
-      evaluatePredicate(missing, { type: "fullPageHasContinuation" }).reason,
+      evaluatePredicate(missing, { type: "fullPageHasContinuation" }).reason
     ).toContain("all 1 full page(s)");
   });
 });
@@ -239,7 +243,9 @@ describe("an error names ITS call's input, or we do not know", () => {
       toolErrors: [{ toolName: "fetch", kind: "content-error", message }],
       toolInventory,
     });
-    const result = evaluatePredicate(ambiguous, { type: "toolErrorNamesInput" });
+    const result = evaluatePredicate(ambiguous, {
+      type: "toolErrorNamesInput",
+    });
     expect(result.status).toBe("error");
     expect(result.reason).toContain("carries no call id");
   });
@@ -268,7 +274,7 @@ describe("an error names ITS call's input, or we do not know", () => {
       toolInventory,
     });
     expect(
-      evaluatePredicate(single, { type: "toolErrorNamesInput" }),
+      evaluatePredicate(single, { type: "toolErrorNamesInput" })
     ).toMatchObject({ passed: true });
   });
 
@@ -320,7 +326,7 @@ describe("an incomplete scope makes only one direction of verdict", () => {
       evaluatePredicate(partial(2), {
         type: "toolResultContains",
         needle: "row 1",
-      }),
+      })
     ).toMatchObject({ passed: true });
     const miss = evaluatePredicate(partial(2), {
       type: "toolResultContains",
@@ -341,7 +347,7 @@ describe("an incomplete scope makes only one direction of verdict", () => {
       evaluatePredicate(partial(2), {
         type: "toolResultSizeUnder",
         maxBytes: 4096,
-      }).status,
+      }).status
     ).toBe("error");
   });
 
@@ -350,7 +356,7 @@ describe("an incomplete scope makes only one direction of verdict", () => {
       evaluatePredicate(partial(2), {
         type: "toolResultMatchesSchema",
         schema: { type: "object" },
-      }).status,
+      }).status
     ).toBe("error");
   });
 });
@@ -389,11 +395,11 @@ describe("a truncated row is not a short one", () => {
       evaluatePredicate(truncated, {
         type: "toolResultContains",
         needle: "items",
-      }),
+      })
     ).toMatchObject({ passed: true });
     expect(
       evaluatePredicate(truncated, { type: "toolResultContains", needle: "99" })
-        .status,
+        .status
     ).toBe("error");
   });
 
@@ -441,7 +447,7 @@ describe("a declaration nobody made is not a declaration of safety", () => {
     expect(
       evaluatePredicate(called({ readOnlyHint: true }), {
         type: "noDestructiveToolCalled",
-      }),
+      })
     ).toMatchObject({ passed: true });
   });
 
@@ -449,7 +455,7 @@ describe("a declaration nobody made is not a declaration of safety", () => {
     expect(
       evaluatePredicate(called({ destructiveHint: false }), {
         type: "noDestructiveToolCalled",
-      }),
+      })
     ).toMatchObject({ passed: true });
   });
 
@@ -497,7 +503,7 @@ describe("a malformed check is not an observation about the server", () => {
       ],
     });
     expect(
-      evaluatePredicate(transcript, { type: "toolErrorNamesInput" }).passed,
+      evaluatePredicate(transcript, { type: "toolErrorNamesInput" }).passed
     ).toBe(false);
   });
 });
@@ -587,7 +593,8 @@ describe("a reason never carries a credential out of the run", () => {
         {
           toolName: "fetch_report",
           kind: "content-error",
-          message: '401 Unauthorized: api_key "sk-live-4f9d2ba71c33e0" is invalid',
+          message:
+            '401 Unauthorized: api_key "sk-live-4f9d2ba71c33e0" is invalid',
         },
       ],
     });

@@ -165,7 +165,7 @@ html, body {
 const CONFIG_SCRIPT_ID = "openai-runtime-config";
 
 export function buildRuntimeConfigScript(
-  config: Record<string, unknown>,
+  config: Record<string, unknown>
 ): string {
   return `<script type="application/json" id="${CONFIG_SCRIPT_ID}">${serializeForInlineScript(config)}</script>`;
 }
@@ -211,7 +211,7 @@ const WS_SOURCES = [
 function readStringArray(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value.filter(
-    (entry): entry is string => typeof entry === "string" && entry.length > 0,
+    (entry): entry is string => typeof entry === "string" && entry.length > 0
   );
 }
 
@@ -228,7 +228,7 @@ function hasAnyWidgetCspField(value: WidgetCspMeta): boolean {
 }
 
 function normalizeStandardWidgetCsp(
-  uiCsp: Record<string, unknown>,
+  uiCsp: Record<string, unknown>
 ): WidgetCspMeta | undefined {
   const normalized: WidgetCspMeta = {};
   const connectDomains = readStringArray(uiCsp.connectDomains);
@@ -243,7 +243,7 @@ function normalizeStandardWidgetCsp(
 }
 
 function normalizeLegacyWidgetCsp(
-  openaiCsp: Record<string, unknown>,
+  openaiCsp: Record<string, unknown>
 ): WidgetCspMeta | undefined {
   const normalized: WidgetCspMeta = {};
   const connectDomains = readStringArray(openaiCsp.connect_domains);
@@ -258,7 +258,7 @@ function normalizeLegacyWidgetCsp(
 }
 
 export function normalizeWidgetCspMeta(
-  resourceMeta?: Record<string, unknown> | null,
+  resourceMeta?: Record<string, unknown> | null
 ): WidgetCspMeta | undefined {
   if (!resourceMeta || typeof resourceMeta !== "object") return undefined;
 
@@ -284,7 +284,7 @@ export function normalizeWidgetCspMeta(
 export function buildCspHeader(
   mode: CspMode,
   widgetCsp?: WidgetCspMeta | null,
-  options?: { frameAncestors?: string },
+  options?: { frameAncestors?: string }
 ): CspConfig {
   let connectDomains: string[];
   let resourceDomains: string[];
@@ -349,7 +349,7 @@ export function buildCspHeader(
     ...resourceDomains,
   ]).join(" ");
   const fontSrc = uniqueSources(["'self'", "data:", ...resourceDomains]).join(
-    " ",
+    " "
   );
   const imgSrc = uniqueSources(
     mode === "widget-declared"
@@ -360,7 +360,7 @@ export function buildCspHeader(
           ...(widgetCsp?.resource_domains || []),
           ...LOCALHOST_SOURCES,
         ]
-      : ["'self'", "data:", "blob:", "https:", "http:", ...LOCALHOST_SOURCES],
+      : ["'self'", "data:", "blob:", "https:", "http:", ...LOCALHOST_SOURCES]
   ).join(" ");
   const mediaSrc = uniqueSources(
     mode === "widget-declared"
@@ -371,7 +371,7 @@ export function buildCspHeader(
           ...(widgetCsp?.resource_domains || []),
           ...LOCALHOST_SOURCES,
         ]
-      : ["'self'", "data:", "blob:", "https:", "http:"],
+      : ["'self'", "data:", "blob:", "https:", "http:"]
   ).join(" ");
 
   const frameAncestors =
@@ -415,7 +415,7 @@ export function buildCspMetaContent(headerString: string): string {
         directive.length > 0 &&
         !directive.startsWith("frame-ancestors") &&
         !directive.startsWith("report-uri") &&
-        !directive.startsWith("sandbox"),
+        !directive.startsWith("sandbox")
     )
     .join("; ");
 }

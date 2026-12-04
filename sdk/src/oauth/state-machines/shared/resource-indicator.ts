@@ -15,15 +15,15 @@ import { addInfoLog, addResourceMismatchWarning } from "./logging.js";
  */
 export function resolveFlowResourceValue(
   flowState: OAuthFlowState,
-  fallbackServerUrl: string,
+  fallbackServerUrl: string
 ): string;
 export function resolveFlowResourceValue(
   flowState: OAuthFlowState,
-  fallbackServerUrl?: string,
+  fallbackServerUrl?: string
 ): string | undefined;
 export function resolveFlowResourceValue(
   flowState: OAuthFlowState,
-  fallbackServerUrl?: string,
+  fallbackServerUrl?: string
 ): string | undefined {
   return resolveResourceIndicatorValue({
     serverUrl: flowState.serverUrl ?? fallbackServerUrl,
@@ -45,7 +45,10 @@ export function resolveDiscoveryResourceIndicator(input: {
   prmResource: string | undefined;
   enforcement: "warn" | "reject" | "reject-rfc9728";
   infoLogs: Array<InfoLogEntry>;
-}): { resourceIndicator: ResourceIndicatorDecision; infoLogs: Array<InfoLogEntry> } {
+}): {
+  resourceIndicator: ResourceIndicatorDecision;
+  infoLogs: Array<InfoLogEntry>;
+} {
   const serverUrl = input.state.serverUrl ?? input.fallbackServerUrl;
 
   // A fetched PRM document without its REQUIRED `resource` (RFC 9728 §2) is
@@ -73,7 +76,7 @@ export function resolveDiscoveryResourceIndicator(input: {
         Reason: reason,
         Note: "The debugger will fall back to the server URL as the resource indicator, but strict MCP clients treat this metadata as invalid.",
       },
-      { level: "warning" },
+      { level: "warning" }
     );
     return { resourceIndicator, infoLogs };
   }
@@ -96,7 +99,7 @@ export function resolveDiscoveryResourceIndicator(input: {
     throw new Error(
       (rejectNoncompliant ? resourceIndicator.rfc9728Reason : undefined) ??
         resourceIndicator.reason ??
-        "Protected Resource Metadata advertises an unusable resource identifier.",
+        "Protected Resource Metadata advertises an unusable resource identifier."
     );
   }
 
@@ -104,7 +107,7 @@ export function resolveDiscoveryResourceIndicator(input: {
     input.state,
     input.infoLogs,
     resourceIndicator,
-    serverUrl,
+    serverUrl
   );
 
   return { resourceIndicator, infoLogs };

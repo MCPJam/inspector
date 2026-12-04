@@ -6,7 +6,10 @@ import {
   type SessionCaseMessage,
 } from "../contract/session-case.js";
 import { resolveProjectOrThrow } from "./operation-support.js";
-import type { PlatformOperation, PlatformOperationContext } from "./operations.js";
+import type {
+  PlatformOperation,
+  PlatformOperationContext,
+} from "./operations.js";
 import { derivePermalinks } from "./permalinks.js";
 import type { PlatformChatSessionTrace } from "./types.js";
 
@@ -16,15 +19,32 @@ const TITLE_CHARS = 80;
 const MAX_TRACE_TURNS = 20;
 
 const proposeEvalCaseInput = z.object({
-  session: z.string().trim().min(1).describe("The chat or goal-run session ID to turn into a case."),
-  project: z.string().trim().min(1).optional().describe("Project name or ID. Defaults to the session's project."),
+  session: z
+    .string()
+    .trim()
+    .min(1)
+    .describe("The chat or goal-run session ID to turn into a case."),
+  project: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Project name or ID. Defaults to the session's project."),
   promptIndex: z
     .number()
     .int()
     .nonnegative()
     .optional()
-    .describe("Compile only the turn this prompt opened (0-based over the session's user messages). Omit for the whole session."),
-  title: z.string().trim().min(1).max(200).optional().describe("The case title. Defaults to the first prompt."),
+    .describe(
+      "Compile only the turn this prompt opened (0-based over the session's user messages). Omit for the whole session."
+    ),
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("The case title. Defaults to the first prompt."),
 });
 export type ProposeEvalCaseInput = z.infer<typeof proposeEvalCaseInput>;
 
@@ -38,14 +58,25 @@ export type ProposedEvalCase = CompiledSessionCase & {
  * the script and what happened as checks. Read-only; save the case with
  * `create_eval_case` (or `update_eval_case`), passing the proposal's fields.
  */
-export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, ProposedEvalCase> = {
+export const proposeEvalCaseOperation: PlatformOperation<
+  ProposeEvalCaseInput,
+  ProposedEvalCase
+> = {
   name: "propose_eval_case",
   title: "Propose an eval case from a session",
   description:
     "Turn a Playground chat or goal-run session into a proposed eval case: its prompts, the replies and approvals the person gave (each approval rule capped at the calls to its tool the recording let run), app clicks and typing, the tool calls each prompt made, and proposed checks the recording satisfies. Returns { case, proposals, notes }. Read-only: save with create_eval_case.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
-    result.projectId ? [{ type: "chat_session", id: result.sessionId, projectId: result.projectId }] : []
+    result.projectId
+      ? [
+          {
+            type: "chat_session",
+            id: result.sessionId,
+            projectId: result.projectId,
+          },
+        ]
+      : []
   ),
   inputSchema: proposeEvalCaseInput,
   async execute(input, context) {
@@ -56,7 +87,9 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
     const { messages } = transcript;
     const trace = await readTrace(context, input.session, projectId);
     const sessionProjectId = trace.projectId ?? projectId ?? null;
-    const serverNames = sessionProjectId ? await readServerNames(context, sessionProjectId) : new Map<string, string>();
+    const serverNames = sessionProjectId
+      ? await readServerNames(context, sessionProjectId)
+      : new Map<string, string>();
     const { toolCallServers, unnamedCalls } = callServers(
       trace,
       messages,
@@ -71,11 +104,18 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
       // reach, and the servers its named calls used don't prove a call that
       // names none went to one of them.
       toolCallServers,
-      ...(input.promptIndex !== undefined && { promptIndex: input.promptIndex }),
+      ...(input.promptIndex !== undefined && {
+        promptIndex: input.promptIndex,
+      }),
     });
     if (!input.title) {
-      const firstPrompt = compiled.case.steps.find((step) => step.kind === "prompt");
-      const title = firstPrompt?.kind === "prompt" ? titleFrom(firstPrompt.prompt) : undefined;
+      const firstPrompt = compiled.case.steps.find(
+        (step) => step.kind === "prompt"
+      );
+      const title =
+        firstPrompt?.kind === "prompt"
+          ? titleFrom(firstPrompt.prompt)
+          : undefined;
       if (title) compiled.case.title = title;
     }
     // Receipts, the app recording and the transcript cover the whole session;
@@ -92,7 +132,11 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
         `Only the first ${messages.length}${of} messages were read, so later prompts are left out of this case.`
       );
     }
-    return { sessionId: trace.sessionId, projectId: sessionProjectId, ...compiled };
+    return {
+      sessionId: trace.sessionId,
+      projectId: sessionProjectId,
+      ...compiled,
+    };
   },
 };
 
@@ -111,10 +155,16 @@ async function readMessages(
   let total: number | null = null;
   for (let page = 0; page < MAX_MESSAGE_PAGES; page++) {
     const detail = await context.client.getChatSession(
-      { sessionId, projectId, ...(afterMessageIndex !== undefined && { afterMessageIndex }) },
+      {
+        sessionId,
+        projectId,
+        ...(afterMessageIndex !== undefined && { afterMessageIndex }),
+      },
       { signal: context.signal }
     );
-    messages.push(...detail.messages.map(({ role, content }) => ({ role, content })));
+    messages.push(
+      ...detail.messages.map(({ role, content }) => ({ role, content }))
+    );
     total = detail.messageCount;
     if (detail.nextMessageIndex === undefined) {
       return { messages, unread: false, total };
@@ -132,13 +182,25 @@ function readTrace(
   projectId: string | undefined
 ): Promise<PlatformChatSessionTrace> {
   return context.client.getChatSessionTrace(
-    { sessionId, projectId, limit: MAX_TRACE_TURNS, includeSpans: true, includeAppRecording: true },
+    {
+      sessionId,
+      projectId,
+      limit: MAX_TRACE_TURNS,
+      includeSpans: true,
+      includeAppRecording: true,
+    },
     { signal: context.signal }
   );
 }
 
-async function readServerNames(context: PlatformOperationContext, projectId: string) {
-  const page = await context.client.listProjectServers({ projectId }, { signal: context.signal });
+async function readServerNames(
+  context: PlatformOperationContext,
+  projectId: string
+) {
+  const page = await context.client.listProjectServers(
+    { projectId },
+    { signal: context.signal }
+  );
   return new Map(page.items.map((server) => [server.id, server.name]));
 }
 
@@ -205,10 +267,14 @@ function callServers(
   };
 }
 
-function interactionsFrom(trace: PlatformChatSessionTrace): SessionCaseInteraction[] {
+function interactionsFrom(
+  trace: PlatformChatSessionTrace
+): SessionCaseInteraction[] {
   const recording = trace.appRecording;
   if (!recording) return [];
-  const appTool = new Map(recording.apps.map((app) => [app.toolCallId, app.toolName]));
+  const appTool = new Map(
+    recording.apps.map((app) => [app.toolCallId, app.toolName])
+  );
   return recording.actions.map((action) => ({
     ...action,
     toolName: appTool.get(action.toolCallId),

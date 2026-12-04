@@ -595,9 +595,9 @@ function makeClient(overrides: FixtureOverrides = {}): {
         {
           id: "scenario-1",
           environmentId,
-          name: created ? (requestBody.name as string) ?? "Checkout" : "Kept",
+          name: created ? ((requestBody.name as string) ?? "Checkout") : "Kept",
           mode: created
-            ? (requestBody.mode as string) ?? "project_members"
+            ? ((requestBody.mode as string) ?? "project_members")
             : "anyone_with_link",
           accessVersion: 1,
           link: "https://app.mcpjam.com/s/checkout?t=abc",
@@ -1057,8 +1057,10 @@ describe("runEvalSuiteOperation", () => {
       mode: "frozen",
     });
     expect(
-      runEvalSuiteOperation.inputSchema.safeParse({ suite: "Smoke", mode: "replay" })
-        .success
+      runEvalSuiteOperation.inputSchema.safeParse({
+        suite: "Smoke",
+        mode: "replay",
+      }).success
     ).toBe(false);
   });
 
@@ -1698,9 +1700,7 @@ describe("eval run polling operations", () => {
     }
     // THE claim this whole vocabulary exists to protect.
     expect(description).toContain("where the chain stopped, not its cause");
-    expect(description).toContain(
-      "describe a change to the server under test"
-    );
+    expect(description).toContain("describe a change to the server under test");
     // Facts, not orders, and no pointer to another source to read
     // instructions from: Claude's directory review rejects both. The glossary
     // skill is still served for a client that loads it on its own.
@@ -1909,7 +1909,9 @@ describe("study operations", () => {
     // Reached the name path: the refusal lists candidates, which only the
     // list read can produce.
     expect(error).toBeInstanceOf(PlatformApiError);
-    expect((error as PlatformApiError).message).toContain("Support (id: box-1)");
+    expect((error as PlatformApiError).message).toContain(
+      "Support (id: box-1)"
+    );
   });
 
   it("names the candidates when neither the id nor the name matches", async () => {
@@ -1920,7 +1922,9 @@ describe("study operations", () => {
       .catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(PlatformApiError);
-    expect((error as PlatformApiError).message).toContain("Support (id: box-1)");
+    expect((error as PlatformApiError).message).toContain(
+      "Support (id: box-1)"
+    );
   });
 
   it("addresses a `study` share by the stored `scenario` path segment", async () => {
@@ -2476,7 +2480,12 @@ describe("operation catalog consistency", () => {
     create_mock_server: { name: "m", definition: {} },
     update_mock_server: { mock: "m", patch: {}, expectedVersion: 1 },
     get_mock_server: { mock: "m" },
-    patch_mock_server: { mock: "m", expectedVersion: 1, path: ["instructions"], value: "x" },
+    patch_mock_server: {
+      mock: "m",
+      expectedVersion: 1,
+      path: ["instructions"],
+      value: "x",
+    },
     refresh_mock_server: { mock: "m", expectedVersion: 1 },
     open_mock_run: { mock: "m" },
     reset_mock_run: { mock: "m", runId: "r", expectedEpoch: 1 },
@@ -2535,9 +2544,17 @@ describe("operation catalog consistency", () => {
     get_directory_submission_handoff: { submission: "sub" },
     get_publishing_pack: { submission: "sub" },
     generate_publishing_pack: { submission: "sub", expectedRevision: 0 },
-    update_publishing_pack: { submission: "sub", expectedRevision: 0, edits: {} },
+    update_publishing_pack: {
+      submission: "sub",
+      expectedRevision: 0,
+      edits: {},
+    },
     verify_publishing_pack_video: { submission: "sub", expectedRevision: 0 },
-    save_publishing_pack_revision: { submission: "sub", expectedRevision: 0, idempotencyKey: "key" },
+    save_publishing_pack_revision: {
+      submission: "sub",
+      expectedRevision: 0,
+      idempotencyKey: "key",
+    },
     list_publishing_pack_revisions: { submission: "sub" },
     compare_publishing_pack: { submission: "sub" },
     download_publishing_pack: { submission: "sub", number: 1, kind: "pack" },
@@ -2548,8 +2565,14 @@ describe("operation catalog consistency", () => {
     },
     export_directory_submission: { submission: "sub" },
     list_directory_submission_events: { submission: "sub" },
-    record_directory_submission_status: { submission: "sub", state: "submitted" },
-    record_directory_submission_snapshot: { submission: "sub", label: "directory" },
+    record_directory_submission_status: {
+      submission: "sub",
+      state: "submitted",
+    },
+    record_directory_submission_snapshot: {
+      submission: "sub",
+      label: "directory",
+    },
     import_directory_finding: {
       submission: "sub",
       text: "Remove MCP from the name.",
@@ -2571,7 +2594,11 @@ describe("operation catalog consistency", () => {
     },
     get_directory_submission_tool_tests: { submission: "sub" },
     get_directory_submission_evals: { submission: "sub" },
-    set_directory_submission_evals: { submission: "sub", suite: "suite", expectedRevision: 1 },
+    set_directory_submission_evals: {
+      submission: "sub",
+      suite: "suite",
+      expectedRevision: 1,
+    },
     import_directory_submission_test_cases: { submission: "sub" },
     export_directory_submission_test_cases: { submission: "sub" },
     start_conformance_run: { server: "s" },
@@ -3538,7 +3565,11 @@ describe("registry operations", () => {
 });
 
 describe("sendFeedbackOperation", () => {
-  const RECEIPT = { id: "fb_1", receivedAt: 1_750_000_000_000, duplicate: false };
+  const RECEIPT = {
+    id: "fb_1",
+    receivedAt: 1_750_000_000_000,
+    duplicate: false,
+  };
 
   function feedbackClient(
     options: Partial<ConstructorParameters<typeof PlatformApiClient>[0]> = {}
@@ -3579,8 +3610,7 @@ describe("sendFeedbackOperation", () => {
     });
     const feedbackCall = () => {
       const call = fetchMock.mock.calls.find(
-        ([target]) =>
-          new URL(String(target)).pathname === "/api/v1/feedback"
+        ([target]) => new URL(String(target)).pathname === "/api/v1/feedback"
       );
       const init = call?.[1] as RequestInit;
       return {

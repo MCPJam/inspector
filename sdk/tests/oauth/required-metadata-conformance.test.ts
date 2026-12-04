@@ -45,15 +45,21 @@ describe("required-metadata policy", () => {
   // document MUST name at least one authorization server, but said nothing at
   // all about `code_challenge_methods_supported` — so mirroring the PKCE rule
   // onto it would invent a requirement that revision does not state.
-  it.each(ALL_VERSIONS)("gates the PRM rule from 2025-06-18 (%s)", (version) => {
-    expect(requiresAdvertisedAuthorizationServers(version)).toBe(
-      PRM_ERAS.includes(version),
-    );
-  });
+  it.each(ALL_VERSIONS)(
+    "gates the PRM rule from 2025-06-18 (%s)",
+    (version) => {
+      expect(requiresAdvertisedAuthorizationServers(version)).toBe(
+        PRM_ERAS.includes(version)
+      );
+    }
+  );
 
-  it.each(ALL_VERSIONS)("gates the S256 rule from 2025-11-25 (%s)", (version) => {
-    expect(requiresAdvertisedS256(version)).toBe(S256_ERAS.includes(version));
-  });
+  it.each(ALL_VERSIONS)(
+    "gates the S256 rule from 2025-11-25 (%s)",
+    (version) => {
+      expect(requiresAdvertisedS256(version)).toBe(S256_ERAS.includes(version));
+    }
+  );
 
   // Both gates are denylists so that an era nobody has added yet inherits the
   // strict policy. An allowlist would fail the other way: a 2027 era would
@@ -63,14 +69,14 @@ describe("required-metadata policy", () => {
     expect(requiresAdvertisedAuthorizationServers("2027-01-01")).toBe(true);
     expect(requiresAdvertisedS256("2027-01-01")).toBe(true);
     expect(
-      describePkceMetadataNonConformance(["plain"], "2027-01-01"),
+      describePkceMetadataNonConformance(["plain"], "2027-01-01")
     ).toContain("without S256");
     expect(
       selectAuthorizationServerFromResourceMetadata({
         authorizationServers: undefined,
         fallbackServerUrl: SERVER_URL,
         protocolVersion: "2027-01-01",
-      }).error,
+      }).error
     ).toContain("authorization_servers");
   });
 
@@ -80,7 +86,7 @@ describe("required-metadata policy", () => {
         authorizationServers: ["  https://auth.example.com  "],
         fallbackServerUrl: SERVER_URL,
         protocolVersion: "2025-11-25",
-      }),
+      })
     ).toEqual({
       authorizationServerUrl: "https://auth.example.com",
       substituted: false,
@@ -91,7 +97,7 @@ describe("required-metadata policy", () => {
     for (const version of ["2025-03-26", "2025-06-18"] as const) {
       expect(describePkceMetadataNonConformance([], version)).toBeUndefined();
       expect(
-        describePkceMetadataNonConformance(["plain"], version),
+        describePkceMetadataNonConformance(["plain"], version)
       ).toBeUndefined();
     }
   });
@@ -114,28 +120,28 @@ describe("required-metadata policy", () => {
         authorizationServers: undefined,
         fallbackServerUrl: SERVER_URL,
         protocolVersion: "2025-06-18",
-      }).error,
+      }).error
     ).toContain("authorization_servers");
   });
 
   it("accepts S256, with or without plain alongside it", () => {
     expect(
-      describePkceMetadataNonConformance(["S256"], "2025-11-25"),
+      describePkceMetadataNonConformance(["S256"], "2025-11-25")
     ).toBeUndefined();
     expect(
-      describePkceMetadataNonConformance(["plain", "S256"], "2025-11-25"),
+      describePkceMetadataNonConformance(["plain", "S256"], "2025-11-25")
     ).toBeUndefined();
   });
 
   it("rejects an absent list and a list without S256", () => {
     expect(describePkceMetadataNonConformance([], "2025-11-25")).toContain(
-      "code_challenge_methods_supported",
+      "code_challenge_methods_supported"
     );
     expect(
-      describePkceMetadataNonConformance(undefined, "2025-11-25"),
+      describePkceMetadataNonConformance(undefined, "2025-11-25")
     ).toContain("code_challenge_methods_supported");
     expect(
-      describePkceMetadataNonConformance(["plain"], "2025-11-25"),
+      describePkceMetadataNonConformance(["plain"], "2025-11-25")
     ).toContain("S256");
   });
 
@@ -145,7 +151,7 @@ describe("required-metadata policy", () => {
         authorizationServers: ["https://auth.example.com"],
         fallbackServerUrl: SERVER_URL,
         protocolVersion: "2025-11-25",
-      }),
+      })
     ).toEqual({
       authorizationServerUrl: "https://auth.example.com",
       substituted: false,
@@ -171,7 +177,7 @@ describe("required-metadata policy", () => {
 function makeMachineAtAsMetadata(
   protocolVersion: OAuthProtocolVersion,
   metadata: Record<string, unknown>,
-  extra: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {}
 ) {
   let state: OAuthFlowState = {
     ...EMPTY_OAUTH_FLOW_STATE,
@@ -218,7 +224,7 @@ function makeMachineAtAsMetadata(
 function makeMachineAtResourceMetadata(
   protocolVersion: OAuthProtocolVersion,
   resourceMetadata: Record<string, unknown>,
-  extra: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {}
 ) {
   let state: OAuthFlowState = {
     ...EMPTY_OAUTH_FLOW_STATE,
@@ -257,15 +263,18 @@ describe("protected-resource `authorization_servers` verification", () => {
   const advance = async (machine: { proceedToNextStep: () => Promise<void> }) =>
     machine.proceedToNextStep().catch(() => {});
 
-  it.each(PRM_ERAS)("fails closed when no AS is named (%s)", async (version) => {
-    const { machine, getState } = makeMachineAtResourceMetadata(version, {
-      resource: SERVER_URL,
-    });
-    await advance(machine);
+  it.each(PRM_ERAS)(
+    "fails closed when no AS is named (%s)",
+    async (version) => {
+      const { machine, getState } = makeMachineAtResourceMetadata(version, {
+        resource: SERVER_URL,
+      });
+      await advance(machine);
 
-    expect(getState().error ?? "").toContain("authorization_servers");
-    expect(getState().authorizationUrl).toBeFalsy();
-  });
+      expect(getState().error ?? "").toContain("authorization_servers");
+      expect(getState().authorizationUrl).toBeFalsy();
+    }
+  );
 
   it.each(PRM_ERAS)("proceeds when an AS is named (%s)", async (version) => {
     const { machine, getState } = makeMachineAtResourceMetadata(version, {
@@ -284,16 +293,16 @@ describe("protected-resource `authorization_servers` verification", () => {
       const { machine, getState } = makeMachineAtResourceMetadata(
         version,
         { resource: SERVER_URL },
-        { requiredMetadataEnforcement: "observe" },
+        { requiredMetadataEnforcement: "observe" }
       );
       await advance(machine);
 
       // Substituted rather than rejected — but never invisibly.
       expect(getState().authorizationServerUrl).toBe(SERVER_URL);
-      expect(
-        JSON.stringify(getState().infoLogs ?? []),
-      ).toContain("authorization_servers");
-    },
+      expect(JSON.stringify(getState().infoLogs ?? [])).toContain(
+        "authorization_servers"
+      );
+    }
   );
 
   // 2025-03-26 predates the MCP profile's adoption of RFC 9728, so the
@@ -348,8 +357,11 @@ describe.each(S256_ERAS)("PKCE metadata verification (%s)", (version) => {
   it("warns and continues only under an explicit observe intent", async () => {
     const { machine, getState } = makeMachineAtAsMetadata(
       version,
-      { ...CONFORMING_AS_METADATA, code_challenge_methods_supported: ["plain"] },
-      { requiredMetadataEnforcement: "observe" },
+      {
+        ...CONFORMING_AS_METADATA,
+        code_challenge_methods_supported: ["plain"],
+      },
+      { requiredMetadataEnforcement: "observe" }
     );
     await advance(machine);
 
@@ -361,8 +373,11 @@ describe.each(S256_ERAS)("PKCE metadata verification (%s)", (version) => {
   it("still rejects under strictConformance even in observe mode", async () => {
     const { machine, getState } = makeMachineAtAsMetadata(
       version,
-      { ...CONFORMING_AS_METADATA, code_challenge_methods_supported: ["plain"] },
-      { requiredMetadataEnforcement: "observe", strictConformance: true },
+      {
+        ...CONFORMING_AS_METADATA,
+        code_challenge_methods_supported: ["plain"],
+      },
+      { requiredMetadataEnforcement: "observe", strictConformance: true }
     );
     await advance(machine);
 

@@ -274,7 +274,9 @@ describe("Notification POST Accepted grades the handshake's notification", () =>
     "could not verify acceptance after an HTTP 400 refusal on %s",
     async (protocolVersion) => {
       const log: LifecycleLog = [];
-      const ctx = context({ initialized: "http-400" }, log, { protocolVersion });
+      const ctx = context({ initialized: "http-400" }, log, {
+        protocolVersion,
+      });
       const check = byId(await runTransportChecks(ctx, new Set([ID])), ID);
 
       expect(check).toMatchObject({
@@ -314,14 +316,22 @@ describe("Notification POST Accepted grades the handshake's notification", () =>
   it("could not run when the notification could not be delivered", async () => {
     const check = await run({ initialized: "unreachable" });
 
-    expect(couldNotRun(check)).toEqual(["skipped", "could-not-run", UNDELIVERED]);
+    expect(couldNotRun(check)).toEqual([
+      "skipped",
+      "could-not-run",
+      UNDELIVERED,
+    ]);
   });
 
   it("could not run when initialize answered a JSON-RPC error, and sends none", async () => {
     const log: LifecycleLog = [];
     const check = await run({ initialize: "rpc-error" }, log);
 
-    expect(couldNotRun(check)).toEqual(["skipped", "could-not-run", REFUSED_RPC]);
+    expect(couldNotRun(check)).toEqual([
+      "skipped",
+      "could-not-run",
+      REFUSED_RPC,
+    ]);
     expect(count(log, READY)).toBe(0);
   });
 });

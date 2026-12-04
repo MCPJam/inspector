@@ -65,7 +65,9 @@ describe("plugin manifest validation", () => {
     await expectParseError(
       minimalBundle(
         {},
-        { $schema: "https://agent-plugins.org/schemas/9.0.0/plugin.schema.json" }
+        {
+          $schema: "https://agent-plugins.org/schemas/9.0.0/plugin.schema.json",
+        }
       ),
       "MANIFEST_UNSUPPORTED_SCHEMA"
     );
@@ -297,9 +299,9 @@ describe("plugin manifest validation", () => {
     expect(parsed.manifest.extensions).toEqual({});
     expect(parsed.manifest.displayName).toBeUndefined();
     const codes = parsed.warnings.map((issue) => issue.code);
-    expect(codes.filter((code) => code === "MANIFEST_UNKNOWN_FIELD")).toHaveLength(
-      2
-    );
+    expect(
+      codes.filter((code) => code === "MANIFEST_UNKNOWN_FIELD")
+    ).toHaveLength(2);
   });
 
   it("reports and ignores a non-object extensions field (non-fatal per spec)", async () => {

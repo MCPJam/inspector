@@ -163,9 +163,7 @@ export function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 /** A cap that is a positive, finite, safe integer — or the default. */
 function boundedCap(value: number | undefined, fallback: number): number {
-  return typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value > 0
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
     : fallback;
 }
@@ -210,21 +208,30 @@ export async function callJsonRpc(
   id: number,
   method: string,
   params: Record<string, unknown>,
-  extraHeaders?: Record<string, string>,
+  extraHeaders?: Record<string, string>
 ): Promise<JsonRpcCall> {
-  const result = await fetchDiscoveryJson(options.enteredUrl, options, {
-    method: "POST",
-    headers: {
-      // The dial is the authenticated half of a run, and the only requests
-      // here that carry the caller's credential.
-      ...resolveMcpHeaders(options),
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      "mcp-protocol-version": DIRECTORY_DIAL_PROTOCOL_VERSION,
-      ...extraHeaders,
+  const result = await fetchDiscoveryJson(
+    options.enteredUrl,
+    options,
+    {
+      method: "POST",
+      headers: {
+        // The dial is the authenticated half of a run, and the only requests
+        // here that carry the caller's credential.
+        ...resolveMcpHeaders(options),
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": DIRECTORY_DIAL_PROTOCOL_VERSION,
+        ...extraHeaders,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
     },
-    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-  }, method === "resources/read" && typeof params.uri === "string" && params.uri.startsWith("ui://") ? "widget-resource" : "metadata");
+    method === "resources/read" &&
+      typeof params.uri === "string" &&
+      params.uri.startsWith("ui://")
+      ? "widget-resource"
+      : "metadata"
+  );
   return {
     document: result.document,
     status: result.status,
@@ -252,7 +259,7 @@ export async function callJsonRpc(
  */
 async function sendInitializedNotification(
   options: DirectoryDialOptions,
-  sessionId: string | undefined,
+  sessionId: string | undefined
 ): Promise<void> {
   try {
     await fetchDiscoveryJson(options.enteredUrl, options, {
@@ -283,7 +290,7 @@ async function sendInitializedNotification(
  * going to give.
  */
 export async function dialInitialize(
-  options: DirectoryDialOptions,
+  options: DirectoryDialOptions
 ): Promise<DirectoryInitializeEvidence> {
   const call = await callJsonRpc(options, 1, "initialize", {
     protocolVersion: DIRECTORY_DIAL_PROTOCOL_VERSION,
@@ -379,7 +386,7 @@ async function walkListing<Entry>(
   resultKey: string,
   idBase: number,
   sessionId: string | undefined,
-  read: (entry: Record<string, unknown>) => Entry | undefined,
+  read: (entry: Record<string, unknown>) => Entry | undefined
 ): Promise<DirectoryListingEvidence<Entry>> {
   // CAPS ARE SANITISED BEFORE THE WALK, and the reason is specific: a
   // `maxListPages` of `0`, `-1` or `NaN` makes the loop body never run, and
@@ -391,11 +398,11 @@ async function walkListing<Entry>(
   // run honest while it is fixed.
   const maxPages = boundedCap(
     options.maxListPages,
-    DIRECTORY_DIAL_DEFAULTS.maxListPages,
+    DIRECTORY_DIAL_DEFAULTS.maxListPages
   );
   const maxEntries = boundedCap(
     options.maxListEntries,
-    DIRECTORY_DIAL_DEFAULTS.maxListEntries,
+    DIRECTORY_DIAL_DEFAULTS.maxListEntries
   );
   const headers = sessionId ? { "mcp-session-id": sessionId } : undefined;
 
@@ -415,7 +422,7 @@ async function walkListing<Entry>(
       method,
       // Presence, not truthiness: `""` is a valid continuation cursor.
       cursor !== undefined ? { cursor } : {},
-      headers,
+      headers
     );
     pagesWalked += 1;
 
@@ -504,7 +511,7 @@ async function walkListing<Entry>(
 /** Walk `tools/list`, recording whether the walk finished. */
 export async function dialToolListing(
   options: DirectoryDialOptions,
-  sessionId?: string,
+  sessionId?: string
 ): Promise<DirectoryListingEvidence<DirectoryToolEvidence>> {
   return walkListing<DirectoryToolEvidence>(
     options,
@@ -533,14 +540,14 @@ export async function dialToolListing(
         securitySchemes:
           record.securitySchemes ?? record.security ?? meta?.securitySchemes,
       };
-    },
+    }
   );
 }
 
 /** Walk `resources/list`, recording whether the walk finished. */
 export async function dialResourceListing(
   options: DirectoryDialOptions,
-  sessionId?: string,
+  sessionId?: string
 ): Promise<DirectoryListingEvidence<DirectoryResourceEvidence>> {
   return walkListing<DirectoryResourceEvidence>(
     options,
@@ -557,7 +564,7 @@ export async function dialResourceListing(
         mimeType: asString(record.mimeType),
         _meta: asRecord(record._meta),
       };
-    },
+    }
   );
 }
 
@@ -587,7 +594,7 @@ const TEMPLATE_META_KEYS = [
 ] as const;
 
 function templateUriFromMeta(
-  meta: Record<string, unknown> | undefined,
+  meta: Record<string, unknown> | undefined
 ): string | undefined {
   if (!meta) return undefined;
   const resourceUri = resolveToolUiResourceUri(meta);
@@ -615,7 +622,7 @@ export async function dialAppResources(
   options: DirectoryDialOptions,
   appHtmlMime: string,
   tools: readonly DirectoryToolEvidence[],
-  sessionId?: string,
+  sessionId?: string
 ): Promise<DirectoryAppResourceEvidence> {
   const listing = await dialResourceListing(options, sessionId);
   const wanted = appHtmlMime.split(";")[0]!.trim().toLowerCase();
@@ -679,7 +686,7 @@ export interface DirectoryDialRequest extends DirectoryDialOptions {
  * transport error is noise that buries the cause.
  */
 export async function dialMcpServer(
-  request: DirectoryDialRequest,
+  request: DirectoryDialRequest
 ): Promise<DirectoryDialEvidence> {
   const initialize = await dialInitialize(request);
   if (!initialize.ok) {
@@ -708,7 +715,7 @@ export async function dialMcpServer(
         request,
         request.appHtmlMime,
         request.tools ?? tools?.entries ?? [],
-        initialize.sessionId,
+        initialize.sessionId
       )
     : undefined;
 

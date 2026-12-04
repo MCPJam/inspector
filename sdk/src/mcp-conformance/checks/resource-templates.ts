@@ -5,7 +5,11 @@
  * the end.
  */
 
-import { jsonRpcError, jsonRpcResult, MAX_TOOLS_LIST_PAGES } from "../raw-http.js";
+import {
+  jsonRpcError,
+  jsonRpcResult,
+  MAX_TOOLS_LIST_PAGES,
+} from "../raw-http.js";
 import type { RawHttpResult } from "../raw-http.js";
 
 const METHOD_NOT_FOUND = -32601;

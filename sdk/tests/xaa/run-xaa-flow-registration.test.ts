@@ -14,12 +14,10 @@ import {
 } from "../../src/oauth/client-identity.js";
 
 vi.mock("../../src/oauth-proxy.js", async (importOriginal) => {
-  const actual = await importOriginal<
-    typeof import("../../src/oauth-proxy.js")
-  >();
-  const { executeOAuthProxyViaFetch } = await import(
-    "../support/oauth-proxy-fetch-mock.js"
-  );
+  const actual =
+    await importOriginal<typeof import("../../src/oauth-proxy.js")>();
+  const { executeOAuthProxyViaFetch } =
+    await import("../support/oauth-proxy-fetch-mock.js");
   return {
     ...actual,
     // The flow fixture uses global.fetch for its synthetic OAuth endpoints.
@@ -185,11 +183,14 @@ function registrationStub(config: StubConfig) {
       // ID-JAG redemption.
       if (url === TOKEN_ENDPOINT && method === "POST") {
         counts.token += 1;
-        const t =
-          config.tokenResponses?.[tokenIdx++] ??
+        const t = config.tokenResponses?.[tokenIdx++] ??
           config.token ?? {
             status: 200,
-            body: { access_token: "at-xyz", token_type: "Bearer", expires_in: 300 },
+            body: {
+              access_token: "at-xyz",
+              token_type: "Bearer",
+              expires_in: 300,
+            },
           };
         return json(t.body, t.status);
       }
@@ -225,7 +226,9 @@ describe("runXaaFlow — registration strategies", () => {
   });
 
   it("DCR completes without a --client-id, deriving the identity from registration", async () => {
-    const { fetchImpl, counts } = registrationStub({ asMetadata: dcrAsMetadata });
+    const { fetchImpl, counts } = registrationStub({
+      asMetadata: dcrAsMetadata,
+    });
     global.fetch = fetchImpl as unknown as typeof fetch;
 
     const result = await runXaaFlow({
@@ -356,7 +359,11 @@ describe("runXaaFlow — registration strategies", () => {
       cimdDoc: publicCimdDoc,
       token: {
         status: 200,
-        body: { access_token: "at-cimd", token_type: "Bearer", expires_in: 300 },
+        body: {
+          access_token: "at-cimd",
+          token_type: "Bearer",
+          expires_in: 300,
+        },
       },
     });
     global.fetch = fetchImpl as unknown as typeof fetch;

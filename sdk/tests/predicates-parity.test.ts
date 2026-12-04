@@ -42,18 +42,18 @@ describe("predicate parity fixtures — Zod (@mcpjam/sdk side)", () => {
   // widget and turn-count kinds shipped with no coverage assertion at all.
   it("covers EVERY predicate kind with ≥2 accept examples", () => {
     const kinds = predicateUnion.options.map(
-      (option) => option.shape.type.value,
+      (option) => option.shape.type.value
     );
     for (const kind of kinds) {
       const matching = data.accept.filter(
         (r) =>
           r.value &&
           typeof r.value === "object" &&
-          (r.value as Record<string, unknown>).type === kind,
+          (r.value as Record<string, unknown>).type === kind
       );
       expect(
         matching.length,
-        `expected ≥2 accept examples for kind "${kind}", got ${matching.length}`,
+        `expected ≥2 accept examples for kind "${kind}", got ${matching.length}`
       ).toBeGreaterThanOrEqual(2);
     }
   });
@@ -65,7 +65,7 @@ describe("predicate parity fixtures — Zod (@mcpjam/sdk side)", () => {
         if (!parsed.success) {
           // Surface zod's error in the message for fast diagnosis.
           throw new Error(
-            `Expected accept, got reject for "${row.label}":\n${JSON.stringify(parsed.error.issues, null, 2)}`,
+            `Expected accept, got reject for "${row.label}":\n${JSON.stringify(parsed.error.issues, null, 2)}`
           );
         }
         expect(parsed.success).toBe(true);
@@ -79,7 +79,7 @@ describe("predicate parity fixtures — Zod (@mcpjam/sdk side)", () => {
         const parsed = predicateSchema.safeParse(row.value);
         if (parsed.success) {
           throw new Error(
-            `Expected reject, got accept for "${row.label}". Parsed value:\n${JSON.stringify(parsed.data, null, 2)}`,
+            `Expected reject, got accept for "${row.label}". Parsed value:\n${JSON.stringify(parsed.data, null, 2)}`
           );
         }
         expect(parsed.success).toBe(false);

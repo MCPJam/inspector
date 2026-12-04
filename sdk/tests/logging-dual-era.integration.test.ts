@@ -45,7 +45,7 @@ async function serveLoggingFixtureOnPort(): Promise<ServedFixture> {
   const handler = createLoggingFixtureHandler();
   const httpServer = http.createServer(toNodeHandler(handler));
   await new Promise<void>((resolve) =>
-    httpServer.listen(0, "127.0.0.1", resolve),
+    httpServer.listen(0, "127.0.0.1", resolve)
   );
   const address = httpServer.address() as AddressInfo;
   return {
@@ -56,28 +56,22 @@ async function serveLoggingFixtureOnPort(): Promise<ServedFixture> {
 }
 
 /** Client→server JSON-RPC REQUESTS (have both `method` and `id`) in a window. */
-function requestExchanges(
-  exchanges: RawExchange[],
-  from = 0,
-): RawExchange[] {
+function requestExchanges(exchanges: RawExchange[], from = 0): RawExchange[] {
   return exchanges.slice(from).filter((e) => {
     const json = e.request.json as
-      | { method?: unknown; id?: unknown }
-      | undefined;
+      { method?: unknown; id?: unknown } | undefined;
     return (
-      json != null &&
-      typeof json.method === "string" &&
-      json.id !== undefined
+      json != null && typeof json.method === "string" && json.id !== undefined
     );
   });
 }
 
 function requestsWithMethod(
   exchanges: RawExchange[],
-  method: string,
+  method: string
 ): RawExchange[] {
   return exchanges.filter(
-    (e) => getWireField(e.request.json, "method") === method,
+    (e) => getWireField(e.request.json, "method") === method
   );
 }
 
@@ -121,7 +115,7 @@ describe("logging — dual-era delivery", () => {
     for (const ex of optIn) {
       expect(
         getWireField(ex.request.json, ["params", "_meta", LOG_LEVEL_META_KEY]),
-        `${getWireField(ex.request.json, "method")} carries the opt-in level`,
+        `${getWireField(ex.request.json, "method")} carries the opt-in level`
       ).toBe("warning");
     }
 
@@ -130,11 +124,12 @@ describe("logging — dual-era delivery", () => {
     const [call] = requestsWithMethod(optIn, "tools/call");
     expect(call, "tools/call captured").toBeDefined();
     const streamed = (call!.response.sse ?? []).some(
-      (frame) => getWireField(frame.json, "method") === "notifications/message",
+      (frame) => getWireField(frame.json, "method") === "notifications/message"
     );
-    expect(streamed, "notifications/message in the tools/call response stream").toBe(
-      true,
-    );
+    expect(
+      streamed,
+      "notifications/message in the tools/call response stream"
+    ).toBe(true);
 
     // --- opt-out window: absence is semantic — the key must be ABSENT ---
     manager.setPerRequestLogLevel("srv", undefined);
@@ -147,7 +142,7 @@ describe("logging — dual-era delivery", () => {
     for (const ex of optOut) {
       expect(
         hasWireField(ex.request.json, ["params", "_meta", LOG_LEVEL_META_KEY]),
-        `${getWireField(ex.request.json, "method")} omits the key when opted out`,
+        `${getWireField(ex.request.json, "method")} omits the key when opted out`
       ).toBe(false);
     }
   });
@@ -169,15 +164,17 @@ describe("logging — dual-era delivery", () => {
     // Auto-`setLoggingLevel("debug")` fired once on connect (capability-gated).
     const setLevel = requestsWithMethod(
       requestExchanges(cap.exchanges),
-      "logging/setLevel",
+      "logging/setLevel"
     );
     expect(setLevel.length).toBe(1);
-    expect(getWireField(setLevel[0].request.json, "params.level")).toBe("debug");
+    expect(getWireField(setLevel[0].request.json, "params.level")).toBe(
+      "debug"
+    );
 
     // The modern per-request key never appears on the legacy wire.
     for (const ex of requestExchanges(cap.exchanges)) {
       expect(
-        hasWireField(ex.request.json, ["params", "_meta", LOG_LEVEL_META_KEY]),
+        hasWireField(ex.request.json, ["params", "_meta", LOG_LEVEL_META_KEY])
       ).toBe(false);
     }
   });
@@ -195,7 +192,7 @@ describe("logging — dual-era delivery", () => {
     await manager.executeTool("modern", EMIT_LOG_TOOL_NAME, {});
     expect(modernLogs.length).toBeGreaterThan(0);
     expect(modernLogs.every((n) => n.method === "notifications/message")).toBe(
-      true,
+      true
     );
 
     // Legacy.
@@ -208,7 +205,7 @@ describe("logging — dual-era delivery", () => {
     await manager.executeTool("legacy", EMIT_LOG_TOOL_NAME, {});
     expect(legacyLogs.length).toBeGreaterThan(0);
     expect(legacyLogs.every((n) => n.method === "notifications/message")).toBe(
-      true,
+      true
     );
   });
 
@@ -228,7 +225,7 @@ describe("logging — dual-era delivery", () => {
         e.direction === "receive" &&
         typeof e.message === "object" &&
         e.message != null &&
-        (e.message as { method?: unknown }).method === "notifications/message",
+        (e.message as { method?: unknown }).method === "notifications/message"
     );
     expect(logRecords.length).toBeGreaterThan(0);
   });

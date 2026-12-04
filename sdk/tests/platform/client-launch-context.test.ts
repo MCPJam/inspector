@@ -176,8 +176,9 @@ describe("declared launch context", () => {
     await client.startConformanceRun({ projectId: "p1", serverId: "s1" });
     await client.getConformanceRun({ projectId: "p1", runId: "r1" });
 
-    expect(JSON.parse(headersOf(fetchMock, 0)[RUN_LAUNCH_HEADERS.launcher]!))
-      .toEqual(CLI_LAUNCHER);
+    expect(
+      JSON.parse(headersOf(fetchMock, 0)[RUN_LAUNCH_HEADERS.launcher]!)
+    ).toEqual(CLI_LAUNCHER);
     expect(headersOf(fetchMock, 1)).not.toHaveProperty(
       RUN_LAUNCH_HEADERS.launcher
     );
@@ -236,9 +237,11 @@ describe("declared launch context", () => {
     const headers = headersOf(fetchMock);
     // The native constructor throws on any code unit above U+00FF.
     const native = new Headers(headers);
-    expect(
-      JSON.parse(native.get(CLIENT_DECLARATION_HEADER)!)
-    ).toEqual({ kind: "mcp", client: "クライアント 🚀", version: "1.0" });
+    expect(JSON.parse(native.get(CLIENT_DECLARATION_HEADER)!)).toEqual({
+      kind: "mcp",
+      client: "クライアント 🚀",
+      version: "1.0",
+    });
   });
 
   it("sends nothing when the process declared nothing", async () => {

@@ -10,7 +10,10 @@ import { validateMockDefinition } from "../src/mocks/validate-definition";
  * `mcpjam cloud mocks create --name flights-qa --definition-file <this file>`.
  */
 const definition = JSON.parse(
-  readFileSync(new URL("./fixtures/recorded-case-flights-mock.json", import.meta.url), "utf8")
+  readFileSync(
+    new URL("./fixtures/recorded-case-flights-mock.json", import.meta.url),
+    "utf8"
+  )
 );
 
 describe("the recorded-case QA mock", () => {
@@ -19,9 +22,17 @@ describe("the recorded-case QA mock", () => {
   });
 
   it("asks a question, writes behind an approval and serves an app", () => {
-    expect(definition.tools.plan_trip.answer.cases[0].steps[0]).toMatchObject({ kind: "ask", message: "Which city?" });
-    expect(definition.tools.book_flight.state).toMatchObject({ op: "create", collection: "bookings" });
-    expect(definition.tools.search_flights._meta.ui.resourceUri).toBe("ui://flights/list");
+    expect(definition.tools.plan_trip.answer.cases[0].steps[0]).toMatchObject({
+      kind: "ask",
+      message: "Which city?",
+    });
+    expect(definition.tools.book_flight.state).toMatchObject({
+      op: "create",
+      collection: "bookings",
+    });
+    expect(definition.tools.search_flights._meta.ui.resourceUri).toBe(
+      "ui://flights/list"
+    );
     const app: string = definition.resources["ui://flights/list"].text;
     expect(app).toContain('aria-label="Select LA2045"');
     expect(app).toContain('type="password"');

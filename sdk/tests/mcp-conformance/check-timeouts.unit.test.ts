@@ -198,7 +198,9 @@ describe("protocol checks that run out of time", () => {
         id: "resources-list",
         status: "skipped",
         skipReason: "not-applicable",
-        error: { message: "Server does not advertise the resources capability" },
+        error: {
+          message: "Server does not advertise the resources capability",
+        },
       });
       expect(listPrompts).toHaveBeenCalledTimes(1);
     }
@@ -238,9 +240,11 @@ describe("protocol checks that run out of time", () => {
     serveManager({
       getManagedClient: vi.fn().mockReturnValue({
         setLoggingLevel: vi.fn().mockRejectedValue(requestTimeout),
-        complete: vi.fn().mockRejectedValue(
-          Object.assign(new Error("Missing context"), { code: -32602 })
-        ),
+        complete: vi
+          .fn()
+          .mockRejectedValue(
+            Object.assign(new Error("Missing context"), { code: -32602 })
+          ),
       }),
       getInitializationInfo: vi.fn().mockReturnValue({
         protocolVersion: "2025-11-25",
@@ -260,10 +264,18 @@ describe("protocol checks that run out of time", () => {
     });
 
     const result = await run([
-      "logging-set-level", "completion-complete", "tools-list", "prompts-list",
+      "logging-set-level",
+      "completion-complete",
+      "tools-list",
+      "prompts-list",
     ]);
 
-    expect(result.checks.map(isTimedOutCheck)).toEqual([true, false, true, false]);
+    expect(result.checks.map(isTimedOutCheck)).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
     expect(result.checks[1]?.skipReason).toBe("could-not-run");
     expect(result.checks[3]?.status).toBe("passed");
     expect(listPrompts).toHaveBeenCalledOnce();

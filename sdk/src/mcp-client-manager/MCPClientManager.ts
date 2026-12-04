@@ -1,5 +1,8 @@
 import { requireCompleteDiscovery } from "../discovery-result.js";
-import { validBetaHttpEventTypes, withEventsBetaRouting } from "./events-beta-routing.js";
+import {
+  validBetaHttpEventTypes,
+  withEventsBetaRouting,
+} from "./events-beta-routing.js";
 import { readServerEventTypes } from "../server-list-reads.js";
 import { guardToolResponseStreams } from "./tool-response-stream.js";
 import { runOperationWithAuthRecovery } from "./auth-provider-recovery.js";
@@ -739,7 +742,7 @@ export class MCPClientManager {
   getEventsSupport(serverId: string): EventsSupport {
     return resolveEventsSupport(
       this.eventsCapabilityCapture.read(serverId),
-      this.getServerConfig(serverId)?.eventsWireProfile,
+      this.getServerConfig(serverId)?.eventsWireProfile
     );
   }
 
@@ -752,18 +755,32 @@ export class MCPClientManager {
   /** Observe acknowledged Beta catalog changes until the caller or connection closes. */
   async watchEventsCatalog(
     serverId: string,
-    options: { signal: AbortSignal; onChange: () => void; onReady?: () => void },
+    options: { signal: AbortSignal; onChange: () => void; onReady?: () => void }
   ): Promise<void> {
     await this.ensureConnected(serverId, options.signal);
     const support = this.getEventsSupport(serverId);
     const client = this.getClientOrThrow(serverId);
-    if (!support.beta || !support.listChanged || client.getProtocolEra?.() !== "modern") return;
+    if (
+      !support.beta ||
+      !support.listChanged ||
+      client.getProtocolEra?.() !== "modern"
+    )
+      return;
 
     await watchEventsCatalog(client, this.eventStreamTapFor(serverId).catalog, {
       ...options,
       subscribe: (handler) => {
-        this.addNotificationHandler(serverId, EventsListChangedNotificationMethod, handler);
-        return () => this.removeNotificationHandler(serverId, EventsListChangedNotificationMethod, handler);
+        this.addNotificationHandler(
+          serverId,
+          EventsListChangedNotificationMethod,
+          handler
+        );
+        return () =>
+          this.removeNotificationHandler(
+            serverId,
+            EventsListChangedNotificationMethod,
+            handler
+          );
       },
       onChange: () => {
         this.eventsCapabilityCapture.invalidateBetaCatalog(serverId);
@@ -803,12 +820,13 @@ export class MCPClientManager {
   private eventsCallContext(
     serverId: string,
     client: ManagedMcpClient,
-    options?: ClientRequestOptions,
+    options?: ClientRequestOptions
   ): EventsCallContext {
     return {
       client,
       options: this.withTimeout(serverId, options),
-      wireProfile: this.getServerConfig(serverId)?.eventsWireProfile ??
+      wireProfile:
+        this.getServerConfig(serverId)?.eventsWireProfile ??
         (this.getEventsSupport(serverId).beta ? "beta" : "legacy"),
     };
   }
@@ -947,9 +965,11 @@ export class MCPClientManager {
           name: params.name,
           arguments: params.arguments,
           cursor: params.cursor,
-          ...(params.maxAgeMs !== undefined ? { maxAgeMs: params.maxAgeMs } : {}),
+          ...(params.maxAgeMs !== undefined
+            ? { maxAgeMs: params.maxAgeMs }
+            : {}),
           _meta: { [EVENTS_STREAM_KEY_META]: streamKey },
-        },
+        }
       );
     } finally {
       unregister();
@@ -1144,43 +1164,45 @@ export class MCPClientManager {
 
     let retryRejected: ((error: unknown) => never) | undefined;
     const state: LiveClientState = liveState ?? {};
-    const retryPromise = Promise.resolve().then(() =>
-      runOperationWithAuthRecovery({
-        usesAuthProvider: false,
-        attach: () => undefined,
-        hasChallenge: () => false,
-        reset: () =>
-          this.destroyLiveState(serverId, {
-            preserveRetryPromise: true,
-            abortRetryOperations: false,
-          }),
-        refresh: (error) =>
-          this.refreshAccessTokenAfterUnauthorized(
-            serverId,
-            error,
-            signal,
-            (handler) => {
-              retryRejected = handler;
-            }
-          ),
-        run: () =>
-          retryWithPolicy({
-            policy: this.defaultRetryPolicy,
-            signal,
-            operation: () => this.connectToServerOnce(serverId, signal),
-            shouldRetryError: (error) => isRetryableTransientError(error),
-            onRetry: async () => {
-              await this.destroyLiveState(serverId, {
-                preserveRetryPromise: true,
-                abortRetryOperations: false,
-              });
-            },
-          }),
-      })
-    ).catch((error: unknown) => {
-      if (retryRejected && isUnauthorized401(error)) retryRejected(error);
-      throw error;
-    });
+    const retryPromise = Promise.resolve()
+      .then(() =>
+        runOperationWithAuthRecovery({
+          usesAuthProvider: false,
+          attach: () => undefined,
+          hasChallenge: () => false,
+          reset: () =>
+            this.destroyLiveState(serverId, {
+              preserveRetryPromise: true,
+              abortRetryOperations: false,
+            }),
+          refresh: (error) =>
+            this.refreshAccessTokenAfterUnauthorized(
+              serverId,
+              error,
+              signal,
+              (handler) => {
+                retryRejected = handler;
+              }
+            ),
+          run: () =>
+            retryWithPolicy({
+              policy: this.defaultRetryPolicy,
+              signal,
+              operation: () => this.connectToServerOnce(serverId, signal),
+              shouldRetryError: (error) => isRetryableTransientError(error),
+              onRetry: async () => {
+                await this.destroyLiveState(serverId, {
+                  preserveRetryPromise: true,
+                  abortRetryOperations: false,
+                });
+              },
+            }),
+        })
+      )
+      .catch((error: unknown) => {
+        if (retryRejected && isUnauthorized401(error)) retryRejected(error);
+        throw error;
+      });
     state.retryPromise = retryPromise;
     this.liveClientStates.set(serverId, state);
 
@@ -3473,7 +3495,10 @@ export class MCPClientManager {
       // through connection cleanup without triggering another transport attempt.
       const discovery = upstreamClient.getDiscoverResult?.();
       if (discovery) {
-        requireCompleteDiscovery(discovery, upstreamClient.getNegotiatedProtocolVersion());
+        requireCompleteDiscovery(
+          discovery,
+          upstreamClient.getNegotiatedProtocolVersion()
+        );
       }
       state.client = client;
       state.transport = transport;
@@ -4863,8 +4888,7 @@ export class MCPClientManager {
     state?: LiveClientState
   ): DeclaredElicitationCapability {
     const capabilities = state?.initializedClientCapabilities as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const elicitation = capabilities?.elicitation;
     return elicitation != null
       ? (elicitation as DeclaredElicitationCapability)
@@ -4944,17 +4968,22 @@ export class MCPClientManager {
     // Absent ⇒ `http1Fetch`: the global fetch, kept on HTTP/1.1 where it
     // would negotiate HTTP/2 (see `http1-fetch.ts`).
     const baseFetch = config.baseFetch ?? this.defaultBaseFetch ?? http1Fetch;
-    const betaCatalogVersion = () => config.eventsWireProfile === "legacy"
-      ? undefined
-      : this.eventsCapabilityCapture.betaCatalogVersion(serverId);
+    const betaCatalogVersion = () =>
+      config.eventsWireProfile === "legacy"
+        ? undefined
+        : this.eventsCapabilityCapture.betaCatalogVersion(serverId);
     const logged = httpLogger
       ? wrapFetchForHttpLogging(
           serverId,
           (event) => {
             const body = event.bodyValues;
-            httpLogger(body?.method && EVENTS_BETA_ROUTED_METHODS.has(body.method) && betaCatalogVersion()
-              ? { ...event, bodyValues: { ...body, eventsBeta: true } }
-              : event);
+            httpLogger(
+              body?.method &&
+                EVENTS_BETA_ROUTED_METHODS.has(body.method) &&
+                betaCatalogVersion()
+                ? { ...event, bodyValues: { ...body, eventsBeta: true } }
+                : event
+            );
           },
           baseFetch,
           config.credentialHeaderNames
@@ -4968,10 +4997,11 @@ export class MCPClientManager {
         ? wrapFetchForNoListenChannel(logged)
         : logged;
     const routed = wrapFetchForTaskRouting(listenGuarded);
-    return options?.listenGuard === false || config.eventsWireProfile === "legacy"
+    return options?.listenGuard === false ||
+      config.eventsWireProfile === "legacy"
       ? routed
       : withEventsBetaRouting(routed, betaCatalogVersion, (signal) =>
-          readServerEventTypes(this, serverId, { signal }),
+          readServerEventTypes(this, serverId, { signal })
         );
   }
 

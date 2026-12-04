@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { MCPClientManager } from "../src/mcp-client-manager/index.js";
-import { serveMultiPageFixtureOnPort, type ServedMultiPageFixture } from "./support/multi-page-fixture.js";
+import {
+  serveMultiPageFixtureOnPort,
+  type ServedMultiPageFixture,
+} from "./support/multi-page-fixture.js";
 import { getWireField } from "./support/raw-capture.js";
 
 /**
@@ -29,22 +32,43 @@ describe("on -> off -> on, one manager, reconnect between saves", () => {
     return f;
   }
 
-  async function turn(served: ServedMultiPageFixture, override: { legacy?: boolean; modern?: boolean }, callId: string) {
-    const tools = await manager!.getToolsForAiSdk("fixture", { toolCallCancellation: override });
+  async function turn(
+    served: ServedMultiPageFixture,
+    override: { legacy?: boolean; modern?: boolean },
+    callId: string
+  ) {
+    const tools = await manager!.getToolsForAiSdk("fixture", {
+      toolCallCancellation: override,
+    });
     const controller = new AbortController();
     const before = served.exchanges.length;
-    const p = tools["slow-tool"]!.execute!({ delayMs: 60_000 }, { toolCallId: callId, messages: [], abortSignal: controller.signal });
+    const p = tools["slow-tool"]!.execute!(
+      { delayMs: 60_000 },
+      { toolCallId: callId, messages: [], abortSignal: controller.signal }
+    );
     await served.waitForToolCall("slow-tool");
     controller.abort();
-    const outcome = await Promise.resolve(p).then(() => "resolved", () => "rejected");
+    const outcome = await Promise.resolve(p).then(
+      () => "resolved",
+      () => "rejected"
+    );
     await new Promise((r) => setTimeout(r, 500));
-    return { outcome, methods: served.exchanges.slice(before).map((e) => getWireField(e.request.json, "method")) };
+    return {
+      outcome,
+      methods: served.exchanges
+        .slice(before)
+        .map((e) => getWireField(e.request.json, "method")),
+    };
   }
 
   async function reconnect(staleConfig: Record<string, unknown>) {
     const served = await fresh();
     await manager!.disconnectServer("fixture").catch(() => {});
-    await manager!.connectToServer("fixture", { url: served.url, timeout: 10_000, ...staleConfig });
+    await manager!.connectToServer("fixture", {
+      url: served.url,
+      timeout: 10_000,
+      ...staleConfig,
+    });
     return served;
   }
 
@@ -61,7 +85,9 @@ describe("on -> off -> on, one manager, reconnect between saves", () => {
     expect(run2.methods).not.toContain("tools/call");
     expect(run2.methods).not.toContain("notifications/cancelled");
 
-    const f3 = await reconnect({ toolCallCancellation: { legacy: false, modern: false } });
+    const f3 = await reconnect({
+      toolCallCancellation: { legacy: false, modern: false },
+    });
     const run3 = await turn(f3, {}, "c3");
     expect(run3.methods).toContain("tools/call");
   }, 60_000);
@@ -93,7 +119,10 @@ describe("a suppressed call outlives the request timeout", () => {
     fixtures.push(served);
     manager = new MCPClientManager();
     // 1s per-request timeout: short enough to expire inside this test.
-    await manager.connectToServer("fixture", { url: served.url, timeout: 1_000 });
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      timeout: 1_000,
+    });
 
     const tools = await manager.getToolsForAiSdk("fixture", {
       toolCallCancellation: connectOverrides,

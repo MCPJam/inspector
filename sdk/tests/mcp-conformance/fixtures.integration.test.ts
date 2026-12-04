@@ -64,7 +64,7 @@ async function serveFixtureServer(options: FixtureServerOptions) {
       options.calls?.push(
         method === "tools/call" || method === "prompts/get"
           ? `${method}:${String(parsed.params?.name ?? "")}`
-          : method,
+          : method
       );
       const ok = (result: Record<string, unknown>) =>
         res.writeHead(200, { "Content-Type": "application/json" }).end(
@@ -77,7 +77,7 @@ async function serveFixtureServer(options: FixtureServerOptions) {
               cacheScope: "public",
               ...result,
             },
-          }),
+          })
         );
 
       switch (method) {
@@ -108,7 +108,10 @@ async function serveFixtureServer(options: FixtureServerOptions) {
                       outputSchema: DRAFT_2019_09_OUTPUT_SCHEMA,
                     },
                   ]),
-              { name: "plain", inputSchema: { type: "object", properties: {} } },
+              {
+                name: "plain",
+                inputSchema: { type: "object", properties: {} },
+              },
             ],
             ...(options.repeatToolsCursor ? { nextCursor: "again" } : {}),
           });
@@ -127,7 +130,7 @@ async function serveFixtureServer(options: FixtureServerOptions) {
               options.weatherResult ?? {
                 content: [{ type: "text", text: "12" }],
                 structuredContent: { temperature: 12 },
-              },
+              }
             );
           }
           if (name === "city") {
@@ -135,7 +138,7 @@ async function serveFixtureServer(options: FixtureServerOptions) {
               options.cityResult ?? {
                 content: [{ type: "text", text: "Lisbon" }],
                 structuredContent: { city: "Lisbon" },
-              },
+              }
             );
           }
           if (name === "region") {
@@ -143,21 +146,19 @@ async function serveFixtureServer(options: FixtureServerOptions) {
               options.regionResult ?? {
                 content: [{ type: "text", text: "us-west1" }],
                 structuredContent: { region: "us-west1" },
-              },
+              }
             );
           }
           return ok({ content: [{ type: "text", text: "ok" }] });
         }
         default:
-          return res
-            .writeHead(404, { "Content-Type": "application/json" })
-            .end(
-              JSON.stringify({
-                jsonrpc: "2.0",
-                id,
-                error: { code: -32601, message: `Method not found: ${method}` },
-              }),
-            );
+          return res.writeHead(404, { "Content-Type": "application/json" }).end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id,
+              error: { code: -32601, message: `Method not found: ${method}` },
+            })
+          );
       }
     })();
   });
@@ -171,7 +172,7 @@ async function serveFixtureServer(options: FixtureServerOptions) {
         // keep-alive sockets open, and without this the promise never settles.
         server.closeAllConnections();
         server.close(() => resolve());
-      }),
+      })
   );
   return `http://127.0.0.1:${port}/mcp`;
 }
@@ -179,7 +180,7 @@ async function serveFixtureServer(options: FixtureServerOptions) {
 async function run(
   serverOptions: FixtureServerOptions,
   fixtures: MCPConformanceFixtures | undefined,
-  checkIds: MCPCheckId[],
+  checkIds: MCPCheckId[]
 ) {
   const url = await serveFixtureServer(serverOptions);
   return await new MCPConformanceTest({
@@ -221,7 +222,7 @@ describe("nothing is executed without a fixture", () => {
     const calls: string[] = [];
     const check = byId(
       (await run({ calls, noOutputSchemas: true }, undefined, [ID])).checks,
-      ID,
+      ID
     );
     expect([check.status, check.skipReason]).toEqual([
       "skipped",
@@ -305,7 +306,7 @@ describe("modern-tool-output-schema-conformant", () => {
   it("passes structuredContent that conforms to the declared schema", async () => {
     const check = byId(
       (await run({}, { toolCalls: [{ toolName: "weather" }] }, [ID])).checks,
-      ID,
+      ID
     );
     expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
   });
@@ -321,10 +322,10 @@ describe("modern-tool-output-schema-conformant", () => {
             },
           },
           { toolCalls: [{ toolName: "weather" }] },
-          [ID],
+          [ID]
         )
       ).checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("does not conform");
@@ -336,10 +337,10 @@ describe("modern-tool-output-schema-conformant", () => {
         await run(
           { weatherResult: { content: [{ type: "text", text: "12" }] } },
           { toolCalls: [{ toolName: "weather" }] },
-          [ID],
+          [ID]
         )
       ).checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("no structuredContent");
@@ -350,7 +351,7 @@ describe("modern-tool-output-schema-conformant", () => {
     // "not 2020-12" would fail a large share of real servers.
     const check = byId(
       (await run({}, { toolCalls: [{ toolName: "city" }] }, [ID])).checks,
-      ID,
+      ID
     );
     expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
   });
@@ -369,10 +370,10 @@ describe("modern-tool-output-schema-conformant", () => {
             },
           },
           { toolCalls: [{ toolName: "region" }] },
-          [ID],
+          [ID]
         )
       ).checks,
-      ID,
+      ID
     );
     // Not a failure either: the spec lets a schema declare another dialect, and
     // nothing here showed the result is wrong. It is setup to change.
@@ -393,10 +394,10 @@ describe("modern-tool-output-schema-conformant", () => {
         await run(
           {},
           { toolCalls: [{ toolName: "weather" }, { toolName: "region" }] },
-          [ID],
+          [ID]
         )
       ).checks,
-      ID,
+      ID
     );
     expect([check.status, check.skipReason]).toEqual([
       "skipped",
@@ -422,10 +423,10 @@ describe("modern-tool-output-schema-conformant", () => {
             },
           },
           { toolCalls: [{ toolName: "region" }, { toolName: "weather" }] },
-          [ID],
+          [ID]
         )
       ).checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("does not conform");
@@ -448,10 +449,10 @@ describe("modern-tool-output-schema-conformant", () => {
             },
           },
           { toolCalls: [{ toolName: "weather" }] },
-          [ID],
+          [ID]
         )
       ).checks,
-      ID,
+      ID
     );
     expect([check.status, check.skipReason]).toEqual([
       "skipped",
@@ -463,7 +464,7 @@ describe("modern-tool-output-schema-conformant", () => {
   it("skips rather than passes when no fixture declares an outputSchema", async () => {
     const check = byId(
       (await run({}, { toolCalls: [{ toolName: "plain" }] }, [ID])).checks,
-      ID,
+      ID
     );
     expect([check.status, check.skipReason]).toEqual([
       "skipped",
@@ -479,7 +480,7 @@ describe("fixtures widen the wire-schema coverage", () => {
   it("grades CallToolResult and GetPromptResult only once fixtures supply them", async () => {
     const withoutFixtures = byId(
       (await run({}, undefined, [WIRE, ID])).checks,
-      WIRE,
+      WIRE
     );
     const withFixtures = byId(
       (
@@ -489,17 +490,17 @@ describe("fixtures widen the wire-schema coverage", () => {
             toolCalls: [{ toolName: "weather" }],
             promptGets: [{ promptName: "welcome" }],
           },
-          [WIRE, ID],
+          [WIRE, ID]
         )
       ).checks,
-      WIRE,
+      WIRE
     );
 
     expect(withoutFixtures.status).toBe("passed");
     expect(withFixtures.status).toBe("passed");
     // The point of the feature: strictly more of the wire got graded.
     expect(Number(withFixtures.details?.methodCorrelated)).toBeGreaterThan(
-      Number(withoutFixtures.details?.methodCorrelated),
+      Number(withoutFixtures.details?.methodCorrelated)
     );
   });
 
@@ -543,7 +544,7 @@ describe("fixtures widen the wire-schema coverage", () => {
       })();
     });
     await new Promise<void>((resolve) =>
-      broken.listen(0, "127.0.0.1", resolve),
+      broken.listen(0, "127.0.0.1", resolve)
     );
     const { port } = broken.address() as AddressInfo;
     closers.push(
@@ -551,7 +552,7 @@ describe("fixtures widen the wire-schema coverage", () => {
         new Promise<void>((resolve) => {
           broken.closeAllConnections();
           broken.close(() => resolve());
-        }),
+        })
     );
     const result = await new MCPConformanceTest({
       serverUrl: `http://127.0.0.1:${port}/mcp`,
@@ -586,9 +587,11 @@ describe("prompt fixture arguments are validated before they reach the wire", ()
 
   it("accepts an object of string values, and an absent arguments key", () => {
     expect(
-      normalize({ name: "Ada" }).fixtures?.promptGets?.[0].arguments,
+      normalize({ name: "Ada" }).fixtures?.promptGets?.[0].arguments
     ).toEqual({ name: "Ada" });
-    expect(normalize(undefined).fixtures?.promptGets?.[0].arguments).toBeUndefined();
+    expect(
+      normalize(undefined).fixtures?.promptGets?.[0].arguments
+    ).toBeUndefined();
     // An empty object is a legitimate "no arguments"; only the container shape
     // is being judged here.
     expect(normalize({}).fixtures?.promptGets?.[0].arguments).toEqual({});
@@ -614,7 +617,7 @@ describe("prompt fixture arguments are validated before they reach the wire", ()
 
   it("rejects a non-string value inside a well-shaped object, naming the key", () => {
     expect(() => normalize({ count: 2 })).toThrow(
-      /arguments\.count must be a string/,
+      /arguments\.count must be a string/
     );
   });
 });

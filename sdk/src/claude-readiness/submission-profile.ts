@@ -135,7 +135,8 @@ export type ClaudeSubmissionProfile = z.infer<
 export type ClaudeDeclaredAuthMode =
   (typeof CLAUDE_DECLARED_AUTH_MODES)[number];
 /** @deprecated Grade submission answers (`submissionAnswers`) instead. */
-export type ClaudeDataHandlingMode = (typeof CLAUDE_DATA_HANDLING_MODES)[number];
+export type ClaudeDataHandlingMode =
+  (typeof CLAUDE_DATA_HANDLING_MODES)[number];
 /** @deprecated Grade submission answers (`submissionAnswers`) instead. */
 export type ClaudeAttestation = (typeof CLAUDE_ATTESTATIONS)[number];
 
@@ -155,14 +156,13 @@ export interface ClaudeSubmissionProfileParse {
 
 /** @deprecated Grade submission answers (`submissionAnswers`) instead. */
 export function parseClaudeSubmissionProfile(
-  input: unknown,
+  input: unknown
 ): ClaudeSubmissionProfileParse {
   const parsed = claudeSubmissionProfileSchema.safeParse(input);
   if (parsed.success) return { profile: parsed.data, issues: [] };
   return {
     issues: parsed.error.issues.map(
-      (issue) =>
-        `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+      (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`
     ),
   };
 }

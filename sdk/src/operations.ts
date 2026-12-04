@@ -559,16 +559,18 @@ export async function withEphemeralClient<T>(
     signal?.throwIfAborted();
     // A callback may catch an aborted request. Block subsequent operations
     // so it cannot reconnect or send more work after its deadline.
-    const guardedManager = signal ? new Proxy(manager, {
-      get(target, key) {
-        const value = Reflect.get(target, key);
-        if (typeof value !== "function") return value;
-        return (...args: unknown[]) => {
-          signal.throwIfAborted();
-          return Reflect.apply(value, target, args);
-        };
-      },
-    }) : manager;
+    const guardedManager = signal
+      ? new Proxy(manager, {
+          get(target, key) {
+            const value = Reflect.get(target, key);
+            if (typeof value !== "function") return value;
+            return (...args: unknown[]) => {
+              signal.throwIfAborted();
+              return Reflect.apply(value, target, args);
+            };
+          },
+        })
+      : manager;
     return fn(guardedManager, serverId);
   };
   try {
@@ -650,8 +652,8 @@ function isUnsupportedMethodError(error: unknown, method: string): boolean {
     error instanceof Error
       ? error.message
       : typeof error === "string"
-      ? error
-      : "";
+        ? error
+        : "";
   const lower = message.toLowerCase();
   const normalizedMethod = method.toLowerCase();
 

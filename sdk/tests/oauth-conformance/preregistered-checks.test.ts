@@ -52,7 +52,10 @@ async function runFlow({
       if (headers.get("Mcp-Session-Id")) {
         return jsonResponse({ error: "unknown_session" }, 404);
       }
-      if (omitInvalidTokenChallenge && headers.get("Authorization") === "Bearer invalid-access-token") {
+      if (
+        omitInvalidTokenChallenge &&
+        headers.get("Authorization") === "Bearer invalid-access-token"
+      ) {
         return new Response(null, { status: 401 });
       }
       if (headers.get("Authorization") !== "Bearer access-token") {
@@ -164,7 +167,9 @@ it("leaves client_credentials incomplete on invalid_grant", async () => {
     invalidClientError: "invalid_grant",
   });
   expect(result.outcome).toBe("incomplete");
-  expect(result.steps.find((step) => step.step === "oauth_invalid_client")).toMatchObject({
+  expect(
+    result.steps.find((step) => step.step === "oauth_invalid_client")
+  ).toMatchObject({
     status: "skipped",
     skipReason: "could-not-run",
   });

@@ -2,10 +2,7 @@ import {
   extractResponseErrorReason,
   toSingleLine,
 } from "./shared/response-error.js";
-import {
-  getStepIndex,
-  getStepInfo,
-} from "./shared/step-metadata.js";
+import { getStepIndex, getStepInfo } from "./shared/step-metadata.js";
 import {
   MAX_REPORTED,
   sanitizeOAuthHeaders,
@@ -101,9 +98,7 @@ function sanitizeHttpHistoryEntry(entry: HttpHistoryEntry): HttpHistoryEntry {
   };
 }
 
-function maxDefined(
-  ...values: Array<number | undefined>
-): number | undefined {
+function maxDefined(...values: Array<number | undefined>): number | undefined {
   const defined = values.filter((value): value is number => value != null);
   if (defined.length === 0) {
     return undefined;
@@ -122,7 +117,7 @@ export function createOAuthTraceProjectionContext(): OAuthTraceProjectionContext
 function readStableStepTimestamp(
   context: OAuthTraceProjectionContext | undefined,
   step: OAuthFlowStep,
-  fallback: number,
+  fallback: number
 ): number {
   if (!context) {
     return fallback;
@@ -140,7 +135,7 @@ function ensureStepEntry(
   entries: Map<OAuthFlowStep, OAuthTraceEntryDraft>,
   context: OAuthTraceProjectionContext | undefined,
   step: OAuthFlowStep,
-  timestamp: number,
+  timestamp: number
 ): OAuthTraceEntryDraft {
   const stableTimestamp = readStableStepTimestamp(context, step, timestamp);
   const existing = entries.get(step);
@@ -148,7 +143,7 @@ function ensureStepEntry(
     existing.startedAt = Math.min(existing.startedAt, stableTimestamp);
     existing.completedAt = Math.max(
       existing.completedAt ?? stableTimestamp,
-      timestamp,
+      timestamp
     );
     return existing;
   }
@@ -168,7 +163,7 @@ function inferStepEntry(
   step: OAuthFlowStep,
   condition: boolean,
   details: Record<string, unknown> | undefined,
-  sanitize: boolean,
+  sanitize: boolean
 ): void {
   if (!condition || entries.has(step)) {
     return;
@@ -184,9 +179,9 @@ function inferStepEntry(
   const projectedDetails =
     details == null
       ? undefined
-      : (sanitize
-          ? (sanitizeOAuthTraceValue(details) as Record<string, unknown>)
-          : (JSON.parse(JSON.stringify(details)) as Record<string, unknown>));
+      : sanitize
+        ? (sanitizeOAuthTraceValue(details) as Record<string, unknown>)
+        : (JSON.parse(JSON.stringify(details)) as Record<string, unknown>);
 
   entries.set(step, {
     step,
@@ -198,7 +193,7 @@ function inferStepEntry(
 
 function didCurrentStepReachSuccess(
   entryStep: OAuthFlowStep,
-  state: OAuthFlowState,
+  state: OAuthFlowState
 ): boolean {
   if (entryStep !== state.currentStep) {
     return false;
@@ -219,7 +214,7 @@ function didCurrentStepReachSuccess(
 }
 
 function extractResponseErrorMessage(
-  response: HttpHistoryEntry["response"],
+  response: HttpHistoryEntry["response"]
 ): string | undefined {
   if (!response || response.status < 400) {
     return undefined;
@@ -231,7 +226,9 @@ function extractResponseErrorMessage(
   );
 }
 
-function inferHttpHistoryEntryError(entry: HttpHistoryEntry): string | undefined {
+function inferHttpHistoryEntryError(
+  entry: HttpHistoryEntry
+): string | undefined {
   if (entry.error?.message) {
     return entry.error.message;
   }
@@ -244,13 +241,16 @@ function inferHttpHistoryEntryError(entry: HttpHistoryEntry): string | undefined
 }
 
 function usesRecoveredDynamicClientRegistrationFallback(
-  state: OAuthFlowState,
+  state: OAuthFlowState
 ): boolean {
   if (!state.error || !state.clientId) {
     return false;
   }
 
-  if (getStepIndex(state.currentStep) <= getStepIndex("request_client_registration")) {
+  if (
+    getStepIndex(state.currentStep) <=
+    getStepIndex("request_client_registration")
+  ) {
     return false;
   }
 
@@ -287,7 +287,9 @@ export function projectOAuthTraceSnapshot(input: {
     currentStep: state.currentStep,
     steps: [],
     httpHistory: (state.httpHistory ?? []).map((entry) =>
-      sanitizeTraces ? sanitizeHttpHistoryEntry(entry) : cloneHttpHistoryEntry(entry),
+      sanitizeTraces
+        ? sanitizeHttpHistoryEntry(entry)
+        : cloneHttpHistoryEntry(entry)
     ),
     ...(projectedStateError ? { error: projectedStateError } : {}),
   };
@@ -296,7 +298,12 @@ export function projectOAuthTraceSnapshot(input: {
   const entries = new Map<OAuthFlowStep, OAuthTraceEntryDraft>();
 
   for (const entry of state.httpHistory ?? []) {
-    const record = ensureStepEntry(entries, context, entry.step, entry.timestamp);
+    const record = ensureStepEntry(
+      entries,
+      context,
+      entry.step,
+      entry.timestamp
+    );
     if (!record.details) {
       record.details = {
         request: (sanitizeTraces
@@ -324,7 +331,7 @@ export function projectOAuthTraceSnapshot(input: {
       record.error = toSingleLine(
         sanitizeTraces
           ? sanitizeTraceErrorMessage(entryError)
-          : entryError.slice(0, MAX_REPORTED),
+          : entryError.slice(0, MAX_REPORTED)
       );
     }
   }
@@ -354,12 +361,12 @@ export function projectOAuthTraceSnapshot(input: {
     Date.now(),
     ...(state.httpHistory ?? []).map((entry) => entry.timestamp),
     ...(state.infoLogs ?? []).map((entry) => entry.timestamp),
-    context?.lastSyntheticTimestamp ?? 0,
+    context?.lastSyntheticTimestamp ?? 0
   );
   if (context) {
     context.lastSyntheticTimestamp = Math.max(
       context.lastSyntheticTimestamp,
-      baseTimestamp,
+      baseTimestamp
     );
   }
 
@@ -371,7 +378,7 @@ export function projectOAuthTraceSnapshot(input: {
     {
       clientId: state.clientId,
     },
-    sanitizeTraces,
+    sanitizeTraces
   );
   inferStepEntry(
     entries,
@@ -381,7 +388,7 @@ export function projectOAuthTraceSnapshot(input: {
     {
       codeVerifier: state.codeVerifier,
     },
-    sanitizeTraces,
+    sanitizeTraces
   );
   inferStepEntry(
     entries,
@@ -391,7 +398,7 @@ export function projectOAuthTraceSnapshot(input: {
     {
       authorizationUrl: state.authorizationUrl,
     },
-    sanitizeTraces,
+    sanitizeTraces
   );
   inferStepEntry(
     entries,
@@ -399,7 +406,7 @@ export function projectOAuthTraceSnapshot(input: {
     "received_authorization_code",
     Boolean(state.authorizationCode),
     state.authorizationCode ? { code: state.authorizationCode } : undefined,
-    sanitizeTraces,
+    sanitizeTraces
   );
   inferStepEntry(
     entries,
@@ -410,7 +417,7 @@ export function projectOAuthTraceSnapshot(input: {
       tokenType: state.tokenType,
       expiresIn: state.expiresIn,
     },
-    sanitizeTraces,
+    sanitizeTraces
   );
   inferStepEntry(
     entries,
@@ -418,20 +425,21 @@ export function projectOAuthTraceSnapshot(input: {
     "complete",
     state.currentStep === "complete",
     undefined,
-    sanitizeTraces,
+    sanitizeTraces
   );
 
   const registrationEntry = entries.get("request_client_registration");
   if (
     registrationEntry?.error &&
-    getStepIndex(state.currentStep) > getStepIndex("request_client_registration") &&
+    getStepIndex(state.currentStep) >
+      getStepIndex("request_client_registration") &&
     Boolean(state.clientId)
   ) {
     registrationEntry.recovered = true;
     registrationEntry.recoveredAt = maxDefined(
       registrationEntry.recoveredAt,
       registrationEntry.completedAt,
-      entries.get("received_client_credentials")?.startedAt,
+      entries.get("received_client_credentials")?.startedAt
     );
     registrationEntry.recoveryMessage =
       "Using pre-registered client credentials after registration failed.";
@@ -442,7 +450,14 @@ export function projectOAuthTraceSnapshot(input: {
     !usesRecoveredDynamicClientRegistrationFallback(state) &&
     !entries.has(state.currentStep)
   ) {
-    inferStepEntry(entries, context, state.currentStep, true, undefined, sanitizeTraces);
+    inferStepEntry(
+      entries,
+      context,
+      state.currentStep,
+      true,
+      undefined,
+      sanitizeTraces
+    );
     const currentEntry = entries.get(state.currentStep);
     if (currentEntry) {
       currentEntry.error = projectedStateError;
@@ -453,7 +468,7 @@ export function projectOAuthTraceSnapshot(input: {
     .sort(
       (left, right) =>
         left.startedAt - right.startedAt ||
-        getStepIndex(left.step) - getStepIndex(right.step),
+        getStepIndex(left.step) - getStepIndex(right.step)
     )
     .map((entry) => {
       const stepIndex = getStepIndex(entry.step);
@@ -463,10 +478,9 @@ export function projectOAuthTraceSnapshot(input: {
         !usesRecoveredDynamicClientRegistrationFallback(state);
       const error =
         entry.error ?? (usesStateError ? projectedStateError : undefined);
-      const status =
-        entry.recovered
-          ? "success"
-          : error
+      const status = entry.recovered
+        ? "success"
+        : error
           ? "error"
           : stepIndex < currentStepIndex ||
               state.currentStep === "complete" ||
@@ -485,7 +499,9 @@ export function projectOAuthTraceSnapshot(input: {
         ...(entry.details ? { details: entry.details } : {}),
         ...(entry.recovered ? { recovered: true } : {}),
         ...(entry.recoveredAt ? { recoveredAt: entry.recoveredAt } : {}),
-        ...(entry.recoveryMessage ? { recoveryMessage: entry.recoveryMessage } : {}),
+        ...(entry.recoveryMessage
+          ? { recoveryMessage: entry.recoveryMessage }
+          : {}),
         startedAt: entry.startedAt,
         completedAt: status === "pending" ? undefined : entry.completedAt,
       } satisfies OAuthTraceStepSnapshot;

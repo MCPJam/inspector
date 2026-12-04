@@ -76,9 +76,9 @@ const CASES = ALL_VERSIONS.flatMap((protocolVersion) =>
           OAuthProtocolVersion,
           Strategy,
           "empty" | "populated",
-        ],
-    ),
-  ),
+        ]
+    )
+  )
 );
 
 describe.each(CASES)(
@@ -95,7 +95,7 @@ describe.each(CASES)(
           protocolVersion,
           registrationStrategy: registrationStrategy as never,
           flowState,
-        }),
+        })
       ).toMatchSnapshot();
     });
 
@@ -119,7 +119,7 @@ describe.each(CASES)(
         expect(action.label.length).toBeGreaterThan(0);
       }
     });
-  },
+  }
 );
 
 // 2025-03-26 intentionally has no resource-metadata details in this action,

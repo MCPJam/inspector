@@ -147,10 +147,7 @@ export type SuiteFileRunIssue = {
   code: string;
   phase: SuiteFileRunPhase;
   category:
-    | SuiteFileRunErrorCategory
-    | "observer"
-    | "cleanup"
-    | "authorization";
+    SuiteFileRunErrorCategory | "observer" | "cleanup" | "authorization";
   message: string;
   caseId?: string;
   iterationNumber?: number;

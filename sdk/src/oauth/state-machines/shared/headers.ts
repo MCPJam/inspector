@@ -1,6 +1,6 @@
 export function mergeHeaders(
   customHeaders: Record<string, string> | undefined,
-  requestHeaders: Record<string, string> = {},
+  requestHeaders: Record<string, string> = {}
 ): Record<string, string> {
   const merged: Record<string, string> = {};
   const keysByLowercase = new Map<string, string>();
@@ -29,7 +29,7 @@ export function mergeHeaders(
 
 export function mergeHeadersForAuthServer(
   customHeaders: Record<string, string> | undefined,
-  requestHeaders: Record<string, string> = {},
+  requestHeaders: Record<string, string> = {}
 ): Record<string, string> {
   const merged = mergeHeaders(customHeaders, requestHeaders);
 
@@ -46,7 +46,7 @@ export function mergeHeadersForResourceMetadataRequest(
   serverUrl: string,
   requestUrl: string,
   customHeaders: Record<string, string> | undefined,
-  requestHeaders: Record<string, string> = {},
+  requestHeaders: Record<string, string> = {}
 ): Record<string, string> {
   try {
     const serverOrigin = new URL(serverUrl).origin;
@@ -61,7 +61,7 @@ export function mergeHeadersForResourceMetadataRequest(
 }
 
 export function normalizeHeaders(
-  headers?: HeadersInit | Record<string, string>,
+  headers?: HeadersInit | Record<string, string>
 ): Record<string, string> {
   if (!headers) return {};
   if (headers instanceof Headers) {
@@ -73,18 +73,18 @@ export function normalizeHeaders(
   }
   if (Array.isArray(headers)) {
     return Object.fromEntries(
-      headers.map(([key, value]) => [key, String(value)]),
+      headers.map(([key, value]) => [key, String(value)])
     );
   }
   return Object.fromEntries(
-    Object.entries(headers).map(([key, value]) => [key, String(value)]),
+    Object.entries(headers).map(([key, value]) => [key, String(value)])
   );
 }
 
 export function normalizeResponseHeaders(
-  headers: Record<string, string>,
+  headers: Record<string, string>
 ): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
+    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value])
   );
 }

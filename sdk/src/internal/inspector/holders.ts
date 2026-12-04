@@ -44,7 +44,7 @@ function isPidAlive(pid: number): boolean {
  */
 function pruneDeadHolders(
   dir: string,
-  isAlive: (pid: number) => boolean,
+  isAlive: (pid: number) => boolean
 ): number[] {
   let names: string[];
   try {
@@ -78,7 +78,11 @@ function pruneDeadHolders(
  */
 export function holdInspector(
   port: number,
-  options: { home?: string; pid?: number; isAlive?: (pid: number) => boolean } = {},
+  options: {
+    home?: string;
+    pid?: number;
+    isAlive?: (pid: number) => boolean;
+  } = {}
 ): (() => boolean) | undefined {
   const pid = options.pid ?? process.pid;
   const dir = inspectorHoldersDir(port, options.home);
@@ -90,7 +94,7 @@ export function holdInspector(
     writeFileSync(
       file,
       JSON.stringify({ pid, startedAt: new Date().toISOString() }),
-      { mode: 0o600 },
+      { mode: 0o600 }
     );
   } catch {
     // Sharing is optional: an unwritable home only loses "quit A, keep B".
@@ -119,11 +123,15 @@ export function holdInspector(
 /** Live holders of the port other than this process. */
 export function otherInspectorHolders(
   port: number,
-  options: { home?: string; pid?: number; isAlive?: (pid: number) => boolean } = {},
+  options: {
+    home?: string;
+    pid?: number;
+    isAlive?: (pid: number) => boolean;
+  } = {}
 ): number {
   const own = options.pid ?? process.pid;
   return pruneDeadHolders(
     inspectorHoldersDir(port, options.home),
-    options.isAlive ?? isPidAlive,
+    options.isAlive ?? isPidAlive
   ).filter((pid) => pid !== own).length;
 }

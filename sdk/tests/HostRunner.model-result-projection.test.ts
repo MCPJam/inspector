@@ -102,12 +102,14 @@ describe("HostRunner MCP model-result projection", () => {
       doGenerate: async () =>
         requestCount++ === 0
           ? {
-              content: [{
-                type: "tool-call" as const,
-                toolCallId: "legacy-call",
-                toolName: "legacy",
-                input: "{}",
-              }],
+              content: [
+                {
+                  type: "tool-call" as const,
+                  toolCallId: "legacy-call",
+                  toolName: "legacy",
+                  input: "{}",
+                },
+              ],
               finishReason: { unified: "tool-calls" as const, raw: "tool_use" },
               usage,
               warnings: [],
@@ -155,12 +157,14 @@ describe("HostRunner MCP model-result projection", () => {
       doGenerate: async () =>
         requestCount++ === 0
           ? {
-              content: [{
-                type: "tool-call" as const,
-                toolCallId: "modern-call",
-                toolName: "modern",
-                input: "{}",
-              }],
+              content: [
+                {
+                  type: "tool-call" as const,
+                  toolCallId: "modern-call",
+                  toolName: "modern",
+                  input: "{}",
+                },
+              ],
               finishReason: { unified: "tool-calls" as const, raw: "tool_use" },
               usage,
               warnings: [],

@@ -126,7 +126,9 @@ describe("multi-connection tools", () => {
     expect(new Set(keys).size).toBe(4);
     for (const key of keys) expect(key.length).toBeLessThanOrEqual(64);
     for (const name of names)
-      expect(keys.filter((key) => key.startsWith(name.slice(0, 40)))).toHaveLength(2);
+      expect(
+        keys.filter((key) => key.startsWith(name.slice(0, 40)))
+      ).toHaveLength(2);
   });
   it("preserves single-connection tools and exposes tools only on B", () => {
     const { perKey } = fixture();

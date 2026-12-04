@@ -5,7 +5,9 @@
  * MUST be `400 Bad Request`".
  */
 export class TaskResponseStatuses {
-  private readonly listeners = new Set<(method: string, status: number) => void>();
+  private readonly listeners = new Set<
+    (method: string, status: number) => void
+  >();
 
   readonly observe = (init: RequestInit | undefined, status: number) => {
     if (!this.listeners.size) return;
@@ -22,9 +24,7 @@ export class TaskResponseStatuses {
   async capture<T>(
     method: string,
     fn: () => Promise<T>
-  ): Promise<
-    ({ result: T } | { error: unknown }) & { httpStatus?: number }
-  > {
+  ): Promise<({ result: T } | { error: unknown }) & { httpStatus?: number }> {
     let httpStatus: number | undefined;
     const listener = (seen: string, status: number) => {
       if (seen === method) httpStatus = status;

@@ -227,7 +227,11 @@ describe("group report aggregation", () => {
     );
     const result = mergeTasksConformanceResults(
       [first, second],
-      ["tasks-ttl-shape", "tasks-inline-result", "tasks-invalid-task-id-rejected"]
+      [
+        "tasks-ttl-shape",
+        "tasks-inline-result",
+        "tasks-invalid-task-id-rejected",
+      ]
     );
     expect(result.outcome).toBe("incomplete");
     expect(result.checks).toHaveLength(3);

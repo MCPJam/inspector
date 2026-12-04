@@ -1,0 +1,319 @@
+{
+  "src/ChatGptAppsRuntime.ts": {
+    "@typescript-eslint/no-unused-expressions": {
+      "count": 7
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 5
+    }
+  },
+  "src/claude-readiness/discovery.ts": {
+    "@typescript-eslint/no-empty-object-type": {
+      "count": 1
+    }
+  },
+  "src/contract/friction-signals.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "src/contract/session-case.ts": {
+    "prettier/prettier": {
+      "count": 30
+    }
+  },
+  "src/error-describer/describe.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "src/eval-summary.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "src/events-conformance/receiver.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "src/events-conformance/runner.ts": {
+    "prettier/prettier": {
+      "count": 102
+    }
+  },
+  "src/http-server-doctor.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  "src/mcp-client-manager/auth-challenge.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "src/mcp-client-manager/events-ext-guards.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "src/mcp-client-manager/mrtr-driver.ts": {
+    "prettier/prettier": {
+      "count": 18
+    }
+  },
+  "src/mcp-client-manager/skills-ext-guards.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "src/mcp-client-manager/tasks-ext-guards.ts": {
+    "@typescript-eslint/prefer-as-const": {
+      "count": 1
+    },
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "src/mcp-conformance/raw-listen.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "src/mcpjam-model-lease.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "src/oauth-conformance/runner.ts": {
+    "prefer-const": {
+      "count": 1
+    },
+    "preserve-caught-error": {
+      "count": 1
+    },
+    "prettier/prettier": {
+      "count": 138
+    }
+  },
+  "src/oauth-login.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  "src/oauth-proxy.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "src/oauth/browser-auth.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/oauth/pinned-stream-fetch.ts": {
+    "prettier/prettier": {
+      "count": 37
+    }
+  },
+  "src/oauth/state-machines/debug-oauth-2025-03-26.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-case-declarations": {
+      "count": 17
+    },
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  "src/oauth/state-machines/debug-oauth-2025-06-18.ts": {
+    "no-case-declarations": {
+      "count": 24
+    },
+    "preserve-caught-error": {
+      "count": 2
+    }
+  },
+  "src/oauth/state-machines/debug-oauth-2025-11-25.ts": {
+    "no-case-declarations": {
+      "count": 25
+    },
+    "preserve-caught-error": {
+      "count": 2
+    }
+  },
+  "src/oauth/state-machines/debug-oauth-2026-07-28.ts": {
+    "no-case-declarations": {
+      "count": 25
+    },
+    "no-control-regex": {
+      "count": 1
+    },
+    "preserve-caught-error": {
+      "count": 2
+    }
+  },
+  "src/oauth/state-machines/factory.ts": {
+    "no-case-declarations": {
+      "count": 1
+    }
+  },
+  "src/openai-readiness/package/image-dimensions.ts": {
+    "no-irregular-whitespace": {
+      "count": 1
+    }
+  },
+  "src/platform-auth.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  "src/platform/browser-agent-contract.ts": {
+    "prettier/prettier": {
+      "count": 1
+    }
+  },
+  "src/server-features/catalog/__tests__/catalog-guard.test.ts": {
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "src/server-skills.ts": {
+    "no-control-regex": {
+      "count": 1
+    },
+    "prettier/prettier": {
+      "count": 3
+    }
+  },
+  "src/structured-reporting.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "src/suite-file-run/preflight.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "src/xaa/mint/handlers.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  "src/xaa/mint/saml.ts": {
+    "no-control-regex": {
+      "count": 1
+    },
+    "no-useless-assignment": {
+      "count": 1
+    },
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  "tests/conformance-reporting.test.ts": {
+    "no-regex-spaces": {
+      "count": 1
+    }
+  },
+  "tests/eval-execution-variants.test.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "tests/gate-waivers.test.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "tests/host-config-tool-visibility.test.ts": {
+    "vitest/no-disabled-tests": {
+      "count": 1
+    }
+  },
+  "tests/mcp-conformance/readiness-tool-order.integration.test.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "tests/mcp-conformance/server-discover-identity.test.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "tests/mock-servers/conformance-mcp-server.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "tests/oauth/discovery-challenge-conformance.test.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "tests/oauth/era-differential-goldens.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/progressive-discovery.test.ts": {
+    "@typescript-eslint/no-unsafe-function-type": {
+      "count": 4
+    }
+  },
+  "tests/report-eval-results-host-config.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 5
+    }
+  },
+  "tests/score-contract.test.ts": {
+    "no-sparse-arrays": {
+      "count": 1
+    }
+  },
+  "tests/structured-reporting.test.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "tests/suite-file-run.authorization.test.ts": {
+    "@typescript-eslint/no-unsafe-function-type": {
+      "count": 3
+    }
+  },
+  "tests/support/events-lifecycle-suite.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "tests/support/events-tls.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "tests/support/lifecycle-server.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/support/node-builtin-guard.ts": {
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "tests/tool-list-changed.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/xaa/state-machine.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "prefer-const": {
+      "count": 1
+    }
+  }
+}

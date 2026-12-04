@@ -65,8 +65,11 @@ export const clientActionReceiptSchema = z.object({
     })
     .strict()
     .refine(
-      (reply) => JSON.stringify(reply.content).length <= CLIENT_ACTION_REPLY_CHARS,
-      { message: `A reply may be ${CLIENT_ACTION_REPLY_CHARS} characters at most.` }
+      (reply) =>
+        JSON.stringify(reply.content).length <= CLIENT_ACTION_REPLY_CHARS,
+      {
+        message: `A reply may be ${CLIENT_ACTION_REPLY_CHARS} characters at most.`,
+      }
     )
     .optional(),
 });

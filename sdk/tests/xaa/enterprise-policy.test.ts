@@ -60,9 +60,9 @@ describe("readXaaEnterprisePolicy — three-state contract", () => {
     // typeof-object check would have read these as "no extensions" = off.
     expect(readXaaEnterprisePolicy(new Date()).kind).toBe("invalid");
     expect(readXaaEnterprisePolicy(new Map()).kind).toBe("invalid");
-    expect(
-      readXaaEnterprisePolicy({ extensions: new Date() }).kind
-    ).toBe("invalid");
+    expect(readXaaEnterprisePolicy({ extensions: new Date() }).kind).toBe(
+      "invalid"
+    );
     // Object.create(null) is still a plain record.
     expect(readXaaEnterprisePolicy(Object.create(null))).toEqual({
       kind: "off",
@@ -110,7 +110,10 @@ describe("withXaaEnterprisePolicy / withoutXaaEnterprisePolicy", () => {
   });
 
   it("does not mutate its input", () => {
-    const base = { profileVersion: 1, extensions: { [KEY]: { idp: "mcpjam" } } };
+    const base = {
+      profileVersion: 1,
+      extensions: { [KEY]: { idp: "mcpjam" } },
+    };
     const snapshot = JSON.parse(JSON.stringify(base));
     withoutXaaEnterprisePolicy(base);
     withXaaEnterprisePolicy(base);

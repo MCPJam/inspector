@@ -21,8 +21,10 @@ import type {
 
 type Options = { signal?: AbortSignal };
 
-const project = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
-const mocksPath = (projectId: string, tail = "") => `${project(projectId)}/mock-servers${tail}`;
+const project = (projectId: string) =>
+  `/projects/${encodeURIComponent(projectId)}`;
+const mocksPath = (projectId: string, tail = "") =>
+  `${project(projectId)}/mock-servers${tail}`;
 
 export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
   /** From a saved server (`serverId`) or from nothing. */
@@ -54,7 +56,10 @@ export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
     options?: Options
   ): Promise<PlatformMockWritten> {
     const { projectId, mockId, ...body } = params;
-    const path = mocksPath(projectId, `/${encodeURIComponent(mockId)}/versions`);
+    const path = mocksPath(
+      projectId,
+      `/${encodeURIComponent(mockId)}/versions`
+    );
     return this.request("POST", path, { body }, options);
   }
 
@@ -94,7 +99,12 @@ export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
     options?: Options
   ): Promise<PlatformMockPatched> {
     const { projectId, mockId, ...body } = params;
-    return this.request("PATCH", mocksPath(projectId, `/${encodeURIComponent(mockId)}`), { body }, options);
+    return this.request(
+      "PATCH",
+      mocksPath(projectId, `/${encodeURIComponent(mockId)}`),
+      { body },
+      options
+    );
   }
 
   /**
@@ -103,11 +113,21 @@ export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
    * listing as the next version against `expectedVersion`.
    */
   refreshMockServer(
-    params: { projectId: string; mockId: string; expectedVersion: number; apply?: boolean },
+    params: {
+      projectId: string;
+      mockId: string;
+      expectedVersion: number;
+      apply?: boolean;
+    },
     options?: Options
   ): Promise<PlatformMockRefresh> {
     const { projectId, mockId, ...body } = params;
-    return this.request("POST", mocksPath(projectId, `/${encodeURIComponent(mockId)}/refresh`), { body }, options);
+    return this.request(
+      "POST",
+      mocksPath(projectId, `/${encodeURIComponent(mockId)}/refresh`),
+      { body },
+      options
+    );
   }
 
   /**
@@ -115,20 +135,38 @@ export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
    * version's records, at a URL only the caller can use for 24 hours.
    */
   openMockRun(
-    params: { projectId: string; mockId: string; version?: number; platformRunId?: string },
+    params: {
+      projectId: string;
+      mockId: string;
+      version?: number;
+      platformRunId?: string;
+    },
     options?: Options
   ): Promise<PlatformMockRun> {
     const { projectId, mockId, ...body } = params;
-    return this.request("POST", mocksPath(projectId, `/${encodeURIComponent(mockId)}/runs`), { body }, options);
+    return this.request(
+      "POST",
+      mocksPath(projectId, `/${encodeURIComponent(mockId)}/runs`),
+      { body },
+      options
+    );
   }
 
   /** Restore the run's pinned seed. Returns the next epoch's URL; the old one is refused. */
   resetMockRun(
-    params: { projectId: string; mockId: string; runId: string; expectedEpoch: number },
+    params: {
+      projectId: string;
+      mockId: string;
+      runId: string;
+      expectedEpoch: number;
+    },
     options?: Options
   ): Promise<PlatformMockRun> {
     const { projectId, mockId, runId, expectedEpoch } = params;
-    const path = mocksPath(projectId, `/${encodeURIComponent(mockId)}/runs/${encodeURIComponent(runId)}/reset`);
+    const path = mocksPath(
+      projectId,
+      `/${encodeURIComponent(mockId)}/runs/${encodeURIComponent(runId)}/reset`
+    );
     return this.request("POST", path, { body: { expectedEpoch } }, options);
   }
 
@@ -138,7 +176,10 @@ export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
     options?: Options
   ): Promise<PlatformMockRunClosed> {
     const { projectId, mockId, runId } = params;
-    const path = mocksPath(projectId, `/${encodeURIComponent(mockId)}/runs/${encodeURIComponent(runId)}/close`);
+    const path = mocksPath(
+      projectId,
+      `/${encodeURIComponent(mockId)}/runs/${encodeURIComponent(runId)}/close`
+    );
     return this.request("POST", path, { body: {} }, options);
   }
 
@@ -148,7 +189,10 @@ export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
     options?: Options
   ): Promise<PlatformMockForwardingPolicy> {
     const path = params.mockId
-      ? mocksPath(params.projectId, `/${encodeURIComponent(params.mockId)}/forwarding-policy`)
+      ? mocksPath(
+          params.projectId,
+          `/${encodeURIComponent(params.mockId)}/forwarding-policy`
+        )
       : `${project(params.projectId)}/mock-forwarding-policy`;
     return this.request("GET", path, {}, options);
   }
@@ -159,6 +203,11 @@ export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
     options?: Options
   ): Promise<PlatformMockForwardingPolicy> {
     const { projectId, forwarding } = params;
-    return this.request("PUT", `${project(projectId)}/mock-forwarding-policy`, { body: { forwarding } }, options);
+    return this.request(
+      "PUT",
+      `${project(projectId)}/mock-forwarding-policy`,
+      { body: { forwarding } },
+      options
+    );
   }
 }

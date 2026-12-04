@@ -474,7 +474,9 @@ export function selectionIfMatches(
  * stored before selections existed, so history, baselines and gates keyed on
  * it do not move. `fallback` is not identity.
  */
-export function isDefaultSelection(selection: RequestedModelSelection): boolean {
+export function isDefaultSelection(
+  selection: RequestedModelSelection
+): boolean {
   if (selection.source === "legacy") return true;
   if (selection.source !== "hosted") return false;
   if (selection.nativeModelId !== undefined) return false;

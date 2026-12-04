@@ -113,8 +113,8 @@ export async function exchangePlatformToken(
       typeof body?.error_description === "string"
         ? body.error_description
         : typeof body?.error === "string"
-        ? body.error
-        : `HTTP ${response.status}`;
+          ? body.error
+          : `HTTP ${response.status}`;
     throw new Error(`${failureMessage} (${detail})`);
   }
 

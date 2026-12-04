@@ -122,7 +122,8 @@ export async function runReadChecks(context: TaskCheckContext) {
             .filter((state) => TERMINAL_STATUSES.has(String(state.status)))
             .pop()
         : undefined;
-    const graded: { status?: unknown; result?: unknown; error?: unknown } | undefined =
+    const graded:
+      { status?: unknown; result?: unknown; error?: unknown } | undefined =
       rawTerminal ?? finalTask;
     if (!finalTask || !graded || !createdTaskId) {
       checks.push(noTask("tasks-inline-result"));
@@ -135,12 +136,12 @@ export async function runReadChecks(context: TaskCheckContext) {
                 finalTask.status
               )}): ${errorMessage(context.pollError)}`
             : context.repeatedInputKeys
-            ? `The server kept requesting keys this run already answered: ${JSON.stringify(context.repeatedInputKeys)}. The task was still waiting for input at the polling deadline.`
-            : `task did not reach a terminal status within ${
-            operations.config.pollTimeoutMs
-          }ms (last status: ${String(
-            finalTask.status
-          )}); raise --poll-timeout (SDK: pollTimeoutMs) or probe a shorter-lived task`,
+              ? `The server kept requesting keys this run already answered: ${JSON.stringify(context.repeatedInputKeys)}. The task was still waiting for input at the polling deadline.`
+              : `task did not reach a terminal status within ${
+                  operations.config.pollTimeoutMs
+                }ms (last status: ${String(
+                  finalTask.status
+                )}); raise --poll-timeout (SDK: pollTimeoutMs) or probe a shorter-lived task`,
           resultCall
         )
       );
@@ -169,17 +170,12 @@ export async function runReadChecks(context: TaskCheckContext) {
           ? passed("tasks-inline-result", Date.now() - stepStartedAt, {
               status: graded.status,
             })
-          : failed(
-              "tasks-inline-result",
-              Date.now() - stepStartedAt,
-              problem,
-              {
-                status: graded.status,
-                ...(rawTerminal
-                  ? { clientRefused: errorMessage(context.pollError) }
-                  : {}),
-              }
-            )
+          : failed("tasks-inline-result", Date.now() - stepStartedAt, problem, {
+              status: graded.status,
+              ...(rawTerminal
+                ? { clientRefused: errorMessage(context.pollError) }
+                : {}),
+            })
       );
     } else if (
       leg &&
@@ -235,7 +231,11 @@ export async function runReadChecks(context: TaskCheckContext) {
           ).pop();
           const payload = raw ?? (isRecord(result) ? result : undefined);
           const violations = payload
-            ? taskResultPayloadViolations(payload, createdTaskId, raw !== undefined)
+            ? taskResultPayloadViolations(
+                payload,
+                createdTaskId,
+                raw !== undefined
+              )
             : ["legacy tasks/result must return the original request's result"];
           checks.push(
             violations.length === 0

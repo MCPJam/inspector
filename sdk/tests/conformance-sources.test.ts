@@ -93,14 +93,14 @@ describe("conformanceCheckSourceUrl", () => {
 
   it("links the completions capability check to both era specs", () => {
     expect(
-      conformanceCheckSourceUrl("completions-capability-declared", "2025-11-25"),
+      conformanceCheckSourceUrl("completions-capability-declared", "2025-11-25")
     ).toBe(
-      "https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/completion",
+      "https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/completion"
     );
     expect(
-      conformanceCheckSourceUrl("completions-capability-declared", "2026-07-28"),
+      conformanceCheckSourceUrl("completions-capability-declared", "2026-07-28")
     ).toBe(
-      "https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/completion",
+      "https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/completion"
     );
   });
 
@@ -124,9 +124,9 @@ describe("conformanceCheckSourceUrl", () => {
   });
 
   it("resolves the extension suites from their own specs", () => {
-    expect(conformanceCheckSourceUrl("ui-tool-metadata-valid", "2025-11-25")).toMatch(
-      /^https:\/\/github\.com\/modelcontextprotocol\/ext-apps\//
-    );
+    expect(
+      conformanceCheckSourceUrl("ui-tool-metadata-valid", "2025-11-25")
+    ).toMatch(/^https:\/\/github\.com\/modelcontextprotocol\/ext-apps\//);
     expect(
       conformanceCheckSourceUrl("tasks-mcp-name-routing", "2026-07-28")
     ).toMatch(/^https:\/\/github\.com\/modelcontextprotocol\/ext-tasks\//);

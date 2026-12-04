@@ -100,14 +100,19 @@ describe("tasks extension era-gate shadow", () => {
     // A method the legacy codec does not define is still refused there: the
     // shadow never returns early off the modern era.
     expect(() =>
-      gate({ era: LEGACY_ERA, hasRequestMethod: () => false } as never, "tasks/get")
+      gate(
+        { era: LEGACY_ERA, hasRequestMethod: () => false } as never,
+        "tasks/get"
+      )
     ).toThrow(/not supported by the negotiated protocol version/);
   });
 
   it("leaves an unknown extension method era-blind (upstream behavior)", () => {
     const { gate } = shadowedClient();
     // Not in either registry → not a spec method → never gated, by upstream.
-    expect(() => gate(codecFor(MODERN_ERA), "io.example/whatever")).not.toThrow();
+    expect(() =>
+      gate(codecFor(MODERN_ERA), "io.example/whatever")
+    ).not.toThrow();
   });
 
   it("installs an own property and is idempotent", () => {

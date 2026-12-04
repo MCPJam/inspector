@@ -295,28 +295,30 @@ export interface ChangeEntry {
 
 /** Every change the definition states, in the change list's order: server settings, then tools by name, then the other families. */
 export function changeEntries(definition: MockDefinition): ChangeEntry[] {
-  return diffMockDefinitions(undefined, definition).flatMap((change): ChangeEntry[] => {
-    if (change.target !== "server") {
-      return [
-        {
-          path: mockPathOf(change, "").replace(/\.$/, ""),
-          target: change.target,
-          ...(change.name === undefined ? {} : { name: change.name }),
-          fields: change.details.map((detail) => detail.path),
-          summary: change.summary,
-        },
-      ];
+  return diffMockDefinitions(undefined, definition).flatMap(
+    (change): ChangeEntry[] => {
+      if (change.target !== "server") {
+        return [
+          {
+            path: mockPathOf(change, "").replace(/\.$/, ""),
+            target: change.target,
+            ...(change.name === undefined ? {} : { name: change.name }),
+            fields: change.details.map((detail) => detail.path),
+            summary: change.summary,
+          },
+        ];
+      }
+      const bySetting = new Map<string, MockFieldChange[]>();
+      for (const detail of change.details) {
+        const setting = detail.path.split(".")[0] as string;
+        bySetting.set(setting, [...(bySetting.get(setting) ?? []), detail]);
+      }
+      return [...bySetting].map(([setting, details]) => ({
+        path: setting,
+        target: "server" as const,
+        fields: details.map((detail) => detail.path),
+        summary: details.map((detail) => detail.summary).join(". "),
+      }));
     }
-    const bySetting = new Map<string, MockFieldChange[]>();
-    for (const detail of change.details) {
-      const setting = detail.path.split(".")[0] as string;
-      bySetting.set(setting, [...(bySetting.get(setting) ?? []), detail]);
-    }
-    return [...bySetting].map(([setting, details]) => ({
-      path: setting,
-      target: "server" as const,
-      fields: details.map((detail) => detail.path),
-      summary: details.map((detail) => detail.summary).join(". "),
-    }));
-  });
+  );
 }

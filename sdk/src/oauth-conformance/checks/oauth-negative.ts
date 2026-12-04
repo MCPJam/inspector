@@ -63,7 +63,7 @@ function buildTransportFailure(
     body?: Record<string, unknown>;
   },
   error: unknown,
-  messagePrefix = "Token endpoint request failed",
+  messagePrefix = "Token endpoint request failed"
 ): OAuthNegativeCheckOutcome {
   return {
     step,
@@ -80,7 +80,7 @@ function buildTransportFailure(
 }
 
 function buildTokenRequestHeaders(
-  config: NormalizedOAuthConformanceConfig,
+  config: NormalizedOAuthConformanceConfig
 ): Record<string, string> {
   return {
     "Content-Type": "application/x-www-form-urlencoded",
@@ -88,9 +88,7 @@ function buildTokenRequestHeaders(
   };
 }
 
-function buildInvalidTokenMcpRequest(
-  input: OAuthNegativeCheckInput,
-): {
+function buildInvalidTokenMcpRequest(input: OAuthNegativeCheckInput): {
   method: string;
   url: string;
   headers: Record<string, string>;
@@ -134,7 +132,7 @@ function buildInvalidTokenMcpRequest(
     headers,
     body: buildInitializeRequestBody({
       protocolVersion: resolveInitializeProtocolVersion(
-        input.config.protocolVersion,
+        input.config.protocolVersion
       ),
       authMode: input.config.auth.mode,
       clientName: "MCPJam SDK OAuth Conformance",
@@ -145,7 +143,7 @@ function buildInvalidTokenMcpRequest(
 }
 
 function buildJsonRequestHeaders(
-  config: NormalizedOAuthConformanceConfig,
+  config: NormalizedOAuthConformanceConfig
 ): Record<string, string> {
   return {
     "Content-Type": "application/json",
@@ -154,7 +152,7 @@ function buildJsonRequestHeaders(
 }
 
 function buildAuthorizeRequestHeaders(
-  config: NormalizedOAuthConformanceConfig,
+  config: NormalizedOAuthConformanceConfig
 ): Record<string, string> {
   return {
     Accept: "text/html, application/json",
@@ -164,7 +162,7 @@ function buildAuthorizeRequestHeaders(
 
 function buildTokenRequestBody(
   input: OAuthNegativeCheckInput,
-  overrides: Record<string, string | undefined>,
+  overrides: Record<string, string | undefined>
 ): Record<string, string> {
   const body: Record<string, string> = {};
   // Negative checks tamper OTHER fields; the resource baseline must be the
@@ -258,9 +256,7 @@ function summarizeResponseBody(body: unknown): string | undefined {
   return undefined;
 }
 
-function rejectionLooksRedirectSpecific(response: {
-  body: unknown;
-}): boolean {
+function rejectionLooksRedirectSpecific(response: { body: unknown }): boolean {
   const summary = summarizeResponseBody(response.body)?.toLowerCase();
   if (!summary) {
     return false;
@@ -275,7 +271,7 @@ function rejectionLooksRedirectSpecific(response: {
 
 function redirectLocationTargetsUri(
   location: string,
-  redirectUri: string,
+  redirectUri: string
 ): boolean {
   try {
     const normalizedLocation = new URL(location);
@@ -306,7 +302,7 @@ function redirectLocationTargetsUri(
 }
 
 export async function runDcrHttpRedirectUriCheck(
-  input: OAuthNegativeCheckInput,
+  input: OAuthNegativeCheckInput
 ): Promise<OAuthNegativeCheckOutcome> {
   const registrationEndpoint =
     input.state.authorizationServerMetadata?.registration_endpoint;
@@ -344,7 +340,7 @@ export async function runDcrHttpRedirectUriCheck(
       startedAt,
       request,
       error,
-      "Dynamic client registration request failed",
+      "Dynamic client registration request failed"
     );
   }
 
@@ -404,7 +400,7 @@ export async function runDcrHttpRedirectUriCheck(
 }
 
 export async function runInvalidClientCheck(
-  input: OAuthNegativeCheckInput,
+  input: OAuthNegativeCheckInput
 ): Promise<OAuthNegativeCheckOutcome> {
   const tokenEndpoint = input.state.authorizationServerMetadata?.token_endpoint;
   const startedAt = Date.now();
@@ -437,7 +433,7 @@ export async function runInvalidClientCheck(
       "oauth_invalid_client",
       startedAt,
       request,
-      error,
+      error
     );
   }
 
@@ -448,7 +444,11 @@ export async function runInvalidClientCheck(
     step: "oauth_invalid_client" as const,
     durationMs: Date.now() - startedAt,
   };
-  if (!hasAccessToken && (status === 400 || status === 401) && errorCode === "invalid_client") {
+  if (
+    !hasAccessToken &&
+    (status === 400 || status === 401) &&
+    errorCode === "invalid_client"
+  ) {
     return { ...outcome, status: "passed" };
   }
 
@@ -456,8 +456,11 @@ export async function runInvalidClientCheck(
   // endpoint may reject that grant before it ever checks the client ID.
   if (
     !hasAccessToken &&
-    status >= 400 && status < 500 &&
-    typeof errorCode === "string" && errorCode.trim() && errorCode !== "invalid_client"
+    status >= 400 &&
+    status < 500 &&
+    typeof errorCode === "string" &&
+    errorCode.trim() &&
+    errorCode !== "invalid_client"
   ) {
     return {
       ...outcome,
@@ -481,7 +484,7 @@ export async function runInvalidClientCheck(
 }
 
 export async function runInvalidAuthorizeRedirectCheck(
-  input: OAuthNegativeCheckInput,
+  input: OAuthNegativeCheckInput
 ): Promise<OAuthNegativeCheckOutcome> {
   const authorizationEndpoint =
     input.state.authorizationServerMetadata?.authorization_endpoint;
@@ -531,12 +534,12 @@ export async function runInvalidAuthorizeRedirectCheck(
   authorizeUrl.searchParams.set("redirect_uri", invalidRedirectUri);
   authorizeUrl.searchParams.set(
     "code_challenge",
-    input.state.codeChallenge ?? "invalid-redirect-check-challenge",
+    input.state.codeChallenge ?? "invalid-redirect-check-challenge"
   );
   authorizeUrl.searchParams.set("code_challenge_method", "S256");
   authorizeUrl.searchParams.set(
     "state",
-    input.state.state ?? "invalid-redirect-check-state",
+    input.state.state ?? "invalid-redirect-check-state"
   );
   authorizeUrl.searchParams.set(
     "resource",
@@ -544,7 +547,7 @@ export async function runInvalidAuthorizeRedirectCheck(
       serverUrl: input.config.serverUrl,
       prmResource: input.state.resourceMetadata?.resource,
       resolved: input.state.resourceIndicator,
-    }),
+    })
   );
 
   const requestedScopeValue = resolveRequestedScopeValue({
@@ -573,7 +576,7 @@ export async function runInvalidAuthorizeRedirectCheck(
       startedAt,
       request,
       error,
-      "Authorization request failed",
+      "Authorization request failed"
     );
   }
 
@@ -658,7 +661,7 @@ export async function runInvalidAuthorizeRedirectCheck(
 }
 
 export async function runInvalidTokenCheck(
-  input: OAuthNegativeCheckInput,
+  input: OAuthNegativeCheckInput
 ): Promise<OAuthNegativeCheckOutcome> {
   const startedAt = Date.now();
   const request = buildInvalidTokenMcpRequest(input);
@@ -672,7 +675,7 @@ export async function runInvalidTokenCheck(
       startedAt,
       request,
       error,
-      "Authenticated MCP request failed",
+      "Authenticated MCP request failed"
     );
   }
 
@@ -690,9 +693,10 @@ export async function runInvalidTokenCheck(
     status: "failed",
     durationMs: Date.now() - startedAt,
     error: {
-      message: response.status === 401
-        ? "MCP server rejected the invalid token with HTTP 401 but omitted the WWW-Authenticate: Bearer challenge"
-        : `MCP server accepted or mishandled an invalid bearer token (expected HTTP 401, received ${response.status})`,
+      message:
+        response.status === 401
+          ? "MCP server rejected the invalid token with HTTP 401 but omitted the WWW-Authenticate: Bearer challenge"
+          : `MCP server accepted or mishandled an invalid bearer token (expected HTTP 401, received ${response.status})`,
       details: {
         response: response.body,
         status: response.status,
@@ -703,7 +707,7 @@ export async function runInvalidTokenCheck(
 }
 
 export async function runInvalidRedirectCheck(
-  input: OAuthNegativeCheckInput,
+  input: OAuthNegativeCheckInput
 ): Promise<OAuthNegativeCheckOutcome> {
   const tokenEndpoint = input.state.authorizationServerMetadata?.token_endpoint;
   const startedAt = Date.now();
@@ -725,7 +729,8 @@ export async function runInvalidRedirectCheck(
       status: "skipped",
       durationMs: 0,
       error: {
-        message: "redirect_uri validation does not apply to client_credentials flows",
+        message:
+          "redirect_uri validation does not apply to client_credentials flows",
       },
     };
   }
@@ -747,7 +752,7 @@ export async function runInvalidRedirectCheck(
       "oauth_invalid_redirect",
       startedAt,
       request,
-      error,
+      error
     );
   }
 

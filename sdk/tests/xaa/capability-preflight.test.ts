@@ -14,7 +14,7 @@ describe("detectVendor", () => {
   it("identifies workos / authkit", () => {
     expect(detectVendor("https://api.workos.com")).toBe("workos");
     expect(detectVendor("https://dynamic-echo-14-staging.authkit.app")).toBe(
-      "workos",
+      "workos"
     );
   });
 
@@ -27,9 +27,9 @@ describe("detectVendor", () => {
   });
 
   it("identifies keycloak via realm path", () => {
-    expect(
-      detectVendor("https://sso.internal.corp/realms/mcpjam"),
-    ).toBe("keycloak");
+    expect(detectVendor("https://sso.internal.corp/realms/mcpjam")).toBe(
+      "keycloak"
+    );
   });
 
   it("returns unknown for other issuers and for invalid URLs", () => {
@@ -64,7 +64,8 @@ describe("analyzeAsCompatibility", () => {
   it("fails when the AS doesn't advertise jwt-bearer", () => {
     const report = analyzeAsCompatibility({
       issuer: "https://dynamic-echo-14-staging.authkit.app",
-      token_endpoint: "https://dynamic-echo-14-staging.authkit.app/oauth2/token",
+      token_endpoint:
+        "https://dynamic-echo-14-staging.authkit.app/oauth2/token",
       grant_types_supported: ["authorization_code", "refresh_token"],
     });
     expect(report?.overall).toBe("fail");
@@ -88,7 +89,8 @@ describe("analyzeAsCompatibility", () => {
   it("overrides overall to fail when the vendor is known-unsupported, even with missing metadata", () => {
     const report = analyzeAsCompatibility({
       issuer: "https://dynamic-echo-14-staging.authkit.app",
-      token_endpoint: "https://dynamic-echo-14-staging.authkit.app/oauth2/token",
+      token_endpoint:
+        "https://dynamic-echo-14-staging.authkit.app/oauth2/token",
     });
     expect(report?.overall).toBe("fail");
     expect(report?.vendorHint?.vendor).toBe("workos");
@@ -126,7 +128,8 @@ describe("analyzeAsCompatibility", () => {
     // quietly show as warn instead of fail.
     const report = analyzeAsCompatibility({
       issuer: "https://dynamic-echo-14-staging.authkit.app",
-      token_endpoint: "https://dynamic-echo-14-staging.authkit.app/oauth2/token",
+      token_endpoint:
+        "https://dynamic-echo-14-staging.authkit.app/oauth2/token",
     });
     expect(report?.vendor).toBe("workos");
     expect(report?.vendorHint?.verdict).toBe("unsupported");
@@ -178,8 +181,10 @@ describe("draft-04 profile + CIMD advertisement checks", () => {
 
   it("classifies cimd_supported without affecting the overall verdict", () => {
     expect(
-      check({ ...base, client_id_metadata_document_supported: true }, "cimd_supported")
-        ?.status
+      check(
+        { ...base, client_id_metadata_document_supported: true },
+        "cimd_supported"
+      )?.status
     ).toBe("pass");
     const explicitFalse = analyzeAsCompatibility({
       ...base,

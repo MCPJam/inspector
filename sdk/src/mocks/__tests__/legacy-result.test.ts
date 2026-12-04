@@ -35,7 +35,10 @@ describe.each(LEGACY)("a forwarded result on %s", (revision) => {
     expect(direct.result).toBeDefined();
     expect(mock.result).toEqual(direct.result);
     const text = JSON.stringify(mock.result);
-    for (const field of [...MODERN_ONLY, "io.modelcontextprotocol/serverInfo"]) {
+    for (const field of [
+      ...MODERN_ONLY,
+      "io.modelcontextprotocol/serverInfo",
+    ]) {
       expect(text).not.toContain(field);
     }
   });
@@ -62,15 +65,26 @@ describe("forRevision", () => {
     resultType: "complete",
     ttlMs: 0,
     cacheScope: "private",
-    _meta: { "io.modelcontextprotocol/serverInfo": { name: "a", version: "1" }, vendor: 1 },
+    _meta: {
+      "io.modelcontextprotocol/serverInfo": { name: "a", version: "1" },
+      vendor: 1,
+    },
   };
 
   it("drops the 2026-07-28 fields for a 2025 caller and keeps the rest of `_meta`", () => {
-    expect(forRevision(modern, "2025-11-25")).toEqual({ content: [], _meta: { vendor: 1 } });
+    expect(forRevision(modern, "2025-11-25")).toEqual({
+      content: [],
+      _meta: { vendor: 1 },
+    });
   });
 
   it("removes `_meta` when only the server info was in it", () => {
-    expect(forRevision({ _meta: { "io.modelcontextprotocol/serverInfo": {} } }, "2025-06-18")).toEqual({});
+    expect(
+      forRevision(
+        { _meta: { "io.modelcontextprotocol/serverInfo": {} } },
+        "2025-06-18"
+      )
+    ).toEqual({});
   });
 
   it("returns a 2026-07-28 result as it is", () => {

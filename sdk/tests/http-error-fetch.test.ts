@@ -248,7 +248,10 @@ describe("Streamable HTTP error diagnostics", () => {
     );
     const callFor = (tool: string) => ({
       method: "POST",
-      body: JSON.stringify({ ...request, params: { name: tool, arguments: {} } }),
+      body: JSON.stringify({
+        ...request,
+        params: { name: tool, arguments: {} },
+      }),
     });
     await wrapped(url, callFor("a"));
     await wrapped(url, callFor("b"));
@@ -282,12 +285,12 @@ describe("Streamable HTTP error diagnostics", () => {
     const keyA = authChallengeOperationKey("tools/call", "a");
     const keyB = authChallengeOperationKey("tools/call", "b");
     const recorder: AuthChallengeRecorder = {
-        // B was refused last; A must still get A's challenge.
-        byOperation: new Map([
-          [keyA, recorded("a:read")],
-          [keyB, recorded("b:read")],
-        ]),
-        last: recorded("b:read"),
+      // B was refused last; A must still get A's challenge.
+      byOperation: new Map([
+        [keyA, recorded("a:read")],
+        [keyB, recorded("b:read")],
+      ]),
+      last: recorded("b:read"),
     };
     const unauthorized = () =>
       Object.assign(new Error("Unauthorized"), { name: "UnauthorizedError" });

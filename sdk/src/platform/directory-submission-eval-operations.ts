@@ -29,35 +29,56 @@ import type {
 import { operationInputError } from "./resource-selectors.js";
 
 const linkInput = submissionInput.extend({
-  suite: id().nullable().optional().describe(
-    "The id of an eval suite in the submission's project, from list_eval_suites. `null` unlinks the suite and its run."
-  ),
-  run: id().nullable().optional().describe(
-    "The id of a run of the linked suite, from list_eval_suite_runs. `null` clears it."
-  ),
-  expectedRevision: z.number().int().min(1).optional().describe(
-    "The submission's `revision` you read. Omitted, the operation reads the current one first."
-  ),
-  idempotencyKey: id().max(200).optional().describe(
-    "Replay guard. Omitted, one is derived from the change and `expectedRevision`, so retrying the same change is answered from the first write."
-  ),
+  suite: id()
+    .nullable()
+    .optional()
+    .describe(
+      "The id of an eval suite in the submission's project, from list_eval_suites. `null` unlinks the suite and its run."
+    ),
+  run: id()
+    .nullable()
+    .optional()
+    .describe(
+      "The id of a run of the linked suite, from list_eval_suite_runs. `null` clears it."
+    ),
+  expectedRevision: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      "The submission's `revision` you read. Omitted, the operation reads the current one first."
+    ),
+  idempotencyKey: id()
+    .max(200)
+    .optional()
+    .describe(
+      "Replay guard. Omitted, one is derived from the change and `expectedRevision`, so retrying the same change is answered from the first write."
+    ),
 });
 
 const importInput = submissionInput.extend({
-  pluginVersionId: id().optional().describe(
-    "The plugin version the submission names, as you read it. Sent, the import is refused if the submission names another version by then."
-  ),
+  pluginVersionId: id()
+    .optional()
+    .describe(
+      "The plugin version the submission names, as you read it. Sent, the import is refused if the submission names another version by then."
+    ),
 });
 
 export type SetDirectorySubmissionEvalsInput = z.infer<typeof linkInput>;
-export type ImportDirectorySubmissionTestCasesInput = z.infer<typeof importInput>;
+export type ImportDirectorySubmissionTestCasesInput = z.infer<
+  typeof importInput
+>;
 
-export type GetDirectorySubmissionEvalsResult = ProjectResult & PlatformDirectorySubmissionEvals;
-export type SetDirectorySubmissionEvalsResult = ProjectResult & PlatformDirectorySubmissionEvalLink;
+export type GetDirectorySubmissionEvalsResult = ProjectResult &
+  PlatformDirectorySubmissionEvals;
+export type SetDirectorySubmissionEvalsResult = ProjectResult &
+  PlatformDirectorySubmissionEvalLink;
 export type ImportDirectorySubmissionTestCasesResult = ProjectResult & {
   submissionId: string;
 } & PlatformDirectorySubmissionEvalImport;
-export type ExportDirectorySubmissionTestCasesResult = ProjectResult & PlatformDirectorySubmissionEvalExport;
+export type ExportDirectorySubmissionTestCasesResult = ProjectResult &
+  PlatformDirectorySubmissionEvalExport;
 
 export const getDirectorySubmissionEvalsOperation: Op<
   z.infer<typeof submissionInput>,
@@ -71,7 +92,10 @@ export const getDirectorySubmissionEvalsOperation: Op<
   inputSchema: submissionInput,
   async execute(input, context) {
     const { client, signal, scope, info } = await resolveScope(input, context);
-    return { project: info, ...(await client.getDirectorySubmissionEvals(scope, { signal })) };
+    return {
+      project: info,
+      ...(await client.getDirectorySubmissionEvals(scope, { signal })),
+    };
   },
 };
 
@@ -89,20 +113,28 @@ export const setDirectorySubmissionEvalsOperation: Op<
   async execute(input, context) {
     // Here, not in the schema: the CLI calls `execute` without parsing.
     if (input.suite === undefined && input.run === undefined) {
-      throw operationInputError("Nothing to change. Pass suite to link or unlink a suite, or run for its run.");
+      throw operationInputError(
+        "Nothing to change. Pass suite to link or unlink a suite, or run for its run."
+      );
     }
     const { client, signal, scope, info } = await resolveScope(input, context);
     const body = {
       expectedRevision:
-        input.expectedRevision ?? (await client.getDirectorySubmissionEvals(scope, { signal })).revision,
+        input.expectedRevision ??
+        (await client.getDirectorySubmissionEvals(scope, { signal })).revision,
       // `null` is a change: it unlinks.
       ...(input.suite !== undefined ? { suiteId: input.suite } : {}),
       ...(input.run !== undefined ? { runId: input.run } : {}),
     };
     // Derived, as for an answer, so a retry of a call whose answer was lost is
     // answered from the first write instead of refused as a conflict.
-    const key = input.idempotencyKey ?? `derived:${canonicalDigest({ ...scope, ...body })}`;
-    const linked = await client.setDirectorySubmissionEvals({ ...scope, ...body, idempotencyKey: key }, { signal });
+    const key =
+      input.idempotencyKey ??
+      `derived:${canonicalDigest({ ...scope, ...body })}`;
+    const linked = await client.setDirectorySubmissionEvals(
+      { ...scope, ...body, idempotencyKey: key },
+      { signal }
+    );
     return { project: info, ...linked };
   },
 };
@@ -140,6 +172,9 @@ export const exportDirectorySubmissionTestCasesOperation: Op<
   inputSchema: submissionInput,
   async execute(input, context) {
     const { client, signal, scope, info } = await resolveScope(input, context);
-    return { project: info, ...(await client.exportDirectorySubmissionTestCases(scope, { signal })) };
+    return {
+      project: info,
+      ...(await client.exportDirectorySubmissionTestCases(scope, { signal })),
+    };
   },
 };

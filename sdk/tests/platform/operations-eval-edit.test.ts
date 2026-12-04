@@ -289,9 +289,9 @@ describe("eval-edit operation execution", () => {
     expect(parse([{ action: "accept", content: { a: "b" } }])).toBe(true);
     expect(parse([{ action: "decline", content: { a: "b" } }])).toBe(false);
     expect(parse([{ action: "maybe" }])).toBe(false);
-    expect(parse(Array.from({ length: 21 }, () => ({ action: "cancel" })))).toBe(
-      false
-    );
+    expect(
+      parse(Array.from({ length: 21 }, () => ({ action: "cancel" })))
+    ).toBe(false);
   });
 
   it("update_eval_case forwards null to clear a scenario binding", async () => {

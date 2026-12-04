@@ -142,8 +142,7 @@ describe("MCPClientManager", () => {
         expect(
           (
             (info!.clientCapabilities as Record<string, unknown>).extensions as
-              | Record<string, unknown>
-              | undefined
+              Record<string, unknown> | undefined
           )?.["io.modelcontextprotocol/ui"]
         ).toEqual({
           mimeTypes: ["text/html;profile=mcp-app"],
@@ -186,8 +185,7 @@ describe("MCPClientManager", () => {
       expect(
         (
           (info!.clientCapabilities as Record<string, unknown>).extensions as
-            | Record<string, unknown>
-            | undefined
+            Record<string, unknown> | undefined
         )?.["io.modelcontextprotocol/ui"]
       ).toBeUndefined();
 
@@ -195,7 +193,7 @@ describe("MCPClientManager", () => {
     }, 30000);
 
     it("should advertise elicitation when a global callback is registered before connect", async () => {
-      manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+      manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
 
       await manager.connectToServer(
         "elicitation-enabled-test",
@@ -212,7 +210,7 @@ describe("MCPClientManager", () => {
     }, 30000);
 
     it("should advertise an explicit {form,url} elicitation shape verbatim when a callback is registered", async () => {
-      manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+      manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
 
       await manager.connectToServer(
         "elicitation-url-mode-test",
@@ -260,7 +258,7 @@ describe("MCPClientManager", () => {
     }, 30000);
 
     it("should keep exact clientCapabilities free of elicitation when not explicitly configured", async () => {
-      manager.setElicitationCallback(() => ({ action: "cancel" } as any));
+      manager.setElicitationCallback(() => ({ action: "cancel" }) as any);
 
       await manager.connectToServer(
         "exact-caps-no-elicitation-test",
@@ -298,7 +296,7 @@ describe("MCPClientManager", () => {
       expect(before!.clientCapabilities).not.toHaveProperty("elicitation");
 
       expect(() =>
-        manager.setElicitationCallback(() => ({ action: "cancel" } as any))
+        manager.setElicitationCallback(() => ({ action: "cancel" }) as any)
       ).not.toThrow();
 
       const after = manager.getInitializationInfo("late-elicitation-test");

@@ -35,7 +35,7 @@ function atOrAfter(version: string, boundary: string): boolean {
 
 export function featureApplicability(
   feature: Pick<FeatureDefinition, "lifecycle">,
-  protocolVersion: string | undefined,
+  protocolVersion: string | undefined
 ): FeatureApplicability {
   const { introduced, removed } = feature.lifecycle;
   if (!introduced && !removed) return "applies";
@@ -49,7 +49,7 @@ export function featureApplicability(
 /** Deprecated at or before the negotiated revision. */
 export function isDeprecatedAt(
   feature: Pick<FeatureDefinition, "lifecycle">,
-  protocolVersion: string | undefined,
+  protocolVersion: string | undefined
 ): boolean {
   const { deprecated } = feature.lifecycle;
   if (!deprecated || !isKnownFeatureVersion(protocolVersion)) return false;
@@ -58,7 +58,7 @@ export function isDeprecatedAt(
 
 export function featureMarkers(
   feature: Pick<FeatureDefinition, "lifecycle" | "stage">,
-  protocolVersion: string | undefined,
+  protocolVersion: string | undefined
 ): FeatureMarker[] {
   const markers: FeatureMarker[] = [];
   if (featureApplicability(feature, protocolVersion) === "removed")

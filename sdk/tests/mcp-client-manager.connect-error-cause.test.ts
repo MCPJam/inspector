@@ -18,20 +18,22 @@ describe("HTTP connect failures keep their provenance", () => {
   // gambling on which ports happen to be free on the host.
   beforeAll(async () => {
     const server: Server = createServer();
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
     const address = server.address();
     if (typeof address === "string" || address === null) {
       throw new Error("expected an AddressInfo from the test server");
     }
     deadUrl = `http://127.0.0.1:${address.port}/mcp`;
     await new Promise<void>((resolve, reject) =>
-      server.close((err) => (err ? reject(err) : resolve())),
+      server.close((err) => (err ? reject(err) : resolve()))
     );
   });
 
   async function captureConnectError(
     serverId: string,
-    config: Record<string, unknown>,
+    config: Record<string, unknown>
   ): Promise<unknown> {
     const manager = new MCPClientManager({});
     try {
@@ -44,7 +46,7 @@ describe("HTTP connect failures keep their provenance", () => {
 
   it("classifies a refused Streamable-HTTP+SSE connect as transport/econnrefused", async () => {
     const error = await captureConnectError("dead", { url: deadUrl }).catch(
-      (e) => e,
+      (e) => e
     );
 
     expect(describeError(error).slug).toBe("transport/econnrefused");
@@ -100,7 +102,9 @@ describe("mixed auth and transport failure", () => {
       res.writeHead(500, { "content-type": "text/plain" });
       res.end("sse exploded");
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
     const address = server.address();
     if (typeof address === "string" || address === null) {
       throw new Error("expected an AddressInfo from the test server");
@@ -110,7 +114,7 @@ describe("mixed auth and transport failure", () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve, reject) =>
-      server.close((err) => (err ? reject(err) : resolve())),
+      server.close((err) => (err ? reject(err) : resolve()))
     );
   });
 
@@ -160,7 +164,7 @@ describe("extractNodeErrno — wrapper codes must not shadow the real errno", ()
     // stamps `code: "ERA_NEGOTIATION_FAILED"` on the outside of the chain.
     const systemError = Object.assign(
       new Error("connect ECONNREFUSED 127.0.0.1:9999"),
-      { code: "ECONNREFUSED" },
+      { code: "ECONNREFUSED" }
     );
     const wrapper = Object.assign(new Error("Version negotiation failed"), {
       code: "ERA_NEGOTIATION_FAILED",
@@ -186,7 +190,7 @@ describe("errno recovered from message text", () => {
     // to the generic `fetch failed` slug and discard the ECONNREFUSED that
     // says what actually happened.
     const error = new Error(
-      "SSE ERROR: TypeError: fetch failed: connect ECONNREFUSED 127.0.0.1:9999",
+      "SSE ERROR: TypeError: fetch failed: connect ECONNREFUSED 127.0.0.1:9999"
     );
 
     expect(describeError(error).slug).toBe("transport/econnrefused");
@@ -199,7 +203,6 @@ describe("errno recovered from message text", () => {
   });
 });
 
-
 describe("HTTP 404 connection guidance", () => {
   let server: Server;
   let url: string;
@@ -209,26 +212,35 @@ describe("HTTP 404 connection guidance", () => {
       res.writeHead(404, { "content-type": "text/plain" });
       res.end("Not found");
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
     const address = server.address();
-    if (!address || typeof address === "string") throw new Error("missing port");
+    if (!address || typeof address === "string")
+      throw new Error("missing port");
     url = `http://127.0.0.1:${address.port}/mcp`;
   });
 
   afterAll(async () => {
     await new Promise<void>((resolve, reject) =>
-      server.close((error) => error ? reject(error) : resolve()),
+      server.close((error) => (error ? reject(error) : resolve()))
     );
   });
 
-  it.each([false, true])("explains a real 404 (disableSseFallback=%s)", async (disableSseFallback) => {
-    const manager = new MCPClientManager({});
-    try {
-      await expect(manager.connectToServer("missing", { url, disableSseFallback })).rejects.toThrow(
-        `MCP server "missing" returned HTTP 404 at ${url}. Check the MCP endpoint and server logs.`,
-      );
-    } finally {
-      await manager.disconnectAllServers();
-    }
-  }, 20000);
+  it.each([false, true])(
+    "explains a real 404 (disableSseFallback=%s)",
+    async (disableSseFallback) => {
+      const manager = new MCPClientManager({});
+      try {
+        await expect(
+          manager.connectToServer("missing", { url, disableSseFallback })
+        ).rejects.toThrow(
+          `MCP server "missing" returned HTTP 404 at ${url}. Check the MCP endpoint and server logs.`
+        );
+      } finally {
+        await manager.disconnectAllServers();
+      }
+    },
+    20000
+  );
 });

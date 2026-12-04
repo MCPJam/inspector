@@ -36,7 +36,10 @@ export {
   nextStepFor,
   type NextStep,
 } from "./next-step.js";
-export { toDeclaredSurface, type DeclaredSurfaceSource } from "./declared-surface.js";
+export {
+  toDeclaredSurface,
+  type DeclaredSurfaceSource,
+} from "./declared-surface.js";
 export {
   FEATURE_PROTOCOL_VERSIONS,
   featureApplicability,

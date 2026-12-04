@@ -34,15 +34,15 @@ export function readServerIdentityStamp(
  * The discovery identity, with a top-level object as a fallback when the
  * stamp is absent.
  */
-export function readServerIdentity(
-  payload: Record<string, unknown>
-): unknown {
+export function readServerIdentity(payload: Record<string, unknown>): unknown {
   const stamped = readServerIdentityStamp(payload);
   if (stamped !== undefined) {
     return stamped;
   }
   const topLevel = payload.serverInfo;
-  return topLevel !== null && typeof topLevel === "object" ? topLevel : undefined;
+  return topLevel !== null && typeof topLevel === "object"
+    ? topLevel
+    : undefined;
 }
 
 /** Whether an identity has the two members `Implementation` requires. */

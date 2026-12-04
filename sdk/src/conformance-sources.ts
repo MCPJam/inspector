@@ -158,7 +158,9 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/server/resources#error-handling`,
   },
   // The same sentence in 2025-06-18, 2025-11-25 and 2026-07-28.
-  "modern-tool-output-schema-conformant": bothEras("/server/tools#output-schema"),
+  "modern-tool-output-schema-conformant": bothEras(
+    "/server/tools#output-schema"
+  ),
   "modern-logs-require-log-level": {
     modern: `${MODERN_SPEC}/server/utilities/logging#per-request-log-level`,
   },

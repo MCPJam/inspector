@@ -58,7 +58,8 @@ import {
 
 const LISTING_FIELDS: ClaudeCheckDefinition = {
   id: "claude.submission.listing-fields",
-  title: "Listing name, slug, one-liner, description, categories and author are valid",
+  title:
+    "Listing name, slug, one-liner, description, categories and author are valid",
   lane: "submission-artifacts",
   class: "required",
   source: claudePolicySource("submission", "§Listing details"),
@@ -172,7 +173,7 @@ export interface ClaudeSubmissionEvidence {
 
 export function runClaudeSubmissionChecks(
   evidence: ClaudeSubmissionEvidence,
-  stamp: ClaudeCheckStamp,
+  stamp: ClaudeCheckStamp
 ): ClaudeReadinessFinding[] {
   const { profile } = evidence;
   if (evidence.answers) return gradeAnswers(evidence, evidence.answers, stamp);
@@ -188,7 +189,7 @@ export function runClaudeSubmissionChecks(
       notEvaluated(definition, stamp, reason, {
         missingInput: CLAUDE_SUBMISSION_PROFILE_INPUT,
         issues: evidence.profileIssues,
-      }),
+      })
     );
   }
 
@@ -230,19 +231,19 @@ export function runClaudeSubmissionChecks(
               limit,
             })),
             categories: categoryCount,
-          },
+          }
         )
       : satisfied(LISTING_FIELDS, stamp, {
-      nameLength: profile.name.length,
-      taglineLength: profile.tagline.length,
-      descriptionLength: profile.description.length,
-      categories: profile.categories.length,
+          nameLength: profile.name.length,
+          taglineLength: profile.tagline.length,
+          descriptionLength: profile.description.length,
+          categories: profile.categories.length,
           limits: {
             name: CLAUDE_SUBMISSION_LIMITS.nameMaxLength,
             tagline: CLAUDE_SUBMISSION_LIMITS.oneLinerMaxLength,
             description: CLAUDE_SUBMISSION_LIMITS.descriptionMaxLength,
           },
-        }),
+        })
   );
 
   const listingUrls = {
@@ -252,7 +253,7 @@ export function runClaudeSubmissionChecks(
     iconUrl: profile.iconUrl,
   };
   const insecureUrls = Object.entries(listingUrls).filter(
-    ([, url]) => !isHttpsUrl(url),
+    ([, url]) => !isHttpsUrl(url)
   );
   findings.push(
     insecureUrls.length === 0
@@ -261,8 +262,8 @@ export function runClaudeSubmissionChecks(
           LISTING_URLS,
           stamp,
           "Every listing link must be an https:// URL.",
-          { insecure: insecureUrls.map(([field, url]) => ({ field, url })) },
-        ),
+          { insecure: insecureUrls.map(([field, url]) => ({ field, url })) }
+        )
   );
 
   const screenshotCount = profile.screenshots.length;
@@ -271,10 +272,12 @@ export function runClaudeSubmissionChecks(
     screenshotCount > CLAUDE_SUBMISSION_LIMITS.screenshotsMax;
   const badFormat = profile.screenshots.filter(
     (shot) =>
-      !ACCEPTED_SCREENSHOT_MIME.includes(shot.mimeType.split(";")[0].trim().toLowerCase()),
+      !ACCEPTED_SCREENSHOT_MIME.includes(
+        shot.mimeType.split(";")[0].trim().toLowerCase()
+      )
   );
   const tooNarrow = profile.screenshots.filter(
-    (shot) => shot.widthPx < CLAUDE_SUBMISSION_LIMITS.screenshotMinWidthPx,
+    (shot) => shot.widthPx < CLAUDE_SUBMISSION_LIMITS.screenshotMinWidthPx
   );
   // The COUNT is evaluated here too, because the remediation names it. A
   // message that quotes a range the check never looked at tells a submitter
@@ -296,8 +299,8 @@ export function runClaudeSubmissionChecks(
               widthPx: shot.widthPx,
             })),
             count: screenshotCount,
-          },
-        ),
+          }
+        )
   );
 
   const unpaired = profile.screenshots.filter((shot) => !shot.prompt.trim());
@@ -308,18 +311,18 @@ export function runClaudeSubmissionChecks(
           SCREENSHOT_PROMPTS,
           stamp,
           "Pair every screenshot with the prompt it illustrates — a gallery with no prompts does not show a reviewer what the connector does.",
-          { unpaired: unpaired.map((shot) => shot.url) },
-        ),
+          { unpaired: unpaired.map((shot) => shot.url) }
+        )
   );
 
   // A missing key and an explicit `false` are different failures: an
   // incomplete form versus a refusal to affirm. Naming both tells the
   // submitter which one they are looking at.
   const missing = CLAUDE_ATTESTATIONS.filter(
-    (attestation) => profile.attestations[attestation] === undefined,
+    (attestation) => profile.attestations[attestation] === undefined
   );
   const denied = CLAUDE_ATTESTATIONS.filter(
-    (attestation) => profile.attestations[attestation] === false,
+    (attestation) => profile.attestations[attestation] === false
   );
   findings.push(
     missing.length === 0 && denied.length === 0
@@ -332,8 +335,8 @@ export function runClaudeSubmissionChecks(
             : missing.length > 0
               ? "Some attestations are unanswered; all seven must be affirmed."
               : "Some attestations are declined; all seven must be affirmed.",
-          { unanswered: missing, declined: denied },
-        ),
+          { unanswered: missing, declined: denied }
+        )
   );
 
   findings.push(
@@ -348,8 +351,8 @@ export function runClaudeSubmissionChecks(
     declaredAuthFinding(
       profile.declaredAuthMode,
       evidence.observedAuthMode,
-      stamp,
-    ),
+      stamp
+    )
   );
 
   findings.push(
@@ -363,8 +366,8 @@ export function runClaudeSubmissionChecks(
         ],
         declaredDataHandling: profile.dataHandling,
       },
-      REVIEW_NOTE,
-    ),
+      REVIEW_NOTE
+    )
   );
 
   return findings;
@@ -407,13 +410,13 @@ const OWNED_KEYS = new Set([
 function gradeAnswers(
   evidence: ClaudeSubmissionEvidence,
   answers: ClaudeAnswerEvidence,
-  stamp: ClaudeCheckStamp,
+  stamp: ClaudeCheckStamp
 ): ClaudeReadinessFinding[] {
   const { values } = answers;
   const fields = (
     definition: ClaudeCheckDefinition,
     keys: readonly string[],
-    details: Record<string, unknown>,
+    details: Record<string, unknown>
   ) => gradeOwnedAnswers(definition, answers, keys, stamp, details);
   const ticked = values[ACKNOWLEDGMENTS_KEY];
   const acknowledged = new Set<unknown>(Array.isArray(ticked) ? ticked : []);
@@ -422,9 +425,7 @@ function gradeAnswers(
     [];
   const lengthOf = (key: string) => {
     const value = values[key];
-    return typeof value === "string" || Array.isArray(value)
-      ? value.length
-      : 0;
+    return typeof value === "string" || Array.isArray(value) ? value.length : 0;
   };
   const noScreenshots = "an MCP connector submission has no screenshots";
   // Every other issue, so an incomplete submission never grades as passing.
@@ -487,7 +488,7 @@ function gradeAnswers(
           sponsored: values["dataHandling.sponsored"],
         },
       },
-      REVIEW_NOTE,
+      REVIEW_NOTE
     ),
   ];
 }
@@ -495,13 +496,13 @@ function gradeAnswers(
 function declaredAuthFinding(
   declared: string | undefined,
   observed: string | undefined,
-  stamp: ClaudeCheckStamp,
+  stamp: ClaudeCheckStamp
 ): ClaudeReadinessFinding {
   if (declared === undefined) {
     return notEvaluated(
       DECLARED_AUTH_MATCHES,
       stamp,
-      "the submission does not say how users authenticate",
+      "the submission does not say how users authenticate"
     );
   }
   if (observed === undefined) {
@@ -509,7 +510,7 @@ function declaredAuthFinding(
       DECLARED_AUTH_MATCHES,
       stamp,
       "this run could not determine the server's authentication mode from the wire, so the declaration stands unchallenged",
-      { declared },
+      { declared }
     );
   }
   return contradicts(declared, observed)
@@ -517,7 +518,7 @@ function declaredAuthFinding(
         DECLARED_AUTH_MATCHES,
         stamp,
         `The submission declares \`${declared}\` but this run observed \`${observed}\`. Correct whichever is wrong before submitting.`,
-        { declared, observed },
+        { declared, observed }
       )
     : satisfied(DECLARED_AUTH_MATCHES, stamp, { declared, observed });
 }

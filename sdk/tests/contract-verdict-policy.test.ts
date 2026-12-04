@@ -264,7 +264,7 @@ describe("verdict policy — repetitions use the portable suite-file range", () 
       mixedVerdict: false,
       verdict: "passed",
       reason: "casePassRateMetThreshold",
-    } as EvalCaseVerdictAggregation);
+    }) as EvalCaseVerdictAggregation;
 
   it("accepts 1 and 100 and rejects 0 and 101", () => {
     expect(MAX_REPETITIONS).toBe(100);
@@ -521,7 +521,9 @@ describe("verdict policy — nested rate arithmetic is validated, not just the t
       const result = evalVerdictDecisionSchema.safeParse(decision);
       expect(result.success, `${label} accepted an invented value`).toBe(false);
       expect(
-        result.error?.issues.some((issue) => issue.path.join(".") === `${label}.value`)
+        result.error?.issues.some(
+          (issue) => issue.path.join(".") === `${label}.value`
+        )
       ).toBe(true);
     });
 
@@ -634,10 +636,11 @@ describe("verdict policy — reasons are exactly the checks that failed", () => 
   });
 
   it("rejects a validity reason on a run whose validity HELD", () => {
-    const result = mutateReasons("threshold 1.0 with one failure", data.accept, [
-      "completionRateBelowMinimum",
-      "casePassRateBelowThreshold",
-    ]);
+    const result = mutateReasons(
+      "threshold 1.0 with one failure",
+      data.accept,
+      ["completionRateBelowMinimum", "casePassRateBelowThreshold"]
+    );
     expect(result.success).toBe(false);
     const passed = mutateReasons(
       "suite inheritance and case override",
@@ -693,7 +696,10 @@ describe("verdict policy — a case aggregate is identified by case AND executio
   });
 
   it("splits two selections of one model only when one is non-default", () => {
-    const base = { model: "anthropic/claude-sonnet-4-5", provider: "anthropic" };
+    const base = {
+      model: "anthropic/claude-sonnet-4-5",
+      provider: "anthropic",
+    };
     // A default selection carries no selectionKey: the key is unchanged.
     expect(
       evalCaseAggregationKey({ caseId: "c_a", executionVariant: base })
@@ -804,8 +810,9 @@ describe("verdict policy — cancelled leaves every denominator, running does no
     // The running trial is attempted and NOT completed, so it lowers the
     // completion rate instead of vanishing from the denominator.
     expect(counts.attempted).toBe(
-      row.input.trials.filter((trial) => trial.status !== "pending" && trial.status !== "skipped")
-        .length
+      row.input.trials.filter(
+        (trial) => trial.status !== "pending" && trial.status !== "skipped"
+      ).length
     );
     expect(counts.completed).toBeLessThan(counts.attempted);
     expect(row.expected.attemptedTrials).toBe(counts.attempted);

@@ -1,14 +1,13 @@
-import type {
-  AuthorizationCodeResult,
-  TrackedRequestFn,
-} from "../types.js";
+import type { AuthorizationCodeResult, TrackedRequestFn } from "../types.js";
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 function isRedirectToCallback(targetUrl: string, redirectUrl: string): boolean {
   const target = new URL(targetUrl);
   const callback = new URL(redirectUrl);
-  return target.origin === callback.origin && target.pathname === callback.pathname;
+  return (
+    target.origin === callback.origin && target.pathname === callback.pathname
+  );
 }
 
 export interface HeadlessAuthorizationInput {
@@ -33,14 +32,14 @@ export async function completeHeadlessAuthorization({
         url: currentUrl,
         headers: {},
       },
-      { redirect: "manual" },
+      { redirect: "manual" }
     );
 
     if (REDIRECT_STATUSES.has(response.status)) {
       const location = response.headers.location;
       if (!location) {
         throw new Error(
-          `Authorization redirect from ${currentUrl} did not include a Location header`,
+          `Authorization redirect from ${currentUrl} did not include a Location header`
         );
       }
 
@@ -48,17 +47,18 @@ export async function completeHeadlessAuthorization({
       if (isRedirectToCallback(nextUrl, redirectUrl)) {
         const callbackUrl = new URL(nextUrl);
         const code = callbackUrl.searchParams.get("code");
-        const returnedState = callbackUrl.searchParams.get("state") ?? undefined;
+        const returnedState =
+          callbackUrl.searchParams.get("state") ?? undefined;
 
         if (!code) {
           throw new Error(
-            "Authorization server redirected to the callback URL without a code parameter",
+            "Authorization server redirected to the callback URL without a code parameter"
           );
         }
 
         if (expectedState && returnedState !== expectedState) {
           throw new Error(
-            `Authorization state mismatch. Expected ${expectedState}, received ${returnedState ?? "missing"}`,
+            `Authorization state mismatch. Expected ${expectedState}, received ${returnedState ?? "missing"}`
           );
         }
 
@@ -72,12 +72,12 @@ export async function completeHeadlessAuthorization({
 
     if (response.status === 200) {
       throw new Error(
-        "Headless authorization requires auto-consent. The authorization endpoint returned a 200 response instead of redirecting back with a code.",
+        "Headless authorization requires auto-consent. The authorization endpoint returned a 200 response instead of redirecting back with a code."
       );
     }
 
     throw new Error(
-      `Authorization request failed with HTTP ${response.status} ${response.statusText}`,
+      `Authorization request failed with HTTP ${response.status} ${response.statusText}`
     );
   }
 
