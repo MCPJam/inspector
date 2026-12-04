@@ -20,8 +20,8 @@ const CONNECTOR = { name: "MCPJam fixture 0a1b2c3d", url: "https://mcp.example.c
 const PROMPT = "say hello";
 const CTX = { timeoutMs: 1_000 };
 
-/** What the page shows for `selector`, given how many times it was read before. */
-type Shown = (selector: string, reads: number) => string | undefined;
+/** What the page shows for `selector`, given how many times it was read before and what was clicked. */
+type Shown = (selector: string, reads: number, clicked: readonly string[]) => string | undefined;
 
 /**
  * Records every selector it is handed and answers reads from `shown`. A wait
@@ -36,6 +36,7 @@ function recordingDriver(options: {
   let url = options.url;
   const selectors = new Set<string>();
   const reads = new Map<string, number>();
+  const clicked: string[] = [];
   return {
     selectors,
     kind: "playwright",
@@ -58,6 +59,7 @@ function recordingDriver(options: {
     },
     async click(selector) {
       selectors.add(selector);
+      clicked.push(selector);
     },
     async type(selector) {
       selectors.add(selector);
@@ -69,7 +71,7 @@ function recordingDriver(options: {
       selectors.add(selector);
       const count = reads.get(selector) ?? 0;
       reads.set(selector, count + 1);
-      return options.shown(selector, count);
+      return options.shown(selector, count, clicked);
     },
   };
 }
@@ -103,26 +105,36 @@ describe("vendor page module selectors", { timeout: 60_000 }, () => {
   it("claude.ai: every selector from sign-in to the reply parses", async () => {
     // The connector is listed but not connected, so it is removed; adding it
     // then meets the plan's limit (read while waiting and again to check it)
-    // until the other MCPJam connector, on the run's endpoint, goes too.
+    // until the other MCPJam connector, on the run's endpoint, goes too. The
+    // connector is added "Not connected", so Connect connects it.
+    const OTHER = "MCPJam other 1a2b3c4d";
+    const REMOVE = ":is([role=dialog], [role=alertdialog]) >> role=button[name=/^(Remove|Delete)$/]";
+    const ADD = 'role=dialog >> role=button[name="Add"]';
+    const CONNECT = '.dframe-pane-primary >> role=button[name="Connect"s] >> nth=-1';
     const driver = recordingDriver({
       url: "https://claude.ai/new",
       json: {
         "/api/account": { email_address: "runner@example.com" },
         "/api/organizations": [{ uuid: "org-1", name: "Team", capabilities: ["chat"] }],
       },
-      shown: (selector, reads) => {
+      shown: (selector, reads, clicked) => {
+        const added = clicked.includes(ADD);
+        const connected = clicked.includes(CONNECT);
         if (selector === "role=dialog") {
+          if (added) return undefined;
           return reads <= 1 ? "Upgrade to add more connectors" : "Add custom connector";
         }
-        if (selector.includes("name=/^View")) return "View MCPJam other 1a2b3c4d";
+        if (selector.includes("name=/^View")) return `View ${OTHER}`;
         if (selector.includes(`View ${CONNECTOR.name}`)) {
-          return reads === 0 ? `View ${CONNECTOR.name}` : undefined;
+          return !clicked.includes(REMOVE) || added ? `View ${CONNECTOR.name}` : undefined;
         }
-        if (selector.includes("Disconnect") || selector.includes("[checked=true]")) {
-          return reads === 0 ? undefined : "on";
+        if (selector.includes("Disconnect") || selector.endsWith('text="Connected"')) {
+          return connected ? "on" : undefined;
         }
-        if (selector.includes('name="Add"]')) return "Add";
-        if (selector === ".dframe-pane-primary") return `Connected ${CONNECTOR.url}`;
+        if (selector.includes("[checked=true]")) return reads === 0 ? undefined : "on";
+        if (selector === `${ADD}` || selector.includes("Step 2 of 2")) return "Add";
+        if (selector.includes("plugins-tabbed-list-mine") || selector.endsWith('text="Not connected"')) return "";
+        if (selector === ".dframe-pane-primary") return `${CONNECTOR.name} ${CONNECTOR.url}`;
         if (selector === '[data-testid="chat-input"]') return PROMPT;
         return undefined;
       },
@@ -135,6 +147,17 @@ describe("vendor page module selectors", { timeout: 60_000 }, () => {
     await claude.send(driver, PROMPT, CTX);
     await claude.answerApproval(driver, [CONNECTOR.name]);
     await claude.replySignals(driver);
+    // The flow went through removing both connectors, adding one and connecting it.
+    for (const visited of [
+      `.dframe-pane-primary >> role=button[name="More actions for ${CONNECTOR.name}"]`,
+      `.dframe-pane-primary >> role=button[name="More actions for ${OTHER}"]`,
+      REMOVE,
+      'role=dialog >> role=button[name="Continue"]',
+      ADD,
+      CONNECT,
+    ]) {
+      expect(driver.selectors).toContain(visited);
+    }
     expect(await unparsed(driver.selectors)).toEqual([]);
   });
 

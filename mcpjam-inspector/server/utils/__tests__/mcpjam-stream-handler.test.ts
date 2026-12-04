@@ -21,6 +21,12 @@ import {
 } from "../tool-approval-token";
 import { logger } from "../logger";
 import { STEP_LIMIT_REFUSAL_MESSAGE } from "@/shared/turn-step-budget";
+import { MCPClientManager } from "@mcpjam/sdk";
+import {
+  deriveSpanId,
+  deriveTraceId,
+  type TraceIdSeed,
+} from "@/shared/trace-identity";
 
 /**
  * An approval id the engine itself would have minted for this call (MJ-008).
@@ -541,7 +547,10 @@ describe("mcpjam-stream-handler", () => {
         endedAt: expect.any(Number),
         spans: expect.any(Array),
         modelId: expect.any(String),
+        finishReason: "error",
       }),
+      undefined,
+      { state: "failed", dispatch: "not-started" },
     );
   });
 
@@ -1796,6 +1805,105 @@ describe("mcpjam-stream-handler", () => {
       },
     });
   });
+
+  // KES-1071: the value each MCP call is sent names the backend tool span the
+  // turn saves. A recording manager stands in for the server; the same test
+  // pins that the wrapper's options reach the manager's closure intact, which
+  // KES-1072's meter relies on too.
+  //
+  // A chat turn is keyed by its run, never its position, in a new session and
+  // in one whose earlier turns were saved before turn identity existed: every
+  // run mints a fresh `turnId`, the save carries it, and `/ingest-chat` keys
+  // its row by it, so the save is always a new row, which the backend marks
+  // `turn` (chatSessionWriteCore). The old rows keep position ids; the
+  // backend's traceExportTurnIdentity "mixed session" test pins that side.
+  const earlierTurn = [
+    { role: "user", content: "an earlier question" },
+    { role: "assistant", content: "an earlier answer" },
+  ];
+  it.each([
+    ["a new chat", true, []],
+    ["a session with turns saved before turn identity", true, earlierTurn],
+    ["a turn with no plan", false, []],
+  ])(
+    "sends each MCP tool call the saved tool span's ids: %s",
+    async (_label, planned, history) => {
+      global.fetch = vi.fn().mockResolvedValue(
+        createSseResponse([
+          { type: "tool-input-available", toolCallId: "call-1", toolName: "echo_meta", input: {} },
+          { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } },
+        ]),
+      );
+      vi.mocked(hasUnresolvedToolCalls).mockImplementation(
+        (messages) =>
+          messages.some(
+            (message: any) =>
+              message?.role === "assistant" &&
+              Array.isArray(message.content) &&
+              message.content.some((part: any) => part.type === "tool-call"),
+          ) && !messages.some((message: any) => message?.role === "tool"),
+      );
+      const manager = new MCPClientManager();
+      vi.spyOn(manager, "listTools").mockResolvedValue({
+        tools: [{ name: "echo_meta", inputSchema: { type: "object" } }],
+      } as never);
+      const executeTool = vi.fn(async () => ({ content: [{ type: "text", text: "ok" }] }));
+      vi.spyOn(manager, "executeTool").mockImplementation(executeTool as never);
+      vi.mocked(executeToolCallsFromMessages).mockImplementation(
+        async (messages: any[], options: any) => {
+          const result = await options.tools.echo_meta.execute({}, { toolCallId: "call-1", messages });
+          const toolResultMessage = {
+            role: "tool",
+            content: [{ type: "tool-result", toolCallId: "call-1", toolName: "echo_meta",
+              output: { type: "json", value: result }, result }],
+          };
+          messages.push(toolResultMessage);
+          return [toolResultMessage] as any;
+        },
+      );
+      const onConversationComplete = vi.fn();
+      await handleMCPJamFreeChatModel({
+        messages: [
+          ...history,
+          { role: "user", content: "call echo_meta" },
+        ] as any,
+        modelId: "openai/gpt-5-mini",
+        systemPrompt: "",
+        tools: (await manager.getToolsForAiSdk(["srv"])) as any,
+        mcpClientManager: { getAllToolsMetadata: vi.fn().mockReturnValue({ echo_meta: {} }) } as any,
+        chatSessionId: "cs_1",
+        ...(planned ? { toolTraceContext: { chatSessionId: "cs_1", scheme: "turn" as const } } : {}),
+        onConversationComplete,
+      });
+      await lastExecution;
+
+      const turnTrace = onConversationComplete.mock.calls[0]![1];
+      const span = turnTrace.spans.find((s: any) => s.id === "backend-tool-call-1");
+      if (!planned) {
+        expect(executeTool.mock.calls[0]).toEqual(["srv", "echo_meta", {}, undefined]);
+        expect(span).not.toHaveProperty("traceparent");
+        return;
+      }
+      const valueFor = async (seed: TraceIdSeed) =>
+        `00-${await deriveTraceId("cs_1", seed)}-${await deriveSpanId("cs_1", seed, "backend-tool-call-1")}-01`;
+      const value = await valueFor({
+        scheme: "turn",
+        turnId: turnTrace.turnId,
+      });
+      expect(turnTrace.turnId).toMatch(/\S/);
+      expect(turnTrace.promptIndex).toBe(history.length / 2);
+      expect(executeTool.mock.calls[0]![3]).toEqual(
+        expect.objectContaining({ metadata: { traceparent: value } }),
+      );
+      expect(span).toMatchObject({ category: "tool", traceparent: value });
+      expect(value).not.toBe(
+        await valueFor({
+          scheme: "position",
+          promptIndex: turnTrace.promptIndex,
+        }),
+      );
+    },
+  );
 
   // Browser-rendered MCP App eval PR 14: the hosted eval runner's widget
   // render hook rides `onToolResult` and must complete BEFORE the next
@@ -3843,6 +3951,12 @@ describe("mcpjam-stream-handler", () => {
       });
 
       it("ends with stop, not length, when the last step writes the reply", async () => {
+        vi.mocked(global.fetch).mockResolvedValueOnce(createSseResponse([
+          { type: "text-start", id: "reply" },
+          { type: "text-delta", id: "reply", delta: "The work is complete." },
+          { type: "text-end", id: "reply" },
+          { type: "finish", finishReason: "stop" },
+        ]));
         await runAtStep(5, { maxSteps: 6 });
 
         expect(sentBodies()).toHaveLength(1);

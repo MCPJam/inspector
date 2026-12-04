@@ -18,7 +18,8 @@ for (const theme of ["light", "dark"] as const) {
       await expect(
         page
           .getByRole("complementary", { name: "Run history" })
-          .getByRole("button", { name: /Weather Tools/ }),
+          .getByTestId("swarm-overview-run-row")
+          .filter({ hasText: "Weather Tools" }),
       ).toBeVisible();
       await expect(
         page.getByRole("heading", { name: "Weather Tools", exact: true }),

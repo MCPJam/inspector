@@ -71,7 +71,9 @@ describe("check intrusiveness", () => {
     }
     for (const id of [
       "completion-complete",
+      "completions-capability-declared",
       "logging-set-level",
+      "logging-capability-declared",
       "localhost-host-rebinding-rejected",
       "protocol-invalid-method-error",
       "modern-protocol-version-header-mismatch",

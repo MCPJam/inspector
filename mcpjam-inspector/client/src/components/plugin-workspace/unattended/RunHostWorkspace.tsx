@@ -7,13 +7,19 @@ export function RunHostWorkspace({
   transcript,
   appPanel,
   appOpen,
+  hasConversationText,
 }: {
   transcript: ReactNode;
   appPanel: ReactNode;
   appOpen: boolean;
+  hasConversationText: boolean;
 }) {
   return (
-    <HostWorkspace appPanel={appPanel} appOpen={appOpen}>
+    <HostWorkspace
+      appPanel={appPanel}
+      appOpen={appOpen}
+      forceAppTakeover={!hasConversationText}
+    >
       <StaticWidgetTranscript>{transcript}</StaticWidgetTranscript>
     </HostWorkspace>
   );
