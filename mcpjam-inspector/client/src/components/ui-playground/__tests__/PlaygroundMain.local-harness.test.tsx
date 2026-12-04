@@ -159,7 +159,8 @@ vi.mock("lucide-react", async (importOriginal) => ({
 }));
 
 // Mock UI components
-vi.mock("@mcpjam/design-system/button", () => ({
+vi.mock("@mcpjam/design-system/button", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@mcpjam/design-system/button")>(),
   Button: ({ children, onClick, className, ...props }: any) => (
     <button onClick={onClick} className={className} {...props}>
       {children}
@@ -891,7 +892,7 @@ describe("PlaygroundMain — local Claude Code", () => {
   const chipData = () =>
     (mockChatInputProps.mock.calls.at(-1)?.[0] as { executionTarget?: unknown })
       ?.executionTarget as
-      | { phase: string; hostedAvailable: boolean | null }
+      | { phase: string; hostedAvailable: boolean | null; onOpenDetails: () => void }
       | undefined;
 
   const type = (text: string) => {
@@ -978,26 +979,47 @@ describe("PlaygroundMain — local Claude Code", () => {
       expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
       expect(screen.getByTestId("chat-input-field")).toHaveValue("keep my draft");
     });
-    it("sets up on a machine that never authorized it — Set up is what creates the request", async () => {
-      // First run on this computer: no durable authorization yet, so the
-      // controller requests nothing (`preferredVenue` is not "local"). Set up
-      // must still reach setup; it used to return before sending anything.
-      const state = mockLocalHarness.state as Record<string, unknown>;
-      const requested = state.requestedTarget;
+    it.each(["chip", "composer"] as const)("confirms first-time setup from the %s", async (entry) => {
+      const state = mockLocalHarness.state;
+      const { availability, requestedTarget } = state;
       state.requestedTarget = null;
+      state.availability = {
+        ...(availability as object),
+        platform: "win32",
+        status: "ownership-unprovable",
+        available: false,
+        preferredVenue: "hosted",
+        setupAvailable: true,
+      };
+      const openSetup = () => {
+        if (entry === "chip") {
+          act(() => chipData()?.onOpenDetails());
+        } else {
+          fireEvent.click(screen.getByRole("button", { name: "Set up" }));
+        }
+      };
       try {
         render(<PlaygroundMain {...defaultProps} />);
-        fireEvent.click(screen.getByRole("button", { name: "Set up" }));
+        type("keep my draft");
+        openSetup();
+        expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+        expect(ensureReadyMock).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(ensureReadyMock).not.toHaveBeenCalled();
+
+        openSetup();
+        fireEvent.click(screen.getByRole("button", { name: "Install & allow" }));
         await waitFor(() =>
           expect(ensureReadyMock).toHaveBeenCalledWith(expect.any(String), true, undefined, undefined, "claude-code"),
         );
         await waitFor(() => expect(mockLocalHarness.state.refresh).toHaveBeenCalled());
-        // An ordinary Send on that machine still needs no local readiness.
-        ensureReadyMock.mockClear();
-        type("pwd"); await submit();
-        expect(ensureReadyMock).not.toHaveBeenCalled();
+        expect(mockLocalHarness.state.startInstall).not.toHaveBeenCalled();
+        expect(mockLocalHarness.state.authorize).not.toHaveBeenCalled();
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+        expect(screen.getByTestId("chat-input-field")).toHaveValue("keep my draft");
       } finally {
-        state.requestedTarget = requested;
+        state.availability = availability;
+        state.requestedTarget = requestedTarget;
       }
     });
     it("sets up and renews the previewed harness, not Claude Code", async () => {

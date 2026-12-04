@@ -279,6 +279,7 @@ import {
   LocalHarnessTrustDialog,
   LocalHarnessAutoApproveDialog,
 } from "@/components/harness/LocalHarnessTrustDialog";
+import { LOCAL_RUNTIME_COPY } from "@/components/harness/local-runtime-copy";
 import {
   LocalHarnessComposerNotice,
   LocalHarnessReadyNotice,
@@ -1330,6 +1331,9 @@ export function PlaygroundMain({
   });
   const localHarnessRequested =
     localHarnessInScope && localHarness.requestedTarget === "local-native";
+  const initialLocalHarnessSetup =
+    localHarness.availability?.setupAvailable === true &&
+    localHarness.availability.preferredVenue !== "local";
   const localHarnessResolveSendTarget = localHarness.resolveSendTarget;
   const localHarnessExecutionOption = useMemo(
     () => ({
@@ -1358,7 +1362,7 @@ export function PlaygroundMain({
   // would be six dialogs racing one approval, and a compare view would open
   // several at once.
   const [localHarnessDialog, setLocalHarnessDialog] = useState<{
-    trigger: "first_send" | "chip";
+    trigger: "first_send" | "chip" | "setup";
   } | null>(null);
   // Set after a COLD install finishes, so the composer can say what to do next
   // rather than leaving the user to guess whether anything happened.
@@ -6594,6 +6598,10 @@ export function PlaygroundMain({
           );
         }}
         onSetup={() => {
+          if (initialLocalHarnessSetup) {
+            setLocalHarnessDialog({ trigger: "setup" });
+            return;
+          }
           void ensureLocalHarnessReadyForSend(true).then(() =>
             localHarness.refresh(),
           );
@@ -6681,7 +6689,9 @@ export function PlaygroundMain({
             localHarness.select(target);
             track("local_harness_target_selected", { target });
           },
-          onOpenDetails: () => setLocalHarnessDialog({ trigger: "chip" }),
+          onOpenDetails: () => setLocalHarnessDialog({
+            trigger: initialLocalHarnessSetup ? "setup" : "chip",
+          }),
         }
       : undefined;
 
@@ -7472,7 +7482,34 @@ export function PlaygroundMain({
         onCancel={localAutoApprove.cancel}
         onApprove={localAutoApprove.approve}
       />
-      {localHarnessDialog !== null ? (
+      {localHarnessDialog?.trigger === "setup" ? (
+        <AlertDialog open onOpenChange={(open) => !open && setLocalHarnessDialog(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Set up {localHarness.harnessName} on this computer?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {LOCAL_RUNTIME_COPY[localHarness.harnessId ?? "claude-code"].setup}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={
+                  !localHarnessInScope ||
+                  !initialLocalHarnessSetup ||
+                  localHarness.phase === "loading" ||
+                  localHarness.phase === "unavailable"
+                }
+                onClick={() => {
+                  void ensureLocalHarnessReadyForSend(true).then(() => localHarness.refresh());
+                }}
+              >
+                {localHarness.runtimeStatus?.state === "ready" ? "Allow" : "Install & allow"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : localHarnessDialog !== null ? (
         <LocalHarnessTrustDialog
           open
           onOpenChange={(next) => {
