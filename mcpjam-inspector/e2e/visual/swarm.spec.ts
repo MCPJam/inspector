@@ -18,7 +18,8 @@ for (const theme of ["light", "dark"] as const) {
       await expect(
         page
           .getByRole("complementary", { name: "Run history" })
-          .getByRole("button", { name: /Weather Tools/ }),
+          .getByTestId("swarm-overview-run-row")
+          .filter({ hasText: "Weather Tools" }),
       ).toBeVisible();
       await expect(
         page.getByRole("heading", { name: "Weather Tools", exact: true }),
@@ -36,8 +37,8 @@ for (const theme of ["light", "dark"] as const) {
             .first(),
         ).toBeVisible();
         await expect(
-          page.getByRole("button", { name: /Open run completed/ }),
-        ).toBeVisible();
+          page.getByRole("tab", { name: "Configuration", exact: true }),
+        ).toHaveAttribute("aria-selected", "true");
       } else if (screen === "swarm-sessions") {
         await page
           .getByRole("button", { name: "Sessions", exact: true })

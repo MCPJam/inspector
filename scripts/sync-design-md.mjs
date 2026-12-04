@@ -68,6 +68,12 @@ const COMPONENTS = {
     rounded: "{rounded.lg}",
     typography: "{typography.sans}",
   },
+  "button-primary-strong": {
+    backgroundColor: "{colors.primary-strong}",
+    textColor: "{colors.primary-strong-foreground}",
+    rounded: "{rounded.lg}",
+    typography: "{typography.sans}",
+  },
   "button-secondary": {
     backgroundColor: "{colors.secondary}",
     textColor: "{colors.secondary-foreground}",

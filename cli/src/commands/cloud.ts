@@ -2,7 +2,6 @@ import type { Command } from "commander";
 import { addPlatformOptions } from "../lib/platform-command.js";
 import { registerAuthCommands } from "./auth.js";
 import { registerCloudLinkCommands } from "./cloud-link.js";
-import { registerEnvironmentsCommands } from "./environments.js";
 import { registerEvalCommands } from "./eval.js";
 import { registerFeedbackCommand } from "./feedback.js";
 import { registerClientsCommands } from "./clients.js";
@@ -19,6 +18,7 @@ import { registerServerAccountsCommands } from "./server-accounts.js";
 import { registerSessionsCommands } from "./sessions.js";
 import { registerSwarmAuthoringCommands } from "./swarms.js";
 import { registerTraceDestinationsCommands } from "./trace-destinations.js";
+import { registerExportDestinationsCommands } from "./export-destinations.js";
 import { registerTunnelCommands } from "./tunnel.js";
 
 /**
@@ -45,12 +45,9 @@ export function registerCloudCommands(program: Command): Command {
   registerSessionsCommands(cloud);
   registerTunnelCommands(cloud);
 
-  cloud.commandsGroup("Eval and environments:");
+  cloud.commandsGroup("Eval and setup:");
   registerEvalCommands(cloud);
   registerClientsCommands(cloud);
-  registerEnvironmentsCommands(cloud);
-  // Project secrets sit with environments because an environment is what grants
-  // one to a run — you create a secret here and then select it there.
   registerSecretsCommands(cloud);
   // Server accounts sit beside secrets: each stores a credential runs use, and
   // no command prints one.
@@ -68,6 +65,7 @@ export function registerCloudCommands(program: Command): Command {
   // the whole organization streams through, and the project allowlist is a
   // filter on it rather than its owner.
   registerTraceDestinationsCommands(cloud);
+  registerExportDestinationsCommands(cloud);
 
   cloud.commandsGroup("Swarms and user testing:");
   const goals = registerGoalsCommands(cloud);

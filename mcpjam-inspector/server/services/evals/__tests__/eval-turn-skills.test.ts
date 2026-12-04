@@ -8,6 +8,8 @@
  * without skills stayed green. Only the engine and the local run's preparation
  * are mocked; the runner, `prepareChatV2` and the trace persist are real.
  */
+import { runningEvalRow, mockEvalCheckpoints, mockLocalEvalInstallation } from "../../../test/support/native-eval-turn.js";
+import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelSelection } from "@mcpjam/sdk";
 
@@ -54,6 +56,7 @@ function manager() {
     listServers: vi.fn(() => ["srv-1"]),
     getAllToolsMetadata: vi.fn(() => ({})),
     hasServer: vi.fn(() => true),
+    getInitializationInfo: vi.fn(() => undefined),
     setPerRequestLogLevel: vi.fn(),
     onLogMessage: vi.fn(),
     getSkillsSupport: vi.fn(() => ({ active: false })),
@@ -65,7 +68,7 @@ function manager() {
 function recordingClient() {
   const turns: Record<string, unknown>[] = [];
   const client = {
-    query: vi.fn(async () => ({ status: "running" })),
+    query: vi.fn(runningEvalRow),
     mutation: vi.fn(async () => ({ iterationId: "iter-1" })),
     action: vi.fn(
       async (name: string, args?: { turn?: Record<string, unknown> }) => {
@@ -81,7 +84,11 @@ function recordingClient() {
   return { client, turns };
 }
 
+let checkpoint: ReturnType<typeof mockEvalCheckpoints>;
+
 beforeEach(() => {
+  checkpoint = mockEvalCheckpoints();
+  mockLocalEvalInstallation("machine-1");
   vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
   localVenue.prepare.mockReset();
   localVenue.prepare.mockResolvedValue({
@@ -89,12 +96,14 @@ beforeEach(() => {
       machineId: "machine-1",
       runtimeId: "runtime-1",
       targetId: "target-1",
+      workspaceGrantId: "grant-1",
       localSessionId: "local-run-1",
     },
     cleanup: vi.fn(async () => {}),
   });
   assistantTurn.mockReset();
-  assistantTurn.mockImplementation(async (opts: { messages: unknown[] }) => ({
+  assistantTurn.mockImplementation(async (opts: RunAssistantTurnOptions) => ({
+    ...checkpoint(opts),
     messages: [...opts.messages, { role: "assistant", content: "Done." }],
     turnTrace: { spans: [] },
     usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
@@ -102,6 +111,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 

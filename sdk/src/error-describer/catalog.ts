@@ -81,6 +81,10 @@ const DOCS_BASE = "/troubleshooting/error-codes";
  */
 const ERROR_ORIGINS: Record<string, ErrorOrigin> = {
   "generation/invalid_output": "ambiguous",
+  "swarm/attempt_failed": "ambiguous",
+  "swarm/app_view_replaced": "ambiguous",
+  "swarm/spend_budget_reached": "user_config",
+  "swarm/native_harness_trial_exhausted": "user_config",
   // --- The server answered, and the answer was the problem -----------------
   // This is a server-side error only when the wire evidence identifies the
   // server as the failing boundary. Keep protocol codes that can also be
@@ -139,6 +143,9 @@ const ERROR_ORIGINS: Record<string, ErrorOrigin> = {
   // MCPJam retired the model the request names. Nothing failed: the backend
   // refused before any provider work, and choosing a current model is the fix.
   "provider/model_retired": "user_config",
+  // The chat does not fit the model's context window. Its size is the user's
+  // to change, so it never pages.
+  "provider/context_length_exceeded": "user_config",
   // The provider failed and the saved selection forbids a fallback. Whose
   // failure it was is not settled by the refusal itself — MCPJam's Gateway,
   // the upstream model provider, or a transient network fault — so it never
@@ -879,6 +886,23 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "model-retired",
     "warning",
   ),
+  // The backend's `context_length_exceeded` code, and the same refusal read
+  // from a provider's sentence (direct engine, eval and swarm cards).
+  "provider/context_length_exceeded": entry(
+    "provider/context_length_exceeded",
+    "Chat too long for this model",
+    "This chat is longer than the model's context window.",
+    [
+      "The messages, tool results and tool definitions in this chat add up to more than the model accepts.",
+    ],
+    [
+      "Reset the chat and ask again.",
+      "Have the tool return less, or a link instead of file contents.",
+      "Choose a model with a larger context window.",
+    ],
+    "provider-errors",
+    "warning"
+  ),
   // The backend refuses on one of two allowances and says which in its own
   // copy, so these are two slugs rather than one that lists both and makes the
   // reader pick. The unlabelled slug below stays as the net for copy that
@@ -1056,6 +1080,42 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     ["The generation response did not match the required format."],
     ["Try generation again. If it keeps failing, contact support with the request ID."],
     "generation-failed",
+  ),
+
+  "swarm/attempt_failed": entry(
+    "swarm/attempt_failed",
+    "Couldn't complete the session",
+    "Try running the session again.",
+    ["Unexpected session stop"],
+    ["If the session keeps failing, share the error details with support."],
+    "unknown-error",
+  ),
+
+  "swarm/app_view_replaced": entry(
+    "swarm/app_view_replaced",
+    "MCP App reloaded mid-session",
+    "The MCP App reloaded while the session was using it. Try running the session again.",
+    ["The session tried to use tools from the MCP App before it reloaded."],
+    ["If the error keeps happening, share the error details with support."],
+    "unknown-error",
+  ),
+  "swarm/spend_budget_reached": entry(
+    "swarm/spend_budget_reached",
+    "Organization spend budget",
+    "The organization's spend budget blocked this session. Ask an owner or admin to raise it.",
+    ["The session would exceed the spend budget set by the organization."],
+    ["If you're an owner or admin, use the MCPJam API to raise the spend budget."],
+    "unknown-error",
+    "warning",
+  ),
+  "swarm/native_harness_trial_exhausted": entry(
+    "swarm/native_harness_trial_exhausted",
+    "Native harness trial limit",
+    "This organization has used up its free trial for clients that use their own harness. Switch to MCPJam Harness or ask an owner to upgrade the plan.",
+    ["Everyone in the organization shares the trial allowance."],
+    ["Choose MCPJam Harness for the client to keep testing on the current plan."],
+    "unknown-error",
+    "warning",
   ),
 
   // --- Internal / unknown ---

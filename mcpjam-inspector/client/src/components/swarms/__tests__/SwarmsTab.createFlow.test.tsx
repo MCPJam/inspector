@@ -9,11 +9,16 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getFunctionName } from "convex/server";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Predicate } from "@/shared/eval-matching";
 import type { ModelDefinition } from "@/shared/types";
 import { SWARM_DESCRIPTION_MAX_CHARS } from "@/shared/swarm-description";
-import { SwarmGenerateError } from "@/lib/swarm-api";
+import {
+  SwarmGenerateError,
+  type LaunchSwarmRunArgs,
+  type SwarmRunLaunchView,
+} from "@/lib/swarm-api";
+import type { LaunchRecordView } from "@/shared/swarm-launch";
 import { WebApiError } from "@/lib/apis/web/base";
 
 vi.mock("@/hooks/use-host-harness-targets", () => ({
@@ -28,13 +33,21 @@ vi.mock("@/hooks/use-available-models", () => ({
   useAvailableModels: () => ({ availableModels: availableModelsRef.current }),
 }));
 
+/** What `swarmRuns:getSwarmRun` answers; undefined is still loading. */
+const { swarmRunViewRef } = vi.hoisted(() => ({
+  swarmRunViewRef: {
+    current: undefined as SwarmRunLaunchView | null | undefined,
+  },
+}));
+
 /** Swarms and environments have separate flags; test both combinations. */
 const { environmentsFlagRef } = vi.hoisted(() => ({
-  environmentsFlagRef: { current: true },
+  environmentsFlagRef: { current: true as boolean | undefined },
 }));
 
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
-  useProjectEnvironmentsEnabled: () => environmentsFlagRef.current,
+  useProjectEnvironmentsEnabled: () => environmentsFlagRef.current === true,
+  useProjectEnvironmentsEnabledState: () => environmentsFlagRef.current,
 }));
 
 vi.mock("@/hooks/useSkillsEnabled", () => ({
@@ -103,9 +116,18 @@ vi.mock("@/contexts/db-user-ready-context", () => ({
   }),
 }));
 
+const { workOsUserRef } = vi.hoisted(() => ({
+  workOsUserRef: {
+    current: { id: "user-1", email: "user-1@example.com" } as {
+      id: string;
+      email: string;
+    } | null,
+  },
+}));
+
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({
-    user: { id: "user-1", email: "user-1@example.com" },
+    user: workOsUserRef.current,
   }),
 }));
 
@@ -161,7 +183,8 @@ vi.mock("@/hooks/useProjectEnvironments", async (importOriginal) => {
   };
 });
 
-let environments = environmentsRef.current;
+let environments: typeof environmentsRef.current | undefined =
+  environmentsRef.current;
 
 let existingPersonas: Array<Record<string, unknown>> = [];
 let personaJourneys: Array<Record<string, unknown>> = [];
@@ -180,8 +203,13 @@ vi.mock("@/components/swarms/use-journey-run-stream", () => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (name: string, args: unknown) => {
+  useQuery: (name: string | FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
+    if (typeof name !== "string") {
+      return getFunctionName(name) === "swarmRuns:getSwarmRun"
+        ? swarmRunViewRef.current
+        : undefined;
+    }
     switch (name) {
       case "personas:listPersonas":
         return existingPersonas;
@@ -198,13 +226,6 @@ vi.mock("convex/react", () => ({
         ];
       case "projectEnvironments:listEnvironments":
         return environments;
-      case "serverInspections:getEnvironmentToolInventory":
-        return {
-          environmentName: "Prod-like",
-          serverCount: 2,
-          toolCount: 7,
-          capturedAt: 1_700_000_000_000,
-        };
       case "chatSessions:getSwarmInsightsTuning":
         return insightsTuningRef.current;
       default:
@@ -252,14 +273,14 @@ vi.mock("@/hooks/useViews", () => ({
 }));
 
 const generateSwarmPersonaBatchMock = vi.fn();
-const launchJourneyRunMock = vi.fn();
+const launchSwarmRunMock = vi.fn();
 const fundingPreviewMock = vi.fn();
 
 vi.mock("@/lib/swarm-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/swarm-api")>();
   return {
     ...actual,
-    launchJourneyRun: (...args: unknown[]) => launchJourneyRunMock(...args),
+    launchSwarmRun: (...args: unknown[]) => launchSwarmRunMock(...args),
     fetchSwarmFundingPreview: (...args: unknown[]) =>
       fundingPreviewMock(...args),
     generateSwarmPersonaBatch: (...args: unknown[]) =>
@@ -298,31 +319,6 @@ vi.mock("@/lib/toast", () => ({
   },
 }));
 
-vi.mock("@/components/project-environments/environment-picker", () => ({
-  EnvironmentPicker: ({
-    value,
-    onChange,
-    triggerTestId,
-  }: {
-    value: string[];
-    onChange: (next: string[]) => void;
-    triggerTestId?: string;
-  }) => (
-    <button
-      type="button"
-      data-testid={triggerTestId ?? "environments-picker"}
-      onClick={() => {
-        // Cycle [] → [env-1] → [env-1, env-2] → [] so multi-env launch is testable.
-        if (value.length === 0) onChange(["env-1"]);
-        else if (value.length === 1) onChange(["env-1", "env-2"]);
-        else onChange([]);
-      }}
-    >
-      {value.length ? `${value.length} env` : "pick env"}
-    </button>
-  ),
-}));
-
 const createSwarmMock = vi.fn();
 // The launch preflight (`projectEnvironments:resolveEnvironmentForLaunch`)
 // goes through `useConvex().query`; resolves a runnable target by default.
@@ -333,23 +329,38 @@ const updateJourneyMock = vi.fn();
 const updatePersonaMock = vi.fn();
 
 import { SwarmsTab } from "../SwarmsTab";
+import {
+  readLastSwarmDescribeSetup,
+  readNewSwarmFlowDraft,
+  saveLastSwarmDescribeSetup,
+} from "../new-swarm-flow-draft";
+import { emptyComposerState } from "@/components/environment-composer/environment-stack";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 
 /**
  * The create flow under the provider the app mounts it under: Confirm's judge
  * picker shows the chosen model's provider logo, which reads the theme.
  */
-function createFlowTab() {
+function createFlowTab(isAuthenticated = true) {
   return (
     <PreferencesStoreProvider themeMode="light" themePreset="default">
-      <SwarmsTab projectId="proj-1" isAuthenticated createFlow />
+      <SwarmsTab
+        projectId="proj-1"
+        isAuthenticated={isAuthenticated}
+        createFlow
+      />
     </PreferencesStoreProvider>
   );
 }
-// Real class (the `swarm-api` mock spreads the original), so the `instanceof`
-// branch the 402 handling turns on is the one under test.
-import { LaunchJourneyRunError } from "@/lib/swarm-api";
+// Real classes (the `swarm-api` mock spreads the original), so the
+// `instanceof` branches the refusal handling turns on are the ones under test.
+import { LaunchJourneyRunError, LaunchSwarmRunError } from "@/lib/swarm-api";
 import { toast } from "@/lib/toast";
+import {
+  startedSwarmLaunch,
+  swarmLaunchRecord,
+  type TestLaunchGoal,
+} from "./swarms-tab-test-helpers";
 
 /**
  * Attach an existing persona.
@@ -372,9 +383,53 @@ function textFile(content: string, name: string): File {
   });
 }
 
+let rendered: ReturnType<typeof render>;
+
 function openDescribe() {
   // `/swarms/new` is what opens the flow — mount it the way the router does.
-  render(createFlowTab());
+  rendered = render(createFlowTab());
+}
+
+/** The last request New Swarm sent to the server launch. */
+function lastLaunch(): LaunchSwarmRunArgs {
+  return launchSwarmRunMock.mock.calls.at(-1)![0] as LaunchSwarmRunArgs;
+}
+
+const launchedGoal = (goalId: string) =>
+  lastLaunch().goals?.find((goal) => goal.goalId === goalId);
+
+/** The server's launch as `swarmRuns:getSwarmRun` pushes it to the page. */
+function pushSwarmRun(launch: LaunchRecordView) {
+  swarmRunViewRef.current = { swarmRunId: launch.swarmRunId, launch };
+  rendered.rerender(createFlowTab());
+}
+
+/** A 202 whose launch is still starting its goals. */
+function launchingReply(goals: TestLaunchGoal[]) {
+  return { swarmRunId: "sr_test", launch: swarmLaunchRecord(goals, "launching") };
+}
+
+/** A launch refused with nothing started, as the client throws it. */
+function refusedLaunch(
+  status: number,
+  message: string,
+  extra: {
+    code?: string;
+    details?: unknown;
+    launch?: LaunchRecordView;
+    limitDialogRaised?: boolean;
+  } = {},
+) {
+  return new LaunchSwarmRunError(
+    new LaunchJourneyRunError(
+      status,
+      message,
+      extra.limitDialogRaised ?? false,
+      extra.code,
+      extra.details,
+    ),
+    extra.launch,
+  );
 }
 
 function submitLaunchEnabled() {
@@ -396,12 +451,26 @@ function fillDescribe(text = "Support agents answering refunds") {
   fireEvent.change(screen.getByTestId("new-swarm-describe-input"), {
     target: { value: text },
   });
-  // Auto-seed usually already picked the first named environment; only click
-  // when the picker is still empty (e.g. compose-only fixtures).
-  const picker = screen.getByTestId("new-swarm-environments-picker");
-  if (picker.textContent === "pick env") {
-    fireEvent.click(picker);
-  }
+}
+
+function editReviewedPersona(choice?: HTMLElement) {
+  if (choice) fireEvent.click(choice);
+  fireEvent.click(
+    within(screen.getByTestId("new-swarm-persona-summary")).getByRole("button", {
+      name: /^(edit|view) /i,
+    }),
+  );
+}
+
+function seedLastUsedEnvironments() {
+  saveLastSwarmDescribeSetup("proj-1", "user-1", {
+    description: "",
+    reusedIds: [],
+    targetState: {
+      ...emptyComposerState(),
+      environmentIds: environmentsRef.current.map((row) => row.environmentId),
+    },
+  });
 }
 
 beforeEach(() => {
@@ -411,10 +480,12 @@ beforeEach(() => {
     modelSource: "host",
   });
   environmentsFlagRef.current = true;
+  workOsUserRef.current = { id: "user-1", email: "user-1@example.com" };
   availableModelsRef.current = [];
   // The flow now mirrors its resumable state into sessionStorage, so a leftover
   // draft would otherwise resume the previous case's slate.
   sessionStorage.clear();
+  localStorage.clear();
   hostsRef.current = [
     { hostId: "host-1", name: "Claude" },
     { hostId: "host-2", name: "Cursor" },
@@ -477,9 +548,10 @@ beforeEach(() => {
   createJourneyMock.mockImplementation(async () => ({
     _id: `journey-${++journeySeq}`,
   }));
-  launchJourneyRunMock.mockImplementation(async () => ({
-    runId: `run-${Math.random().toString(36).slice(2, 8)}`,
-  }));
+  launchSwarmRunMock.mockImplementation(async (request: LaunchSwarmRunArgs) =>
+    startedSwarmLaunch(request),
+  );
+  swarmRunViewRef.current = undefined;
   // Sponsorship does not apply unless a case says so: every other case here is
   // the launch exactly as it was before sponsored conversations existed.
   fundingPreviewMock.mockReset().mockResolvedValue({
@@ -532,7 +604,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-create-flow")).toBeInTheDocument();
     expect(
       screen.getByRole("heading", {
-        name: /create a swarm of your users/i,
+        name: "Create a swarm",
       }),
     ).toBeInTheDocument();
     expect(
@@ -577,7 +649,9 @@ describe("SwarmsTab — New swarm create flow", () => {
     });
     expect(submit).not.toBeDisabled();
     expect(submit).toHaveTextContent("Continue");
-    expect(screen.getByText(/3 new personas on next step/i)).toBeVisible();
+    expect(
+      screen.queryByTestId("new-swarm-continue-hint"),
+    ).not.toBeInTheDocument();
   });
 
   it("counts the description against its cap and blocks Continue past it", () => {
@@ -610,7 +684,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     );
   });
 
-  it("attaches a .txt or .md file into the description, by picker or by drop", async () => {
+  it("attaches .txt and .md files from the picker, text area, and footer", async () => {
     openDescribe();
     const input = screen.getByTestId(
       "new-swarm-describe-input",
@@ -633,6 +707,17 @@ describe("SwarmsTab — New swarm create flow", () => {
     await waitFor(() =>
       expect(input.value).toBe(
         "Typed first.\n\nPersona: Maya.\n\nPersona: Dev.",
+      ),
+    );
+    fireEvent.drop(screen.getByTestId("new-swarm-describe-count"), {
+      dataTransfer: {
+        types: ["Files"],
+        files: [textFile("Persona: Alex.", "footer.txt")],
+      },
+    });
+    await waitFor(() =>
+      expect(input.value).toBe(
+        "Typed first.\n\nPersona: Maya.\n\nPersona: Dev.\n\nPersona: Alex.",
       ),
     );
     expect(screen.queryByTestId("new-swarm-describe-attach-error")).toBeNull();
@@ -683,15 +768,141 @@ describe("SwarmsTab — New swarm create flow", () => {
 
   it("auto-seeds the first named environment on open", () => {
     openDescribe();
-    expect(
-      screen.getByTestId("new-swarm-environments-picker"),
-    ).toHaveTextContent("1 env");
+    expect(screen.queryByTestId("new-swarm-environments-picker")).toBeNull();
     expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
       /claude/i,
     );
+    expect(screen.queryByText(/grounded on/i)).not.toBeInTheDocument();
+  });
+
+  it("waits for named environment defaults before seeding or remembering a target", async () => {
+    environmentsFlagRef.current = undefined;
+    openDescribe();
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /no clients/i,
+    );
+    fillDescribe();
+    expect(screen.getByTestId("new-swarm-continue")).toBeDisabled();
+
+    environmentsFlagRef.current = true;
+    rendered.rerender(createFlowTab());
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-proposed-personas");
     expect(
-      screen.getByText(/grounded on 7 tools from prod-like/i),
-    ).toBeVisible();
+      readLastSwarmDescribeSetup("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-1"]);
+  });
+
+  it("seeds the named default on a fresh visit after a reuse-only setup without a target", async () => {
+    environmentsFlagRef.current = undefined;
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    openDescribe();
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-reused-personas");
+    fireEvent.click(screen.getByRole("button", { name: /^back to describe$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+
+    rendered.unmount();
+    environmentsFlagRef.current = true;
+    openDescribe();
+    expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
+      "Ana",
+    );
+    expect(
+      readNewSwarmFlowDraft("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-1"]);
+  });
+
+  it("keeps the remembered environment on Continue while the list loads", async () => {
+    saveLastSwarmDescribeSetup("proj-1", "user-1", {
+      description: "",
+      reusedIds: [],
+      targetState: { ...emptyComposerState(), environmentIds: ["env-2"] },
+    });
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    environments = undefined;
+    openDescribe();
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-reused-personas");
+
+    expect(
+      readLastSwarmDescribeSetup("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-2"]);
+    fireEvent.click(screen.getByRole("button", { name: /^back to describe$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    rendered.unmount();
+    environments = environmentsRef.current;
+    openDescribe();
+    expect(
+      readNewSwarmFlowDraft("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-2"]);
+  });
+
+  it("prefills the last Describe submission and resumes later edits from the draft", async () => {
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    environmentsRef.current.reverse();
+    openDescribe();
+    fillDescribe("Shoppers checking their order status");
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-confirm-step");
+
+    rendered.unmount();
+    sessionStorage.clear();
+    environmentsRef.current.reverse();
+    environmentsFlagRef.current = undefined;
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "Shoppers checking their order status",
+    );
+    expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
+      "Ana",
+    );
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /cursor/i,
+    );
+    expect(screen.queryByTestId("new-swarm-environments-picker")).toBeNull();
+    expect(screen.getByTestId("new-swarm-continue")).toBeEnabled();
+    environmentsFlagRef.current = true;
+    rendered.rerender(createFlowTab());
+    expect(
+      readNewSwarmFlowDraft("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-2"]);
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /cursor/i,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Ana" }));
+    fillDescribe("");
+    const picker = screen.getByTestId("new-swarm-clients-picker");
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^cursor$/i }));
+    rendered.unmount();
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "",
+    );
+    expect(
+      screen.queryByTestId("new-swarm-attached-personas"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /no clients/i,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    rendered.unmount();
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "Shoppers checking their order status",
+    );
   });
 
   // The two sources used to be labelled "Optional" each, so a user with an
@@ -707,9 +918,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     // untouched form no longer shows a disabled Continue with nothing on
     // screen claiming to be required.
     expect(
-      screen.getByText(
-        /describe your users and their behavior. we build the user goals based on your input/i,
-      ),
+      screen.getByRole("heading", { name: /how do you want to add users/i }),
     ).toBeVisible();
     expect(screen.queryByText(/optional/i)).not.toBeInTheDocument();
 
@@ -821,10 +1030,12 @@ describe("SwarmsTab — New swarm create flow", () => {
     await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
     expect(createPersonaMock).not.toHaveBeenCalled();
     expect(createJourneyMock).not.toHaveBeenCalled();
-    expect(launchJourneyRunMock.mock.calls[0][0].journeyId).toBe("j-existing");
+    expect(lastLaunch().goals?.map((goal) => goal.goalId)).toEqual([
+      "j-existing",
+    ]);
     await screen.findByTestId("new-swarm-running-step");
   });
 
@@ -860,7 +1071,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     personaJourneys = [
       { _id: "j-existing", name: "Reconcile payouts", goal: "Reconcile" },
     ];
-    launchJourneyRunMock.mockRejectedValue(new Error("Launch was rejected"));
+    launchSwarmRunMock.mockRejectedValue(new Error("Launch was rejected"));
     openDescribe();
     pickExistingPersona(/include ana/i);
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
@@ -902,7 +1113,7 @@ describe("SwarmsTab — New swarm create flow", () => {
       screen.queryByTestId("new-swarm-persona-detail"),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
 
     const detail = await screen.findByTestId("new-swarm-persona-detail");
     expect(within(detail).getByText(/use cases & context/i)).toBeVisible();
@@ -938,7 +1149,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     pickExistingPersona(/include ana/i);
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     const detail = await screen.findByTestId("new-swarm-persona-detail");
 
     // The field carried the journey's card label — its name, or a goal cut to
@@ -1007,7 +1218,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     pickExistingPersona(/include ana/i);
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     const detail = await screen.findByTestId("new-swarm-persona-detail");
 
     const goalFields = within(detail).getAllByLabelText("Goal");
@@ -1066,7 +1277,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     pickExistingPersona(/include ana/i);
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     const detail = await screen.findByTestId("new-swarm-persona-detail");
 
     fireEvent.click(within(detail).getByTestId("new-swarm-persona-save"));
@@ -1104,7 +1315,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     pickExistingPersona(/include ana/i);
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     const detail = await screen.findByTestId("new-swarm-persona-detail");
 
     fireEvent.change(within(detail).getByLabelText("Persona role"), {
@@ -1124,7 +1335,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(updateJourneyMock).not.toHaveBeenCalled();
   });
 
-  it("summarizes the combined result when both doors are used", () => {
+  it("can continue without a count when using both sources", () => {
     existingPersonas = [
       { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
     ];
@@ -1135,45 +1346,26 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-continue")).toHaveTextContent(
       "Continue",
     );
-    expect(screen.getByText(/1 existing · 3 new on next step/i)).toBeVisible();
+    expect(
+      screen.queryByTestId("new-swarm-continue-hint"),
+    ).not.toBeInTheDocument();
   });
 
-  it("shows one Lapis golem beside the heading, not the four-golem row", () => {
-    openDescribe();
-    // BB-160: the V2 frame gives the graphic a 68px slot — one `lg` avatar is
-    // 44px wide against 188 for the row — and its PNG carries the Lapis
-    // palette, `MINERALS[3]`, which none of the row's four characters use.
-    const golems = screen
-      .getByTestId("swarm-hero-characters")
-      .querySelectorAll("[data-testid='persona-pixel-avatar']");
-    expect(golems).toHaveLength(1);
-    expect(golems[0]).toHaveAttribute("data-palette", "3");
-  });
-
-  it("shows clients and servers before the user description", () => {
+  it("puts the user setup before the environment and its server picker", () => {
     openDescribe();
     expect(
-      screen.getByText(
-        /choose the clients and servers your users will interact with/i,
-      ),
+      screen.getByRole("heading", { name: /^environment/i }),
     ).toBeVisible();
-    // BB-160: the picker grounds the goals the description generates, so it
-    // comes first. jsdom has no layout, so node order is all this can assert.
-    const step = screen.getByTestId("new-swarm-describe-step");
+    const environment = screen.getByRole("region", { name: /^environment/i });
     expect(
-      Array.from(
-        step.querySelectorAll(
-          "[data-testid='new-swarm-target-composer'],[data-testid='new-swarm-describe-input']",
-        ),
-      ).map((node) => node.getAttribute("data-testid")),
-    ).toEqual(["new-swarm-target-composer", "new-swarm-describe-input"]);
-  });
-
-  it("shows the grounding hint for the auto-seeded environment", () => {
-    openDescribe();
-    expect(
-      screen.getByText(/grounded on 7 tools from prod-like/i),
+      within(environment).getByTestId("server-group-picker"),
     ).toBeVisible();
+    const users = screen.getByRole("region", {
+      name: /^how do you want to add users/i,
+    });
+    expect(users.compareDocumentPosition(environment)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 
   it("hides the existing-personas row when the project has none", () => {
@@ -1246,28 +1438,20 @@ describe("SwarmsTab — New swarm create flow", () => {
     ).toBeInTheDocument();
   });
 
-  it("opens the planned matrix before preparation and shows accepted runs while other launches wait", async () => {
+  it("opens the planned matrix before preparation, then follows the server's launch", async () => {
     let finishPreparation!: (value: { _id: string }) => void;
-    let finishFirst!: (value: { runId: string }) => void;
-    let failSecond!: (reason: Error) => void;
+    let reply!: (value: unknown) => void;
     createSwarmMock.mockReturnValue(
       new Promise((resolve) => {
         finishPreparation = resolve;
       }),
     );
-    launchJourneyRunMock
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finishFirst = resolve;
-          }),
-      )
-      .mockImplementationOnce(
-        () =>
-          new Promise((_resolve, reject) => {
-            failSecond = reject;
-          }),
-      );
+    launchSwarmRunMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          reply = resolve;
+        }),
+    );
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
@@ -1281,37 +1465,62 @@ describe("SwarmsTab — New swarm create flow", () => {
       "Starting swarm",
     );
     expect(screen.getByText("Queued: Refund a charge")).toBeVisible();
-    expect(launchJourneyRunMock).not.toHaveBeenCalled();
+    expect(launchSwarmRunMock).not.toHaveBeenCalled();
     expect(
       screen.getByTestId("new-swarm-running-open-findings"),
     ).toBeDisabled();
     expect(screen.getByRole("button", { name: "Leave" })).toBeDisabled();
 
     finishPreparation({ _id: "swarm-1" });
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
-    expect(screen.getByText("Starting: Refund a charge")).toBeVisible();
-    finishFirst({ runId: "run-first" });
+    // One call for every goal, in Confirm's order.
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    expect(lastLaunch().goals?.map((goal) => goal.goalId)).toEqual([
+      "journey-1",
+      "journey-2",
+    ]);
+
+    // The server replies once the first goal started and starts the rest.
+    reply(
+      launchingReply([
+        { goalId: "journey-1", status: "started", runId: "run-first" },
+        { goalId: "journey-2", status: "starting" },
+      ]),
+    );
     await screen.findByText("Pending: Refund a charge");
     expect(
       screen.getByText("Starting: Wire up the subscription webhook"),
     ).toBeVisible();
     expect(screen.getByText("1 of 2 goals started")).toBeVisible();
+    // The launch no longer needs this tab, so leaving is open.
     expect(
-      screen.queryByTestId("new-swarm-running-progress"),
-    ).not.toBeInTheDocument();
+      screen.getByTestId("new-swarm-running-open-findings"),
+    ).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Leave" })).not.toBeDisabled();
 
-    failSecond(new Error("Client connection failed"));
+    // The rest of the launch arrives from the swarm run.
+    pushSwarmRun(
+      swarmLaunchRecord(
+        [
+          { goalId: "journey-1", status: "started", runId: "run-first" },
+          {
+            goalId: "journey-2",
+            status: "failed",
+            error: "Client connection failed",
+          },
+        ],
+        "partial",
+      ),
+    );
     await screen.findByText("Failed: Wire up the subscription webhook");
-    expect(screen.getByText("Client connection failed")).toBeVisible();
-    await waitFor(() =>
-      expect(
-        screen.getByTestId("new-swarm-running-open-findings"),
-      ).not.toBeDisabled(),
+    expect(
+      screen.getByTestId("new-swarm-running-launch-notice"),
+    ).toHaveTextContent(
+      "Launched 1 of 2 runs. Part of this launch failed: Client connection failed.",
     );
     expect(screen.getByText("Pending: Refund a charge")).toBeVisible();
   });
 
-  it("writes nothing until Launch, then creates personas, journeys, and one run each", async () => {
+  it("writes nothing until Launch, then creates personas, journeys, and launches them in one call", async () => {
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
@@ -1320,12 +1529,12 @@ describe("SwarmsTab — New swarm create flow", () => {
     // Generation alone must not touch the database.
     expect(createPersonaMock).not.toHaveBeenCalled();
     expect(createJourneyMock).not.toHaveBeenCalled();
-    expect(screen.getByText(/Refund Chaser/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Refund Chaser" })).toBeInTheDocument();
     expect(screen.getByText(/Billing Dev/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
     expect(createSwarmMock).toHaveBeenCalledWith(
       expect.objectContaining({
         config: expect.objectContaining({ setupWrites: true }),
@@ -1357,11 +1566,17 @@ describe("SwarmsTab — New swarm create flow", () => {
       "judgeConfig",
     );
 
-    // Distinct idempotency keys — one run per journey, never a shared key.
-    const keys = launchJourneyRunMock.mock.calls.map(
-      (call) => call[0].launchKey,
-    );
-    expect(new Set(keys).size).toBe(2);
+    // One launch for the swarm it made, its goals in order, keyed by the flow
+    // so a retry replays it. Nothing was shown as sponsored: each run is still
+    // held to the count the server's preview gives it.
+    const flowId = createSwarmMock.mock.calls[0][0].idempotencyKey.split(":")[0];
+    expect(lastLaunch()).toEqual({
+      projectId: "proj-1",
+      swarm: "swarm-1",
+      goals: [{ goalId: "journey-1" }, { goalId: "journey-2" }],
+      expectedSponsored: 0,
+      idempotencyKey: expect.stringMatching(new RegExp(`^${flowId}:launch:`)),
+    });
     // Launch stays in the wizard on the live matrix; Open findings hands
     // the user off to the swarm's own page (Findings is the default tab).
     await screen.findByTestId("new-swarm-running-step");
@@ -1370,14 +1585,10 @@ describe("SwarmsTab — New swarm create flow", () => {
     ).toBeGreaterThan(0);
     // No run/session has arrived in this fixture yet; pending is evidence-based.
     expect(screen.getByText(/Pending: Refund a charge/)).toBeInTheDocument();
-    const swarmRunGroupId = (
-      launchJourneyRunMock.mock.calls[0]![0] as {
-        swarmRunGroupId: string;
-      }
-    ).swarmRunGroupId;
+    // The swarm run the server replied with is the launch's home.
     fireEvent.click(screen.getByTestId("new-swarm-running-open-findings"));
     await waitFor(() =>
-      expect(navigateMock).toHaveBeenCalledWith(`/swarms/${swarmRunGroupId}`),
+      expect(navigateMock).toHaveBeenCalledWith("/swarms/sr_test"),
     );
     // BB-64: a launched run leaves via onDone, and neither leaveFlow exit (the
     // Cancel button or the ← Swarms link) is rendered on Running. This guards
@@ -1406,7 +1617,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     await user.click(screen.getByRole("option", { name: /Claude Haiku 4\.5/ }));
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
     const judgeConfig = {
       goalCompletion: expect.objectContaining({
         judgeModel: "anthropic/claude-haiku-4.5",
@@ -1427,12 +1638,14 @@ describe("SwarmsTab — New swarm create flow", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
 
+    fireEvent.click(screen.getByRole("button", { name: /billing dev/i }));
     fireEvent.click(
       screen.getByRole("button", { name: /remove persona billing dev/i }),
     );
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    expect(lastLaunch().goals).toHaveLength(1);
     expect(createPersonaMock).toHaveBeenCalledTimes(1);
     expect(createJourneyMock).toHaveBeenCalledTimes(1);
   });
@@ -1467,7 +1680,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
 
-    fireEvent.click(screen.getAllByTestId("new-swarm-persona-compact")[0]);
+    editReviewedPersona();
     expect(
       screen.queryByTestId("new-swarm-journey-check"),
     ).not.toBeInTheDocument();
@@ -1503,15 +1716,12 @@ describe("SwarmsTab — New swarm create flow", () => {
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
     // The surviving journey still launches — a failed sibling doesn't unwind it.
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    expect(lastLaunch().goals).toEqual([{ goalId: "journey-2" }]);
     expect(createPersonaMock).toHaveBeenCalledTimes(2);
   });
 
-  it("summarizes a credit limit as the credit limit, not as whatever failed first", async () => {
-    // Launches run concurrently, so an unrelated failure can settle BEFORE the
-    // 402. The wave still stops for billing, and the summary has to say so:
-    // rendering the transient reason under "Launched N of M" reads as "retry
-    // the rest", which is exactly what a credit limit cannot fix.
+  it("says a credit limit stopped the launch, beside the runs that started", async () => {
     generateSwarmPersonaBatchMock.mockResolvedValue({
       personas: [
         {
@@ -1528,32 +1738,49 @@ describe("SwarmsTab — New swarm create flow", () => {
         },
       ],
     });
-    let seq = 0;
-    launchJourneyRunMock.mockImplementation(async () => {
-      seq += 1;
-      if (seq === 1) return { runId: "run-1" };
-      if (seq === 2) throw new Error("upstream unavailable");
-      throw new LaunchJourneyRunError(
-        402,
-        "Your organization's credit limit was reached.",
-      );
-    });
+    launchSwarmRunMock.mockResolvedValue(
+      launchingReply([
+        { goalId: "journey-1", status: "started", runId: "run-1" },
+        { goalId: "journey-2", status: "pending" },
+        { goalId: "journey-3", status: "pending" },
+      ]),
+    );
 
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
-
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
+    await screen.findByText("Queued: Wire up the subscription webhook");
 
-    await waitFor(() => expect(toast.warning).toHaveBeenCalled());
-    const summary = vi.mocked(toast.warning).mock.calls[0][0] as string;
-    expect(summary).toContain("credit limit");
-    expect(summary).not.toContain("upstream unavailable");
+    pushSwarmRun(
+      swarmLaunchRecord(
+        [
+          { goalId: "journey-1", status: "started", runId: "run-1" },
+          { goalId: "journey-2", status: "not_started" },
+          { goalId: "journey-3", status: "not_started" },
+        ],
+        "stopped",
+        {
+          status: 402,
+          code: "billing_limit_reached",
+          message: "Your organization's credit limit was reached.",
+        },
+      ),
+    );
+
+    expect(
+      await screen.findByTestId("new-swarm-running-launch-notice"),
+    ).toHaveTextContent(
+      "Launched 1 of 3 runs. Part of this launch failed: Your organization's credit limit was reached.",
+    );
+    expect(
+      screen.getByText("Not started: Wire up the subscription webhook"),
+    ).toBeVisible();
   });
 
   it("stays on Confirm with an explanation when no run launches", async () => {
-    launchJourneyRunMock.mockRejectedValue(new Error("Out of credits"));
+    launchSwarmRunMock.mockRejectedValue(new Error("Out of credits"));
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
@@ -1571,7 +1798,7 @@ describe("SwarmsTab — New swarm create flow", () => {
   });
 
   it("retrying after a launch failure re-launches without re-creating rows", async () => {
-    launchJourneyRunMock.mockRejectedValue(new Error("Out of credits"));
+    launchSwarmRunMock.mockRejectedValue(new Error("Out of credits"));
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
@@ -1585,14 +1812,16 @@ describe("SwarmsTab — New swarm create flow", () => {
 
     // The personas and journeys are real rows now. A retry that re-ran
     // creation would silently double every one of them.
-    let retrySeq = 0;
-    launchJourneyRunMock.mockImplementation(async () => ({
-      runId: `run-retry-${++retrySeq}`,
-    }));
+    const firstKey = lastLaunch().idempotencyKey;
+    launchSwarmRunMock.mockImplementation(async (request: LaunchSwarmRunArgs) =>
+      startedSwarmLaunch(request),
+    );
     await waitForRetryEnabled();
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(2));
+    // The same launch, so the same key: the server replays it.
+    expect(lastLaunch().idempotencyKey).toBe(firstKey);
     expect(createPersonaMock).toHaveBeenCalledTimes(2);
     expect(createJourneyMock).toHaveBeenCalledTimes(2);
     await screen.findByTestId("new-swarm-running-step");
@@ -1739,15 +1968,12 @@ describe("SwarmsTab — New swarm create flow", () => {
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    expect(lastLaunch().goals).toHaveLength(2);
     // One new journey created; the reused one is launched by id, with the env
     // selection riding as a RUN parameter (it carried none of its own).
     expect(createJourneyMock).toHaveBeenCalledTimes(1);
-    const reusedLaunch = launchJourneyRunMock.mock.calls
-      .map((call) => call[0])
-      .find((arg) => arg.journeyId === "j-existing");
-    expect(reusedLaunch).toBeDefined();
-    expect(reusedLaunch.environmentIds).toEqual(["env-1"]);
+    expect(launchedGoal("j-existing")?.environmentIds).toEqual(["env-1"]);
     // Its stored definition is NOT rewritten — only grading is ever patched.
     for (const call of updateJourneyMock.mock.calls) {
       expect("environmentIds" in call[0]).toBe(false);
@@ -1820,14 +2046,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     );
   });
 
-  it("runs reused journeys on a newly selected multi-env fan-out without rewriting them", async () => {
-    // The bug this pins: reuse Ana, check BOTH environments on Describe, and
-    // the launch used to run her journeys untouched on their old single env —
-    // a "2 envs selected" swarm that still produced single-client runs.
-    //
-    // The fix used to re-stamp her stored `environmentIds`, which changed the
-    // journey for every future run and for everyone else. It now rides as a
-    // run parameter, so the selection applies to THIS launch only.
+  it("runs reused journeys on the restored multi-environment setup without rewriting them", async () => {
     existingPersonas = [
       { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
     ];
@@ -1839,10 +2058,9 @@ describe("SwarmsTab — New swarm create flow", () => {
         environmentIds: ["env-1"],
       },
     ];
+    seedLastUsedEnvironments();
     openDescribe();
     pickExistingPersona(/include ana/i);
-    // Auto-seed has [env-1]; one click adds env-2.
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
     await waitFor(() =>
@@ -1851,8 +2069,8 @@ describe("SwarmsTab — New swarm create flow", () => {
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(1));
-    expect(launchJourneyRunMock.mock.calls[0][0].environmentIds).toEqual([
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    expect(launchedGoal("j-existing")?.environmentIds).toEqual([
       "env-1",
       "env-2",
     ]);
@@ -1888,10 +2106,8 @@ describe("SwarmsTab — New swarm create flow", () => {
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(1));
-    expect("environmentIds" in launchJourneyRunMock.mock.calls[0][0]).toBe(
-      false,
-    );
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    expect("environmentIds" in launchedGoal("j-existing")!).toBe(false);
     // Empty swarm grading is not a patch — merging `[]` would replace the
     // journey's own rubric.
     expect(updateJourneyMock).not.toHaveBeenCalled();
@@ -1905,20 +2121,22 @@ describe("SwarmsTab — New swarm create flow", () => {
     await screen.findByTestId("new-swarm-proposed-personas");
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
     expect(createSwarmMock).toHaveBeenCalledTimes(1);
     const swarmRefIds = createJourneyMock.mock.calls.map(
       (c) => c[0].swarmRefId,
     );
     expect(new Set(swarmRefIds).size).toBe(1);
     expect(swarmRefIds[0]).toBe("swarm-1");
+    // The launch names it too, so the swarm run belongs to it.
+    expect(lastLaunch().swarm).toBe("swarm-1");
   });
 
   it("derives stable idempotency keys so a retry replays instead of duplicating", async () => {
     // The keys are what stop a retry from creating a second persona and
     // journey per proposal — the create loop is client-side, so without them a
     // dropped response duplicates every row it already wrote.
-    launchJourneyRunMock.mockRejectedValue(new Error("upstream unavailable"));
+    launchSwarmRunMock.mockRejectedValue(new Error("upstream unavailable"));
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
@@ -1945,16 +2163,12 @@ describe("SwarmsTab — New swarm create flow", () => {
 
     // Retry: the rows already landed, so the flow only re-launches — but the
     // swarm step sits outside that short-circuit and must NOT create a second.
-    launchJourneyRunMock.mockReset();
-    let n = 0;
-    launchJourneyRunMock.mockImplementation(async () => ({
-      runId: `run-${(n += 1)}`,
-    }));
+    launchSwarmRunMock.mockImplementation(async (request: LaunchSwarmRunArgs) =>
+      startedSwarmLaunch(request),
+    );
     await waitForRetryEnabled();
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
-    await waitFor(() =>
-      expect(launchJourneyRunMock.mock.calls.length).toBeGreaterThan(0),
-    );
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(2));
     expect(createSwarmMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1968,78 +2182,42 @@ describe("SwarmsTab — New swarm create flow", () => {
     await screen.findByTestId("new-swarm-proposed-personas");
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
     expect("swarmRefId" in createJourneyMock.mock.calls[0][0]).toBe(false);
+    expect(lastLaunch()).not.toHaveProperty("swarm");
     await screen.findByTestId("new-swarm-running-step");
   });
 
-  it("stamps ONE wave id across every journey of a launch", async () => {
-    // The whole point of the durable id: these runs are one swarm, and the
-    // Overview must not have to infer that from how close their timestamps are.
-    openDescribe();
-    fillDescribe();
-    fireEvent.click(screen.getByTestId("new-swarm-continue"));
-    await screen.findByTestId("new-swarm-proposed-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
-    const groupIds = launchJourneyRunMock.mock.calls.map(
-      (c) => (c[0] as any).swarmRunGroupId,
-    );
-    expect(new Set(groupIds).size).toBe(1);
-    expect(groupIds[0]).toBeTruthy();
-    // Launch keys stay per-journey — grouping must not collapse idempotency.
-    const launchKeys = launchJourneyRunMock.mock.calls.map(
-      (c) => (c[0] as any).launchKey,
-    );
-    expect(new Set(launchKeys).size).toBe(2);
-  });
-
-  it("stamps the swarm with the same wave id its runs carry", async () => {
-    // How the Overview names a wave: it looks the swarm up BY this id rather
-    // than through a journey, whose authoring swarm is someone else's as soon
-    // as the launch reuses it.
-    openDescribe();
-    fillDescribe();
-    fireEvent.click(screen.getByTestId("new-swarm-continue"));
-    await screen.findByTestId("new-swarm-proposed-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
-    const waveId = (launchJourneyRunMock.mock.calls[0]![0] as any)
-      .swarmRunGroupId;
-    expect(waveId).toBeTruthy();
-    expect(createSwarmMock.mock.calls[0]![0].swarmRunGroupId).toBe(waveId);
-  });
-
-  it("reuses the wave id when a failed launch is retried", async () => {
-    // A partial-failure retry replays the already-launched journeys' keys and
-    // gets back their ORIGINAL runs; minting a fresh wave would split one
-    // user-visible swarm across two Overview rows.
-    launchJourneyRunMock.mockRejectedValue(new Error("upstream unavailable"));
+  it("keeps the launch key on a retry, and changes it once the launch changes", async () => {
+    // The same launch must replay what the server recorded rather than start
+    // its goals twice; a changed one needs a key of its own, as the server
+    // refuses a key sent again with a different launch.
+    launchSwarmRunMock.mockRejectedValue(new Error("upstream unavailable"));
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
     await screen.findByRole("alert");
-    const firstGroupId = (launchJourneyRunMock.mock.calls[0]![0] as any)
-      .swarmRunGroupId;
+    const firstKey = lastLaunch().idempotencyKey;
 
-    launchJourneyRunMock.mockReset();
-    let retryRun = 0;
-    launchJourneyRunMock.mockImplementation(async () => ({
-      runId: `run-retry-${(retryRun += 1)}`,
-    }));
     await waitForRetryEnabled();
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(2));
+    expect(lastLaunch().idempotencyKey).toBe(firstKey);
+    await screen.findByRole("alert");
 
-    await waitFor(() =>
-      expect(launchJourneyRunMock.mock.calls.length).toBeGreaterThan(0),
+    // The goals exist now; their iterations still change what launches.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /more conversations per goal for refund chaser/i,
+      }),
     );
-    expect(
-      (launchJourneyRunMock.mock.calls[0]![0] as any).swarmRunGroupId,
-    ).toBe(firstGroupId);
+    await waitForRetryEnabled();
+    fireEvent.click(screen.getByTestId("new-swarm-launch"));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(3));
+    expect(launchedGoal("journey-1")?.iterations).toBe(2);
+    expect(lastLaunch().idempotencyKey).not.toBe(firstKey);
   });
 
   it("counts reused journeys in the session estimate", async () => {
@@ -2087,7 +2265,7 @@ describe("SwarmsTab — New swarm create flow", () => {
       screen.getByTestId("new-swarm-launch-session-estimate"),
     ).toHaveTextContent(/3 conversations/i);
     expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent(
-      /1 goal × 3 iterations = 3 conversations/i,
+      /1 goal × 3 = 3 conversations/i,
     );
     expect(screen.getByTestId("new-swarm-persona-iterations")).toHaveValue(3);
 
@@ -2108,7 +2286,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     // to be caught there or the run would quietly use the old fan-out. Now the
     // selection IS the launch, so the backend rejects the launch itself and
     // there is no window in which a wrong-shaped run can start.
-    launchJourneyRunMock.mockRejectedValue(new Error("environment archived"));
+    launchSwarmRunMock.mockRejectedValue(new Error("environment archived"));
     existingPersonas = [
       { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
     ];
@@ -2157,14 +2335,10 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-launch")).toBeDisabled();
   });
 
-  it("stamps every selected environment onto created journeys", async () => {
+  it("stamps every restored environment onto created journeys", async () => {
+    seedLastUsedEnvironments();
     openDescribe();
     fillDescribe();
-    // Auto-seed has env-1; one more click adds env-2.
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
-    expect(
-      screen.getByTestId("new-swarm-environments-picker"),
-    ).toHaveTextContent("2 env");
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
@@ -2182,7 +2356,8 @@ describe("SwarmsTab — New swarm create flow", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
 
-    fireEvent.click(screen.getByTestId("new-swarm-add-persona"));
+    fireEvent.click(screen.getByRole("button", { name: "Add persona" }));
+    fireEvent.click(screen.getByRole("button", { name: "New persona" }));
     expect(screen.getByDisplayValue("New persona")).toBeInTheDocument();
 
     fireEvent.change(screen.getByDisplayValue("New persona"), {
@@ -2201,7 +2376,8 @@ describe("SwarmsTab — New swarm create flow", () => {
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    expect(lastLaunch().goals).toHaveLength(3);
     expect(createPersonaMock).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "Manual Ops",
@@ -2370,8 +2546,38 @@ describe("SwarmsTab create flow — survives a remount", () => {
   /** Unmount and mount the same route again, as a route-level gate would. */
   function remount() {
     cleanup();
-    render(createFlowTab());
+    rendered = render(createFlowTab());
   }
+
+  it.each([false, true])(
+    "restores signed-in setup once WorkOS resolves (has in-progress draft: %s)",
+    (hasDraft) => {
+      saveLastSwarmDescribeSetup("proj-1", "user-1", {
+        description: "Last submitted setup",
+        reusedIds: [],
+        targetState: emptyComposerState(),
+      });
+      if (hasDraft) {
+        openDescribe();
+        fillDescribe("Unsaved research");
+        rendered.unmount();
+      }
+      const storedDraft = readNewSwarmFlowDraft("proj-1", "user-1");
+      workOsUserRef.current = null;
+      rendered = render(createFlowTab(false));
+
+      expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue("");
+      expect(readNewSwarmFlowDraft("proj-1", "user-1")).toEqual(storedDraft);
+      fillDescribe("Typing before sign-in");
+      expect(readNewSwarmFlowDraft("proj-1", "user-1")).toEqual(storedDraft);
+
+      workOsUserRef.current = { id: "user-1", email: "user-1@example.com" };
+      rendered.rerender(createFlowTab());
+      expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue(
+        hasDraft ? "Unsaved research" : "Last submitted setup",
+      );
+    },
+  );
 
   it("restores Confirm with a retry message if startup was interrupted before a run started", async () => {
     createSwarmMock.mockImplementation(() => new Promise(() => {}));
@@ -2428,7 +2634,7 @@ describe("SwarmsTab create flow — survives a remount", () => {
     remount();
 
     await screen.findByTestId("new-swarm-proposed-personas");
-    expect(screen.getByText(/Refund Chaser/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Refund Chaser" })).toBeInTheDocument();
     expect(screen.getByText(/Billing Dev/)).toBeInTheDocument();
     expect(
       screen.queryByTestId("new-swarm-describe-step"),
@@ -2448,7 +2654,8 @@ describe("SwarmsTab create flow — survives a remount", () => {
     await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    expect(lastLaunch().goals).toHaveLength(2);
     expect(createPersonaMock).toHaveBeenCalledTimes(2);
     expect(createJourneyMock).toHaveBeenCalledTimes(2);
   });
@@ -2468,7 +2675,59 @@ describe("SwarmsTab create flow — survives a remount", () => {
       screen.getAllByLabelText(/Watch Refund Chaser/).length,
     ).toBeGreaterThan(0);
     // Restoring must not re-launch what is already running.
-    expect(launchJourneyRunMock).toHaveBeenCalledTimes(2);
+    expect(launchSwarmRunMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a launch's progress from the server after a reload mid-launch", async () => {
+    launchSwarmRunMock.mockResolvedValue(
+      launchingReply([
+        { goalId: "journey-1", status: "started", runId: "run-1" },
+        { goalId: "journey-2", status: "pending" },
+      ]),
+    );
+    openDescribe();
+    fillDescribe();
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-proposed-personas");
+    fireEvent.click(screen.getByTestId("new-swarm-launch"));
+    await screen.findByText("Queued: Wire up the subscription webhook");
+
+    // The server kept launching while the page was gone.
+    swarmRunViewRef.current = {
+      swarmRunId: "sr_test",
+      launch: swarmLaunchRecord(
+        [
+          { goalId: "journey-1", status: "started", runId: "run-1" },
+          { goalId: "journey-2", status: "starting" },
+        ],
+        "launching",
+      ),
+    };
+    remount();
+
+    expect(
+      await screen.findByText("Starting: Wire up the subscription webhook"),
+    ).toBeVisible();
+    expect(screen.getByText("1 of 2 goals started")).toBeVisible();
+    expect(screen.getAllByLabelText(/Watch Refund Chaser/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/interrupted/i)).not.toBeInTheDocument();
+    // Read from the swarm run, not launched again.
+    expect(launchSwarmRunMock).toHaveBeenCalledTimes(1);
+
+    pushSwarmRun(
+      swarmLaunchRecord([
+        { goalId: "journey-1", status: "started", runId: "run-1" },
+        { goalId: "journey-2", status: "started", runId: "run-2" },
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText("1 of 2 goals started"),
+      ).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.getAllByLabelText(/Watch Billing Dev/).length,
+    ).toBeGreaterThan(0);
   });
 
   it("says a generation was interrupted instead of looking untouched", async () => {
@@ -2546,7 +2805,7 @@ describe("SwarmsTab create flow — survives a remount", () => {
     expect(screen.queryByTestId("new-swarm-describe-attach-error")).toBeNull();
   });
 
-  it("leaving the flow ends it — a later visit starts clean", async () => {
+  it("discards confirm details on cancel and remembers the submitted description", async () => {
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
@@ -2563,7 +2822,36 @@ describe("SwarmsTab create flow — survives a remount", () => {
     expect(
       screen.queryByTestId("new-swarm-proposed-personas"),
     ).not.toBeInTheDocument();
+    expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue(
+      "Support agents answering refunds",
+    );
+  });
+
+  it("compares edits with the setup submitted on Continue", async () => {
+    saveLastSwarmDescribeSetup("proj-1", "user-1", {
+      description: "Original description",
+      reusedIds: [],
+      targetState: emptyComposerState(),
+    });
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    openDescribe();
+    fillDescribe("");
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-reused-personas");
+    fireEvent.click(screen.getByRole("button", { name: /^back to describe$/i }));
+
+    fillDescribe("Original description");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Ana" }));
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    expect(toast.info).toHaveBeenCalledWith("New swarm draft discarded");
+    remount();
     expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue("");
+    expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
+      "Ana",
+    );
   });
 
   it("says what stage it is in while generation runs", async () => {
@@ -2611,21 +2899,11 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     openDescribe();
 
     expect(
-      screen.getByRole("heading", { name: /create a swarm of your users/i }),
+      screen.getByRole("heading", { name: "Create a swarm" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        /simulated users run through your server so you can see what breaks/i,
-      ),
-    ).toBeVisible();
-    expect(
-      screen.getByText(
-        /your inputs are not final. you can edit personas and goals on the next screen/i,
-      ),
-    ).toBeVisible();
-    expect(
-      screen.getByText(
-        /you will be able to compare behavior across different clients simultaneously/i,
+        "See how simulated users complete tasks across clients.",
       ),
     ).toBeVisible();
 
@@ -2641,7 +2919,7 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
   });
 
   it("disables Leave on the run screen while a launch is in flight", async () => {
-    launchJourneyRunMock.mockImplementation(() => new Promise(() => {}));
+    launchSwarmRunMock.mockImplementation(() => new Promise(() => {}));
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
@@ -2747,18 +3025,20 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("gives every persona its own iterations counter on Confirm", async () => {
+  it("shows each persona’s conversation count when selected on Confirm", async () => {
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
 
-    const counters = screen.getAllByTestId("new-swarm-persona-iterations");
-    expect(counters).toHaveLength(2);
-    for (const counter of counters) expect(counter).toHaveValue(1);
+    for (const choice of screen.getAllByTestId("new-swarm-persona-compact")) {
+      fireEvent.click(choice);
+      expect(screen.getByRole("spinbutton", { name: "Conversations per goal" })).toHaveValue(1);
+      expect(choice).toHaveAttribute("aria-current", "true");
+    }
     expect(
-      screen.getByTestId("new-swarm-conversation-equation"),
-    ).toHaveTextContent(/across 2 personas/i);
+      screen.getByTestId("new-swarm-conversation-personas"),
+    ).toHaveTextContent(/^Across 2 personas$/);
   });
 
   it("keeps a usable count when the counter is cleared", async () => {
@@ -2870,16 +3150,16 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /more iterations for refund chaser/i,
+        name: /more conversations per goal for refund chaser/i,
       }),
     );
 
-    const subtotals = screen.getAllByTestId("new-swarm-persona-subtotal");
-    expect(subtotals[0]).toHaveTextContent(
-      /1 goal . 2 iterations = 2 conversations/i,
+    expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent(
+      /1 goal . 2 = 2 conversations/i,
     );
-    expect(subtotals[1]).toHaveTextContent(
-      /1 goal . 1 iteration = 1 conversation/i,
+    fireEvent.click(screen.getAllByTestId("new-swarm-persona-compact")[1]);
+    expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent(
+      /1 goal . 1 = 1 conversation/i,
     );
     expect(
       screen.getByTestId("new-swarm-launch-session-estimate"),
@@ -2891,6 +3171,13 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
       { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
     ];
     openDescribe();
+
+    const description = screen.getByTestId("new-swarm-describe-input");
+    fireEvent.click(screen.getByRole("button", { name: /^Write a description/ }));
+    expect(description).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: /^Use saved personas/ }),
+    ).toBeVisible();
 
     // Nothing attached yet: the rows only exist once a persona is picked.
     expect(
@@ -2909,13 +3196,14 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     expect(screen.getByTestId("new-swarm-continue")).toBeDisabled();
   });
 
-  it("hides the persona picker entirely when the project has none", () => {
+  it("keeps the persona picker available with an empty state", () => {
     existingPersonas = [];
     openDescribe();
 
+    fireEvent.click(screen.getByRole("button", { name: /^Use saved personas/ }));
     expect(
-      screen.queryByTestId("new-swarm-add-existing-personas"),
-    ).not.toBeInTheDocument();
+      screen.getByText("This project has no saved personas yet."),
+    ).toBeVisible();
   });
 });
 
@@ -2960,14 +3248,13 @@ describe("SwarmsTab — Confirm personas (Production Redesign)", () => {
 
     expect(
       screen.getByRole("heading", {
-        name: /review your users and what they.{0,3}ll accomplish/i,
+        name: "Review personas and goals",
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(
-        /select a user persona for details, or remove anything that doesn.{0,3}t fit/i,
-      ),
-    ).toBeVisible();
+      screen.queryByRole("button", { name: "Environment" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add persona" })).toBeVisible();
     expect(
       screen.getByTestId("new-swarm-conversation-total"),
     ).toBeInTheDocument();
@@ -2976,18 +3263,18 @@ describe("SwarmsTab — Confirm personas (Production Redesign)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("titles a compact card as Name | Role, matching the confirm mock", async () => {
+  it("shows the persona name and role in the list", async () => {
     await reachConfirm();
 
     const card = screen.getAllByTestId("new-swarm-persona-compact")[0];
-    expect(card).toHaveTextContent("Refund Chaser | Support agent");
-    expect(card).not.toHaveTextContent("Refund Chaser —");
+    expect(card).toHaveTextContent("Refund Chaser");
+    expect(card).toHaveTextContent("Support agent");
   });
 
   it("puts Edit and Remove on the card, not behind an overflow menu", async () => {
     await reachConfirm();
 
-    const card = screen.getAllByTestId("new-swarm-persona-compact")[0];
+    const card = screen.getByTestId("new-swarm-persona-summary");
     // Both are real, visible buttons — the whole point of the step is that the
     // slate is editable, and a hover-only affordance does not say so.
     const edit = within(card).getByRole("button", { name: /^edit persona /i });
@@ -3002,25 +3289,21 @@ describe("SwarmsTab — Confirm personas (Production Redesign)", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not announce the card itself as a button around two more", async () => {
-    // A widget containing widgets is the one nesting assistive tech cannot
-    // describe: the row used to announce itself as a single button whose
-    // contents were Edit and Remove. Pointer users keep the whole-card click.
+  it("shows the selected persona’s goals without opening the editor", async () => {
     await reachConfirm();
 
-    const card = screen.getAllByTestId("new-swarm-persona-compact")[0];
-    expect(card).not.toHaveAttribute("role", "button");
-    expect(card).not.toHaveAttribute("tabindex");
-
-    fireEvent.click(card);
-    expect(
-      await screen.findByTestId("new-swarm-persona-detail"),
-    ).toBeInTheDocument();
+    const choices = screen.getAllByTestId("new-swarm-persona-compact");
+    expect(choices[0]).toHaveAttribute("aria-current", "true");
+    fireEvent.click(choices[1]);
+    expect(choices[1]).toHaveAttribute("aria-current", "true");
+    expect(choices[0]).not.toHaveAttribute("aria-current");
+    expect(screen.getByTestId("new-swarm-persona-summary")).toBeVisible();
+    expect(screen.queryByTestId("new-swarm-persona-detail")).toBeNull();
   });
 
   it("edits every field of a proposed persona in place, then closes on Save", async () => {
     await reachConfirm();
-    fireEvent.click(screen.getAllByTestId("new-swarm-persona-compact")[0]);
+    editReviewedPersona();
     const detail = await screen.findByTestId("new-swarm-persona-detail");
 
     fireEvent.change(within(detail).getByLabelText("Persona name"), {
@@ -3066,15 +3349,18 @@ describe("SwarmsTab — Confirm personas (Production Redesign)", () => {
     ];
     await reachConfirm();
 
-    fireEvent.click(screen.getByTestId("new-swarm-confirm-add-existing"));
+    const addPersona = screen.getByRole("button", { name: "Add persona" });
+    fireEvent.click(addPersona);
+    const picker = within(screen.getByRole("dialog"));
+    expect(picker.getAllByRole("button")[0]).toHaveTextContent("New persona");
     fireEvent.click(screen.getByRole("button", { name: /^add zoe$/i }));
 
     const reused = await screen.findByTestId("new-swarm-reused-personas");
     expect(reused).toHaveTextContent("Zoe");
-    // Nothing left to offer, so the affordance goes rather than opening empty.
-    expect(
-      screen.queryByTestId("new-swarm-confirm-add-existing"),
-    ).not.toBeInTheDocument();
+    expect(addPersona).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(addPersona);
+    expect(screen.getByRole("button", { name: "New persona" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^add zoe$/i })).toBeNull();
   });
 
   it("names the primary Start swarm, with Back beside it", async () => {
@@ -3093,7 +3379,7 @@ describe("SwarmsTab — expanded persona card is the editor, not the list row", 
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
-    fireEvent.click(screen.getAllByTestId("new-swarm-persona-compact")[0]);
+    editReviewedPersona();
     return screen.findByTestId("new-swarm-persona-detail");
   }
 
@@ -3109,13 +3395,8 @@ describe("SwarmsTab — expanded persona card is the editor, not the list row", 
     // Save changes is the one control the header carries.
     expect(within(detail).getByTestId("new-swarm-persona-save")).toBeVisible();
 
-    // Remove is still one click away, on the sibling row.
-    expect(
-      within(screen.getAllByTestId("new-swarm-persona-compact")[0]).getByRole(
-        "button",
-        { name: /^remove persona /i },
-      ),
-    ).toBeVisible();
+    fireEvent.click(within(detail).getByTestId("new-swarm-persona-save"));
+    expect(screen.getByRole("button", { name: /^remove persona /i })).toBeVisible();
   });
 
   it("takes focus on open, so Escape has somewhere to fire from", async () => {
@@ -3180,7 +3461,7 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
     pickExistingPersona(/include ana/i);
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     return screen.findByTestId("new-swarm-persona-detail");
   }
 
@@ -3231,6 +3512,49 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
     );
   });
 
+  it("keeps a saved persona draft until the author confirms a switch", async () => {
+    const user = userEvent.setup();
+    existingPersonas = [ANA, { ...ANA, _id: "persona-bo", name: "Bo" }];
+    personaJourneys = [JOURNEY];
+    openDescribe();
+    pickExistingPersona(/include ana/i);
+    pickExistingPersona(/include bo/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    const personas = await screen.findByTestId("new-swarm-reused-personas");
+    const ana = within(personas).getByRole("button", { name: /ana/i });
+    const bo = within(personas).getByRole("button", { name: /bo/i });
+    editReviewedPersona(ana);
+
+    const role = screen.getByLabelText("Persona role");
+    fireEvent.change(role, { target: { value: "Finance ops" } });
+    fireEvent.click(ana);
+    expect(role).toHaveValue("Finance ops");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    bo.focus();
+    await user.keyboard("{Enter}");
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Discard persona changes?",
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Keep editing" }),
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(role).toHaveValue("Finance ops");
+    await waitFor(() => expect(bo).toHaveFocus());
+
+    await user.keyboard("{Enter}");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Discard changes" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(bo).toHaveAttribute("aria-current", "true");
+    await waitFor(() => expect(bo).toHaveFocus());
+    expect(updatePersonaMock).not.toHaveBeenCalled();
+
+    editReviewedPersona(ana);
+    expect(screen.getByLabelText("Persona role")).toHaveValue("Ops");
+  });
+
   /**
    * Escape is a CANCEL for a reused persona, not just a collapse.
    *
@@ -3261,7 +3585,7 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
     );
 
     // Reopening shows the stored persona, not the abandoned draft.
-    fireEvent.click(screen.getByTestId("new-swarm-persona-compact"));
+    editReviewedPersona();
     const reopened = await screen.findByTestId("new-swarm-persona-detail");
     expect(within(reopened).getByLabelText("Persona role")).toHaveValue("Ops");
   });
@@ -3305,7 +3629,7 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
       pickExistingPersona(/include ana/i);
       fireEvent.click(screen.getByTestId("new-swarm-continue"));
       const personas = await screen.findByTestId("new-swarm-reused-personas");
-      await waitFor(() => expect(personas).toHaveTextContent("1 goal"));
+      await waitFor(() => expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent("1 goal"));
 
       expect(
         within(personas).getByTestId("new-swarm-persona-compact"),
@@ -3332,9 +3656,7 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
         screen.queryByText(/Different server group/),
       ).not.toBeInTheDocument();
 
-      fireEvent.click(
-        within(personas).getByTestId("new-swarm-persona-compact"),
-      );
+      editReviewedPersona(within(personas).getByTestId("new-swarm-persona-compact"));
       const detail = await screen.findByTestId("new-swarm-persona-detail");
       expect(within(detail).getByLabelText("Goal")).toHaveValue("Reconcile");
     },
@@ -3354,9 +3676,11 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
 
     const personas = await screen.findByTestId("new-swarm-reused-personas");
-    await waitFor(() =>
-      expect(within(personas).getAllByText(/1 goal/)).toHaveLength(2),
-    );
+    await waitFor(() => expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent("1 goal"));
+    for (const choice of within(personas).getAllByTestId("new-swarm-persona-compact")) {
+      fireEvent.click(choice);
+      expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent("1 goal");
+    }
     expect(
       screen.getAllByTestId("new-swarm-confirm-env-move-warning"),
     ).toHaveLength(1);
@@ -3373,8 +3697,8 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
     setEnvironments([]);
     const view = render(createFlowTab());
     expect(
-      screen.getByTestId("new-swarm-environments-picker"),
-    ).toHaveTextContent("pick env");
+      screen.getByTestId("new-swarm-clients-picker"),
+    ).toHaveTextContent(/no clients/i);
 
     hostsRef.current = [{ hostId: "host-1", name: "Claude" }];
     setEnvironments([
@@ -3392,8 +3716,8 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByTestId("new-swarm-environments-picker"),
-      ).toHaveTextContent("1 env"),
+        screen.getByTestId("new-swarm-clients-picker"),
+      ).toHaveTextContent(/claude/i),
     );
   });
 });
@@ -3451,7 +3775,7 @@ describe("SwarmsTab: Confirm with the environments flag off", () => {
       "Some existing goals were written for a different setup",
     );
     const personas = screen.getByTestId("new-swarm-reused-personas");
-    await waitFor(() => expect(personas).toHaveTextContent("1 goal"));
+    await waitFor(() => expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent("1 goal"));
     expect(
       within(personas).getByTestId("new-swarm-persona-compact"),
     ).toHaveTextContent("Ana");
@@ -3481,13 +3805,13 @@ describe("SwarmsTab: Confirm with the environments flag off", () => {
     await waitFor(() =>
       expect(
         screen.getByTestId("new-swarm-launch-session-estimate"),
-      ).toHaveTextContent("2 conversations"),
+      ).toHaveTextContent(/2 conversations/i),
     );
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalled());
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalled());
     // The quote and the launch agree.
-    expect(launchJourneyRunMock.mock.calls[0][0].environmentIds).toEqual([
+    expect(launchedGoal("j-1")?.environmentIds).toEqual([
       "adhoc-host-1",
       "adhoc-host-2",
     ]);
@@ -3501,7 +3825,7 @@ describe("SwarmsTab: Confirm with the environments flag off", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
 
     const personas = await screen.findByTestId("new-swarm-reused-personas");
-    await waitFor(() => expect(personas).toHaveTextContent("1 goal"));
+    await waitFor(() => expect(screen.getByTestId("new-swarm-persona-subtotal")).toHaveTextContent("1 goal"));
     expect(
       screen.queryByTestId("new-swarm-confirm-env-move-warning"),
     ).not.toBeInTheDocument();
@@ -3546,35 +3870,55 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
   }
 
-  const launchArgs = () =>
-    launchJourneyRunMock.mock.calls.map((call) => call[0]);
-  const funding409 = (expected: number, actual: number, total: number) =>
-    new LaunchJourneyRunError(
-      409,
-      "Sponsored conversations changed",
-      false,
-      "swarm_funding_changed",
-      {
+  /** The 409 the server refuses a launch with when the sponsored split moved. */
+  const funding409 = (
+    counts: { expected: number; actual: number; total: number } | null,
+    launch?: LaunchRecordView,
+  ) =>
+    refusedLaunch(409, "Sponsored conversations changed.", {
+      code: "swarm_funding_changed",
+      details: {
         code: "swarm_funding_changed",
-        expectedSponsored: expected,
-        actualSponsored: actual,
-        totalConversations: total,
+        ...(counts
+          ? {
+              expectedSponsored: counts.expected,
+              actualSponsored: counts.actual,
+              totalConversations: counts.total,
+            }
+          : {}),
       },
+      ...(launch ? { launch } : {}),
+    });
+  /** The launch's first run was refused (409): its record says nothing started. */
+  const firstRunRefused = (goals: TestLaunchGoal[]) =>
+    funding409(
+      { expected: 1, actual: 0, total: 1 },
+      swarmLaunchRecord(goals, "stopped", {
+        status: 409,
+        code: "swarm_funding_changed",
+        message: "Sponsored conversations changed.",
+      }),
     );
+  const notStarted = (...goalIds: string[]): TestLaunchGoal[] =>
+    goalIds.map((goalId) => ({ goalId, status: "not_started" }));
+  /** A launch stopped partway because the split moved under its next run. */
+  const fundingStop = (goals: TestLaunchGoal[]) =>
+    swarmLaunchRecord(goals, "stopped", {
+      status: 409,
+      code: "swarm_funding_changed",
+      message: "Sponsored conversations changed.",
+    });
 
-  it("shows how many conversations are sponsored and how many use org credits before launch", async () => {
+  it("shows how many conversations MCPJam covers in the conversation total", async () => {
     fundingPreviewMock.mockResolvedValue(
       supported([previewRun(1, 1)], { remaining: 1 }),
     );
     await openReusedConfirm();
 
+    const totals = screen.getByTestId("new-swarm-conversation-total");
     expect(
-      await screen.findByTestId("new-swarm-funding-split"),
-    ).toHaveTextContent("1 sponsored · 1 uses org credits");
-    // Why some use credits: the allowance ran short.
-    expect(
-      screen.getByTestId("new-swarm-funding-explanation"),
-    ).toHaveTextContent(/allowance covers 1 more conversation/i);
+      await within(totals).findByTestId("new-swarm-sponsored-coverage"),
+    ).toHaveTextContent(/^1 Covered by MCPJam$/);
     // The preview asked about exactly the run the launch will create, as the
     // swarm the launch makes it (a one-conversation goal would otherwise preview
     // as user testing, never sponsored, and launch sponsored).
@@ -3582,12 +3926,9 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     expect(fundingPreviewMock.mock.calls[0]![1]).toEqual([
       expect.objectContaining({ journeyRefId: "j-1", kind: "swarm" }),
     ]);
-    expect(screen.getByTestId("new-swarm-funding")).not.toHaveTextContent(
-      /free|guarantee/i,
-    );
   });
 
-  it("explains a credit-funded target that cannot be sponsored", async () => {
+  it("omits the coverage pill for a credit-funded target with zero sponsorship", async () => {
     fundingPreviewMock.mockResolvedValue({
       supported: true,
       remaining: 500,
@@ -3605,179 +3946,116 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     });
     await openReusedConfirm();
 
-    expect(
-      await screen.findByTestId("new-swarm-funding-split"),
-    ).toHaveTextContent("2 conversations use org credits");
-    expect(
-      screen.getByTestId("new-swarm-funding-explanation"),
-    ).toHaveTextContent(
-      /can't use sponsored conversations \(it runs a coding-agent harness\)/i,
-    );
+    await waitFor(() => expect(fundingPreviewMock).toHaveBeenCalled());
+    expect(screen.queryByTestId("new-swarm-sponsored-coverage"))
+      .not.toBeInTheDocument();
   });
 
-  it("shows nothing when sponsorship does not apply, and launches without an expected count", async () => {
+  it("shows nothing when sponsorship does not apply, and holds each run to the server's preview", async () => {
     await openReusedConfirm();
-    expect(screen.queryByTestId("new-swarm-funding")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("new-swarm-sponsored-coverage"),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(1));
-    expect(launchArgs()[0]).not.toHaveProperty("expectedSponsored");
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    // Nothing shown is held as zero: the launch as a whole is not checked,
+    // but each run keeps the count the server's preview gives it.
+    expect(lastLaunch().expectedSponsored).toBe(0);
   });
 
-  it("launches each run with the sponsored count it was shown, one at a time", async () => {
+  it("sends the sponsored count it showed with the launch", async () => {
     fundingPreviewMock.mockResolvedValue(
       supported([previewRun(1, 0), previewRun(0, 1)]),
     );
     await openReusedConfirm(2);
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
 
-    let releaseFirst!: () => void;
-    launchJourneyRunMock.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          releaseFirst = () => resolve({ runId: "run-a" });
-        }),
-    );
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(1));
-    // Sequential: the second run does not start until the first is done, so
-    // each run's expected count is exactly what the backend will allocate it.
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(launchJourneyRunMock).toHaveBeenCalledTimes(1);
-    releaseFirst();
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
-
-    expect(launchArgs().map((a) => [a.journeyId, a.expectedSponsored])).toEqual(
-      [
-        ["j-1", 1],
-        ["j-2", 0],
-      ],
-    );
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    expect(lastLaunch().expectedSponsored).toBe(1);
+    expect(lastLaunch().goals?.map((goal) => goal.goalId)).toEqual([
+      "j-1",
+      "j-2",
+    ]);
   });
 
-  it("stops before launching when the split moved since it was shown, and asks for a new launch", async () => {
+  it("goes back to Confirm when the split moved before anything started, and launches again on the new one", async () => {
     fundingPreviewMock.mockResolvedValueOnce(supported([previewRun(1, 0)]));
     await openReusedConfirm();
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
 
     // By the time the person launches, the allowance is gone.
     fundingPreviewMock.mockResolvedValue(supported([previewRun(0, 1)]));
+    launchSwarmRunMock.mockRejectedValueOnce(
+      funding409({ expected: 1, actual: 0, total: 1 }),
+    );
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
     expect(
       await screen.findByTestId("new-swarm-funding-notice"),
     ).toHaveTextContent(
-      /1 conversation will now use org credits[\s\S]*press continue to launch/i,
+      /1 conversation will now use org credits[\s\S]*select start swarm to launch/i,
     );
-    expect(launchJourneyRunMock).not.toHaveBeenCalled();
     expect(
       screen.queryByTestId("new-swarm-running-step"),
     ).not.toBeInTheDocument();
-    // The new split is on screen, and launching again goes ahead with it.
-    await waitFor(() =>
-      expect(screen.getByTestId("new-swarm-funding-split")).toHaveTextContent(
-        "1 conversation uses org credits",
-      ),
-    );
+    expect(screen.queryByText(/no runs were launched/i)).not.toBeInTheDocument();
+    // The notice explains the new funding and launching again goes ahead.
+    expect(
+      screen.queryByTestId("new-swarm-sponsored-coverage"),
+    ).not.toBeInTheDocument();
+    const refusedKey = lastLaunch().idempotencyKey;
+    await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(1));
-    expect(launchArgs()[0].expectedSponsored).toBe(0);
+
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(2));
+    expect(lastLaunch().expectedSponsored).toBe(0);
+    // Planned and priced again, under a key of its own.
+    expect(lastLaunch().idempotencyKey).not.toBe(refusedKey);
+    await screen.findByTestId("new-swarm-running-step");
   });
 
-  it("does not launch unchecked when the final split check fails after a sponsored split was shown", async () => {
-    fundingPreviewMock.mockResolvedValueOnce(supported([previewRun(1, 0)]));
+  it("says it couldn't confirm the split when the launch could not be priced", async () => {
+    fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
     await openReusedConfirm();
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
+    launchSwarmRunMock.mockRejectedValueOnce(funding409(null));
 
-    // The check at launch cannot be made, so the shown split cannot be enforced.
-    fundingPreviewMock.mockRejectedValue(new Error("network down"));
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
     expect(
       await screen.findByTestId("new-swarm-funding-notice"),
     ).toHaveTextContent(
-      /couldn't confirm the sponsored conversations[\s\S]*nothing has launched/i,
+      /couldn't confirm how many conversations MCPJam covers[\s\S]*swarm hasn’t started/i,
     );
-    expect(launchJourneyRunMock).not.toHaveBeenCalled();
-  });
-
-  it("does not launch unchecked when the final check says sponsorship no longer applies after a split was shown", async () => {
-    fundingPreviewMock.mockResolvedValueOnce(supported([previewRun(1, 0)]));
-    await openReusedConfirm();
-    await screen.findByTestId("new-swarm-funding-split");
-
-    fundingPreviewMock.mockResolvedValue({
-      supported: false,
-      remaining: 0,
-      granted: 0,
-      runs: [],
-    });
-    fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
     expect(
-      await screen.findByTestId("new-swarm-funding-notice"),
-    ).toHaveTextContent(
-      /couldn't confirm the sponsored conversations[\s\S]*nothing has launched/i,
-    );
-    expect(launchJourneyRunMock).not.toHaveBeenCalled();
+      screen.queryByTestId("new-swarm-running-step"),
+    ).not.toBeInTheDocument();
   });
 
-  it("launches brand-new sponsored goals in one click", async () => {
-    // New goals have no id until launch, so no split is on screen for them.
-    // Once created, the split is read and each run launches with its
-    // sponsored count: no second Continue.
+  it("launches brand-new goals in one click", async () => {
+    // New goals have no id until launch, so no split is on screen for them;
+    // the server prices them and holds each run to its count.
     fundingPreviewMock.mockResolvedValue(
       supported([previewRun(1, 0), previewRun(1, 0)]),
     );
-    openDescribe();
-    fillDescribe();
-    fireEvent.click(screen.getByTestId("new-swarm-continue"));
-    await screen.findByTestId("new-swarm-proposed-personas");
+    await openNewGoalsConfirm();
     expect(
-      screen.queryByTestId("new-swarm-funding-split"),
+      screen.queryByTestId("new-swarm-sponsored-coverage"),
     ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
     expect(createJourneyMock).toHaveBeenCalledTimes(2);
-    expect(launchArgs().map((a) => a.expectedSponsored)).toEqual([1, 1]);
+    expect(lastLaunch().expectedSponsored).toBe(0);
     await screen.findByTestId("new-swarm-running-step");
     expect(
       screen.queryByTestId("new-swarm-funding-notice"),
     ).not.toBeInTheDocument();
-  });
-
-  it("launches in one click when more conversations are sponsored than were shown", async () => {
-    fundingPreviewMock.mockResolvedValueOnce(supported([previewRun(0, 1)]));
-    await openReusedConfirm();
-    await screen.findByTestId("new-swarm-funding-split");
-
-    fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
-    fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(1));
-    expect(launchArgs()[0].expectedSponsored).toBe(1);
-    expect(
-      screen.queryByTestId("new-swarm-funding-notice"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("launches new goals straight away when none of their conversations would be sponsored", async () => {
-    fundingPreviewMock.mockResolvedValue(
-      supported([previewRun(0, 1), previewRun(0, 1)]),
-    );
-    openDescribe();
-    fillDescribe();
-    fireEvent.click(screen.getByTestId("new-swarm-continue"));
-    await screen.findByTestId("new-swarm-proposed-personas");
-
-    fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
-    expect(launchArgs().map((a) => a.expectedSponsored)).toEqual([0, 0]);
   });
 
   async function openMixedConfirm() {
@@ -3788,116 +4066,52 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       { _id: "j-1", name: "Saved goal", goal: "Existing goal text" },
     ];
     await openNewGoalsConfirm();
-    fireEvent.click(screen.getByTestId("new-swarm-confirm-add-existing"));
+    fireEvent.click(screen.getByRole("button", { name: "Add persona" }));
     fireEvent.click(screen.getByRole("button", { name: /^add ana$/i }));
-    await screen.findByTestId("new-swarm-funding-split");
+    expect(
+      await screen.findByTestId("new-swarm-sponsored-coverage"),
+    ).toHaveTextContent(/^1 Covered by MCPJam$/);
+    expect(screen.queryByText("Coverage for saved goals")).not.toBeInTheDocument();
     await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
-    expect(screen.getByTestId("new-swarm-funding-pending")).toHaveTextContent(
-      "Doesn't include your 2 new goals yet.",
-    );
   }
 
-  it.each([1, 2])(
-    "launches a mixed swarm in one click when the displayed goals keep or gain sponsorship (%i)",
-    async (actualSponsored) => {
-      fundingPreviewMock.mockImplementation(async (_projectId, runs) =>
-        supported(
-          runs.length === 1
-            ? [previewRun(1, 1)]
-            : [
-                previewRun(actualSponsored, 2 - actualSponsored),
-                previewRun(1, 0),
-                previewRun(1, 0),
-              ],
-        ),
-      );
-      await openMixedConfirm();
-
-      fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
-      await screen.findByTestId("new-swarm-running-step");
-      expect(launchJourneyRunMock).toHaveBeenCalledTimes(3);
-      expect(launchArgs().map((args) => args.expectedSponsored)).toEqual([
-        actualSponsored,
-        1,
-        1,
-      ]);
-      expect(createJourneyMock).toHaveBeenCalledTimes(2);
-    },
-  );
-
-  it("does not let new goals' sponsorship mask a loss for the displayed goals", async () => {
-    fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
+  it("a mixed swarm sends the count shown for its existing goals, in one click", async () => {
+    fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 1)]));
     await openMixedConfirm();
-
-    // The launch overall has MORE sponsored conversations than the display,
-    // but the existing goal would move onto credits. Compare only shown ids.
-    fundingPreviewMock.mockResolvedValue(
-      supported([previewRun(0, 1), previewRun(1, 0), previewRun(1, 0)]),
-    );
-    fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
-    expect(
-      await screen.findByTestId("new-swarm-funding-notice"),
-    ).toHaveTextContent(
-      /1 conversation from existing goals will now use org credits/i,
-    );
-    expect(launchJourneyRunMock).not.toHaveBeenCalled();
-    expect(createJourneyMock).toHaveBeenCalledTimes(2);
-    await waitFor(() =>
-      expect(screen.getByTestId("new-swarm-funding-split")).toHaveTextContent(
-        "2 sponsored · 1 uses org credits",
-      ),
-    );
-    await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
     await screen.findByTestId("new-swarm-running-step");
-    expect(launchArgs().map((args) => args.expectedSponsored)).toEqual([
-      0, 1, 1,
-    ]);
+    expect(launchSwarmRunMock).toHaveBeenCalledTimes(1);
+    expect(lastLaunch().goals).toHaveLength(3);
+    expect(lastLaunch().expectedSponsored).toBe(1);
     expect(createJourneyMock).toHaveBeenCalledTimes(2);
   });
 
-  it("does not launch a mixed swarm unchecked when the displayed sponsorship cannot be verified", async () => {
-    fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
-    await openMixedConfirm();
-
-    fundingPreviewMock.mockRejectedValue(new Error("network down"));
-    fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
-    expect(
-      await screen.findByTestId("new-swarm-funding-notice"),
-    ).toHaveTextContent(/couldn't confirm the sponsored conversations/i);
-    expect(launchJourneyRunMock).not.toHaveBeenCalled();
-  });
-
-  it("an unverified mixed launch still says a goal could not be created", async () => {
+  it("an unconfirmed split still says a goal could not be created", async () => {
     fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
     createJourneyMock.mockReset();
     createJourneyMock
       .mockRejectedValueOnce(new Error("Goal service unavailable"))
       .mockResolvedValueOnce({ _id: "journey-2" });
     await openMixedConfirm();
+    launchSwarmRunMock.mockRejectedValueOnce(funding409(null));
 
-    fundingPreviewMock.mockRejectedValue(new Error("network down"));
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
     expect(
       await screen.findByTestId("new-swarm-funding-notice"),
-    ).toHaveTextContent(/couldn't confirm the sponsored conversations/i);
+    ).toHaveTextContent(/couldn't confirm how many conversations MCPJam covers/i);
     await waitFor(() =>
       expect(alertText()).toMatch(/Goal service unavailable/),
     );
-    expect(launchJourneyRunMock).not.toHaveBeenCalled();
   });
 
-  it("on a 409 for the first run: launches nothing more, keeps the goals, refreshes the split and explains", async () => {
+  it("on a 409 for the first run: keeps the goals, refreshes the split and explains", async () => {
     fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
     await openReusedConfirm();
-    await screen.findByTestId("new-swarm-funding-split");
-    launchJourneyRunMock.mockRejectedValue(funding409(1, 0, 1));
+    await screen.findByTestId("new-swarm-sponsored-coverage");
+    launchSwarmRunMock.mockRejectedValueOnce(firstRunRefused(notStarted("j-1")));
     const readsBefore = fundingPreviewMock.mock.calls.length;
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
@@ -3907,15 +4121,14 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     ).toHaveTextContent(
       /nothing was launched and nothing was moved to org credits/i,
     );
-    // Not retried into a paid path: one attempt, no second.
-    expect(launchJourneyRunMock).toHaveBeenCalledTimes(1);
+    expect(launchSwarmRunMock).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByTestId("new-swarm-running-step"),
     ).not.toBeInTheDocument();
     // The split was re-read so the next launch is the one on screen.
     await waitFor(() =>
       expect(fundingPreviewMock.mock.calls.length).toBeGreaterThan(
-        readsBefore + 1,
+        readsBefore,
       ),
     );
     expect(
@@ -3923,25 +4136,58 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("on a 409 after some runs launched: keeps them, stops the rest, and says so", async () => {
+  // A goal that fails without taking its sponsored share moves the next run's
+  // split. Hiding that failure behind "review the split" looped forever.
+  it("names a goal that failed before the first run's 409", async () => {
     fundingPreviewMock.mockResolvedValue(
       supported([previewRun(1, 0), previewRun(1, 0)]),
     );
     await openReusedConfirm(2);
-    await screen.findByTestId("new-swarm-funding-split");
-    launchJourneyRunMock
-      .mockResolvedValueOnce({ runId: "run-1" })
-      .mockRejectedValueOnce(funding409(1, 0, 1));
+    await screen.findByTestId("new-swarm-sponsored-coverage");
+    launchSwarmRunMock.mockRejectedValueOnce(
+      firstRunRefused([
+        { goalId: "j-1", status: "failed", error: "Network down" },
+        { goalId: "j-2", status: "not_started" },
+      ]),
+    );
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await screen.findByTestId("new-swarm-running-step");
-    expect(launchJourneyRunMock).toHaveBeenCalledTimes(2);
-    expect(toast.warning).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /Launched 1 of 2 runs[\s\S]*remaining runs were not started[\s\S]*none were moved to org credits/i,
-      ),
+    expect(
+      await screen.findByTestId("new-swarm-funding-notice"),
+    ).toHaveTextContent(/changed before this launch started/i);
+    await waitFor(() => expect(alertText()).toMatch(/Network down/));
+  });
+
+  it("on a 409 after some runs started: keeps them, stops the rest, and names the goals left", async () => {
+    fundingPreviewMock.mockResolvedValue(
+      supported([previewRun(1, 0), previewRun(1, 0)]),
     );
+    await openReusedConfirm(2);
+    await screen.findByTestId("new-swarm-sponsored-coverage");
+    launchSwarmRunMock.mockResolvedValueOnce(
+      launchingReply([
+        { goalId: "j-1", status: "started", runId: "run-1" },
+        { goalId: "j-2", status: "pending" },
+      ]),
+    );
+
+    fireEvent.click(screen.getByTestId("new-swarm-launch"));
+    await screen.findByTestId("new-swarm-running-step");
+    pushSwarmRun(
+      fundingStop([
+        { goalId: "j-1", status: "started", runId: "run-1" },
+        ...notStarted("j-2"),
+      ]),
+    );
+
+    const notice = await screen.findByTestId(
+      "new-swarm-running-launch-notice",
+    );
+    expect(notice).toHaveTextContent(
+      /Launched 1 of 2 runs[\s\S]*Review the split in New swarm before launching the rest/i,
+    );
+    expect(notice).toHaveTextContent(/Not started: Ana · /);
   });
 
   /** Two generated goals, both brand new: the first launch creates them. */
@@ -3956,7 +4202,9 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
    * refused (409), so the goals exist and nothing launched.
    */
   async function refuseFirstLaunchOfNewGoals() {
-    launchJourneyRunMock.mockRejectedValueOnce(funding409(1, 0, 1));
+    launchSwarmRunMock.mockRejectedValueOnce(
+      firstRunRefused(notStarted("journey-1", "journey-2")),
+    );
     await openNewGoalsConfirm();
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
     await screen.findByTestId("new-swarm-funding-notice");
@@ -3967,71 +4215,35 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       .map((node) => node.textContent ?? "")
       .join(" ");
 
-  // A goal that failed to create must not vanish from the screen when the
-  // rest of a sponsored launch goes ahead.
-  it("a sponsored one-click launch still says a goal could not be created", async () => {
-    fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
-    createJourneyMock.mockReset();
-    createJourneyMock
-      .mockRejectedValueOnce(new Error("Goal service unavailable"))
-      .mockResolvedValueOnce({ _id: "journey-2" });
-    await openNewGoalsConfirm();
-
-    fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(1));
-    expect(launchArgs()[0].expectedSponsored).toBe(1);
-    await waitFor(() =>
-      expect(
-        [
-          alertText(),
-          ...vi.mocked(toast.warning).mock.calls.map((c) => String(c[0])),
-        ].join(" "),
-      ).toMatch(/Goal service unavailable/),
-    );
-  });
-
-  // Run N's expected count assumes every earlier run launched. When one failed
-  // without consuming anything and the allowance was the limit, run N is offered
-  // more than the preview said and is refused (409). That stop returned before
-  // `firstError` was read, so a deterministic failure looped forever on "review
-  // the split" without ever showing what was actually wrong.
-  it("a 409 does not hide the failure of an earlier run in the same pass", async () => {
-    fundingPreviewMock.mockResolvedValue(
-      supported([previewRun(1, 0), previewRun(1, 0)]),
-    );
-    await openReusedConfirm(2);
-    await screen.findByTestId("new-swarm-funding-split");
-    launchJourneyRunMock
-      .mockRejectedValueOnce(new Error("Network down"))
-      .mockRejectedValueOnce(funding409(1, 0, 1));
-
-    fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
-    expect(
-      await screen.findByTestId("new-swarm-funding-notice"),
-    ).toHaveTextContent(/changed before this launch started/i);
-    await waitFor(() => expect(alertText()).toMatch(/Network down/));
-    expect(launchJourneyRunMock).toHaveBeenCalledTimes(2);
-  });
-
   it("keeps the partial-launch explanation on the Running screen, with any earlier failure, until dismissed", async () => {
     fundingPreviewMock.mockResolvedValue(
       supported([previewRun(1, 0), previewRun(1, 0), previewRun(1, 0)]),
     );
     await openReusedConfirm(3);
-    await screen.findByTestId("new-swarm-funding-split");
-    launchJourneyRunMock
-      .mockResolvedValueOnce({ runId: "run-1" })
-      .mockRejectedValueOnce(new Error("Network down"))
-      .mockRejectedValueOnce(funding409(1, 0, 1));
+    await screen.findByTestId("new-swarm-sponsored-coverage");
+    launchSwarmRunMock.mockResolvedValueOnce(
+      launchingReply([
+        { goalId: "j-1", status: "started", runId: "run-1" },
+        { goalId: "j-2", status: "pending" },
+        { goalId: "j-3", status: "pending" },
+      ]),
+    );
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
     await screen.findByTestId("new-swarm-running-step");
-    const notice = screen.getByTestId("new-swarm-running-launch-notice");
+    pushSwarmRun(
+      fundingStop([
+        { goalId: "j-1", status: "started", runId: "run-1" },
+        { goalId: "j-2", status: "failed", error: "Network down" },
+        ...notStarted("j-3"),
+      ]),
+    );
+
+    const notice = await screen.findByTestId(
+      "new-swarm-running-launch-notice",
+    );
     expect(notice).toHaveTextContent(
-      /Launched 1 of 3 runs[\s\S]*remaining runs were not started[\s\S]*none were moved to org credits/i,
+      /Launched 1 of 3 runs[\s\S]*Review the split in New swarm before launching the rest/i,
     );
     expect(notice).toHaveTextContent(/Network down/);
     fireEvent.click(within(notice).getByRole("button", { name: /dismiss/i }));
@@ -4050,11 +4262,11 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     );
     await refuseFirstLaunchOfNewGoals();
     expect(createJourneyMock).toHaveBeenCalledTimes(2);
-    expect(launchJourneyRunMock).toHaveBeenCalledTimes(1);
+    expect(launchSwarmRunMock).toHaveBeenCalledTimes(1);
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /more iterations for refund chaser/i,
+        name: /more conversations per goal for refund chaser/i,
       }),
     );
 
@@ -4071,14 +4283,13 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(2));
     // The goals were created once and stay created.
     expect(createJourneyMock).toHaveBeenCalledTimes(2);
-    expect(
-      launchArgs()
-        .slice(1)
-        .map((a) => a.sessionsPerTarget),
-    ).toEqual([2, undefined]);
+    expect(lastLaunch().goals).toEqual([
+      { goalId: "journey-1", iterations: 2 },
+      { goalId: "journey-2" },
+    ]);
   });
 
   it("sends no iterations override for a goal whose counter was never changed", async () => {
@@ -4090,9 +4301,9 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(3));
-    for (const args of launchArgs()) {
-      expect(args).not.toHaveProperty("sessionsPerTarget");
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(2));
+    for (const goal of lastLaunch().goals ?? []) {
+      expect(goal).not.toHaveProperty("iterations");
     }
   });
 
@@ -4105,13 +4316,17 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     fundingPreviewMock.mockResolvedValue(
       supported([previewRun(1, 0), previewRun(1, 0)]),
     );
-    launchJourneyRunMock.mockRejectedValueOnce(funding409(1, 0, 1));
+    launchSwarmRunMock.mockRejectedValueOnce(
+      firstRunRefused(notStarted("journey-1", "journey-2")),
+    );
     await openNewGoalsConfirm();
     // Before any goal exists the set is editable.
-    expect(
-      screen.getAllByRole("button", { name: /^remove persona/i }),
-    ).toHaveLength(2);
-    expect(screen.getByTestId("new-swarm-add-persona")).toBeInTheDocument();
+    for (const choice of screen.getAllByTestId("new-swarm-persona-compact")) {
+      fireEvent.click(choice);
+      expect(screen.getByRole("button", { name: /^remove persona/i })).toBeVisible();
+    }
+    fireEvent.click(screen.getByRole("button", { name: /^refund chaser/i }));
+    expect(screen.getByRole("button", { name: "Add persona" })).toBeInTheDocument();
     expect(
       screen.queryByTestId("new-swarm-confirm-locked"),
     ).not.toBeInTheDocument();
@@ -4124,10 +4339,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       screen.queryByRole("button", { name: /^remove persona/i }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId("new-swarm-add-persona"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("new-swarm-confirm-add-existing"),
+      screen.queryByRole("button", { name: "Add persona" }),
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("new-swarm-confirm-locked")).toHaveTextContent(
       /goals are already set/i,
@@ -4135,7 +4347,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     // The counters stay live: they reach the preview and the launch.
     expect(
       screen.getByRole("button", {
-        name: /more iterations for refund chaser/i,
+        name: /more conversations per goal for refund chaser/i,
       }),
     ).toBeEnabled();
 
@@ -4143,7 +4355,8 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
     // What launched is what was shown: both goals, none created twice.
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(2));
+    expect(lastLaunch().goals).toHaveLength(2);
     expect(createJourneyMock).toHaveBeenCalledTimes(2);
   });
 
@@ -4172,8 +4385,8 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
   });
 
   // The failure was said on the stop, then cleared by the next click: the launch
-  // that followed ran only what was created and ended in a plain success toast,
-  // so a goal that never existed vanished without a word.
+  // that followed ran only what was created and ended in a plain success, so a
+  // goal that never existed vanished without a word.
   it("still says a goal could not be created when the launch goes ahead after a launch stop", async () => {
     fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
     createJourneyMock.mockReset();
@@ -4186,85 +4399,100 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
     await screen.findByTestId("new-swarm-running-step");
-    expect(launchJourneyRunMock).toHaveBeenCalledTimes(2);
-    expect(toast.success).not.toHaveBeenCalled();
-    expect(toast.warning).toHaveBeenCalledWith(
-      expect.stringMatching(/Launched 1 run\.[\s\S]*Goal service unavailable/i),
-    );
+    expect(launchSwarmRunMock).toHaveBeenCalledTimes(2);
     expect(
-      screen.getByTestId("new-swarm-running-launch-notice"),
-    ).toHaveTextContent(/Goal service unavailable/);
+      await screen.findByTestId("new-swarm-running-launch-notice"),
+    ).toHaveTextContent(
+      "Launched 1 run. Part of this launch failed: Goal service unavailable.",
+    );
   });
 
-  // The toast for any other partial launch names no cause, and the Running
-  // screen then shows only the runs that did launch.
-  it("keeps the reason a launch stopped partway on the Running screen, not only in a toast", async () => {
+  it("keeps the reason a launch stopped partway on the Running screen", async () => {
     await openReusedConfirm(2);
-    launchJourneyRunMock
-      .mockResolvedValueOnce({ runId: "run-1" })
-      .mockRejectedValueOnce(new Error("Network down"));
+    launchSwarmRunMock.mockResolvedValueOnce(
+      launchingReply([
+        { goalId: "j-1", status: "started", runId: "run-1" },
+        { goalId: "j-2", status: "starting" },
+      ]),
+    );
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
     await screen.findByTestId("new-swarm-running-step");
+    pushSwarmRun(
+      swarmLaunchRecord(
+        [
+          { goalId: "j-1", status: "started", runId: "run-1" },
+          { goalId: "j-2", status: "failed", error: "Network down" },
+        ],
+        "partial",
+      ),
+    );
+
     expect(
-      screen.getByTestId("new-swarm-running-launch-notice"),
+      await screen.findByTestId("new-swarm-running-launch-notice"),
     ).toHaveTextContent(/Launched 1 of 2 runs\.[\s\S]*Network down/);
   });
 
-  // The dialog carries the cause, but it closes; the Running screen then shows
-  // only the runs that did launch.
-  it("keeps a usage-limit stop on the Running screen after its dialog closes", async () => {
+  it("keeps a usage-limit stop on the Running screen, with the limit's own next step", async () => {
     await openReusedConfirm(2);
-    launchJourneyRunMock
-      .mockResolvedValueOnce({ runId: "run-1" })
-      .mockRejectedValueOnce(
-        new LaunchJourneyRunError(402, "Model limit reached.", true),
-      );
-
-    fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
-    await screen.findByTestId("new-swarm-running-step");
-    expect(
-      screen.getByTestId("new-swarm-running-launch-notice"),
-    ).toHaveTextContent(/Launched 1 of 2 runs\.[\s\S]*usage limit was reached/);
-  });
-
-  it("names the goals a 409 left unstarted on the Running screen", async () => {
-    fundingPreviewMock.mockResolvedValue(
-      supported([previewRun(1, 0), previewRun(1, 0)]),
+    launchSwarmRunMock.mockResolvedValueOnce(
+      launchingReply([
+        { goalId: "j-1", status: "started", runId: "run-1" },
+        { goalId: "j-2", status: "pending" },
+      ]),
     );
-    await openReusedConfirm(2);
-    await screen.findByTestId("new-swarm-funding-split");
-    launchJourneyRunMock
-      .mockResolvedValueOnce({ runId: "run-1" })
-      .mockRejectedValueOnce(funding409(1, 0, 1));
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
     await screen.findByTestId("new-swarm-running-step");
-    const notice = screen.getByTestId("new-swarm-running-launch-notice");
-    expect(notice).toHaveTextContent(/Not started: Ana · /);
-    expect(notice).toHaveTextContent(/launches every goal of a persona/i);
+    pushSwarmRun(
+      swarmLaunchRecord(
+        [
+          { goalId: "j-1", status: "started", runId: "run-1" },
+          ...notStarted("j-2"),
+        ],
+        "stopped",
+        {
+          status: 429,
+          code: "user_rate_limit",
+          message:
+            "Daily MCPJam model limit reached. Use BYOK or try again tomorrow.",
+        },
+      ),
+    );
+
+    expect(
+      await screen.findByTestId("new-swarm-running-launch-notice"),
+    ).toHaveTextContent(
+      /Launched 1 of 2 runs\.[\s\S]*Use BYOK or try again tomorrow/,
+    );
   });
 
-  it("keeps a credit-limit stop on the Running screen as well", async () => {
+  it("says nothing more when the launch was stopped on purpose", async () => {
     await openReusedConfirm(2);
-    launchJourneyRunMock
-      .mockResolvedValueOnce({ runId: "run-1" })
-      .mockRejectedValueOnce(
-        new LaunchJourneyRunError(
-          402,
-          "Your organization's credit limit was reached.",
-        ),
-      );
+    launchSwarmRunMock.mockResolvedValueOnce(
+      launchingReply([
+        { goalId: "j-1", status: "started", runId: "run-1" },
+        { goalId: "j-2", status: "pending" },
+      ]),
+    );
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
-
     await screen.findByTestId("new-swarm-running-step");
+    pushSwarmRun(
+      swarmLaunchRecord(
+        [
+          { goalId: "j-1", status: "started", runId: "run-1" },
+          ...notStarted("j-2"),
+        ],
+        "stopped",
+        { code: "STOPPED_BY_USER", message: "Stopped by a project member." },
+      ),
+    );
+
+    await screen.findByText("Not started: Goal 2");
     expect(
-      screen.getByTestId("new-swarm-running-launch-notice"),
-    ).toHaveTextContent(/Launched 1 of 2 runs[\s\S]*credit limit was reached/);
+      screen.queryByTestId("new-swarm-running-launch-notice"),
+    ).not.toBeInTheDocument();
   });
 
   // The notice quotes the split as it was when the launch stopped. Changing a
@@ -4278,7 +4506,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /more iterations for refund chaser/i,
+        name: /more conversations per goal for refund chaser/i,
       }),
     );
 
@@ -4308,12 +4536,12 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
     );
     fireEvent.click(
       screen.getByRole("button", {
-        name: /more iterations for refund chaser/i,
+        name: /more conversations per goal for refund chaser/i,
       }),
     );
 
     await waitFor(() => expect(submitLaunchEnabled()).toBe(false));
-    expect(launchJourneyRunMock).toHaveBeenCalledTimes(1);
+    expect(launchSwarmRunMock).toHaveBeenCalledTimes(1);
 
     release();
     await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
@@ -4322,11 +4550,11 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
   it("locks a reused-only swarm the same way once its first launch attempt stopped", async () => {
     fundingPreviewMock.mockResolvedValue(supported([previewRun(1, 0)]));
     await openReusedConfirm(1);
-    await screen.findByTestId("new-swarm-funding-split");
+    await screen.findByTestId("new-swarm-sponsored-coverage");
     expect(
       screen.getByRole("button", { name: /remove ana from this swarm/i }),
     ).toBeInTheDocument();
-    launchJourneyRunMock.mockRejectedValueOnce(funding409(1, 0, 1));
+    launchSwarmRunMock.mockRejectedValueOnce(firstRunRefused(notStarted("j-1")));
 
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
 
@@ -4337,8 +4565,120 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       screen.queryByRole("button", { name: /remove ana from this swarm/i }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId("new-swarm-confirm-add-existing"),
+      screen.queryByRole("button", { name: "Add persona" }),
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("new-swarm-confirm-locked")).toBeInTheDocument();
+  });
+});
+
+describe("SwarmsTab — a New swarm launch the server refuses", () => {
+  async function openReused(goals: Array<{ _id: string; name: string }>) {
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    personaJourneys = goals.map((goal) => ({ ...goal, goal: goal.name }));
+    openDescribe();
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-reused-personas");
+    await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
+  }
+
+  it("leaves a usage limit to its dialog and stays on Confirm", async () => {
+    await openReused([{ _id: "j-1", name: "Reconcile payouts" }]);
+    launchSwarmRunMock.mockRejectedValueOnce(
+      refusedLaunch(429, "Daily MCPJam model limit reached.", {
+        limitDialogRaised: true,
+        launch: swarmLaunchRecord(
+          [{ goalId: "j-1", status: "not_started" }],
+          "stopped",
+        ),
+      }),
+    );
+
+    fireEvent.click(screen.getByTestId("new-swarm-launch"));
+
+    await screen.findByTestId("new-swarm-confirm-step");
+    await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
+    // The dialog carries the sentence and the actions that clear it.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("new-swarm-running-step"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lists every problem the plan found on Confirm", async () => {
+    await openReused([
+      { _id: "j-1", name: "Reconcile payouts" },
+      { _id: "j-2", name: "Close the month" },
+    ]);
+    launchSwarmRunMock.mockRejectedValueOnce(
+      refusedLaunch(400, 'Goal "Reconcile payouts" is archived. 1 more problem blocks this launch.', {
+        code: "VALIDATION_ERROR",
+        details: {
+          problems: [
+            {
+              goalId: "j-1",
+              code: "archived",
+              message:
+                'Goal "Reconcile payouts" is archived. Remove it from the launch.',
+            },
+            {
+              goalId: "j-2",
+              code: "model_policy",
+              message:
+                "Goal \"Close the month\" can't run under this organization's model policy. Pick a model from an organization provider.",
+            },
+          ],
+        },
+      }),
+    );
+
+    fireEvent.click(screen.getByTestId("new-swarm-launch"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/^No runs were launched\./);
+    expect(alert).toHaveTextContent(
+      'Goal "Reconcile payouts" is archived. Remove it from the launch.',
+    );
+    expect(alert).toHaveTextContent(
+      "Goal \"Close the month\" can't run under this organization's model policy.",
+    );
+    expect(
+      screen.queryByTestId("new-swarm-running-step"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("starts a new launch after one in which every goal failed", async () => {
+    await openReused([{ _id: "j-1", name: "Reconcile payouts" }]);
+    launchSwarmRunMock.mockRejectedValueOnce(
+      refusedLaunch(422, "This goal has no environments to run on. Add one, then launch again.", {
+        launch: swarmLaunchRecord(
+          [
+            {
+              goalId: "j-1",
+              status: "failed",
+              error:
+                "This goal has no environments to run on. Add one, then launch again.",
+            },
+          ],
+          "failed",
+        ),
+      }),
+    );
+
+    fireEvent.click(screen.getByTestId("new-swarm-launch"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No runs were launched. This goal has no environments to run on.",
+    );
+    const failedKey = lastLaunch().idempotencyKey;
+    await waitFor(() => expect(submitLaunchEnabled()).toBe(true));
+    fireEvent.click(screen.getByTestId("new-swarm-launch"));
+
+    // Replaying that key would only answer with the failed launch again.
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(2));
+    expect(lastLaunch().idempotencyKey).not.toBe(failedKey);
+    await screen.findByTestId("new-swarm-running-step");
   });
 });
