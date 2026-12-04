@@ -98,10 +98,10 @@ export function idempotencyKeyOfErrorDetails(
 }
 
 /**
- * The targets an `--all-targets` launch resolved to, as the SDK pinned them on
- * the replay call in a refusal's `details`, or `undefined` when it pinned
- * none. Replaying `--all-targets` itself would also launch, and charge for, a
- * target attached after the refusal.
+ * The targets a launch resolved to, as the SDK pinned them on the replay call
+ * in a refusal's `details`, or `undefined` when it pinned none. Replaying a
+ * name or `--all-targets` would resolve again, and launch and charge for a
+ * target renamed or attached after the refusal.
  */
 export function pinnedTargetsOfErrorDetails(
   details: unknown,

@@ -197,10 +197,12 @@ import {
 import { creditRecoveryOfCliError } from "../lib/eval-resume.js";
 import {
   creditBlocksJsonFields,
+  hasCasesToResume,
   launchCreditExitCode,
   readRunCreditStops,
   refusedLaunchCreditBlock,
   refusedTargetCreditBlocks,
+  receiptWithoutRepeatResumes,
   stoppedRunCreditBlock,
   writeCreditBlocks,
 } from "../lib/eval-credit-blocks.js";
@@ -4042,6 +4044,7 @@ export function registerEvalCommands(program: Command): void {
           result,
           replayOptions()
         );
+        const receipt = receiptWithoutRepeatResumes(result, resumed);
         // EXACTLY ONE JSON document on `--format json`: the receipt already
         // carries every run, so appending human lines to it would make the
         // stream unparseable for the CI callers that read it. The human-mode
@@ -4051,10 +4054,10 @@ export function registerEvalCommands(program: Command): void {
           writeResult(
             globalOptions.format === "json"
               ? {
-                  ...result,
+                  ...receipt,
                   ...creditBlocksJsonFields(refusedBlocks, resumed, false),
                 }
-              : result,
+              : receipt,
             globalOptions.format
           );
           writeRunGroupSummary(globalOptions.format, webOrigin, result);
@@ -4366,7 +4369,9 @@ export function registerEvalCommands(program: Command): void {
           ...completion.creditStops
             .filter(
               (stop) =>
-                isCreditBlock(stop.recovery) && !earlierRunIds.has(stop.run.id)
+                isCreditBlock(stop.recovery) &&
+                !earlierRunIds.has(stop.run.id) &&
+                hasCasesToResume(stop.run)
             )
             .map((stop) =>
               stoppedRunCreditBlock(stop, {
@@ -4410,7 +4415,7 @@ export function registerEvalCommands(program: Command): void {
         } else {
           writeResult(
             {
-              launch: result,
+              launch: receipt,
               runs: completion.runs,
               // ONE DOCUMENT, and the decision belongs in it. `--format json` is
               // the stable contract and the human block below is not, so a

@@ -295,6 +295,8 @@ interface EvalFixtureOptions {
   runCaseResult?: "passed" | "failed" | "inconclusive" | null;
   /** The `creditRecovery` a credit stop left on `run-case`. */
   runCaseCreditRecovery?: Record<string, unknown>;
+  /** The cases the backend would resume on `run-case`. */
+  runCaseResumeSelection?: { caseIds: string[]; totalCaseCount: number };
   /** The execution record `run-case`'s iteration carries (absent: none). */
   runCaseExecution?: Record<string, unknown>;
   /** Non-terminal keeps `--wait` polling until its deadline. */
@@ -1108,6 +1110,9 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
           ...(options.runAccounts ? { accounts: options.runAccounts } : {}),
           ...(options.runCaseCreditRecovery
             ? { creditRecovery: options.runCaseCreditRecovery }
+            : {}),
+          ...(options.runCaseResumeSelection
+            ? { resumeSelection: options.runCaseResumeSelection }
             : {}),
           ...(policy2
             ? {
@@ -6751,6 +6756,119 @@ test("eval run --wait --reporter prints a credit stop's resume on stderr", async
       run.stderr,
       /Resume: mcpjam cloud eval run --suite suite-1 --project proj-alpha --wait --reporter json-summary --idempotency-key resume:run-case --resume --resume-from run-case\n/
     );
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --resume refused again drops the per-target resume call too", async () => {
+  const fixture = await startEvalFixture({
+    suiteDetail: {
+      hosts: [
+        { id: "host-claude", name: "Claude" },
+        { id: "host-chatgpt", name: "ChatGPT" },
+      ],
+    },
+    groupFailures: {
+      "host-chatgpt": {
+        code: "FORBIDDEN",
+        message: "Out of credits.",
+        recovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/billing",
+        },
+      },
+    },
+  });
+  const launch = (...extra: string[]) =>
+    captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--client",
+          "host-claude",
+          "--client",
+          "host-chatgpt",
+          "--idempotency-key",
+          "k1",
+          ...extra,
+          "--format",
+          "json"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+  type Payload = {
+    targets: Array<{ status: string; resume?: unknown }>;
+    creditBlocks: Array<{ stillBlocked?: true; resumeCommand?: string }>;
+  };
+  const refusedTarget = (payload: Payload) =>
+    payload.targets.find((target) => target.status === "failed")!;
+  try {
+    const first = await launch();
+    assert.equal(first.result.exitCode, 6, first.stderr);
+    assert.ok(refusedTarget(JSON.parse(first.stdout) as Payload).resume);
+
+    const again = await launch("--resume");
+    assert.equal(again.result.exitCode, 6, again.stderr);
+    const payload = JSON.parse(again.stdout) as Payload;
+    assert.equal(payload.creditBlocks[0]!.stillBlocked, true);
+    assert.equal(payload.creditBlocks[0]!.resumeCommand, undefined);
+    assert.equal(refusedTarget(payload).resume, undefined);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run --wait offers no resume when nothing is left to run", async () => {
+  // Every unfinished case was deleted: the backend's selection is empty and
+  // it would refuse the resume with RESUME_NOTHING_TO_RESUME, as `eval status`
+  // already knows.
+  const fixture = await startEvalFixture({
+    runCaseStatus: "failed",
+    runCaseResult: "failed",
+    runCaseCreditRecovery: {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    },
+    runCaseResumeSelection: { caseIds: [], totalCaseCount: 1 },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--wait",
+          "--format",
+          "human"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.notEqual(run.result.exitCode, 6, run.stderr);
+    assert.match(
+      run.stdout,
+      /Recovery: Buy credits to keep going: https:\/\/app\.mcpjam\.com\/billing\n/
+    );
+    assert.doesNotMatch(run.stdout, /Resume:/);
   } finally {
     process.exitCode = 0;
     await fixture.close();

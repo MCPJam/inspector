@@ -9,8 +9,10 @@ import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import type { PlatformEvalRun, RunEvalSuiteResult } from "@mcpjam/sdk/platform";
 import {
   creditBlocksJsonFields,
+  hasCasesToResume,
   launchCreditExitCode,
   readRunCreditStops,
+  receiptWithoutRepeatResumes,
   refusedLaunchCreditBlock,
   refusedTargetCreditBlocks,
   stoppedRunCreditBlock,
@@ -137,6 +139,63 @@ test("a --file - fan-out replays on its suite with the receipt's targets", () =>
   );
 });
 
+test("a composed fan-out replays its compose flags, not the receipt's ids", () => {
+  const blocks = refusedTargetCreditBlocks(
+    receipt(
+      [
+        {
+          status: "failed",
+          environment: { id: "env_composed", name: "Composed", revision: 1 },
+          error: { code: "FORBIDDEN", message: "Out", recovery: RECOVERY },
+        },
+      ],
+      { idempotencyKey: "k1" },
+    ),
+    { suite: "Smoke", composeClient: "claude-code" },
+  );
+  assert.equal(
+    blocks[0]!.resumeCommand,
+    "mcpjam cloud eval run --suite s1 --project p1 --compose-client claude-code --idempotency-key k1 --resume",
+  );
+});
+
+test("under --resume a refused target's own resume call is dropped", () => {
+  const result = receipt([
+    {
+      status: "failed",
+      host: { id: "h1", name: "GPT" },
+      error: { code: "FORBIDDEN", message: "Out", recovery: RECOVERY },
+      resume: {
+        tool: "run_eval_suite",
+        arguments: { project: "p1", suite: "s1" },
+      },
+    },
+  ]);
+  assert.equal(receiptWithoutRepeatResumes(result, false), result);
+  const [target] = receiptWithoutRepeatResumes(result, true).targets;
+  assert.equal(target!.status, "failed");
+  assert.equal("resume" in target!, false);
+});
+
+test("a stopped run whose resume selection is empty has nothing to resume", () => {
+  const run = stoppedRun("run_1", "env_1");
+  assert.equal(hasCasesToResume(run), true);
+  assert.equal(
+    hasCasesToResume({
+      ...run,
+      resumeSelection: { caseIds: [], totalCaseCount: 3 },
+    }),
+    false,
+  );
+  assert.equal(
+    hasCasesToResume({
+      ...run,
+      resumeSelection: { caseIds: ["c1"], totalCaseCount: 3 },
+    }),
+    true,
+  );
+});
+
 test("a refused solo --file - launch names its suite, or says to pipe again", () => {
   const known = refusedLaunchCreditBlock(
     { idempotencyKey: "k1", suiteId: "suite_7" },
@@ -155,7 +214,7 @@ test("a refused solo --file - launch names its suite, or says to pipe again", ()
   assert.match(out.text(), /Pipe the same suite file to it again/);
 });
 
-test("a suite launched by name replays on the project and suite it resolved", () => {
+test("a suite launched by name replays on the suite, project and targets it resolved", () => {
   const blocks = refusedTargetCreditBlocks(
     receipt(
       [
@@ -177,7 +236,7 @@ test("a suite launched by name replays on the project and suite it resolved", ()
   );
   assert.equal(
     blocks[0]!.resumeCommand,
-    "mcpjam cloud eval run --suite s1 --project p1 --client Claude --client GPT --idempotency-key k1 --resume",
+    "mcpjam cloud eval run --suite s1 --project p1 --client h1 --client h2 --idempotency-key k1 --resume",
   );
 });
 
@@ -270,6 +329,34 @@ test("a refused solo launch replays the key and targets the SDK pinned", () => {
     "minted-1",
     "--resume",
   ]);
+});
+
+test("a refused solo launch of a named or default target replays its pinned id", () => {
+  const details = {
+    resume: {
+      tool: "run_eval_suite",
+      arguments: {
+        project: "proj_1",
+        suite: "suite_1",
+        idempotencyKey: "k1",
+        environments: ["env_stg"],
+      },
+    },
+  };
+  const expected =
+    "mcpjam cloud eval run --suite suite_1 --project proj_1 --environment env_stg --idempotency-key k1 --resume";
+  assert.equal(
+    refusedLaunchCreditBlock(details, RECOVERY, {
+      suite: "Smoke",
+      environment: ["Staging"],
+    }).resumeCommand,
+    expected,
+  );
+  assert.equal(
+    refusedLaunchCreditBlock(details, RECOVERY, { suite: "Smoke" })
+      .resumeCommand,
+    expected,
+  );
 });
 
 test("a refused target with a wait, or another failure, is not a block", () => {

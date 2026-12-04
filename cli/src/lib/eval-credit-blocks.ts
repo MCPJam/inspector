@@ -4,6 +4,7 @@ import {
   incompleteCasesOfRun,
   isCreditBlock,
   parseCreditRecovery,
+  parseResumeSelection,
   readEvalRunCreditRecovery,
   readEvalRunIncompleteCases,
   type CreditRecovery,
@@ -68,17 +69,9 @@ function resumeOf(
   return { resumeCommand: quoteResumeArgv(resumeArgv), resumeArgv };
 }
 
-/** True when the launch named its targets with flags rather than its file. */
-function namesTargets(options: EvalRunLaunchOptions): boolean {
-  return Boolean(
-    options.server?.length ||
-      options.environment?.length ||
-      options.client?.length ||
-      options.host?.length ||
-      options.allTargets ||
-      options.composeClient ||
-      options.composeHost,
-  );
+/** True when the launch composed its target, which no receipt id replays. */
+function composesTarget(options: EvalRunLaunchOptions): boolean {
+  return Boolean(options.composeClient || options.composeHost);
 }
 
 /**
@@ -87,8 +80,8 @@ function namesTargets(options: EvalRunLaunchOptions): boolean {
  * the server turns into the same per-target run keys, so the targets that
  * started return their existing runs and only the refused ones launch. A
  * `--file -` launch replays on its suite by id (stdin was consumed). The
- * replay names the receipt's targets when `--all-targets` or the file, not a
- * target flag, had chosen them, and the project and suite the launch resolved.
+ * replay names the receipt's targets by id, and the project and suite the
+ * launch resolved.
  */
 export function refusedTargetCreditBlocks(
   result: RunEvalSuiteResult,
@@ -100,26 +93,20 @@ export function refusedTargetCreditBlocks(
     return isCreditBlock(recovery) ? [{ target, recovery }] : [];
   });
   if (refused.length === 0) return [];
-  // The replay names the receipt's own targets when the launch did not name
-  // them itself: `--all-targets` would pick up a target attached since, or
-  // drop one detached since and turn the fan-out into a single run under a
-  // different key.
-  const receiptTargets =
-    options.allTargets === true ||
-    (options.file === "-" && !namesTargets(options));
-  const replay: EvalRunLaunchOptions = receiptTargets
-    ? {
-        ...options,
-        allTargets: false,
-        host: undefined,
-        environment: result.targets.flatMap((target) =>
-          !target.host && target.environment ? [target.environment.id] : [],
-        ),
-        client: result.targets.flatMap((target) =>
-          target.host ? [target.host.id] : [],
-        ),
-      }
-    : options;
+  // A name, `--all-targets` or the suite's default resolves again on replay,
+  // so a target renamed, attached or detached since would launch, and be
+  // charged, under the same group key. A composed target is rebuilt from its
+  // compose flags instead.
+  const environment = result.targets.flatMap((target) =>
+    !target.host && target.environment ? [target.environment.id] : [],
+  );
+  const client = result.targets.flatMap((target) =>
+    target.host ? [target.host.id] : [],
+  );
+  const replay: EvalRunLaunchOptions =
+    !composesTarget(options) && (environment.length > 0 || client.length > 0)
+      ? { ...options, allTargets: false, host: undefined, environment, client }
+      : options;
   const resume = resumeOf(replay, {
     idempotencyKey: options.idempotencyKey ?? result.idempotencyKey,
     suiteId: result.suite.id,
@@ -140,8 +127,8 @@ export function refusedTargetCreditBlocks(
 
 /**
  * The block of a single launch credits refused before it created a run: the
- * same launch replayed with the key, the suite and project, and, for an
- * `--all-targets` launch, the targets the thrown error's `details` recorded.
+ * same launch replayed with the key, the suite and project, and the targets
+ * the thrown error's `details` recorded, unless the launch composed its own.
  */
 export function refusedLaunchCreditBlock(
   details: unknown,
@@ -149,9 +136,9 @@ export function refusedLaunchCreditBlock(
   options: EvalRunLaunchOptions,
 ): CreditBlock {
   const suiteId = suiteIdOfErrorDetails(details);
-  const pinned = options.allTargets
-    ? pinnedTargetsOfErrorDetails(details)
-    : undefined;
+  const pinned = composesTarget(options)
+    ? undefined
+    : pinnedTargetsOfErrorDetails(details);
   const replay: EvalRunLaunchOptions = pinned
     ? { ...options, allTargets: false, host: undefined, ...pinned }
     : options;
@@ -165,6 +152,35 @@ export function refusedLaunchCreditBlock(
     }),
     ...(resumeReadsStdin(options, suiteId) ? { pipeAgain: true as const } : {}),
   };
+}
+
+/**
+ * The receipt as printed beside its credit blocks. Under `--resume` a refused
+ * target's own `resume` call is dropped, as its block's command is: the user
+ * already took the step, and the CLI never offers the same replay twice.
+ */
+export function receiptWithoutRepeatResumes(
+  result: RunEvalSuiteResult,
+  resumed: boolean,
+): RunEvalSuiteResult {
+  if (!resumed) return result;
+  return {
+    ...result,
+    targets: result.targets.map((target) => {
+      if (target.status !== "failed" || !target.resume) return target;
+      const { resume: _resume, ...rest } = target;
+      return rest;
+    }),
+  };
+}
+
+/**
+ * False when the backend's resume selection for a stopped run is empty: every
+ * unfinished case was deleted, and it refuses that resume with
+ * RESUME_NOTHING_TO_RESUME, so there is no command to offer.
+ */
+export function hasCasesToResume(run: PlatformEvalRun): boolean {
+  return parseResumeSelection(run.resumeSelection)?.caseIds.length !== 0;
 }
 
 /** A stopped run's block, resumed with `--resume-from` on its own suite. */
