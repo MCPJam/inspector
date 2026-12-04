@@ -291,7 +291,10 @@ export async function projectSelectedMcpServersAsHostTools(args: {
             args.executor,
           ),
           { [serverId]: group },
-          { snapshot: new Map(group.map((c) => [c.connectionId, c.key])) },
+          {
+            snapshot: new Map(group.map((c) => [c.connectionId, c.key])),
+            projectSavedResult: args.projectSavedResult,
+          },
         )
       : toolOptions
       ? await args.manager.getToolsForAiSdk([serverId], toolOptions)

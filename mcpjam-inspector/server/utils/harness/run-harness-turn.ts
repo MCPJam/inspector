@@ -319,6 +319,7 @@ import {
   shouldAdoptSandboxSkills,
 } from "./adopt-sandbox-skills.js";
 import {
+  ApiFormCommitUnconfirmedError,
   claimHarnessSessionState,
   sessionClaimConflictMessage,
   getHarnessResumeEligibility,
@@ -5171,13 +5172,10 @@ export async function runHarnessTurn(
             }
           } else if (apiForm.pending) {
             const form = await apiForm.pending();
+            suspensionStarted = true;
             suspendedState = form.continueState;
-            effectiveAbortSignal.throwIfAborted();
             if (credentialCleanupError) throw credentialCleanupError;
-            if (!continuity || managedHandoffUncommitted) {
-              throw new Error("The runtime could not commit this form pause. Start a new turn.");
-            }
-            const ok = continuity.laneId && await commitApiFormSuspension(form, {
+            const ok = !managedHandoffUncommitted && continuity?.laneId && await commitApiFormSuspension(form, {
               owner: continuity.owner,
               leaseId: continuity.leaseId,
               expectedStateVersion: continuity.stateVersion,
@@ -5185,15 +5183,9 @@ export async function runHarnessTurn(
               computerId,
               runtimeFingerprint,
               bearer: await currentAuthorization(),
-              signal: AbortSignal.any([effectiveAbortSignal, AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS)]),
+              signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
             }, (state) => org.commitState(approvalPolicyStamp ? stampNativeForwardingPolicy(state, approvalPolicyStamp) : state));
-            effectiveAbortSignal.throwIfAborted();
-            if (!ok) {
-              await destroySuspension();
-              suspendedState = undefined;
-              await releaseHarnessLease?.();
-              throw new Error("The runtime could not commit this form pause. Start a new turn.");
-            }
+            if (!ok) throw new Error("The runtime could not commit this form pause. Start a new turn.");
             localStateCommitted = true;
             retainLocalState = true;
           } else if (!managedHandoffUncommitted && continuity && !aborted && !runSucceeded && !credentialCleanupError && session.hasUnfinishedTurn()) {
@@ -5283,6 +5275,11 @@ export async function runHarnessTurn(
           // stop()/destroy() threw → no resume payload to commit. Drop any
           // half-built commit and retain the lane if dispatch cannot be ruled out.
           capturedHarnessCommit = undefined;
+          if (finalizeErr instanceof ApiFormCommitUnconfirmedError) {
+            failedSuspensionUncommitted = true;
+            retainLocalState = true;
+            throw finalizeErr;
+          }
           if (suspensionStarted && !localPrepared) {
             try {
               await destroySuspension();
@@ -5368,6 +5365,7 @@ export async function runHarnessTurn(
       onEngineError?.({
         message: errorText,
         rawText: errorText,
+        ...(err instanceof ApiFormCommitUnconfirmedError ? { code: ApiFormCommitUnconfirmedError.code } : {}),
         promptIndex,
         // This catch covers the WHOLE turn, preparation included: the throws
         // for a missing projectId, a missing auth bearer and disabled broker

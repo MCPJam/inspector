@@ -4,6 +4,7 @@ import {
   MCPClientManager,
   MCP_SKILLS_EXTENSION_ID,
   withSkillsExtensionCapability,
+  type MrtrOperationState,
 } from "@mcpjam/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiTurnMrtrRegistration } from "../../../utils/api-turn-mrtr-collector.js";
@@ -67,13 +68,13 @@ const target = {
   negotiatedEra: "2026-07-28",
 };
 
-function answer(app: Hono, name: unknown) {
+function answer(app: Hono, name: unknown, round = 1) {
   return app.request("/chat-sessions/turns/turn/inputs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      round: 1,
-      responseKey: "answer-1",
+      round,
+      responseKey: `answer-${round}`,
       responses: { profile: { name } },
     }),
   });
@@ -130,7 +131,7 @@ describe("API turn form inputs", () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
-  it("awaits a cold connection before resuming the original turn with a corrected answer", async () => {
+  it.each([1, "invalid-output"] as const)("awaits a cold connection and validates resumed output %s", async (written) => {
     const resume = {
       turnId: "turn", sessionId: "session", hostConfigId: "config",
       executionOwnerToken: "worker", resumeRequestJson: "{}",
@@ -140,6 +141,20 @@ describe("API turn form inputs", () => {
     const resumeTurn = vi.fn(async () => new Response(null, { status: 200 }));
     const discoveryStarted = Promise.withResolvers<void>();
     const discoveryReady = Promise.withResolvers<void>();
+    const operation: MrtrOperationState = {
+      opId: "operation", method: "tools/call", round: 1, maxRounds: 3,
+      originalParams: { name: "input", arguments: { region: "west" } },
+      requestState: "opaque-state",
+      pendingInputRequests: {
+        profile: {
+          method: "elicitation/create",
+          params: { mode: "form", ...state.forms[0] },
+        },
+      },
+    };
+    const resultPayload = { content: [], structuredContent: { written } };
+    const nextForm = { ...state, round: 2 };
+    let savedOperation = operation;
     const wire = vi.fn<typeof fetch>(async (_url, init) => {
       if (typeof init?.body !== "string") return new Response(null, { status: 405 });
       const request = JSON.parse(init.body);
@@ -153,8 +168,33 @@ describe("API turn form inputs", () => {
       };
       if (request.method === "server/discover")
         return Response.json({ jsonrpc: "2.0", id: request.id, result });
+      if (request.method === "tools/call") {
+        const reply = request.params.requestState === "opaque-state"
+          ? { resultType: "input_required", requestState: "wire-only /+=" }
+          : request.params.requestState === "wire-only /+="
+            ? {
+                resultType: "input_required", requestState: "second-form",
+                inputRequests: operation.pendingInputRequests,
+              }
+            : request.params.requestState === "second-form"
+              ? { ...resultPayload, resultType: "complete" }
+              : { content: [], structuredContent: { written: 1 }, resultType: "complete" };
+        return Response.json({
+          jsonrpc: "2.0", id: request.id, result: reply,
+        });
+      }
       return Response.json({
-        jsonrpc: "2.0", id: request.id, result: { ...result, tools: [] },
+        jsonrpc: "2.0", id: request.id,
+        result: { ...result, tools: [{
+          name: "input",
+          inputSchema: {
+            type: "object",
+            properties: { region: { type: "string", "x-mcp-header": "Region" } },
+          },
+          outputSchema: {
+            type: "object", properties: { written: { type: "number" } }, required: ["written"],
+          },
+        }] },
       });
     });
     const config = { url: "https://mcp.example.test/mcp" };
@@ -171,6 +211,9 @@ describe("API turn form inputs", () => {
     let fingerprint: string;
     try {
       await original.listTools("server");
+      const originalClient = await original.ensureManagedClient("server");
+      if (!originalClient) throw new Error("Missing original MCP client");
+      await originalClient.callTool({ name: "input", arguments: { region: "west" } });
       originalInfo = original.getInitializationInfo("server");
       fingerprint = computeMrtrBindingFingerprint({
         serverId: target.serverId, negotiatedEra: target.negotiatedEra,
@@ -209,17 +252,40 @@ describe("API turn form inputs", () => {
       manager.setMrtrInputCollector(
         "server", collector, options?.mrtrInputOptionsForServer?.("server"),
       );
-      drive.mockImplementation(async () => {
+      drive.mockImplementation(async ({
+        driveLeg, submission,
+      }: Parameters<typeof import("../../../utils/mrtr-hosted-collector.js").resumeMrtrContinuationLeg>[0]) => {
         replacementInfo = manager.getInitializationInfo("server");
-        await manager.listTools("server");
-        return { outcome: "completed", result: { written: 1 } };
+        if (!("responses" in submission)) throw new Error("Missing form response");
+        let leg = await driveLeg(savedOperation, submission.responses);
+        if (submission.round === 1) {
+          if (leg.status !== "input_required") throw new Error("Missing state-only reply");
+          leg = await driveLeg(leg.state, {});
+          if (leg.status !== "input_required") throw new Error("Missing second form");
+          savedOperation = leg.state;
+          expect(savedOperation).toMatchObject({ round: 3, requestState: "second-form" });
+          return { outcome: "input_required", round: 2, displays: nextForm.forms };
+        }
+        if (written === 1) {
+          expect(leg).toMatchObject({ status: "complete", result: resultPayload });
+        } else {
+          expect(leg).toMatchObject({ status: "complete", result: { isError: true } });
+          expect(JSON.stringify(leg)).not.toContain(written);
+        }
+        return { outcome: "completed" };
       });
       return { manager };
     });
-    query.mockResolvedValueOnce(target).mockResolvedValueOnce(null)
+    query.mockResolvedValueOnce(target).mockResolvedValueOnce(nextForm)
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(nextForm)
+      .mockResolvedValueOnce(target).mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ turnId: "turn", status: "completed" });
     mutation
       .mockResolvedValueOnce({ outcome: "invalid" })
+      .mockResolvedValueOnce({ outcome: "accepted" })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ outcome: "duplicate" })
+      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ outcome: "accepted" })
       .mockResolvedValueOnce(resume)
       .mockResolvedValueOnce(null)
@@ -241,21 +307,65 @@ describe("API turn form inputs", () => {
     } finally {
       discoveryReady.resolve();
     }
-    expect((await corrected).status).toBe(200);
-    expect((await answer(app, "Ada")).status).toBe(200);
+    const pending = await corrected;
+    expect(pending.status).toBe(202);
+    expect(await pending.json()).toEqual(nextForm);
+    expect(await (await answer(app, "Ada")).json()).toEqual(nextForm);
+    expect((await answer(app, "Grace", 2)).status).toBe(200);
+    expect(await (await answer(app, "Grace", 2)).json()).toEqual({
+      turnId: "turn", status: "completed",
+    });
     expect(replacementInfo).toEqual(originalInfo);
     const toolListHeaders = wire.mock.calls.flatMap(([, init]) =>
       typeof init?.body === "string" && JSON.parse(init.body).method === "tools/list"
         ? [new Headers(init.headers).get("MCP-Protocol-Version")]
         : [],
     );
-    expect(toolListHeaders).toEqual([target.negotiatedEra, target.negotiatedEra]);
-    expect(drive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    expect(toolListHeaders.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(toolListHeaders)).toEqual(new Set([target.negotiatedEra]));
+    const resumedWire = wire.mock.calls.flatMap(([, init]) => {
+      if (typeof init?.body !== "string") return [];
+      const request = JSON.parse(init.body);
+      return request.method === "tools/call"
+        ? [{ id: request.id, params: request.params, region: new Headers(init.headers).get("Mcp-Param-Region") }]
+        : [];
+    });
+    expect(resumedWire).toMatchObject([
+      { params: operation.originalParams },
+      {
+        params: {
+          ...operation.originalParams,
+          requestState: "opaque-state",
+          inputResponses: { profile: { action: "accept", content: { name: "Ada" } } },
+        },
+        region: "west",
+      },
+      { params: { ...operation.originalParams, requestState: "wire-only /+=" }, region: "west" },
+      {
+        params: {
+          ...operation.originalParams,
+          requestState: "second-form",
+          inputResponses: { profile: { action: "accept", content: { name: "Grace" } } },
+        },
+        region: "west",
+      },
+    ]);
+    expect(resumedWire[2].params).not.toHaveProperty("inputResponses");
+    expect(new Set(resumedWire.map(({ id }) => id)).size).toBe(4);
+    expect(drive).toHaveBeenCalledTimes(2);
+    expect(drive).toHaveBeenNthCalledWith(1, expect.objectContaining({
       apiForm: true,
       bindingFingerprint: fingerprint,
       submission: {
         continuationId: "opaque-operation", round: 1,
         responses: { profile: { action: "accept", content: { name: "Ada" } } },
+      },
+    }));
+    expect(drive).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      bindingFingerprint: fingerprint,
+      submission: {
+        continuationId: "opaque-operation", round: 2,
+        responses: { profile: { action: "accept", content: { name: "Grace" } } },
       },
     }));
     expect(resumeTurn).toHaveBeenCalledExactlyOnceWith(expect.anything(), resume);

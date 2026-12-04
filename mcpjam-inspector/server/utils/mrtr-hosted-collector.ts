@@ -1044,6 +1044,13 @@ export async function resumeMrtrContinuationLeg(
   let state: MrtrOperationState;
   try {
     state = decode(cs.resumeState);
+    if (deps.apiForm &&
+        (state.opId !== cs.operationId || state.method !== cs.operationMethod ||
+          !Number.isSafeInteger(state.round) ||
+          state.round < cs.round || state.round > cs.maxRounds ||
+          state.maxRounds !== cs.maxRounds)) {
+      throw new Error("The saved form operation does not match its checkpoint.");
+    }
   } catch (err) {
     await finalize({
       continuationId,
@@ -1207,6 +1214,13 @@ export async function resumeMrtrContinuationLeg(
       state,
       prepared?.responses ?? (responses as InputResponses),
     );
+    // Only advance after a definite upstream response. The same durable wire
+    // fence covers every automatic leg. SDK state keeps the actual retry count.
+    while (deps.apiForm && leg.status === "input_required" &&
+           leg.state.requestState !== undefined &&
+           Object.keys(leg.state.pendingInputRequests).length === 0) {
+      leg = await deps.driveLeg(leg.state, {});
+    }
   } catch (err) {
     const reason = err instanceof Error ? err.message : "resume leg failed";
     if (cs.sideEffecting) {
@@ -1256,6 +1270,8 @@ export async function resumeMrtrContinuationLeg(
 
   // Another round: re-suspend the SAME logical operation at round + 1.
   const nextState = leg.state;
+  // State-only legs consume wire rounds, but callers answer only form rounds.
+  const nextRound = deps.apiForm ? round + 1 : nextState.round;
   let nextBlob: string;
   try {
     nextBlob = encode(nextState);
@@ -1289,7 +1305,7 @@ export async function resumeMrtrContinuationLeg(
     continuationId,
     leaseId,
     expectedStateVersion: stateVersion,
-    round: nextState.round,
+    round: nextRound,
     resumeState: nextBlob,
     ...(deps.apiForm ? { pendingInputRequests: displays.map((item) => ({
       key: item.key,
@@ -1311,7 +1327,7 @@ export async function resumeMrtrContinuationLeg(
       serverName: deps.serverName,
       method: cs.operationMethod,
       operationLabel: operationLabel(nextState),
-      round: nextState.round,
+      round: nextRound,
       displays,
       expiresAt: rs.expiresAt,
       chatSessionId: cs.chatSessionId,
@@ -1320,7 +1336,7 @@ export async function resumeMrtrContinuationLeg(
 
   return {
     outcome: "input_required",
-    round: nextState.round,
+    round: nextRound,
     displays,
     expiresAt: rs.expiresAt,
   };

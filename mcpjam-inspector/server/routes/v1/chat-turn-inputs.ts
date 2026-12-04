@@ -1,6 +1,7 @@
 import type { Context, Hono } from "hono";
 import { makeFunctionReference } from "convex/server";
-import { resumeInputRequiredOperation } from "@mcpjam/sdk";
+import type { CallToolResult } from "@modelcontextprotocol/client";
+import { describeMcpCall, resumeInputRequiredOperation } from "@mcpjam/sdk";
 import { z } from "zod";
 import { WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import { selectLocalMrtrSchema, validateLocalMrtrAnswer } from "../mcp/local-mrtr-forms.js";
@@ -144,11 +145,50 @@ async function driveFormRound(c: Context, target: ResumeTarget, input: z.infer<t
         authPrincipal: resolveMrtrAuthPrincipal(c),
       }),
       selectFormSchema: selectLocalMrtrSchema,
-      driveLeg: (state, responses) => resumeInputRequiredOperation(client, state, responses, {
-        requestOptions: { timeout: WEB_CALL_TIMEOUT_MS },
-        selectFormSchema: selectLocalMrtrSchema,
-        validateContent: validateLocalMrtrAnswer,
-      }),
+      driveLeg: async (state, responses) => {
+        const { name, arguments: toolArguments } = state.originalParams;
+        if (state.method !== "tools/call" || typeof name !== "string") {
+          throw new Error("The saved form is missing its original tool.");
+        }
+        const serverId = target.serverId;
+        const requestOptions = { timeout: WEB_CALL_TIMEOUT_MS, signal: c.req.raw.signal };
+        const headers = await manager.mrtrToolParamHeaders(
+          serverId, name, toolArguments, requestOptions,
+        );
+        const resumeWith = (headers: Record<string, string>) =>
+          resumeInputRequiredOperation<CallToolResult>(client, state, responses, {
+            requestOptions: { ...requestOptions, headers },
+            signal: requestOptions.signal,
+            selectFormSchema: selectLocalMrtrSchema,
+            validateContent: validateLocalMrtrAnswer,
+          });
+        let leg;
+        try {
+          leg = await resumeWith(headers);
+        } catch (error) {
+          const refreshed = await manager.mrtrToolParamHeadersAfterMismatch(
+            serverId, name, toolArguments, { error, headers }, requestOptions,
+          );
+          if (refreshed === undefined) throw error;
+          leg = await resumeWith(refreshed);
+        }
+        if (leg.status === "input_required") return leg;
+        try {
+          await manager.assertMrtrToolOutputSchema(serverId, name, leg.result);
+          return leg;
+        } catch (error) {
+          if (describeMcpCall({ error }).errorType !== "output_schema_error") throw error;
+          // The server completed this call. Deliver a tool error on the same
+          // call instead of saving the invalid payload or retrying a write.
+          return {
+            status: "complete",
+            result: {
+              isError: true,
+              content: [{ type: "text", text: "The tool result did not match its output schema." }],
+            },
+          };
+        }
+      },
     });
     if (outcome.outcome === "failed" && !outcome.terminal && outcome.status !== 409)
       return v1Error(c, "CONFLICT", "The saved form could not resume. Read the turn's inputs before retrying.");
