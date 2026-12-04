@@ -200,6 +200,22 @@ describe("organization Eval checkpoint ownership", () => {
 });
 
 describe("Cursor Eval native session continuity", () => {
+  it("keeps earlier entries when a result is too large after JSON escaping", () => {
+    const history = rememberCursorEvalTurn(
+      [],
+      "Earlier user prompt",
+      [{ role: "assistant", content: "\u0001".repeat(3000) }],
+      [],
+      [],
+    );
+    const prompt = cursorEvalReplayPrompt(history, "Current prompt", []);
+    expect(prompt).toEqual([
+      { type: "text", text: expect.stringContaining("Earlier user prompt") },
+      { type: "text", text: "Current prompt" },
+    ]);
+    expect(JSON.stringify(prompt)).not.toContain("\\u0001");
+  });
+
   it("bounds replay to recent text and rechecks the selected MCP servers", () => {
     const history = rememberCursorEvalTurn(
       [],

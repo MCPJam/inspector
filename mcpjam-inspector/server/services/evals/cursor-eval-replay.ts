@@ -105,7 +105,8 @@ export function cursorEvalReplayPrompt(
   const entries = history
     .filter(({ serverId }) => !serverId || selectedServers.includes(serverId))
     .map(({ role, text }) => JSON.stringify({ role, text }))
-    .map((line) => ({ line, bytes: Buffer.byteLength(line) + 1 }));
+    .map((line) => ({ line, bytes: Buffer.byteLength(line) + 1 }))
+    .filter(({ bytes }) => bytes <= MAX_HISTORY_BYTES);
   let remaining = MAX_HISTORY_BYTES;
   let start = entries.length;
   while (start > 0 && entries[start - 1]!.bytes <= remaining) {
