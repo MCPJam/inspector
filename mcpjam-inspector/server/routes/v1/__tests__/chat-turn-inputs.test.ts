@@ -1,6 +1,17 @@
 import { Hono } from "hono";
 import { getFunctionName } from "convex/server";
+import {
+  MCPClientManager,
+  MCP_SKILLS_EXTENSION_ID,
+  withSkillsExtensionCapability,
+} from "@mcpjam/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createApiTurnMrtrRegistration } from "../../../utils/api-turn-mrtr-collector.js";
+import {
+  computeMrtrBindingFingerprint,
+  deriveServerConfigDigest,
+} from "../../../utils/mrtr-hosted-collector.js";
+import type { createManualHostedConnection } from "../../web/auth.js";
 import { registerApiTurnInputs } from "../chat-turn-inputs.js";
 
 const { query, mutation, drive, getManager } = vi.hoisted(() => ({
@@ -18,7 +29,6 @@ vi.mock("../../../utils/v1-convex-token.js", () => ({
 }));
 vi.mock("../../../utils/mrtr-hosted-collector.js", async (original) => ({
   ...(await original<typeof import("../../../utils/mrtr-hosted-collector.js")>()),
-  deriveServerConfigDigest: () => "configured-server",
   resumeMrtrContinuationLeg: drive,
 }));
 vi.mock("../chat-sessions.js", () => ({
@@ -49,6 +59,25 @@ const state = {
     },
   ],
 };
+
+const target = {
+  projectId: "project",
+  serverId: "server",
+  continuationId: "opaque-operation",
+  negotiatedEra: "2026-07-28",
+};
+
+function answer(app: Hono, name: unknown) {
+  return app.request("/chat-sessions/turns/turn/inputs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      round: 1,
+      responseKey: "answer-1",
+      responses: { profile: { name } },
+    }),
+  });
+}
 
 afterEach(() => {
   query.mockReset();
@@ -101,7 +130,7 @@ describe("API turn form inputs", () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
-  it("drives the MCP round and resumes the original turn only after a corrected answer", async () => {
+  it("awaits a cold connection before resuming the original turn with a corrected answer", async () => {
     const resume = {
       turnId: "turn", sessionId: "session", hostConfigId: "config",
       executionOwnerToken: "worker", resumeRequestJson: "{}",
@@ -109,18 +138,86 @@ describe("API turn form inputs", () => {
       inputJson: "{}", resultJson: '{"written":1}',
     };
     const resumeTurn = vi.fn(async () => new Response(null, { status: 200 }));
-    getManager.mockResolvedValue({
-      manager: {
-        getManagedClient: () => ({}),
-        getInitializationInfo: () => ({ protocolVersion: "2026-07-28" }),
-        disconnectAllServers: async () => {},
+    const discoveryStarted = Promise.withResolvers<void>();
+    const discoveryReady = Promise.withResolvers<void>();
+    const wire = vi.fn<typeof fetch>(async (_url, init) => {
+      if (typeof init?.body !== "string") return new Response(null, { status: 405 });
+      const request = JSON.parse(init.body);
+      const result = {
+        supportedVersions: [target.negotiatedEra],
+        capabilities: { tools: {} },
+        resultType: "complete",
+        ttlMs: 0,
+        cacheScope: "private",
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "forms", version: "1" } },
+      };
+      if (request.method === "server/discover")
+        return Response.json({ jsonrpc: "2.0", id: request.id, result });
+      return Response.json({
+        jsonrpc: "2.0", id: request.id, result: { ...result, tools: [] },
+      });
+    });
+    const config = { url: "https://mcp.example.test/mcp" };
+    const defaults = { defaultCapabilities: withSkillsExtensionCapability({}) };
+    const original = new MCPClientManager({ server: { ...config, baseFetch: wire } }, defaults);
+    const registration = createApiTurnMrtrRegistration({
+      enabled: true, bearer: "fixture", projectId: target.projectId,
+      chatSessionId: "session", authPrincipal: "anonymous", manager: () => original,
+    });
+    const originalCollector = registration.mrtrInputCollectorForServer("server");
+    if (!originalCollector) throw new Error("Missing original form collector");
+    original.setMrtrInputCollector("server", originalCollector, registration.mrtrInputOptionsForServer());
+    let originalInfo: ReturnType<MCPClientManager["getInitializationInfo"]>;
+    let fingerprint: string;
+    try {
+      await original.listTools("server");
+      originalInfo = original.getInitializationInfo("server");
+      fingerprint = computeMrtrBindingFingerprint({
+        serverId: target.serverId, negotiatedEra: target.negotiatedEra,
+        serverConfigDigest: deriveServerConfigDigest(original, target.serverId),
+        authPrincipal: "anonymous",
+      });
+    } finally {
+      await original.disconnectAllServers();
+    }
+    expect(originalInfo).toMatchObject({
+      protocolVersion: target.negotiatedEra,
+      clientCapabilities: {
+        elicitation: expect.any(Object),
+        extensions: {
+          [MCP_SKILLS_EXTENSION_ID]: expect.any(Object),
+        },
       },
     });
-    drive.mockResolvedValue({ outcome: "completed", result: { written: 1 } });
-    query.mockResolvedValueOnce({
-      projectId: "project", serverId: "server",
-      continuationId: "opaque-operation", negotiatedEra: "2026-07-28",
-    }).mockResolvedValueOnce(null).mockResolvedValueOnce({ turnId: "turn", status: "completed" });
+    let replacementInfo: typeof originalInfo;
+    getManager.mockImplementation(async (
+      _context, _body, _schema,
+      options: Parameters<typeof createManualHostedConnection>[3],
+    ) => {
+      expect(options?.advertiseSkillsExtension).toBe(true);
+      expect(options?.mrtrInputOptionsForServer?.("server")).toEqual(
+        registration.mrtrInputOptionsForServer(),
+      );
+      const baseFetch: typeof fetch = async (url, init) => {
+        discoveryStarted.resolve();
+        await discoveryReady.promise;
+        return wire(url, init);
+      };
+      const manager = new MCPClientManager({ server: { ...config, baseFetch } }, defaults);
+      const collector = options?.mrtrInputCollectorForServer?.("server");
+      if (!collector) throw new Error("Missing form collector");
+      manager.setMrtrInputCollector(
+        "server", collector, options?.mrtrInputOptionsForServer?.("server"),
+      );
+      drive.mockImplementation(async () => {
+        replacementInfo = manager.getInitializationInfo("server");
+        await manager.listTools("server");
+        return { outcome: "completed", result: { written: 1 } };
+      });
+      return { manager };
+    });
+    query.mockResolvedValueOnce(target).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ turnId: "turn", status: "completed" });
     mutation
       .mockResolvedValueOnce({ outcome: "invalid" })
       .mockResolvedValueOnce({ outcome: "accepted" })
@@ -129,17 +226,33 @@ describe("API turn form inputs", () => {
       .mockResolvedValueOnce({ outcome: "duplicate" })
       .mockResolvedValueOnce(null);
     const app = fixture(resumeTurn);
-    const answer = (name: unknown) => app.request("/chat-sessions/turns/turn/inputs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ round: 1, responseKey: "answer-1", responses: { profile: { name } } }),
+    const invalid = await answer(app, false);
+    expect(invalid.status).toBe(409);
+    expect(await invalid.json()).toMatchObject({
+      code: "CONFLICT",
+      details: { reason: "FORM_RESPONSE_INVALID" },
     });
-    expect((await answer(false)).status).toBe(409);
+    expect(getManager).not.toHaveBeenCalled();
     expect(drive).not.toHaveBeenCalled();
-    expect((await answer("Ada")).status).toBe(200);
-    expect((await answer("Ada")).status).toBe(200);
+    const corrected = answer(app, "Ada");
+    try {
+      await discoveryStarted.promise;
+      expect(drive).not.toHaveBeenCalled();
+    } finally {
+      discoveryReady.resolve();
+    }
+    expect((await corrected).status).toBe(200);
+    expect((await answer(app, "Ada")).status).toBe(200);
+    expect(replacementInfo).toEqual(originalInfo);
+    const toolListHeaders = wire.mock.calls.flatMap(([, init]) =>
+      typeof init?.body === "string" && JSON.parse(init.body).method === "tools/list"
+        ? [new Headers(init.headers).get("MCP-Protocol-Version")]
+        : [],
+    );
+    expect(toolListHeaders).toEqual([target.negotiatedEra, target.negotiatedEra]);
     expect(drive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       apiForm: true,
+      bindingFingerprint: fingerprint,
       submission: {
         continuationId: "opaque-operation", round: 1,
         responses: { profile: { action: "accept", content: { name: "Ada" } } },
@@ -149,5 +262,27 @@ describe("API turn form inputs", () => {
     expect(mutation.mock.calls.map(([ref]) => getFunctionName(ref))).toContain(
       "apiTurnInputs:abandonResult",
     );
+  });
+
+  it("refuses a ready legacy connection before claiming the July continuation", async () => {
+    const disconnectAllServers = vi.fn(async () => {});
+    getManager.mockResolvedValue({
+      manager: {
+        ensureManagedClient: async () => ({}),
+        getInitializationInfo: () => ({ protocolVersion: "2025-11-25" }),
+        disconnectAllServers,
+      },
+    });
+    query.mockResolvedValueOnce(target);
+    mutation.mockResolvedValueOnce({ outcome: "accepted" });
+    const response = await answer(fixture(), "Ada");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "CONFLICT",
+      message: "The server can no longer resume this form.",
+    });
+    expect(drive).not.toHaveBeenCalled();
+    expect(mutation).toHaveBeenCalledTimes(1);
+    expect(disconnectAllServers).toHaveBeenCalledOnce();
   });
 });
