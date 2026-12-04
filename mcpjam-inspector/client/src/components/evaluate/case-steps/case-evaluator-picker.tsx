@@ -1,13 +1,13 @@
 import type { PredicateKind } from "@mcpjam/sdk/contract";
-import type {
-  EvalAddChoice,
-  EvalAddEntry,
-} from "@/components/evals/eval-add-catalog";
+import { useState, type ComponentProps } from "react";
+import type { EvalAddChoice, EvalAddEntry } from "@/components/evals/eval-add-catalog";
 import { EVAL_CODE_EVALUATORS_FLAG } from "@/components/evals/code-grading/code-grading-flags";
 import { CaseEvaluatorLibraryButton } from "@/components/evals/evaluator-library/evaluator-library-dialog";
 import { useEvaluatorLibraryEnabled } from "@/components/evals/evaluator-library/evaluator-library-flag";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { EvalAddChoices, EvalAddDrawer } from "../case-spine/assertion-drawer";
+import { CaseAssertionForm } from "./case-assertion-form";
+import type { DraftEdit, EditResult } from "./case-step-edits";
 import { ADD_SMALL, ADD_WIDE } from "./case-step-parts";
 
 type Placement =
@@ -18,11 +18,17 @@ type Placement =
 export function CaseEvaluatorPicker({
   placement,
   authorableKinds,
-  onSelect,
+  editor,
+  createEdit,
+  onEdit,
+  onOpen,
 }: {
   placement: Placement;
   authorableKinds?: readonly PredicateKind[];
-  onSelect: (choice: EvalAddChoice) => void;
+  editor: Pick<ComponentProps<typeof CaseAssertionForm>, "draft" | "availableTools" | "suiteDefaultMatchOptions" | "checkPolicy">;
+  createEdit: (choice: EvalAddChoice) => EditResult | null;
+  onEdit: (edit: DraftEdit) => void;
+  onOpen: (key: string | null) => void;
 }) {
   const enabled = useEvaluatorLibraryEnabled();
   const codeEnabled = useFeatureFlagEnabled(EVAL_CODE_EVALUATORS_FLAG) === true;
@@ -46,6 +52,12 @@ export function CaseEvaluatorPicker({
     entry.choice.kind !== "step" &&
     entry.scope !== "outcome" &&
     (rail || entry.scope === (afterRun ? "whole-run" : "inline"));
+  const onSelect = (choice: EvalAddChoice) => {
+    const result = createEdit(choice);
+    if (!result) return;
+    onEdit(result.edit);
+    onOpen(result.openKey);
+  };
 
   if (!enabled) {
     return (
@@ -109,23 +121,20 @@ export function CaseEvaluatorPicker({
               ? "Add code evaluators from Suite settings."
               : undefined,
           },
-          render: (_method, { close }) => (
-            <div className="grid min-h-0 pt-4">
-              <EvalAddChoices
-                searchLabel="Search assertions"
-                placementGroups={{
-                  inline: inlineLabel,
-                  "whole-run": "After run",
-                }}
-                filter={filter}
-                allowRouteChecks={rail || afterRun}
-                authorableKinds={authorableKinds}
-                onSelect={(choice) => {
-                  onSelect(choice);
-                  close(true);
-                }}
-              />
-            </div>
+          render: (_method, { close, onDirtyChange }) => (
+            <CaseAssertionAuthoring
+              editor={editor}
+              createEdit={createEdit}
+              inlineLabel={inlineLabel}
+              filter={filter}
+              allowRouteChecks={rail || afterRun}
+              authorableKinds={authorableKinds}
+              onDirtyChange={onDirtyChange}
+              onAdd={(edit) => {
+                onEdit(edit);
+                close(true);
+              }}
+            />
           ),
         }}
       />
@@ -140,6 +149,58 @@ export function CaseEvaluatorPicker({
           onSelect={onSelect}
         />
       ) : null}
+    </div>
+  );
+}
+
+function CaseAssertionAuthoring({
+  editor,
+  createEdit,
+  inlineLabel,
+  filter,
+  allowRouteChecks,
+  authorableKinds,
+  onDirtyChange,
+  onAdd,
+}: {
+  editor: ComponentProps<typeof CaseEvaluatorPicker>["editor"];
+  createEdit: (choice: EvalAddChoice) => EditResult | null;
+  inlineLabel: string;
+  filter: (entry: EvalAddEntry) => boolean;
+  allowRouteChecks: boolean;
+  authorableKinds?: readonly PredicateKind[];
+  onDirtyChange: (dirty: boolean) => void;
+  onAdd: (edit: DraftEdit) => void;
+}) {
+  const [selection, setSelection] = useState<{ entry: EvalAddEntry; result: EditResult } | null>(null);
+  if (selection) {
+    return (
+      <CaseAssertionForm
+        {...editor}
+        {...selection}
+        placementLabel={selection.entry.scope === "inline" ? inlineLabel : "After run"}
+        onDirtyChange={onDirtyChange}
+        onBack={() => {
+          setSelection(null);
+          onDirtyChange(false);
+        }}
+        onAdd={onAdd}
+      />
+    );
+  }
+  return (
+    <div className="grid min-h-0 pt-4">
+      <EvalAddChoices
+        searchLabel="Search assertions"
+        placementGroups={{ inline: inlineLabel, "whole-run": "After run" }}
+        filter={filter}
+        allowRouteChecks={allowRouteChecks}
+        authorableKinds={authorableKinds}
+        onSelect={(entry) => {
+          const result = createEdit(entry.choice);
+          if (result) setSelection({ entry, result });
+        }}
+      />
     </div>
   );
 }

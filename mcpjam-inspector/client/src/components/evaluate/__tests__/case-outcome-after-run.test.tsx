@@ -104,7 +104,7 @@ describe("CaseOutcome", () => {
       screen.getByRole("textbox", { name: "Expected outcome" }),
     ).toHaveValue("Two workspaces");
     expect(
-      screen.getByText(/openai\/gpt-5\.4-mini · threshold 0\.7/),
+      screen.getByText("Report only"),
     ).toBeTruthy();
     expect(
       screen.getByRole("switch", { name: "Skip the judge for this case" }),
@@ -153,7 +153,7 @@ describe("CaseOutcome", () => {
     ).toBeNull();
     expect(
       screen.getByRole("textbox", { name: "Expected outcome" }),
-    ).not.toHaveAttribute("aria-describedby");
+    ).toHaveAccessibleDescription("Judge is off for this suite.");
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Edit in suite settings" }));
@@ -254,7 +254,7 @@ describe("CaseAfterRun", () => {
   it("lists the suite's defaults under its heading", () => {
     renderAfterRun(draftOf());
     expect(
-      screen.getByRole("heading", { name: "After-run assertions" }),
+      screen.getByRole("heading", { name: "After-run evaluators" }),
     ).toBeInTheDocument();
     expect(screen.getByText("No tool errors")).toBeInTheDocument();
   });

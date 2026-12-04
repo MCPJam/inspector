@@ -332,7 +332,9 @@ function EvaluatorLibraryDialog(props: SuiteLibraryProps | CaseLibraryProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>Discard this draft?</AlertDialogTitle>
             <AlertDialogDescription>
-              It has not been added to the suite yet.
+              {placement
+                ? "It has not been added to the case yet."
+                : "It has not been added to the suite yet."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

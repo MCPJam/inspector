@@ -42,9 +42,9 @@ export function frozenAvailability(
       ? "Agent steps need the model, so they can't be replayed."
       : refused.every((refusal) => refusal === "nothing")
         ? cases.length === 1
-          ? "This case has no recorded tool calls to replay."
-          : "None of these cases has recorded tool calls to replay."
-        : "These cases have agent steps or no recorded tool calls to replay.";
+          ? "Add a tool call step or record a run with tool calls to use Frozen."
+          : "Frozen needs a tool call step or recorded calls in at least one case."
+        : "These cases have Agent steps or lack tool calls to replay.";
     return { blocked, note: null };
   }
   return {
@@ -59,13 +59,13 @@ const OPTIONS: Array<{ value: RunMode; label: string; detail: string }> = [
   {
     value: "live",
     label: "Live",
-    detail: "The model runs. Saved replies and approval rules play the user.",
+    detail: "Runs the model using the case's prompts, saved replies, and approval rules.",
   },
   {
     value: "frozen",
     label: "Frozen",
     detail:
-      "Replays the recorded tool calls with no model. Checks on the model's reply are skipped.",
+      "Runs recorded calls and tool call steps without the model. Skips checks on the model's reply.",
   },
 ];
 

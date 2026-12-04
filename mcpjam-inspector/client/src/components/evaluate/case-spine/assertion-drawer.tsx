@@ -101,7 +101,7 @@ export function EvalAddDrawer({
         </SheetHeader>
         <EvalAddChoices
           {...choices}
-          onSelect={(choice) => {
+          onSelect={({ choice }) => {
             outcomeSelected.current = choice.kind === "outcome";
             promptSelected.current =
               choice.kind === "step" && choice.stepKind === "prompt";
@@ -125,7 +125,8 @@ export function EvalAddChoices({
   agentSteps = false,
   searchLabel,
   placementGroups,
-}: EvalAddChoicesProps & {
+}: Omit<EvalAddChoicesProps, "onSelect"> & {
+  onSelect: (entry: EvalAddEntry) => void;
   placementGroups?: { inline: string; "whole-run": string };
 }) {
   const [search, setSearch] = useState("");
@@ -205,7 +206,7 @@ export function EvalAddChoices({
                             ))
                         }
                         data-testid={`add-step-item-${item.key}`}
-                        onClick={() => onSelect(item.choice)}
+                        onClick={() => onSelect(item)}
                         className="flex w-full items-start gap-3 rounded-md px-2 py-2 text-left hover:bg-accent focus-visible:outline-ring disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <item.Icon

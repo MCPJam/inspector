@@ -437,13 +437,14 @@ describe("run history filters", () => {
 });
 
 describe("summarizeTestCase", () => {
-  it("summarizes assertions and expected tools", () => {
+  it("counts step and after-run assertions alongside expected tools", () => {
     expect(
       summarizeTestCase(
         makeCase({
           _id: "c1",
           title: "Pay",
           expectedToolCalls: [{ toolName: "checkout", arguments: {} }],
+          predicates: { mode: "extend", list: [{ type: "noToolErrors" }] },
           steps: [
             { id: "s1", kind: "prompt", prompt: "Pay" },
             {
@@ -454,7 +455,7 @@ describe("summarizeTestCase", () => {
           ],
         }),
       ),
-    ).toBe("1 assertion · checkout");
+    ).toBe("2 assertions · checkout");
   });
 
   it("falls back to query when there is no assertion or tool data", () => {

@@ -108,7 +108,6 @@ export function IterationReport({
             render: (context) => (
               <>
                 <IterationReportScorecard
-                  presentation={fullIterationPage ? "inspector" : "legacy"}
                   authored={authored}
                   iteration={iteration}
                   steps={authored.steps}

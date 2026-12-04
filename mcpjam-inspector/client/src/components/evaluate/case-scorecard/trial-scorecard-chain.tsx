@@ -22,19 +22,19 @@ const GROUPS: ReadonlyArray<{
     id: "client",
     label: "Client",
     stages: ["connection", "discovery", "selection"],
-    grid: "sm:grid-cols-3",
+    grid: "@min-[32rem]:grid-cols-3",
   },
   {
     id: "server",
     label: "Server",
     stages: ["call", "response"],
-    grid: "sm:grid-cols-2",
+    grid: "@min-[32rem]:grid-cols-2",
   },
   {
     id: "client-return",
     label: "Client return",
     stages: ["userValue"],
-    grid: "sm:grid-cols-1",
+    grid: "grid-cols-1",
   },
 ];
 
@@ -61,7 +61,7 @@ export function TrialScorecardChain({
           Stage grades are separate from the iteration verdict.
         </p>
       </header>
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_auto_minmax(0,2fr)_auto_minmax(0,1fr)]">
+      <div className="grid gap-3 @min-[52rem]:grid-cols-[minmax(0,3fr)_auto_minmax(0,2fr)_auto_minmax(0,1fr)]">
         {GROUPS.map((group, index) => {
           const groupStages = group.stages.flatMap((stage) => {
             const item = byStage.get(stage);
@@ -142,7 +142,7 @@ export function TrialScorecardChain({
               {index < GROUPS.length - 1 ? (
                 <ArrowRight
                   aria-hidden="true"
-                  className="hidden h-4 w-4 self-center text-muted-foreground lg:block"
+                  className="hidden h-4 w-4 self-center text-muted-foreground @min-[52rem]:block"
                 />
               ) : null}
             </Fragment>

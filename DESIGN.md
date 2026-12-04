@@ -264,6 +264,12 @@ long-running, high-volume information legible rather than to decorate it.
 **Direction: refined minimalism. Cream paper + brown ink + one sharp orange. No
 glassy backdrops, no floaty shadows, sharp warm borders, generous space.**
 
+### Never be arbitrarily unique
+
+Reuse existing components and layouts for the same task across surfaces. When
+you improve a shared pattern, update the places that use it together. Adapt the
+layout where a surface's space or workflow requires it.
+
 ### How to use this file
 
 `design-system/src/tokens.css` is the single source of truth for the palette. The

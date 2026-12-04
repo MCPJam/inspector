@@ -73,6 +73,7 @@ export interface EvalLiveChatPanelProps {
   /** Auto-send `initialPrompt` on open (the case renders a widget). Otherwise
    *  the prompt is just prefilled and the user sends it. */
   autoRun?: boolean;
+  composerGutter?: string;
   /** Connect the case's servers before chatting (the editor's Run uses this). */
   ensureServersReady?: (
     serverNames: string[],
@@ -152,6 +153,7 @@ export function EvalLiveChatPanel({
   caseServerNames,
   initialPrompt,
   autoRun = false,
+  composerGutter,
   ensureServersReady,
   evalChatHandoff = null,
   onEvalChatHandoffConsumed,
@@ -231,6 +233,7 @@ export function EvalLiveChatPanel({
           blockSubmitUntilServerConnected
           hideWelcomeHero
           hideCenterHeaderChrome
+          composerGutter={composerGutter}
           hideInlineEdit
           hideMessageEdit
           suppressHistoryConflictToast

@@ -1,5 +1,5 @@
 /**
- * After-run assertions: the route rule, the suite's defaults, then the case's
+ * After-run evaluators: the route rule, the suite's defaults, then the case's
  * own predicates, in the order `afterRunSection` gives them.
  */
 import { useRef } from "react";
@@ -27,18 +27,12 @@ import {
   chooseTools,
   nextCasePredicateIndex,
   removeExactOrder,
+  ROUTE_CHECK_DESCRIPTION,
   setCasePredicates,
   setEnvelopeMode,
   type CaseStepsDraft,
   type DraftEdit,
 } from "./case-step-edits";
-
-const ROUTE_BODY = {
-  noTools:
-    "Passes when the agent makes no tool calls. While it is on, “Tool was called with” assertions are set aside.",
-  exactOrder:
-    "Calls must follow this order, with no extra calls. The order comes from the “Tool was called with” assertions; edit arguments there.",
-} as const;
 
 let rowSeq = 0;
 
@@ -109,7 +103,7 @@ export function CaseAfterRun({
       marker={ordinal}
       id="case-steps-after-run"
       anchor="after-run"
-      title="After-run assertions"
+      title="After-run evaluators"
       subtitle="Whole-run rules, graded once over the finished transcript."
       last
     >
@@ -163,7 +157,10 @@ export function CaseAfterRun({
               ])}
             >
               <p className="text-[13px] text-card-foreground">
-                {ROUTE_BODY[route.kind]}
+                {ROUTE_CHECK_DESCRIPTION[route.kind]}
+                {route.kind === "exactOrder"
+                  ? " Edit the tool call expectations to change the order."
+                  : null}
               </p>
             </StepRow>
           ) : null}
@@ -282,16 +279,16 @@ export function CaseAfterRun({
           <CaseEvaluatorPicker
             placement={{ kind: "afterRun" }}
             authorableKinds={authorableKinds}
-            onSelect={(choice) => {
-              const result = addAfterRun(
+            editor={{ draft, availableTools, suiteDefaultMatchOptions, checkPolicy }}
+            createEdit={(choice) =>
+              addAfterRun(
                 choice,
                 suiteDefaultMatchOptions,
                 nextCasePredicateIndex(draft),
-              );
-              if (!result) return;
-              onEdit(result.edit);
-              onOpen(result.openKey);
-            }}
+              )
+            }
+            onEdit={onEdit}
+            onOpen={onOpen}
           />
         </div>
       )}

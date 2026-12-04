@@ -137,6 +137,12 @@ export function CaseStepsEditor({
   const toggle = (key: string) => onOpenKeyChange(openKey === key ? null : key);
   const lastActionId = groups.steps.at(-1)?.step.id ?? null;
   const openSettings = () => onOpenSuiteSettings("evaluators");
+  const assertionEditor = {
+    draft,
+    availableTools,
+    suiteDefaultMatchOptions: suite.defaultMatchOptions,
+    checkPolicy: suite.checkPolicy === true,
+  };
   const routeMatching = safeResolveMatchOptions(
     suite.defaultMatchOptions,
     draft.matchOptions,
@@ -340,16 +346,10 @@ export function CaseStepsEditor({
                       <CaseEvaluatorPicker
                         placement={{ kind: "step", number: n }}
                         authorableKinds={suite.authorableKinds}
-                        onSelect={(choice) => {
-                          const result = addAssertionAt(
-                            step.id,
-                            choice,
-                            viewOf(step),
-                          );
-                          if (!result) return;
-                          edit(result.edit);
-                          onOpenKeyChange(result.openKey);
-                        }}
+                        editor={assertionEditor}
+                        createEdit={(choice) => addAssertionAt(step.id, choice, viewOf(step))}
+                        onEdit={edit}
+                        onOpen={onOpenKeyChange}
                       />
                     ) : null}
                   </div>
@@ -370,18 +370,18 @@ export function CaseStepsEditor({
                   lastStep: groups.steps.at(-1)?.ordinal,
                 }}
                 authorableKinds={suite.authorableKinds}
-                onSelect={(choice) => {
-                  const result = addAnything(choice, {
+                editor={assertionEditor}
+                createEdit={(choice) =>
+                  addAnything(choice, {
                     lastActionId,
                     suiteServers: suite.servers,
                     viewTool: viewOf(groups.steps.at(-1)?.step),
                     suiteDefaultMatchOptions: suite.defaultMatchOptions,
                     nextCaseIndex: nextCasePredicateIndex(draft),
-                  });
-                  if (!result) return;
-                  edit(result.edit);
-                  onOpenKeyChange(result.openKey);
-                }}
+                  })
+                }
+                onEdit={edit}
+                onOpen={onOpenKeyChange}
               />
             </StepRail>
           )}
