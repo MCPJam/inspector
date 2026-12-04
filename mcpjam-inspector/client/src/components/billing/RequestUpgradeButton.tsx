@@ -107,7 +107,7 @@ export function buildUpgradeRequestMail(params: {
     "",
     blocked,
     request,
-    ...(link ? ["", `Here's the link: ${link}`] : []),
+    ...(link ? ["", "This link opens the right page in MCPJam.", link] : []),
     "",
     "Here's how:",
     ...steps,

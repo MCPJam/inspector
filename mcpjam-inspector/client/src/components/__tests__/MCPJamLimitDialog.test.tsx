@@ -750,7 +750,9 @@ describe("MCPJamLimitDialog", () => {
         .getByRole("link", { name: "Request upgrade" })
         .getAttribute("href") ?? "",
     );
-    expect(draft).toContain(`Here's the link: ${url}`);
+    expect(draft).toContain(
+      `This link opens the right page in MCPJam.\n${url}\n`,
+    );
     expect(draft).toContain("Could you upgrade Acme Robotics to the Pro plan?");
   });
 
