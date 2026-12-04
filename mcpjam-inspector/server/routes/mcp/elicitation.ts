@@ -2,30 +2,19 @@ import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import type { ElicitResult } from "@modelcontextprotocol/client";
 import type { ElicitationCallback, MCPClientManager } from "@mcpjam/sdk";
+import type { LocalPlaygroundElicitationEvent } from "../../../shared/local-playground-elicitation.js";
 import { reportRouteFailure, readRequestJson } from "../../utils/route-error-report.js";
 
 const elicitation = new Hono();
 
 // Track SSE subscribers
 const elicitationSubscribers = new Set<{
-  chatSessionIds?: ReadonlySet<string>;
   send: (event: unknown) => void;
   close: () => void;
 }>();
 
 function broadcastElicitation(event: unknown) {
-  const owner =
-    typeof event === "object" && event !== null
-      ? (event as { owner?: { chatSessionId?: unknown } }).owner
-      : undefined;
   for (const sub of Array.from(elicitationSubscribers)) {
-    if (
-      sub.chatSessionIds &&
-      (typeof owner?.chatSessionId !== "string" ||
-        !sub.chatSessionIds.has(owner.chatSessionId))
-    ) {
-      continue;
-    }
     try {
       sub.send(event);
     } catch {
@@ -75,6 +64,7 @@ export function resolveManagedElicitationOwner(
 type PendingElicitationResponder = {
   owner: LocalElicitationOwner;
   respond: (response: ElicitResult) => boolean;
+  emitEvent?: (event: LocalPlaygroundElicitationEvent) => void;
 };
 const pendingElicitationResponders = new Map<
   string,
@@ -179,6 +169,7 @@ type InProcessElicitationLifecycle = {
 function createLocalElicitationCallback(
   lifecycle: InProcessElicitationLifecycle,
   owner: LocalElicitationOwner,
+  emitEvent?: (event: LocalPlaygroundElicitationEvent) => void,
 ): ElicitationCallback {
   const pendingRequestIds = new Set<string>();
   return ({ requestId, serverId, message, schema, relatedTaskId, mode }, requestSignal) => {
@@ -235,7 +226,8 @@ function createLocalElicitationCallback(
         if (pendingElicitationResponders.get(responseId) === responderEntry) {
           pendingElicitationResponders.delete(responseId);
         }
-        broadcastElicitation({ type: "elicitation_aborted", requestId: responseId, owner });
+        if (emitEvent) emitEvent({ kind: "aborted", requestId: responseId, owner });
+        else broadcastElicitation({ type: "elicitation_aborted", requestId: responseId, owner });
         reject(reason);
       };
       responder = (response) => {
@@ -244,7 +236,7 @@ function createLocalElicitationCallback(
         resolve(response);
         return true;
       };
-      responderEntry = { owner, respond: responder };
+      responderEntry = { owner, respond: responder, ...(emitEvent ? { emitEvent } : {}) };
       pendingElicitationResponders.set(responseId, responderEntry);
       lifecycle.pending.set(responseId, () => cancel(new Error("The managed turn ended before elicitation completed")));
       if (requestSignal) {
@@ -252,16 +244,23 @@ function createLocalElicitationCallback(
         requestSignal.addEventListener("abort", abortListener, { once: true });
         if (requestSignal.aborted) abortListener();
       }
-      if (!settled) broadcastElicitation({
-        type: "elicitation_request",
-        requestId: responseId,
-        serverId,
-        message,
-        schema,
-        timestamp: new Date().toISOString(),
-        relatedTaskId,
-        owner,
-      });
+      if (!settled) {
+        const timestamp = new Date().toISOString();
+        if (emitEvent) {
+          emitEvent({ kind: "request", requestId: responseId, serverId, message, schema, timestamp, owner });
+        } else {
+          broadcastElicitation({
+            type: "elicitation_request",
+            requestId: responseId,
+            serverId,
+            message,
+            schema,
+            timestamp,
+            relatedTaskId,
+            owner,
+          });
+        }
+      }
     });
     return pending.finally(() => {
       if (abortListener) requestSignal?.removeEventListener("abort", abortListener);
@@ -277,6 +276,7 @@ function createLocalElicitationCallback(
 function createInProcessElicitationSession(
   owner: LocalElicitationOwner,
   signal?: AbortSignal,
+  emitEvent?: (event: LocalPlaygroundElicitationEvent) => void,
 ) {
   const pending = new Map<string, () => void>();
   let disposed = false;
@@ -294,7 +294,7 @@ function createInProcessElicitationSession(
     callback: createLocalElicitationCallback({
       pending,
       isDisposed: () => disposed,
-    }, owner),
+    }, owner, emitEvent),
     dispose,
   };
 }
@@ -305,15 +305,17 @@ export function resolveManagedElicitation({
   hostedCallback,
   abortSignal,
   owner,
+  emitEvent,
 }: {
   hosted: boolean;
   clientCapabilities?: Record<string, unknown>;
   hostedCallback?: ElicitationCallback;
   abortSignal?: AbortSignal;
   owner: LocalElicitationOwner;
+  emitEvent?: (event: LocalPlaygroundElicitationEvent) => void;
 }) {
   if (hosted) return { clientCapabilities, callback: hostedCallback };
-  const session = createInProcessElicitationSession(owner, abortSignal);
+  const session = createInProcessElicitationSession(owner, abortSignal, emitEvent);
   return {
     clientCapabilities: narrowElicitationToLocalSupport(clientCapabilities),
     callback: session.callback,
@@ -411,19 +413,6 @@ elicitation.use("*", async (c, next) => {
 
 // SSE stream for elicitation events
 elicitation.get("/stream", async (c) => {
-  const rawChatSessionIds = c.req.query("chatSessionIds");
-  let chatSessionIds: Set<string> | undefined;
-  if (rawChatSessionIds !== undefined) {
-    try {
-      const parsed: unknown = JSON.parse(rawChatSessionIds);
-      chatSessionIds =
-        Array.isArray(parsed) && parsed.every((value) => typeof value === "string")
-          ? new Set(parsed)
-          : new Set();
-    } catch {
-      chatSessionIds = new Set();
-    }
-  }
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -446,7 +435,7 @@ elicitation.get("/stream", async (c) => {
       // Initial retry suggestion
       controller.enqueue(encoder.encode(`retry: 1500\n\n`));
 
-      const subscriber = { send, close, ...(chatSessionIds ? { chatSessionIds } : {}) };
+      const subscriber = { send, close };
       elicitationSubscribers.add(subscriber);
 
       // On client disconnect
@@ -505,11 +494,19 @@ elicitation.post("/respond", async (c) => {
     pendingElicitationResponders.delete(requestId);
 
     // Optional: notify completion
-    broadcastElicitation({
-      type: "elicitation_complete",
-      requestId,
-      ...(pendingResponder ? { owner: pendingResponder.owner } : {}),
-    });
+    if (pendingResponder?.emitEvent) {
+      pendingResponder.emitEvent({
+        kind: "completed",
+        requestId,
+        owner: pendingResponder.owner,
+      });
+    } else {
+      broadcastElicitation({
+        type: "elicitation_complete",
+        requestId,
+        ...(pendingResponder ? { owner: pendingResponder.owner } : {}),
+      });
+    }
 
     return c.json({ ok: true });
   } catch (e: any) {

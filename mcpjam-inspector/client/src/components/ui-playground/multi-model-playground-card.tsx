@@ -10,6 +10,7 @@ import { paneDeviceWidth } from "./compare-pane-display";
 import { CompareLaneWorkspace } from "@/components/host-workspace/CompareLaneWorkspace";
 import { OwnedModelAppPortsProvider } from "@/components/host-workspace/OwnedModelApp";
 import { useCompareLaneModelApps } from "@/components/host-workspace/use-compare-lane-model-apps";
+import type { LocalPlaygroundElicitationEvent } from "@/shared/local-playground-elicitation";
 import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import {
   useThreadAppWorkspace,
@@ -67,7 +68,6 @@ import { useCompareCardStatus } from "@/components/chat-v2/compare-card-status";
 import { LiveTraceTimelineEmptyState } from "@/components/evals/live-trace-timeline-empty";
 import { TraceViewer } from "@/components/evals/trace-viewer";
 import { useChatSession } from "@/hooks/use-chat-session";
-import type { TaskElicitationOwner } from "@/lib/apis/mcp-tasks-api";
 import {
   getChatComposerInteractivity,
   useCompareStopRequest,
@@ -299,14 +299,7 @@ interface MultiModelPlaygroundCardProps {
   compareEnterMessages?: UIMessage[];
   addColumnSeed?: { version: number; messages: UIMessage[] } | null;
   onTranscriptSync?: (compareId: string, messages: UIMessage[]) => void;
-  onElicitationOwnerChange?: (
-    compareId: string,
-    owner: TaskElicitationOwner | null,
-  ) => void;
-  onElicitationChatSessionChange?: (
-    compareId: string,
-    chatSessionId: string | null,
-  ) => void;
+  onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /** Called with this card's own session once a turn stops streaming. */
   onTurnSettled?: (
     compareId: string,
@@ -416,8 +409,7 @@ export function MultiModelPlaygroundCard({
   compareEnterMessages = [],
   addColumnSeed = null,
   onTranscriptSync,
-  onElicitationOwnerChange,
-  onElicitationChatSessionChange,
+  onLocalElicitationEvent,
   onTurnSettled,
   hostSnapshot,
   hostCapsResolver,
@@ -629,6 +621,7 @@ export function MultiModelPlaygroundCard({
     selectedModel,
     consumeTurnAborted,
   } = useChatSession({
+    onLocalElicitationEvent,
     pickedModelSelection: selection,
     inheritedEnvironmentModel,
     savedClientConfig: compareKind === "host" ? hostCapsResolver ?? undefined : undefined,
@@ -905,11 +898,6 @@ export function MultiModelPlaygroundCard({
     (message) => message.role === "user" || message.role === "assistant",
   );
 
-  const elicitationOwnerChangeRef = useRef(onElicitationOwnerChange);
-  elicitationOwnerChangeRef.current = onElicitationOwnerChange;
-  const elicitationChatSessionChangeRef = useRef(onElicitationChatSessionChange);
-  elicitationChatSessionChangeRef.current = onElicitationChatSessionChange;
-
   const { sendBlocked: fullscreenChatSendBlocked } =
     getChatComposerInteractivity({
       isStreamingActive: isStreaming,
@@ -917,16 +905,6 @@ export function MultiModelPlaygroundCard({
     });
 
   useEffect(() => {
-    const lastUserMessage = [...messages]
-      .reverse()
-      .find((message) => message.role === "user");
-    onElicitationOwnerChange?.(
-      compareId,
-      lastUserMessage
-        ? { chatSessionId, turnId: lastUserMessage.id, compareId }
-        : null,
-    );
-    onElicitationChatSessionChange?.(compareId, chatSessionId || null);
     if (compareKind === "host" && !messages.length && compareEnterMessages.length) return;
     onTranscriptSync?.(compareId, messages);
   }, [
@@ -936,8 +914,6 @@ export function MultiModelPlaygroundCard({
     compareKind,
     compareEnterMessages,
     onTranscriptSync,
-    onElicitationOwnerChange,
-    onElicitationChatSessionChange,
   ]);
 
   useEffect(() => {
@@ -951,8 +927,6 @@ export function MultiModelPlaygroundCard({
   useEffect(
     () => () => {
       onTurnSettledRef.current?.(compareId, chatSessionId, []);
-      elicitationOwnerChangeRef.current?.(compareId, null);
-      elicitationChatSessionChangeRef.current?.(compareId, null);
     },
     [compareId, chatSessionId],
   );
