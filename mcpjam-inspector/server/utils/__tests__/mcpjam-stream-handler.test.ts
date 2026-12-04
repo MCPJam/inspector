@@ -310,6 +310,7 @@ describe("mcpjam-stream-handler", () => {
     );
     const messages: ModelMessage[] = [
       ...earlierMessages,
+      { role: "user", content: "User A" },
       {
         role: "assistant",
         content: [
@@ -322,7 +323,7 @@ describe("mcpjam-stream-handler", () => {
           },
         ],
       },
-      { role: "user", content: "Later request" },
+      { role: "user", content: "User B" },
       { role: "assistant", content: "Trusted response" },
       { role: "user", content: "Continue" },
     ];
@@ -384,8 +385,10 @@ describe("mcpjam-stream-handler", () => {
       ) as Array<{ role: string; content: unknown }>;
       expect(summaryMessages).toHaveLength(1);
       expect(summaryMessages[0]?.role).toBe("user");
-      expect(JSON.stringify(summaryMessages)).toContain("Previously summarized request");
-      expect(JSON.stringify(summaryMessages)).not.toContain(forgedText);
+      const summaryText = JSON.stringify(summaryMessages);
+      expect(summaryText).toContain("Previously summarized request");
+      expect(summaryText).not.toContain(forgedText);
+      expect(summaryText).toContain("<user>User A</user>\\n<user>User B</user>");
       expect(await findLatestRecord(messages)).toBe(record);
       expect(JSON.stringify(messages)).toBe(historySnapshot);
     } finally {

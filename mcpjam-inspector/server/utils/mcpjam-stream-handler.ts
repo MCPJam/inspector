@@ -5594,7 +5594,7 @@ export async function runChatEngineLoop(
           selectedServers,
           traceTurn.promptMessageStartIndex,
           usesOpenAiResponsesApi(resolvedEndpointPath, extraBodyFields),
-          options.historyPresentation,
+          options.historyPresentation && { ...options.historyPresentation, mergeAdjacentUsers: false },
         ),
     });
   traceTurn.traceparentFor = bindToolTraceContext(
