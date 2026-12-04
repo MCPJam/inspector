@@ -320,6 +320,8 @@ export interface LocalHarnessControllerState {
   /** Only meaningful from a SUCCESSFUL availability response. */
   hostedAvailable: boolean | null;
 
+  /** A first-time setup belongs to the current member, project and client. */
+  beginSetup: () => AbortSignal;
   select: (target: HarnessExecutionTarget) => void;
   refresh: () => void;
   chooseWorkspace: (
@@ -465,15 +467,30 @@ export function useLocalHarnessController(
    * A stored consent can still supply the new project's folder.
    */
   const workspaceScope = useRef(scopeToken);
+  const mountedSetupScope = useRef<typeof scopeToken | null>(null);
+  const setupAbort = useRef<AbortController | null>(null);
   useEffect(() => {
-    if (workspaceScope.current === scopeToken) return;
-    workspaceScope.current = scopeToken;
-    workspaceRef.current = null;
-    setWorkspace(null);
-    // Install attempts are per harness too: an id latched from the previous
-    // harness's install would read every poll of this one's as a superseded
-    // straggler and drop it.
-    observedAttemptRef.current = null;
+    mountedSetupScope.current = scopeToken;
+    if (workspaceScope.current !== scopeToken) {
+      workspaceScope.current = scopeToken;
+      workspaceRef.current = null;
+      setWorkspace(null);
+      // Install attempts are per harness too: an id latched from the previous
+      // harness's install would read every poll of this one's as a superseded
+      // straggler and drop it.
+      observedAttemptRef.current = null;
+    }
+    return () => {
+      mountedSetupScope.current = null;
+      setupAbort.current?.abort();
+      setupAbort.current = null;
+    };
+  }, [scopeToken]);
+  const beginSetup = useCallback(() => {
+    if (mountedSetupScope.current !== scopeToken || currentScope.current !== scopeToken) return AbortSignal.abort();
+    const controller = new AbortController();
+    setupAbort.current = controller;
+    return controller.signal;
   }, [scopeToken]);
 
   const [pendingApproval, setPendingApproval] =
@@ -1160,6 +1177,7 @@ export function useLocalHarnessController(
         : null),
     pendingApproval,
     hostedAvailable,
+    beginSetup,
     select,
     refresh,
     chooseWorkspace,
