@@ -15,6 +15,7 @@ import elicitationRoute, {
 import { createAuthorizedManager } from "../../../routes/web/auth.js";
 import { resolveAndOwnManagedElicitation } from "../managed-elicitation.js";
 import { TurnResources } from "../resources.js";
+import { createManagedMrtrCollectorSelection } from "../managed-mrtr-collector-selection.js";
 import { createHarnessInputHost } from "../../../utils/harness/input-host.js";
 import { forwardingAdmission } from "../../../utils/harness/forwarding/enhanced-admission.js";
 import { createMrtrFixtureHandler } from "../../../../../sdk/tests/support/mrtr-fixture.js";
@@ -515,7 +516,7 @@ describe("authorized managed MRTR configuration over HTTP", () => {
     });
     const signal = new AbortController().signal;
     const formHost = createHarnessInputHost({
-      allowedServerIds: new Set(["form"]),
+      allowedServerIds: new Set(["form", "inline-form"]),
       modes: ["form"],
       handle: handled,
       signal,
@@ -540,8 +541,19 @@ describe("authorized managed MRTR configuration over HTTP", () => {
       },
       owner: { chatSessionId: "managed-mrtr", turnId: "authorized" },
     });
-    const modesByConnection = new Map<string, boolean>();
-    const authorizedIds = ["url", "form", "no-collector"];
+    const managedMrtrCollectors = createManagedMrtrCollectorSelection({
+      model: (serverId) =>
+        serverId === "form" ? formHost.collectMrtrForServer(serverId) : undefined,
+      inlineForm: (serverId) =>
+        serverId === "inline-form"
+          ? formHost.collectMrtrForServer(serverId)
+          : undefined,
+      hosted: (serverId) =>
+        serverId === "url" ? urlHost.collectMrtrForServer(serverId) : undefined,
+      harness: () => undefined,
+      harnessUrlCapable: false,
+    });
+    const authorizedIds = ["url", "form", "inline-form", "no-collector"];
     let authorizationUrl = served.url;
     const responseFor = (ids: string[]) =>
       Response.json({
@@ -608,6 +620,7 @@ describe("authorized managed MRTR configuration over HTTP", () => {
     let nativeManager: MCPClientManager | undefined;
     let optOutManager: MCPClientManager | undefined;
     try {
+      vi.stubEnv("CONVEX_HTTP_URL", "https://convex.test");
       const authorized = await createAuthorizedManager(
         {},
         "bearer",
@@ -622,24 +635,20 @@ describe("authorized managed MRTR configuration over HTTP", () => {
           markMrtrUnsupportedWithoutCollector: true,
           mcpProtocolVersionsByServerId: {
             form: "2026-07-28",
+            "inline-form": "2026-07-28",
             url: "2026-07-28",
             "no-collector": "2026-07-28",
           },
-          mrtrInputCollectorForServer: (serverId, _organizationId, connectionId) => {
-            const collector =
-              serverId === "form"
-                ? formHost.collectMrtrForServer(serverId)
-                : serverId === "url"
-                  ? urlHost.collectMrtrForServer(serverId)
-                  : undefined;
-            if (collector)
-              modesByConnection.set(connectionId ?? serverId, serverId === "url");
-            return collector;
-          },
+          mrtrInputCollectorForServer: managedMrtrCollectors.collectorForServer,
           modernClientCapabilitiesForServer: (serverId, _collector, connectionId) =>
             narrowElicitationToLocalSupport(
-              managed.modernClientCapabilities,
-              { urlCapable: modesByConnection.get(connectionId ?? serverId) === true },
+              managed.modernClientCapabilities ?? managed.clientCapabilities,
+              {
+                urlCapable: managedMrtrCollectors.urlCapableForConnection(
+                  serverId,
+                  connectionId,
+                ),
+              },
             ),
         },
       );
@@ -711,6 +720,10 @@ describe("authorized managed MRTR configuration over HTTP", () => {
         managedManager.getServerConfig("form")?.modernClientCapabilities
           ?.elicitation,
       ).toEqual({ form: {} });
+      expect(
+        managedManager.getServerConfig("inline-form")?.modernClientCapabilities
+          ?.elicitation,
+      ).toEqual({ form: {} });
       expect(managedManager.getServerConfig("url")?.modernClientCapabilities).toMatchObject({
         elicitation: { form: {}, url: {} },
       });
@@ -718,12 +731,22 @@ describe("authorized managed MRTR configuration over HTTP", () => {
         topic: "form-only",
       });
       expect(JSON.stringify(formResult)).toContain("form-answer");
+      const inlineFormResult = await managedManager.executeTool(
+        "inline-form",
+        "confirm",
+        { topic: "inline-form-only" },
+      );
+      expect(JSON.stringify(inlineFormResult)).toContain("form-answer");
       expect(inputRequests).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ serverId: "form", mode: "form" }),
+          expect.objectContaining({ serverId: "inline-form", mode: "form" }),
         ]),
       );
       expect(wireCapabilities.get("form")?.elicitation).toEqual({ form: {} });
+      expect(wireCapabilities.get("inline-form")?.elicitation).toEqual({
+        form: {},
+      });
       await expect(
         managedManager.executeTool("form", "confirm-url", { topic: "unsupported" }),
       ).rejects.toThrow();
@@ -776,6 +799,7 @@ describe("authorized managed MRTR configuration over HTTP", () => {
       await managedManager?.disconnectAllServers();
       await nativeManager?.disconnectAllServers();
       await optOutManager?.disconnectAllServers();
+      vi.unstubAllEnvs();
       vi.unstubAllGlobals();
       await served.close();
       await nativeServed.close();
