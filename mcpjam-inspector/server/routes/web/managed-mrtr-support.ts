@@ -4,6 +4,7 @@ type ManagedMrtrConfig<T extends MCPServerConfig> = T extends MCPServerConfig
   ? Omit<T, "supportsMrtr" | "modernClientCapabilities"> &
       Pick<MCPServerConfig, "supportsMrtr" | "modernClientCapabilities"> & {
         managedMrtrCollectorUnavailable?: true;
+        managedModernCapabilitiesForDiscovery: true;
       }
   : never;
 
@@ -16,13 +17,19 @@ export function withMrtrCollectorSupport(
   config: MCPServerConfig,
   collector: MrtrInputCollector | undefined,
   modernClientCapabilities?: Record<string, unknown>,
-): MCPServerConfig & { managedMrtrCollectorUnavailable?: true } {
+): MCPServerConfig & {
+  managedMrtrCollectorUnavailable?: true;
+  managedModernCapabilitiesForDiscovery: true;
+} {
   if (!collector) {
-    if (config.supportsMrtr === false) return config;
+    if (config.supportsMrtr === false) {
+      return { ...config, managedModernCapabilitiesForDiscovery: true };
+    }
     return {
       ...config,
       supportsMrtr: false,
       managedMrtrCollectorUnavailable: true,
+      managedModernCapabilitiesForDiscovery: true,
     };
   }
   if (
@@ -30,7 +37,7 @@ export function withMrtrCollectorSupport(
     config.modernClientCapabilities ||
     !modernClientCapabilities
   ) {
-    return config;
+    return { ...config, managedModernCapabilitiesForDiscovery: true };
   }
   const effectiveCapabilities = {
     ...(config.clientCapabilities ?? modernClientCapabilities),
@@ -43,5 +50,6 @@ export function withMrtrCollectorSupport(
   return {
     ...config,
     modernClientCapabilities: effectiveCapabilities,
+    managedModernCapabilitiesForDiscovery: true,
   };
 }

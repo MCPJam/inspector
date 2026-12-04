@@ -77,6 +77,7 @@ import {
   authChallengeOperationKey,
   type AuthChallengeRecorder,
 } from "./http-error-fetch.js";
+import { applyManagedDiscoveryCapabilities } from "./managed-discovery-capabilities.js";
 import {
   resolveToolSecuritySchemes,
   type ToolSecuritySchemeResolution,
@@ -3582,6 +3583,8 @@ export class MCPClientManager {
       this.eventStreamTapFor(serverId)
     );
 
+    this.applyManagedModernCapabilitiesForDiscovery(serverId, config, transport);
+
     const stderrDrain = this.createStdioStderrDrain(underlying);
 
     try {
@@ -3597,6 +3600,20 @@ export class MCPClientManager {
 
     state.stdioStderrCleanup = stderrDrain.cleanup;
     return underlying;
+  }
+
+  private applyManagedModernCapabilitiesForDiscovery(
+    serverId: string,
+    config: MCPServerConfig,
+    transport: Transport
+  ): void {
+    if (Reflect.get(config, "managedModernCapabilitiesForDiscovery") !== true) {
+      return;
+    }
+    applyManagedDiscoveryCapabilities(
+      transport,
+      this.buildCapabilities(serverId, config, "modern")
+    );
   }
 
   private async connectViaHttp(
@@ -3760,6 +3777,11 @@ export class MCPClientManager {
         );
         signal?.throwIfAborted();
         state.transport = streamableTransport;
+        this.applyManagedModernCapabilitiesForDiscovery(
+          serverId,
+          config,
+          wrapped
+        );
         await this.awaitWithAbort(
           client.connect(wrapped, {
             signal,
@@ -3948,6 +3970,7 @@ export class MCPClientManager {
       );
       signal?.throwIfAborted();
       state.transport = sseTransport;
+      this.applyManagedModernCapabilitiesForDiscovery(serverId, config, wrapped);
       await this.awaitWithAbort(
         client.connect(wrapped, { timeout, signal }),
         signal
