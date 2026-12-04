@@ -16,6 +16,11 @@ export type CheckRunKind = "checks" | "judge";
 
 export type CheckRunStatus = "running" | "completed" | "failed";
 
+export interface SwarmPartialFinding {
+  criterion?: string;
+  citations: Array<{ section: string; index: number }>;
+}
+
 /**
  * One `chatSessionChecks` row as it arrives over the wire.
  *
@@ -33,6 +38,10 @@ export interface SessionCheckRun {
   runKind?: string;
   status?: string;
   error?: string;
+  swarmPartialFindings?: {
+    outcome: "partial";
+    findings: SwarmPartialFinding[];
+  };
   generation?: number;
   definitionSnapshot?: {
     setKind?: string;
