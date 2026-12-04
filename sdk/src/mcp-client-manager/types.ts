@@ -852,6 +852,8 @@ export interface ExecuteToolRequest {
   metadata?: Record<string, unknown>;
   /** Request options for the tool call */
   request?: ClientRequestOptions;
+  /** Honor the connection's saved tool cancellation policy and await the wire result. */
+  respectCancellationPolicy?: boolean;
   /** Task options for task-augmented tool calls (2025-11-25 legacy wire only) */
   task?: TaskOptions;
   /**

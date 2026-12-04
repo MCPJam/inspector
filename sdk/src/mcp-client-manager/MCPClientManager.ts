@@ -1702,7 +1702,27 @@ export class MCPClientManager {
     options?: ClientRequestOptions | ExecuteToolRequest,
     taskOptions?: TaskOptions
   ) {
-    const request = this.normalizeExecuteToolRequest(options, taskOptions);
+    let request = this.normalizeExecuteToolRequest(options, taskOptions);
+    const stopSignal = request.respectCancellationPolicy
+      ? request.request?.signal
+      : undefined;
+    if (stopSignal) {
+      await this.ensureConnected(serverId, stopSignal);
+      stopSignal.throwIfAborted();
+      if (this.isToolCancellationSuppressed(serverId)) {
+        // Keep the wire request alive until it settles. An owning proxy would
+        // otherwise close its transport on a local rejection, cancelling a
+        // modern tool even though its profile asks to send no cancellation.
+        request = {
+          ...request,
+          request: {
+            ...request.request,
+            signal: undefined,
+            timeout: SUPPRESSED_CANCELLATION_TIMEOUT_MS,
+          },
+        };
+      }
+    }
     const baseCallParams = {
       name: toolName,
       arguments: args,
@@ -1725,7 +1745,8 @@ export class MCPClientManager {
         serverId,
         baseCallParams,
         request,
-        mrtrCollect
+        mrtrCollect,
+        stopSignal
       );
       return (
         this.unwrapCreatedTaskExt(serverId, request, mrtrResult) ?? mrtrResult
@@ -1744,8 +1765,9 @@ export class MCPClientManager {
       // Signal + timeout only: the schema lookup must honor the caller's abort
       // and deadline, but must NOT inherit the call's progress handler (a
       // `tools/list` is not the operation the caller is tracking).
+      const setupSignal = stopSignal ?? signal;
       const schemaLookupOptions = {
-        ...(signal ? { signal } : {}),
+        ...(setupSignal ? { signal: setupSignal } : {}),
         ...(request.request?.timeout !== undefined
           ? { timeout: request.request.timeout }
           : {}),
@@ -1769,6 +1791,7 @@ export class MCPClientManager {
         // `tools/call` result schema rejects (it demands `content`), so the
         // task-augmented call goes through the explicit-schema seam with a
         // permissive schema and is validated by `isCreateTaskResult` below.
+        stopSignal?.throwIfAborted();
         const result = await client.requestWithSchema(
           {
             method: "tools/call",
@@ -1811,6 +1834,7 @@ export class MCPClientManager {
         );
       }
 
+      stopSignal?.throwIfAborted();
       const plainResult = await this.withElicitationTimeoutSuspension(
         serverId,
         mergedOptions,
@@ -5019,6 +5043,7 @@ export class MCPClientManager {
       typeof value === "object" &&
       ("request" in value ||
         "retry" in value ||
+        "respectCancellationPolicy" in value ||
         "allowTaskResult" in value ||
         "metadata" in value)
     );
@@ -5091,13 +5116,15 @@ export class MCPClientManager {
       _meta?: Record<string, unknown>;
     },
     request: ExecuteToolRequest,
-    collect: MrtrInputCollector
+    collect: MrtrInputCollector,
+    stopSignal?: AbortSignal
   ): Promise<CallToolResult> {
     const baseOptions = request.request;
     const retryPolicy = request.retry ?? { retries: 0, retryDelayMs: 0 };
     // The extension declaration depends on the negotiated wire, so the
     // connection must exist before the (immutable) MRTR params are built.
-    await this.ensureConnected(serverId, baseOptions?.signal);
+    const setupSignal = stopSignal ?? baseOptions?.signal;
+    await this.ensureConnected(serverId, setupSignal);
     const mrtrParams = this.withTaskEligibilityDeclaration(
       serverId,
       request,
@@ -5112,7 +5139,7 @@ export class MCPClientManager {
       this.getClientOrThrow(serverId),
       callParams.name,
       {
-        ...(baseOptions?.signal ? { signal: baseOptions.signal } : {}),
+        ...(setupSignal ? { signal: setupSignal } : {}),
         ...(baseOptions?.timeout !== undefined
           ? { timeout: baseOptions.timeout }
           : {}),
@@ -5146,8 +5173,9 @@ export class MCPClientManager {
                 )),
             ...callerHeaders,
           });
-          const send = (headers: Record<string, string>) =>
-            this.withElicitationTimeoutSuspension(
+          const send = (headers: Record<string, string>) => {
+            stopSignal?.throwIfAborted();
+            return this.withElicitationTimeoutSuspension(
               serverId,
               mergedOptions,
               (callOptions) =>
@@ -5167,6 +5195,7 @@ export class MCPClientManager {
                   }
                 ) as Promise<CallToolResult | InputRequiredResult>
             );
+          };
           // Host approval is local waiting, not upstream server time. Start
           // the wire budget only when the gate dispatches this exact leg.
           //
@@ -5574,23 +5603,6 @@ export class MCPClientManager {
     readRequestOptions: { signal?: AbortSignal; timeout?: number } | undefined;
     settle: <T>(promise: Promise<T>) => Promise<T>;
   } {
-    // Resolve the era from what the connection actually negotiated — the same
-    // value the UI reports — falling back to the configured pin before the
-    // handshake has landed. Config-time resolution cannot work for an
-    // unpinned (`"auto"`) host: the era does not exist yet, and guessing one
-    // makes the other era's toggle unreachable.
-    const config = this.registeredServers.get(serverId)?.config;
-    const configPin =
-      config && "mcpProtocolVersion" in config
-        ? config.mcpProtocolVersion
-        : undefined;
-    const negotiated: string | undefined =
-      this.getNegotiatedProtocolVersion(serverId) ??
-      (typeof configPin === "string" ? configPin : undefined);
-    const leaves = override ?? config?.toolCallCancellation;
-    const suppressed =
-      leaves?.[cancellationLeafForVersion(negotiated)] === false;
-
     if (abortSignal === undefined) {
       return {
         requestOptions: undefined,
@@ -5598,7 +5610,7 @@ export class MCPClientManager {
         settle: (promise) => promise,
       };
     }
-    if (!suppressed) {
+    if (!this.isToolCancellationSuppressed(serverId, override)) {
       const passThrough = { signal: abortSignal };
       return {
         requestOptions: passThrough,
@@ -5626,6 +5638,18 @@ export class MCPClientManager {
       readRequestOptions: undefined,
       settle: (promise) => this.awaitWithAbort(promise, abortSignal),
     };
+  }
+
+  private isToolCancellationSuppressed(
+    serverId: string,
+    override?: { legacy?: boolean; modern?: boolean }
+  ): boolean {
+    const config = this.registeredServers.get(serverId)?.config;
+    const pin = config && "mcpProtocolVersion" in config
+      ? config.mcpProtocolVersion
+      : undefined;
+    const version = this.getNegotiatedProtocolVersion(serverId) ?? pin;
+    return (override ?? config?.toolCallCancellation)?.[cancellationLeafForVersion(version)] === false;
   }
 
   /**

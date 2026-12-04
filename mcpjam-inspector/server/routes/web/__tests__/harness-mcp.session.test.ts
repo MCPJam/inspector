@@ -353,25 +353,35 @@ describe("session envelopes on the signed MCP proxy", () => {
     expect(turnRequests).toHaveLength(completedChecks);
   });
 
-  it("aborts the upstream call when the signed proxy client disconnects", async () => {
-    const request = new AbortController();
-    let upstreamSignal: AbortSignal | undefined;
-    mockManager.executeTool.mockImplementationOnce(
-      (_server: string, _tool: string, _args: unknown, options: { request: { signal: AbortSignal } }) =>
-        new Promise((_resolve, reject) => {
-          upstreamSignal = options.request.signal;
-          upstreamSignal.addEventListener("abort", () => reject(upstreamSignal?.reason), {
-            once: true,
-          });
+  it.each(["session", "lease-free"] as const)(
+    "lets the %s JSON tool call finish after the proxy client disconnects",
+    async (binding) => {
+      const request = new AbortController();
+      let finish: () => void;
+      mockManager.executeTool.mockImplementationOnce(
+        () => new Promise((resolve) => {
+          finish = () => resolve({ content: [{ type: "text", text: "done" }] });
         }),
-    );
-    const pending = call(envelope(), "read_file", "srv-a", GRANT, request.signal);
-    await vi.waitFor(() => expect(upstreamSignal?.aborted).toBe(false));
-    request.abort();
-    await pending;
-    expect(upstreamSignal?.aborted).toBe(true);
-    expect(mockManager.executeTool).toHaveBeenCalledOnce();
-  });
+      );
+      const token = binding === "session"
+        ? envelope()
+        : signTestProxyToken({
+            serverId: "srv-a",
+            projectId: "p1",
+            externalId: "user_ext_1",
+            orgId: "org_1",
+          });
+      const grant = binding === "session" ? GRANT : null;
+      const pending = call(token, "read_file", "srv-a", grant, request.signal);
+      await vi.waitFor(() => expect(mockManager.executeTool).toHaveBeenCalledOnce());
+      const options = mockManager.executeTool.mock.calls[0]?.[3];
+      expect(options.respectCancellationPolicy).toBe(true);
+      request.abort();
+      expect(options.request.signal?.aborted ?? false).toBe(false);
+      finish!();
+      expect(await (await pending).text()).toContain("done");
+    },
+  );
 
   it("leaves another lane's call running when a cancel names its request id", async () => {
     let signal: AbortSignal | undefined;

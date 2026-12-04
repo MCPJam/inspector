@@ -632,19 +632,17 @@ async function handle(c: any) {
             return block.response;
           }
         }
+        const isToolCall = body.method === "tools/call";
         const liveness =
-          checkTurn && body.method === "tools/call"
-            ? watchProxyTurn(checkTurn)
-            : undefined;
+          isToolCall && checkTurn ? watchProxyTurn(checkTurn) : undefined;
+        // Tool replies from this bridge are JSON. Losing that HTTP request is
+        // not a legacy cancellation notification or a modern SSE stream close.
         const signal = liveness
-          ? AbortSignal.any([
-              c.req.raw.signal,
-              liveness.signal,
-              ...(call ? [call.signal] : []),
-            ])
+          ? AbortSignal.any([liveness.signal, ...(call ? [call.signal] : [])])
           : call?.signal;
         const dispatch = () => handleJsonRpc(serverId, body, manager, "adapter", {
           ...(signal ? { signal } : {}),
+          respectToolCancellationPolicy: true,
           downstreamProtocolVersion: downstreamProtocolVersionOf(body),
           // This request's manager is still connecting: answer the handshake
           // from the server's real connection, not a stand-in. The listen
