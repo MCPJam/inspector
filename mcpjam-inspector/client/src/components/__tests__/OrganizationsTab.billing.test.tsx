@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { toast } from "sonner";
+import { MemoryRouter } from "react-router";
 import { ConvexError } from "convex/values";
 import { OrganizationsTab } from "../OrganizationsTab";
 import { getCurrentPlanRenewalLine } from "../organization/OrganizationCurrentPlanPanel";
@@ -293,7 +294,13 @@ function renderAutoCheckoutTab(options?: {
     );
   }
 
-  return render(<Harness />);
+  return render(
+    <MemoryRouter
+      initialEntries={["/organizations/org-1/plans?billing_from=pricing_deep_link"]}
+    >
+      <Harness />
+    </MemoryRouter>,
+  );
 }
 
 function getPlanColumn(planName: string): HTMLElement {
@@ -1158,6 +1165,32 @@ describe("OrganizationsTab billing", () => {
     });
   });
 
+  it("shows the comparison toggle once its catalog and billing status are ready", () => {
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({ isLoadingBilling: true }),
+    );
+    const view = render(
+      <OrganizationsTab organizationId="org-1" section="plans" />,
+    );
+    expect(
+      within(screen.getByTestId("compare-plans-card")).queryByRole("radio"),
+    ).not.toBeInTheDocument();
+
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({ billingStatus: billingStatusFixture() }),
+    );
+    view.rerender(<OrganizationsTab organizationId="org-1" section="plans" />);
+    fireEvent.click(
+      within(screen.getByTestId("compare-plans-card")).getByRole("radio", {
+        name: /Monthly/,
+      }),
+    );
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_interval_switched",
+      expect.objectContaining({ billing_interval: "monthly" }),
+    );
+  });
+
   it("reports a fresh impression when the organization changes", async () => {
     mockUseOrganizationQueries.mockReturnValue({
       sortedOrganizations: [
@@ -1187,7 +1220,7 @@ describe("OrganizationsTab billing", () => {
     );
 
     const view = render(
-      <OrganizationsTab organizationId="org-1" section="billing" />,
+      <OrganizationsTab organizationId="org-1" section="plans" />,
     );
     await waitFor(() =>
       expect(
@@ -1197,8 +1230,13 @@ describe("OrganizationsTab billing", () => {
       ).toHaveLength(1),
     );
 
+    fireEvent.click(
+      within(screen.getByTestId("compare-plans-card")).getByRole("radio", {
+        name: /Monthly/,
+      }),
+    );
     view.rerender(
-      <OrganizationsTab organizationId="org-2" section="billing" />,
+      <OrganizationsTab organizationId="org-2" section="plans" />,
     );
     await waitFor(() =>
       expect(
@@ -1206,6 +1244,13 @@ describe("OrganizationsTab billing", () => {
           ([event]) => event === "billing_plans_viewed",
         ),
       ).toHaveLength(2),
+    );
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_interval_shown",
+      expect.objectContaining({
+        organization_id: "org-2",
+        billing_interval: "annual",
+      }),
     );
   });
 
@@ -3306,8 +3351,13 @@ describe("OrganizationsTab billing", () => {
       }),
     );
 
-    render(<OrganizationsTab organizationId="org-1" section="plans" />);
-
+    render(
+      <MemoryRouter
+        initialEntries={["/organizations/org-1/plans?billing_from=sidebar_credits"]}
+      >
+        <OrganizationsTab organizationId="org-1" section="plans" />
+      </MemoryRouter>,
+    );
     fireEvent.click(
       within(getPlanColumn("Pro")).getByRole("button", { name: "Downgrade" }),
     );
@@ -3334,6 +3384,10 @@ describe("OrganizationsTab billing", () => {
     });
     expect(toast.success).toHaveBeenCalledWith(
       "Plan change scheduled for renewal.",
+    );
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_flow_started",
+      expect.objectContaining({ entry_point: "sidebar_credits" }),
     );
   });
 
@@ -3469,6 +3523,18 @@ describe("OrganizationsTab billing", () => {
       ).not.toBeInTheDocument();
     });
     expect(startPlanChange).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(screen.getByTestId("compare-plans-card")).getByRole("radio", {
+        name: /Monthly/,
+      }),
+    );
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_interval_switched",
+      expect.objectContaining({
+        entry_point: "pricing_deep_link",
+        billing_interval: "monthly",
+      }),
+    );
   });
 
   it("opens the plan confirmation only once for the same deep-link intent key", async () => {

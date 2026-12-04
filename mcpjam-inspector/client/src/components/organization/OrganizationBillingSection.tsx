@@ -898,13 +898,15 @@ export function OrganizationBillingSection({
     interval: BillingInterval;
     entryPoint: BillingEntryPoint;
   } | null>(null);
+  const isComparisonReady =
+    Boolean(planCatalog) && !isLoadingBilling && !isLoadingPlanCatalog;
   const trackIntervalSwitch = usePlansIntervalAnalytics({
     interval: billingInterval,
     billingStatus,
     entryPoint,
     organizationId,
     visible: showPlanComparison,
-    ready: Boolean(planCatalog) && !isLoadingBilling && !isLoadingPlanCatalog,
+    ready: isComparisonReady,
   });
 
   // One-shot: consume the flag so a reload doesn't scroll the page again.
@@ -1328,16 +1330,18 @@ export function OrganizationBillingSection({
                           : "Compare Free vs Team"}
                       </CardTitle>
                     </div>
-                    <BillingIntervalToggle
-                      size="sm"
-                      className="shrink-0 self-start sm:self-center"
-                      billingInterval={billingInterval}
-                      onChange={(nextInterval) => {
-                        setBillingInterval(nextInterval);
-                        trackIntervalSwitch(nextInterval);
-                      }}
-                      annualDiscount={compareAnnualDiscount}
-                    />
+                    {isComparisonReady ? (
+                      <BillingIntervalToggle
+                        size="sm"
+                        className="shrink-0 self-start sm:self-center"
+                        billingInterval={billingInterval}
+                        onChange={(nextInterval) => {
+                          setBillingInterval(nextInterval);
+                          trackIntervalSwitch(nextInterval);
+                        }}
+                        annualDiscount={compareAnnualDiscount}
+                      />
+                    ) : null}
                   </div>
                   <p className="mt-2 text-sm text-muted-foreground">
                     {ORG_COMPARE_PLANS_NOTE}

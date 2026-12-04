@@ -157,7 +157,11 @@ interface PendingDowngradeBase {
 type PendingDowngradeConfirmation = PendingDowngradeBase &
   (
     | { targetPlan: "free"; targetBillingInterval: null }
-    | { targetPlan: "pro" | "team"; targetBillingInterval: BillingInterval }
+    | {
+        targetPlan: "pro" | "team";
+        targetBillingInterval: BillingInterval;
+        entryPoint: BillingEntryPoint;
+      }
   );
 
 interface ScheduledBillingChangeCancellationState {
@@ -1517,6 +1521,7 @@ function OrganizationPage({
         setPendingDowngradeConfirmation({
           targetPlan,
           targetBillingInterval,
+          entryPoint,
           currentPlan,
           currentBillingInterval: billingStatus.billingInterval,
         });
@@ -1524,6 +1529,7 @@ function OrganizationPage({
       }
       await handlePlanChange(targetPlan, targetBillingInterval, {
         source: sharedBillingSource,
+        entryPoint,
       });
       return;
     }
@@ -1580,6 +1586,7 @@ function OrganizationPage({
     if (targetPlan !== "free") {
       await handlePlanChange(targetPlan, targetBillingInterval, {
         source: sharedBillingSource,
+        entryPoint: pendingDowngradeConfirmation.entryPoint,
       });
       setPendingDowngradeConfirmation(null);
       return;
@@ -1849,6 +1856,7 @@ function OrganizationPage({
               activeSection === "plans" ? "plans_page" : "billing_page",
             )}
             <OrganizationBillingSection
+              key={organization._id}
               organizationId={organization._id}
               showCredits={activeSection === "billing"}
               showPlanComparison={activeSection === "plans"}

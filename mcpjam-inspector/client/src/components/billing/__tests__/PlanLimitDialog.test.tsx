@@ -31,6 +31,8 @@ const {
     effectivePlan: "free" as string,
     canManageBilling: true,
     isLoadingPrices: false,
+    annualSupported: true,
+    monthlySupported: true,
   },
   recipientsState: {
     current: {
@@ -67,8 +69,8 @@ vi.mock("@/hooks/use-upgrade-checkout", async (importOriginal) => {
       annualPriceLabel: "$30",
       monthlyPriceLabel: "$38",
       annualDiscountPct: 21,
-      annualSupported: true,
-      monthlySupported: true,
+      annualSupported: upgradeState.annualSupported,
+      monthlySupported: upgradeState.monthlySupported,
       teamName: "Team",
       teamEvalIterations: 5000,
       currentPlan: upgradeState.currentPlan,
@@ -121,6 +123,8 @@ beforeEach(() => {
   upgradeState.effectivePlan = "free";
   upgradeState.canManageBilling = true;
   upgradeState.isLoadingPrices = false;
+  upgradeState.annualSupported = true;
+  upgradeState.monthlySupported = true;
   recipientsState.current = { recipients: [], isLoading: false };
   billingState.plan = "free";
   billingState.isLoading = false;
@@ -257,6 +261,20 @@ describe("PlanLimitDialog", () => {
       expect.objectContaining({
         primary_action: "request_owner",
         request_recipient_count: 1,
+      }),
+    );
+  });
+
+  it("reports the supported interval on a monthly-only catalog", () => {
+    upgradeState.annualSupported = false;
+    openEvalLimit();
+    render(<PlanLimitDialog />);
+
+    expect(trackMock).toHaveBeenCalledWith(
+      "plan_limit_dialog_shown",
+      expect.objectContaining({
+        billing_interval: "monthly",
+        annual_supported: false,
       }),
     );
   });

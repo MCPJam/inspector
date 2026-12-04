@@ -8,6 +8,7 @@ const PLANS_REFERRERS = [
   "usage_credits",
   "shared_settings_gate",
   "billing_page",
+  "pricing_deep_link",
 ] as const;
 
 type PlansReferrer = (typeof PLANS_REFERRERS)[number];
@@ -15,7 +16,6 @@ type PlansReferrer = (typeof PLANS_REFERRERS)[number];
 export type BillingEntryPoint =
   | PlansReferrer
   | "plans_page"
-  | "pricing_deep_link"
   | "evals"
   | "native_harness";
 

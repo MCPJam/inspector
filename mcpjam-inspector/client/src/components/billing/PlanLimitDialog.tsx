@@ -4,6 +4,7 @@ import {
   clearUpgradeReturnToken,
   markUpgradeReturnWaited,
   readUpgradeReturnToken,
+  resolveUpgradeInterval,
   UPGRADE_RETURN_ORG_PARAM,
   UPGRADE_RETURN_ORIGIN_PARAM,
   UPGRADE_RETURN_PARAM,
@@ -349,7 +350,13 @@ function PlanLimitWall() {
             ? "request_owner"
             : "none",
       request_recipient_count: requestRecipients.length,
-      billing_interval: showUpgrade ? upgrade.interval : null,
+      billing_interval: showUpgrade
+        ? resolveUpgradeInterval(
+            upgrade.interval,
+            upgrade.annualSupported,
+            upgrade.monthlySupported,
+          )
+        : null,
       annual_supported: upgrade.annualSupported,
       monthly_supported: upgrade.monthlySupported,
     });
