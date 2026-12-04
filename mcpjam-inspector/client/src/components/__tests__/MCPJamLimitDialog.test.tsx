@@ -698,6 +698,64 @@ describe("MCPJamLimitDialog", () => {
     });
   });
 
+  it("asks an invoiced organization's owner to arrange credits with support", () => {
+    authState.user = { id: "user-1" };
+    sortedOrganizationsState.push({ _id: "org_invoiced", myRole: "member" });
+    upgradeState.effectivePlan = "team";
+    upgradeState.canManageBilling = false;
+    useMCPJamLimitDialogStore.setState({
+      isOpen: true,
+      intent: "topup",
+      organizationId: "org_invoiced",
+      recovery: {
+        version: 1,
+        reason: "invoiced_org",
+        action: "ask_admin",
+        actor: "owner_or_admin",
+      },
+    });
+    render(<MCPJamLimitDialog />);
+
+    const draft = decodeURIComponent(
+      screen
+        .getByRole("link", { name: "Request credits" })
+        .getAttribute("href") ?? "",
+    );
+    expect(draft).toContain("Email MCPJam support at founders@mcpjam.com.");
+    expect(draft).not.toContain("Buy credits");
+    expect(draft).not.toContain("Stripe");
+  });
+
+  it("puts the recovery's plan and link in a member's upgrade request", () => {
+    authState.user = { id: "user-1" };
+    sortedOrganizationsState.push({ _id: "org_free", myRole: "member" });
+    const url = "https://app.mcpjam.com/organizations/org_free/plans";
+    useMCPJamLimitDialogStore.setState({
+      isOpen: true,
+      intent: "topup",
+      organizationId: "org_free",
+      recovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "upgrade_plan",
+        actor: "owner_or_admin",
+        plan: "pro",
+        url,
+      },
+    });
+    render(<MCPJamLimitDialog />);
+
+    const draft = decodeURIComponent(
+      screen
+        .getByRole("link", { name: "Request upgrade" })
+        .getAttribute("href") ?? "",
+    );
+    expect(draft).toContain(
+      `This link opens the right page in MCPJam.\n${url}\n`,
+    );
+    expect(draft).toContain("Could you upgrade Acme Robotics to the Pro plan?");
+  });
+
   it("offers only Compare plans for the caller's upgrade step", () => {
     authState.user = { id: "user-1" };
     sortedOrganizationsState.push({ _id: "org_free", myRole: "owner" });

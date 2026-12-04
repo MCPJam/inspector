@@ -78,6 +78,32 @@ const ORG_KEYS_CREDIT_GUIDANCE =
 export const PLAN_CREDIT_GUIDANCE =
   "On Free, upgrade for a larger monthly allowance and access to top-ups. On eligible paid plans, buy shared credits to continue testing.";
 
+const SPEND_BUDGET_REFUSAL_COPY = {
+  title: "Spend budget reached",
+  oneLine: "An owner or admin can raise the spend budget.",
+  likelyCauses: ["This billing period's spend budget is used up."],
+};
+
+/**
+ * What a credit refusal that is not a spent allowance says instead of "Out of
+ * MCPJam credits", by MCPJam's refusal code, lowercased. A spend cap can stop
+ * an organization that still has credits, and a locked wallet is a payment
+ * review, so the credit entry's wording would misstate both.
+ */
+export const CREDIT_REFUSAL_COPY: Readonly<
+  Record<string, Pick<ErrorCatalogEntry, "title" | "oneLine" | "likelyCauses">>
+> = Object.freeze({
+  spend_budget_reached: SPEND_BUDGET_REFUSAL_COPY,
+  // The Inspector's platform client carries the same refusal in `details.reason`.
+  organization_spend_budget_reached: SPEND_BUDGET_REFUSAL_COPY,
+  wallet_locked: {
+    title: "Credit spending paused",
+    oneLine:
+      "MCPJam paused credit spending for this organization while a recent payment is reviewed.",
+    likelyCauses: ["A recent payment is under review."],
+  },
+});
+
 const DOCS_BASE = "/troubleshooting/error-codes";
 
 /**
