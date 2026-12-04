@@ -132,7 +132,7 @@ describe("Playground local elicitation stream", () => {
     expect(mockRespond).toHaveBeenCalledWith(
       requestA.requestId,
       "accept",
-      undefined,
+      {},
       ownerA,
     );
 
