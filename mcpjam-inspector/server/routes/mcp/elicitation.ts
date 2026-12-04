@@ -330,6 +330,7 @@ export function resolveManagedElicitation({
       clientCapabilities,
       modernClientCapabilities: undefined,
       callback: hostedCallback,
+      requestMrtrForm: undefined,
       dispose: undefined,
     };
   }
