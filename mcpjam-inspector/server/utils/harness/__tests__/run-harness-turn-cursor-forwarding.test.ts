@@ -202,7 +202,7 @@ function turn(overrides: Record<string, unknown> = {}) {
 async function record(options: Record<string, unknown>) {
   const onConversationComplete = vi.fn(async () => ({ outcome: "saved" }));
   const onEngineError = vi.fn();
-  const result = await runHarnessTurn(
+  await runHarnessTurn(
     { ...options, onConversationComplete, onEngineError } as never,
     "none",
   );
@@ -210,11 +210,7 @@ async function record(options: Record<string, unknown>) {
   const done = onConversationComplete.mock.calls as unknown as Array<
     [ModelMessage[], { harnessMcpAtTurn?: Record<string, unknown> }]
   >;
-  return {
-    result,
-    messages: done[0]![0],
-    receipt: done[0]![1].harnessMcpAtTurn,
-  };
+  return { messages: done[0]![0], receipt: done[0]![1].harnessMcpAtTurn };
 }
 const configs = () =>
   harnessState.createHarness.mock.calls.map(
@@ -356,6 +352,40 @@ describe("the Cursor CLI on pass-through forwarding", () => {
     expect(new URL(configs()[0]!.mcpServers[KEY]!.url).searchParams.has("native")).toBe(false);
   });
 
+  it("keeps Cursor's native Eval proxy config stable while binding each prompt separately", async () => {
+    const suiteEvalIteration = { ...evalIteration, evalRunId: "run-1" };
+    await record(turn({ ...suiteEvalIteration, chatSessionId: undefined }));
+    await record(turn({ ...suiteEvalIteration, chatSessionId: undefined }));
+
+    const [first, second] = configs();
+    expect(first!.mcpServers).toHaveProperty(KEY);
+    expect(toAcpMcpServers(second!)).toEqual(toAcpMcpServers(first!));
+    const entry = first!.mcpServers[KEY]!;
+    expect(unsealHarnessProxyToken(entry.headers!["X-MCPJam-Proxy-Token"], "srv-a"))
+      .toMatchObject({
+        session: true,
+        harnessEvidence: { captureEnabled: true, gradingSource: "evidence" },
+      });
+
+    const binds = posted("/web/harness/session-state/bind-turn");
+    expect(binds).toHaveLength(2);
+    expect(binds[0]).toMatchObject({
+      projectId: "p1",
+      harnessId: "cursor",
+      ownerType: "eval-case",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "run-1",
+      evalHostConfigId: "host-config-1",
+      evalSandboxRowId: "sandbox-row-1",
+      evalSandboxId: "sandbox-1",
+      modelId: "cursor/auto",
+      servers: [expect.objectContaining({ serverId: "srv-a", policyDigest: expect.any(String) })],
+    });
+    expect(binds[0]!.turnId).not.toBe(binds[1]!.turnId);
+    expect(binds[0]!.leaseId).not.toBe(binds[1]!.leaseId);
+  });
+
   it.each([
     ["eval iteration", evalIteration],
     ["journey run", { sourceType: "swarm", journeyRunId: "journey-run-1" }],
@@ -367,27 +397,6 @@ describe("the Cursor CLI on pass-through forwarding", () => {
       profile: "client",
       reasons: [reason],
     });
-    expect(posted("/web/harness/forwarding/start")).toHaveLength(0);
-  });
-
-  it.each([
-    ["Quick", { ...evalIteration }],
-    ["saved Suite", { ...evalIteration, evalRunId: "run-1" }],
-  ])("keeps a hosted Cursor %s first prompt on main's per-turn proxy path", async (_surface, overrides) => {
-    const { result } = await record(
-      turn({ ...overrides, chatSessionId: undefined }),
-    );
-
-    expect(result.aborted).toBe(false);
-    expect(result.messageHistory.at(-1)).toMatchObject({
-      role: "assistant",
-      content: expect.arrayContaining([
-        expect.objectContaining({ type: "text", text: "done" }),
-      ]),
-    });
-    expect(configs()).toHaveLength(1);
-    expect(configs()[0]!.mcpServers).toHaveProperty(KEY);
-    expect(posted("/web/harness/session-state/bind-turn")).toHaveLength(0);
     expect(posted("/web/harness/forwarding/start")).toHaveLength(0);
   });
 

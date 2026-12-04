@@ -138,92 +138,73 @@ describe("organization Eval checkpoint ownership", () => {
   });
 });
 
-describe("Cursor Eval keeps legacy per-turn execution", () => {
+describe("Cursor Eval native session continuity", () => {
   it.each([
     ["Quick", undefined],
     ["saved Suite", "run-1"],
-  ])("runs a hosted %s first prompt without native Eval checkpoint ownership", async (_surface, evalRunId) => {
+  ])("carries the hosted %s checkpoint and gives the engine only the latest prompt", async (_surface, evalRunId) => {
     commitHarnessSessionStateMock.mockClear();
-    runAssistantTurnMock.mockImplementationOnce(async (options) =>
-      completedAssistantTurnResult(options),
-    );
-
-    const outcome = await driveHostedEvalTurn(
-      baseParams({
-        projectId: "project-1",
-        harness: "cursor",
-        evalIterationId: "iteration-1",
-        evalExecutionAttemptId: "attempt-1",
-        ...(evalRunId ? { evalRunId } : {}),
-        evalHostConfigId: "host-config-1",
-        harnessSandboxBinding: { sandboxRowId: "row-1", sandboxId: "sandbox-1" },
-      }),
-    );
-
-    expect(outcome.kind).toBe("completed");
-    expect(runAssistantTurnMock.mock.calls.at(-1)?.[0]).toMatchObject({
-      sourceType: "eval",
-      evalRequireResume: false,
-    });
-    expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
-  });
-
-  it("does not require Cursor native resume when the attempt already has a checkpoint marker", async () => {
-    commitHarnessSessionStateMock.mockClear();
-    runAssistantTurnMock.mockImplementationOnce(async (options) =>
-      completedAssistantTurnResult(options),
-    );
+    runAssistantTurnMock.mockClear();
     const params = baseParams({
       projectId: "project-1",
       harness: "cursor",
+      modelId: "cursor/composer-2.5",
       evalIterationId: "iteration-1",
       evalExecutionAttemptId: "attempt-1",
+      ...(evalRunId ? { evalRunId } : {}),
       evalHostConfigId: "host-config-1",
       harnessSandboxBinding: { sandboxRowId: "row-1", sandboxId: "sandbox-1" },
+      prompt: "first prompt",
     });
-    params.acc.committedNativeCheckpointAttemptId = "attempt-1";
-
-    const outcome = await driveHostedEvalTurn(params);
-
-    expect(outcome.kind).toBe("completed");
-    expect(runAssistantTurnMock.mock.calls.at(-1)?.[0]).toMatchObject({
-      sourceType: "eval",
-      evalRequireResume: false,
-    });
-    expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
-  });
-
-  it("preserves accumulated history while Cursor continuity is deferred", async () => {
-    commitHarnessSessionStateMock.mockClear();
-    runAssistantTurnMock.mockImplementationOnce(async (options) =>
-      completedAssistantTurnResult(options),
-    );
-    const params = baseParams({
+    const owner = {
+      ownerType: "eval-case",
       projectId: "project-1",
-      harness: "cursor",
+      harnessId: "cursor",
+      modelId: "cursor/composer-2.5",
       evalIterationId: "iteration-1",
       evalExecutionAttemptId: "attempt-1",
-      evalRunId: "run-1",
+      ...(evalRunId ? { evalRunId } : {}),
       evalHostConfigId: "host-config-1",
-      harnessSandboxBinding: { sandboxRowId: "row-1", sandboxId: "sandbox-1" },
-      promptIndex: 1,
-      prompt: "second prompt",
-    });
-    const priorHistory = [
-      { role: "user" as const, content: "first prompt" },
-      { role: "assistant" as const, content: "first answer" },
-    ];
-    params.acc.messageHistory.push(...priorHistory);
+      evalSandboxRowId: "row-1",
+      evalSandboxId: "sandbox-1",
+    } as const;
+    for (const turn of [
+      { promptIndex: 0, prompt: "first prompt", leaseId: "lease-1" },
+      { promptIndex: 1, prompt: "second prompt", leaseId: "lease-2" },
+    ]) {
+      const checkpoint: EvalHarnessSessionCommitPayload = {
+        ...owner,
+        leaseId: turn.leaseId,
+        expectedStateVersion: turn.promptIndex,
+        harnessSessionId: "session-1",
+        resumeState: { type: "resume-session" },
+        computerId: "row-1",
+        runtimeFingerprint: "fingerprint-1",
+      };
+      runAssistantTurnMock.mockImplementationOnce(async (options) => ({
+        ...completedAssistantTurnResult(options),
+        harnessSessionCommit: checkpoint,
+      }));
 
-    const outcome = await driveHostedEvalTurn(params);
+      const outcome = await driveHostedEvalTurn({
+        ...params, promptIndex: turn.promptIndex, prompt: turn.prompt,
+      });
 
-    expect(outcome.kind).toBe("completed");
-    expect(runAssistantTurnMock.mock.calls[0]?.[0]).toMatchObject({
-      sourceType: "eval",
-      evalRequireResume: false,
-      messages: [...priorHistory, { role: "user", content: "second prompt" }],
-    });
-    expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
+      expect(outcome.kind).toBe("completed");
+      expect(runAssistantTurnMock).toHaveBeenNthCalledWith(turn.promptIndex + 1,
+        expect.objectContaining({
+          sourceType: "eval",
+          evalRequireResume: turn.promptIndex === 1,
+          messages: [{ role: "user", content: turn.prompt }],
+        }),
+      );
+      expect(commitHarnessSessionStateMock).toHaveBeenNthCalledWith(turn.promptIndex + 1,
+        expect.objectContaining({ owner, leaseId: turn.leaseId }),
+      );
+    }
+    expect(params.acc.traceMessageHistory.map((message) =>
+      params.acc.traceMessagePromptIndices?.get(message),
+    )).toEqual([0, 0, 1, 1]);
   });
 });
 
