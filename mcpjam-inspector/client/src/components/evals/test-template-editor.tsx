@@ -1212,7 +1212,7 @@ export function TestTemplateEditor({
     finish: finishCompareRunRequest,
     invalidate: invalidateCompareRunRequests,
     isCurrent: isCurrentCompareRunRequest,
-    isPending: isCompareRunRequestPending,
+    ownedController: getOwnedCompareRunController,
     stop: stopCompareRunRequest,
     wasStopped: wasCompareRequestStopped,
   } = useCompareRunRequestOwnership();
@@ -1248,17 +1248,21 @@ export function TestTemplateEditor({
       selectedModelValues,
     ],
   );
-  const isRunningCompare = Object.values(compareRunRecords).some((record) => {
-    const compareRunId = record.quickRunCompareRunId;
-    if (
-      record.status !== "running" ||
-      !compareRunId ||
-      !isDisplayedCompareRecord(record)
-    ) {
-      return false;
-    }
-    return isCompareRunRequestPending(compareRunId, record.modelValue);
-  });
+  const canStopCompareRow = useCallback(
+    (record: CompareRunRecord) => {
+      const { quickRunCompareRunId, modelValue, attemptId } = record;
+      return Boolean(
+        record.status === "running" &&
+        quickRunCompareRunId &&
+        attemptId &&
+        isDisplayedCompareRecord(record) &&
+          getOwnedCompareRunController(quickRunCompareRunId, modelValue, attemptId),
+      );
+    },
+    [getOwnedCompareRunController, isDisplayedCompareRecord],
+  );
+  const isRunningCompare =
+    Object.values(compareRunRecords).some(canStopCompareRow);
   const initializedSelectionCaseRef = useRef<string | null>(null);
   // The route-anchor iteration id we've already opened as a replay. Guards the
   // deep-link effect so it opens the snapshot once per anchor — without it,
@@ -4056,6 +4060,7 @@ export function TestTemplateEditor({
           const abortController = createCompareRunController(
             requestKey,
             myGen,
+            attemptIdByModel.get(modelValue)!,
           );
 
           try {
@@ -6034,9 +6039,7 @@ export function TestTemplateEditor({
                       <RunColumn
                         record={workspaceLiveRecord}
                         testCase={currentTestCase}
-                        retryDisabledReason={retryOutOfCreditsReason(
-                          workspaceLiveRecord.modelValue,
-                        )}
+                        retryDisabledReason={retryDisabledReasonForRow(workspaceLiveRecord)}
                         authoredSteps={editForm?.steps ?? currentSteps}
                         trialChainSlot={trialChainSlotFor(
                           workspaceLiveRecord.iteration ?? null,
@@ -6060,7 +6063,9 @@ export function TestTemplateEditor({
                           )
                         }
                         onRetry={() => void handleRunCompare({ retry: workspaceLiveRecord })}
-                        onStop={() => stopCompareRow(workspaceLiveRecord)}
+                        onStop={canStopCompareRow(workspaceLiveRecord)
+                          ? () => stopCompareRow(workspaceLiveRecord)
+                          : undefined}
                         baselineHostStyle={hostConfigBaseline?.hostStyle}
                         syncedStepId={syncedStepId}
                         onSyncStep={setSyncedStepId}
@@ -6404,9 +6409,7 @@ export function TestTemplateEditor({
                         <RunColumn
                           record={previewRecord}
                           testCase={currentTestCase}
-                          retryDisabledReason={retryOutOfCreditsReason(
-                            previewRecord.modelValue,
-                          )}
+                          retryDisabledReason={retryDisabledReasonForRow(previewRecord)}
                           authoredSteps={editForm?.steps ?? currentSteps}
                           trialChainSlot={trialChainSlotFor(
                             previewRecord.iteration ?? null,
@@ -6428,7 +6431,9 @@ export function TestTemplateEditor({
                             )
                           }
                           onRetry={() => void handleRunCompare({ retry: previewRecord })}
-                          onStop={() => stopCompareRow(previewRecord)}
+                          onStop={canStopCompareRow(previewRecord)
+                            ? () => stopCompareRow(previewRecord)
+                            : undefined}
                           baselineHostStyle={hostConfigBaseline?.hostStyle}
                           syncedStepId={syncedStepId}
                           onSyncStep={setSyncedStepId}
@@ -6661,9 +6666,7 @@ export function TestTemplateEditor({
                       <RunColumn
                         record={record}
                         testCase={currentTestCase}
-                        retryDisabledReason={retryOutOfCreditsReason(
-                          record.modelValue,
-                        )}
+                        retryDisabledReason={retryDisabledReasonForRow(record)}
                         authoredSteps={editForm?.steps ?? currentSteps}
                         serverNames={connectedServerList}
                         projectId={projectId}
@@ -6678,7 +6681,9 @@ export function TestTemplateEditor({
                           handleRunColumnTabChange(record.modelValue, tab)
                         }
                         onRetry={() => void handleRunCompare({ retry: record })}
-                        onStop={() => stopCompareRow(record)}
+                        onStop={canStopCompareRow(record)
+                          ? () => stopCompareRow(record)
+                          : undefined}
                         baselineHostStyle={hostConfigBaseline?.hostStyle}
                         syncedStepId={syncedStepId}
                         onSyncStep={setSyncedStepId}
@@ -6769,8 +6774,8 @@ function RunColumn({
   activeTab: RunColumnTab;
   onTabChange: (tab: RunColumnTab) => void;
   onRetry: () => void;
-  onStop: () => void;
-  /** Why Retry is off: its model is out of credits. */
+  onStop?: () => void;
+  /** Why this result cannot be retried. */
   retryDisabledReason?: string | null;
   /** Left↔right Steps sync (shared with the editor's step list). */
   syncedStepId?: string | null;
@@ -7305,16 +7310,18 @@ function RunColumn({
             <>
               {/* Continue in Chat is temporarily hidden while guest playground testing is in progress. */}
               {record.status === "running" ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 shrink-0 px-2 text-[11px]"
-                  onClick={onStop}
-                >
-                  <Square className="mr-1 h-3 w-3" />
-                  Stop
-                </Button>
+                onStop && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 shrink-0 px-2 text-[11px]"
+                    onClick={onStop}
+                  >
+                    <Square className="mr-1 h-3 w-3" />
+                    Stop
+                  </Button>
+                )
               ) : (
                 <DisabledReasonTooltip
                   reason={retryDisabledReason}
