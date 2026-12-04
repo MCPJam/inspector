@@ -159,7 +159,7 @@ describe("ConformanceRunInCi", () => {
     ).toBe(null);
   });
 
-  it("is available for an Auto server that connected without signing in", () => {
+  it("is unavailable for an Auto server, which may have signed in with OAuth", () => {
     expect(
       conformanceCiTarget(
         {
@@ -168,7 +168,7 @@ describe("ConformanceRunInCi", () => {
           useOAuth: true,
         } as ServerWithName,
         ["protocol"],
-      )?.tokenHeader,
+      ),
     ).toBe(null);
   });
 
