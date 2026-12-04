@@ -13,9 +13,11 @@ export const PROTOCOL_CHECK_FEATURES = {
   ],
   ping: ["request-control.ping"],
   "logging-set-level": ["request-control.logging-set-level"],
+  "logging-capability-declared": ["request-control.logging"],
   // Sends ref/prompt when the server has prompts, else ref/resource, and only
   // grades the values array, so a pass says nothing about which reference.
   "completion-complete": ["completion.result-shape"],
+  "completions-capability-declared": ["completion.capability"],
   // Grades the advertised capability set against the lists; the handshake
   // that carries the capabilities is the row it reflects on.
   "capabilities-consistent": [
@@ -30,9 +32,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
-  "localhost-host-valid-accepted": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
-  "server-accepts-multiple-post-streams": ["transport.streamable-http"],
   "server-sse-streams-functional": ["transport.streamable-http"],
   "notification-post-accepted": ["transport.streamable-http"],
   // A 405 passes too, so a pass shows a compliant endpoint, not a GET stream.
@@ -47,6 +47,10 @@ export const PROTOCOL_CHECK_FEATURES = {
     "lifecycle.server-discover",
     "lifecycle.supported-versions",
   ],
+  // Grades whichever of the three lists are declared, so a pass cannot tie to
+  // one list row; like capabilities-consistent, which graded it before, it
+  // reflects on the discovery that carries the declaration.
+  "modern-declared-list-answered": ["lifecycle.server-discover"],
   "modern-result-type-present": ["tool-results.result-type"],
   "modern-cacheable-result-hints": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-coverage": ["caching.ttl-ms", "caching.cache-scope"],
@@ -68,7 +72,6 @@ export const PROTOCOL_CHECK_FEATURES = {
     "lifecycle.missing-client-capability-error",
     "mrtr.declared-capabilities-only",
   ],
-  "modern-no-session-id": ["transport-behavior.stateless-sessions"],
   // A pass means several removed methods are gone; no single row owns that,
   // and mapping it to a removed feature would mark the feature supported.
   "modern-removed-methods-not-found": "excluded",
@@ -77,18 +80,15 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-tool-output-schema-conformant": [
     "tool-results.output-schema-conformance",
   ],
-  // Fails on logs without a requested level and needs the supplied tool to log
-  // when asked, so a pass shows both the messages and the per-request level.
-  "modern-logs-require-log-level": [
-    "request-control.log-messages",
-    "request-control.per-request-log-level",
-  ],
+  // Fails only on logs without a requested level. A server that never logs
+  // passes too (sending logs is a MAY), so a pass shows neither the messages
+  // nor the per-request level.
+  "modern-logs-require-log-level": "excluded",
   "modern-subscription-ack-precedes-notifications": [
     "subscriptions.listen",
     "subscriptions.acknowledged",
   ],
   "modern-subscription-filter-and-tagging": ["subscriptions.subscription-id"],
-  "modern-subscription-graceful-close": ["subscriptions.stream-end"],
   // Grades every message the run saw against the revision's schema; a failure
   // can come from any method, so it is not evidence for one feature.
   "wire-schema-valid": "excluded",

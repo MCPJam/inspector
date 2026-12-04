@@ -7,6 +7,7 @@ import {
   WIRE_PERSONA,
 } from "./swarm-findings-wire-fixtures";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -14,7 +15,7 @@ import type {
   SwarmOverviewRun,
   SwarmWaveSignals,
 } from "@/lib/swarm-api";
-import { groupRunsIntoSwarmWaves } from "../swarm-overview-panel";
+import { swarmRunViewOf, waveOf } from "./swarm-run-fixtures";
 import {
   isLaunchFailuresUnavailable,
   SwarmFindingsTab,
@@ -65,7 +66,7 @@ const landedRun = run({
   goalScoreSummary: { gradedCount: 4, passedCount: 4, avgScore: 1 },
 });
 
-const overview: SwarmOverview = {
+const overview: Omit<SwarmOverview, "swarmRuns"> = {
   runs: [failingRun, landedRun],
   runsConsidered: 2,
   goalCompletion: {
@@ -125,11 +126,17 @@ vi.mock("@/hooks/useUsageInsights", () => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (name: string, args: unknown) => {
+  useQuery: (query: string | FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
+    const name = typeof query === "string" ? query : getFunctionName(query);
     switch (name) {
       case "journeyRuns:getSwarmOverview":
-        return overview;
+        return { ...overview, swarmRuns: [] };
+      case "swarmRuns:getSwarmRun":
+        return swarmRunViewOf(
+          overview.runs,
+          (args as { swarmRunId: string }).swarmRunId,
+        );
       case "swarmWaveInsights:getWaveSignals":
         return waveSignals;
       case "journeyRuns:listRunLaunchFailures":
@@ -200,7 +207,7 @@ function renderDetail() {
 }
 
 function wave() {
-  return groupRunsIntoSwarmWaves(overview.runs)[0]!;
+  return waveOf(overview.runs);
 }
 
 beforeEach(() => {
@@ -270,7 +277,7 @@ describe("SwarmFindingsTab", () => {
 
     // Personas sort by name, so "Ada" lands ahead of both — the old
     // index-keyed selection would have jumped to Jonah's neighbor.
-    const withAda = groupRunsIntoSwarmWaves([
+    const withAda = waveOf([
       ...overview.runs,
       run({
         runId: "run-3",
@@ -278,7 +285,7 @@ describe("SwarmFindingsTab", () => {
         journeyName: "Invite a teammate",
         personaName: "Ada First",
       }),
-    ])[0]!;
+    ]);
     rerender(
       <SwarmFindingsTab
         wave={withAda}
@@ -461,7 +468,7 @@ describe("SwarmFindingsTab", () => {
     });
     render(
       <SwarmFindingsTab
-        wave={groupRunsIntoSwarmWaves([oneSession])[0]!}
+        wave={waveOf([oneSession])}
         waveSignals={waveSignals}
         personas={personas}
         onOpenSession={onOpenSession}
@@ -488,7 +495,7 @@ describe("SwarmFindingsTab", () => {
     });
     render(
       <SwarmFindingsTab
-        wave={groupRunsIntoSwarmWaves([noSessions])[0]!}
+        wave={waveOf([noSessions])}
         waveSignals={waveSignals}
         personas={personas}
         onOpenSession={vi.fn()}
@@ -513,7 +520,7 @@ describe("SwarmFindingsTab", () => {
     });
     render(
       <SwarmFindingsTab
-        wave={groupRunsIntoSwarmWaves([legacy as SwarmOverviewRun])[0]!}
+        wave={waveOf([legacy as SwarmOverviewRun])}
         waveSignals={null}
         personas={personas}
       />,
@@ -530,7 +537,7 @@ describe("SwarmFindingsTab", () => {
     });
     render(
       <SwarmFindingsTab
-        wave={groupRunsIntoSwarmWaves(legacyRuns)[0]!}
+        wave={waveOf(legacyRuns)}
         waveSignals={null}
         personas={personas}
       />,
@@ -642,7 +649,7 @@ describe("SwarmFindingsTab", () => {
     ];
     render(
       <SwarmFindingsTab
-        wave={groupRunsIntoSwarmWaves(deadRuns)[0]!}
+        wave={waveOf(deadRuns)}
         waveSignals={{ ...waveSignals, candidates: [] }}
         personas={personas}
         generatedSummary="The server handled every request cleanly."
@@ -666,12 +673,12 @@ describe("SwarmFindingsTab", () => {
    */
   describe("why sessions didn't run", () => {
     const deadWave = () =>
-      groupRunsIntoSwarmWaves([
+      waveOf([
         run({
           report: neverStartedReport(3),
           summary: { total: 3, succeeded: 0, failed: 3, rateLimited: 0 },
         }),
-      ])[0]!;
+      ]);
 
     it("names the refusal the attempts recorded", () => {
       launchFailuresState.value = [
@@ -702,7 +709,8 @@ describe("SwarmFindingsTab", () => {
         expect(args).toEqual({ journeyRunIds: ["run-1"] });
       const reason = screen.getByTestId("findings-launch-reason");
       expect(reason).toHaveTextContent("Why sessions didn't run");
-      expect(reason).toHaveTextContent(/invalid identity/i);
+      expect(reason).toHaveTextContent("Try running the session again.");
+      expect(reason).not.toHaveTextContent("invalid identity");
       // The count stays where it was.
       expect(screen.getByTestId("findings-headline").textContent).toContain(
         "3 of 3 sessions failed to launch.",
@@ -730,22 +738,22 @@ describe("SwarmFindingsTab", () => {
         sessionsTotal: 3,
         reasons: [
           {
-            errorCode: "session_failed",
-            errorMessage: `Persona turn failed for ${runId}: 400 invalid identity`,
+            errorCode: "prerequisites_unavailable",
+            errorMessage: `Setup stopped the targets for ${runId}.`,
             count: 3,
           },
         ],
       },
     ];
     const deadWaveOf = (runId: string) =>
-      groupRunsIntoSwarmWaves([
+      waveOf([
         run({
           runId,
           journeyRefId: `journey-${runId}`,
           report: neverStartedReport(3),
           summary: { total: 3, succeeded: 0, failed: 3, rateLimited: 0 },
         }),
-      ])[0]!;
+      ]);
     const renderTab = (w: ReturnType<typeof deadWaveOf>) => (
       <SwarmFindingsTab
         wave={w}
@@ -890,7 +898,7 @@ describe("SwarmFindingsTab", () => {
 
       expect(launchFailuresState.calls.length).toBeGreaterThan(0);
       expect(screen.getByTestId("findings-launch-reason")).toHaveTextContent(
-        /invalid identity/i,
+        "Setup stopped the targets for run-1.",
       );
     });
 
@@ -925,7 +933,7 @@ describe("SwarmRunDetail findings wiring", () => {
       within(nav).getByRole("button", { name: "Findings" }),
     ).toBeInTheDocument();
     expect(screen.getByTestId("swarm-findings-tab")).toBeInTheDocument();
-    expect(screen.getByTestId("swarm-run-detail-state")).toBeInTheDocument();
+    expect(screen.queryByTestId("swarm-run-detail-state")).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("stub-insights-workbench"),
     ).not.toBeInTheDocument();
@@ -934,7 +942,6 @@ describe("SwarmRunDetail findings wiring", () => {
   it("still lands on Findings by default", () => {
     renderDetail();
     expect(screen.getByTestId("swarm-findings-tab")).toBeInTheDocument();
-    expect(screen.getByTestId("swarm-run-detail-state")).toBeInTheDocument();
     expect(
       screen.queryByTestId("stub-insights-workbench"),
     ).not.toBeInTheDocument();

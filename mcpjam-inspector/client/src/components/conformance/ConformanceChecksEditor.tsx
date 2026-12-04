@@ -8,6 +8,7 @@ import {
   type ProtocolVersionPin,
 } from "@/hooks/use-conformance-run";
 import {
+  LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   probeInputStatus,
   PROBE_KEYS,
@@ -19,6 +20,15 @@ import {
 } from "@/hooks/use-conformance-probes";
 import { ConformanceCheckPicker } from "./ConformanceCheckPicker";
 import { ProbeCheckExtra, useProbeTools } from "./ConformanceProbeField";
+import {
+  INSUFFICIENT_SCOPE_CHECK,
+  InsufficientScopeField,
+} from "./InsufficientScopeField";
+import { OAUTH_CATALOG } from "./conformance-catalogs";
+
+const OAUTH_CHECK_TITLE = OAUTH_CATALOG.find(
+  (entry) => entry.id === INSUFFICIENT_SCOPE_CHECK,
+)?.title;
 import { acceptsToolArguments } from "./conformance-tool-input";
 
 /** One editor for setup drafts and server defaults. */
@@ -67,7 +77,7 @@ export function ConformanceChecksEditor({
       ),
     [probes, probeTools.tools],
   );
-  // The advice's own log tool counts only while the logging check is picked.
+  // The advice's own log tool counts only while a logging check is picked.
   const usedProbes = protocolProbesFor(probes, selection.protocol);
   const overrideFor = (checkId: string) =>
     isTasksToolCheck(checkId)
@@ -92,6 +102,10 @@ export function ConformanceChecksEditor({
   // own report.
   const blocking = Object.entries(probeValid).flatMap(([report, ok]) => {
     if (ok) return [];
+    // OAuth runs every check as one flow, so its field counts whenever the
+    // suite runs.
+    if (report === INSUFFICIENT_SCOPE_CHECK)
+      return selection.oauth !== false ? [report] : [];
     const at = report.indexOf("|");
     if (at < 0)
       return taskProbePartIsSelected(report, probes, selection.tasks)
@@ -136,6 +150,13 @@ export function ConformanceChecksEditor({
     noOutputSchemas &&
     !probes.toolCallProbe &&
     probeKeyFor(checkId) === "toolCallProbe";
+  // A connected server's tools are on their way: the first render is "idle"
+  // before the fetch starts. Until they land, a check's input status (a task
+  // tool picked automatically, an output check that does not apply) is a
+  // guess that would move the counts.
+  const inputsSettling =
+    probeServer?.connectionStatus === "connected" &&
+    (probeTools.status === "idle" || probeTools.status === "loading");
   const valid = blocking.length === 0;
   useEffect(() => {
     onValidChange(valid);
@@ -153,8 +174,8 @@ export function ConformanceChecksEditor({
             tools={probeTools}
             probes={probes}
             onChange={onProbesChange}
-            onValidChange={(valid) =>
-              setProbeValid((prev) => ({ ...prev, tasksProbe: valid }))
+            onValidChange={(part, valid) =>
+              setProbeValid((prev) => ({ ...prev, [part]: valid }))
             }
           />
         ) : null
@@ -198,6 +219,33 @@ export function ConformanceChecksEditor({
             }
           : undefined
       }
+      renderOAuthCheckExtra={
+        // OAuth runs every check as one flow, so the field shows whenever
+        // the suite runs, picked or not.
+        probeServer && isHttpServer(probeServer)
+          ? (checkId, opened) =>
+              checkId === INSUFFICIENT_SCOPE_CHECK &&
+              (selection.oauth !== false || opened) ? (
+                <InsufficientScopeField
+                  tools={probeTools}
+                  probe={probes.insufficientScopeProbe}
+                  checkTitle={OAUTH_CHECK_TITLE}
+                  onChange={(next) => {
+                    const all = { ...probes };
+                    if (next) all.insufficientScopeProbe = next;
+                    else delete all.insufficientScopeProbe;
+                    onProbesChange(all);
+                  }}
+                  onValidChange={(valid) =>
+                    setProbeValid((prev) => ({
+                      ...prev,
+                      [INSUFFICIENT_SCOPE_CHECK]: valid,
+                    }))
+                  }
+                />
+              ) : null
+          : undefined
+      }
       checkInputStatus={(suite, checkId) => {
         if (suite === "protocol" && protocolProbes) {
           return outputCheckNotApplicable(suite, checkId)
@@ -221,6 +269,15 @@ export function ConformanceChecksEditor({
         }
         return undefined;
       }}
+      allowMissingDeselect={(suite, checkId) =>
+        suite === "protocol" &&
+        checkId === LOGGING_CAPABILITY_CHECK &&
+        Boolean(
+          probes.loggingCapabilityProbe &&
+            !probes.loggingCapabilityProbe.toolName.trim(),
+        )
+      }
+      inputsSettling={inputsSettling}
       checkNotApplicable={(suite, checkId) =>
         outputCheckNotApplicable(suite, checkId)
           ? "No tool on this server declares an output schema, so this check does not apply."

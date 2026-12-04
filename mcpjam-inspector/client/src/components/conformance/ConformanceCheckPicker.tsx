@@ -7,10 +7,11 @@
  * flow, so its checks follow the suite's checkbox. The protocol suite's
  * advice (no points) can be listed under its checks and picked the same way.
  *
- * A check still missing its input shows unchecked, locked while picked. The
- * pick is kept: the run still sends it, so the result says it was not run for
- * want of input, and it runs once the input is set. A suite's box is checked
- * only with every check picked.
+ * A check still missing its input usually shows unchecked and locked while
+ * picked; its editor can instead leave the row checked so it can be deselected.
+ * A suite's box toggles between every check and none: it shows a dash while
+ * every check is picked but some wait on input, and selecting all shakes the
+ * needs-input tag as it appears, to point at what is left.
  */
 
 import { useState, type ReactNode } from "react";
@@ -205,8 +206,11 @@ export function ConformanceCheckPicker({
   showAdvice = false,
   renderCheckExtra,
   renderSuiteExtra,
+  renderOAuthCheckExtra,
   checkInputStatus,
   checkNotApplicable,
+  allowMissingDeselect,
+  inputsSettling = false,
 }: {
   versionPin: ProtocolVersionPin;
   selection: ConformanceSelection;
@@ -231,11 +235,15 @@ export function ConformanceCheckPicker({
     opened: boolean,
   ) => ReactNode;
   renderSuiteExtra?: (suite: CheckSuite) => ReactNode;
+  /** What an OAuth check shows under it: the inputs it reads, if any. */
+  renderOAuthCheckExtra?: (checkId: string, opened: boolean) => ReactNode;
   /** Whether a check that needs an input (a tool to call) has it. */
   checkInputStatus?: (
     suite: CheckSuite,
     checkId: string,
   ) => "missing" | "set" | undefined;
+  /** Whether a picked check missing input can be deselected from its row. */
+  allowMissingDeselect?: (suite: CheckSuite, checkId: string) => boolean;
   /**
    * Why a check has nothing to test on this server, if so. The row is shaded
    * with the reason as a tooltip; it stays picked, so it runs once it applies.
@@ -244,6 +252,12 @@ export function ConformanceCheckPicker({
     suite: CheckSuite,
     checkId: string,
   ) => string | undefined;
+  /**
+   * The server's tools are still loading, so which checks have their input,
+   * and so the Protocol and Tasks counts, would still change. Those counts
+   * wait for the list instead of ticking up in front of the user.
+   */
+  inputsSettling?: boolean;
 }) {
   const catalogs = {
     ...checkCatalogs(versionPin),
@@ -359,6 +373,11 @@ export function ConformanceCheckPicker({
               }}
               isPicked={(id) => picked.has(id)}
               needsInput={(id) => inputStatus?.(id) === "missing"}
+              allowMissingDeselect={
+                allowMissingDeselect
+                  ? (id) => allowMissingDeselect(suite, id)
+                  : undefined
+              }
               onCheckChange={(id, value) =>
                 onChange(withPicked(selection, suite, catalog, [id], value))
               }
@@ -367,6 +386,8 @@ export function ConformanceCheckPicker({
               renderTag={renderTag}
               notApplicableReason={notApplicableReason}
               advice={suiteAdvice?.prop}
+              // Apps checks take no input, so its count is final already.
+              countPending={inputsSettling && suite !== "apps"}
               needsInputCount={
                 catalog.filter(
                   (entry) =>
@@ -392,6 +413,11 @@ export function ConformanceCheckPicker({
             onChange(withOAuthStep(selection, id, value))
           }
           listNote=". They run together as one sign-in flow, so an unchecked check still runs but does not count toward the score."
+          renderExtra={
+            renderOAuthCheckExtra
+              ? (entry, opened) => renderOAuthCheckExtra(entry.id, opened)
+              : undefined
+          }
           advice={oauthAdvice.prop}
         />
       </div>
@@ -413,6 +439,7 @@ function SuiteChecks({
   onSuiteChange,
   isPicked,
   needsInput,
+  allowMissingDeselect,
   onCheckChange,
   listNote = ".",
   suiteExtra,
@@ -421,6 +448,7 @@ function SuiteChecks({
   notApplicableReason,
   needsInputCount = 0,
   advice,
+  countPending = false,
 }: {
   title: string;
   description: string;
@@ -431,6 +459,7 @@ function SuiteChecks({
   isPicked?: (id: string) => boolean;
   /** A check or advice still missing its input, so it will not run. */
   needsInput?: (id: string) => boolean;
+  allowMissingDeselect?: (id: string) => boolean;
   onCheckChange?: (id: string, picked: boolean) => void;
   listNote?: string;
   suiteExtra?: ReactNode;
@@ -448,35 +477,58 @@ function SuiteChecks({
     isPicked: (id: string) => boolean;
     onChange?: (id: string, picked: boolean) => void;
   };
+  /** The count would still change: hold it, and the needs-input tag, back. */
+  countPending?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  // Bumped on each select-all that leaves checks waiting on input, so the
+  // needs-input tag remounts and shakes as it appears.
+  const [shakes, setShakes] = useState(0);
   const missing = (id: string) => Boolean(needsInput?.(id));
   const picked = (id: string) => Boolean(isPicked?.(id));
   // A picked check missing its input shows unchecked and is locked until the
-  // input is set. Unpicked, its box still works, so it can be opted in; its
-  // tool field shows once picked, or while its row is open.
+  // input is set, unless the caller lets it be deselected from the row.
   const shownPicked = (isRowPicked?: (id: string) => boolean) =>
-    isRowPicked && ((id: string) => isRowPicked(id) && !missing(id));
+    isRowPicked &&
+    ((id: string) =>
+      isRowPicked(id) && (!missing(id) || Boolean(allowMissingDeselect?.(id))));
   const lockedIn = (isRowPicked?: (id: string) => boolean) => (id: string) =>
-    Boolean(isRowPicked?.(id)) && missing(id);
+    Boolean(isRowPicked?.(id)) &&
+    missing(id) &&
+    !allowMissingDeselect?.(id);
   const pickedCount = catalog.filter(
     (entry) => picked(entry.id) && !missing(entry.id),
   ).length;
-  // The box follows the count, so the two never disagree. Once every check
-  // that can run is picked, a click leaves the suite out, so it is never a
-  // dead click while some checks still need input.
+  // Two states, like any select-all: every check picked, or not. With every
+  // check picked but some waiting on input the box shows a dash, since the
+  // count says fewer will run; a click on it leaves the suite out. A click on
+  // an unchecked box picks every check, and when some of them still need
+  // input the needs-input tag shakes as it appears, to say what is left.
+  const allPicked = catalog.every((entry) => picked(entry.id));
   const checked = pickedCount === catalog.length;
-  const turnsOff =
-    catalog.some((entry) => picked(entry.id)) &&
-    catalog.every((entry) => missing(entry.id) || picked(entry.id));
+  const boxState: boolean | "indeterminate" = checked
+    ? true
+    : allPicked
+      ? "indeterminate"
+      : false;
+  const onSuiteBox = () => {
+    if (allPicked) {
+      onSuiteChange(false);
+      return;
+    }
+    if (catalog.some((entry) => missing(entry.id))) {
+      setShakes((count) => count + 1);
+    }
+    onSuiteChange(true);
+  };
   return (
     <div className="border-b border-border/60 last:border-b-0">
       <div className="flex items-start gap-3 p-4 transition-colors hover:bg-muted/30">
         {/* A 24px target around the box: the label passes its clicks on. */}
         <label className="-m-1 flex size-6 shrink-0 cursor-pointer items-center justify-center">
           <Checkbox
-            checked={checked}
-            onCheckedChange={() => onSuiteChange(!turnsOff)}
+            checked={boxState}
+            onCheckedChange={onSuiteBox}
             aria-label={`Run ${title}`}
           />
         </label>
@@ -489,8 +541,14 @@ function SuiteChecks({
           <span className="flex min-w-0 grow flex-col gap-0.5">
             <span className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold">{title}</span>
-              {needsInputCount > 0 ? (
-                <span className="rounded-sm border border-warning/50 bg-warning/10 px-1.5 py-px text-xs text-warning-foreground">
+              {needsInputCount > 0 && !countPending ? (
+                <span
+                  key={shakes}
+                  className={cn(
+                    "rounded-sm border border-warning/50 bg-warning/10 px-1.5 py-px text-xs text-warning-foreground",
+                    shakes > 0 && "animate-needs-input-shake",
+                  )}
+                >
                   {needsInputCount} <em>optional</em>{" "}
                   {needsInputCount === 1
                     ? "check needs input"
@@ -500,9 +558,19 @@ function SuiteChecks({
             </span>
             <span className="text-sm text-muted-foreground">{description}</span>
           </span>
-          <span className="shrink-0 text-sm font-medium text-muted-foreground tabular-nums">
-            {countLabel(pickedCount, catalog.length)}
-          </span>
+          {countPending ? (
+            <span className="shrink-0 text-sm font-medium text-muted-foreground">
+              <span
+                aria-hidden="true"
+                className="inline-block h-3.5 w-28 animate-pulse rounded bg-muted align-middle motion-reduce:animate-none"
+              />
+              <span className="sr-only">Counting checks</span>
+            </span>
+          ) : (
+            <span className="shrink-0 text-sm font-medium text-muted-foreground tabular-nums">
+              {countLabel(pickedCount, catalog.length)}
+            </span>
+          )}
           <ChevronRight
             className={cn(
               "mt-0.5 size-4 shrink-0 transition-transform duration-300 ease-out motion-reduce:transition-none",

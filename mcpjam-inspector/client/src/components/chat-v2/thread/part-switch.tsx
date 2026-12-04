@@ -1,5 +1,5 @@
 import { PLUGIN_MODEL_APP_META, pluginModelAppSchema } from "@/shared/plugin-model-app";
-import { retainedResourceProofFor } from "@/shared/retained-app-resources";
+import { isRetainedResourceRefused, retainedResourceProofFor } from "@/shared/retained-app-resources";
 import { isForwardingApprovalId } from "@/shared/forwarding-approval";
 import { ContextAttachmentChip } from "../chat-input/attachments/context-attachment-chip";
 import {
@@ -807,7 +807,7 @@ function LivePartSwitch({
                 const toolCallId = tcid as string;
                 return {
                   recordMode: true,
-                  onRecorderStep: (step: unknown) => {
+                  onRecorderStep: (step: unknown, elementText?: string) => {
                     recorderDebug("part recorder step", {
                       toolName: toolInfo.toolName,
                       toolCallId,
@@ -818,6 +818,7 @@ function LivePartSwitch({
                       toolName: toolInfo.toolName,
                       toolCallId,
                       step,
+                      elementText,
                     });
                   },
                   onRecorderReady: () => {
@@ -846,6 +847,7 @@ function LivePartSwitch({
               })()}
               widgetContext={widgetContext}
               resourceProof={retainedResourceProofFor({toolCallId: toolInfo.toolCallId, toolName: toolInfo.toolName, input: toolInfo.input, output: originalResult}, ("resultProviderMetadata" in toolPart ? toolPart.resultProviderMetadata : undefined) ?? toolPart.callProviderMetadata)}
+              resourceRefused={isRetainedResourceRefused(originalResult)}
               toolState={toolInfo.toolState}
               toolInput={effectiveInput}
               toolOutput={effectiveOutput}

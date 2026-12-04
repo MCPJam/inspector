@@ -21,6 +21,7 @@ import { useClientConfigStore } from "@/stores/client-config-store";
 import { useHostContextStore } from "@/stores/client-context-store";
 import { authFetch } from "@/lib/session-token";
 import { readCliSignInReturnPath } from "@/lib/cli-signin-return-path";
+import { useAutoOAuthAuthorizationStore } from "@/lib/oauth/auto-oauth-escalation";
 import { injectHostedServerMapping } from "@/lib/apis/web/context";
 import {
   captureOAuthCallbackFromUrl,
@@ -476,6 +477,48 @@ describe("useServerState CLI config import", () => {
     vi.mocked(authFetch).mockResolvedValue({
       json: async () => ({}),
     } as Response);
+  });
+
+  it("deletes the row from the eager mapping when the snapshot doesn't list it yet", async () => {
+    vi.clearAllMocks();
+    mockUseDbUserReady.mockReset();
+    mockUseDbUserReady.mockReturnValue(true);
+    mockConvexQuery.mockResolvedValue([]);
+    vi.mocked(authFetch).mockReset();
+    vi.mocked(authFetch).mockResolvedValue({
+      json: async () => ({}),
+    } as Response);
+    mockDeleteServer.mockReset();
+    mockDeleteServer.mockResolvedValue(undefined);
+    tryResolveProjectServerMock.mockReturnValue({
+      projectId: "proj_cloud",
+      serverId: "srv_just_saved",
+    });
+    const appState = createCloudCliAppState();
+    const { result } = renderHook(() =>
+      useServerState({
+        appState,
+        dispatch: vi.fn(),
+        isLoading: false,
+        isAuthenticated: true,
+        hasSignedInUser: true,
+        isAuthLoading: false,
+        isLoadingProjects: false,
+        useLocalFallback: false,
+        effectiveProjects: appState.projects,
+        effectiveActiveProjectId: "proj_cloud",
+        activeProjectServersFlat: [],
+        logger: createTestLogger(),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.handleRemoveServer("acme");
+    });
+
+    expect(mockDeleteServer).toHaveBeenCalledWith({
+      serverId: "srv_just_saved",
+    });
   });
 
   it("does not ask for sign-in when there is no CLI server payload", async () => {
@@ -3134,6 +3177,64 @@ describe("useServerState OAuth callback failures", () => {
     ).toBe(false);
   });
 
+  describe("removing a server while its save is in flight", () => {
+    const acme = { name: "Acme", type: "http", url: "https://mcp.acme.dev" };
+    const saves: Array<(serverId: string) => void> = [];
+    const render = () => {
+      saves.length = 0;
+      mockDeleteServer.mockReset();
+      mockDeleteServer.mockResolvedValue(undefined);
+      mockCreateServerIfMissing.mockImplementation(
+        () => new Promise<string>((resolve) => saves.push(resolve))
+      );
+      tryResolveProjectServerMock.mockReturnValue(null);
+      const appState = createCloudCliAppState();
+      return renderUseServerState(vi.fn(), appState, {
+        isAuthenticated: true,
+        hasSignedInUser: true,
+        useLocalFallback: false,
+        effectiveProjects: appState.projects,
+        effectiveActiveProjectId: "proj_cloud",
+        activeProjectServersFlat: [],
+      }).result;
+    };
+    const connect = (result: ReturnType<typeof render>) => {
+      let pending!: Promise<void>;
+      act(() => {
+        pending = result.current.handleConnect(acme as any);
+      });
+      return pending;
+    };
+
+    it("deletes the row the save creates", async () => {
+      const result = render();
+      const first = connect(result);
+      await waitFor(() => expect(saves).toHaveLength(1));
+      await act(async () => result.current.handleRemoveServer("Acme"));
+      await act(async () => {
+        saves[0]("srv_acme");
+        await first;
+      });
+      expect(mockDeleteServer).toHaveBeenCalledWith({ serverId: "srv_acme" });
+    });
+
+    it("keeps the row when a same-name connect started after the removal", async () => {
+      const result = render();
+      const first = connect(result);
+      await waitFor(() => expect(saves).toHaveLength(1));
+      await act(async () => result.current.handleRemoveServer("Acme"));
+      connect(result);
+      await waitFor(() => expect(saves).toHaveLength(2));
+      await act(async () => {
+        saves[0]("srv_acme");
+        await first;
+      });
+      expect(mockDeleteServer).not.toHaveBeenCalledWith({
+        serverId: "srv_acme",
+      });
+    });
+  });
+
   it("applies project connection defaults on local reconnect", async () => {
     const { reconnectServer } = await import("@/state/mcp-api");
     const { ensureAuthorizedForReconnect } = await import(
@@ -4170,6 +4271,199 @@ describe("useServerState auth mode regressions", () => {
     await act(cancelProbe);
     expect(dispatch).toHaveBeenCalledWith({ type: "CONNECT_CANCELLED", name: "demo-server", wasConnected: false });
     unmount();
+  });
+
+  it("cancels a pending Auto authorization when the server disconnects", async () => {
+    const { deleteServer } = await import("@/state/mcp-api");
+    vi.mocked(deleteServer).mockResolvedValue({ success: true });
+    testConnectionMock.mockResolvedValueOnce({
+      success: false,
+      error: "Authorization required",
+      oauthRequired: true,
+    });
+    const dispatch = vi.fn();
+    const { result } = renderUseServerState(dispatch);
+    let connect: Promise<void> | undefined;
+    act(() => {
+      connect = result.current.handleConnect({
+        name: "auto-server",
+        type: "http",
+        url: "https://auto.example.com/mcp",
+        useOAuth: true,
+        authMethod: "auto",
+      });
+    });
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(1);
+    });
+
+    await act(async () => {
+      await result.current.handleDisconnect("auto-server");
+      await connect;
+    });
+
+    expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(0);
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+  });
+
+  it("cancels Auto authorization across tabs only for the disconnected saved server", async () => {
+    const { deleteServer } = await import("@/state/mcp-api");
+    vi.mocked(deleteServer).mockResolvedValue({ success: true });
+    reconnectServerMock.mockResolvedValue({
+      success: false,
+      error: "Authorization required",
+      oauthRequired: true,
+    });
+    const appState = createAppState();
+    appState.projects.default.sharedProjectId = "project_default";
+    appState.projects.default.servers["demo-server"].authMethod = "auto";
+    const server = {
+      _id: "srv_demo",
+      name: "demo-server",
+      projectId: "project_default",
+    };
+    const sibling = { ...server, _id: "srv_sibling", projectId: "project_sibling" };
+    const siblingState = createAppState();
+    siblingState.projects.default.sharedProjectId = sibling.projectId;
+    siblingState.projects.default.servers["demo-server"].authMethod = "auto";
+    const options = { activeProjectServersFlat: [sibling, server] };
+    const dispatchA = vi.fn();
+    const tabA = renderUseServerState(dispatchA, appState, options);
+    const tabB = renderUseServerState(vi.fn(), appState, options);
+    const siblingTab = renderUseServerState(vi.fn(), siblingState, options);
+
+    let reconnect!: ReturnType<
+      typeof tabA.result.current.reconnectServerWithResult
+    >;
+    act(() => {
+      reconnect = tabA.result.current.reconnectServerWithResult("demo-server");
+    });
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(1);
+    });
+    act(() => {
+      void siblingTab.result.current.reconnectServerWithResult("demo-server");
+    });
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(2);
+    });
+    const siblingPrompt = useAutoOAuthAuthorizationStore.getState().queue[1];
+
+    const publish = vi.spyOn(BroadcastChannel.prototype, "postMessage");
+    await act(async () => {
+      await tabB.result.current.handleDisconnect("demo-server");
+    });
+    const localDisconnectMessages = publish.mock.calls.length;
+    publish.mockRestore();
+    expect(localDisconnectMessages).toBe(0);
+
+    await act(async () => {
+      await tabB.result.current.handleDisconnect("demo-server", {
+        notifyOtherTabs: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toEqual([
+        siblingPrompt,
+      ]);
+    });
+    await expect(reconnect).resolves.toMatchObject({ status: "superseded" });
+    expect(dispatchA).toHaveBeenCalledWith({
+      type: "DISCONNECT",
+      name: "demo-server",
+    });
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+    expect(deleteServer).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask for Auto authorization when a probe finishes after unmount", async () => {
+    type ProbeResult = {
+      success: false;
+      error: string;
+      oauthRequired: true;
+    };
+    let resolveProbe!: (result: ProbeResult) => void;
+    reconnectServerMock.mockReturnValueOnce(
+      new Promise<ProbeResult>((resolve) => {
+        resolveProbe = resolve;
+      }),
+    );
+    const appState = createAppState();
+    appState.projects.default.servers["demo-server"].authMethod = "auto";
+    const { result, unmount } = renderUseServerState(vi.fn(), appState);
+
+    let reconnect:
+      | ReturnType<typeof result.current.reconnectServerWithResult>
+      | undefined;
+    act(() => {
+      reconnect = result.current.reconnectServerWithResult("demo-server");
+    });
+    await waitFor(() => expect(reconnectServerMock).toHaveBeenCalledOnce());
+
+    unmount();
+    await act(async () => {
+      resolveProbe({
+        success: false,
+        error: "Authorization required",
+        oauthRequired: true,
+      });
+    });
+
+    expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(0);
+    await expect(reconnect).resolves.toMatchObject({ status: "superseded" });
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+  });
+
+  it("cancels Auto authorization only when the displayed server disappears from the catalog", async () => {
+    reconnectServerMock.mockResolvedValueOnce({
+      success: false,
+      error: "Authorization required",
+      oauthRequired: true,
+    });
+    const appState = createAppState();
+    appState.projects.default.sharedProjectId = "project_default";
+    appState.projects.default.servers["demo-server"].authMethod = "auto";
+    const server = {
+      _id: "srv_demo",
+      name: "demo-server",
+      projectId: "project_default",
+    };
+    const sibling = { ...server, _id: "srv_sibling", projectId: "project_sibling" };
+    const options = {
+      activeProjectServersFlat: [sibling, server],
+    };
+    const dispatch = vi.fn();
+    const { result, rerender } = renderUseServerState(
+      dispatch,
+      appState,
+      options,
+    );
+    let reconnect:
+      | ReturnType<typeof result.current.reconnectServerWithResult>
+      | undefined;
+    act(() => {
+      reconnect = result.current.reconnectServerWithResult("demo-server");
+    });
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(1);
+    });
+
+    options.activeProjectServersFlat = [server];
+    rerender();
+    expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(1);
+
+    options.activeProjectServersFlat = [sibling, server];
+    rerender();
+    options.activeProjectServersFlat = [sibling];
+    rerender();
+
+    expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(0);
+    await expect(reconnect).resolves.toMatchObject({ status: "superseded" });
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
   });
 
   it("lets an inline surface own Auto's OAuth authorization prompt", async () => {

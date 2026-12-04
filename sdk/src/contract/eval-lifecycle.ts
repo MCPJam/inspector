@@ -95,6 +95,7 @@ export const EVAL_ITERATION_TERMINAL_STATUSES = [
   "timed_out",
   "setup_failed",
   "skipped",
+  "left_recording",
 ] as const satisfies readonly IterationStatus[];
 
 export type EvalIterationTerminalStatus =

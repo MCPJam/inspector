@@ -102,6 +102,7 @@ export const routePaths = {
   hostCompare: "/host-compare",
   /** Chrome-less host-compare for vanity domains (caniuse.dev) — no sidebar/nav, bypasses NUX. */
   embedHostCompare: "/embed/host-compare",
+  caniuseCompare: "/compare",
   /** Chrome-less conformance-score runner for score.mcpjam.com. */
   embedScore: "/embed/score",
   /** Chrome-less Connector Bench runner. `/<runId>` resumes an in-flight run. */
@@ -406,32 +407,9 @@ export function parseSwarmDetailTab(search: string): SwarmDetailTab {
 }
 
 /**
- * Build a Swarms deep-link to one synthetic session. Unlike the scenario
- * Sessions tab (host-anchored), the Swarms surface is Persona → Journey → Run →
- * Session, so a link that only carried `host`/`session` couldn't restore the
- * persona + run selection the recipient needs to reach the session. This
- * encodes `persona` (personaRefId) and `run` (runId) alongside `host`/`session`
- * so `SwarmsTab` can restore the full selection chain on load.
- */
-export function buildSwarmSessionPath(args: {
-  personaRefId: string;
-  runId: string;
-  hostId: string;
-  threadId: string;
-}): string {
-  const search = new URLSearchParams({
-    persona: args.personaRefId,
-    run: args.runId,
-    host: args.hostId,
-    session: args.threadId,
-  });
-  return `${routePaths.swarms}?${search.toString()}`;
-}
-
-/**
- * Parse a Swarms session deep-link's selection params (see
- * {@link buildSwarmSessionPath}) from a search string. Every field is optional —
- * a bare `/swarms` visit returns all-undefined.
+ * Parse a Swarms session deep-link's selection params (`persona`, `run`,
+ * `host`, `session`) from a search string. Every field is optional — a bare
+ * `/swarms` visit returns all-undefined.
  */
 export function parseSwarmSessionParams(search: string): {
   personaRefId?: string;
@@ -456,7 +434,7 @@ export function parseSwarmSessionParams(search: string): {
  * Build a deep-link to the cross-surface Sessions page, optionally focused on
  * one session.
  *
- * Unlike {@link buildSwarmSessionPath} this carries no selection chain: the
+ * Unlike a Swarms session link this carries no selection chain: the
  * Sessions detail pane loads by `threadId` alone (`ShareUsageThreadDetail`
  * subscribes per-thread), so a link never has to describe how to page a list
  * to the row. That is what lets the backend mint `/sessions?session=…` as the
@@ -534,6 +512,19 @@ export function buildEvalsRunsPath(route: EvalRoute): string {
 /** Public eval links; retired commit-detail targets open the run table. */
 export function buildEvaluatePath(route: EvalRoute): string {
   return buildEvalRoutePath(routePaths.evaluate, route);
+}
+
+/** The query key Evaluate reads to open a suite's run review on arrival. */
+export const EVAL_RUN_PARAM = "run";
+
+/**
+ * Evaluate, told to open `suiteId`'s run review as its Run does; starting
+ * the run then opens its run page. The page drops the key once it opens.
+ */
+export function buildEvaluateSuiteRunPath(suiteId: string): string {
+  return `${routePaths.evaluate}?${new URLSearchParams({
+    [EVAL_RUN_PARAM]: suiteId,
+  })}`;
 }
 
 /** Retired Evaluate URLs preserve artifact context; commits open the plain run table. */
@@ -950,6 +941,13 @@ export function buildConformanceRunServerPath(serverName: string): string {
   return `${routePaths.conformance}?${new URLSearchParams({
     [CONFORMANCE_RUN_PARAM]: serverName,
   })}`;
+}
+
+/** The query key that opens the Conformance setup steps on arrival. */
+export const CONFORMANCE_SETUP_PARAM = "setup";
+
+export function buildConformanceSetupPath(): string {
+  return `${routePaths.conformance}?${CONFORMANCE_SETUP_PARAM}=1`;
 }
 
 export function buildConformanceSharePath(token: string): string {

@@ -29,7 +29,8 @@ vi.mock("posthog-js/react", () => ({
 // Home cards subscribe to each run for suite scores. These tests render
 // the home without a Convex client, so the suite rows stay empty.
 vi.mock("convex/react", () => ({
-  useQuery: () => undefined,
+  useQuery: (_query: unknown, args: Record<string, unknown> | "skip") =>
+    args !== "skip" && args.protocolVersion ? { page: [] } : undefined,
 }));
 
 vi.mock("../PersistConformanceRun", () => ({ PersistConformanceRun: () => null }));
@@ -239,6 +240,8 @@ async function continueSetup() {
   const next = screen.getByRole("button", { name: "Continue" });
   await waitFor(() => expect(next).toBeEnabled());
   fireEvent.click(next);
+  // Counts that hang on the server's tools wait for the list to land.
+  await waitFor(() => expect(screen.queryByText("Counting checks")).toBeNull());
 }
 
 /** Starts a run and waits until no suite is still running. */
@@ -430,9 +433,9 @@ describe("ConformanceTab", () => {
       apps: createAppsResult({
         checks: [
           {
-            id: "ui-tools-present",
+            id: "ui-tool-metadata-valid",
             category: "tools",
-            title: "UI Tools Present",
+            title: "UI Tool Metadata Valid",
             description: "ui",
             status: "passed",
             durationMs: 1,
@@ -458,10 +461,10 @@ describe("ConformanceTab", () => {
       result: createTasksResult({
         checks: [
           {
-            id: "tasks-wire-resolvable",
-            category: "dispatch",
-            title: "Tasks Wire Resolvable",
-            description: "wire",
+            id: "tasks-invalid-task-id-rejected",
+            category: "lifecycle",
+            title: "Invalid Task Id Rejected",
+            description: "unknown task id",
             status: "passed",
             durationMs: 1,
           },
@@ -489,7 +492,7 @@ describe("ConformanceTab", () => {
     fireEvent.click(advice);
     const row = screen.getByText("Deprecated Feature Use").closest("li")!;
     expect(row).toHaveTextContent(
-      "Suggested Protocol Deprecated Feature Use",
+      "Suggested (Deprecated) Protocol Deprecated Feature Use",
     );
   });
 
@@ -508,7 +511,7 @@ describe("ConformanceTab", () => {
         checks: [notApplicable("tools-list")],
       }),
       apps: createAppsResult({
-        checks: [notApplicable("ui-tools-present")],
+        checks: [notApplicable("ui-tool-metadata-valid")],
       }),
       oauth: createOAuthResult({ passed: false, outcome: "not-applicable" }),
     });
@@ -516,7 +519,10 @@ describe("ConformanceTab", () => {
       success: true,
       result: createTasksResult({
         checks: [
-          { ...notApplicable("tasks-wire-resolvable"), category: "dispatch" },
+          {
+            ...notApplicable("tasks-invalid-task-id-rejected"),
+            category: "lifecycle",
+          },
         ],
       }),
     });
@@ -692,6 +698,22 @@ describe("ConformanceTab", () => {
       "true",
     );
     info.mockRestore();
+  });
+
+  it("opens the setup steps on arrival with ?setup=1", () => {
+    window.history.replaceState(null, "", "/conformance?setup=1");
+    render(
+      <ConformanceTab
+        server={createHttpServer({ name: "removed" })}
+        servers={[]}
+        onSelectServer={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText("Add a server to run conformance checks."),
+    ).toBeInTheDocument();
+    expect(mockRunProtocol).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("");
   });
 
   it("asks for a server instead of running when none is selected", async () => {
@@ -1629,7 +1651,7 @@ describe("ConformanceTab", () => {
 
     const card = screen.getByRole("list", { name: "Servers" });
     expect(card).toHaveTextContent("alpha");
-    expect(card).toHaveTextContent("· Protocol Auto");
+    expect(card).toHaveTextContent("Protocol · Auto");
     expect(card).toHaveTextContent(/Last run/);
     expect(
       within(card).getByRole("img", { name: "100%. 22 passed of 22" }),
@@ -1647,6 +1669,200 @@ describe("ConformanceTab", () => {
     await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
     expect(mockRunTasks).not.toHaveBeenCalled();
     expect(mockStartOAuth).not.toHaveBeenCalled();
+  });
+
+  it("runs the protocol revision chosen on an Overview card with saved checks", async () => {
+    const user = userEvent.setup();
+    setupSuccessfulRunMocks();
+    const server = createHttpServer({ name: "alpha" });
+    const load = vi.fn(async () => ({
+      selection: { protocol: ["ping" as const], apps: [], tasks: [], oauth: false },
+      inputs: {},
+    }));
+    render(
+      <ConformanceTab
+        server={server}
+        servers={[server]}
+        onSelectServer={vi.fn()}
+        lastRuns={{ alpha: createRunListItem("srv_a") }}
+        onViewRun={vi.fn()}
+        onLoadServerDefaults={load}
+      />,
+    );
+    await user.click(
+      screen.getByRole("combobox", { name: "Protocol version for alpha" }),
+    );
+    await user.click(screen.getByRole("option", { name: "2025-03-26" }));
+    await user.click(screen.getByRole("button", { name: "Run alpha" }));
+
+    expect(load).toHaveBeenCalledWith("alpha");
+    expect(checkConformanceConnection).toHaveBeenCalledExactlyOnceWith(
+      "alpha",
+      "2025-03-26",
+    );
+    await waitFor(() =>
+      expect(mockRunProtocol).toHaveBeenCalledWith(
+        "alpha",
+        expect.objectContaining({
+          checkIds: ["ping"],
+          protocolVersion: "2025-03-26",
+        }),
+      ),
+    );
+  });
+
+  it.each([false, true])("opens checks for a new protocol input only when it is unset (saved: %s)", async (saved) => {
+    const user = userEvent.setup();
+    setupSuccessfulRunMocks();
+    const server = createHttpServer({ name: "alpha" });
+    render(
+      <ConformanceTab
+        server={server}
+        servers={[server]}
+        onSelectServer={vi.fn()}
+        lastRuns={{ alpha: createRunListItem("srv_a") }}
+        onViewRun={vi.fn()}
+        onLoadServerDefaults={async () => ({
+          selection: {
+            // An input the 2025 revisions never offered. The output schema
+            // check is not one any more: it runs there too.
+            protocol: ["modern-logs-require-log-level"],
+            protocolAdvice: [],
+            apps: [],
+            tasks: [],
+            oauth: false,
+          },
+          inputs: saved ? { logProbe: { toolName: "echo" } } : {},
+        })}
+      />,
+    );
+    await user.click(
+      screen.getByRole("combobox", { name: "Protocol version for alpha" }),
+    );
+    await user.click(screen.getByRole("option", { name: "2026-07-28" }));
+    await user.click(screen.getByRole("button", { name: "Run alpha" }));
+
+    if (!saved) {
+      expect(
+        await screen.findByRole("heading", { name: "Set what you'd like to test" }),
+      ).toBeVisible();
+      expect(mockRunProtocol).not.toHaveBeenCalled();
+      const run = screen.getByRole("button", { name: RUN_LABEL });
+      await waitFor(() => expect(run).toBeEnabled());
+      await user.click(run);
+    }
+    await waitFor(() =>
+      expect(mockRunProtocol).toHaveBeenCalledWith(
+        "alpha",
+        expect.objectContaining({
+          protocolVersion: "2026-07-28",
+          checkIds: ["modern-logs-require-log-level"],
+        }),
+      ),
+    );
+  });
+
+  it("blocks Run and hides a rejected revision only on that server's Overview card", async () => {
+    const user = userEvent.setup();
+    const server = createHttpServer({ name: "alpha" });
+    const beta = createHttpServer({ name: "beta" });
+    vi.mocked(checkConformanceConnection).mockResolvedValueOnce({
+      status: "unsupported",
+      protocolVersion: "2026-07-28",
+      supportedVersions: ["2025-11-25"],
+    });
+    render(
+      <ConformanceTab
+        server={server}
+        servers={[server, beta]}
+        onSelectServer={vi.fn()}
+        lastRuns={{
+          alpha: createRunListItem("srv_a"),
+          beta: createRunListItem("srv_b"),
+        }}
+        onViewRun={vi.fn()}
+      />,
+    );
+    const picker = screen.getByRole("combobox", {
+      name: "Protocol version for alpha",
+    });
+    expect(checkConformanceConnection).not.toHaveBeenCalled();
+    await user.click(picker);
+    await user.click(screen.getByRole("option", { name: "2026-07-28" }));
+
+    expect(
+      await screen.findByText(
+        "alpha doesn’t support 2026-07-28. Server offers: 2025-11-25.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Run alpha" })).toBeDisabled();
+    expect(mockRunProtocol).not.toHaveBeenCalled();
+
+    await user.click(picker);
+    expect(screen.queryByRole("option", { name: "2026-07-28" })).toBeNull();
+    expect(screen.getByRole("option", { name: "2025-06-18" })).toBeVisible();
+    await user.click(screen.getByRole("option", { name: "2025-11-25" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run alpha" })).toBeEnabled(),
+    );
+    await user.click(picker);
+    expect(screen.queryByRole("option", { name: "2026-07-28" })).toBeNull();
+    await user.keyboard("{Escape}");
+    await user.click(
+      screen.getByRole("combobox", { name: "Protocol version for beta" }),
+    );
+    expect(screen.getByRole("option", { name: "2026-07-28" })).toBeVisible();
+  });
+
+  it.each([
+    {
+      version: "2025-03-26",
+      protocol: ["tools-x-mcp-header-declarations-valid"],
+      tasks: [],
+    },
+    {
+      version: "2025-03-26",
+      protocol: ["tools-x-mcp-header-declarations-valid"],
+      tasks: ["tasks-update-ack-shape"],
+    },
+    { version: "2026-07-28", protocol: ["ping"], tasks: [] },
+  ] as const)("keeps Overview open when saved checks do not apply ($version, $tasks)", async ({ version, protocol, tasks }) => {
+    const user = userEvent.setup();
+    const error = vi.spyOn(toast, "error");
+    enabledFlags.delete("conformance-tasks-update-check");
+    const server = createHttpServer({ name: "alpha" });
+    render(
+      <ConformanceTab
+        server={server}
+        servers={[server]}
+        onSelectServer={vi.fn()}
+        lastRuns={{ alpha: createRunListItem("srv_a") }}
+        onViewRun={vi.fn()}
+        onLoadServerDefaults={async () => ({
+          selection: {
+            protocol: [...protocol],
+            apps: [],
+            tasks: [...tasks],
+            oauth: false,
+          },
+          inputs: {},
+        })}
+      />,
+    );
+    const picker = screen.getByRole("combobox", {
+      name: "Protocol version for alpha",
+    });
+    await user.click(picker);
+    await user.click(screen.getByRole("option", { name: version }));
+    await user.click(screen.getByRole("button", { name: "Run alpha" }));
+
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(
+        "No selected checks can run on this protocol version. Open Run conformance checks to choose checks.",
+      ),
+    );
+    expect(picker).toBeVisible();
+    expect(mockRunProtocol).not.toHaveBeenCalled();
   });
 
   it("shows a server's logo on its card, and initials without one", () => {
@@ -1673,7 +1889,7 @@ describe("ConformanceTab", () => {
       "src",
       "https://example.test/alpha.png",
     );
-    expect(alphaCard).toHaveTextContent("Protocol 2025-11-25");
+    expect(alphaCard).toHaveTextContent("Protocol · 2025-11-25");
     expect(betaCard!.querySelector("img")).toBeNull();
     expect(betaCard).toHaveTextContent("Be");
   });
@@ -1983,7 +2199,7 @@ describe("ConformanceTab", () => {
     );
     expect(
       screen.getByRole("checkbox", { name: "Run Protocol" }),
-    ).toHaveAttribute("data-state", "checked");
+    ).toHaveAttribute("data-state", "indeterminate");
   });
 
   it("saves the checks picked for a run as defaults, and Settings opens on them", async () => {
@@ -2019,15 +2235,16 @@ describe("ConformanceTab", () => {
 
     // The saved row has not come back yet: Settings shows the run's picks.
     // Its protocol checks that need a tool show unchecked, so the suite's box
-    // does too.
+    // shows a dash: every check picked, not every one able to run.
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => expect(screen.queryByText("Counting checks")).toBeNull());
     expect(screen.getByRole("checkbox", { name: "Run Tasks" })).toHaveAttribute(
       "data-state",
       "unchecked",
     );
     expect(
       screen.getByRole("checkbox", { name: "Run Protocol" }),
-    ).toHaveAttribute("data-state", "unchecked");
+    ).toHaveAttribute("data-state", "indeterminate");
     expect(
       screen.getByRole("button", { name: /^Protocol.*checks selected$/ }),
     ).not.toHaveTextContent(/(^|\D)0\/\d+ checks selected/);
@@ -2091,6 +2308,7 @@ describe("ConformanceTab", () => {
       new Error("[Request ID: abc] Server Error"),
     );
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => expect(screen.queryByText("Counting checks")).toBeNull());
     fireEvent.click(screen.getByRole("checkbox", { name: "Run Tasks" }));
 
     // A fixed message, not the raw backend error; the box goes back.
@@ -2101,12 +2319,18 @@ describe("ConformanceTab", () => {
     );
     // Once the save settles, the boxes show what is saved again. The Tasks
     // checks that need a tool stay unchecked, so the count shows the others.
+    // The restored picks list the server's tools again first, so the count
+    // is held back ("Counting checks") for a moment before it lands.
     const tasksHeader = () =>
-      screen.getByRole("button", { name: /^Tasks.*checks selected$/ });
-    await waitFor(() =>
-      expect(tasksHeader()).not.toHaveTextContent(
-        /(^|\D)0\/\d+ checks selected/,
-      ),
+      screen.getByRole("button", {
+        name: /^Tasks.*(checks selected|Counting checks)$/,
+      });
+    await waitFor(
+      () =>
+        expect(tasksHeader()).toHaveTextContent(
+          /(^|\D)[1-9]\d*\/\d+ checks selected/,
+        ),
+      { timeout: 5000 },
     );
 
     // Run again does not use the change that was never saved.
@@ -2260,7 +2484,7 @@ describe("ConformanceTab", () => {
         suite: "Protocol",
         field: "Tool that emits logs",
         row: "Logs Require A Log Level",
-        missing: "2 optional checks need input",
+        missing: "3 optional checks need input",
         ready: "1 optional check needs input",
       },
       {
@@ -2495,6 +2719,88 @@ describe("ConformanceTab", () => {
       );
     });
 
+    it("lets the logging capability check use its own tool", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      const capabilityTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs for Logging capability declared",
+      });
+      expect(
+        screen.getAllByRole("combobox", {
+          name: "Tool that emits logs for Logging capability declared",
+        }),
+      ).toHaveLength(1);
+      expect(
+        screen.getByRole("combobox", { name: "Tool that emits logs" }),
+      ).toBeInTheDocument();
+      await user.click(capabilityTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+
+      const sharedTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs",
+      });
+      await user.click(sharedTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() =>
+        expect(mockRunProtocol).toHaveBeenCalledWith(
+          "alpha",
+          expect.objectContaining({
+            probes: {
+              logProbe: { toolName: "echo" },
+              loggingCapabilityProbe: { toolName: "weather" },
+            },
+          }),
+        ),
+      );
+    });
+
+    it("lets an unset capability tool be deselected while other checks run", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      const sharedTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs",
+      });
+      await user.click(sharedTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      const capabilityTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs for Logging capability declared",
+      });
+      await user.click(capabilityTool);
+      await user.click(screen.getByRole("option", { name: "Not set" }));
+
+      const capability = screen.getByRole("checkbox", {
+        name: "Run Logging capability declared",
+      });
+      expect(capability).toBeChecked();
+      expect(capability).toBeEnabled();
+      expect(screen.getByRole("button", { name: RUN_LABEL })).toBeDisabled();
+
+      await user.click(capability);
+      expect(capability).not.toBeChecked();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: RUN_LABEL })).toBeEnabled(),
+      );
+
+      await user.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+      const sent = mockRunProtocol.mock.calls[0]![1];
+      expect(sent.checkIds).not.toContain("logging-capability-declared");
+      expect(sent.checkIds).toContain("modern-logs-require-log-level");
+      expect(sent.probes).not.toHaveProperty("loggingCapabilityProbe");
+    });
+
     it("lists the tool's own arguments as fields", async () => {
       const user = userEvent.setup();
       await openProtocolChecks();
@@ -2523,14 +2829,14 @@ describe("ConformanceTab", () => {
       });
       expect(header).toHaveAttribute("aria-expanded", "false");
       expect(
-        within(header).getByText(inputBadge("3 optional checks need input")),
+        within(header).getByText(inputBadge("4 optional checks need input")),
       ).toBeInTheDocument();
       // The protocol suite runs without these tools, so the badge says so.
       expect(within(header).getByText("optional").tagName).toBe("EM");
 
       fireEvent.click(header);
-      // Three protocol checks, the log advice, and eleven Tasks checks.
-      expect(screen.getAllByText("Needs input")).toHaveLength(15);
+      // Four protocol checks, the log advice, and eleven Tasks checks.
+      expect(screen.getAllByText("Needs input")).toHaveLength(16);
       await waitFor(() =>
         expect(
           screen.getByRole("combobox", { name: "Tool that emits logs" }),
@@ -2543,7 +2849,7 @@ describe("ConformanceTab", () => {
         screen.getByRole("option", { name: toolOption("echo", "read-only") }),
       );
 
-      expect(screen.getAllByText("Input set")).toHaveLength(2);
+      expect(screen.getAllByText("Input set")).toHaveLength(3);
       expect(screen.getAllByText("Needs input")).toHaveLength(13);
       expect(
         within(header).getByText(inputBadge("2 optional checks need input")),
@@ -2555,32 +2861,47 @@ describe("ConformanceTab", () => {
       setupSuccessfulRunMocks();
       await toStep2();
 
-      // Three protocol checks still need a tool: the count leaves them out,
-      // so the suite's box is unchecked.
+      // Four protocol checks still need a tool: the count leaves them out,
+      // so the suite's box shows a dash.
       const header = screen.getByRole("button", {
         name: /^Protocol.*checks selected$/,
       });
       const [, picked, total] = header
         .textContent!.match(/(\d+)\/(\d+) checks selected/)!
         .map(Number);
-      expect(picked).toBe(total! - 3);
+      expect(picked).toBe(total! - 4);
       const suiteBox = screen.getByRole("checkbox", { name: "Run Protocol" });
-      expect(suiteBox).toHaveAttribute("data-state", "unchecked");
+      expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
 
       fireEvent.click(header);
+      const loggingCapabilityCheck = screen.getByRole("checkbox", {
+        name: "Run Logging capability declared",
+      });
+      expect(loggingCapabilityCheck).toHaveAttribute("data-state", "unchecked");
+      expect(loggingCapabilityCheck).toBeDisabled();
       const logsCheck = screen.getByRole("checkbox", {
         name: "Run Logs Require A Log Level",
       });
       expect(logsCheck).toHaveAttribute("data-state", "unchecked");
       expect(logsCheck).toBeDisabled();
 
-      // Every check that can run is picked, so the suite's box leaves the
-      // suite out, then picks it again.
+      // The box toggles: the dash leaves the suite out, and selecting all
+      // again shakes the needs-input tag as it comes back.
+      const badge = inputBadge("4 optional checks need input");
+      expect(within(header).getByText(badge)).not.toHaveClass(
+        "animate-needs-input-shake",
+      );
       fireEvent.click(suiteBox);
       expect(header).toHaveTextContent(`0/${total} checks selected`);
+      expect(suiteBox).toHaveAttribute("data-state", "unchecked");
+      expect(within(header).queryByText(/needs? input/)).toBeNull();
       fireEvent.click(suiteBox);
       expect(header).toHaveTextContent(
-        `${total! - 3}/${total} checks selected`,
+        `${total! - 4}/${total} checks selected`,
+      );
+      expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
+      expect(within(header).getByText(badge)).toHaveClass(
+        "animate-needs-input-shake",
       );
 
       // The tool field stays under the locked check, so it can still be set.
@@ -2592,12 +2913,14 @@ describe("ConformanceTab", () => {
       await user.click(
         screen.getByRole("option", { name: toolOption("echo", "read-only") }),
       );
+      expect(loggingCapabilityCheck).toHaveAttribute("data-state", "checked");
+      expect(loggingCapabilityCheck).toBeEnabled();
       expect(logsCheck).toHaveAttribute("data-state", "checked");
       expect(logsCheck).toBeEnabled();
       expect(header).toHaveTextContent(
         `${total! - 2}/${total} checks selected`,
       );
-      expect(suiteBox).toHaveAttribute("data-state", "unchecked");
+      expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
 
       // The run still sends the checks without a tool, so the result reports
       // them as not run for want of input, like Run again does.
@@ -2641,23 +2964,118 @@ describe("ConformanceTab", () => {
         "No tool on this server declares an output schema, so this check does not apply.",
       );
       expect(
-        within(header).getByText(inputBadge("2 optional checks need input")),
+        within(header).getByText(inputBadge("3 optional checks need input")),
       ).toBeInTheDocument();
     });
 
-    it("asks for no protocol tool on Auto, where these checks do not run", async () => {
+    it("asks for logging and output tools on Auto, where modern checks do not run", async () => {
       await toStep2("auto");
       const header = screen.getByRole("button", {
         name: /^Protocol.*checks selected$/,
       });
-      expect(within(header).queryByText(/need(s)? input/)).toBeNull();
+      // Auto negotiates a 2025 revision. S005 and the output schema rule run
+      // there and each needs its tool.
+      expect(
+        within(header).getByText(inputBadge("2 optional checks need input")),
+      ).toBeInTheDocument();
       fireEvent.click(header);
-      // Tasks still needs its tool on Auto; protocol tools do not apply.
-      expect(screen.getAllByText("Needs input")).toHaveLength(11);
+      // Tasks needs its tool on Auto as before; the logging and output checks
+      // add two more.
+      expect(screen.getAllByText("Needs input")).toHaveLength(13);
+      expect(
+        screen.getByRole("combobox", {
+          name: "Tool that emits logs for Logging capability declared",
+        }),
+      ).toBeInTheDocument();
       expect(
         screen.queryByRole("combobox", { name: "Tool that emits logs" }),
       ).toBeNull();
+      expect(
+        screen.getByRole("combobox", { name: "Tool to check output" }),
+      ).toBeInTheDocument();
+      // The tools only 2026-07-28 checks call are still not asked for.
+      expect(
+        screen.queryByRole("combobox", { name: "Tool that asks for input" }),
+      ).toBeNull();
     });
+
+    it.each(["auto", "2025-03-26"])(
+      "uses one S005 picker and routes it alone on %s",
+      async (pin) => {
+        const user = userEvent.setup();
+        setupSuccessfulRunMocks();
+        await toStep2(pin);
+        const header = screen.getByRole("button", {
+          name: /^Protocol.*checks selected$/,
+        });
+        if (pin === "2025-03-26") {
+          expect(
+            within(header).getByText(inputBadge("1 optional check needs input")),
+          ).toBeInTheDocument();
+        }
+        fireEvent.click(header);
+        if (pin === "2025-03-26") {
+          expect(
+            screen.queryByRole("combobox", { name: "Tool to check output" }),
+          ).toBeNull();
+          expect(
+            screen.queryByRole("checkbox", {
+              name: "Run Tool Output Schema Honored",
+            }),
+          ).toBeNull();
+        }
+        const capabilityTool = screen.getByRole("combobox", {
+          name: "Tool that emits logs for Logging capability declared",
+        });
+        expect(
+          screen.getAllByRole("combobox", {
+            name: "Tool that emits logs for Logging capability declared",
+          }),
+        ).toHaveLength(1);
+        expect(
+          screen.queryByRole("combobox", { name: "Tool that emits logs" }),
+        ).toBeNull();
+        await user.click(capabilityTool);
+        await user.click(
+          screen.getByRole("option", {
+            name: toolOption("echo", "read-only"),
+          }),
+        );
+        fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+        await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+        const sent = mockRunProtocol.mock.calls[0]![1];
+        expect(sent.probes).toEqual({
+          loggingCapabilityProbe: { toolName: "echo" },
+        });
+      },
+    );
+
+    it.each(["2025-06-18", "2025-11-25"])(
+      "asks for the output tool on %s, where the rule exists too",
+      async (pin) => {
+        await toStep2(pin);
+        const header = screen.getByRole("button", {
+          name: /^Protocol.*checks selected$/,
+        });
+        fireEvent.click(header);
+        // Picked, and waiting on its tool: the app shows such a row unchecked
+        // and locked until a tool is set, as it does on 2026-07-28.
+        expect(
+          screen.getByRole("checkbox", { name: "Run Tool Output Schema Honored" }),
+        ).toBeDisabled();
+        expect(
+          within(header).getByText(inputBadge("2 optional checks need input")),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole("combobox", { name: "Tool to check output" }),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole("combobox", {
+            name: "Tool that emits logs for Logging capability declared",
+          }),
+        ).toBeInTheDocument();
+      },
+    );
 
     it.each([
       ["auto", undefined],
@@ -2691,12 +3109,18 @@ describe("ConformanceTab", () => {
         expect(within(header).getByText("optional").tagName).toBe("EM");
 
         const suite = screen.getByRole("checkbox", { name: "Run Tasks" });
+        // Every check is picked and the rest wait on input: the box shows a
+        // dash, a click leaves the suite out, and the next picks every check
+        // again with the tag shaking.
+        expect(suite).toHaveAttribute("data-state", "indeterminate");
         fireEvent.click(suite);
+        expect(suite).toHaveAttribute("data-state", "unchecked");
         expect(within(header).queryByText(/needs? input/)).toBeNull();
         fireEvent.click(suite);
+        expect(suite).toHaveAttribute("data-state", "indeterminate");
         expect(
           within(header).getByText(inputBadge("11 optional checks need input")),
-        ).toBeInTheDocument();
+        ).toHaveClass("animate-needs-input-shake");
 
         fireEvent.click(header);
         const tool = await screen.findByRole("combobox", {
@@ -2857,7 +3281,7 @@ describe("ConformanceTab", () => {
       ).toBeInTheDocument();
     });
 
-    it("asks once for the Tasks tool on any pin, and for answers under the update check", async () => {
+    it("asks once for the shared Tasks tool and its answers", async () => {
       const user = userEvent.setup();
       setupSuccessfulRunMocks();
       await toStep2("auto");
@@ -2916,7 +3340,7 @@ describe("ConformanceTab", () => {
       );
     });
 
-    it("hides the flagged update check and its answers box", async () => {
+    it("keeps the shared answers box when the flagged update check is hidden", async () => {
       enabledFlags.delete("conformance-tasks-update-check");
       const user = userEvent.setup();
       setupSuccessfulRunMocks();
@@ -2938,7 +3362,7 @@ describe("ConformanceTab", () => {
         screen.queryByRole("textbox", {
           name: "Answers to the task's questions (optional)",
         }),
-      ).toBeNull();
+      ).toBeInTheDocument();
     });
 
     it("lists the tools once for every field, across pages", async () => {
@@ -2998,6 +3422,9 @@ describe("ConformanceTab", () => {
         screen.getByRole("checkbox", { name: "Run Logs Require A Log Level" }),
       );
       fireEvent.click(
+        screen.getByRole("checkbox", { name: "Run Logging capability declared" }),
+      );
+      fireEvent.click(
         screen.getByRole("checkbox", { name: "Run Log Level Filtering" }),
       );
       expect(
@@ -3009,6 +3436,9 @@ describe("ConformanceTab", () => {
       expect(mockRunProtocol.mock.calls[0]![1]).not.toHaveProperty("probes");
       expect(mockRunProtocol.mock.calls[0]![1].readinessIds).not.toContain(
         "readiness-log-level-filtering",
+      );
+      expect(mockRunProtocol.mock.calls[0]![1].checkIds).not.toContain(
+        "logging-capability-declared",
       );
     });
 
@@ -3046,6 +3476,9 @@ describe("ConformanceTab", () => {
       fireEvent.click(
         screen.getByRole("checkbox", { name: "Run Logs Require A Log Level" }),
       );
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Run Logging capability declared" }),
+      );
       expect(
         screen.getByRole("combobox", { name: "Tool that emits logs" }),
       ).toHaveTextContent("echo");
@@ -3061,6 +3494,7 @@ describe("ConformanceTab", () => {
       const sent = mockRunProtocol.mock.calls[0]![1];
       expect(sent.probes).toEqual({ logProbe: { toolName: "echo" } });
       expect(sent.checkIds).not.toContain("modern-logs-require-log-level");
+      expect(sent.checkIds).not.toContain("logging-capability-declared");
       expect(sent.readinessIds).toContain("readiness-log-level-filtering");
       expect(sent.readinessIds).not.toContain("readiness-session-termination");
     });
@@ -3075,10 +3509,15 @@ describe("ConformanceTab", () => {
       await user.click(
         screen.getByRole("option", { name: toolOption("echo", "read-only") }),
       );
-
       const inherit = screen.getByRole("checkbox", {
         name: "Use the tool from Logs Require A Log Level",
       });
+      expect(
+        screen.getByRole("checkbox", { name: "Run Logging capability declared" }),
+      ).toBeChecked();
+      expect(
+        screen.getByRole("checkbox", { name: "Run Logs Require A Log Level" }),
+      ).toBeChecked();
       const adviceTool = screen.getByRole("combobox", {
         name: "Tool that emits logs for Log Level Filtering",
       });
@@ -3101,7 +3540,58 @@ describe("ConformanceTab", () => {
       });
     });
 
-    it("turns the advice off with the suite's box, and offers none with no check picked", async () => {
+    it("keeps the advice override visible when S005 is the remaining logging check", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      const capabilityTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs for Logging capability declared",
+      });
+      await user.click(capabilityTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      const sharedTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs",
+      });
+      await user.click(sharedTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      const adviceTool = screen.getByRole("combobox", {
+        name: "Tool that emits logs for Log Level Filtering",
+      });
+      await user.click(adviceTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+
+      await user.click(
+        screen.getByRole("checkbox", { name: "Run Logs Require A Log Level" }),
+      );
+      expect(
+        screen.getByRole("checkbox", { name: "Run Logging capability declared" }),
+      ).toBeChecked();
+      expect(
+        screen.getByRole("combobox", {
+          name: "Tool that emits logs for Log Level Filtering",
+        }),
+      ).toHaveTextContent("echo");
+
+      await user.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+      expect(mockRunProtocol.mock.calls[0]![1].checkIds).not.toContain(
+        "modern-logs-require-log-level",
+      );
+      expect(mockRunProtocol.mock.calls[0]![1].probes).toEqual({
+        logProbe: { toolName: "weather" },
+        loggingCapabilityProbe: { toolName: "echo" },
+        logLevelOverride: { toolName: "echo" },
+      });
+    });
+
+    it("drops and brings back the advice with the suite's box", async () => {
       const user = userEvent.setup();
       await openProtocolChecks();
       // The advice calls the logs tool, so it can run once that is set.
@@ -3112,20 +3602,25 @@ describe("ConformanceTab", () => {
         screen.getByRole("option", { name: toolOption("echo", "read-only") }),
       );
       const suite = screen.getByRole("checkbox", { name: "Run Protocol" });
-      fireEvent.click(suite);
-      expect(suite).toHaveAttribute("data-state", "unchecked");
       const advice = screen.getByRole("checkbox", {
         name: "Run Log Level Filtering",
       });
-      expect(advice).toHaveAttribute("data-state", "unchecked");
-      expect(advice).toBeDisabled();
+      expect(advice).toHaveAttribute("data-state", "checked");
 
+      // Two protocol checks still need a tool, so the box shows a dash. A
+      // click leaves the suite out, advice included; the next picks it all
+      // back and shakes the needs-input tag.
+      expect(suite).toHaveAttribute("data-state", "indeterminate");
       fireEvent.click(suite);
-      // Two protocol checks still need a tool, so the suite's box stays
-      // unchecked while the advice comes back.
       expect(suite).toHaveAttribute("data-state", "unchecked");
+      expect(advice).toHaveAttribute("data-state", "unchecked");
+      fireEvent.click(suite);
+      expect(suite).toHaveAttribute("data-state", "indeterminate");
       expect(advice).toHaveAttribute("data-state", "checked");
       expect(advice).toBeEnabled();
+      expect(
+        screen.getByText(inputBadge("2 optional checks need input")),
+      ).toHaveClass("animate-needs-input-shake");
     });
   });
 
@@ -3144,6 +3639,7 @@ describe("ConformanceTab", () => {
     );
     await runToCompletion();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => expect(screen.queryByText("Counting checks")).toBeNull());
     onSaveServerDefaults.mockClear();
 
     for (const suite of ["Protocol", "Apps", "Tasks", "OAuth"]) {
@@ -3743,10 +4239,10 @@ describe("ConformanceTab", () => {
       protocol: createProtocolResult({
         checks: [
           {
-            id: "modern-no-session-id",
-            category: "transport",
-            title: "No Session Id Minted",
-            description: "A modern server never mints an Mcp-Session-Id.",
+            id: "modern-server-discover",
+            category: "protocol",
+            title: "Modern Server Discovery",
+            description: "server/discover returns the supported protocol versions, capabilities, and server identity.",
             status: "skipped",
             skipReason: "not-applicable",
             durationMs: 0,
@@ -3766,7 +4262,7 @@ describe("ConformanceTab", () => {
     const reason = screen.getByText(/Not applicable to the legacy era/);
     expect(isCollapsed(reason)).toBe(true);
 
-    clickRow("No Session Id Minted");
+    clickRow("Modern Server Discovery");
     expect(isCollapsed(reason)).toBe(false);
     expect(reason).toHaveClass("text-muted-foreground");
     expect(reason).not.toHaveClass("text-red-600");
@@ -4016,7 +4512,7 @@ describe("ConformanceTab", () => {
     mockStartOAuth.mockResolvedValue({
       phase: "authorization_needed",
       sessionId: "session-1",
-      authorizationUrl: "https://auth.example.com/authorize",
+      authorizationUrl: "https://auth.example.com/authorize?state=st-1",
     });
     mockSubmitCode.mockResolvedValue({ success: true });
     mockCompleteOAuth.mockReturnValue(poll.promise);
@@ -4032,7 +4528,7 @@ describe("ConformanceTab", () => {
     window.dispatchEvent(
       new MessageEvent("message", {
         origin: window.location.origin,
-        data: { type: "OAUTH_CALLBACK", code: "auth-code" },
+        data: { type: "OAUTH_CALLBACK", code: "auth-code", state: "st-1" },
       }),
     );
 
@@ -4147,7 +4643,7 @@ describe("ConformanceTab", () => {
     );
     expect(openSpy).toHaveBeenLastCalledWith(
       "https://auth.example.com/authorize",
-      "oauth_conformance_auth",
+      expect.stringMatching(/^oauth_authorization_/),
       expect.any(String),
     );
     await screen.findByText("Waiting for browser authorization...");
@@ -4205,7 +4701,7 @@ describe("ConformanceTab", () => {
     mockStartOAuth.mockResolvedValue({
       phase: "authorization_needed",
       sessionId: "session-1",
-      authorizationUrl: "https://auth.example.com/authorize",
+      authorizationUrl: "https://auth.example.com/authorize?state=st-1",
     });
     mockSubmitCode.mockReturnValue(submit.promise);
     mockCompleteOAuth.mockResolvedValue({
@@ -4220,7 +4716,7 @@ describe("ConformanceTab", () => {
     window.dispatchEvent(
       new MessageEvent("message", {
         origin: window.location.origin,
-        data: { type: "OAUTH_CALLBACK", code: "auth-code" },
+        data: { type: "OAUTH_CALLBACK", code: "auth-code", state: "st-1" },
       }),
     );
     await waitFor(() => expect(mockSubmitCode).toHaveBeenCalled());
@@ -5028,72 +5524,108 @@ describe("ConformanceTab blocked sign-in window", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
-  it("keeps local Tasks overrides when saved server inputs load and Settings saves", async () => {
-    setupSuccessfulRunMocks();
-    const alpha = createHttpServer({ name: "alpha" });
-    const local = {
-      tasksProbe: { toolName: "default-job" },
-      tasksOverrides: {
-        "tasks-inline-result": {
-          toolName: "custom-job",
-          arguments: { fast: true },
-        },
-      },
-    };
-    window.localStorage.setItem(
-      "mcpjam.conformance.probes.v1:alpha",
-      JSON.stringify(local),
-    );
-    const selection = {
-      protocol: [],
-      apps: [],
-      tasks: ["tasks-inline-result"],
-      oauth: false,
-    } satisfies import("@/hooks/use-conformance-run").ConformanceSelection;
-    const save = vi.fn(
-      async (_name: string, _selection: unknown, _inputs?: unknown) => {},
-    );
-    window.history.replaceState(null, "", "/conformance?run=alpha");
-    render(
-      <ConformanceTab
-        server={alpha}
-        servers={[alpha]}
-        serverInputs={{ alpha: { tasksProbe: { toolName: "shared-job" } } }}
-        serverDefaults={{ alpha: selection }}
-        onLoadServerDefaults={vi.fn(async () => ({
-          selection,
-          inputs: { tasksProbe: { toolName: "shared-job" } },
-        }))}
-        onSaveServerDefaults={save}
-      />,
-    );
-    await waitFor(() =>
-      expect(mockRunTasks).toHaveBeenCalledWith(
-        "alpha",
-        expect.objectContaining({
-          toolName: "default-job",
-          checkOverrides: {
-            "tasks-inline-result": {
-              toolName: "custom-job",
-              toolArguments: { fast: true },
-            },
+  it.each([
+    {
+      scenario: "a newer shared S005 tool",
+      sharedCapabilityProbe: { toolName: "hello-typed" },
+      expectedCapabilityProbe: { toolName: "hello-typed" },
+    },
+    {
+      scenario: "a cleared shared S005 tool",
+      sharedCapabilityProbe: undefined,
+      expectedCapabilityProbe: undefined,
+    },
+  ])(
+    "keeps local Tasks overrides and respects $scenario when Settings saves",
+    async ({ sharedCapabilityProbe, expectedCapabilityProbe }) => {
+      setupSuccessfulRunMocks();
+      const alpha = createHttpServer({ name: "alpha" });
+      const local = {
+        tasksProbe: { toolName: "default-job" },
+        loggingCapabilityProbe: { toolName: "stale-hello-tool" },
+        tasksOverrides: {
+          "tasks-inline-result": {
+            toolName: "custom-job",
+            arguments: { fast: true },
           },
-        }),
-      ),
-    );
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Run OAuth" }));
-    await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(save.mock.calls.at(-1)?.[2]).not.toHaveProperty("tasksOverrides");
-    expect(
-      JSON.parse(
-        window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha")!,
-      ),
-    ).toEqual(local);
-  });
+        },
+      };
+      window.localStorage.setItem(
+        "mcpjam.conformance.probes.v1:alpha",
+        JSON.stringify(local),
+      );
+      const selection = {
+        protocol: [],
+        apps: [],
+        tasks: ["tasks-inline-result"],
+        oauth: false,
+      } satisfies import("@/hooks/use-conformance-run").ConformanceSelection;
+      const save = vi.fn(
+        async (_name: string, _selection: unknown, _inputs?: unknown) => {},
+      );
+      const sharedInputs = {
+        tasksProbe: { toolName: "shared-job" },
+        ...(sharedCapabilityProbe
+          ? { loggingCapabilityProbe: sharedCapabilityProbe }
+          : {}),
+      };
+      window.history.replaceState(null, "", "/conformance?run=alpha");
+      render(
+        <ConformanceTab
+          server={alpha}
+          servers={[alpha]}
+          serverInputs={{ alpha: sharedInputs }}
+          serverDefaults={{ alpha: selection }}
+          onLoadServerDefaults={vi.fn(async () => ({
+            selection,
+            inputs: sharedInputs,
+          }))}
+          onSaveServerDefaults={save}
+        />,
+      );
+      await waitFor(() =>
+        expect(mockRunTasks).toHaveBeenCalledWith(
+          "alpha",
+          expect.objectContaining({
+            toolName: "default-job",
+            checkOverrides: {
+              "tasks-inline-result": {
+                toolName: "custom-job",
+                toolArguments: { fast: true },
+              },
+            },
+          }),
+        ),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled(),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Run OAuth" }));
+      await waitFor(() => expect(save).toHaveBeenCalled());
+      const savedInputs = save.mock.calls.at(-1)?.[2];
+      expect(savedInputs).not.toHaveProperty("tasksOverrides");
+      if (expectedCapabilityProbe) {
+        expect(savedInputs).toHaveProperty(
+          "loggingCapabilityProbe",
+          expectedCapabilityProbe,
+        );
+      } else {
+        expect(savedInputs).not.toHaveProperty("loggingCapabilityProbe");
+      }
+      expect(
+        JSON.parse(
+          window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha")!,
+        ),
+      ).toEqual({
+        tasksProbe: local.tasksProbe,
+        tasksOverrides: local.tasksOverrides,
+        ...(expectedCapabilityProbe
+          ? { loggingCapabilityProbe: expectedCapabilityProbe }
+          : {}),
+      });
+    },
+  );
 
 });
 

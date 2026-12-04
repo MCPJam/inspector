@@ -1,4 +1,9 @@
+import { desanitizeFromConvexTransport } from "./convex-sanitize.js";
 import { viewToolEvidenceForStep } from "./view-tool-evidence.js";
+import type { ModelMessage } from "ai";
+import { getHarnessAdapter } from "../../utils/harness/registry.js";
+import { convertToMcpjamModelMessages } from "../../utils/mcp-tool-result-model-output.js";
+import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 // Phase-4 PR2 (plan: please-do-a-sequential-fail-fast-verdict.md).
 //
 // Production `StepExecutorHandlers` for the LOCAL (BYOK / AI-SDK) path. These are
@@ -28,6 +33,7 @@ import {
 import { buildPinnedTurnAccounting, runPinnedTurn } from "./pinned-turn";
 import type { PinnedTurnSsePayload } from "./pinned-turn-sse";
 import type { StepEngineOutcome, StepExecutorHandlers } from "./step-executor";
+import { hostedAgentStepModel, localAgentStepModel } from "./agent-step/model";
 
 /**
  * Everything `driveLocalEvalTurn` needs except the per-step `promptIndex`/
@@ -55,6 +61,7 @@ export function buildLocalStepHandlers(
   async function drive(
     promptTurn: PromptTurn,
     turnOrdinal: number,
+    expectedQuestions?: number,
   ): Promise<StepEngineOutcome> {
     const messagesBefore = acc.conversationMessages.length;
     const spansBefore = acc.capturedSpans.length;
@@ -68,6 +75,7 @@ export function buildLocalStepHandlers(
       ...driverParams,
       promptIndex: turnOrdinal,
       promptTurn,
+      expectedQuestions,
       acc,
       sinks: buildSinks?.(turnOrdinal, promptTurn.prompt),
     });
@@ -97,6 +105,9 @@ export function buildLocalStepHandlers(
       // Optional-chained: `driveLocalEvalTurn` always returns an outcome, but
       // this bridge has no business crashing over one it did not get.
       ...(outcome?.kind === "cancelled" ? { cancelled: true } : {}),
+      ...(outcome?.kind === "completed" && outcome.pinnedCall
+        ? { pinnedCall: outcome.pinnedCall }
+        : {}),
       ...(newError
         ? {
             ...(acc.timeout ? { timeout: acc.timeout } : {}),
@@ -192,16 +203,18 @@ export function buildLocalStepHandlers(
           pinnedToolCall: {
             serverName: step.serverName,
             toolName: step.toolName,
-            arguments: step.arguments,
+            arguments: desanitizeFromConvexTransport(step.arguments),
           },
         },
         turnOrdinal,
+        step.expectedQuestions,
       ),
     onFollowUp: ({ text, turnOrdinal }) =>
       driveTurn(
         { id: `followup-${turnOrdinal}`, prompt: text, expectedToolCalls: [] },
         turnOrdinal,
       ),
+    onAgentModel: localAgentStepModel(ctx),
   };
 }
 
@@ -230,8 +243,7 @@ export type HostedStepHandlerContext = Omit<
  * toolsCalledByPrompt}`) and returns a `completed`/`cancelled`/`failed` outcome;
  * the bridge reports the per-step delta. Pinned (`toolCall`) steps never touch
  * the backend: `runPinnedTurn` is model-free, so `onToolCall` executes it
- * inspector-side and injects the resulting plain-text message pair into
- * `messageHistory` for the next model turn to carry through `/stream`.
+ * inspector-side and stores the pinned turn's messages in the Eval transcript.
  */
 export function buildHostedStepHandlers(
   ctx: HostedStepHandlerContext,
@@ -379,7 +391,7 @@ export function buildHostedStepHandlers(
     const pinned: PinnedToolCall = {
       serverName: step.serverName,
       toolName: step.toolName,
-      arguments: step.arguments,
+      arguments: desanitizeFromConvexTransport(step.arguments),
     };
     try {
       // Mirror the local pinned branch's pre-steps; the executor already
@@ -393,23 +405,130 @@ export function buildHostedStepHandlers(
         browser: ctx.browser,
         promptIndex: turnOrdinal,
         toolPolicyGate: ctx.toolPolicyGate,
+        expectedQuestions: step.expectedQuestions,
       });
       const accounting = buildPinnedTurnAccounting(pinned, result);
-      // messageHistory invariant: append only a COMPLETE plain-TEXT
-      // user+assistant pair. The next driveHostedEvalTurn snapshots the full
-      // history as `/stream` input; text-only messages round-trip the backend
-      // untouched — tool-call parts would NOT.
-      acc.messageHistory.push(
+      if (
+        !result.toolCall &&
+        result.summary &&
+        ctx.harness &&
+        getHarnessAdapter(ctx.harness).mcpNativeDelivery !== "web-connector"
+      ) {
+        (acc.pendingNativeStatusMessages ??= []).push(result.summary);
+      }
+      let recordedMessages: ModelMessage[] = [
         accounting.userMessage,
         accounting.assistantMessage,
-      );
-      // The trace transcript moves at every site the model transcript does; a
-      // pinned turn is inspector-executed (no harness narration to enrich), so
-      // its slice is identical in both.
-      acc.traceMessageHistory.push(
-        accounting.userMessage,
-        accounting.assistantMessage,
-      );
+      ];
+      let traceMessages = recordedMessages;
+      if (
+        ctx.harness &&
+        getHarnessAdapter(ctx.harness).mcpNativeDelivery !== "web-connector" &&
+        result.toolCall &&
+        result.toolCallId &&
+        result.declaredServerKey &&
+        result.toolResult !== undefined
+      ) {
+        const toolName = result.toolCall.toolName;
+        const toolCallMessage: ModelMessage = {
+          role: "assistant",
+          content: [
+            { type: "text", text: accounting.summary },
+            {
+              type: "tool-call",
+              toolCallId: result.toolCallId,
+              toolName,
+              input: result.toolCall.arguments,
+            },
+          ],
+        };
+        const resultText =
+          typeof result.toolResult === "string"
+            ? result.toolResult
+            : JSON.stringify(result.toolResult) ?? "";
+        const traceToolResultMessage: ModelMessage = {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: result.toolCallId,
+              toolName,
+              output: result.toolResultIsError
+                ? { type: "error-text", value: resultText }
+                : { type: "text", value: resultText },
+            },
+          ],
+        };
+        traceMessages = [
+          accounting.userMessage,
+          toolCallMessage,
+          traceToolResultMessage,
+        ];
+        const modelVisibleResult = await convertToMcpjamModelMessages(
+          [
+            {
+              role: "assistant",
+              parts: [
+                {
+                  type: "dynamic-tool",
+                  toolCallId: result.toolCallId,
+                  toolName,
+                  state: "output-available",
+                  input: result.toolCall.arguments,
+                  output: result.toolResult,
+                  callProviderMetadata: mergeMcpToolOriginMetadata(
+                    undefined,
+                    result.declaredServerKey,
+                  ),
+                },
+              ],
+            },
+          ],
+          {
+            modelVisibleMcpToolResults: ctx.modelVisibleMcpToolResults,
+            resolveToolMetadata: ({ serverId, toolName }) =>
+              serverId === result.declaredServerKey
+                ? ctx.mcpClientManager.getToolMetadata(serverId, toolName)
+                : undefined,
+          },
+        );
+        const projectedToolResult = modelVisibleResult
+          .flatMap((message) => (message.role === "tool" ? message.content : []))
+          .find(
+            (part) =>
+              part.type === "tool-result" &&
+              part.toolCallId === result.toolCallId,
+          );
+        if (projectedToolResult?.type === "tool-result") {
+          const toolResultMessage: ModelMessage = {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: result.toolCallId,
+                toolName,
+                output: projectedToolResult.output,
+              },
+            ],
+          };
+          (acc.pendingNativeToolResults ??= []).push({
+            server: result.declaredServerKey,
+            tool: toolName,
+            callId: result.toolCallId,
+            output: projectedToolResult.output,
+            isError: result.toolResultIsError === true,
+          });
+          recordedMessages = [
+            accounting.userMessage,
+            toolCallMessage,
+            toolResultMessage,
+          ];
+        }
+      }
+      acc.messageHistory.push(...recordedMessages);
+      // Trace retains the execution result; model history carries its projection.
+      acc.traceMessageHistory.push(...traceMessages);
+      traceMessages.forEach((message) => acc.traceMessagePromptIndices?.set(message, turnOrdinal));
       (acc.toolsCalledByPrompt[turnOrdinal] ??= []).push(
         ...accounting.toolCalls,
       );
@@ -432,16 +551,18 @@ export function buildHostedStepHandlers(
           : {}),
       });
       return {
-        messages: [accounting.userMessage, accounting.assistantMessage],
+        messages: recordedMessages,
         ...(accounting.toolCalls.length
           ? { toolCalls: accounting.toolCalls }
           : {}),
         ...(accounting.toolErrors.length
           ? { toolErrors: accounting.toolErrors }
           : {}),
+        // The result reaches grading here, never through `messageHistory`.
+        pinnedCall: accounting.evidence,
         usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
         ...(accounting.iterationError
-          ? { iterationError: accounting.iterationError, setupFailure: true }
+          ? { iterationError: accounting.iterationError, setupFailure: result.setupFailure === true }
           : {}),
       };
     } catch (error) {
@@ -460,5 +581,6 @@ export function buildHostedStepHandlers(
     onPrompt: ({ step, turnOrdinal }) => drivePrompt(step.prompt, turnOrdinal),
     onToolCall: ({ step, turnOrdinal }) => drivePinned(step, turnOrdinal),
     onFollowUp: ({ text, turnOrdinal }) => driveTurn(text, turnOrdinal),
+    onAgentModel: hostedAgentStepModel(ctx),
   };
 }

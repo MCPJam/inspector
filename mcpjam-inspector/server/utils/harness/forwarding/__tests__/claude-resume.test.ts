@@ -1,9 +1,12 @@
+import { MCPClientManager } from "@mcpjam/sdk";
 import { refreshForwardingBridge } from "../bridge-refresh.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
 import { createHostedClaudeCodeHarness } from "../../claude-code-typed-errors.js";
 import type { HarnessV1NetworkSandboxSession } from "@ai-sdk/harness";
 import { sealHarnessProxyToken } from "../../harness-proxy-policy-seal.js";
+import { buildHarnessProxyMcpJson } from "../../mcp-config.js";
+import { sessionProxyInputs } from "../../session-mcp-config.js";
 import {
   patchClaudeForwardingResume,
   withClaudeForwardingResume,
@@ -77,6 +80,58 @@ async function bridge(
   };
 }
 
+async function configuredSessionServers(
+  tools: Awaited<ReturnType<MCPClientManager["listTools"]>>["tools"],
+) {
+  const originalFetch = globalThis.fetch;
+  vi.stubEnv(
+    "COMPUTERS_TERMINAL_TOKEN_SECRET",
+    "test-session-envelope-secret-with-32-chars",
+  );
+  vi.stubEnv("CONVEX_HTTP_URL", "https://backend.example");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        ok: true,
+        bound: true,
+        handles: { server: "stable-session-handle" },
+      }),
+    ),
+  );
+  try {
+    const manager = new MCPClientManager();
+    vi.spyOn(manager, "getServerConfig").mockReturnValue({
+      url: "https://server.test/mcp",
+    });
+    vi.spyOn(manager, "listTools").mockResolvedValue({ tools });
+    const inputs = await sessionProxyInputs({
+      manager,
+      serverIds: ["server"],
+      strategy: {
+        plane: "web-authorized",
+        mode: "direct",
+        publicBaseUrl: "https://inspector.example",
+      },
+      authHeader: "Bearer test-session-bearer",
+      session: {
+        owner: {
+          projectId: "project",
+          harnessId: "claude-code",
+          ownerType: "direct-chat",
+          chatSessionId: "chat",
+        },
+        leaseId: "lease",
+        turnId: "turn",
+      },
+    });
+    return buildHarnessProxyMcpJson(inputs.servers).mcpServers;
+  } finally {
+    vi.stubGlobal("fetch", originalFetch);
+    vi.unstubAllEnvs();
+  }
+}
+
 describe("Claude forwarding refresh", () => {
   it("waits for the matching acknowledgement and sends no start or resume", async () => {
     const target = await bridge("ok", 30);
@@ -102,6 +157,112 @@ describe("Claude forwarding refresh", () => {
     });
     abort.abort();
     await expect(promise).rejects.toThrow("cancelled");
+  });
+  it("refreshes configured-v4 writer output without changing its authority", async () => {
+    const first = await configuredSessionServers([
+      { name: "read", inputSchema: { type: "object" } },
+    ]);
+    const second = await configuredSessionServers([
+      { name: "read", inputSchema: { type: "object", required: ["repo"] } },
+    ]);
+    expect(first.server.headers?.["X-MCPJam-Proxy-Token"]).toMatch(
+      /^mcpjps4\./,
+    );
+    expect(second.server.headers).toEqual(first.server.headers);
+    expect(second.server.url).not.toBe(first.server.url);
+
+    const bootstrap = await createHostedClaudeCodeHarness().getBootstrap?.();
+    const source = bootstrap?.files.find((file) =>
+      file.path.endsWith("/bridge.mjs"),
+    )?.content;
+    if (!source) throw new Error("Missing installed bridge");
+    const patched = patchClaudeForwardingResume(source);
+    const begin = patched.indexOf(
+      "  const refreshNativeMcp = async (servers) => {",
+    );
+    const end = patched.indexOf("  gracefulAbort = () => {", begin);
+    const setMcpServers = vi.fn(async () => ({ errors: {} }));
+    const mcpServerStatus = vi.fn(async () => [
+      { name: "server", status: "connected" },
+    ]);
+    const createRefresh = new Function(
+      "q",
+      "start",
+      "mcpServers",
+      `let mcpjamRefreshNativeMcp; ${patched.slice(begin, end)} return mcpjamRefreshNativeMcp;`,
+    );
+    const refresh = createRefresh(
+      { setMcpServers, mcpServerStatus },
+      { mcpServers: first },
+      first,
+    );
+
+    await refresh(second);
+    expect(setMcpServers).toHaveBeenCalledWith({
+      ...first,
+      server: { ...first.server, url: second.server.url },
+    });
+    await expect(refresh({ ...second, other: second.server })).rejects.toThrow(
+      "Server set changed",
+    );
+    const changedDestination = new URL(second.server.url);
+    changedDestination.pathname = `${changedDestination.pathname}/other`;
+    await expect(
+      refresh({
+        ...second,
+        server: { ...second.server, url: changedDestination.toString() },
+      }),
+    ).rejects.toThrow("Invalid session configuration");
+    const changedOrigin = new URL(second.server.url);
+    changedOrigin.hostname = "attacker.example";
+    await expect(
+      refresh({
+        ...second,
+        server: { ...second.server, url: changedOrigin.toString() },
+      }),
+    ).rejects.toThrow("Invalid session configuration");
+    const changedQuery = new URL(second.server.url);
+    changedQuery.searchParams.set("unexpected", "not-catalog");
+    await expect(
+      refresh({
+        ...second,
+        server: { ...second.server, url: changedQuery.toString() },
+      }),
+    ).rejects.toThrow("Invalid session configuration");
+    await expect(
+      refresh({
+        ...second,
+        server: {
+          ...second.server,
+          headers: { ...second.server.headers, Connection: "keep-alive" },
+        },
+      }),
+    ).rejects.toThrow("Invalid session configuration");
+    await expect(
+      refresh({
+        ...second,
+        server: {
+          ...second.server,
+          headers: {
+            ...second.server.headers,
+            "X-MCPJam-Unexpected": "not-allowed",
+          },
+        },
+      }),
+    ).rejects.toThrow("Invalid session configuration");
+    await expect(
+      refresh({
+        ...second,
+        server: {
+          ...second.server,
+          headers: {
+            ...second.server.headers,
+            "X-MCPJam-Proxy-Token": `${second.server.headers!["X-MCPJam-Proxy-Token"]}x`,
+          },
+        },
+      }),
+    ).rejects.toThrow("Invalid session configuration");
+    expect(setMcpServers).toHaveBeenCalledOnce();
   });
   it("patches the installed hosted bridge, preserves host tools, and refuses changed destinations", async () => {
     const bootstrap = await createHostedClaudeCodeHarness().getBootstrap?.();
