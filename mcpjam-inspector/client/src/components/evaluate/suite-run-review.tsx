@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { convexErrMessage } from "@/lib/convex-error";
+import { OUT_OF_CREDITS_LABEL } from "@/lib/credit-usage";
 import { runsOnMcpjamInstead, suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
 import {
   aiLaunchRefusalOf,
@@ -260,6 +261,9 @@ export function SuiteRunReviewContent({
     (hasBlockingPreflight(scopedPreflight)
       ? "Fix the setup problem above before running."
       : null);
+  // The overview and preflight can format the reset countdown at different times.
+  const hasOtherBlocker =
+    blockedReason && !blockedReason.startsWith(OUT_OF_CREDITS_LABEL);
   const variantsPerTarget =
     matrix || suite.environmentIds?.length
       ? cases.length
@@ -572,7 +576,7 @@ export function SuiteRunReviewContent({
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            {!blockedReason &&
+            {!hasOtherBlocker &&
               scopedPreflight?.outOfCreditsReason &&
               scopedPreflight.organizationId &&
               !starting && (

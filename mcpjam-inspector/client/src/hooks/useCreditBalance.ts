@@ -7,6 +7,7 @@ import { readStoredActiveOrganizationId } from "@/lib/active-organization-storag
 import {
   formatCreditResetText,
   formatMonthlyResetText,
+  OUT_OF_CREDITS_LABEL,
 } from "@/lib/credit-usage";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
@@ -278,14 +279,14 @@ export function useOutOfCreditsReason(
     includeGuests: true,
   });
   if (!outOfCredits) return null;
-  if (!balance) return "Out of MCPJam credits";
+  if (!balance) return OUT_OF_CREDITS_LABEL;
   const monthly =
     balance.billingModel === "monthly_per_seat" ||
     balance.billingModel === "monthly_flat";
   const resetText = monthly
     ? formatMonthlyResetText(balance.monthlyResetAt, { withDate: false })
     : formatCreditResetText(balance.freeDailyResetAt);
-  return `Out of MCPJam credits · ${resetText}`;
+  return `${OUT_OF_CREDITS_LABEL} · ${resetText}`;
 }
 
 /**
