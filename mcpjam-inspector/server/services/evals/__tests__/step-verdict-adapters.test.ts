@@ -6,6 +6,7 @@ import {
   buildStepResultRecords,
   buildStepScriptedCheckFailures,
 } from "../step-verdict-adapters";
+import { evalV2IterationHasEvaluatorError } from "@mcpjam/sdk/contract";
 import { buildHostedScoreContract } from "../score-rows.js";
 
 describe("buildStepResultRecords", () => {
@@ -211,6 +212,63 @@ describe("buildStepCheckResults", () => {
       buildHostedScoreContract({ predicateResults: finished, evaluation })
         .evaluationConfig.hash,
     );
+    // Nothing was measured, so the verdict counts an evaluator error.
+    expect(
+      evalV2IterationHasEvaluatorError({
+        ...buildHostedScoreContract({ predicateResults: failed, evaluation }),
+      }),
+    ).toBe(true);
+  });
+
+  it("marks a check skipped after a failed check as not applicable, so the trial stays failed", () => {
+    const evaluation = {
+      passed: false,
+      toolsCalled: [],
+      turnCount: 1,
+      failedTurnCount: 1,
+      expectedToolCalls: [],
+      missing: [],
+      unexpected: [],
+      argumentMismatches: [],
+    };
+    const result = (needle: string, passed: boolean, stepIndex: number) => ({
+      stepId: stepIndex === 1 ? "a0" : "a1",
+      stepIndex,
+      passed,
+      reason: "...",
+      predicateResult: {
+        predicate: { type: "responseContains", needle },
+        passed,
+        reason: passed ? "contains" : "missing",
+      },
+    });
+    const finished = buildStepCheckResults(
+      { assertionResults: [result("ok", true, 1), result("done", true, 3)], skippedSteps: [] } as any,
+      steps,
+    );
+    // The first check failed: fail-fast skipped the second turn and its check.
+    const failed = buildStepCheckResults(
+      {
+        assertionResults: [result("ok", false, 1)],
+        interactionFailures: [],
+        skippedSteps: [
+          { stepId: "p1", stepIndex: 2, kind: "prompt", reason: "assert failed (step 1)" },
+          { stepId: "a1", stepIndex: 3, kind: "assert", reason: "assert failed (step 1)" },
+        ],
+      } as any,
+      steps,
+    );
+
+    expect(failed[1]).toMatchObject({
+      predicate: { type: "responseContains", needle: "done" },
+      status: "not_applicable",
+      scope: { kind: "turn", promptIndex: 1 },
+    });
+    const contract = buildHostedScoreContract({ predicateResults: failed, evaluation });
+    expect(contract.evaluationConfig.hash).toBe(
+      buildHostedScoreContract({ predicateResults: finished, evaluation }).evaluationConfig.hash,
+    );
+    expect(evalV2IterationHasEvaluatorError({ ...contract })).toBe(false);
   });
 
   it("excludes widget DOM-assert results (no predicateResult)", () => {
