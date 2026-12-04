@@ -42,6 +42,18 @@ describe("harness origin survives ingestion", () => {
       expect(parsed.toolOrigin).toBe(expected);
     },
   );
+  it("reads a harness's own mcp__<harness>__ tool as native unless a server has it", () => {
+    const call = {
+      rawToolName: "mcp__codex__list_mcp_resources",
+      toolName: "list_mcp_resources",
+      harnessId: "codex",
+      nativeTools: [],
+      hostTools: {},
+    };
+    expect(harnessToolOrigin(call)).toBe("native");
+    expect(harnessToolOrigin({ ...call, serverId: "codex" })).toBe("mcp");
+    expect(harnessToolOrigin({ ...call, harnessId: "claude-code" })).toBe("mcp");
+  });
   it("does not infer a builtin from the absence of a server", () => {
     expect(toolOrigin("bash")).toBe("unknown");
     expect(
