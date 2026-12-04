@@ -21,6 +21,18 @@ it("shares only in-flight saves and allows another retry after a failed save", a
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
+it("clears a stopped request on the first poll after receiving a skipped receipt", async () => {
+  const scope = { subject: "actor", projectId: "project", chatSessionId: "chat" };
+  const storage = { open: () => window.sessionStorage, failed: vi.fn() };
+  const receipt = { outcome: "skipped", chatSessionId: "chat", turnId: "before-dispatch" };
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(receipt));
+  const { recover } = createStoppedTurnRecovery(fetcher, storage);
+
+  expect(await recover(scope, receipt.turnId)).toEqual([receipt]);
+  expect(await recover(scope)).toEqual([]);
+  expect(fetcher).toHaveBeenCalledOnce();
+});
+
 it("recovers only the stopped request in the same signed-in tab after a reload and brief network loss", async () => {
   vi.useFakeTimers();
   try {

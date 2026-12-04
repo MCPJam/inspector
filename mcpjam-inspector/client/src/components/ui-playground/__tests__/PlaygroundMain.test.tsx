@@ -7035,6 +7035,19 @@ describe("PlaygroundMain", () => {
       expect(window.location.search).toBe(`?conversation=${RESTORED_SESSION_ID}`);
     });
 
+    it("clears a conversation link after Stop before dispatch skips the first save", async () => {
+      arriveAtRestoredConversation();
+      mockReadHistory.mockRejectedValueOnce(new WebApiError(404, null, "Missing chat"));
+      mockUseChatSession.recoverStoppedChat.mockResolvedValueOnce(false);
+
+      render(<PlaygroundMain {...defaultProps} syncConversationToUrl />);
+
+      await waitFor(() => expect(window.location.search).toBe(""));
+      expect(mockReadHistory).toHaveBeenCalledOnce();
+      expect(mockUseChatSession.recoverStoppedChat).toHaveBeenCalledWith(RESTORED_SESSION_ID);
+      expect(mockUseChatSession.loadChatSession).not.toHaveBeenCalled();
+    });
+
     it("applies the restored model when the catalog arrives", async () => {
       arriveAtRestoredConversation();
 

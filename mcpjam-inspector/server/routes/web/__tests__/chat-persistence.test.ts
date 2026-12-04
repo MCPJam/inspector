@@ -253,6 +253,23 @@ it("saves hosted completed bytes with fresh authority on another replica after a
   expect(bodies[0]).toContain("Completed operation, never repeat it");
 });
 
+it("returns a terminal receipt without ingest when the stopped request skipped its save", async () => {
+  const owner = { subject: "actor", projectId: "project", chatSessionId: "chat", turnId: "stopped-before-dispatch" };
+  const request = (actor: string) => app.request("/api/web/chat-persistence", {
+    method: "POST",
+    headers: { authorization: `Bearer fresh-${actor}`, "content-type": "application/json" },
+    body: JSON.stringify({ projectId: owner.projectId, chatSessionId: owner.chatSessionId, turnId: owner.turnId }),
+  });
+  expect((await request(owner.subject)).status).toBe(202);
+  completedTurnPersistence.rememberInterrupted(owner, { outcome: "skipped" });
+
+  const response = await request(owner.subject);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ outcome: "skipped", chatSessionId: owner.chatSessionId, turnId: owner.turnId });
+  expect((await request("other")).status).toBe(202);
+  expect(bodies).toHaveLength(0);
+});
+
 it("recovers an interrupted local write with fresh browser auth and the request ID after its response was cancelled", async () => {
   const identity = { projectId: "project", chatSessionId: "chat", turnId: "stopped-local" };
   const request = (actor: string, scope = identity) => app.request("/api/web/chat-persistence", {

@@ -952,8 +952,9 @@ describe("runHarnessTurn local continuity", () => {
     const stop = new AbortController();
     const onEngineError = vi.fn();
     const onConversationComplete = vi.fn(async () => ({ outcome: "saved" as const }));
+    const onInterruptedSaveSkipped = vi.fn();
     const result = await runHarnessTurn(
-      baseOptions({ abortSignal: stop.signal, onEngineError, onConversationComplete }) as never,
+      localOptions({ abortSignal: stop.signal, onEngineError, onConversationComplete, onInterruptedSaveSkipped }),
       "ui",
     );
     const body = result.response!.text();
@@ -969,6 +970,7 @@ describe("runHarnessTurn local continuity", () => {
     const claim = vi.mocked(claimHarnessSessionState).mock.calls[0]![0];
     const claimResult = await vi.mocked(claimHarnessSessionState).mock.results[0]!.value;
     expect(result.harnessRequestId).toBeTypeOf("string");
+    expect(onInterruptedSaveSkipped).toHaveBeenCalledExactlyOnceWith(result.harnessRequestId);
     expect(claim.requestId).toBe(result.harnessRequestId);
     expect(claimResult).toMatchObject({ ok: true, leaseId: claim.leaseId });
     expect(releaseHarnessSessionState).toHaveBeenCalledOnce();

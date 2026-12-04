@@ -3,6 +3,7 @@ import type { TurnAuthorization } from "../services/turn-authorization.js";
 import type { TurnTiming } from "./turn-timing.js";
 import { takeEarly, type EarlyStart } from "./early-start.js";
 import { HOSTED_MODE, traceContextEnabled } from "../config.js";
+import { completedTurnPersistence } from "../services/completed-turn-persistence.js";
 import { assertNativeDiscovery } from "./harness/native-discovery.js";
 import { buildLocalScopeStepUpResume, buildLocalScopeStepUpCancellation, readProtectedResourceUrl } from "../services/chat-turn/local-interactions.js";
 import { createLocalScopeStepUpContinuation } from "./scope-step-up-continuation.js";
@@ -2030,6 +2031,9 @@ export async function streamChatTurn(
     mcpjamModelId,
     rail.modelSource,
   );
+  const interruptedSaveOwner = !HOSTED_MODE && persist.retryOwner && persist.chatSessionId
+    ? { ...persist.retryOwner, chatSessionId: persist.chatSessionId }
+    : undefined;
   warnIfChatAbortSignalMissing(runtime.abortSignal, "web/chat-v2");
 
   // Harness MCP proxy — WEB-AUTHORIZED plane: this is an /api/web request, so
@@ -2207,6 +2211,12 @@ export async function streamChatTurn(
       : {}),
     abortSignal: runtime.abortSignal,
     onConversationComplete,
+    ...(interruptedSaveOwner ? {
+      onInterruptedSaveSkipped: (turnId: string) => completedTurnPersistence.rememberInterrupted(
+        { ...interruptedSaveOwner, turnId },
+        { outcome: "skipped" },
+      ),
+    } : {}),
     onStreamComplete: async (turnResult) => {
       if (turnResult?.state === "awaiting") {
         logger.info("[chat] harness turn parked", {

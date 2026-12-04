@@ -5412,12 +5412,16 @@ export async function runHarnessTurn(
     const cancelledBeforeDispatch =
       capturedTurnResult?.state === "cancelled" &&
       capturedTurnResult.dispatch === "not-started";
+    const skipInterruptedSave = cancelledBeforeDispatch && !resumedApprovalContinuation;
+    if (interruptedRequestId && aborted && !turnErrored && skipInterruptedSave) {
+      options.onInterruptedSaveSkipped?.(interruptedRequestId);
+    }
     const interruptedSaveContext =
       interruptedRequestId &&
       chatSessionId &&
       aborted &&
       !turnErrored &&
-      (!cancelledBeforeDispatch || resumedApprovalContinuation) &&
+      !skipInterruptedSave &&
       onConversationComplete
         ? {
             requestId: interruptedRequestId,
