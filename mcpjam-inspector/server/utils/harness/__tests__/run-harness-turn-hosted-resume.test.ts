@@ -941,9 +941,12 @@ describe("runHarnessTurn hosted resume", () => {
           capture,
         },
       }, "none");
-      if (!acknowledged && !disconnected) {
+      if (!acknowledged) {
         expect(onEngineError, native.diagnostics()).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ code: ApiFormCommitUnconfirmedError.code }),
+          expect.objectContaining({
+            code: ApiFormCommitUnconfirmedError.code,
+            message: new ApiFormCommitUnconfirmedError().message,
+          }),
         );
         onEngineError.mockClear();
       } else {

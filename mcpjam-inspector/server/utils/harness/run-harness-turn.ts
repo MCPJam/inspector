@@ -4823,11 +4823,10 @@ export async function runHarnessTurn(
         // hasn't finished (it's suspended), so awaiting it would hang. Close
         // open blocks, emit a finish (tool-calls = "ended awaiting tool
         // resolution"), and let the finally suspend + commit the continuation.
-        // runSucceeded stays false (the turn is not complete), but
-        // onFinishEngine still saves the transcript so far, as the emulated
-        // engine saves a turn paused on approval: without it a new chat that
-        // paused did not exist in history (a reload found nothing) and the
-        // client reported the reply unsaved.
+        // runSucceeded stays false because the turn is still pending.
+        // onFinishEngine saves the transcript for an approval pause. For a
+        // public API form, the caller route reads the committed checkpoint and
+        // saves the transcript when the resumed turn completes.
         if (pausedForApproval || apiForm.pending) {
           closeReasoning();
           flushSegment();
@@ -5297,8 +5296,9 @@ export async function runHarnessTurn(
       if (!sessionEstablished && boxSkillsWritten) {
         reportBoxSkillsWritten(boxSkillsWritten);
       }
+      const unconfirmedCheckpoint = err instanceof ApiFormCommitUnconfirmedError;
       const livenessFailed = isLivenessFailure();
-      if (!livenessFailed && (effectiveAbortSignal.aborted || isAbortError(err))) {
+      if (!unconfirmedCheckpoint && !livenessFailed && (effectiveAbortSignal.aborted || isAbortError(err))) {
         aborted = true;
         return;
       }
@@ -5306,7 +5306,7 @@ export async function runHarnessTurn(
       // A bridge's typed provider failure is a PLAIN OBJECT (the harness wire
       // flattens Error instances), so `String(err)` would read
       // "[object Object]". Its structured fields ride separately below.
-      const errorText = livenessFailed
+      const errorText = livenessFailed && !unconfirmedCheckpoint
         ? "This turn lost access to its runtime. Check any tool results before trying again."
         : harnessFailureMessageOf(err);
       const evidence = harnessFailureEvidenceOf(err) ?? rawProviderEvidence;
@@ -5360,7 +5360,7 @@ export async function runHarnessTurn(
       onEngineError?.({
         message: errorText,
         rawText: errorText,
-        ...(err instanceof ApiFormCommitUnconfirmedError ? { code: ApiFormCommitUnconfirmedError.code } : {}),
+        ...(unconfirmedCheckpoint ? { code: ApiFormCommitUnconfirmedError.code } : {}),
         promptIndex,
         // This catch covers the WHOLE turn, preparation included: the throws
         // for a missing projectId, a missing auth bearer and disabled broker
