@@ -316,8 +316,8 @@ function normalizePromptOverrides(
   if (!overrides) return undefined;
   return Object.fromEntries(
     Object.entries(overrides).map(([checkId, override]) => {
-      const promptName = override.promptName?.trim();
-      if (!promptName) {
+      const promptName = override.promptName;
+      if (!promptName?.trim()) {
         throw new Error(
           `MCP conformance promptOverrides.${checkId} requires a non-empty promptName`,
         );

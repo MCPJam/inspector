@@ -86,7 +86,7 @@ describe("runProtocolConformance (local)", () => {
       protocolVersion: "2025-11-25" as const,
       promptOverrides: {
         "prompt-image-data-base64": {
-          promptName: "hello-prompt",
+          promptName: " hello-prompt ",
           arguments: { name: "Ada" },
         },
       },
@@ -102,7 +102,7 @@ describe("runProtocolConformance (local)", () => {
           protocolVersion: "2025-11-25",
           promptOverrides: {
             "prompt-image-data-base64": {
-              promptName: "hello-prompt",
+              promptName: " hello-prompt ",
               arguments: { name: "Ada" },
             },
           },

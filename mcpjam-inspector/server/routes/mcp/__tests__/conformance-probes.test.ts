@@ -54,7 +54,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
   it("forwards selected prompt overrides to the SDK protocol run", async () => {
     const promptOverrides = {
       "prompt-image-data-base64": {
-        promptName: "hello-prompt",
+        promptName: " hello-prompt ",
         arguments: { name: "Ada" },
       },
     };

@@ -37,7 +37,7 @@ export const conformanceProbeFields = {
       z.string().min(1),
       z
         .object({
-          promptName: z.string().trim().min(1),
+          promptName: z.string().min(1).refine((name) => name.trim().length > 0),
           arguments: z.record(z.string(), z.string()).optional(),
         })
         .strict(),
