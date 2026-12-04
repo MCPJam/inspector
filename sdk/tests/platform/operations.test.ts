@@ -1055,6 +1055,7 @@ describe("runEvalSuiteOperation", () => {
     );
     expect(JSON.parse(String((createCall?.[1] as RequestInit).body))).toEqual({
       suiteId: "suite-1",
+      idempotencyKey: expect.any(String),
       mode: "frozen",
     });
     expect(
