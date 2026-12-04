@@ -70,13 +70,16 @@ import {
   type UserValueStage,
 } from "./chain.js";
 import {
+  creditRecoveryOfIterations,
   formatCreditRecovery,
   parseCreditRecovery,
+  type CreditRecovery,
 } from "./credit-recovery.js";
 import { isEvalRunTerminalStatus } from "./eval-lifecycle.js";
 import { opaqueIdSchema } from "./identity.js";
 import {
   DECISION_SUMMARY_FALLBACK_NEXT_ACTION,
+  DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION,
   DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION,
   DECISION_SUMMARY_VERDICT_CHAIN_DISAGREEMENT_NEXT_ACTION,
   NEXT_ACTION_BY_FAILURE_CATEGORY,
@@ -777,9 +780,15 @@ function legacyTrialCounts(
 function assembleDiagnostics(
   input: EvalRunDecisionAssemblyInput
 ): EvalRunDecisionDiagnostics {
+  // Only a credit refusal's step, as `infraNextAction` reads it.
+  const runRecovery = creditRecoveryOfIterations(
+    input.iterations.filter(
+      (iteration) => iteration.infraError?.class === "account_limit"
+    )
+  );
   const items = input.iterations
     .filter((iteration) => iteration.result !== "passed")
-    .map((iteration) => assembleDiagnostic(input, iteration));
+    .map((iteration) => assembleDiagnostic(input, iteration, runRecovery));
   return {
     items,
     complete: input.page.complete,
@@ -790,7 +799,8 @@ function assembleDiagnostics(
 
 function assembleDiagnostic(
   input: EvalRunDecisionAssemblyInput,
-  iteration: EvalRunDecisionIterationInput
+  iteration: EvalRunDecisionIterationInput,
+  runRecovery: CreditRecovery | undefined
 ): EvalRunDecisionDiagnostic {
   const chain = assembleChain(iteration);
   const category =
@@ -825,11 +835,18 @@ function assembleDiagnostic(
         }
       : {}),
     evidence: assembleEvidence(input, iteration, chain),
+    // A journey that changed says to update the case before any stage's fix.
+    // A trial a credit stop skipped never ran and has no trace to inspect:
+    // the step the refused trial named is what lets it run.
     nextAction:
-      infraNextAction(chain, iteration.infraError) ??
-      (category
-        ? NEXT_ACTION_BY_FAILURE_CATEGORY[category]
-        : uncategorisedNextAction(chain, iteration.result)),
+      iteration.status === "left_recording"
+        ? DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION
+        : iteration.status === "skipped" && runRecovery
+          ? formatCreditRecovery(runRecovery)
+          : (infraNextAction(chain, iteration.infraError) ??
+          (category
+            ? NEXT_ACTION_BY_FAILURE_CATEGORY[category]
+            : uncategorisedNextAction(chain, iteration.result))),
   };
 }
 

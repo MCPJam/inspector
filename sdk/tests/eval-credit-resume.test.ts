@@ -85,8 +85,27 @@ describe("resume instructions", () => {
 
   it("pins an allAttached replay that resolved to no target to no target", () => {
     expect(
-      pinnedReplayInput({ suite: "Smoke", allAttached: true }, [])
+      pinnedReplayInput({ suite: "Smoke", allAttached: true }, { targets: [] })
     ).toEqual({ suite: "Smoke" });
+  });
+
+  it("pins a server override and named cases to the ids they resolved to", () => {
+    expect(
+      pinnedReplayInput(
+        { suite: "Smoke", servers: ["Search"], cases: ["Billing smoke"] },
+        { targets: [], serverIds: ["srv_1"], caseIds: ["case_a"] }
+      )
+    ).toEqual({ suite: "Smoke", servers: ["srv_1"], cases: ["case_a"] });
+  });
+
+  it("keeps a compose recipe, whose targets the replay builds again", () => {
+    const compose = { host: "h1", models: ["m1", "m2"] };
+    expect(
+      pinnedReplayInput(
+        { suite: "Smoke", compose },
+        { targets: [{ kind: "environment", id: "env_new" }] }
+      )
+    ).toEqual({ suite: "Smoke", compose });
   });
 
   it("replays a refused launch with its selectors, knobs and group key", () => {

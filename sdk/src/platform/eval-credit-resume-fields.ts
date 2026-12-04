@@ -100,24 +100,63 @@ export function resumesOnSourceTarget(input: {
 }
 
 /**
- * The launch a refusal's resume replays, with `allAttached` replaced by the
- * targets it resolved to. Replaying `allAttached` itself would also launch,
- * and charge for, a target attached after the refusal. An `allAttached`
- * launch resolves to one axis, so the targets are all environments or all
- * hosts. On a suite with nothing attached it resolved to no target at all,
- * and the replay names none: `run_eval_suite` refuses an empty list.
+ * The launch a refusal's resume replays, with every target and case selector
+ * replaced by the ids the launch resolved them to. Replaying a name would run
+ * whatever carries that name by then, under the same key: a renamed
+ * environment or case, a changed sole attachment, or a target attached after
+ * the refusal, which `allAttached` would also launch and charge for. A launch
+ * resolves to one axis, so the targets are all environments or all hosts. With
+ * no target it ran the suite's saved selection, or its server override, and
+ * the replay names exactly that. A compose launch keeps its recipe: its
+ * targets are environments it created, which the replay builds again.
  */
-export function pinnedReplayInput<T extends { allAttached?: boolean }>(
+export function pinnedReplayInput<
+  T extends {
+    servers?: string[];
+    environment?: string;
+    environments?: string[];
+    client?: string;
+    clients?: string[];
+    host?: string;
+    hosts?: string[];
+    allAttached?: boolean;
+    cases?: string[];
+    compose?: unknown;
+  },
+>(
   input: T,
-  targets: readonly { kind: "environment" | "host"; id: string }[]
-): Omit<T, "allAttached"> | T {
-  if (input.allAttached !== true) return input;
-  const { allAttached: _allAttached, ...rest } = input;
-  if (targets.length === 0) return rest;
-  const ids = targets.map((target) => target.id);
-  return targets.some((target) => target.kind === "host")
-    ? { ...rest, hosts: ids }
-    : { ...rest, environments: ids };
+  resolved: {
+    targets: readonly { kind: "environment" | "host"; id: string }[];
+    serverIds?: string[];
+    caseIds?: string[];
+  }
+): Record<string, unknown> {
+  const pinned: Record<string, unknown> = {
+    ...input,
+    ...(resolved.caseIds ? { cases: resolved.caseIds } : {}),
+  };
+  if (input.compose !== undefined) return pinned;
+  for (const selector of [
+    "servers",
+    "environment",
+    "environments",
+    "client",
+    "clients",
+    "host",
+    "hosts",
+    "allAttached",
+  ]) {
+    delete pinned[selector];
+  }
+  const ids = resolved.targets.map((target) => target.id);
+  if (ids.length === 0) {
+    return resolved.serverIds
+      ? { ...pinned, servers: resolved.serverIds }
+      : pinned;
+  }
+  return resolved.targets.some((target) => target.kind === "host")
+    ? { ...pinned, hosts: ids }
+    : { ...pinned, environments: ids };
 }
 
 /**

@@ -447,7 +447,7 @@ describe("run_eval_suite target selection", () => {
       { client },
     );
     expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
-      { suiteId: "suite-1", idempotencyKey: expect.any(String) },
+      { suiteId: "suite-1" },
     ]);
     expect(result.outcome).toBe("started");
     expect(result.runId).toBe("run-single");
@@ -468,7 +468,6 @@ describe("run_eval_suite target selection", () => {
       {
         suiteId: "suite-1",
         namedHostId: "host-claude",
-        idempotencyKey: expect.any(String),
       },
     ]);
     expect(result.targets[0]).toMatchObject({
@@ -718,7 +717,6 @@ describe("run_eval_suite target selection", () => {
         {
           suiteId: "suite-1",
           namedHostId: "host-claude",
-          idempotencyKey: expect.any(String),
         },
       ]);
       expect(result.targets[0]).toMatchObject({
@@ -1106,6 +1104,70 @@ describe("run_eval_suite target selection", () => {
     });
   });
 
+  it("pins a named group's replay to the environment ids it launched", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
+      groupFailures: {
+        "env-prod": { code: "FORBIDDEN", message: "Out of credits.", recovery },
+      },
+    });
+    const result = await runEvalSuiteOperation.execute(
+      {
+        suite: "Smoke",
+        environments: ["Staging", "env-prod"],
+        idempotencyKey: "group-key",
+      },
+      { client },
+    );
+    const failed = result.targets.find((target) => target.status === "failed");
+    expect(failed && "resume" in failed ? failed.resume : undefined).toEqual({
+      tool: "run_eval_suite",
+      arguments: {
+        project: "project-1",
+        suite: "suite-1",
+        environments: ["env-stg", "env-prod"],
+        idempotencyKey: "group-key",
+      },
+    });
+  });
+
+  it("pins an implicit single target and named cases to the ids it launched", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg"] }),
+      singleRefusal: recovery,
+    });
+    const error = await runEvalSuiteOperation
+      .execute(
+        { suite: "Smoke", cases: ["echo works"], idempotencyKey: "k" },
+        { client },
+      )
+      .catch((caught: unknown) => caught);
+    expect((error as PlatformApiError).details?.resume).toEqual({
+      tool: "run_eval_suite",
+      arguments: {
+        project: "project-1",
+        suite: "suite-1",
+        environments: ["env-stg"],
+        cases: ["case-1"],
+        idempotencyKey: "k",
+      },
+    });
+  });
+
   it("mints a group key for a keyless fan-out so its replay dedupes", async () => {
     const { client, fetchMock } = makeClient({
       detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
@@ -1121,7 +1183,7 @@ describe("run_eval_suite target selection", () => {
     expect(result.idempotencyKey).toBe(body?.idempotencyKey);
   });
 
-  it("keys a keyless single launch and replays a refusal under that key", async () => {
+  it("keys only the replay of a keyless single launch's refusal", async () => {
     const recovery = {
       version: 1,
       reason: "allowance_exhausted",
@@ -1136,14 +1198,14 @@ describe("run_eval_suite target selection", () => {
     const [body] = bodiesTo(fetchMock, "/eval-runs") as Array<{
       idempotencyKey?: string;
     }>;
-    expect(body?.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+    expect(body).not.toHaveProperty("idempotencyKey");
     expect((error as PlatformApiError).details?.resume).toEqual({
       tool: "run_eval_suite",
       arguments: {
         project: "project-1",
         suite: "suite-1",
         iterations: 2,
-        idempotencyKey: body?.idempotencyKey,
+        idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
       },
     });
   });
@@ -1162,11 +1224,7 @@ describe("run_eval_suite target selection", () => {
     );
     expect(result.outcome).toBe("started");
     expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
-      {
-        suiteId: "suite-1",
-        resumeFromRunId: "run-stopped",
-        idempotencyKey: expect.any(String),
-      },
+      { suiteId: "suite-1", resumeFromRunId: "run-stopped" },
     ]);
     expect(bodiesTo(fetchMock, "/eval-run-groups")).toHaveLength(0);
     // The suite's current attachments may not describe the stopped run's
@@ -1201,7 +1259,7 @@ describe("run_eval_suite target selection", () => {
     expect(resume.arguments).toEqual({
       project: "project-1",
       suite: "suite-1",
-      client: "Claude",
+      hosts: ["host-claude"],
       idempotencyKey: expect.any(String),
     });
 
@@ -1252,16 +1310,27 @@ describe("run_eval_suite target selection", () => {
     ]);
   });
 
-  it("echoes a minted key on a single launch's receipt", async () => {
+  it("echoes the caller's key on a single launch's receipt", async () => {
     const { client, fetchMock } = makeClient();
     const result = await runEvalSuiteOperation.execute(
-      { suite: "Smoke" },
+      { suite: "Smoke", idempotencyKey: "caller-key" },
       { client },
     );
     const [body] = bodiesTo(fetchMock, "/eval-runs") as Array<{
       idempotencyKey?: string;
     }>;
-    expect(result.idempotencyKey).toBe(body?.idempotencyKey);
+    expect(body?.idempotencyKey).toBe("caller-key");
+    expect(result.idempotencyKey).toBe("caller-key");
+  });
+
+  it("sends an unkeyed single launch without a key", async () => {
+    const { client, fetchMock } = makeClient();
+    const result = await runEvalSuiteOperation.execute(
+      { suite: "Smoke" },
+      { client },
+    );
+    expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([{ suiteId: "suite-1" }]);
+    expect(result).not.toHaveProperty("idempotencyKey");
   });
 
   it.each([

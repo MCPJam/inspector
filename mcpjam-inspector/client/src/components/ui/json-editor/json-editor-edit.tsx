@@ -1,7 +1,7 @@
 import { useRef, useEffect, useCallback, useState, useMemo } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { cn } from "@/lib/utils";
-import type { CursorPosition } from "./types";
+import type { CursorPosition, JsonSearchMatch } from "./types";
 import { highlightJson } from "./json-syntax-highlighter";
 import { JsonHighlighter } from "./json-highlighter";
 
@@ -25,6 +25,7 @@ interface JsonEditorEditProps {
   height?: string | number;
   maxHeight?: string | number;
   showLineNumbers?: boolean;
+  searchMatches?: ReadonlyArray<JsonSearchMatch>;
   collapseStringsAfterLength?: number;
   wrapLongLinesInEdit?: boolean;
   wrapLongLinesInView?: boolean;
@@ -189,6 +190,7 @@ export function JsonEditorEdit({
   height,
   maxHeight,
   showLineNumbers = true,
+  searchMatches,
   collapseStringsAfterLength,
   wrapLongLinesInEdit = false,
   wrapLongLinesInView = false,
@@ -557,6 +559,7 @@ export function JsonEditorEdit({
           // mode so trackpads can scroll Raw JSON reliably across browsers.
           <div
             ref={readOnlyViewportRef}
+            tabIndex={searchMatches ? 0 : undefined}
             className={cn(
               "relative z-10 flex min-w-0 items-start",
               readOnlyAutoHeight
@@ -621,6 +624,7 @@ export function JsonEditorEdit({
                 <JsonHighlighter
                   content={content}
                   collapseStringsAfterLength={collapseStringsAfterLength}
+                  searchMatches={searchMatches}
                 />
               </pre>
             </div>

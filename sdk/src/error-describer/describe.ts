@@ -23,6 +23,7 @@ import {
   PRE_RENUMBER_DRAFT_ERROR_CODES,
 } from "../mcp-client-manager/mcp-error-codes.js";
 import {
+  CREDIT_REFUSAL_COPY,
   ERROR_CATALOG,
   type ErrorCatalogEntry,
   type ErrorOrigin,
@@ -36,6 +37,7 @@ import {
 import { extractNodeErrno } from "./node-errno.js";
 import { isTlsTrustFailure } from "../oauth-proxy-error.js";
 import { orgPolicyRefusal } from "./org-policy.js";
+import { isContextLengthExceeded } from "./context-length.js";
 import {
   summarizeBearerChallenge,
   type BearerChallengeSummary,
@@ -250,6 +252,16 @@ function inspectorSentinelSlug(message: string): string | undefined {
   // class doc says to reword both together; a test holds them together.
   if (/which this client is pinned to/i.test(message)) {
     return "sdk/protocol_version_pin_unsupported";
+  }
+  // `ModernProtocolVersionRefused`: an unpinned connect the server answered
+  // with its own `-32022`. Matched on the clause for the same reasons as the
+  // pin error above. The `-32022` itself sits on `cause`, which the numeric
+  // rule below does not read, so without this the server's refusal would be
+  // filed as MCPJam's own unknown error.
+  if (
+    /doesn't support an MCP protocol version this client speaks/i.test(message)
+  ) {
+    return "jsonrpc/unsupported_protocol_version";
   }
   // `tlsTrustFailure`'s sentence, written only by a route that knows the
   // request went to the server under test. Never the TLS code itself: MCPJam's
@@ -646,6 +658,12 @@ function resolveSlug(error: unknown): {
   // and this message comes off the wire. Real copy puts one space here.
   const limitSlug = mcpjamLimitSlugForMessage(message);
   if (limitSlug) return { slug: limitSlug };
+
+  // A chat too long for the model. Ahead of the status branches, which read
+  // the provider's 400 as nothing in particular.
+  if (isContextLengthExceeded(error, message, httpStatusOf(error))) {
+    return { slug: "provider/context_length_exceeded" };
+  }
 
   // (e) HTTP status field (`statusCode` / `status`), read through the cause
   // chain: an auto-activation probe against an OAuth-gated server surfaces as
@@ -1071,17 +1089,17 @@ const MCPJAM_CREDIT_REFUSAL_CODES: ReadonlySet<unknown> = new Set([
 function mcpjamCreditRecovery(
   error: unknown,
   context: DescribeContext | undefined,
-): CreditRecovery | undefined {
+): { recovery: CreditRecovery; refusalCode: string } | undefined {
   if (context?.surface !== undefined) return undefined;
   for (const envelope of refusalEnvelopes(error)) {
-    if (
-      !MCPJAM_CREDIT_REFUSAL_CODES.has(envelope.code) &&
-      !MCPJAM_CREDIT_REFUSAL_CODES.has(envelope.reason)
-    ) {
-      continue;
-    }
+    const refusalCode = MCPJAM_CREDIT_REFUSAL_CODES.has(envelope.code)
+      ? envelope.code
+      : MCPJAM_CREDIT_REFUSAL_CODES.has(envelope.reason)
+        ? envelope.reason
+        : undefined;
+    if (typeof refusalCode !== "string") continue;
     const recovery = parseCreditRecovery(envelope.recovery);
-    if (recovery) return recovery;
+    if (recovery) return { recovery, refusalCode };
   }
   return undefined;
 }
@@ -1090,15 +1108,22 @@ function mcpjamCreditRecovery(
  * A credit refusal from MCPJam that carries `recovery` gives the step it
  * names, link included, as its only next step: the catalog's other
  * suggestions (BYOK, waiting) gave agents a second choice, and they took it.
+ * A spend cap or a locked wallet also keeps its own reason in place of the
+ * credit entry's "out of credits" wording.
  */
 function applyCreditRecovery(
   entry: ErrorCatalogEntry,
-  recovery: CreditRecovery | undefined,
+  refusal: { recovery: CreditRecovery; refusalCode: string } | undefined,
 ): ErrorCatalogEntry {
-  if (!recovery) return entry;
+  if (!refusal) return entry;
+  const code = refusal.refusalCode.toLowerCase();
+  const reason = Object.hasOwn(CREDIT_REFUSAL_COPY, code)
+    ? CREDIT_REFUSAL_COPY[code]
+    : undefined;
   return {
     ...entry,
-    nextSteps: [formatCreditRecovery(recovery)],
+    ...reason,
+    nextSteps: [formatCreditRecovery(refusal.recovery)],
   };
 }
 
@@ -1112,12 +1137,12 @@ export function describeError(
     const fromContext = contextSlug(error, context);
     const resolved = fromContext ? { slug: fromContext } : resolveSlug(error);
     const surfaceSlug = retargetQuotaForSurface(resolved.slug, context);
-    const recovery = mcpjamCreditRecovery(error, context);
+    const refusal = mcpjamCreditRecovery(error, context);
     // The fee and spend-budget refusals arrive as a plain 403 or 429, which
     // classify by status as an auth failure or a provider quota. Their
     // refusal code already proves they are MCPJam's credit refusals.
     const slug =
-      recovery && !CREDIT_SLUGS.has(surfaceSlug)
+      refusal && !CREDIT_SLUGS.has(surfaceSlug)
         ? "provider/mcpjam_limit"
         : surfaceSlug;
     const rawCode =
@@ -1138,7 +1163,7 @@ export function describeError(
         : { ...context, challenge: challengeSummaryFromError(error) }
     );
     const entry = applyOriginContext(
-      applyCreditRecovery(annotated, recovery),
+      applyCreditRecovery(annotated, refusal),
       slug,
       context,
     );

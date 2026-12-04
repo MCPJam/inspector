@@ -1,0 +1,75 @@
+import type { UIMessage } from "ai";
+import type { HarnessSurface } from "../harness-descriptors";
+import type { RunAppCatalog } from "../unattended-workspace";
+
+export type CapabilityGroup = "conversation" | "approvals" | "questions" | "consents" |
+  "sign-in" | "apps" | "plugins" | "browser" | "skills" | "events" | "tasks";
+export type Capability = { available: true } | { available: false; reason: string };
+
+type PendingOwner = { ownerId: string; requestId: string; expiresAt?: number };
+export type PendingItem = PendingOwner & (
+  | { kind: "approval"; source: "mcp" | "page-tool" | "event-tool" | "vendor-runtime" | "harness-forwarding" | "plugin" }
+  | { kind: "question"; mode: "form" | "url" | "url-required" | "multi-round" | "task-input" }
+  | { kind: "consent"; consent: "local-browser" | "local-computer" | "stdio-command" | "local-harness" }
+  | { kind: "confirm"; confirm: "download" | "checkout" | "open-link" | "display-mode"; instanceId: string }
+  | { kind: "sign-in"; serverId: string }
+  | { kind: "draft"; instanceId: string }
+);
+
+export interface SessionView {
+  sessionId: string;
+  /** Changes when an adapter replaces the selected conversation or run. */
+  selectionId: string;
+  client: { profileId: string; harness: string; surface: HarnessSurface };
+  answeredBy: "person" | "driver" | "nobody";
+  status: "idle" | "streaming" | "waiting" | "ended";
+  messages: readonly UIMessage[];
+  notices: readonly { id: string; message: string }[];
+  pending: readonly PendingItem[];
+  apps: {
+    entries?: RunAppCatalog;
+    open: readonly { id: string; serverId: string; title: string; active: boolean }[];
+  };
+  browser?: {
+    engine: "local" | "hosted";
+    heldBy: "agent" | "person" | "other";
+    tabs: readonly { id: string; title: string; active: boolean }[];
+    pageTools: readonly { tabId: string; name: string }[];
+  };
+  skills: { available: readonly string[]; attached: readonly string[] };
+  events: { connections: readonly string[]; recent: readonly string[] };
+  capabilities: Readonly<Record<CapabilityGroup, Capability>>;
+}
+
+type SessionTarget = Pick<SessionView, "sessionId" | "selectionId">;
+export type ClientDecision =
+  | { kind: "decide"; request: PendingOwner; approved: boolean; reason?: string }
+  | { kind: "answer"; request: PendingOwner; action: "accept" | "decline" | "cancel"; content?: Readonly<Record<string, unknown>> }
+  | { kind: "consent"; request: PendingOwner; approved: boolean }
+  | { kind: "confirm"; request: PendingOwner; approved: boolean }
+  | { kind: "sign-in"; request: PendingOwner; action: "open" | "dismiss" }
+  | { kind: "send-draft"; request: PendingOwner; send: boolean };
+
+export type ClientIntentInput = ClientDecision
+  | { kind: "send"; text: string }
+  | { kind: "stop" }
+  | { kind: "edit"; messageId: string; text: string }
+  | { kind: "open-app"; serverId: string; toolName: string; entrypoint: "global" | "thread" }
+  | { kind: "close-app" | "select-app"; instanceId: string }
+  | { kind: "retry-discovery"; serverId: string }
+  | { kind: "navigate"; tabId: string; url: string }
+  | { kind: "invoke-page-tool"; tabId: string; name: string; args: Readonly<Record<string, unknown>> }
+  | { kind: "attach-skill" | "detach-skill"; skillId: string }
+  | { kind: "test-event"; connectionId: string };
+
+export type ClientIntent = ClientIntentInput & { target: SessionTarget; id: string };
+
+export type IntentReceipt =
+  | { ok: true; outcome: "accepted" | "executed" | "resumed" }
+  | { ok: false; reason: "stale" | "expired" | "not-pending" | "unsupported" | "denied-by-policy" | "lost" };
+
+export interface ClientSession {
+  view(): SessionView;
+  subscribe(onChange: () => void): () => void;
+  dispatch(intent: ClientIntent): Promise<IntentReceipt>;
+}

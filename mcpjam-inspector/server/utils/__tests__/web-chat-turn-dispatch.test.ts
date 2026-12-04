@@ -56,9 +56,15 @@ vi.mock("../chat-v2-orchestration.js", () => ({
   buildWidgetModelContextSystemPrompt: vi.fn(() => ""),
 }));
 
-vi.mock("../mcp-tool-result-model-output.js", () => ({
-  convertToMcpjamModelMessages: vi.fn(async () => []),
-}));
+vi.mock("../mcp-tool-result-model-output.js", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../mcp-tool-result-model-output.js")
+  >();
+  return {
+    ...actual,
+    convertToMcpjamModelMessages: vi.fn(actual.convertToMcpjamModelMessages),
+  };
+});
 
 // A scope step-up resume is built from the live MCP session; a stand-in
 // resume is all dispatch needs to see.
@@ -156,9 +162,13 @@ describe("streamWebChatTurn model dispatch", () => {
     const { pluginModelContextMessage } = await import(
       "../../../shared/plugin-model-context.js"
     );
-    vi.mocked(conversion.convertToMcpjamModelMessages).mockResolvedValueOnce([
-      { role: "user", content: "actual question" },
-    ]);
+    const uiMessages = [
+      {
+        id: "user-1",
+        role: "user",
+        parts: [{ type: "text", text: "actual question" }],
+      },
+    ];
     const pluginContext = pluginModelContextMessage([
       {
         instanceId: "owned",
@@ -170,6 +180,7 @@ describe("streamWebChatTurn model dispatch", () => {
     await streamWebChatTurn(
       args({ id: "openai/gpt-5-nano", provider: "openai" }, null, {
         pluginContext,
+        uiMessages,
       }) as never,
     );
     const sent = handlers.mcpjamFree.mock.calls[0]?.[0] as {
@@ -195,9 +206,20 @@ describe("streamWebChatTurn model dispatch", () => {
         enhancedSystemPrompt: "",
         scrubMessages: (m: unknown[]) => m,
       } as never);
-      vi.mocked(conversion.convertToMcpjamModelMessages).mockResolvedValueOnce([
-        { role: "user", content: [{ type: "image", image: "private-image" }] },
-      ]);
+      const uiMessages = [
+        {
+          id: "user-image",
+          role: "user",
+          parts: [
+            { type: "text", text: "Describe this image." },
+            {
+              type: "file",
+              mediaType: "image/png",
+              url: "data:image/png;base64,aGVsbG8=",
+            },
+          ],
+        },
+      ];
       if (refused)
         vi.mocked(config.resolveOrgProviderRuntime).mockRejectedValueOnce(
           new Error("tools unsupported"),
@@ -212,10 +234,9 @@ describe("streamWebChatTurn model dispatch", () => {
           },
         });
       const pending = streamWebChatTurn(
-        args(
-          { id: "llama3", provider: "ollama", hosted: false },
-          null,
-        ) as never,
+        args({ id: "llama3", provider: "ollama", hosted: false }, null, {
+          uiMessages,
+        }) as never,
       );
       if (refused) await expect(pending).rejects.toThrow("tools unsupported");
       else await pending;
@@ -375,6 +396,61 @@ describe("streamWebChatTurn model dispatch", () => {
     );
     expect(handlers.localOrg).toHaveBeenCalledTimes(1);
     expect(handlers.hostedOrg).not.toHaveBeenCalled();
+  });
+
+  describe("the servers' instructions", () => {
+    const SECTION = "# MCP Server Instructions\n\n## docs\nSearch first.";
+    const preparedWithInstructions = async () =>
+      vi
+        .mocked((await import("../chat-v2-orchestration.js")).prepareChatV2)
+        .mockResolvedValueOnce({
+        allTools: {},
+        enhancedSystemPrompt: "",
+        serverInstructions: SECTION,
+        resolvedTemperature: undefined,
+        scrubMessages: (m: unknown[]) => m,
+      } as never);
+
+    it("ride the MCPJam-hosted hand-off, where a harness turn uses them", async () => {
+      await preparedWithInstructions();
+      await streamWebChatTurn(
+        args({ id: "gpt-5-nano", provider: "openai" }) as never,
+      );
+      expect(handlers.mcpjamFree.mock.calls[0]?.[0]).toMatchObject({
+        serverInstructions: SECTION,
+      });
+    });
+
+    it("ride the organization-key hand-off too", async () => {
+      await preparedWithInstructions();
+      await streamWebChatTurn(
+        args({ id: "gpt-5-nano", provider: "openai", hosted: false }, null) as never,
+      );
+      expect(handlers.hostedOrg.mock.calls[0]?.[0]).toMatchObject({
+        serverInstructions: SECTION,
+      });
+    });
+
+    it("leave the old per-server instruction messages out of the model's history", async () => {
+      const convert = vi.mocked(
+        (await import("../mcp-tool-result-model-output.js"))
+          .convertToMcpjamModelMessages,
+      );
+      convert.mockClear();
+      const legacy = {
+        id: "server-instruction-docs",
+        role: "system",
+        parts: [{ type: "text", text: "Server docs instructions: Search first." }],
+        metadata: { source: "server-instruction", serverName: "docs" },
+      };
+      const user = { id: "u1", role: "user", parts: [{ type: "text", text: "hi" }] };
+      await streamWebChatTurn(
+        args({ id: "gpt-5-nano", provider: "openai" }, "claude-code", {
+          uiMessages: [legacy, user],
+        }) as never,
+      );
+      expect(convert.mock.calls[0]?.[0]).toEqual([user]);
+    });
   });
 
   it("routes a BARE MCPJam-hosted id + provider to the MCPJam path (harness runs)", async () => {

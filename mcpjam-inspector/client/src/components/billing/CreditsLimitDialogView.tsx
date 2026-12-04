@@ -21,7 +21,13 @@ import {
  */
 export type CreditRecoveryControl =
   | { kind: "contact_support" }
-  | { kind: "request_owner"; requestAction: UpgradeRequestAction }
+  | {
+      kind: "request_owner";
+      requestAction: UpgradeRequestAction;
+      /** The recovery's link and plan, carried into the request email. */
+      link?: string;
+      planName?: string;
+    }
   | { kind: "explore_plans" }
   | { kind: "buy_credits" }
   | { kind: "raise_budget"; url: string }
@@ -170,10 +176,11 @@ function RecoveryControl({
         <RequestUpgradeButton
           recipients={requestRecipients}
           organizationName={organizationName}
-          teamName={teamName}
+          teamName={control.planName ?? teamName}
           origin="credits"
           limitKind="credits"
           requestAction={control.requestAction}
+          link={control.link}
           organizationId={organizationId}
           engagementContext={engagementContext}
         />

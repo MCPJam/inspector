@@ -78,6 +78,32 @@ const ORG_KEYS_CREDIT_GUIDANCE =
 export const PLAN_CREDIT_GUIDANCE =
   "On Free, upgrade for a larger monthly allowance and access to top-ups. On eligible paid plans, buy shared credits to continue testing.";
 
+const SPEND_BUDGET_REFUSAL_COPY = {
+  title: "Spend budget reached",
+  oneLine: "An owner or admin can raise the spend budget.",
+  likelyCauses: ["This billing period's spend budget is used up."],
+};
+
+/**
+ * What a credit refusal that is not a spent allowance says instead of "Out of
+ * MCPJam credits", by MCPJam's refusal code, lowercased. A spend cap can stop
+ * an organization that still has credits, and a locked wallet is a payment
+ * review, so the credit entry's wording would misstate both.
+ */
+export const CREDIT_REFUSAL_COPY: Readonly<
+  Record<string, Pick<ErrorCatalogEntry, "title" | "oneLine" | "likelyCauses">>
+> = Object.freeze({
+  spend_budget_reached: SPEND_BUDGET_REFUSAL_COPY,
+  // The Inspector's platform client carries the same refusal in `details.reason`.
+  organization_spend_budget_reached: SPEND_BUDGET_REFUSAL_COPY,
+  wallet_locked: {
+    title: "Credit spending paused",
+    oneLine:
+      "MCPJam paused credit spending for this organization while a recent payment is reviewed.",
+    likelyCauses: ["A recent payment is under review."],
+  },
+});
+
 const DOCS_BASE = "/troubleshooting/error-codes";
 
 /**
@@ -147,6 +173,9 @@ const ERROR_ORIGINS: Record<string, ErrorOrigin> = {
   // MCPJam retired the model the request names. Nothing failed: the backend
   // refused before any provider work, and choosing a current model is the fix.
   "provider/model_retired": "user_config",
+  // The chat does not fit the model's context window. Its size is the user's
+  // to change, so it never pages.
+  "provider/context_length_exceeded": "user_config",
   // The provider failed and the saved selection forbids a fallback. Whose
   // failure it was is not settled by the refusal itself — MCPJam's Gateway,
   // the upstream model provider, or a transient network fault — so it never
@@ -886,6 +915,23 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     ["Choose a newer model, then run again."],
     "model-retired",
     "warning",
+  ),
+  // The backend's `context_length_exceeded` code, and the same refusal read
+  // from a provider's sentence (direct engine, eval and swarm cards).
+  "provider/context_length_exceeded": entry(
+    "provider/context_length_exceeded",
+    "Chat too long for this model",
+    "This chat is longer than the model's context window.",
+    [
+      "The messages, tool results and tool definitions in this chat add up to more than the model accepts.",
+    ],
+    [
+      "Reset the chat and ask again.",
+      "Have the tool return less, or a link instead of file contents.",
+      "Choose a model with a larger context window.",
+    ],
+    "provider-errors",
+    "warning"
   ),
   // The backend refuses on one of two allowances and says which in its own
   // copy, so these are two slugs rather than one that lists both and makes the

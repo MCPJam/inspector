@@ -12,12 +12,9 @@ import { GuestCreditWallView } from "@/components/billing/GuestCreditWallView";
 import { permalinkSignInOptions } from "@/lib/permalink-signin-return";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { useConvexAuth } from "convex/react";
-import {
-  useActiveFeatureFlags,
-  useFeatureFlagVariantKey,
-  usePostHog,
-} from "posthog-js/react";
-import { useEffect, useRef, useState } from "react";
+import { useFeatureFlagVariantKey } from "@/lib/feature-flags";
+import { useLockedFlagVariant } from "@/hooks/use-locked-flag-variant";
+import { useEffect, useRef } from "react";
 import {
   canManageOrgCredits,
   useOrganizationQueries,
@@ -34,6 +31,7 @@ import {
 import { ScenarioOwnerLimitDialogView } from "@/components/billing/ScenarioOwnerLimitDialogView";
 import { NativeHarnessLimitDialog } from "@/components/billing/NativeHarnessLimitDialog";
 import { track } from "@/lib/analytics";
+import { formatPlanName } from "@/lib/billing-entitlements";
 import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
 
 /** Preserve the backend's allowance period without guessing a reset time. */
@@ -65,15 +63,30 @@ function creditRecoveryControl(
   recovery: CreditRecovery,
 ): CreditRecoveryControl {
   if (recovery.action === "contact_support") return { kind: "contact_support" };
+  // `ask_admin` is an invoiced organization's refusal: its owner can't buy
+  // credits in the app and has to arrange them with support.
   if (recovery.action === "ask_admin") {
-    return { kind: "request_owner", requestAction: "buyCredits" };
+    return { kind: "request_owner", requestAction: "arrangeCredits" };
   }
   if (recovery.actor === "owner_or_admin") {
     if (recovery.action === "upgrade_plan") {
-      return { kind: "request_owner", requestAction: "upgrade" };
+      const plan = recovery.plan;
+      return {
+        kind: "request_owner",
+        requestAction: "upgrade",
+        link: recovery.url,
+        planName:
+          plan === "pro" || plan === "team" || plan === "enterprise"
+            ? formatPlanName(plan)
+            : undefined,
+      };
     }
     if (recovery.action === "buy_credits") {
-      return { kind: "request_owner", requestAction: "buyCredits" };
+      return {
+        kind: "request_owner",
+        requestAction: "buyCredits",
+        link: recovery.url,
+      };
     }
     // The request email can only ask for an upgrade or credits; the
     // description already gives the raise-budget link to pass on.
@@ -108,39 +121,12 @@ const normalizeGuestVariant = (
 function GuestCreditWall() {
   const { signIn, signUp } = useInspectorAuth();
   const dismiss = useMCPJamLimitDialogStore((s) => s.dismiss);
-  const posthog = usePostHog();
   // Reading the variant fires the PostHog exposure ($feature_flag_called).
   const rawVariant = useFeatureFlagVariantKey(GUEST_WALL_FLAG);
-  // `useActiveFeatureFlags` is here purely for its `onFeatureFlags`
-  // subscription: it re-renders when flags resolve even if our flag is absent
-  // (the pre-experiment state), which a render-time `hasLoadedFlags` read needs
-  // in order to update. It returns string[] (seeded to [] synchronously) and
-  // never undefined, so it can't answer "have flags loaded?" — hasLoadedFlags
-  // can, and is public on the client.
-  useActiveFeatureFlags();
-  const flagsLoaded = posthog?.featureFlags?.hasLoadedFlags ?? false;
-
-  // Commit the variant once per opening. Initialize synchronously when flags are
-  // already loaded (the common case — the wall shows after the guest has used
-  // the app) to avoid a control→treatment flicker; otherwise hold null until
-  // flags resolve so we never bake in control while PostHog's exposure has
-  // already enrolled a slow guest in treatment.
-  const [committedVariant, setCommittedVariant] = useState<
-    "control" | "treatment" | null
-  >(() => (flagsLoaded ? normalizeGuestVariant(rawVariant) : null));
-
-  // Flags resolved after mount (slow /flags): commit the real value now. We
-  // never commit on a timeout — the control layout already renders as a visual
-  // fallback below while unresolved, so a timeout would add no UX, and pinning
-  // control after N seconds would misattribute a guest whose flag resolves late
-  // to treatment (both the shown copy and the recorded variant). If /flags never
-  // resolves (e.g. an ad blocker), the guest keeps the control fallback and no
-  // impression fires — and a blocked PostHog can't send events anyway, so there
-  // is no impression to lose.
-  useEffect(() => {
-    if (committedVariant !== null || !flagsLoaded) return;
-    setCommittedVariant(normalizeGuestVariant(rawVariant));
-  }, [committedVariant, flagsLoaded, rawVariant]);
+  const committedVariant = useLockedFlagVariant(
+    rawVariant,
+    normalizeGuestVariant,
+  );
 
   // One impression per opening, and only once a variant is committed — reporting
   // the control fallback below early would misattribute a treatment guest.

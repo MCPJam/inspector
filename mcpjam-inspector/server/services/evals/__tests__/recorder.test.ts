@@ -321,6 +321,23 @@ describe("startSuiteRunWithRecorder", () => {
     }
   });
 
+  it("returns the mode the run row records, and the requested one from a backend that returns none", async () => {
+    const start = (response: Record<string, unknown>, mode?: "live" | "frozen") =>
+      startSuiteRunWithRecorder({
+        convexClient: { mutation: vi.fn().mockResolvedValue({
+          runId: "run-1", testCases: [], deduped: false, status: "running",
+          configSnapshot: { environment: { servers: [] } }, ...response,
+        }), action: vi.fn() } as any,
+        suiteId: "suite-1", serverIds: [], replayedFromRunId: "source-run",
+        ...(mode ? { mode } : {}),
+      });
+    // A mode-less replay of a frozen run is stored frozen; that is what runs.
+    expect((await start({ mode: "frozen" })).mode).toBe("frozen");
+    expect((await start({ mode: "live" }, "frozen")).mode).toBe("live");
+    expect((await start({}, "frozen")).mode).toBe("frozen");
+    expect((await start({})).mode).toBeUndefined();
+  });
+
   it("runs against the environment Convex snapshotted for the suite run", async () => {
     const snapshotEnvironment = {
       servers: ["friendly-server-name"],

@@ -83,12 +83,13 @@ export function replayLaunchResumeInstruction(launch: {
 }
 
 /**
- * The launch input, with an idempotency key minted when the caller gave none.
- * Without a key the server picks a random group id and no per-target keys, so
- * a refused target's replay could not tell which siblings already started,
- * and a refused single launch's replay could start a second paid run once the
- * backend's short window for unkeyed starts has passed. A fresh key per launch
- * keeps every launch distinct.
+ * The input, with an idempotency key minted when the caller gave none. A
+ * fan-out needs one: without it the server picks a random group id and no
+ * per-target keys, so a refused target's replay could not tell which siblings
+ * already started. A single launch is sent as the caller keyed it, because a
+ * minted key would turn off the backend's dedup of an unkeyed retry; only the
+ * replay of its credit refusal is keyed, so repeating that replay cannot start
+ * a second paid run once the dedup window has passed.
  */
 export function withLaunchKey<T extends { idempotencyKey?: string }>(
   input: T

@@ -1767,16 +1767,6 @@ function evalArgv(fixtureUrl: string, ...args: string[]): string[] {
   ];
 }
 
-/**
- * A single launch body minus the idempotency key the SDK mints for a keyless
- * launch, after checking the key is a UUID.
- */
-function withoutMintedKey(body: unknown): Record<string, unknown> {
-  const { idempotencyKey, ...rest } = body as Record<string, unknown>;
-  assert.match(String(idempotencyKey), /^[0-9a-f-]{36}$/);
-  return rest;
-}
-
 /** Like {@link evalArgv}, but omits `--api-key` — for missing-credential tests. */
 function evalArgvNoKey(fixtureUrl: string, ...args: string[]): string[] {
   return ["node", "mcpjam", "cloud", "eval", ...args, "--api-url", fixtureUrl];
@@ -2259,6 +2249,66 @@ test("eval cases run starts a persisted single-case run with caseIds", async () 
     // The run-create POST carried the single-case filter.
     const runBody = fixture.createBodies.at(-1) as { caseIds?: string[] };
     assert.deepEqual(runBody.caseIds, ["case-1"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("eval cases run --mode frozen starts a frozen run", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...evalArgv(
+            fixture.baseUrl,
+            "cases",
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            "--case",
+            "case-1",
+            "--mode",
+            "frozen"
+          ),
+          "--format",
+          "json",
+        ],
+        { telemetry: telemetryDisabled }
+      )
+    );
+
+    assert.equal(run.result.exitCode, 0);
+    const runBody = fixture.createBodies.at(-1) as { mode?: string };
+    assert.equal(runBody.mode, "frozen");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("eval run refuses a --mode other than live or frozen before launching", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--mode",
+          "replay"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.notEqual(run.result.exitCode, 0);
+    assert.match(run.stderr, /live, frozen/);
+    assert.equal(fixture.runBodies.length, 0);
   } finally {
     await fixture.close();
   }
@@ -6214,8 +6264,9 @@ test("eval update refuses both iteration flags rather than preferring one", asyn
       run.stderr,
       /Use either --min-iterations or --iterations, not both/
     );
-    // A floor RAISES a case's own count and a default REPLACES it, so a case at
-    // 7 resolves to 7 under a floor of 3 and to 3 under a default of 3.
+    // A floor RAISES a case's own count and a case's own count overrides a
+    // default, so a case at 2 resolves to 3 under a floor of 3 and to 2 under a
+    // default of 3.
     assert.match(run.stderr, /raises a case's own count/);
     assert.equal(fixture.createBodies.length, 0);
   } finally {
@@ -7096,7 +7147,9 @@ test("eval run maps every knob flag onto the request body", async () => {
             "--match-options",
             '{"toolCallOrder":"exact"}',
             "--idempotency-key",
-            "key-1"
+            "key-1",
+            "--mode",
+            "frozen"
           ),
           "--format",
           "json",
@@ -7115,6 +7168,7 @@ test("eval run maps every knob flag onto the request body", async () => {
       notes: "nightly",
       passCriteria: { minimumPassRate: 80 },
       idempotencyKey: "key-1",
+      mode: "frozen",
     });
   } finally {
     await fixture.close();
@@ -7182,7 +7236,7 @@ test("eval run --host resolves an attached host by name", async () => {
     );
 
     assert.equal(run.result.exitCode, 0);
-    assert.deepEqual(withoutMintedKey(fixture.runBodies.at(-1)), {
+    assert.deepEqual(fixture.runBodies.at(-1), {
       suiteId: "suite-1",
       namedHostId: "host-claude",
     });
@@ -7230,7 +7284,7 @@ test("eval run --client resolves an attached client by name", async () => {
     );
 
     assert.equal(run.result.exitCode, 0);
-    assert.deepEqual(withoutMintedKey(fixture.runBodies.at(-1)), {
+    assert.deepEqual(fixture.runBodies.at(-1), {
       suiteId: "suite-1",
       namedHostId: "host-claude",
     });
@@ -7495,7 +7549,7 @@ test("eval run --compose-* mints ephemerally and does not attach", async () => {
       modelId: "anthropic/claude-haiku-4.5",
     });
     assert.equal(fixture.attachBodies.length, 0);
-    assert.deepEqual(withoutMintedKey(fixture.runBodies.at(-1)), {
+    assert.deepEqual(fixture.runBodies.at(-1), {
       suiteId: "suite-1",
       environmentId: "env-adhoc-anthropic-claude-haiku-4-5",
       ephemeralEnvironment: true,
@@ -7587,138 +7641,8 @@ test("eval run --compose-secret still needs --compose-client", async () => {
 });
 
 /**
- * The version-skew probe for credential grants.
- *
- * `secretSelection` is a field an older deployment has never heard of, and an
- * unknown argument dies in a Convex validator with a message that names
- * neither the field nor a remedy. `modelId` has had a capability probe since
- * it shipped; this is the same probe for the same reason, and the refusal is
- * the half worth pinning — it is the behaviour a user meets.
- */
-test("environments ensure-adhoc --secret refuses a deployment that cannot grant", async () => {
-  const fixture = await startEvalFixture();
-  try {
-    const run = await captureProcessOutput(() =>
-      main(
-        [
-          "node",
-          "mcpjam",
-          "cloud",
-          "environments",
-          "ensure-adhoc",
-          "--project",
-          "proj-alpha",
-          "--host",
-          "Claude Code",
-          "--secret",
-          "secret-vercel-token",
-          "--api-key",
-          "sk_test",
-          "--api-url",
-          fixture.baseUrl,
-        ],
-        { telemetry: telemetryDisabled }
-      )
-    );
-
-    assert.notEqual(run.result.exitCode, 0);
-    assert.match(run.stderr, /does not support environment secret grants/);
-    // Refused BEFORE the write: nothing was composed against a backend that
-    // would have dropped or rejected the grant.
-    assert.equal(fixture.composeBodies.length, 0);
-  } finally {
-    await fixture.close();
-  }
-});
-
-test("environments ensure-adhoc --secret sends the grant when the deployment publishes the flag", async () => {
-  const fixture = await startEvalFixture({ environmentSecretGrants: true });
-  try {
-    const run = await captureProcessOutput(() =>
-      main(
-        [
-          "node",
-          "mcpjam",
-          "cloud",
-          "environments",
-          "ensure-adhoc",
-          "--project",
-          "proj-alpha",
-          "--host",
-          "Claude Code",
-          "--secret",
-          "secret-vercel-token",
-          "--api-key",
-          "sk_test",
-          "--api-url",
-          fixture.baseUrl,
-          "--format",
-          "json",
-        ],
-        { telemetry: telemetryDisabled }
-      )
-    );
-
-    assert.equal(run.result.exitCode, 0);
-    assert.deepEqual(fixture.composeBodies.at(-1), {
-      hostId: "host-claude",
-      secretSelection: {
-        mode: "explicit",
-        secretIds: ["secret-vercel-token"],
-      },
-    });
-  } finally {
-    await fixture.close();
-  }
-});
-
-test("environments ensure-adhoc pays for no preflight when it sends no grant", async () => {
-  // The probe costs a round trip, so it must only be spent by the calls that
-  // need it — the same rule the model-override probe follows.
-  const fixture = await startEvalFixture();
-  try {
-    const run = await captureProcessOutput(() =>
-      main(
-        [
-          "node",
-          "mcpjam",
-          "cloud",
-          "environments",
-          "ensure-adhoc",
-          "--project",
-          "proj-alpha",
-          "--host",
-          "Claude Code",
-          "--api-key",
-          "sk_test",
-          "--api-url",
-          fixture.baseUrl,
-          "--format",
-          "json",
-        ],
-        { telemetry: telemetryDisabled }
-      )
-    );
-
-    assert.equal(run.result.exitCode, 0);
-    assert.equal(
-      fixture.requests.filter((path) => path.endsWith("/capabilities")).length,
-      0
-    );
-  } finally {
-    await fixture.close();
-  }
-});
-
-/**
- * The same version-skew probe, on the LAUNCH paths.
- *
- * These were left unprobed on the argument that a launch should not pay for a
- * preflight round-trip, matching `--compose-model`. Neither half holds:
- * `--compose-model` IS probed on this path (`composeLaunchPolicy`), and the
- * read it probes with — `probeComposeCapabilities` — is one the composed
- * launch already performs before it mints anything. `secretGrants` comes back
- * on that same response, so the check is a field read, not a request.
+ * Composed launches check secret-grant support using the same capability
+ * response they already read for model overrides.
  *
  * The failure it replaces is the worst kind: the backend's rejection of an
  * unknown `secretSelection` is a bare argument-validator error, NOT a
@@ -8126,7 +8050,7 @@ test("eval run --save-targets attaches the composed cell", async () => {
     assert.deepEqual(fixture.attachBodies.at(-1), {
       environmentId: "env-adhoc",
     });
-    assert.deepEqual(withoutMintedKey(fixture.runBodies.at(-1)), {
+    assert.deepEqual(fixture.runBodies.at(-1), {
       suiteId: "suite-1",
       environmentId: "env-adhoc",
     });

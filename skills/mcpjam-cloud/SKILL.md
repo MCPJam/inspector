@@ -1,6 +1,6 @@
 ---
 name: mcpjam-cloud
-description: Drive MCPJam Cloud from the `mcpjam cloud` CLI — sign in, pick a project, put servers into it (tunnels and connections), manage environments, clients, secrets, sandbox images and Cloud Skills, run hosted evals, launch Swarms goals with personas, publish studies to outside testers, read Playground sessions, and stream traces. Use when the user mentions their MCPJam account or project, `mcpjam cloud`, hosted or scheduled evals from a terminal or CI, tunneling a local server into MCPJam, goals, swarms, personas, studies, sandbox images, or project secrets. For testing a server directly from this machine, use the `mcp-inspector` skill instead.
+description: Drive MCPJam Cloud from the `mcpjam cloud` CLI — sign in, pick a project, put servers into it (tunnels and connections), manage clients, secrets, sandbox images and Cloud Skills, run hosted evals, launch Swarms goals with personas, publish studies to outside testers, read Playground sessions, and stream traces. Use when the user mentions their MCPJam account or project, `mcpjam cloud`, hosted or scheduled evals from a terminal or CI, tunneling a local server into MCPJam, goals, swarms, personas, studies, sandbox images, or project secrets. For testing a server directly from this machine, use the `mcp-inspector` skill instead.
 ---
 
 # MCPJam Cloud CLI
@@ -10,7 +10,7 @@ description: Drive MCPJam Cloud from the `mcpjam cloud` CLI — sign in, pick a 
 ## Setup
 
 - Install with `npm i -g @mcpjam/cli`, or prefix commands with `npx -y @mcpjam/cli@latest` instead of `mcpjam`. `mcpjam cloud <group> <command> --help` is the authoritative flag list; read it before passing a flag this skill does not name. It does not prove a command exists: `<group> <unknown> --help` prints the parent group's help and exits `0`. Check that the command appears in the group's command list.
-- Top-level commands (`mcpjam server`, `mcpjam tools`, `mcpjam oauth`, …) are local and use no account. These use MCPJam credentials: `mcpjam cloud …`, `mcpjam registry …`, the hosted `mcpjam readiness start|status|list|cancel|report` commands, and `mcpjam test`, which needs an MCPJam login or `sk_` key for every run, BYOK included. `mcpjam conformance run` and the single-suite conformance commands with `--upload` also use it, to upload results.
+- Top-level commands (`mcpjam server`, `mcpjam tools`, `mcpjam oauth`, …) are local and use no account. These use MCPJam credentials: `mcpjam cloud …`, `mcpjam registry …`, the hosted `mcpjam readiness start|status|list|cancel|report` commands, and `mcpjam test`, which needs an MCPJam login or `sk_` key for every run, BYOK included. `mcpjam conformance run` uploads its results whenever `MCPJAM_API_KEY` is set. The single-suite conformance commands upload only with `--upload`.
 - `mcpjam cloud login` signs in to MCPJam. `mcpjam oauth login` signs in to an MCP server under test. They never stand in for each other.
 - Credentials, first match wins: `--api-key sk_…`, then `MCPJAM_API_KEY`, then the stored `mcpjam cloud login` session. Only `sk_` keys are accepted. `--api-key`, `--api-url`, and `--api-header` belong to `mcpjam cloud` and work before or after the subcommand.
 - Start every session with `mcpjam cloud status`. It makes no network call and reports which credential, server, and project the next command would use, with keys redacted. `mcpjam cloud whoami` confirms the account against the server.
@@ -21,7 +21,7 @@ description: Drive MCPJam Cloud from the `mcpjam cloud` CLI — sign in, pick a 
 
 Most commands act on one project, chosen in this order: `--project <id-or-name>`, a `project` field in `--file` / `--json`, `MCPJAM_PROJECT`, the nearest `.mcpjam/project.json` (written by `mcpjam cloud link`), then the most recently updated project you can see.
 
-- The last fallback is fine for reading. Before anything that creates, edits, deletes, publishes, or spends, pass `--project` explicitly, naming the project the user asked for. A link or `MCPJAM_PROJECT` can point at a different one. For writes that take `--file` or `--json`, also check that the document's `project` field matches.
+- The last fallback is fine for reading. Before anything that creates inside a project, edits, deletes, publishes, or spends, pass `--project` explicitly, naming the project the user asked for. `mcpjam cloud projects create` is the exception: it makes a new project, so it takes no `--project`. A link or `MCPJAM_PROJECT` can point at a different one. For writes that take `--file` or `--json`, also check that the document's `project` field matches.
 - `mcpjam cloud link [project]` pins the current Git worktree to a project (no secrets in the file). `mcpjam cloud link --remove` undoes it.
 - `mcpjam cloud projects capabilities --project <p>` reports the user's role, the organization's betas, plan limits, and a `can` block. Read it before scripting authoring, launches, or publishing; a `403` with `FEATURE_UNAVAILABLE` means the organization does not have that feature, so tell the user instead of retrying.
 - IDs do not travel between projects. A run, environment, or goal ID from one project is not found in another.
@@ -34,7 +34,6 @@ Most commands act on one project, chosen in this order: `--project <id-or-name>`
 | `cloud projects servers` | Saved MCP servers in a project | `projects servers`, `projects servers connect --url <url>`, `connect-status`, `connect-cancel` |
 | `cloud tunnel` | Expose a local server through a public MCPJam URL and save it as a project server | `tunnel --server <name> <url>`, `tunnel --server <name> -- <command>` |
 | `cloud clients` (alias `hosts`) | Saved client configs (model, system prompt, host behavior) | `templates`, `list`, `get`, `create`, `update`, `servers` |
-| `cloud environments` | A client plus servers plus pinned skills, secrets, plugins and image: what evals, goals and studies run against | `list`, `get`, `resolve`, `create`, `update`, `ensure-adhoc`, `archive` |
 | `cloud secrets` | Write-only project credentials delivered to runs | `list`, `show`, `set`, `update`, `rm` |
 | `cloud images` | Custom sandbox images (blueprints) for Computer | `validate`, `create`, `build`, `logs`, `use`, `promote` |
 | `cloud skills` | Read the project's Cloud Skills and their IDs (authoring is in the app) | `list`, `get` |
@@ -58,15 +57,9 @@ Most commands act on one project, chosen in this order: `--project <id-or-name>`
 - Local server: `mcpjam cloud tunnel --server <name> --project <p> http://localhost:3000/mcp`, or for stdio `mcpjam cloud tunnel --server <name> --project <p> -- node server.js`. The tunnel runs until interrupted, so start it in the background. Its public URL embeds a bearer secret, and every re-run rotates it; an existing server with that name is repointed at the tunnel.
 - `mcpjam cloud projects status --project <p>` runs a hosted doctor against every saved server.
 
-### Change an environment
+### Pick an environment
 
-Environments are versioned. Read before you write:
-
-1. `mcpjam cloud environments get --environment <id-or-name> --project <p>` and note `revision`.
-2. `mcpjam cloud environments update --environment <id-or-name> --project <p> --expected-revision <n> …` changes only the fields you pass. A revision conflict means someone else edited it; read again instead of forcing.
-3. `mcpjam cloud environments resolve --environment <id-or-name> --project <p>` previews exactly what a run would get: client config, closed server set, and pinned plugin versions.
-
-Flags do not carry over between commands, so pass the same `--project` to each step. `environments ensure-adhoc` returns the same unnamed environment for the same composed stack, so it is safe to repeat.
+An environment is a client plus servers plus pinned skills, secrets, plugins and image: what evals, goals and studies run against. The CLI has no command to create or edit one. Commands that take `--environment` accept an existing environment's ID or name, and `mcpjam cloud eval environments set --suite <id-or-name> --environment <id-or-name...> --project <p>` replaces the whole list of environments a suite runs against.
 
 ### Run hosted evals from the CLI
 
@@ -93,7 +86,7 @@ Exit codes for `eval run --wait` (without `--wait`, `eval run` exits `0` once th
 
 Several targets merge worst-of in the order `1 > 3 > 6 > 4 > 5 > 0`. A measured regression (`1`) still wins; a credit stop finalizes a run `failed`, so `6` and `1` never describe the same run. A credential that failed during the wait (`3`) wins over a credit block, because a resume cannot start without one. `2` is not in the merge because a usage or policy refusal stops the command before any run starts. `eval gate` uses its own codes: `0` passed or waived, `1` the gate failed, `2` usage error, `3` incomplete (cancelled, timed out, network failure, or a run that cannot be gated).
 
-A run's decision summary can carry a `nextAction` that says to check the server connection when the real cause was a model or credit failure, even with the connection and discovery stages `passed`. Trust the stage states and the iteration's error over that line. This is a known bug, fixed by https://github.com/MCPJam/inspector/pull/7873.
+A run's decision summary carries a `nextAction` that can say to check the server connection when the cause was a model or credit failure, even with the `connection` and `discovery` stages `passed`. Trust the stage states and the iteration's error over that line.
 
 `eval judge` and `eval judge-backtest` also spend. The `run-mcpjam-evals` skill covers the same loop through MCPJam's hosted MCP tools and has the triage decision tree; `mcpjam-eval-import` converts an existing test corpus into a suite file.
 
@@ -140,7 +133,7 @@ Confirm with the user before the first of these in a conversation, naming the pr
 
 - Pass `--idempotency-key` on every launch and create that takes one. Use a new key for each distinct launch or create, and reuse it while that operation's outcome is unknown: a timeout does not prove the launch failed, and a fresh key can start and bill a second run. A relaunch of a run you know stopped is a distinct launch and needs the user's go-ahead.
 - Never launch in a loop or to poll. Poll the matching `status` command.
-- `environments archive` is undone by `environments restore`. `goals archive` and `swarms archive` keep past runs readable but have no CLI restore, and deletes are permanent. Prefer the reversible option when the user only wants something out of the way.
+- `goals archive` and `swarms archive` keep past runs readable but have no CLI restore, and deletes are permanent. Prefer the reversible option when the user only wants something out of the way.
 
 ## Errors
 

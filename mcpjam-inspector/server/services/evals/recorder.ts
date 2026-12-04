@@ -1,10 +1,18 @@
+import type { EvalAccountPlan, EvalAccountSelection } from "./suite-account-choices.js";
+import {
+  readFrozenCodeGrading,
+  type FrozenCodeGrading,
+} from "./sandbox-phases/frozen-config.js";
+import { codeEvaluatorRunRefusalError } from "./sandbox-phases/run-refusal.js";
 import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import type { ModelMessage } from "ai";
-import type {
-  CreditRecovery,
-  ResolvedExecutionBudgets,
+import {
+  inputAnswersSchema,
+  type CreditRecovery,
+  type EvalRunMode,
+  type ResolvedExecutionBudgets,
 } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ConvexHttpClient } from "convex/browser";
@@ -31,7 +39,10 @@ import { resumeRefusalError } from "./resume-refusal.js";
 import { platformFeeRefusalError } from "./platform-fee-refusal.js";
 import { localHarnessCapabilities, runnerCapabilities } from "./runner-capabilities.js";
 import type { RunCiMetadata, RunLauncher } from "../../utils/launch-context.js";
-import type { IterationStatus as ContractIterationStatus } from "@mcpjam/sdk/contract";
+import type {
+  IterationEffort,
+  IterationStatus as ContractIterationStatus,
+} from "@mcpjam/sdk/contract";
 import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { ConvexError } from "convex/values";
@@ -107,6 +118,8 @@ type SuiteRunEnvironmentSnapshot = {
 export type SuiteRunRecorder = {
   runId: string;
   suiteId: string;
+  /** EFTW-90: the run's frozen code evaluators and scripts, from the start response. */
+  codeGrading?: FrozenCodeGrading;
   beginExecutionAttempt?(args: {
     caseCount: number;
     repetitionCount: number;
@@ -185,6 +198,8 @@ export type SuiteRunRecorder = {
     convexAuthToken?: string;
     /** Explicit harness lifecycle status; never infer it from the verdict. */
     status: IterationStatus;
+    /** What the person's side took. Pure pass-through to `finalizeEvalIteration`. */
+    effort?: IterationEffort;
     startedAt?: number;
     error?: string;
     errorDetails?: string;
@@ -617,6 +632,7 @@ export const startSuiteRunWithRecorder = async ({
   rerunOfRunId,
   rerunScope,
   resumeFromRunId,
+  mode,
   environmentOverride,
   githubCheckServerOverride,
   toolSnapshot,
@@ -635,12 +651,15 @@ export const startSuiteRunWithRecorder = async ({
   source,
   benchmarkRunId,
   idempotencyKey,
+  replayRunId,
   sourceHash,
   skillsOverride,
   toolDescriptionOverride,
   ephemeralEnvironment,
   importApprovals,
   accountsAtRun,
+  evalAccountPlan,
+  runAccounts,
   launcher,
   ciMetadata,
 }: EvalRunProvenance & {
@@ -667,6 +686,8 @@ export const startSuiteRunWithRecorder = async ({
    * when set, so ordinary launches send exactly the args they always sent.
    */
   resumeFromRunId?: string;
+  /** Stored on the run; absent is live. Sent only when set, like `rerunScope`. */
+  mode?: EvalRunMode;
   environmentOverride?: {
     servers: string[];
     serverBindings?: Array<{
@@ -766,6 +787,13 @@ export const startSuiteRunWithRecorder = async ({
    */
   idempotencyKey?: string;
   /**
+   * The run `findSuiteRunByIdempotencyKey` returned for `idempotencyKey`, sent
+   * by a launch that skipped its server preflight on that answer. The backend
+   * then only replays that run, and refuses with IDEMPOTENCY_REPLAY_STALE,
+   * creating nothing, when the key no longer names it.
+   */
+  replayRunId?: string;
+  /**
    * SHA-256 hex of the suite-file bytes that launched this run. Forwarded to
    * Convex `startTestSuiteRun.sourceHash` so a file-owned run records the
    * exact bytes it ran.
@@ -811,6 +839,8 @@ export const startSuiteRunWithRecorder = async ({
    * itself, so nothing sent here can put an email on the run.
    */
   accountsAtRun?: Array<{ serverId: string; connectionIds: string[] }>;
+  evalAccountPlan?: EvalAccountPlan;
+  runAccounts?: EvalAccountSelection[];
   /**
    * The run's DECLARED launcher, read off `x-mcpjam-launcher` at the `/v1`
    * boundary. A LABEL, not an authorization input: `source` is still stamped
@@ -839,6 +869,7 @@ export const startSuiteRunWithRecorder = async ({
       ...(rerunOfRunId ? { rerunOfRunId } : {}),
       ...(rerunScope ? { rerunScope } : {}),
       ...(resumeFromRunId ? { resumeFromRunId } : {}),
+      ...(mode ? { mode } : {}),
       ...(environmentOverride ? { environmentOverride } : {}),
       ...(githubCheckServerOverride ? { githubCheckServerOverride } : {}),
       toolSnapshot: sanitizeForConvexTransport(toolSnapshot),
@@ -866,12 +897,15 @@ export const startSuiteRunWithRecorder = async ({
       // leased and the MCP session already opened.
       ...(benchmarkRunId ? { benchmarkRunId } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
+      ...(replayRunId ? { replayRunId } : {}),
       ...(sourceHash ? { sourceHash } : {}),
       ...(skillsOverride ? { skillsOverride } : {}),
       ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
       ...(ephemeralEnvironment === true ? { ephemeralEnvironment: true } : {}),
       ...(importApprovals && importApprovals.length ? { importApprovals } : {}),
       ...(accountsAtRun?.length ? { accountsAtRun } : {}),
+      ...(evalAccountPlan ? { evalAccountPlan } : {}),
+      ...(runAccounts?.length ? { runAccounts } : {}),
       // Forwarded only when present. An older backend's `startTestSuiteRun`
       // validator does not know these args and rejects the whole call for an
       // unknown field, so sending `launcher: undefined` would break every
@@ -889,10 +923,18 @@ export const startSuiteRunWithRecorder = async ({
         convexClient.mutation("testSuites:startTestSuiteRun" as any, args),
       );
     response = await start(mutationArgs).catch((error: unknown) => {
+      // A backend that predates replayRunId rejects it outright. Starting
+      // without it replays the key as before, minus the stale-run check.
+      if (replayRunId && /extra field `?replayRunId/.test(String(error))) {
+        const { replayRunId: _unsupported, ...older } = mutationArgs;
+        return start(older);
+      }
       // A backend that predates run accounts rejects the argument outright.
       // Every run carries it, so start without it there rather than fail
       // every launch; that backend has nowhere to keep it anyway.
-      if (!/extra field `?accountsAtRun/.test(String(error))) throw error;
+      if (evalAccountPlan || runAccounts?.length || !/extra field `?accountsAtRun/.test(String(error))) {
+        throw error;
+      }
       const { accountsAtRun: _unsupported, ...older } = mutationArgs;
       return start(older);
     });
@@ -972,7 +1014,7 @@ export const startSuiteRunWithRecorder = async ({
     if (resumeRefusal) {
       throw resumeRefusal;
     }
-    throw error;
+    throw codeEvaluatorRunRefusalError(error) ?? error;
   }
 
   const runId = response?.runId as string;
@@ -987,6 +1029,7 @@ export const startSuiteRunWithRecorder = async ({
     suiteId,
     runId,
   });
+  recorder.codeGrading = readFrozenCodeGrading(response?.configSnapshot);
 
   // Pre-create all iterations
   try {
@@ -1125,6 +1168,14 @@ export const startSuiteRunWithRecorder = async ({
   // Build config from test cases for backward compatibility
   const config = {
     tests: testCases.flatMap((tc: any) => {
+      const savedDecisions = {
+        ...(tc.inputAnswers !== undefined && {
+          inputAnswers: inputAnswersSchema.parse(tc.inputAnswers),
+        }),
+        // Validated by the approval driver, so a bad rule fails only its
+        // case's iterations rather than the whole run.
+        ...(tc.toolApprovals !== undefined && { toolApprovals: tc.toolApprovals }),
+      };
       const successPredicates = resolvePredicatesForCase(tc);
       // Model-free step cases have no persisted models. Emit one sentinel row so
       // the runner executes and pairs the pre-created iteration by testCaseId.
@@ -1140,6 +1191,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1171,6 +1223,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1192,6 +1245,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1246,6 +1300,16 @@ export const startSuiteRunWithRecorder = async ({
      * new refusal.
      */
     deduped: response?.deduped as boolean | undefined,
+    /**
+     * The mode the run row records. A replay that names no mode keeps its
+     * source run's, so this can differ from the request, and the runner must
+     * execute this one: a live execution of a run stored as frozen would join
+     * the frozen baseline chain. An older backend returns none and stored the
+     * requested mode.
+     */
+    mode: (response?.mode === "frozen" || response?.mode === "live"
+      ? response.mode
+      : mode) as EvalRunMode | undefined,
     /** The run's status as the platform holds it — `completed` on a replay of
      *  a finished run, not the `running` a launch would report. */
     status: response?.status as string | undefined,

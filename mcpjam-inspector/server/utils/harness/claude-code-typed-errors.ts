@@ -15,6 +15,7 @@
  * bridge takes the patch.
  */
 import type { HarnessAgentAdapter } from "@ai-sdk/harness/agent";
+import { patchClaudeForwardingResume } from "./forwarding/claude-resume.js";
 import { createClaudeCodeHarness } from "./claude-code-bootstrap.js";
 
 const TYPED_ERRORS_MARKER = "mcpjamTypedTerminalError";
@@ -94,7 +95,7 @@ export function typeClaudeCodeTerminalErrors(content: string): string {
     );
 }
 
-/** Wrap an adapter so its emitted `bridge.mjs` carries typed terminal errors. */
+/** Bake the hosted bridge used by both ordinary turns and durable continuations. */
 export function withClaudeCodeTypedTerminalErrors(
   harness: HarnessAgentAdapter,
 ): HarnessAgentAdapter {
@@ -111,7 +112,7 @@ export function withClaudeCodeTypedTerminalErrors(
         ...bootstrap,
         files: bootstrap.files.map((file) =>
           file.path.endsWith("/bridge.mjs")
-            ? { ...file, content: typeClaudeCodeTerminalErrors(file.content) }
+            ? { ...file, content: patchClaudeForwardingResume(typeClaudeCodeTerminalErrors(file.content)) }
             : file,
         ),
       };
