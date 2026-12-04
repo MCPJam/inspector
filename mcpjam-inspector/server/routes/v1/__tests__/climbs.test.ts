@@ -1,0 +1,137 @@
+/**
+ * The climb routes. Convex is mocked at `convex/browser`, so
+ * these prove the gateway: what it forwards, what it adds (the channel an
+ * agent's writes came through), what it refuses before the backend is called,
+ * and how a backend refusal is answered. The backend's rules are covered there.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Hono } from "hono";
+import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
+
+const mocks = vi.hoisted(() => ({ guest: vi.fn(), query: vi.fn(), mutation: vi.fn() }));
+
+vi.mock("../../../services/guest-token.js", () => ({ validateGuestTokenDetailedAsync: mocks.guest }));
+vi.mock("convex/browser", () => ({
+  ConvexHttpClient: vi.fn().mockImplementation(function () {
+    return { setAuth: vi.fn(), query: mocks.query, mutation: mocks.mutation };
+  }),
+}));
+
+import v1Routes from "../index.js";
+
+const PROJECT = "p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+const OTHER = "p2xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+const BASE = `/api/v1/projects/${PROJECT}`;
+
+type Handler = (args: Record<string, any>) => unknown;
+let queries: Record<string, Handler>;
+let mutations: Record<string, Handler>;
+
+const nameOf = (value: unknown) => getFunctionName(value as never);
+const calls = (mock: typeof mocks.mutation, name: string) =>
+  mock.mock.calls.filter(([fn]) => nameOf(fn) === name).map(([, args]) => args);
+
+function request(method: string, path: string, body?: unknown) {
+  const app = new Hono();
+  app.route("/api/v1", v1Routes);
+  return app.request(`https://inspector.test${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", Authorization: "Bearer tok" },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+const json = async (response: Response | Promise<Response>) => (await (await response).json()) as Record<string, any>;
+const climbDoc = (over: Record<string, unknown> = {}) => ({
+  _id: "climb1",
+  _creationTime: 1,
+  projectId: PROJECT,
+  suiteId: "suite1",
+  state: "ready",
+  ...over,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv("CONVEX_URL", "https://convex.example.com");
+  vi.stubEnv("CONVEX_HTTP_URL", "https://convex-http.example.com");
+  mocks.guest.mockResolvedValue({ valid: false });
+  queries = {};
+  mutations = {};
+  mocks.query.mockImplementation(async (fn, args) => {
+    const handler = queries[nameOf(fn)];
+    if (!handler) throw new Error(`unexpected query ${nameOf(fn)}`);
+    return handler(args);
+  });
+  mocks.mutation.mockImplementation(async (fn, args) => {
+    const handler = mutations[nameOf(fn)];
+    if (!handler) throw new Error(`unexpected mutation ${nameOf(fn)}`);
+    return handler(args);
+  });
+});
+
+describe("climb routes", () => {
+  it("starts a climb from a run and a server", async () => {
+    mutations["climbs:start"] = () => "climb1";
+    const targets = [{ kind: "pass_rate" }, { kind: "finding", findingId: "f1" }];
+    const response = await request("POST", `${BASE}/climbs`, { runId: "run1", serverId: "srv1", targets });
+    expect(response.status).toBe(201);
+    expect(await json(response)).toEqual({ id: "climb1" });
+    expect(calls(mocks.mutation, "climbs:start")).toEqual([{ baselineRunId: "run1", serverId: "srv1", targets }]);
+    expect((await request("POST", `${BASE}/climbs`, { runId: "run1" })).status).toBe(400);
+  });
+
+  it("lists climbs and reads one with its rounds", async () => {
+    queries["climbs:listForProject"] = () => [climbDoc()];
+    queries["climbs:get"] = () => ({
+      climb: climbDoc(),
+      baseline: { pass_rate: { passed: 3 } },
+      rounds: [{ _id: "r1", _creationTime: 1, number: 0, kind: "baseline" }],
+    });
+    expect((await json(request("GET", `${BASE}/climbs`))).climbs[0]).toMatchObject({ id: "climb1", state: "ready" });
+    const read = await json(request("GET", `${BASE}/climbs/climb1`));
+    expect(read.climb).toMatchObject({ id: "climb1" });
+    expect(read.baseline).toEqual({ pass_rate: { passed: 3 } });
+    expect(read.rounds).toEqual([{ id: "r1", number: 0, kind: "baseline" }]);
+    expect(calls(mocks.query, "climbs:get")).toEqual([{ climbId: "climb1" }]);
+  });
+
+  it("does not show a climb of another project", async () => {
+    queries["climbs:get"] = () => ({ climb: climbDoc({ projectId: OTHER }), baseline: {}, rounds: [] });
+    mutations["climbs:stop"] = () => null;
+    expect((await request("GET", `${BASE}/climbs/climb1`)).status).toBe(404);
+    expect((await request("POST", `${BASE}/climbs/climb1/stop`)).status).toBe(404);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("stops a climb", async () => {
+    queries["climbs:get"] = () => ({ climb: climbDoc(), baseline: {}, rounds: [] });
+    mutations["climbs:stop"] = () => null;
+    expect(await json(request("POST", `${BASE}/climbs/climb1/stop`))).toEqual({ stopped: true });
+    expect(calls(mocks.mutation, "climbs:stop")).toEqual([{ climbId: "climb1" }]);
+  });
+
+  it("registers a round with the run it started", async () => {
+    queries["climbs:get"] = () => ({ climb: climbDoc(), baseline: {}, rounds: [] });
+    mutations["climbRounds:submit"] = () => ({ roundId: "r1", number: 1 });
+    const body = { mockServerId: "m1", mockVersion: 3, runId: "run2", kind: "change", aimKey: "pass_rate", summary: "Clearer description" };
+    const response = await request("POST", `${BASE}/climbs/climb1/rounds`, body);
+    expect(response.status).toBe(201);
+    expect(await json(response)).toEqual({ number: 1 });
+    expect(calls(mocks.mutation, "climbRounds:submit")).toEqual([{ climbId: "climb1", ...body }]);
+    expect((await request("POST", `${BASE}/climbs/climb1/rounds`, { ...body, kind: "other" })).status).toBe(400);
+  });
+
+  it("passes the backend's refusal of a round through with its message", async () => {
+    queries["climbs:get"] = () => ({ climb: climbDoc(), baseline: {}, rounds: [] });
+    const body = { mockServerId: "m1", mockVersion: 3, runId: "run2", kind: "change", aimKey: "pass_rate", summary: "x" };
+    for (const code of ["CLIMB_BASELINE_REQUIRED", "CLIMB_ROUND_RUNNING"]) {
+      mutations["climbRounds:submit"] = () => {
+        throw new ConvexError({ code, message: `Refused: ${code}.` });
+      };
+      const response = await request("POST", `${BASE}/climbs/climb1/rounds`, body);
+      expect(response.status).toBe(409);
+      expect(JSON.stringify(await json(response))).toContain(`Refused: ${code}.`);
+    }
+  });
+});

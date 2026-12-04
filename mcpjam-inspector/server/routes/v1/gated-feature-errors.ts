@@ -1,5 +1,6 @@
 /**
  * How a backend refusal of a flag-gated feature becomes a public error, for the
+ * routes of features the backend gates (session review and climbs).
  */
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { convexErrorData, translateConvexWriteError } from "./convex-errors.js";
@@ -14,6 +15,13 @@ function flagRefusal(error: unknown): WebRouteError | undefined {
     const message =
       given ?? "This feature is turned off for this account. Ask an MCPJam admin to turn it on, then try again.";
     return new WebRouteError(403, ErrorCode.FORBIDDEN, message, { code });
+  }
+  // A climb's own refusals, with the backend's message: a round that must wait, or a target that cannot be used.
+  if (code === "CLIMB_BASELINE_REQUIRED" || code === "CLIMB_ROUND_RUNNING") {
+    return new WebRouteError(409, ErrorCode.CONFLICT, given ?? "The climb cannot take this round yet.", { code });
+  }
+  if (code.startsWith("CLIMB_") && given) {
+    return new WebRouteError(400, ErrorCode.VALIDATION_ERROR, given, { code });
   }
   return undefined;
 }

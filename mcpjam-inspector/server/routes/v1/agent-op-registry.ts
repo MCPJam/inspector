@@ -177,6 +177,11 @@ import {
   addSessionNoteOperation,
   proposeFindingsOperation,
   listReviewFindingsOperation,
+  startClimbOperation,
+  getClimbOperation,
+  listClimbsOperation,
+  submitClimbRoundOperation,
+  stopClimbOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
   readServerResourceOperation,
@@ -1835,11 +1840,27 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       confirmSeverity: "external",
     },
   },
+  // Review notes and findings and a climb's start and stop are saved, free and reversible.
   { operation: getReviewQueueOperation, tier: "direct" },
   { operation: listSessionNotesOperation, tier: "direct" },
   { operation: addSessionNoteOperation, tier: "direct" },
   { operation: proposeFindingsOperation, tier: "direct" },
   { operation: listReviewFindingsOperation, tier: "direct" },
+  { operation: startClimbOperation, tier: "direct" },
+  { operation: getClimbOperation, tier: "direct" },
+  { operation: listClimbsOperation, tier: "direct" },
+  { operation: stopClimbOperation, tier: "direct" },
+  {
+    operation: submitClimbRoundOperation,
+    tier: "gated",
+    proposal: {
+      describe: (input) =>
+        `Run a climb round on ${named(input, "mock") ?? "(unnamed)"}: ${named(input, "summary") ?? "(no summary)"}`,
+      buttonLabel: "Run the round",
+      kind: "start",
+      confirmSeverity: "spend",
+    },
+  },
   // Account metadata only, structurally without a token, like the secrets
   // reads; the three writes are in EXCLUDED_FROM_AGENT.
   { operation: listServerAccountsOperation, tier: "direct" },

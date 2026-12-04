@@ -213,8 +213,11 @@ describe("agent op registry", () => {
         "open_mock_run",
         "reset_mock_run",
         "close_mock_run",
+        // Review notes and findings, and a climb's start and stop: saved, free and reversible.
         "add_session_note",
         "propose_findings",
+        "start_climb",
+        "stop_climb",
         "create_persona",
         "update_persona",
         "create_goal",

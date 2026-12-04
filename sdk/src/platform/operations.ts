@@ -167,6 +167,13 @@ import {
   proposeFindingsOperation,
 } from "./review-operations.js";
 import {
+  createSubmitClimbRoundOperation,
+  getClimbOperation,
+  listClimbsOperation,
+  startClimbOperation,
+  stopClimbOperation,
+} from "./climb-operations.js";
+import {
   deleteServerAccountOperation,
   getServerAccountOperation,
   listServerAccountsOperation,
@@ -7315,6 +7322,10 @@ export type GetEvalRunResult = {
    */
   decisionSummary?: PlatformEvalRunDecisionSummary;
 };
+
+/** Registers a climb round after starting its eval run through `run_eval_suite`. */
+export const submitClimbRoundOperation =
+  createSubmitClimbRoundOperation(runEvalSuiteOperation);
 
 export const getEvalRunOperation: PlatformOperation<
   GetEvalRunInput,
@@ -19636,6 +19647,12 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   addSessionNoteOperation,
   proposeFindingsOperation,
   listReviewFindingsOperation,
+  // Climbs: try changes on a mock of the server, one round at a time.
+  startClimbOperation,
+  getClimbOperation,
+  listClimbsOperation,
+  submitClimbRoundOperation,
+  stopClimbOperation,
   // Server accounts. Tokens are write-only, and the upload and the update are
   // excluded from the MCP catalog and the agent registry: the upload carries a
   // token in its INPUT, and the default decides which account runs with no

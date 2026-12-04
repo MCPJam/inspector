@@ -3423,6 +3423,7 @@ platform:getCapabilitiesOperation	app-internal
 platform:getChatSessionOperation	app-internal
 platform:getChatSessionTraceOperation	app-internal
 platform:getClientOperation	app-internal
+platform:getClimbOperation	app-internal
 platform:getConformanceCheckOperation	app-internal
 platform:getConformanceReportOperation	app-internal
 platform:getConformanceRunOperation	app-internal
@@ -3512,6 +3513,7 @@ platform:launchSwarmRunKeyedInput	app-internal
 platform:launchSwarmRunOperation	app-internal
 platform:listChatSessionsOperation	app-internal
 platform:listClientsOperation	app-internal
+platform:listClimbsOperation	app-internal
 platform:listConformanceRunsOperation	app-internal
 platform:listDirectoryFlowsOperation	app-internal
 platform:listDirectorySubmissionEventsOperation	app-internal
@@ -3641,12 +3643,15 @@ platform:setStudyGuestExecutionOperation	app-internal
 platform:setUserTestingGuestExecutionOperation	not-applicable undocumented
 platform:showServersOperation	app-internal
 platform:startClaudeReadinessRunOperation	app-internal
+platform:startClimbOperation	app-internal
 platform:startConformanceRunOperation	app-internal
 platform:startDirectorySubmissionRunOperation	app-internal
 platform:startEvalDescriptionExperimentOperation	app-internal
 platform:startMuseReadinessRunOperation	app-internal
 platform:startOpenAIReadinessRunOperation	app-internal
+platform:stopClimbOperation	app-internal
 platform:stopSwarmRunOperation	app-internal
+platform:submitClimbRoundOperation	app-internal
 platform:summarizeRecordedAppActionsOperation	app-internal
 platform:testExportDestinationOperation	app-internal
 platform:testTraceDestinationOperation	app-internal

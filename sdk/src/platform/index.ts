@@ -201,6 +201,8 @@ export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
 export * from "./review-operations.js";
 export type * from "./review-types.js";
+export * from "./climb-operations.js";
+export type * from "./climb-types.js";
 export type * from "./mock-types.js";
 export * from "./swarm-run-read-operations.js";
 export type * from "./swarm-run-read-types.js";
@@ -804,6 +806,7 @@ export {
   readServerSkillFileOperation,
   runEvalCaseOperation,
   runEvalSuiteOperation,
+  submitClimbRoundOperation,
   setEvalSuiteEnvironmentsOperation,
   setEvalSuiteScheduleOperation,
   showServersOperation,

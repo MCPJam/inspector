@@ -132,11 +132,17 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "get /projects/{projectId}/mock-servers/{mockId}/forwarding-policy",
       "get /projects/{projectId}/mock-forwarding-policy",
       "put /projects/{projectId}/mock-forwarding-policy",
+  // Review and climb routes answer to feature flags the backend checks on every call: document them when the flags come off.
   "get /projects/{projectId}/eval-runs/{runId}/review-queue",
   "get /projects/{projectId}/session-notes",
   "post /projects/{projectId}/session-notes",
   "post /projects/{projectId}/eval-runs/{runId}/review-findings",
   "get /projects/{projectId}/review-findings",
+  "post /projects/{projectId}/climbs",
+  "get /projects/{projectId}/climbs",
+  "get /projects/{projectId}/climbs/{climbId}",
+  "post /projects/{projectId}/climbs/{climbId}/stop",
+  "post /projects/{projectId}/climbs/{climbId}/rounds",
     ],
   },
   // Deliberately internal: executing an action a human approved in Slack. The

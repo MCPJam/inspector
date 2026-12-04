@@ -159,6 +159,11 @@ import {
   addSessionNoteOperation,
   proposeFindingsOperation,
   listReviewFindingsOperation,
+  startClimbOperation,
+  getClimbOperation,
+  listClimbsOperation,
+  submitClimbRoundOperation,
+  stopClimbOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
   deleteServerAccountOperation,
@@ -345,6 +350,12 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   addSessionNoteOperation,
   proposeFindingsOperation,
   listReviewFindingsOperation,
+  // CLIMBS. A round starts a paid eval run.
+  startClimbOperation,
+  getClimbOperation,
+  listClimbsOperation,
+  submitClimbRoundOperation,
+  stopClimbOperation,
   // SERVER ACCOUNTS — the reads plus the delete. The upload and the update
   // are in EXCLUDED_FROM_CATALOG; deleting the default while other accounts
   // exist is refused, so the delete never moves runs onto another account.

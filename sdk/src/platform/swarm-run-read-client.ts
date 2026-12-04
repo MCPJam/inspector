@@ -2,7 +2,7 @@
  * The swarm run reads of `PlatformApiClient`, kept out of `client.ts` like the
  * mock server methods: the client extends this class and implements `request`.
  */
-import { ReviewClient } from "./review-client.js";
+import { ClimbClient } from "./climb-client.js";
 import type {
   PlatformSwarmRun,
   PlatformSwarmRunSession,
@@ -18,7 +18,7 @@ const swarmRunPath = (projectId: string, swarmRunId: string, tail = "") =>
     swarmRunId
   )}${tail}`;
 
-export abstract class SwarmRunReadClient extends ReviewClient {
+export abstract class SwarmRunReadClient extends ClimbClient {
   /**
    * One swarm run: its state, counts, goal runs and launch. With
    * `includeLaunchFailures`, also why sessions never ran, which the server
