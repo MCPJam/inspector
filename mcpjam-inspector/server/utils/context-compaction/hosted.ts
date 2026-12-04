@@ -79,13 +79,16 @@ export async function requestHostedContextSummary(args: {
   summaryNonce?: string;
 }): Promise<HostedContextCompactionSummary> {
   const request = buildContextCompactionSummaryRequest(args.messages);
+  const summaryBodyFields = { ...args.extraBodyFields };
+  delete summaryBodyFields.tools;
+  delete summaryBodyFields.toolChoice;
   const response = await fetch(
     `${process.env.CONVEX_HTTP_URL}${args.endpointPath}`,
     {
       method: "POST",
       headers: { ...args.headers, "content-type": "application/json" },
       body: JSON.stringify({
-        ...args.extraBodyFields,
+        ...summaryBodyFields,
         mode: "step",
         skipChatIngestion: true,
         model:

@@ -154,7 +154,7 @@ describe("hosted compaction follow-up behavior", () => {
     expect(summarize).toHaveBeenCalledTimes(1);
   });
 
-  it("names the previous summary nonce and returns its cost", async () => {
+  it("strips forced tool configuration while preserving eval fields", async () => {
     const summaryCost = {
       calculationVersion: 1,
       currency: "USD",
@@ -193,7 +193,12 @@ describe("hosted compaction follow-up behavior", () => {
         promptIndex: 0,
         stepIndex: 0,
         summaryNonce: nonce,
-        extraBodyFields: { model: "native/deployment-model" },
+        extraBodyFields: {
+          model: "native/deployment-model",
+          toolChoice: { type: "tool", toolName: "lookup" },
+          tools: { lookup: { description: "Lookup a record." } },
+          evalRunId: "run-1",
+        },
       });
       expect(summary.cost).toEqual(summaryCost);
     } finally {
@@ -205,8 +210,9 @@ describe("hosted compaction follow-up behavior", () => {
       String(fetchMock.mock.calls[0]?.[1]?.body),
     ) as Record<string, unknown> & { systemPrompt: string };
     expect(requestBody.model).toBe("native/deployment-model");
-    expect(requestBody.tools).toBeUndefined();
-    expect(requestBody.toolChoice).toBeUndefined();
+    expect(requestBody.evalRunId).toBe("run-1");
+    expect(requestBody).not.toHaveProperty("tools");
+    expect(requestBody).not.toHaveProperty("toolChoice");
     const summaryMessages = JSON.parse(
       String(requestBody.messages),
     ) as Array<{ role: string; content: unknown }>;
