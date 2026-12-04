@@ -6,13 +6,29 @@ import {
 } from "@/lib/apis/mcp-tasks-api";
 import { addTokenToUrl } from "@/lib/session-token";
 
+type ElicitationExpiredEvent = {
+  executionId: string;
+  requestId: string;
+};
+
 /**
  * Hook to subscribe to task-related elicitation events via SSE.
  * Per MCP Tasks spec (2025-11-25): when a task is in input_required status,
  * the server sends elicitations with relatedTaskId in the metadata.
  */
-export function useTaskElicitation(enabled: boolean = true) {
-  return useElicitationStream(enabled, "task");
+export function useTaskElicitation(
+  enabled: boolean = true,
+  onExpired?: (event: ElicitationExpiredEvent) => void,
+  onConnected?: () => void,
+) {
+  return useElicitationStream(
+    enabled,
+    "task",
+    [],
+    [],
+    onExpired,
+    onConnected,
+  );
 }
 
 export function usePlaygroundElicitation(
@@ -33,6 +49,8 @@ function useElicitationStream(
   scope: "task" | "playground",
   activeOwners: readonly TaskElicitationOwner[] = [],
   chatSessionIds: readonly string[] = [],
+  onExpired?: (event: ElicitationExpiredEvent) => void,
+  onConnected?: () => void,
 ) {
   const [requests, setRequests] = useState<TaskElicitationRequest[]>([]);
   const [isResponding, setIsResponding] = useState(false);
@@ -40,6 +58,8 @@ function useElicitationStream(
   const eventSourceRef = useRef<EventSource | null>(null);
   const activeOwnersRef = useRef(activeOwners);
   activeOwnersRef.current = activeOwners;
+  const onExpiredRef = useRef(onExpired);
+  const onConnectedRef = useRef(onConnected);
   const chatSessionScopeKey = JSON.stringify(
     [...new Set(chatSessionIds)].sort(),
   );
@@ -61,6 +81,8 @@ function useElicitationStream(
   const elicitation = visibleRequests[0] ?? null;
 
   useEffect(() => {
+    onExpiredRef.current = onExpired;
+    onConnectedRef.current = onConnected;
     if (!enabled || typeof EventSource === "undefined") {
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
@@ -77,6 +99,7 @@ function useElicitationStream(
         : streamUrl;
     const es = new EventSource(scopedStreamUrl);
     eventSourceRef.current = es;
+    es.onopen = () => onConnectedRef.current?.();
 
     es.onmessage = (ev) => {
       try {
@@ -144,6 +167,15 @@ function useElicitationStream(
               (pending) => pending.requestId !== data.requestId,
             );
           });
+        } else if (
+          data?.type === "elicitation_expired" &&
+          typeof data.executionId === "string" &&
+          typeof data.requestId === "string"
+        ) {
+          onExpiredRef.current?.({
+            executionId: data.executionId,
+            requestId: data.requestId,
+          });
         }
       } catch {
         // Silently ignore malformed SSE messages
@@ -158,7 +190,7 @@ function useElicitationStream(
       es.close();
       eventSourceRef.current = null;
     };
-  }, [chatSessionScopeKey, enabled, isOwnerActive, scope]);
+  }, [chatSessionScopeKey, enabled, isOwnerActive, onConnected, onExpired, scope]);
 
   const respond = useCallback(
     async (

@@ -33,6 +33,7 @@ import {
   toServedFromCache,
   withCacheEventCapture,
 } from "../../utils/cache-events.js";
+import { broadcastElicitation } from "./elicitation.js";
 
 const tools = new Hono();
 
@@ -47,6 +48,7 @@ type ElicitationPayload = {
 type ExecutionContext = {
   id: string;
   serverId: string;
+  handlerToken: symbol;
   toolName: string;
   startedAtMs: number;
   execPromise: Promise<ListToolsResult>;
@@ -54,16 +56,16 @@ type ExecutionContext = {
   waiter?: (payload: ElicitationPayload) => void;
 };
 
-const activeExecutions = new Map<string, ExecutionContext>();
+type PendingResponse = {
+  executionId: string;
+  resolve: (value: ElicitResult) => void;
+  reject: (error: unknown) => void;
+};
 
-const pendingResponses = new Map<
-  string,
-  {
-    serverId: string;
-    resolve: (value: ElicitResult) => void;
-    reject: (error: unknown) => void;
-  }
->();
+const activeExecutions = new Map<string, ExecutionContext>();
+const activeElicitationHandlerTokens = new Map<string, symbol>();
+
+const pendingResponses = new Map<string, PendingResponse>();
 
 function makeExecutionId() {
   return `exec_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -98,15 +100,31 @@ function enqueueRequest(
 }
 
 function resetExecution(context: ExecutionContext, clear: () => void) {
-  clear();
+  if (
+    activeElicitationHandlerTokens.get(context.serverId) ===
+    context.handlerToken
+  ) {
+    activeElicitationHandlerTokens.delete(context.serverId);
+    clear();
+  }
   activeExecutions.delete(context.id);
   if (context.queue.length > 0) {
     context.queue.length = 0;
   }
   context.waiter = undefined;
   for (const [requestId, pending] of Array.from(pendingResponses.entries())) {
-    if (pending.serverId !== context.serverId) continue;
+    if (
+      pending.executionId !== context.id ||
+      pendingResponses.get(requestId) !== pending
+    ) {
+      continue;
+    }
     pendingResponses.delete(requestId);
+    broadcastElicitation({
+      type: "elicitation_expired",
+      executionId: context.id,
+      requestId,
+    });
     pending.reject(new Error("Execution finished"));
   }
 }
@@ -200,10 +218,12 @@ tools.post("/execute", async (c) => {
 
   const executionId = makeExecutionId();
   const startedAtMs = Date.now();
+  const handlerToken = Symbol(executionId);
 
   const context: ExecutionContext = {
     id: executionId,
     serverId,
+    handlerToken,
     toolName,
     startedAtMs,
     execPromise: (allowTaskResult
@@ -221,8 +241,9 @@ tools.post("/execute", async (c) => {
   };
 
   activeExecutions.set(executionId, context);
+  activeElicitationHandlerTokens.set(serverId, handlerToken);
 
-  manager.setElicitationHandler(serverId, async (params) => {
+  manager.setElicitationHandler(serverId, async (params, signal) => {
     const payload: ElicitationPayload = {
       executionId,
       requestId: makeRequestId(),
@@ -234,19 +255,45 @@ tools.post("/execute", async (c) => {
     enqueueRequest(context, payload);
 
     return new Promise<ElicitResult>((resolve, reject) => {
-      pendingResponses.set(payload.requestId, {
-        serverId,
+      let abortListener: (() => void) | undefined;
+      const cleanup = () => {
+        if (abortListener) signal?.removeEventListener("abort", abortListener);
+      };
+      const pending: PendingResponse = {
+        executionId,
         resolve: (value) => {
           pendingResponses.delete(payload.requestId);
+          cleanup();
           resolve(value);
         },
         reject: (err) => {
           pendingResponses.delete(payload.requestId);
+          cleanup();
           reject(err);
         },
-      });
+      };
+      pendingResponses.set(payload.requestId, pending);
+      abortListener = () => {
+        if (pendingResponses.get(payload.requestId) !== pending) return;
+        const queuedIndex = context.queue.findIndex(
+          (queued) => queued.requestId === payload.requestId,
+        );
+        if (queuedIndex !== -1) context.queue.splice(queuedIndex, 1);
+        pending.reject(new Error("Elicitation request ended"));
+        broadcastElicitation({
+          type: "elicitation_expired",
+          executionId,
+          requestId: payload.requestId,
+        });
+      };
+      signal?.addEventListener("abort", abortListener, { once: true });
+      if (signal?.aborted) abortListener();
     });
   });
+
+  const finishExecution = () =>
+    resetExecution(context, () => manager.clearElicitationHandler(serverId));
+  void context.execPromise.then(finishExecution, finishExecution);
 
   try {
     const next = await Promise.race([
@@ -387,8 +434,14 @@ tools.post("/respond", async (c) => {
   }
 
   const pending = pendingResponses.get(requestId);
-  if (!pending) {
-    return c.json({ error: "No pending elicitation for requestId" }, 404);
+  if (!pending || pending.executionId !== executionId) {
+    return c.json(
+      {
+        error:
+          "Couldn't send the response. The request ended. Run the tool again to request a new form.",
+      },
+      410,
+    );
   }
 
   pending.resolve(response as ElicitResult);
@@ -444,6 +497,15 @@ tools.post("/respond", async (c) => {
     );
     return jsonError(c, error, 500);
   }
+});
+
+tools.get("/execution/:executionId/elicitation/:requestId/status", (c) => {
+  const { executionId, requestId } = c.req.param();
+  const pending = pendingResponses.get(requestId);
+  return c.json({
+    pending:
+      activeExecutions.has(executionId) && pending?.executionId === executionId,
+  });
 });
 
 tools.post("/", async () => {

@@ -551,9 +551,30 @@ export async function respondToElicitationApi(
       error: message,
       ...(normalized ? { normalized } : {}),
       ...(insufficientScope ? { insufficientScope } : {}),
+      status: res.status,
     } as ToolExecutionResponse;
   }
   return body as ToolExecutionResponse;
+}
+
+export async function getToolElicitationStatusApi(
+  executionId: string,
+  requestId: string,
+): Promise<{ pending: boolean }> {
+  if (isHostedMode()) return { pending: false };
+
+  const res = await authFetch(
+    `/api/mcp/tools/execution/${encodeURIComponent(executionId)}/elicitation/${encodeURIComponent(requestId)}/status`,
+  );
+  if (!res.ok) {
+    throw new WebApiError(
+      res.status,
+      null,
+      "Couldn't check the tool request status. Reconnect to retry.",
+    );
+  }
+  const body = (await res.json()) as { pending?: unknown };
+  return { pending: body.pending === true };
 }
 
 export interface ToolsMetadataAggregate {
