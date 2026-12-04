@@ -19,6 +19,7 @@ A mock is a real MCP server MCPJam hosts in front of the saved server. Its defin
 | Make the climb's mock | `create_mock_server` | `mcpjam cloud mocks create --name <name> --server <server> --definition '{}'` |
 | Read a mock version | `get_mock_server` | `mcpjam cloud mocks get --mock <mock> [--mock-version <n>]` |
 | Save a change | `update_mock_server` | `mcpjam cloud mocks update --mock <mock> --expected-version <n> --definition-file <file>` |
+| Change or undo one path | `patch_mock_server` | `mcpjam cloud mocks patch --mock <mock> --expected-version <n> --family tools --name <tool> --path <path> --value-text <text>`, or `--value-file <file>`, or `--remove` |
 | Run a round | `submit_climb_round` | `mcpjam cloud climbs round --climb <climb> --mock <mock> --summary <text> --baseline`, or `--aim <key>` |
 | Read the rounds | `get_climb` | `mcpjam cloud climbs get --climb <climb>` |
 | Stop | `stop_climb` | `mcpjam cloud climbs stop --climb <climb>` |
@@ -29,12 +30,20 @@ A target's key is its kind (`pass_rate`, `goal`, `tokens`, `tool_calls`) or `fin
 
 ## The loop
 
-1. **Start.** Start a climb with the run and the server. Add as targets the run's accepted findings whose fix belongs to the server (`mcpjam cloud review findings --run <run>` lists them with where each fix belongs). The climb always watches the pass rate, and the goal when the run has goal results. It refuses a finding whose fix belongs to the client or the test (`CLIMB_FINDING_NOT_USABLE`): a server change cannot fix it. Count the iterations of those findings' cases: they fail on any mock, so they cap the pass rate.
+1. **Start.** Start a climb with the run and the server. Add as targets the run's accepted findings whose fix belongs to the server. `mcpjam cloud review findings --run <run>` lists the run's findings: an accepted one carries `fixIn` (`server`, `client`, `test` or `unknown`); a proposed one has no `fixIn` until a person accepts it. The climb always watches the pass rate, and the goal when the run has goal results. It refuses, with `CLIMB_FINDING_NOT_USABLE` and the finding's title, a finding that is not accepted or whose fix belongs to the client or the test: a server change cannot fix it. When no accepted finding is left to add, start without `--target` and aim rounds at `pass_rate`. Count the iterations of client and test findings' cases: they fail on any mock, so they cap the pass rate.
 2. **Make one mock and run the baseline round on it.** Create a mock of the server with an empty definition, then submit a round with `kind: "baseline"` (CLI `--baseline`). The climb refuses change rounds until this one settles. Its run is what every change is compared with, mock against mock, and how far it landed from the real run is the noise the rule allows for. The baseline is round 0. Once it settles, its run is the best run so far, and the climb's `noise.passIterations` holds the noise: 9 of 15 iterations passing on the real run and 8 of 15 on the mock is a noise of 1.
 3. **Pick one change.** Read the failed sessions behind the target you aim at. Choose the smallest server change that would have avoided the failure. Make one change per round, so a result means one thing. Aim only at a target that can still get better: a finding with no failures left cannot move, and the round is reverted.
-4. **Save it as the mock's next version.** Start from the definition the best round ran (empty until a round is kept), add the one change, and save the whole definition with the version you read as the expected version. After a revert, start again from the best round's definition, not from the reverted one. `get_climb` gives each round's mock version, and `get_mock_server` reads any version.
+4. **Save it as the mock's next version.** Start from the definition the best round ran (empty until a round is kept), add the one change, and save it with the version you read as the expected version. One change is usually one path, and `mocks patch` sets it against the current version in one call; `mocks update` saves a whole definition from a file. After a revert, first undo the reverted path with `mocks patch --remove`, or set it back to the best round's value if that round set it too, so the mock matches the best round's definition again. Keep a copy of each kept definition. `get_climb` gives each round's mock version, and `get_mock_server` reads one field of any version (CLI `--mock-version <n> --path <path>`; with `--format json` the field is under `value`).
 5. **Submit the round** with the mock, what you changed in one sentence, and the key of the target it aims at (`pass_rate`, or `finding:<id>`). Leave the version out. A round runs the mock as it is, so a version other than the current one is refused. The call starts the run and returns at once.
-6. **Wait for it to settle.** A round takes as long as the suite's run, a few minutes for 15 iterations. Read `get_climb` about once a minute, until the round's `status` is `settled` or `failed`. Do not save a new version while a round runs: the run reads the mock at each tool call, so a mid-run change would mix two versions in one round.
+6. **Wait for it to settle.** A round takes as long as the suite's run, a few minutes for 15 iterations. Submitting returns the round's number (`round`). Read `get_climb` about once a minute, until that round's `status` is `settled` or `failed`. From a shell:
+
+   ```bash
+   until mcpjam cloud climbs get --climb <climb> --format json 2>/dev/null |
+     jq -e --argjson n <round> '.rounds[] | select(.number == $n) | .status != "running"' >/dev/null
+   do sleep 60; done
+   ```
+
+   Do not save a new version while a round runs: the run reads the mock at each tool call, so a mid-run change would mix two versions in one round.
 7. **Read the verdict** (next section), then repeat from step 3 or stop. Stop when no target the server can fix is left to improve, for example when the aimed finding is at 0 failures and the failures left belong to the test.
 8. **Hand over** the kept changes: each as its definition change and what a developer should change in the server's code to match it.
 
@@ -42,7 +51,9 @@ A target's key is its kind (`pass_rate`, `goal`, `tokens`, `tool_calls`) or `fin
 
 `get_climb` returns the climb (its `targets`, `noise`, `bestRound` and `bestRunId`), `baseline` (the real run's number for each target) and `rounds`. Each round has a `status` (`running`, `settled` or `failed`), a `verdict` (`kept`, `reverted` or `not_decided`; the baseline round has none), its `reasons`, and its `moves`: one per target, with `before` out of `beforeTotal`, `after` out of `afterTotal`, and `change`. A finding's number counts the failed iterations of its cases, so for a finding lower is better. A total below the run's iterations, such as 11 of 14, means iterations were lost to errors and left out.
 
-Each target shows its move against the best run so far: better, worse, no change, or not compared. Rates (pass rate, goal, a finding) are compared as rates, so iterations lost to errors cannot flatter a run, and a move counts only when it is larger than both the noise and 2 iterations. Costs (tokens, tool calls) are averaged over passing iterations and count only when they move by more than 10%.
+Each target shows its move against the best run so far: better, worse, no change, or not compared. Rates (pass rate, goal, a finding) are compared as rates, so iterations lost to errors cannot flatter a run. A rate's move is the change in rate times the smaller run's iterations: 8 of 15 to 10 of 12 is a move of 3.6. It counts only when it is larger than both the noise and 2 iterations, so with a noise of 1, 12 to 10 of 15 is no change and 12 to 9 is worse. Costs (tokens, tool calls) are averaged over passing iterations and count only when they move by more than 10%.
+
+A round that is not decided still shows moves, but they are not a verdict: its run stopped early or lost iterations, so do not build on them.
 
 | Reason | Verdict | Means | Next |
 |---|---|---|---|
@@ -52,7 +63,7 @@ Each target shows its move against the best run so far: better, worse, no change
 | `aim_worse` | reverted | The aim got worse beyond the noise | The change went the wrong way. Read the round's failed sessions |
 | `other_target_worse` | reverted | Another watched target got worse than in the best run | Find a change that does not cost the other target |
 | `drifted_from_baseline` | reverted | Another target is now worse than at the climb's start | Same |
-| `run_not_completed`, `run_did_not_finish` | not decided | The run failed or ran out of time | Check the run, then submit again |
+| `run_not_completed`, `run_did_not_finish` | not decided | The run failed or ran out of time | Read why with `mcpjam cloud eval status --run <runId>` (its `notes`), then submit the same change again. A run out of MCPJam credits needs the person to add credits: tell them |
 | `lost_iterations` | not decided | More than 1 iteration in 10 was lost to errors | Fix the cause, then submit again |
 | `not_comparable` | not decided | The run did not cover the same cases and iterations | Submit through the climb, not by hand |
 
@@ -122,6 +133,7 @@ DeepWiki's public server, 5 cases run 3 times each, December 2026:
 - An agent working from these skills alone ran a baseline and three rounds on a fresh climb. The same saved "not indexed" answer was kept (8 of 15 to 12 of 15; the finding's failures 3 to 0). Rewording `read_wiki_contents` to send specific questions elsewhere was reverted: for the unindexed repository the model then called `read_wiki_structure`, which fails the same way, and the finding's failures went back to 3. When a change fixes one tool, check whether the model can reach the same failure through another.
 - Its third round gave `read_wiki_structure` the same saved answer, aimed at the finding that was already at 0 failures. It could not move and was reverted. A change for a route the model does not take in the best run cannot be measured: mention it in the hand-over as not measured.
 - A second agent, given the skills with these lessons, made the same change in its first round (kept: 7 of 15 to 11 of 14, the finding's failures 3 to 0) and then stopped, because the failures left belonged to the test.
+- A third agent made the same change; its first try ran out of credits and was not decided, and the same change submitted again was kept (8 of 15 to 12 of 15). Its next change, rewording `read_wiki_contents`, was reverted at 12 to 10 of 15.
 - A case that names a tool the server does not have fails every time. Its fix belongs to the test, not the server: do not aim a round at it.
 
 ## What a mock cannot prove
