@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Client, ProtocolError } from "@modelcontextprotocol/client";
+import { MCPClientManager } from "../../src/mcp-client-manager/MCPClientManager.js";
+import { wrapLegacyClient } from "../../src/mcp-client-manager/managed-mcp-client-factory.js";
 import { MCPConformanceTest } from "../../src/mcp-conformance/index.js";
 import * as operations from "../../src/operations.js";
 
@@ -10,8 +13,14 @@ vi.mock("../../src/operations.js", () => ({
 }));
 
 const mockedOperations = vi.mocked(operations);
-type Prompt = { name: string; arguments?: Array<{ name: string }> };
-type ResponseKind = "result" | "method-not-found" | "other-error";
+type Prompt = Awaited<
+  ReturnType<typeof operations.listPrompts>
+>["prompts"][number];
+type ResponseKind =
+  "result" | "method-not-found" | "other-error" | "timeout" | "transport-error";
+const requestTimeout = Object.assign(new Error("Request timed out"), {
+  code: "REQUEST_TIMEOUT",
+});
 
 function serve(options: {
   capabilityDeclared: boolean;
@@ -19,43 +28,53 @@ function serve(options: {
   prompts?: Prompt[];
   templates?: string[];
 }) {
-  const complete = vi.fn(async () => {
-    if (options.response === "method-not-found") {
-      throw Object.assign(new Error("Method not found"), { code: -32601 });
+  const client = wrapLegacyClient(
+    new Client({ name: "S006 test", version: "1.0.0" })
+  );
+  const complete = vi.spyOn(client, "complete").mockImplementation(async () => {
+    const response = options.response ?? "result";
+    if (response === "method-not-found") {
+      throw ProtocolError.fromError(-32601, "Method not found", {});
     }
-    if (options.response === "other-error") {
+    if (response === "timeout") throw requestTimeout;
+    if (response === "transport-error") throw new TypeError("fetch failed");
+    if (response === "other-error") {
       throw new Error("Request failed");
     }
     return { completion: { values: ["paris"], hasMore: false } };
   });
+  const manager = new MCPClientManager();
+  vi.spyOn(manager, "getManagedClient").mockReturnValue(client);
+  const initializationInfo = {
+    protocolVersion: "2025-11-25",
+    transport: "streamable-http",
+    serverCapabilities: {
+      prompts: {},
+      resources: {},
+      ...(options.capabilityDeclared ? { completions: {} } : {}),
+    },
+    serverVersion: { name: "S006 test", version: "1.0.0" },
+    instructions: undefined,
+    clientCapabilities: {},
+  } satisfies NonNullable<ReturnType<typeof manager.getInitializationInfo>>;
+  vi.spyOn(manager, "getInitializationInfo").mockReturnValue(
+    initializationInfo
+  );
+  vi.spyOn(manager, "listResourceTemplates").mockResolvedValue({
+    resourceTemplates: (options.templates ?? []).map((uriTemplate) => ({
+      uriTemplate,
+      name: uriTemplate,
+    })),
+  });
   mockedOperations.withEphemeralClient.mockImplementation(async (_config, fn) =>
-    fn(
-      {
-        getManagedClient: vi.fn().mockReturnValue({ complete }),
-        getInitializationInfo: vi.fn().mockReturnValue({
-          protocolVersion: "2025-11-25",
-          serverCapabilities: {
-            prompts: {},
-            resources: {},
-            ...(options.capabilityDeclared ? { completions: {} } : {}),
-          },
-        }),
-        listResourceTemplates: vi.fn().mockResolvedValue({
-          resourceTemplates: (options.templates ?? []).map((uriTemplate) => ({
-            uriTemplate,
-            name: uriTemplate,
-          })),
-        }),
-      } as unknown as Parameters<typeof fn>[0],
-      "server-1"
-    )
+    fn(manager, "server-1")
   );
   mockedOperations.listTools.mockResolvedValue({ tools: [] });
   mockedOperations.listPrompts.mockResolvedValue({
     prompts: options.prompts ?? [
       { name: "hello-prompt", arguments: [{ name: "name" }] },
     ],
-  } as Awaited<ReturnType<typeof operations.listPrompts>>);
+  });
   mockedOperations.listResources.mockResolvedValue({ resources: [] });
   return complete;
 }
@@ -68,7 +87,11 @@ async function runCheck() {
     checkIds: ["completions-capability-declared"],
     readinessIds: [],
   }).run();
-  return result.checks[0]!;
+  const check = result.checks.find(
+    (resultCheck) => resultCheck.id === "completions-capability-declared"
+  );
+  if (!check) throw new Error("S006 check result missing");
+  return check;
 }
 
 describe("completions-capability-declared", () => {
@@ -129,6 +152,20 @@ describe("completions-capability-declared", () => {
       );
       expect(check.status).toBe(status);
       if (skipReason) expect(check.skipReason).toBe(skipReason);
+      if (response === "method-not-found") {
+        expect(check.details?.serverAnswered).toBe(true);
+      } else {
+        expect(check.details?.serverAnswered).toBeUndefined();
+      }
+    }
+  );
+
+  it.each(["timeout", "transport-error"] as const)(
+    "does not mark a %s as a server answer",
+    async (response) => {
+      serve({ capabilityDeclared: true, response });
+      const check = await runCheck();
+      expect(check.details?.serverAnswered).toBeUndefined();
     }
   );
 

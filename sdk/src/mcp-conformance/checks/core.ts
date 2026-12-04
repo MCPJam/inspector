@@ -1,4 +1,8 @@
-import { ResourceNotFoundError } from "@modelcontextprotocol/client";
+import {
+  ProtocolError,
+  ResourceNotFoundError,
+} from "@modelcontextprotocol/client";
+import { isRequestTimeoutError } from "../../conformance-timeout.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";
 import type {
@@ -440,7 +444,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
             this,
             Date.now() - startedAt,
             "The server returned a completion result without declaring the completions capability.",
-            details,
+            details
           );
         }
 
@@ -449,25 +453,28 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         const errorDetails = {
           ...details,
           errorCode: rpcErrorCode(error),
+          ...(error instanceof ProtocolError && !isRequestTimeoutError(error)
+            ? { serverAnswered: true }
+            : {}),
         };
         if (capabilityDeclared) {
           return notApplicableResult(
             this,
             "The server declared completions but returned an error, so S006 is not applicable.",
-            errorDetails,
+            errorDetails
           );
         }
         if (rpcErrorCode(error) === METHOD_NOT_FOUND) {
           return notApplicableResult(
             this,
             "The server did not declare completions and returned -32601, so the method is not applicable.",
-            errorDetails,
+            errorDetails
           );
         }
         return couldNotRunResult(
           this,
           "The server did not declare completions and returned another error, so support could not be determined.",
-          errorDetails,
+          errorDetails
         );
       }
     },

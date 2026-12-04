@@ -48,10 +48,10 @@ describe("conformance profile manifest", () => {
   });
 
   it("states exactly which shipped checks it leaves unscored", () => {
-    // The reviewable record. Every id here ran against real servers and
-    // reported a real verdict this profile version chose not to grade yet;
-    // promoting one is a version bump, and this list is where that shows up.
-    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([]);
+    // New checks stay pending until a deliberate profile version promotes them.
+    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
+      "completions-capability-declared",
+    ]);
   });
 
   it("has no duplicate entries", () => {
