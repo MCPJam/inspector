@@ -105,6 +105,17 @@ export function normalizeSpans(spans: unknown): StageSpanLike[] {
     if (promptIndex !== undefined) entry.promptIndex = promptIndex;
     const mcpErrorCode = finiteNumber(span.mcpErrorCode);
     if (mcpErrorCode !== undefined) entry.mcpErrorCode = mcpErrorCode;
+    // At most 8 paths of 1-128 characters, as the backend stores them.
+    const paths = span.invalidArguments;
+    if (
+      Array.isArray(paths) &&
+      paths.length <= 8 &&
+      paths.every(
+        (p) => typeof p === "string" && p.length >= 1 && p.length <= 128,
+      )
+    ) {
+      entry.invalidArguments = [...paths];
+    }
     normalized.push(entry);
   }
   return normalized;

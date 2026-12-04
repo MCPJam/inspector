@@ -195,6 +195,7 @@ export const STAGE_REASON_LABELS = Object.freeze({
   missingToolCall: "an expected tool call was never made",
   unexpectedToolCall: "a tool call was made that the case did not expect",
   argumentMismatch: "the call arguments did not match what the case expects",
+  invalidArguments: "the call arguments broke the tool's input schema",
   toolError: "the server reported a tool error",
   protocolError: "the call never produced a result",
   renderFailed: "the widget did not render",
@@ -253,6 +254,8 @@ export const STAGE_REASON_REMEDIES = Object.freeze({
     "decide which side is right: if the extra call is correct behaviour, widen this case's expected tool calls or its match options in MCPJam; if it is not, review the names and descriptions that made the extra tool look applicable",
   argumentMismatch:
     "compare the recorded call against the tool's input schema: if this pull request changed the schema, update the case's expected arguments in MCPJam; otherwise review the parameter descriptions that led the model to fill them this way",
+  invalidArguments:
+    "read the recorded argument paths against the tool's input schema: if the schema is right, make the parameter descriptions state the limit or type it enforces; if the handler can take the value, relax the schema",
   toolError:
     "read the error the server returned on the tool result: fix the handler if the arguments were valid, or tighten the input schema so the model cannot send what the handler rejects",
   protocolError:

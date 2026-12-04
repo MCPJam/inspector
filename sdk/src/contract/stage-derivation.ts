@@ -98,7 +98,9 @@ import { PREDICATE_STAGE, type PredicateKind } from "./grader-stage.js";
  * `STAGE_REASONS` does not move and the backend mirror needs no re-pin.
  */
 // v12: scored gating discovery assertions precede successful tools/list.
-export const STAGE_ANALYZER_VERSION = 12;
+// v13: a failed tool span whose arguments broke the tool's input schema
+// (`invalidArguments`) fails `call`, not `response`, and turns `call` on.
+export const STAGE_ANALYZER_VERSION = 13;
 
 /**
  * The 7 above, named — the first analyzer that can report an errored tool call
@@ -180,6 +182,8 @@ export const STAGE_REASONS = [
   "missingToolCall",
   "unexpectedToolCall",
   "argumentMismatch",
+  /** A failed call whose arguments broke the tool's input schema. */
+  "invalidArguments",
   /** A domain error reported the protocol-correct way (`isError: true`). */
   "toolError",
   /** The call never produced a result (JSON-RPC / transport failure). */
@@ -258,6 +262,8 @@ export type StageSpanLike = {
   toolName?: string;
   promptIndex?: number;
   mcpErrorCode?: number;
+  /** The argument paths that broke the tool's input schema; MCPJam's check. */
+  invalidArguments?: readonly string[];
 };
 
 export type StagePromptSummaryLike = {
@@ -670,6 +676,15 @@ const spanFailed = (s: StageSpanLike) =>
   s.status === "error" || typeof s.mcpErrorCode === "number";
 
 const nonEmpty = (v: readonly unknown[] | undefined) => (v?.length ?? 0) > 0;
+/** The agent's arguments, not the server, failed this call (analyzer 13). */
+const brokeInputSchema = (s: StageSpanLike) =>
+  isToolSpan(s) && spanFailed(s) && nonEmpty(s.invalidArguments);
+/** A failed call the server answered, with no argument at fault. */
+const domainFailedSpan = (s: StageSpanLike) =>
+  isToolSpan(s) &&
+  spanFailed(s) &&
+  typeof s.mcpErrorCode !== "number" &&
+  !brokeInputSchema(s);
 
 const spanIds = (spans: readonly StageSpanLike[]): string[] =>
   spans.map((s) => s.id).filter((id): id is string => typeof id === "string");
@@ -730,9 +745,7 @@ function hasObservedToolFailure(e: StageEvidence): boolean {
   const contentErrors = (e.toolErrors ?? []).some(
     (t) => t.kind === "content-error"
   );
-  const domainFailed = (e.spans ?? []).some(
-    (s) => isToolSpan(s) && spanFailed(s) && typeof s.mcpErrorCode !== "number"
-  );
+  const domainFailed = (e.spans ?? []).some(domainFailedSpan);
   return contentErrors || domainFailed;
 }
 
@@ -778,7 +791,12 @@ function applicability(
     connection: true,
     discovery: true,
     selection: authored.mode === "model_driven",
-    call: callApplies || authoredCallCheck,
+    // Analyzer 13: a call that broke the tool's input schema turns `call` on,
+    // as an observed tool failure turns `response` on below.
+    call:
+      callApplies ||
+      authoredCallCheck ||
+      (evidence.spans ?? []).some(brokeInputSchema),
     // A case asserting a rendered widget has something for `response` to decide
     // even when it authors no expected tool call — `deriveResponse` reads the
     // render observations directly. Gating this on `callApplies` alone would
@@ -1159,6 +1177,12 @@ function deriveCall(
     );
   }
   const tools = (e.spans ?? []).filter(isToolSpan);
+  const invalid = tools.filter(brokeInputSchema);
+  if (invalid.length > 0) {
+    return row("call", "failed", "invalidArguments", {
+      spanIds: spanIds(invalid).slice(0, 5),
+    });
+  }
   // A call that never produced a result: a JSON-RPC/transport failure carries
   // an `mcpErrorCode`; a DOMAIN error (`isError: true`) carries none by spec,
   // and belongs to `response`, not here.
@@ -1211,9 +1235,7 @@ function deriveResponse(
   );
   // An errored tool span with NO code is a domain error reported the
   // protocol-correct way: the server answered, with unusable data.
-  const domainFailed = (e.spans ?? []).filter(
-    (s) => isToolSpan(s) && spanFailed(s) && typeof s.mcpErrorCode !== "number"
-  );
+  const domainFailed = (e.spans ?? []).filter(domainFailedSpan);
   // `hasObservedToolFailure` is the same condition, and it is what makes this
   // stage applicable on a case that authored nothing about tools — the two
   // must stay one rule, or a stage could be switched on and then found empty.
@@ -1428,7 +1450,11 @@ function categoryFor(
         : "selection";
     }
     case "call":
-      if (failedRow?.reason === "argumentMismatch") return "arguments";
+      if (
+        failedRow?.reason === "argumentMismatch" ||
+        failedRow?.reason === "invalidArguments"
+      )
+        return "arguments";
       // A transport-local code is OUR side, not the server's.
       return (evidence.spans ?? []).some(
         (s) =>

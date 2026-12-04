@@ -123,7 +123,7 @@ describe("eval run decision summary — golden corpus", () => {
           item.chain.analyzerVersionAhead
         ) {
           expect(item.chain.analyzerVersionAhead.known).toBe(11);
-          item.chain.analyzerVersionAhead.known = 12;
+          item.chain.analyzerVersionAhead.known = STAGE_ANALYZER_VERSION;
         }
       }
       expect(assembleEvalRunDecisionSummary(row.input)).toEqual(expected);

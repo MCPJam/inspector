@@ -93,7 +93,7 @@ describe("shape invariants", () => {
   });
 
   test("stamps the analyzer version on every derivation", () => {
-    expect(STAGE_ANALYZER_VERSION).toBe(12);
+    expect(STAGE_ANALYZER_VERSION).toBe(13);
     expect(derive().stageAnalyzerVersion).toBe(STAGE_ANALYZER_VERSION);
     expect(
       derive({ iteration: { status: "cancelled" } }).stageAnalyzerVersion
@@ -1289,6 +1289,34 @@ describe("a model-call failure is attributed, not left blank", () => {
   });
 });
 
+// ── analyzer 13: arguments that broke the tool's input schema ────────────────
+
+describe("a failed call with invalidArguments files under call", () => {
+  const unauthored = { mode: "model_driven" as const, assertionCount: 1 };
+  const broke = { id: "s-bad", status: "error", invalidArguments: ["limit"] };
+
+  test.each([
+    ["an isError result", modelDrivenCase, {}],
+    ["the server's -32602", modelDrivenCase, { mcpErrorCode: -32602 }],
+    ["a call on a case that authored no tool call", unauthored, {}],
+  ])("%s fails call as invalidArguments", (_label, authored, over) => {
+    const spans = [toolSpan({ ...broke, ...over })];
+    const derived = derive({ authored, evidence: { spans } });
+    expect(stateOf(derived.stageResults, "call")).toMatchObject({
+      state: "failed",
+      reason: "invalidArguments",
+      evidence: { spanIds: ["s-bad"] },
+    });
+    expect(derived.failureCategory).toBe("arguments");
+  });
+
+  test("an empty list is checked and clean: the failure stays the server's", () => {
+    const spans = [toolSpan({ ...broke, invalidArguments: [] })];
+    const { stageResults } = derive({ evidence: { spans } });
+    expect(stateOf(stageResults, "response")?.reason).toBe("toolError");
+  });
+});
+
 // ── UVH-IN7: an observed tool error makes `response` measurable ──────────────
 //
 // The disagreement class this closes: a case authors only transcript
@@ -1583,7 +1611,7 @@ describe("the grader→stage map is total and agrees with the analyzer", () => {
     // moves `noToolErrors` to `response` (it used to fail there AND at
     // userValue on the same evidence), and stops an unscorable row
     // (`status: "error"`) from establishing any state.
-    expect(STAGE_ANALYZER_VERSION).toBe(12);
+    expect(STAGE_ANALYZER_VERSION).toBe(13);
   });
 });
 
