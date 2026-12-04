@@ -84,17 +84,15 @@ describe("Replay tool calls in Set up run", () => {
     expect(onStart.mock.calls[0]![1]).not.toHaveProperty("mode");
   });
 
-  it("describes partial coverage on hover and starts a suite replay directly", async () => {
+  it("warns about cases that need a model before starting a mixed suite replay", async () => {
     const user = userEvent.setup();
     const onStart = renderSheet([
       caseOf("one", recorded),
       caseOf("two", withAgent),
     ]);
     const replay = screen.getByRole("button", { name: "Replay tool calls" });
-    const guidance = "Only 1 of 2 cases can replay. The rest fail.";
-    expect(screen.queryByText(guidance)).not.toBeInTheDocument();
-    await user.hover(replay);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(guidance);
+    const guidance = "1 of 2 cases needs a model and will fail in replay.";
+    expect(screen.getByText(guidance)).toBeVisible();
     expect(replay).toHaveAccessibleDescription(guidance);
     await user.click(replay);
     expect(onStart).toHaveBeenCalledWith(expect.anything(), {
@@ -104,10 +102,28 @@ describe("Replay tool calls in Set up run", () => {
     });
   });
 
+  it("counts every case that needs a model", () => {
+    renderSheet([
+      caseOf("one", recorded),
+      caseOf("two", withAgent),
+      caseOf("three", unrecorded),
+    ]);
+    expect(
+      screen.getByText("2 of 3 cases need a model and will fail in replay."),
+    ).toBeVisible();
+  });
+
   it("starts a case replay directly", async () => {
     const user = userEvent.setup();
     const onStart = renderSheet([caseOf("one", recorded)], vi.fn(), "Book");
-    await user.click(screen.getByRole("button", { name: "Replay tool calls" }));
+    const replay = screen.getByRole("button", { name: "Replay tool calls" });
+    expect(screen.queryByText(/will fail in replay/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await user.hover(replay);
+    const guidance = "Run the same calls without the model.";
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(guidance);
+    expect(replay).toHaveAccessibleDescription(guidance);
+    await user.click(replay);
     expect(onStart).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ mode: "frozen", caseLaunchId: expect.any(String) }),

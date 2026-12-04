@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useEvalRecordedCasesEnabled } from "@/hooks/use-decision-recording";
 import { convexErrMessage } from "@/lib/convex-error";
 import { runsOnMcpjamInstead, suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
@@ -34,6 +34,7 @@ import {
   type RunPreflightState,
 } from "./suite-run-preflight";
 import { RunPreflightNotices } from "./run-preflight-notices";
+import { PreflightNotice } from "./preflight-notice";
 import type { CaseRunLaunchOptions, EvalCase, EvalSuite } from "../evals/types";
 import {
   savedCaseTargets,
@@ -220,6 +221,8 @@ export function SuiteRunReviewContent({
   const replayableCount = replayEnabled
     ? cases.filter(canReplayToolCalls).length
     : 0;
+  const nonReplayableCount = cases.length - replayableCount;
+  const replayWarningId = useId();
   const [runAccounts, setRunAccounts] = useState<SharedEvalAccountSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
   // The backend's launch refusal under the org's AI key policy lists every
@@ -365,6 +368,20 @@ export function SuiteRunReviewContent({
       setStartingAction(null);
     }
   };
+
+  const replayButton = (
+    <Button
+      className="w-full"
+      variant="outline"
+      disabled={startDisabled}
+      onClick={() => void start("replay")}
+      {...(nonReplayableCount ? { "aria-describedby": replayWarningId } : {})}
+    >
+      {startingAction === "replay" && <Loader2 className="size-4 animate-spin" />}
+      {startingAction === "replay" ? "Starting replay…" : "Replay tool calls"}
+    </Button>
+  );
+
   return (
     <Sheet
       open
@@ -596,30 +613,26 @@ export function SuiteRunReviewContent({
                 ? "Run test case"
                 : "Start run"}
           </Button>
-          {replayableCount > 0 && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  className="w-full"
-                  variant="outline"
-                  disabled={startDisabled}
-                  onClick={() => void start("replay")}
-                >
-                  {startingAction === "replay" && (
-                    <Loader2 className="size-4 animate-spin" />
-                  )}
-                  {startingAction === "replay"
-                    ? "Starting replay…"
-                    : "Replay tool calls"}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent variant="muted" sideOffset={6}>
-                {replayableCount < cases.length
-                  ? `Only ${replayableCount} of ${cases.length} cases can replay. The rest fail.`
-                  : "Run the same calls without the model."}
-              </TooltipContent>
-            </Tooltip>
-          )}
+          {replayableCount > 0 &&
+            (nonReplayableCount > 0 ? (
+              <div className="space-y-2">
+                {replayButton}
+                <PreflightNotice>
+                  <p id={replayWarningId}>
+                    {nonReplayableCount} of {cases.length} cases{" "}
+                    {nonReplayableCount === 1 ? "needs" : "need"} a model and
+                    will fail in replay.
+                  </p>
+                </PreflightNotice>
+              </div>
+            ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>{replayButton}</TooltipTrigger>
+                <TooltipContent variant="muted" sideOffset={6}>
+                  Run the same calls without the model.
+                </TooltipContent>
+              </Tooltip>
+            ))}
         </div>
       </SheetContent>
     </Sheet>
