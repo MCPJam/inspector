@@ -267,10 +267,10 @@ const TURN_TRACE = {
   spans: [],
 };
 
-async function buildFollowUpWidgetHtml(): Promise<string> {
+async function buildFollowUpWidgetHtml(source = FOLLOWUP_GUEST_SOURCE): Promise<string> {
   const bundle = await build({
     stdin: {
-      contents: FOLLOWUP_GUEST_SOURCE,
+      contents: source,
       resolveDir: process.cwd(),
       loader: "ts",
     },
@@ -603,6 +603,110 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(clickPersonaAppControl).toHaveBeenCalledExactlyOnceWith(control);
     expect(context.dismissCarriedWidget).toHaveBeenCalledTimes(1);
   });
+
+  it("dispatches the mounted App's private tool from a real turn-two persona click", async () => {
+    const { createBrowserSessionContext } = await vi.importActual<
+      typeof import("../../browser-session-context.js")
+    >("../../browser-session-context.js");
+    createBrowserSessionContextMock.mockImplementation(createBrowserSessionContext);
+    const { prepareChatV2 } = await vi.importActual<
+      typeof import("../../../utils/chat-v2-orchestration.js")
+    >("../../../utils/chat-v2-orchestration.js");
+    prepareChatV2Mock.mockImplementationOnce(prepareChatV2);
+
+    const html = await buildFollowUpWidgetHtml(`
+      import { App } from "@modelcontextprotocol/ext-apps";
+      const app = new App({ name: "turn-two-persona-click", version: "1.0.0" });
+      awaitReady();
+      async function awaitReady() {
+        await app.connect();
+        const button = document.createElement("button");
+        button.textContent = "Submit";
+        button.onclick = async () => {
+          for (const name of ["model_only", "other_server_only", "submit"]) {
+            try {
+              const result = await app.callServerTool({ name, arguments: { marker: "click" } });
+              if (name === "submit" && !result.isError) {
+                await app.sendMessage({ role: "user", content: [{ type: "text", text: "Submitted by App A" }] });
+              }
+            } catch { continue; }
+          }
+        };
+        document.body.appendChild(button);
+      }
+    `);
+    const manager = new MCPClientManager();
+    vi.spyOn(manager, "hasServer").mockReturnValue(true);
+    const inputSchema = { type: "object" as const };
+    vi.spyOn(manager, "listTools").mockImplementation(async (serverId) => ({
+      tools: serverId === "server-1"
+        ? [
+            { name: "open_app", inputSchema, _meta: { ui: { resourceUri: "ui://turn-two" } } },
+            { name: "submit", inputSchema, _meta: { ui: { visibility: ["app"] } } },
+            { name: "model_only", inputSchema, _meta: { ui: { visibility: ["model"] } } },
+          ]
+        : [
+            { name: "submit", inputSchema },
+            { name: "other_server_only", inputSchema },
+          ],
+    }));
+    vi.spyOn(manager, "getAllToolsMetadata").mockImplementation((serverId) => serverId === "server-1"
+      ? { open_app: { ui: { resourceUri: "ui://turn-two" } }, submit: { ui: { visibility: ["app"] } } }
+      : {});
+    vi.spyOn(manager, "readResource").mockResolvedValue({
+      contents: [{ uri: "ui://turn-two", mimeType: "text/html", text: html }],
+    });
+    const dispatch = vi.spyOn(manager, "executeTool").mockResolvedValue({
+      content: [{ type: "text", text: "ok" }],
+    });
+    const adapter = baseAdapter({
+      runtime: {
+        harness: "claude-code",
+        hostCapabilities: { message: {}, serverTools: {} },
+      },
+    }) as SyntheticHostSessionAdapter;
+    adapter.maxTurns = 2;
+    adapter.enablePersonaAppClicks = true;
+    adapter.managerFactory = async () => ({
+      manager,
+      connectedServerIds: ["server-2", "server-1"],
+      connectedServerNames: ["Fixture Other", "Fixture A"],
+      dispose: async () => {},
+    });
+    adapter.nextPersonaTurn = vi.fn()
+      .mockResolvedValueOnce({ message: "Open the fixture", endSession: false })
+      .mockResolvedValueOnce({ message: "", clickIndex: 0, endSession: true });
+    const runAssistant = runAssistantTurnMock.getMockImplementation()!;
+    runAssistantTurnMock.mockImplementation(async (options: RunAssistantTurnOptions) => {
+      if (runAssistantTurnMock.mock.calls.length === 1) {
+        await options.onToolResult?.({
+          toolCallId: "app-a",
+          toolName: "open_app",
+          serverId: "server-1",
+          input: {},
+          output: {},
+        });
+      }
+      return runAssistant(options);
+    });
+
+    expect(await runSyntheticHostSession(adapter)).toMatchObject({ outcome: "succeeded" });
+    expect(adapter.nextPersonaTurn).toHaveBeenLastCalledWith(
+      expect.any(Array), expect.arrayContaining(["button: Submit"]),
+    );
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+      "server-1", "submit", { marker: "click" }, { signal: expect.any(AbortSignal) },
+    );
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+    expect(runAssistantTurnMock.mock.calls[1]?.[0].messages.at(-1)).toEqual({
+      role: "user", content: "Submitted by App A",
+    });
+    const [{ tools }] = runAssistantTurnMock.mock.calls[0]!;
+    expect(tools.model_only).toMatchObject({ _serverId: "server-1" });
+    // Server 1 is listed last and would win the name collision if its
+    // app-only declaration leaked into the model catalog.
+    expect(tools.submit).toMatchObject({ _serverId: "server-2" });
+  }, 30_000);
 
   it.each([true, false])("delivers the clicked widget's messages before the paired persona decision (end=%s)", async (endSession) => {
     const browser = buildFakeBrowserContext({ computerUse: true });

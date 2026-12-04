@@ -4,6 +4,7 @@ import {
   createStrictElicitationContentValidator,
   redactSensitiveValue,
   type ElicitationCallback,
+  type MCPClientManager,
   type MrtrInputCollector,
   type TaskInputHandlers,
 } from "@mcpjam/sdk";
@@ -14,7 +15,9 @@ import {
 } from "@mcpjam/sdk/contract";
 import { z } from "zod";
 import type { ToolSet } from "ai";
+import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
 import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { findCurrentTool } from "../../utils/browser-harness/current-tool.js";
 
 type InputReply = ReturnType<typeof inputAnswerResult>;
 export type PersonaClientRequest =
@@ -116,14 +119,13 @@ export function withPersonaToolApprovals(
 }
 
 export function createPersonaWidgetToolCallPolicy(options: {
-  tools: ToolSet;
+  manager: Pick<MCPClientManager, "listTools">;
   selectedServerIds: readonly string[];
   driver?: PersonaClientDriver;
   requireToolApproval: boolean;
   turnSignal?: () => AbortSignal | undefined;
 }) {
   const selected = new Set(options.selectedServerIds);
-  const tools = options.tools;
 
   return async (
     serverId: string,
@@ -136,28 +138,18 @@ export function createPersonaWidgetToolCallPolicy(options: {
     ) => Promise<unknown>,
     isCurrentView?: () => boolean,
   ): Promise<unknown> => {
-    const matches = Object.entries(tools).filter(([name, tool]) => {
-      const metadataServerId = "_serverId" in tool ? tool._serverId : undefined;
-      const metadataToolName = "_mcpToolName" in tool ? tool._mcpToolName : undefined;
-      return (
-        metadataServerId === serverId &&
-        (metadataToolName ?? name) === toolName
-      );
-    });
-    if (!selected.has(serverId) || matches.length !== 1) {
-      return approvalDenied();
-    }
-
-    const match = matches[0];
-    if (!match) return approvalDenied();
-    const [, tool] = match;
-    if (!tool.execute) return approvalDenied();
-
     const signal = options.turnSignal?.();
+    if (!selected.has(serverId)) return widgetToolApprovalDenied();
+    signal?.throwIfAborted();
+    const tool = await findCurrentTool(options.manager, serverId, toolName, {
+      cacheMode: "bypass",
+      signal,
+    });
+    if (!tool || isVisibleToModelOnly(tool._meta)) return widgetToolApprovalDenied();
+
     const invocationId = crypto.randomUUID();
     if (
       options.requireToolApproval &&
-      tool.needsApproval === true &&
       (!options.driver ||
         !(await options.driver.approve(
           toolName,
@@ -167,7 +159,7 @@ export function createPersonaWidgetToolCallPolicy(options: {
           input,
         )))
     ) {
-      return approvalDenied();
+      return widgetToolApprovalDenied();
     }
     signal?.throwIfAborted();
     if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();
@@ -181,7 +173,7 @@ export function createPersonaWidgetToolCallPolicy(options: {
   };
 }
 
-function approvalDenied() {
+export function widgetToolApprovalDenied() {
   return {
     isError: true,
     content: [{ type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL }],

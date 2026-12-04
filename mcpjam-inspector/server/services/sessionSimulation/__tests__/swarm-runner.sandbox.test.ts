@@ -1677,19 +1677,16 @@ describe("swarm runner — server-executed built-ins reach the harness", () => {
     },
     personaDrivesOneTurn,
     fakeBrowserContext,
-    setPreparedTools: (allTools) => {
-      prepareChatV2Mock.mockResolvedValue({
-        allTools,
-        enhancedSystemPrompt: "enhanced",
-        resolvedTemperature: undefined,
-        progressivePlan: undefined,
-        discoveryState: undefined,
+    beforeAssistantTurn: (callback) => {
+      const runAssistant = runAssistantTurnMock.getMockImplementation()!;
+      runAssistantTurnMock.mockImplementation(async (options) => {
+        await callback();
+        return runAssistant(options);
       });
     },
     setBrowserFactory: (factory) => {
       createBrowserSessionContextMock.mockImplementation(factory);
     },
-    browserOptions: () => createBrowserSessionContextMock.mock.calls[0]![0],
   });
 });
 

@@ -1,4 +1,3 @@
-import { jsonSchema, type ToolSet } from "ai";
 import { build } from "esbuild";
 import { MCPClientManager } from "@mcpjam/sdk";
 import { describe, expect, it, vi } from "vitest";
@@ -42,20 +41,6 @@ describe("BrowserSession mounted App action boundary", () => {
       const heldApproval = new Promise<string>((resolve) => {
         releaseApproval = resolve;
       });
-      const execute = vi.fn(async () => ({
-        content: [{ type: "text" as const, text: "executed" }],
-      }));
-      const tools = {
-        effectful: {
-          inputSchema: jsonSchema({ type: "object" }),
-          needsApproval: true,
-          execute,
-        },
-      } satisfies ToolSet;
-      Object.assign(tools.effectful, {
-        _serverId: "srv-a",
-        _mcpToolName: "effectful",
-      });
       const dispatch = vi.fn(async () => ({
         content: [{ type: "text" as const, text: "dispatched" }],
       }));
@@ -66,15 +51,15 @@ describe("BrowserSession mounted App action boundary", () => {
         },
         turnSignal: () => controller.signal,
       });
+      const manager = new MCPClientManager();
       const policy = createPersonaWidgetToolCallPolicy({
-        tools,
+        manager,
         selectedServerIds: ["srv-a"],
         driver,
         requireToolApproval: true,
         turnSignal: () => controller.signal,
       });
       const metadata = { ui: { resourceUri: "ui://mounted-action" } };
-      const manager = new MCPClientManager();
       const executeTool = vi.spyOn(manager, "executeTool").mockResolvedValue({
         content: [{ type: "text", text: "unexpected fallback dispatch" }],
       });
@@ -143,7 +128,6 @@ describe("BrowserSession mounted App action boundary", () => {
         await action;
 
         expect(dispatch).not.toHaveBeenCalled();
-        expect(execute).not.toHaveBeenCalled();
         expect(executeTool).not.toHaveBeenCalled();
       } finally {
         releaseApproval('{"action":"approve"}');

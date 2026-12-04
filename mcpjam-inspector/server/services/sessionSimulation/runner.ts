@@ -34,6 +34,7 @@ import type { ToolSet } from "ai";
 import {
   createPersonaWidgetToolCallPolicy,
   createPersonaClientDriver,
+  widgetToolApprovalDenied,
   withPersonaToolApprovals,
   type PersonaClientDriver,
   type PersonaClientRequest,
@@ -728,11 +729,6 @@ export async function runSyntheticHostSession(
   const nativeSwarmAppActions = Boolean(
     harness && persist.sourceType === "swarm",
   );
-  const failClosedWidgetToolCallPolicy = createPersonaWidgetToolCallPolicy({
-    tools: {},
-    selectedServerIds: [],
-    requireToolApproval: true,
-  });
   let widgetToolCallPolicy:
     | ReturnType<typeof createPersonaWidgetToolCallPolicy>
     | undefined;
@@ -1259,13 +1255,13 @@ export async function runSyntheticHostSession(
               const dispatch = () =>
                 manager!.executeTool(serverId, toolName, args, { signal });
               const call = nativeSwarmAppActions
-                ? (widgetToolCallPolicy ?? failClosedWidgetToolCallPolicy)(
+                ? widgetToolCallPolicy?.(
                     serverId,
                     toolName,
                     args,
                     dispatch,
                     isCurrentView,
-                  )
+                  ) ?? Promise.resolve(widgetToolApprovalDenied())
                 : clientDriver
                   ? clientDriver.withInvocation(
                       { serverId, toolName },
@@ -1406,7 +1402,6 @@ export async function runSyntheticHostSession(
       // is ever armed. Without it a single wedged turn holds the session until
       // the SESSION budget expires — the whole remaining conversation spent on
       // a reply that was never coming.
-      if (nativeSwarmAppActions) widgetToolCallPolicy = undefined;
       turnDeadline?.dispose();
       turnDeadline = withDeadline(sessionSignal, budgets.turnTimeoutMs, "turn");
 
@@ -1456,9 +1451,11 @@ export async function runSyntheticHostSession(
         viewTools: browser.viewTools,
         includeMountedTools: nativeSwarmAppActions,
       });
-      if (nativeSwarmAppActions) {
+      // Arm once the first input is accepted. Later inputs can click the
+      // previous turn's App inside inputs.next(), under the new deadline.
+      if (nativeSwarmAppActions && manager && !widgetToolCallPolicy) {
         widgetToolCallPolicy = createPersonaWidgetToolCallPolicy({
-          tools: prepared.allTools,
+          manager,
           selectedServerIds,
           driver: clientDriver,
           requireToolApproval,
@@ -2187,6 +2184,7 @@ export async function runSyntheticHostSession(
       errorRefusal,
     };
   } finally {
+    widgetToolCallPolicy = undefined;
     turnDeadline?.dispose();
     sessionDeadline.dispose();
     browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientDriver?.takeReceipts() ?? []);

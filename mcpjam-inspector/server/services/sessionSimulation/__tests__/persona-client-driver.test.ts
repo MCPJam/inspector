@@ -176,13 +176,10 @@ describe("goal-run client actions", () => {
   });
 
   it("applies the selected tool approval policy to mounted-app server actions", async () => {
-    const execute = vi.fn(async () => ({ content: [{ type: "text", text: "done" }] }));
-    const tool = {
-      inputSchema: jsonSchema({ type: "object" }),
-      _serverId: "fixture",
-      _mcpToolName: "effectful",
-      needsApproval: true,
-      execute,
+    const manager = {
+      listTools: vi.fn(async () => ({
+        tools: [{ name: "effectful", inputSchema: { type: "object" as const } }],
+      })),
     };
     const signal = new AbortController().signal;
     const deniedDriver = createPersonaClientDriver({
@@ -190,7 +187,7 @@ describe("goal-run client actions", () => {
       turnSignal: () => signal,
     });
     const denied = createPersonaWidgetToolCallPolicy({
-      tools: { action: tool } satisfies ToolSet,
+      manager,
       selectedServerIds: ["fixture"],
       driver: deniedDriver,
       requireToolApproval: true,
@@ -202,11 +199,10 @@ describe("goal-run client actions", () => {
       denied("fixture", "effectful", { value: 1 }, dispatch, () => false),
     ).resolves.toMatchObject({ isError: true });
     expect(dispatch).not.toHaveBeenCalled();
-    expect(execute).not.toHaveBeenCalled();
     expect(deniedDriver.takeReceipts()).toMatchObject([{ kind: "approval", outcome: "denied" }]);
 
     const unanswered = createPersonaWidgetToolCallPolicy({
-      tools: { action: tool } satisfies ToolSet,
+      manager,
       selectedServerIds: ["fixture"],
       requireToolApproval: true,
     });
@@ -214,38 +210,24 @@ describe("goal-run client actions", () => {
       unanswered("fixture", "effectful", { value: 1 }, dispatch, () => false),
     ).resolves.toMatchObject({ isError: true });
     expect(dispatch).not.toHaveBeenCalled();
-    expect(execute).not.toHaveBeenCalled();
 
     const allowed = createPersonaWidgetToolCallPolicy({
-      tools: { action: tool } satisfies ToolSet,
+      manager,
       selectedServerIds: ["fixture"],
       requireToolApproval: false,
     });
     await allowed("fixture", "effectful", { value: 1 }, dispatch, () => true);
     expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(execute).not.toHaveBeenCalled();
-
-    const readOnly = createPersonaWidgetToolCallPolicy({
-      tools: { action: { ...tool, needsApproval: false } } satisfies ToolSet,
-      selectedServerIds: ["fixture"],
-      requireToolApproval: true,
-    });
-    const readOnlyDispatch = vi.fn(async () => ({ content: [{ type: "text", text: "read" }] }));
-    await readOnly("fixture", "effectful", { value: 1 }, readOnlyDispatch, () => true);
-    expect(readOnlyDispatch).toHaveBeenCalledTimes(1);
 
     await allowed("other", "effectful", { value: 1 }, dispatch);
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
   it("does not dispatch a mounted action if its view changes while approval is pending", async () => {
-    const execute = vi.fn(async () => ({ content: [{ type: "text", text: "done" }] }));
-    const tool = {
-      inputSchema: jsonSchema({ type: "object" }),
-      _serverId: "fixture",
-      _mcpToolName: "effectful",
-      needsApproval: true,
-      execute,
+    const manager = {
+      listTools: vi.fn(async () => ({
+        tools: [{ name: "effectful", inputSchema: { type: "object" as const } }],
+      })),
     };
     const signal = new AbortController().signal;
     let notifyApprovalStarted!: () => void;
@@ -264,7 +246,7 @@ describe("goal-run client actions", () => {
       turnSignal: () => signal,
     });
     const policy = createPersonaWidgetToolCallPolicy({
-      tools: { action: tool } satisfies ToolSet,
+      manager,
       selectedServerIds: ["fixture"],
       driver,
       requireToolApproval: true,
@@ -290,7 +272,6 @@ describe("goal-run client actions", () => {
 
     expect(activeView).toBe("app-b");
     expect(dispatch).not.toHaveBeenCalled();
-    expect(execute).not.toHaveBeenCalled();
   });
 
   it("does not attach a widget's same-name question to an active model invocation", async () => {
