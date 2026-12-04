@@ -1140,6 +1140,10 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     createBrowserSessionContextMock.mockReturnValue(fake);
     const adapter = baseAdapter({ runtime: { harness: "claude-code" } });
     adapter.maxTurns = 2;
+    adapter.nextPersonaTurn.mockReset().mockResolvedValueOnce({
+      message: "native follow-up",
+      endSession: false,
+    });
     const chatSessionId = adapter.chatSessionId;
     const makeCommit = (version: number) => ({
       ownerType: "swarm-chat" as const,
@@ -1162,6 +1166,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     const secondCommit = makeCommit(2);
     type CapturedIngestBody = {
       chatSessionId?: string;
+      swarmInputOrigins?: unknown;
       turnTraceUpdateId?: string;
       turnTraceExpectedPreviousUpdateId?: string | null;
       harnessSessionCommit?: typeof firstCommit;
@@ -1183,8 +1188,11 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     const firstRequestStarted = new Promise<void>((resolve) => { signalFirstRequest = resolve; });
     const requestBodies: CapturedIngestBody[] = [];
     const originalFetch = globalThis.fetch;
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-swarm-service-credential");
     const fetchMock: typeof fetch = async (input, init) => {
       expect(String(input)).toBe("https://convex.cloud/ingest-chat");
+      expect(new Headers(init?.headers).get("x-inspector-service-token"))
+        .toBe("test-swarm-service-credential");
       const body = JSON.parse(String(init?.body)) as CapturedIngestBody;
       requestBodies.push(body);
       const sessionId = "session-doc";
@@ -1248,6 +1256,14 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       .mockImplementationOnce(async (options) => {
         expect(stateVersion).toBe(2);
         expect(events).toEqual(["claim:1", "commit:lease-1"]);
+        expect(
+          options.messages.filter(
+            (message: ModelMessage) => message.role === "user",
+          ),
+        ).toEqual([
+          { role: "user", content: "native follow-up" },
+          { role: "user", content: "native follow-up" },
+        ]);
         events.push("claim:2");
         return {
           messages: [...options.messages, { role: "assistant", content: "native reply two" }],
@@ -1281,6 +1297,16 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(result.outcome).toBe("succeeded");
     expect(events).toEqual(["claim:1", "commit:lease-1", "claim:2", "commit:lease-2"]);
     expect(persisted).toHaveLength(2);
+    expect(
+      requestBodies
+        .filter((body) => body.harnessSessionCommit)
+        .map((body) => body.swarmInputOrigins),
+    ).toEqual(
+      Array.from({ length: 2 }, () => [
+        { messageIndex: 0, origin: "persona_typed" },
+        { messageIndex: 2, origin: "mcp_app" },
+      ]),
+    );
     expect(JSON.stringify(requestBodies)).not.toContain("past the native turn budget");
     expect(persisted.map((options) => options.harnessSessionCommit)).toEqual([firstCommit, secondCommit]);
     expect(persisted[0]?.turnTrace).toMatchObject({
@@ -1742,6 +1768,13 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(persistedMessages.filter(
       (message) => message.role === "user" && message.content === receipt,
     )).toHaveLength(1);
+    expect(persistChatSessionToConvexMock.mock.calls[0]![0].swarmInputOrigins)
+      .toContainEqual({
+        messageIndex: persistedMessages.findIndex(
+          (message) => message.role === "user" && message.content === receipt,
+        ),
+        origin: "mcp_app",
+      });
     expect(persistChatSessionToConvexMock.mock.calls[0]![0].turnTrace).toMatchObject({
       turnId: "turn-1",
       usage: { inputTokens: 2, outputTokens: 1, totalTokens: 3 },
@@ -1928,6 +1961,12 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       role: "user",
       content: "continue the same task",
     });
+    for (const [options] of persistChatSessionToConvexMock.mock.calls) {
+      expect(options.swarmInputOrigins).toEqual([
+        { messageIndex: 0, origin: "persona_typed" },
+        { messageIndex: 2, origin: "mcp_app" },
+      ]);
+    }
   });
 
   it("creates one context per session, runs per-turn hygiene before the engine, merges computer tools, threads hooks, and disposes", async () => {

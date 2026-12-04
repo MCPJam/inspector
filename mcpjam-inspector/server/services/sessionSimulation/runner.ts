@@ -114,6 +114,7 @@ import {
   persistChatSessionToConvex,
   type PersistChatOutcome,
   type PersistedTurnTrace,
+  type SwarmInputOrigin,
   type ChatOrigin,
 } from "../../utils/chat-ingestion.js";
 import { exportConnectedServerToolSnapshotForEvalAuthoring } from "../../utils/export-helpers.js";
@@ -861,7 +862,7 @@ export async function runSyntheticHostSession(
       origin: persist.origin,
       ...(persist.surface ? { surface: persist.surface } : {}),
       ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
-      sessionMessages: rejectedNativeTurnWithoutTrace ? [] : messageHistory,
+      ...transcriptSnapshot(rejectedNativeTurnWithoutTrace ? [] : messageHistory),
       startedAt: sessionStartedAt,
       lastActivityAt: Date.now(),
       synthetic: true,
@@ -904,7 +905,7 @@ export async function runSyntheticHostSession(
       origin: persist.origin,
       ...(persist.surface ? { surface: persist.surface } : {}),
       ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
-      sessionMessages: messageHistory,
+      ...transcriptSnapshot(),
       startedAt: sessionStartedAt,
       lastActivityAt: Date.now(),
       synthetic: true,
@@ -938,6 +939,28 @@ export async function runSyntheticHostSession(
   // Transcript so far — hoisted for `ensureSessionPersisted`, which persists
   // whatever the session managed to say before it died.
   let messageHistory: ModelMessage[] = [];
+  // Record the origin of the exact message object admitted by the host. A
+  // persona can type the very same bytes, so content can never be the join key.
+  const swarmInputOrigins = new WeakMap<ModelMessage, SwarmInputOrigin>();
+  const recordInput = (
+    content: string,
+    origin: SwarmInputOrigin,
+  ): ModelMessage => {
+    const message: ModelMessage = { role: "user", content };
+    if (persist.sourceType === "swarm") swarmInputOrigins.set(message, origin);
+    return message;
+  };
+  const transcriptSnapshot = (sessionMessages = messageHistory) => ({
+    sessionMessages,
+    ...(persist.sourceType === "swarm"
+      ? {
+          swarmInputOrigins: sessionMessages.flatMap((message, messageIndex) => {
+            const origin = swarmInputOrigins.get(message);
+            return origin ? [{ messageIndex, origin }] : [];
+          }),
+        }
+      : {}),
+  });
 
   try {
     // Raced against the session clock, because the factory takes no signal:
@@ -1438,10 +1461,12 @@ export async function runSyntheticHostSession(
         );
       }
 
-      messageHistory.push({
-        role: "user",
-        content: next.message,
-      } as ModelMessage);
+      messageHistory.push(
+        recordInput(
+          next.message,
+          input.kind === "widget" ? "mcp_app" : "persona_typed",
+        ),
+      );
       lastTranscript.push({ role: "user", content: next.message });
 
       // Stamp artifacts with this persona turn and start it with a clean
@@ -1753,7 +1778,7 @@ export async function runSyntheticHostSession(
         onFollowUp: async (text) => {
           if (failedTurn) return { failed: true, aborted: false };
 
-          messageHistory = [...messageHistory, { role: "user", content: text } as ModelMessage];
+          messageHistory = [...messageHistory, recordInput(text, "mcp_app")];
           lastTranscript.push({ role: "user", content: text });
           if (latestTurn.harnessSessionCommit) {
             if (!latestTurn.turnTrace) throw new Error("Native harness turn is missing its trace.");
@@ -1781,7 +1806,7 @@ export async function runSyntheticHostSession(
                 ...(persist.personaRefId ? { personaRefId: persist.personaRefId } : {}),
                 resumeConfig,
               },
-              sessionMessages: messageHistory,
+              ...transcriptSnapshot(),
               turnTrace: latestTurn.turnTrace,
               commit: latestTurn.harnessSessionCommit,
               requestId: latestTurn.harnessRequestId,
@@ -1810,7 +1835,7 @@ export async function runSyntheticHostSession(
               ...(persist.journeyRunId ? { journeyRunId: persist.journeyRunId } : {}),
               ...(persist.hostId ? { hostId: persist.hostId } : {}),
               ...(persist.targetId ? { targetId: persist.targetId } : {}),
-              sessionMessages: messageHistory,
+              ...transcriptSnapshot(),
               startedAt: sessionStartedAt,
               lastActivityAt: Date.now(),
               synthetic: true,
@@ -1960,7 +1985,7 @@ export async function runSyntheticHostSession(
         origin: persist.origin,
         ...(persist.surface ? { surface: persist.surface } : {}),
         ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
-        sessionMessages: messageHistory,
+        ...transcriptSnapshot(),
         startedAt: sessionStartedAt,
         lastActivityAt: Date.now(),
         synthetic: true,
