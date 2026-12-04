@@ -9,6 +9,7 @@ import {
   type MCPConformanceFixtures,
 } from "../../src/mcp-conformance/index.js";
 import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validation.js";
+import { connectDriver } from "../driver/harness.js";
 
 const VERSIONS = [
   "2025-03-26",
@@ -354,6 +355,56 @@ describe("prompt-image-data-base64 on the real client wire", () => {
       expect(calls).toContain("prompts/get:hello-prompt");
     },
   );
+
+  it("forwards the selected prompt and arguments through the driver protocol", async () => {
+    const promptRequests: Array<Record<string, unknown>> = [];
+    const url = await serveFixtureServer({
+      promptRequests,
+      protocolVersion: MODERN,
+      promptResult: {
+        messages: [
+          {
+            role: "user",
+            content: { type: "image", data: "AAAA", mimeType: "image/png" },
+          },
+        ],
+      },
+    });
+    const h = connectDriver();
+
+    try {
+      await h.hello();
+      const { handle } = (await h.call("MCPConformanceTest.new", {
+        config: {
+          serverUrl: url,
+          checkTimeout: 5_000,
+          checkIds: ["prompt-image-data-base64"],
+          protocolVersion: MODERN,
+          promptOverrides: {
+            "prompt-image-data-base64": {
+              promptName: "driver-prompt",
+              arguments: { source: "driver-value" },
+            },
+          },
+        },
+      })) as { handle: string };
+      const result = (await h.call("MCPConformanceTest.run", {
+        self: { $handle: handle },
+      })) as { data: { checks: MCPCheckResult[] } };
+
+      expect(
+        byId(result.data.checks, "prompt-image-data-base64").status,
+      ).toBe("passed");
+      expect(promptRequests).toEqual([
+        expect.objectContaining({
+          name: "driver-prompt",
+          arguments: { source: "driver-value" },
+        }),
+      ]);
+    } finally {
+      h.close();
+    }
+  });
 });
 
 describe("modern-tool-output-schema-conformant", () => {

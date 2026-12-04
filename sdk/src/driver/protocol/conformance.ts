@@ -50,6 +50,12 @@ const toolProbe = z
 const logProbe = toolProbe
   .extend({ level: z.enum(MCP_LOG_LEVELS).optional() })
   .strict();
+const promptOverride = z
+  .object({
+    promptName: z.string(),
+    arguments: headers.optional(),
+  })
+  .strict();
 
 /** A current id, or a retired or removed one the engine maps or drops. */
 const checkId = z.union([
@@ -87,6 +93,9 @@ const mcpOptions = {
         .optional(),
     })
     .strict()
+    .optional(),
+  promptOverrides: z
+    .partialRecord(z.enum(MCP_CHECK_IDS), promptOverride)
     .optional(),
 };
 

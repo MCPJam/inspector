@@ -8557,6 +8557,7 @@
                             "tools-input-schemas-valid",
                             "tools-x-mcp-header-declarations-valid",
                             "prompts-list",
+                            "prompt-image-data-base64",
                             "resources-list",
                             "protocol-invalid-method-error",
                             "localhost-host-rebinding-rejected",
@@ -8759,6 +8760,79 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "promptOverrides": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "server-initialize",
+                        "ping",
+                        "logging-set-level",
+                        "logging-capability-declared",
+                        "completion-complete",
+                        "completions-capability-declared",
+                        "capabilities-consistent",
+                        "tools-list",
+                        "tools-input-schemas-valid",
+                        "tools-x-mcp-header-declarations-valid",
+                        "prompts-list",
+                        "prompt-image-data-base64",
+                        "resources-list",
+                        "protocol-invalid-method-error",
+                        "localhost-host-rebinding-rejected",
+                        "server-sse-polling-session",
+                        "server-sse-streams-functional",
+                        "notification-post-accepted",
+                        "get-stream-or-405",
+                        "session-id-visible-ascii",
+                        "post-response-content-type",
+                        "modern-client-handshake",
+                        "modern-server-discover",
+                        "modern-declared-list-answered",
+                        "modern-result-type-present",
+                        "modern-cacheable-result-hints",
+                        "modern-cache-hint-coverage",
+                        "modern-cache-hint-values-valid",
+                        "modern-cache-scope-stable-across-pages",
+                        "modern-protocol-version-header-mismatch",
+                        "modern-method-header-mismatch",
+                        "modern-name-header-mismatch",
+                        "modern-unsupported-version-error",
+                        "modern-missing-method-header-rejected",
+                        "modern-header-names-case-insensitive",
+                        "modern-undeclared-capability-error",
+                        "modern-removed-methods-not-found",
+                        "modern-resource-not-found-invalid-params",
+                        "modern-resource-read-no-empty-contents",
+                        "modern-tool-output-schema-conformant",
+                        "modern-logs-require-log-level",
+                        "modern-subscription-ack-precedes-notifications",
+                        "modern-subscription-filter-and-tagging",
+                        "wire-schema-valid"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "promptName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "promptName"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -14991,6 +15065,7 @@
                             "tools-input-schemas-valid",
                             "tools-x-mcp-header-declarations-valid",
                             "prompts-list",
+                            "prompt-image-data-base64",
                             "resources-list",
                             "protocol-invalid-method-error",
                             "localhost-host-rebinding-rejected",
@@ -15193,6 +15268,79 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "promptOverrides": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "server-initialize",
+                        "ping",
+                        "logging-set-level",
+                        "logging-capability-declared",
+                        "completion-complete",
+                        "completions-capability-declared",
+                        "capabilities-consistent",
+                        "tools-list",
+                        "tools-input-schemas-valid",
+                        "tools-x-mcp-header-declarations-valid",
+                        "prompts-list",
+                        "prompt-image-data-base64",
+                        "resources-list",
+                        "protocol-invalid-method-error",
+                        "localhost-host-rebinding-rejected",
+                        "server-sse-polling-session",
+                        "server-sse-streams-functional",
+                        "notification-post-accepted",
+                        "get-stream-or-405",
+                        "session-id-visible-ascii",
+                        "post-response-content-type",
+                        "modern-client-handshake",
+                        "modern-server-discover",
+                        "modern-declared-list-answered",
+                        "modern-result-type-present",
+                        "modern-cacheable-result-hints",
+                        "modern-cache-hint-coverage",
+                        "modern-cache-hint-values-valid",
+                        "modern-cache-scope-stable-across-pages",
+                        "modern-protocol-version-header-mismatch",
+                        "modern-method-header-mismatch",
+                        "modern-name-header-mismatch",
+                        "modern-unsupported-version-error",
+                        "modern-missing-method-header-rejected",
+                        "modern-header-names-case-insensitive",
+                        "modern-undeclared-capability-error",
+                        "modern-removed-methods-not-found",
+                        "modern-resource-not-found-invalid-params",
+                        "modern-resource-read-no-empty-contents",
+                        "modern-tool-output-schema-conformant",
+                        "modern-logs-require-log-level",
+                        "modern-subscription-ack-precedes-notifications",
+                        "modern-subscription-filter-and-tagging",
+                        "wire-schema-valid"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "promptName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "promptName"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -15252,6 +15400,7 @@
                               "tools-input-schemas-valid",
                               "tools-x-mcp-header-declarations-valid",
                               "prompts-list",
+                              "prompt-image-data-base64",
                               "resources-list",
                               "protocol-invalid-method-error",
                               "localhost-host-rebinding-rejected",
@@ -15455,6 +15604,79 @@
                       },
                       "additionalProperties": false
                     },
+                    "promptOverrides": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "enum": [
+                          "server-initialize",
+                          "ping",
+                          "logging-set-level",
+                          "logging-capability-declared",
+                          "completion-complete",
+                          "completions-capability-declared",
+                          "capabilities-consistent",
+                          "tools-list",
+                          "tools-input-schemas-valid",
+                          "tools-x-mcp-header-declarations-valid",
+                          "prompts-list",
+                          "prompt-image-data-base64",
+                          "resources-list",
+                          "protocol-invalid-method-error",
+                          "localhost-host-rebinding-rejected",
+                          "server-sse-polling-session",
+                          "server-sse-streams-functional",
+                          "notification-post-accepted",
+                          "get-stream-or-405",
+                          "session-id-visible-ascii",
+                          "post-response-content-type",
+                          "modern-client-handshake",
+                          "modern-server-discover",
+                          "modern-declared-list-answered",
+                          "modern-result-type-present",
+                          "modern-cacheable-result-hints",
+                          "modern-cache-hint-coverage",
+                          "modern-cache-hint-values-valid",
+                          "modern-cache-scope-stable-across-pages",
+                          "modern-protocol-version-header-mismatch",
+                          "modern-method-header-mismatch",
+                          "modern-name-header-mismatch",
+                          "modern-unsupported-version-error",
+                          "modern-missing-method-header-rejected",
+                          "modern-header-names-case-insensitive",
+                          "modern-undeclared-capability-error",
+                          "modern-removed-methods-not-found",
+                          "modern-resource-not-found-invalid-params",
+                          "modern-resource-read-no-empty-contents",
+                          "modern-tool-output-schema-conformant",
+                          "modern-logs-require-log-level",
+                          "modern-subscription-ack-precedes-notifications",
+                          "modern-subscription-filter-and-tagging",
+                          "wire-schema-valid"
+                        ]
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "promptName": {
+                            "type": "string"
+                          },
+                          "arguments": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "promptName"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "label": {
                       "type": "string"
                     }
@@ -15587,6 +15809,7 @@
                         "tools-input-schemas-valid",
                         "tools-x-mcp-header-declarations-valid",
                         "prompts-list",
+                        "prompt-image-data-base64",
                         "resources-list",
                         "protocol-invalid-method-error",
                         "localhost-host-rebinding-rejected",
@@ -15789,6 +16012,79 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "promptOverrides": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "server-initialize",
+                    "ping",
+                    "logging-set-level",
+                    "logging-capability-declared",
+                    "completion-complete",
+                    "completions-capability-declared",
+                    "capabilities-consistent",
+                    "tools-list",
+                    "tools-input-schemas-valid",
+                    "tools-x-mcp-header-declarations-valid",
+                    "prompts-list",
+                    "prompt-image-data-base64",
+                    "resources-list",
+                    "protocol-invalid-method-error",
+                    "localhost-host-rebinding-rejected",
+                    "server-sse-polling-session",
+                    "server-sse-streams-functional",
+                    "notification-post-accepted",
+                    "get-stream-or-405",
+                    "session-id-visible-ascii",
+                    "post-response-content-type",
+                    "modern-client-handshake",
+                    "modern-server-discover",
+                    "modern-declared-list-answered",
+                    "modern-result-type-present",
+                    "modern-cacheable-result-hints",
+                    "modern-cache-hint-coverage",
+                    "modern-cache-hint-values-valid",
+                    "modern-cache-scope-stable-across-pages",
+                    "modern-protocol-version-header-mismatch",
+                    "modern-method-header-mismatch",
+                    "modern-name-header-mismatch",
+                    "modern-unsupported-version-error",
+                    "modern-missing-method-header-rejected",
+                    "modern-header-names-case-insensitive",
+                    "modern-undeclared-capability-error",
+                    "modern-removed-methods-not-found",
+                    "modern-resource-not-found-invalid-params",
+                    "modern-resource-read-no-empty-contents",
+                    "modern-tool-output-schema-conformant",
+                    "modern-logs-require-log-level",
+                    "modern-subscription-ack-precedes-notifications",
+                    "modern-subscription-filter-and-tagging",
+                    "wire-schema-valid"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "promptName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "promptName"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
