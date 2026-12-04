@@ -41,7 +41,7 @@ describe("buildConformanceWorkflow", () => {
     });
     expect(yaml).toContain("MCP_SERVER_TOKEN: ${{ secrets.MCP_SERVER_TOKEN }}");
     expect(yaml).toContain('--access-token "$MCP_SERVER_TOKEN"');
-    expect(yaml).toContain("--protocol-version 2025-06-18");
+    expect(yaml).toContain("--protocol-version \"2025-06-18\"");
   });
 });
 
@@ -72,7 +72,7 @@ describe("pull request guard", () => {
     expect(yaml).toContain('--header "X-API-Key: $MCP_SERVER_TOKEN"');
     const parsed = parse(yaml);
     expect(parsed.jobs["mcp-conformance"].steps[1].run).toBe(
-      'npx -y @mcpjam/cli@latest conformance run --url "$MCP_SERVER_URL" --suite protocol --header "X-API-Key: $MCP_SERVER_TOKEN" --format human',
+      'npx -y @mcpjam/cli@7.1.0 conformance run --url "$MCP_SERVER_URL" --suite protocol --header "X-API-Key: $MCP_SERVER_TOKEN" --format human',
     );
     expect(yaml).not.toContain("--access-token");
   });
