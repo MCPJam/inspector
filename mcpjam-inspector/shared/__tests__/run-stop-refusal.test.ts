@@ -144,7 +144,10 @@ describe("runStopRefusal — the harness model proxy", () => {
   it("does not stop on a hold: in-flight credits settle in seconds", () => {
     const turn = {
       message: "API Error: 409",
-      details: JSON.stringify({ message: "API Error: 409", code: "spend_held" }),
+      details: JSON.stringify({
+        message: "API Error: 409",
+        code: "spend_admission",
+      }),
     };
     expect(isCreditExhaustion(turn)).toBe(false);
     expect(runStopRefusal(turn)).toBeUndefined();
