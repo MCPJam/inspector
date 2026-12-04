@@ -146,6 +146,7 @@ beta; they are listed [after the table](#held-tools).
 | `cancel_goal_run` | Stop a running goal run, settling its in-flight and pending sessions. | — |
 | `get_swarm_run` | Get one swarm run: its state, session and grading counts per goal run, and the launch that started it. Counts are final once `settled` is true. | — |
 | `list_swarm_run_sessions` | List the sessions of every goal run in a swarm run, oldest first. The list is complete once the swarm run is settled. | — |
+| `get_tool_errors` | Group the failed tool calls of a swarm run or an eval run by client, server, tool, where the call stopped and its cause, with one example call, the schema the tool advertised and how often the agent recovered. One page of up to 200 sessions; the counts cover that page, and `nextCursor` reads the next. | — |
 | `plan_swarm_run` | Work out what a swarm run launch would start, with nothing launched: each goal's targets, iterations and sessions, any problem that would refuse it, and its funding. | — |
 | `launch_swarm_run` | Launch every goal of a swarm run, of a swarm, or of a list in one call, returning once the first goal starts. Spends credits on every session; requires an idempotency key, so a retry answers with the same launch. | — |
 | `stop_swarm_run` | Stop a swarm run: its launch starts no more goals and every goal run still running stops. Results already collected are kept. | — |

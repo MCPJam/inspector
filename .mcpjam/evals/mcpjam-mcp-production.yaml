@@ -705,7 +705,7 @@ cases:
             get_share_settings, get_study, get_study_insights,
             get_study_metrics, get_study_session, get_study_signals,
             get_study_usage, get_swarm, get_swarm_run, get_swarm_run_insights,
-            get_swarms_overview, get_trace_destination,
+            get_swarms_overview, get_tool_errors, get_trace_destination,
             get_user_testing_insights, get_user_testing_metrics,
             get_user_testing_scenario, get_user_testing_session,
             get_user_testing_signals, get_user_testing_usage,

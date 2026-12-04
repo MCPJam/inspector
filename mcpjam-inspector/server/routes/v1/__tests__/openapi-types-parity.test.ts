@@ -101,6 +101,12 @@ const PAIRS: Readonly<Record<string, string>> = {
   SessionExportPart: "PlatformSessionExportPart",
   SessionExportSkip: "PlatformSessionExportSkip",
   SessionExportError: "PlatformSessionExportError",
+  ToolErrors: "PlatformToolErrors",
+  ToolErrorGroup: "PlatformToolErrorGroup",
+  ToolErrorClient: "PlatformToolErrorClient",
+  ToolErrorArgument: "PlatformToolErrorArgument",
+  ToolErrorExample: "PlatformToolErrorExample",
+  ToolErrorCoverage: "PlatformToolErrorCoverage",
   EvalRun: "PlatformEvalRun",
   EvalRunEnvironment: "PlatformEvalRunEnvironment",
   EvalRunAccount: "PlatformEvalRunAccount",
@@ -371,7 +377,8 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
       resolve(dirname(TYPES_PATH), "eval-run-account-types.ts"),
       resolve(dirname(TYPES_PATH), "session-export-types.ts"),
       resolve(dirname(TYPES_PATH), "swarm-run-read-types.ts"),
-      resolve(dirname(TYPES_PATH), "swarm-run-launch-types.ts")]
+      resolve(dirname(TYPES_PATH), "swarm-run-launch-types.ts"),
+      resolve(dirname(TYPES_PATH), "tool-errors-types.ts")]
       .map(path => readFileSync(path, "utf8"))
       .join("\n"),
     ts.ScriptTarget.Latest,

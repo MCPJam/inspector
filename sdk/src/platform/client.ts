@@ -7,7 +7,7 @@ import type {
 } from "./chat-turn-approval-types.js";
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
-import { ExportDestinationClient } from "./export-destination-client.js";
+import { ToolErrorsClient } from "./tool-errors-client.js";
 import type { PlatformFeatureReport } from "./features.js";
 import type {
   PlatformWidgetSessionTarget,
@@ -726,7 +726,7 @@ function isBrowserPage(): boolean {
   return scope.window !== undefined && scope.document !== undefined;
 }
 
-export class PlatformApiClient extends ExportDestinationClient {
+export class PlatformApiClient extends ToolErrorsClient {
   private readonly baseUrl: string;
   private readonly getAuth: () => string | Promise<string>;
   private readonly fetchFn: typeof fetch;

@@ -549,6 +549,7 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/swarm-runs/{swarmRunId}": "getSwarmRun",
   "get /projects/{projectId}/swarm-runs/{swarmRunId}/sessions":
     "listSwarmRunSessions",
+  "get /projects/{projectId}/tool-errors": "getToolErrors",
   // Launching, planning, stopping and resuming a whole swarm run.
   "post /projects/{projectId}/swarm-runs": "launchSwarmRun",
   "post /projects/{projectId}/swarm-runs/plan": "planSwarmRun",

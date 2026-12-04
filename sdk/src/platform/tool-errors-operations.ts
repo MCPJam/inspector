@@ -1,0 +1,112 @@
+/**
+ * `get_tool_errors`: a swarm run's or an eval run's failed tool calls,
+ * grouped by client, server, tool, where the call stopped and its cause, one
+ * page of sessions at a time.
+ */
+import { z } from "zod";
+import type { PlatformOperation } from "./operations.js";
+import {
+  PROJECT_SELECTOR_DESCRIPTION,
+  resolveProjectOrThrow,
+  toSelectedProjectInfo,
+} from "./operation-support.js";
+import { derivePermalinks } from "./permalinks.js";
+import { operationInputError } from "./resource-selectors.js";
+import type { SelectedProjectInfo } from "./show-servers.js";
+import type { PlatformToolErrors } from "./tool-errors-types.js";
+
+const getToolErrorsInput = z.object({
+  project: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(PROJECT_SELECTOR_DESCRIPTION),
+  swarmRun: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Swarm run id: the `swarmRunId` on a goal run."),
+  evalRun: z.string().trim().min(1).optional().describe("Eval run id."),
+  cursor: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Pass the previous response's nextCursor to read the next page."),
+  sessionLimit: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("Sessions to read for this page, 1-200. Defaults to 200."),
+});
+
+export type GetToolErrorsInput = z.infer<typeof getToolErrorsInput>;
+export type GetToolErrorsResult = {
+  project: SelectedProjectInfo;
+  toolErrors: PlatformToolErrors;
+  /** Which sessions the groups and counts cover. */
+  pageNote: string;
+};
+
+/** Says that the counts cover one page, and how to read the next. */
+function toolErrorsPageNote(page: PlatformToolErrors): string {
+  const { sessionsRead, sessionsTotal, complete } = page.coverage;
+  const of = sessionsTotal === null ? "" : ` of the run's ${sessionsTotal}`;
+  const covered = `These groups and counts cover the ${sessionsRead} sessions this page read${of}.`;
+  return complete
+    ? `${covered} No sessions remain after it.`
+    : `${covered} Pass nextCursor as cursor to read the next page, then add the counts of groups with the same client, server, tool, stoppedAt and cause.`;
+}
+
+export const getToolErrorsOperation: PlatformOperation<
+  GetToolErrorsInput,
+  GetToolErrorsResult
+> = {
+  name: "get_tool_errors",
+  title: "Get the tool errors of an MCPJam run",
+  description:
+    "The failed tool calls of one swarm run or eval run, grouped by client, server, tool, where the call stopped (stoppedAt: client, transport, server, tool or unknown) and its cause (agent_arguments, rate_limit, validation, auth, state, runtime or unknown), with how the cause was decided (basis). Each group counts its calls, sessions and recovered calls, lists the argument paths that broke the tool's schema with the schema it advertised, and gives one example call with redacted arguments and error; read the whole session with get_chat_session_trace. " +
+    "Name exactly one of swarmRun or evalRun. One response reads up to sessionLimit sessions (default 200) or 20 seconds, and its groups and counts cover only that page; nextCursor is present while sessions remain. Calls to a tool no server has join no group and are counted in coverage.unknownToolCalls.",
+  readOnly: true,
+  permalink: derivePermalinks((result) =>
+    result.toolErrors.run.kind === "swarm"
+      ? [
+          // A swarm run is the run page on the Swarms surface.
+          {
+            type: "goal_run",
+            id: result.toolErrors.run.id,
+            projectId: result.project?.id,
+          },
+        ]
+      : []
+  ),
+  inputSchema: getToolErrorsInput,
+  async execute(input, { client, signal, onScopeResolved }) {
+    if ((input.swarmRun === undefined) === (input.evalRun === undefined)) {
+      throw operationInputError("Name exactly one of swarmRun or evalRun.");
+    }
+    const { project } = await resolveProjectOrThrow(
+      { client, signal, onScopeResolved },
+      input.project
+    );
+    const toolErrors = await client.getToolErrors(
+      {
+        projectId: project.id,
+        swarmRunId: input.swarmRun,
+        evalRunId: input.evalRun,
+        cursor: input.cursor,
+        sessionLimit: input.sessionLimit,
+      },
+      { signal }
+    );
+    return {
+      project: toSelectedProjectInfo(project),
+      toolErrors,
+      pageNote: toolErrorsPageNote(toolErrors),
+    };
+  },
+};

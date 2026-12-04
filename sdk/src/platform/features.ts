@@ -275,6 +275,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   request_swarm_run_insights: null,
   get_swarm_run: null,
   list_swarm_run_sessions: null,
+  get_tool_errors: null,
   plan_swarm_run: null,
   launch_swarm_run: null,
   resume_swarm_run: null,

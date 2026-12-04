@@ -9388,6 +9388,92 @@
         }
       }
     },
+    "/projects/{projectId}/tool-errors": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/projectId"
+        }
+      ],
+      "get": {
+        "operationId": "getToolErrors",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Get a run's tool errors",
+        "description": "The failed tool calls of one swarm run or eval run, grouped by client, server, tool, where the call stopped and its cause. Each group has one example call, the schema the tool advertised for each argument path it broke, and how often the agent recovered.\n\nName exactly one of `swarmRunId` or `evalRunId`; both or neither answers 400. An unknown run, or an eval run of another project, answers 404.\n\nOne response reads up to `sessionLimit` sessions or 20 seconds, and its groups and counts cover only those sessions. `nextCursor` is present while sessions remain. A session is on one page only, so groups with the same client, server, tool, `stoppedAt` and `cause` add across pages. A cursor this run did not issue answers 400 with `details.code: \"INVALID_CURSOR\"`.",
+        "parameters": [
+          {
+            "name": "swarmRunId",
+            "in": "query",
+            "required": false,
+            "description": "The swarm run: the `swarmRunId` on its goal runs.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "evalRunId",
+            "in": "query",
+            "required": false,
+            "description": "The eval run.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionLimit",
+            "in": "query",
+            "required": false,
+            "description": "Sessions to read for this page, 1-200. Defaults to 200.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 200
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque pagination cursor from a previous response's `nextCursor`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of grouped tool errors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolErrors"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/swarm-runs": {
       "parameters": [
         {
@@ -28578,6 +28664,288 @@
           "nextCursor": {
             "type": "string",
             "description": "Present only when another page exists."
+          }
+        }
+      },
+      "ToolErrors": {
+        "type": "object",
+        "description": "One page of a run's failed tool calls, grouped. The groups and counts cover only the sessions this page read.",
+        "required": [
+          "run",
+          "groups",
+          "groupsOmitted",
+          "coverage"
+        ],
+        "properties": {
+          "run": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "swarm",
+                  "eval"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "description": "The swarm run id or eval run id."
+              }
+            }
+          },
+          "groups": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "Most calls first, at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/ToolErrorGroup"
+            }
+          },
+          "groupsOmitted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Groups past the 200 returned."
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/ToolErrorCoverage"
+          },
+          "nextCursor": {
+            "type": "string",
+            "description": "Present while sessions remain. Pass it as `cursor` to read the next page."
+          }
+        }
+      },
+      "ToolErrorGroup": {
+        "type": "object",
+        "description": "The failed calls of one client to one tool that stopped at the same place for the same cause.",
+        "required": [
+          "client",
+          "server",
+          "tool",
+          "stoppedAt",
+          "cause",
+          "basis",
+          "calls",
+          "sessions",
+          "recovered",
+          "arguments",
+          "example"
+        ],
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/ToolErrorClient"
+          },
+          "server": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server id, or null when no server could be named."
+          },
+          "tool": {
+            "type": "string"
+          },
+          "stoppedAt": {
+            "type": "string",
+            "enum": [
+              "client",
+              "transport",
+              "server",
+              "tool",
+              "unknown"
+            ],
+            "description": "Who produced the failure: MCPJam's client or the agent's own (`client`), the `transport`, the server with a JSON-RPC error (`server`), the tool with a result marked `isError` (`tool`), or `unknown`."
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "agent_arguments",
+              "rate_limit",
+              "validation",
+              "auth",
+              "state",
+              "runtime",
+              "unknown"
+            ],
+            "description": "`agent_arguments`: the arguments break the advertised schema. `validation`: input rejected, not proven against the schema. A rate limit, an auth failure, a 5xx status, a timeout, a cancel, a lost connection or a broken output schema decides the cause before the argument check."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "recorded_check",
+              "stored_schema",
+              "error_code",
+              "error_text",
+              "none"
+            ],
+            "description": "How the cause was decided."
+          },
+          "calls": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sessions": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "recovered": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Calls after which the same session called the same tool successfully."
+          },
+          "arguments": {
+            "type": "array",
+            "maxItems": 16,
+            "description": "The argument paths that broke the tool's schema, even when another cause won.",
+            "items": {
+              "$ref": "#/components/schemas/ToolErrorArgument"
+            }
+          },
+          "example": {
+            "$ref": "#/components/schemas/ToolErrorExample"
+          }
+        }
+      },
+      "ToolErrorClient": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "model",
+          "harness"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "harness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The harness id when the client runs one, such as `codex`."
+          }
+        }
+      },
+      "ToolErrorArgument": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "advertised": {
+            "description": "The tool's schema for this path, without its description."
+          },
+          "advertisedTruncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Set when that schema was over 500 characters of JSON and left out."
+          }
+        }
+      },
+      "ToolErrorExample": {
+        "type": "object",
+        "required": [
+          "sessionId",
+          "toolCallId",
+          "turn",
+          "arguments",
+          "error",
+          "reachedServer"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "The session that holds the call. Read it with the chat-session trace route."
+          },
+          "iterationId": {
+            "type": "string",
+            "description": "The eval iteration, on an eval run."
+          },
+          "toolCallId": {
+            "type": "string"
+          },
+          "turn": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The turn of the session, from 0, when known."
+          },
+          "arguments": {
+            "type": "string",
+            "description": "The call's arguments as JSON: credentials, URLs and key-like runs removed, cut at 1,600 characters."
+          },
+          "error": {
+            "type": "string",
+            "description": "The error the call returned, redacted the same way."
+          },
+          "reachedServer": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "False for a call MCPJam's client refused; null when not known."
+          }
+        }
+      },
+      "ToolErrorCoverage": {
+        "type": "object",
+        "required": [
+          "sessionsTotal",
+          "sessionsRead",
+          "sessionsUnreadable",
+          "failedCalls",
+          "unknownToolCalls",
+          "complete"
+        ],
+        "properties": {
+          "sessionsTotal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Sessions the run planned, when known."
+          },
+          "sessionsRead": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Sessions this page read, the unreadable ones included."
+          },
+          "sessionsUnreadable": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failedCalls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unknownToolCalls": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Calls to a tool no server has. They join no group."
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "True when no sessions remain after this page."
           }
         }
       },

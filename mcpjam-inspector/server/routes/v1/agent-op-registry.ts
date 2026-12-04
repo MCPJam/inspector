@@ -3197,6 +3197,9 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "Exports whole conversations in bulk. Session listings and visitor transcripts are already excluded here for privacy, and a ready export carries bearer download links that would sit in the chat transcript. Available on REST/SDK/CLI/MCP.",
   get_session_export:
     "Its answer holds bearer links to whole transcripts, which would sit in the chat transcript, and session listings and visitor transcripts are already excluded here for privacy. Available on REST/SDK/CLI/MCP.",
+  // Tool errors quote example calls from those same transcripts.
+  get_tool_errors:
+    "Its examples quote arguments and errors from session transcripts, which are excluded here for privacy, and one read takes up to 20 seconds. Available on REST/SDK/CLI/MCP.",
   // Export destinations: bucket credentials and control of where an
   // organization's transcripts land do not belong in a chat turn.
   create_export_destination:

@@ -184,6 +184,7 @@
   "cancel_goal_run",
   "get_swarm_run",
   "list_swarm_run_sessions",
+  "get_tool_errors",
   "plan_swarm_run",
   "launch_swarm_run",
   "stop_swarm_run",

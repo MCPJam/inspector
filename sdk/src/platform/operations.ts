@@ -254,6 +254,7 @@ import {
   getSwarmRunOperation,
   listSwarmRunSessionsOperation,
 } from "./swarm-run-read-operations.js";
+import { getToolErrorsOperation } from "./tool-errors-operations.js";
 import {
   launchSwarmRunOperation,
   planSwarmRunOperation,
@@ -2613,6 +2614,7 @@ export * from "./session-export-operations.js";
 export * from "./export-destination-operations.js";
 export * from "./swarm-run-read-operations.js";
 export * from "./swarm-run-launch-operations.js";
+export * from "./tool-errors-operations.js";
 
 // ── Eval operations ──────────────────────────────────────────────────
 
@@ -19824,6 +19826,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   cancelGoalRunOperation,
   getSwarmRunOperation,
   listSwarmRunSessionsOperation,
+  getToolErrorsOperation,
   planSwarmRunOperation,
   launchSwarmRunOperation,
   stopSwarmRunOperation,
