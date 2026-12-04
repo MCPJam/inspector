@@ -69,11 +69,12 @@ export function resolveAndOwnManagedElicitation(
         return;
       }
       try {
-        writer.write({
+        const chunk = {
           type: LOCAL_PLAYGROUND_ELICITATION_DATA_PART_TYPE,
           data: event,
           transient: true,
-        } as UIMessageChunk);
+        } satisfies UIMessageChunk;
+        writer.write(chunk);
       } catch (error) {
         if (event.kind === "request") throw error;
         logger.warn("Could not write local elicitation terminal event", {

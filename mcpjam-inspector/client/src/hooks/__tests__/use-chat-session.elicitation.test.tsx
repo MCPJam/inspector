@@ -4,9 +4,17 @@ import { createElement } from "react";
 import { useChatSession } from "../use-chat-session";
 import { AppStateProvider } from "@/state/app-state-context";
 import type { AppState, ServerWithName } from "@/state/app-types";
+import {
+  applyLocalPlaygroundElicitationEvent,
+  LOCAL_PLAYGROUND_ELICITATION_DATA_PART_TYPE,
+  type LocalPlaygroundElicitationEvent,
+  type LocalPlaygroundElicitationOwner,
+  type LocalPlaygroundElicitationRequest,
+} from "@/shared/local-playground-elicitation";
 
 const mockState = vi.hoisted(() => ({
   chatOnData: null as ((part: unknown) => void) | null,
+  chatOnError: null as ((error: Error) => void) | null,
   chatStatus: "ready" as string,
   messages: [] as unknown[],
   convexMutation: vi.fn(async () => ({ ok: true })),
@@ -63,6 +71,23 @@ function formRequest(overrides: Record<string, unknown> = {}) {
     requestedSchema: { type: "object", properties: {} },
     expiresAt: Date.now() + 300_000,
     ...overrides,
+  };
+}
+
+function localElicitationPart(
+  requestId: string,
+  owner: LocalPlaygroundElicitationOwner,
+) {
+  return {
+    type: LOCAL_PLAYGROUND_ELICITATION_DATA_PART_TYPE,
+    data: {
+      kind: "request" as const,
+      requestId,
+      owner,
+      message: "Choose a date",
+      schema: { type: "object", properties: {} },
+      timestamp: "2027-01-15T00:00:00.000Z",
+    },
   };
 }
 
@@ -151,8 +176,12 @@ vi.mock("convex/react", async () =>
 }));
 
 vi.mock("@ai-sdk/react", () => ({
-  useChat: vi.fn((options: { onData?: (part: unknown) => void }) => {
+  useChat: vi.fn((options: {
+    onData?: (part: unknown) => void;
+    onError?: (error: Error) => void;
+  }) => {
     mockState.chatOnData = options.onData ?? null;
+    mockState.chatOnError = options.onError ?? null;
     return {
       messages: mockState.messages,
       sendMessage: mockState.sendMessage,
@@ -212,6 +241,7 @@ describe("useChatSession elicitation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.chatOnData = null;
+    mockState.chatOnError = null;
     mockState.chatStatus = "ready";
     mockState.messages = [];
     mockState.idCounter = 0;
@@ -557,5 +587,94 @@ describe("useChatSession elicitation", () => {
     await waitFor(() => {
       expect(result.current.pendingElicitations).toHaveLength(0);
     });
+  });
+
+  it("clears only the removed compare lane's pending local form", async () => {
+    let requests: LocalPlaygroundElicitationRequest[] = [];
+    const onLocalElicitationEvent = (event: LocalPlaygroundElicitationEvent) => {
+      requests = applyLocalPlaygroundElicitationEvent(requests, event);
+    };
+    const laneA = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        onLocalElicitationEvent,
+      }),
+    );
+    await waitFor(() => expect(mockState.chatOnData).not.toBeNull());
+    const laneAOnData = mockState.chatOnData;
+    const ownerA = {
+      chatSessionId: laneA.result.current.chatSessionId,
+      turnId: "turn-a",
+      compareId: "lane-a",
+    };
+
+    const laneB = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        onLocalElicitationEvent,
+      }),
+    );
+    await waitFor(() => expect(mockState.chatOnData).not.toBeNull());
+    const laneBOnData = mockState.chatOnData;
+    const ownerB = {
+      chatSessionId: laneB.result.current.chatSessionId,
+      turnId: "turn-b",
+      compareId: "lane-b",
+    };
+
+    act(() => {
+      laneAOnData?.(localElicitationPart("local:lane-a", ownerA));
+      laneBOnData?.(localElicitationPart("local:lane-b", ownerB));
+    });
+    expect(requests.map(({ requestId }) => requestId)).toEqual([
+      "local:lane-a",
+      "local:lane-b",
+    ]);
+
+    act(() => laneA.unmount());
+    expect(requests.map(({ requestId }) => requestId)).toEqual(["local:lane-b"]);
+    expect(requests[0]?.owner).toEqual(ownerB);
+
+    act(() => laneB.unmount());
+    expect(requests).toEqual([]);
+  });
+
+  it("clears local forms when the chat session resets or the stream errors", async () => {
+    let requests: LocalPlaygroundElicitationRequest[] = [];
+    const onLocalElicitationEvent = (event: LocalPlaygroundElicitationEvent) => {
+      requests = applyLocalPlaygroundElicitationEvent(requests, event);
+    };
+    const session = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        onLocalElicitationEvent,
+      }),
+    );
+    await waitFor(() => expect(mockState.chatOnData).not.toBeNull());
+    const owner = {
+      chatSessionId: session.result.current.chatSessionId,
+      turnId: "turn-reset",
+      compareId: "lane-reset",
+    };
+    act(() => {
+      mockState.chatOnData?.(localElicitationPart("local:reset", owner));
+    });
+    expect(requests).toHaveLength(1);
+
+    act(() => session.result.current.resetChat());
+    await waitFor(() => expect(requests).toEqual([]));
+
+    const nextOwner = {
+      chatSessionId: session.result.current.chatSessionId,
+      turnId: "turn-error",
+      compareId: "lane-reset",
+    };
+    act(() => {
+      mockState.chatOnData?.(localElicitationPart("local:error", nextOwner));
+    });
+    expect(requests).toHaveLength(1);
+
+    act(() => mockState.chatOnError?.(new Error("stream failed")));
+    expect(requests).toEqual([]);
   });
 });
