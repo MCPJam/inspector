@@ -19,6 +19,7 @@ export function useTaskElicitation(
   enabled: boolean = true,
   onExpired?: (event: ElicitationExpiredEvent) => void,
   onConnected?: () => void,
+  onExecutionFinished?: (executionId: string) => void,
 ) {
   const [elicitation, setElicitation] = useState<TaskElicitationRequest | null>(
     null,
@@ -28,10 +29,12 @@ export function useTaskElicitation(
   const eventSourceRef = useRef<EventSource | null>(null);
   const onExpiredRef = useRef(onExpired);
   const onConnectedRef = useRef(onConnected);
+  const onExecutionFinishedRef = useRef(onExecutionFinished);
 
   useEffect(() => {
     onExpiredRef.current = onExpired;
     onConnectedRef.current = onConnected;
+    onExecutionFinishedRef.current = onExecutionFinished;
     if (!enabled) {
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
@@ -72,6 +75,11 @@ export function useTaskElicitation(
             executionId: data.executionId,
             requestId: data.requestId,
           });
+        } else if (
+          data?.type === "tool_execution_finished" &&
+          typeof data.executionId === "string"
+        ) {
+          onExecutionFinishedRef.current?.(data.executionId);
         }
       } catch {
         // Silently ignore malformed SSE messages
@@ -86,7 +94,7 @@ export function useTaskElicitation(
       es.close();
       eventSourceRef.current = null;
     };
-  }, [enabled, onConnected, onExpired]);
+  }, [enabled, onConnected, onExpired, onExecutionFinished]);
 
   const respond = useCallback(
     async (

@@ -31,6 +31,7 @@ import {
 } from "@/lib/apis/insufficient-scope";
 import type { ToolSecuritySchemeResolution } from "@mcpjam/sdk/browser";
 import { reportPossiblyOurFailure } from "@/lib/error-reporting";
+import { toolsSessionHeaders } from "@/lib/apis/tool-execution-session";
 
 /** SEP-2549 cache-serve provenance (§11.2) — present ONLY on an actual hit. */
 export type ServedFromCache = { ageMs: number };
@@ -69,6 +70,12 @@ export type ToolExecutionResponse =
        * Present only beside `authChallenge`.
        */
       toolSecuritySchemes?: ToolSecuritySchemeResolution;
+    }
+  | {
+      status: "failed";
+      error: string;
+      normalized?: NormalizedError;
+      durationMs?: number;
     }
   | {
       status: "elicitation_required";
@@ -419,7 +426,10 @@ export async function executeToolApi(
     local: async () => {
       const res = await authFetch("/api/mcp/tools/execute", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...toolsSessionHeaders(),
+        },
         body: JSON.stringify({
           serverId,
           toolName,
@@ -491,9 +501,11 @@ export async function callTool(
     // widget call's host chrome can react to them; the iframe still receives
     // an ordinary error.
     throw new McpRequestError(response.error, {
-      insufficientScope: response.insufficientScope,
-      authChallenge: response.authChallenge,
-      status: response.status,
+      insufficientScope:
+        "insufficientScope" in response ? response.insufficientScope : undefined,
+      authChallenge:
+        "authChallenge" in response ? response.authChallenge : undefined,
+      status: typeof response.status === "number" ? response.status : undefined,
     });
   }
 
@@ -575,6 +587,34 @@ export async function getToolElicitationStatusApi(
   }
   const body = (await res.json()) as { pending?: unknown };
   return { pending: body.pending === true };
+}
+
+export async function getToolExecutionResultApi(
+  executionId: string,
+): Promise<
+  | Extract<ToolExecutionResponse, { status: "completed" | "failed" }>
+  | { status: "pending" }
+  | null
+> {
+  if (isHostedMode()) return null;
+
+  const res = await authFetch(
+    `/api/mcp/tools/execution/${encodeURIComponent(executionId)}/result`,
+    { headers: toolsSessionHeaders() },
+  );
+  if (res.status === 202) return { status: "pending" };
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new WebApiError(
+      res.status,
+      null,
+      "Couldn't retrieve the tool result. Reconnect to retry.",
+    );
+  }
+  return (await res.json()) as Extract<
+    ToolExecutionResponse,
+    { status: "completed" | "failed" }
+  >;
 }
 
 export interface ToolsMetadataAggregate {

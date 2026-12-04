@@ -16,10 +16,13 @@ vi.mock("@/lib/apis/mode-client", async (importOriginal) => {
 
 import {
   attachToolMetadata,
+  executeToolApi,
   getToolElicitationStatusApi,
+  getToolExecutionResultApi,
   parseInsufficientScopeChallenge,
   respondToElicitationApi,
 } from "../mcp-tools-api";
+import { toolsSessionHeaders } from "../tool-execution-session";
 import type { ListToolsResultWithMetadata } from "../mcp-tools-api";
 import { WebApiError } from "@/lib/apis/web/base";
 
@@ -80,6 +83,68 @@ describe("getToolElicitationStatusApi", () => {
       status: 503,
       code: null,
       message: "Couldn't check the tool request status. Reconnect to retry.",
+    });
+  });
+});
+
+describe("getToolExecutionResultApi", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isHostedModeMock.mockReturnValue(false);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    isHostedModeMock.mockReturnValue(false);
+  });
+
+  it("sends the originating tab session header for result retrieval", async () => {
+    authFetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: "elicitation_required",
+          executionId: "exec/one",
+          requestId: "req-1",
+          request: { message: "Choose a date" },
+          timestamp: "2026-12-04T00:00:00Z",
+        }),
+        { status: 202 },
+      ),
+    );
+    authFetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: "pending" }), { status: 202 }),
+    );
+
+    await executeToolApi("server-1", "book_table", {});
+    await getToolExecutionResultApi("exec/one");
+
+    const expectedSession = toolsSessionHeaders()["X-MCP-Tools-Session"];
+    expect(authFetchMock).toHaveBeenCalledWith(
+      "/api/mcp/tools/execute",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "X-MCP-Tools-Session": expectedSession,
+        }),
+      }),
+    );
+    expect(authFetchMock).toHaveBeenCalledWith(
+      "/api/mcp/tools/execution/exec%2Fone/result",
+      { headers: { "X-MCP-Tools-Session": expectedSession } },
+    );
+  });
+
+  it("keeps the HTTP status in typed metadata with actionable recovery copy", async () => {
+    authFetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+
+    const error = await getToolExecutionResultApi("exec-1").catch(
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toBeInstanceOf(WebApiError);
+    expect(error).toMatchObject({
+      status: 503,
+      code: null,
+      message: "Couldn't retrieve the tool result. Reconnect to retry.",
     });
   });
 });

@@ -311,6 +311,125 @@ describe("POST /api/mcp/tools/execute", () => {
       expect(manager.clearElicitationHandler).toHaveBeenCalledTimes(1);
     });
 
+    it("returns a late terminal result only to its originating tool session", async () => {
+      type Result = { content: { type: "text"; text: string }[] };
+      let finishExecution!: (result: Result) => void;
+      manager.executeTool.mockImplementation(
+        () => new Promise<Result>((resolve) => (finishExecution = resolve)),
+      );
+      const ownerSession = "tab-owner-a";
+      const executeResponsePromise = app.request("/api/mcp/tools/execute", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-MCP-Tools-Session": ownerSession,
+        },
+        body: JSON.stringify({
+          serverId: "test-server",
+          toolName: "book_table",
+        }),
+      });
+      await vi.waitFor(() => {
+        expect(manager.setElicitationHandler).toHaveBeenCalled();
+      });
+      const handler = manager.setElicitationHandler.mock.calls[0][1];
+      const pendingAnswer = handler({ message: "Choose a date" });
+      const executeResponse = await executeResponsePromise;
+      const { data } = await expectJson(executeResponse);
+      expect(executeResponse.status).toBe(202);
+
+      finishExecution({ content: [{ type: "text", text: "Table booked" }] });
+      await expect(pendingAnswer).rejects.toThrow("Execution finished");
+      await vi.waitFor(() => {
+        expect(manager.clearElicitationHandler).toHaveBeenCalledWith(
+          "test-server",
+        );
+      });
+
+      const resultPath = `/api/mcp/tools/execution/${data.executionId}/result`;
+      const ownerResponse = await app.request(resultPath, {
+        headers: { "X-MCP-Tools-Session": ownerSession },
+      });
+      expect(ownerResponse.status).toBe(200);
+      expect(await ownerResponse.json()).toMatchObject({
+        status: "completed",
+        result: { content: [{ text: "Table booked" }] },
+      });
+
+      const otherTabResponse = await app.request(resultPath, {
+        headers: { "X-MCP-Tools-Session": "tab-owner-b" },
+      });
+      expect(otherTabResponse.status).toBe(404);
+      expect(
+        mockBroadcastElicitation.mock.calls.every(
+          ([event]) => !("result" in (event as Record<string, unknown>)),
+        ),
+      ).toBe(true);
+      expect(mockBroadcastElicitation).toHaveBeenCalledWith({
+        type: "tool_execution_finished",
+        executionId: data.executionId,
+      });
+    });
+
+    it("returns a late terminal rejection only to its originating tool session", async () => {
+      let failExecution!: (error: Error) => void;
+      manager.executeTool.mockImplementation(
+        () =>
+          new Promise((_, reject) => {
+            failExecution = reject;
+          }),
+      );
+      const ownerSession = "tab-error-owner";
+      const executeResponsePromise = app.request("/api/mcp/tools/execute", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-MCP-Tools-Session": ownerSession,
+        },
+        body: JSON.stringify({
+          serverId: "test-server",
+          toolName: "book_table",
+        }),
+      });
+      await vi.waitFor(() => {
+        expect(manager.setElicitationHandler).toHaveBeenCalled();
+      });
+      const handler = manager.setElicitationHandler.mock.calls[0][1];
+      const pendingAnswer = handler({ message: "Choose a date" });
+      const executeResponse = await executeResponsePromise;
+      const { data } = await expectJson(executeResponse);
+      expect(executeResponse.status).toBe(202);
+
+      failExecution(new Error("Tool failed after the form expired"));
+      await expect(pendingAnswer).rejects.toThrow("Execution finished");
+      await vi.waitFor(() => {
+        expect(mockBroadcastElicitation).toHaveBeenCalledWith({
+          type: "tool_execution_finished",
+          executionId: data.executionId,
+        });
+      });
+
+      const resultPath = `/api/mcp/tools/execution/${data.executionId}/result`;
+      const ownerResponse = await app.request(resultPath, {
+        headers: { "X-MCP-Tools-Session": ownerSession },
+      });
+      expect(ownerResponse.status).toBe(200);
+      expect(await ownerResponse.json()).toMatchObject({
+        status: "failed",
+        error: "Tool failed after the form expired",
+      });
+
+      const otherTabResponse = await app.request(resultPath, {
+        headers: { "X-MCP-Tools-Session": "tab-error-other" },
+      });
+      expect(otherTabResponse.status).toBe(404);
+      expect(
+        mockBroadcastElicitation.mock.calls.every(
+          ([event]) => !("error" in (event as Record<string, unknown>)),
+        ),
+      ).toBe(true);
+    });
+
     it("keeps a newer execution's elicitation handler after an older request aborts", async () => {
       type Result = { content: { type: "text"; text: string }[] };
       let finishFirst!: (result: Result) => void;

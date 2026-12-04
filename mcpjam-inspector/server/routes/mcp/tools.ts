@@ -34,6 +34,13 @@ import {
   withCacheEventCapture,
 } from "../../utils/cache-events.js";
 import { broadcastElicitation } from "./elicitation.js";
+import {
+  deleteCompletedExecutionResult,
+  publishFinishedExecution,
+  registerCompletedExecutionResultRoute,
+  serializeTerminalExecutionError,
+  type TerminalExecutionResult,
+} from "./completed-execution-results.js";
 
 const tools = new Hono();
 
@@ -53,6 +60,14 @@ type ExecutionContext = {
   startedAtMs: number;
   execPromise: Promise<ListToolsResult>;
   queue: ElicitationPayload[];
+  ownerSession?: string;
+  elicitationReturned?: boolean;
+  responseInProgress?: boolean;
+  resultDelivered?: boolean;
+  executionFinished?: boolean;
+  finishedEventPublished?: boolean;
+  finalResult?: ListToolsResult;
+  finalError?: TerminalExecutionResult;
   waiter?: (payload: ElicitationPayload) => void;
 };
 
@@ -238,6 +253,7 @@ tools.post("/execute", async (c) => {
           taskOptions, // task options for background task creation
         )) as unknown as Promise<ListToolsResult>,
     queue: [],
+    ownerSession: c.req.header("X-MCP-Tools-Session"),
   };
 
   activeExecutions.set(executionId, context);
@@ -291,9 +307,23 @@ tools.post("/execute", async (c) => {
     });
   });
 
-  const finishExecution = () =>
+  const finishExecution = (
+    outcome: { result: ListToolsResult } | { error: unknown },
+  ) => {
+    if ("result" in outcome) context.finalResult = outcome.result;
+    else
+      context.finalError = serializeTerminalExecutionError(
+        outcome.error,
+        getExecutionDurationMs(context),
+      );
+    context.executionFinished = true;
     resetExecution(context, () => manager.clearElicitationHandler(serverId));
-  void context.execPromise.then(finishExecution, finishExecution);
+    publishFinishedExecution(context, broadcastElicitation);
+  };
+  void context.execPromise.then(
+    (result) => finishExecution({ result }),
+    (error) => finishExecution({ error }),
+  );
 
   try {
     const next = await Promise.race([
@@ -308,6 +338,8 @@ tools.post("/execute", async (c) => {
     ]);
 
     if (next.kind === "done") {
+      context.resultDelivered = true;
+      deleteCompletedExecutionResult(context.id);
       resetExecution(context, () => manager.clearElicitationHandler(serverId));
 
       // Check if result is a CreateTaskResult (MCP Tasks spec 2025-11-25)
@@ -395,6 +427,8 @@ tools.post("/execute", async (c) => {
       });
     }
 
+    context.elicitationReturned = true;
+    publishFinishedExecution(context, broadcastElicitation);
     return c.json(
       {
         status: "elicitation_required",
@@ -444,6 +478,7 @@ tools.post("/respond", async (c) => {
     );
   }
 
+  context.responseInProgress = true;
   pending.resolve(response as ElicitResult);
 
   try {
@@ -459,6 +494,9 @@ tools.post("/respond", async (c) => {
     ]);
 
     if (next.kind === "done") {
+      context.responseInProgress = false;
+      context.resultDelivered = true;
+      deleteCompletedExecutionResult(context.id);
       resetExecution(context, () =>
         c.mcpClientManager.clearElicitationHandler(context.serverId),
       );
@@ -476,6 +514,9 @@ tools.post("/respond", async (c) => {
       });
     }
 
+    context.responseInProgress = false;
+    context.elicitationReturned = true;
+    publishFinishedExecution(context, broadcastElicitation);
     return c.json(
       {
         status: "elicitation_required",
@@ -488,9 +529,11 @@ tools.post("/respond", async (c) => {
       202,
     );
   } catch (error) {
+    context.responseInProgress = false;
     resetExecution(context, () =>
       c.mcpClientManager.clearElicitationHandler(context.serverId),
     );
+    publishFinishedExecution(context, broadcastElicitation);
     stampErrorAuthChallenge(
       error,
       connectionEffectiveAuth(c.mcpClientManager, context.serverId),
@@ -507,6 +550,8 @@ tools.get("/execution/:executionId/elicitation/:requestId/status", (c) => {
       activeExecutions.has(executionId) && pending?.executionId === executionId,
   });
 });
+
+registerCompletedExecutionResultRoute(tools, activeExecutions);
 
 tools.post("/", async () => {
   return new Response(

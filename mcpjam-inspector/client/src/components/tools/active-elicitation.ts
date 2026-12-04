@@ -4,6 +4,7 @@ import type { ElicitRequest, Tool } from "@modelcontextprotocol/client";
 export type ActiveElicitation = {
   executionId: string;
   requestId: string;
+  executionGeneration: number;
   request: ElicitRequest["params"];
   timestamp: string;
   /**
