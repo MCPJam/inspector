@@ -3116,6 +3116,15 @@ describe("TestTemplateEditor run view from route", () => {
   });
 
   it("retries a reopened environment row using its persisted environment and revision", async () => {
+    convexClientMock.query.mockResolvedValue({
+      servers: [{ serverId: "server-1", name: "srv" }],
+    });
+    const ensureServersReady = vi.fn(async () => ({
+      readyServerNames: [],
+      missingServerNames: [],
+      failedServerNames: ["srv"],
+      reauthServerNames: [],
+    }));
     const iteration: EvalIteration = {
       ...baseIteration,
       suiteRunId: undefined,
@@ -3127,11 +3136,17 @@ describe("TestTemplateEditor run view from route", () => {
     await runCompareWithSummaries(
       { "gpt-4": summarizeIteration(iteration) },
       iteration,
-      { openCompareFromRoute: true, startWithoutRun: true, projectId: "project-1" },
+      {
+        openCompareFromRoute: true,
+        startWithoutRun: true,
+        projectId: "project-1",
+        ensureServersReady,
+      },
     );
     const user = userEvent.setup();
     await user.click(within(getCompareCard("GPT-4")).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(1));
+    expect(ensureServersReady).not.toHaveBeenCalled();
     expect(streamEvalTestCaseMock.mock.calls[0]?.[0]).toMatchObject({
       compareRunId: "compare-saved",
       environmentId: "env-original",

@@ -3692,7 +3692,11 @@ export function TestTemplateEditor({
       // The local run route executes on this inspector's connection pool and
       // connects nothing itself, so connect the environments' servers first,
       // as a legacy quick run does above. Hosted routes connect them.
-      if (!isHostedMode() && ensureServersReady != null) {
+      if (
+        retryTarget?.venue !== "hosted" &&
+        !isHostedMode() &&
+        ensureServersReady != null
+      ) {
         const blocked = await ensureLocalEnvironmentServers({
           convex,
           projectId,
