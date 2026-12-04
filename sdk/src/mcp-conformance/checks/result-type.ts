@@ -54,8 +54,13 @@ export function resultTypeProblem(
     requestDeclaresTasks?: boolean;
   }
 ): "missing" | string | undefined {
-  if (typeof resultType !== "string" || resultType.length === 0) {
+  // No value at all is check 23's; a value that is there but is not one of
+  // the supported strings (a number, an object) is S041's.
+  if (resultType === undefined || resultType === null || resultType === "") {
     return "missing";
+  }
+  if (typeof resultType !== "string") {
+    return `${shownResultType(resultType)} is not a value the server supports`;
   }
   if (resultType === "input_required" && where.method === "server/discover") {
     return `"input_required", which server/discover may not return`;

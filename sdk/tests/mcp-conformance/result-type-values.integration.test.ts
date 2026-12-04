@@ -199,6 +199,54 @@ describe("S041 grades the resultType value (2026-07-28)", () => {
     expect(present?.status).toBe("failed");
   });
 
+  it("fails a resultType that is there but is not text, and check 23 passes it", async () => {
+    const { check, present } = await run({ resultTypes: { "tools/list": 42 } });
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain(
+      "tools/list: 42 is not a value the server supports"
+    );
+    expect(present?.status).toBe("passed");
+  });
+
+  it("fails when every result carries a value that is not text", async () => {
+    const { check } = await run({
+      resultTypes: {
+        "server/discover": 42,
+        "tools/list": 42,
+        "prompts/list": 42,
+        "resources/list": 42,
+      },
+    });
+    expect(check.status).toBe("failed");
+  });
+
+  it("could not run, with check 23, when server/discover times out", async () => {
+    const handler = createFixtureHandler();
+    const result = await new MCPConformanceTest({
+      serverUrl: "http://localhost/mcp",
+      protocolVersion: "2026-07-28",
+      checkIds: [ID, PRESENT],
+      readinessIds: [],
+      checkTimeout: 300,
+      fetchFn: async (input, init) => {
+        const request = new Request(input, init);
+        if (request.headers.get("Mcp-Method") !== "server/discover") {
+          return handler.fetch(request);
+        }
+        // Never answers: the request ends when the run's timer aborts it.
+        return await new Promise<Response>((_, reject) => {
+          const signal = init?.signal;
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        });
+      },
+    }).run();
+    for (const id of [ID, PRESENT]) {
+      const check = byId(result.checks, id);
+      expect(verdict(check), id).toBe("could-not-run");
+      expect(check.error?.message, id).toContain("did not answer within");
+    }
+  });
+
   it("W1: could not run behind a login wall", async () => {
     const { check } = await run({ status: 401 });
     expect(verdict(check)).toBe("could-not-run");
@@ -295,16 +343,20 @@ describe("S041 and tool results", () => {
     expect(check.error?.message).toContain('tools/call: "partial"');
   });
 
-  it("check 23 fails a resultType that is not a string, and still returns the report", async () => {
+  it("fails a tool resultType that is not a string, shown as JSON, and check 23 passes it", async () => {
     // `String()` on this object throws; the value is shown as JSON instead.
-    const { present } = await run({
+    const { check, present } = await run({
       fixture: true,
       resultTypes: { "tools/call": { toString: null } },
     });
-    expect(present?.status).toBe("failed");
-    expect(present?.details?.resultTypes).toMatchObject({
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain(
+      'tools/call: {"toString":null} is not a value the server supports'
+    );
+    expect(check.details?.resultTypes).toMatchObject({
       "tools/call": '{"toString":null}',
     });
+    expect(present?.status).toBe("passed");
   });
 });
 

@@ -2782,6 +2782,23 @@ export async function subscriptionCloseAdvice(
  * result names that probe's check: it is where to look first. The status stays
  * in `details`, so a 401 is still recognized as a login to fix.
  */
+/** The two checks that grade `resultType`, on every result the run got. */
+const RESULT_TYPE_CHECK_IDS = new Set<ModernCheckId>([
+  "modern-result-type-present",
+  "modern-result-type-known",
+]);
+
+/**
+ * A request the run's own timer ended. `rawRequest` aborts without a reason,
+ * so it surfaces as an `AbortError` once the run itself was not cancelled.
+ */
+function isUnansweredRequest(error: unknown): boolean {
+  return (
+    isRequestTimeoutError(error) ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+
 function blamedOnDiscover(
   result: MCPCheckResult,
   state: ModernRunState
@@ -3150,11 +3167,23 @@ export async function runModernChecks(
       ctx.config.signal?.throwIfAborted();
       if (
         error instanceof DiscoveryResultError &&
-        id !== "modern-result-type-present" &&
-        id !== "modern-result-type-known"
+        !RESULT_TYPE_CHECK_IDS.has(id)
       ) {
         results.push(
           couldNotRunResult(MODERN_CHECK_METADATA[id], error.message)
+        );
+        continue;
+      }
+      // The run's own timer ends a request the server never answered: that
+      // leaves the resultType unseen, it does not show a wrong one.
+      if (RESULT_TYPE_CHECK_IDS.has(id) && isUnansweredRequest(error)) {
+        const timeout = ctx.config.checkTimeout;
+        results.push(
+          couldNotRunResult(
+            MODERN_CHECK_METADATA[id],
+            checkTimedOutMessage(timeout),
+            checkTimedOutDetails(timeout)
+          )
         );
         continue;
       }
