@@ -4619,21 +4619,25 @@ export class MCPClientManager {
     // `applyModernEraCapabilities` restores the claim once the connection
     // classifies as modern.
     const mrtrDisabled = config.supportsMrtr === false;
-    const isModern = era === "modern" || this.isPinnedModern(config);
     const mrtrFulfils =
       !mrtrDisabled &&
       this.mrtrInputCollectors.has(serverId) &&
-      isModern;
+      (era === "modern" || this.isPinnedModern(config));
     const legacyFulfils =
       this.elicitationManager.hasHandler(serverId) &&
-      !isModern;
+      !(mrtrDisabled && era === "modern");
     const hasElicitationHandler = legacyFulfils || mrtrFulfils;
-    if (config.clientCapabilities) {
-      // An EXACT set is advertised verbatim (minus the elicitation gate) on
-      // every era — the `eraCapabilities` overlay is deliberately ignored,
-      // since widening a pinned declaration would defeat the pin.
+    const modernClientCapabilities =
+      era === "modern" && mrtrFulfils
+        ? config.modernClientCapabilities
+        : undefined;
+    const exactClientCapabilities =
+      modernClientCapabilities ?? config.clientCapabilities;
+    if (exactClientCapabilities) {
+      // Exact declarations bypass defaults and merge-style overlays. The
+      // modern override is used only when a real MRTR collector fulfils it.
       const exactCapabilities = normalizeClientCapabilities(
-        config.clientCapabilities
+        exactClientCapabilities
       ) as Record<string, unknown>;
 
       if (!hasElicitationHandler) {
@@ -4790,9 +4794,6 @@ export class MCPClientManager {
     // the same pass, exact sets included: withholding is never a widening.
     const narrowsLegacyClaims =
       this.unansweredModernClaims(serverId, !narrowsForMrtr).length > 0;
-    const narrowsLegacyElicitation =
-      this.elicitationManager.hasHandler(serverId) &&
-      !this.mrtrInputCollectors.has(serverId);
     // An MRTR collector's `elicitation` is withheld from a connect-time set
     // that may become a 2025 `initialize` (see `buildCapabilities`); a
     // modern-classified connection restores it here, exact sets included.
@@ -4800,7 +4801,6 @@ export class MCPClientManager {
     if (
       !narrowsForMrtr &&
       !narrowsLegacyClaims &&
-      !narrowsLegacyElicitation &&
       !restoresMrtrElicitation &&
       (!config.eraCapabilities?.modern || config.clientCapabilities)
     ) {

@@ -166,6 +166,29 @@ describe("narrowElicitationToLocalSupport", () => {
   });
 });
 
+describe("resolveManagedElicitation capability sets", () => {
+  it("keeps URL only in the modern set when it was declared", () => {
+    const managed = resolveManagedElicitation({
+      hosted: false,
+      clientCapabilities: {
+        sampling: {},
+        elicitation: { form: {}, url: {} },
+      },
+      owner: { chatSessionId: "local-chat", turnId: "local-turn" },
+    });
+
+    expect(managed.clientCapabilities).toEqual({
+      sampling: {},
+      elicitation: { form: {} },
+    });
+    expect(managed.modernClientCapabilities).toEqual({
+      sampling: {},
+      elicitation: { form: {}, url: {} },
+    });
+    managed.dispose?.();
+  });
+});
+
 /**
  * The connect-time narrowing keeps `url` for any connection that CAN land
  * modern, which includes the unpinned auto-negotiating one. When such a

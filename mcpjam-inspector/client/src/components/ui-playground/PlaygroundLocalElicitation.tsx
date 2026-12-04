@@ -22,6 +22,7 @@ export function PlaygroundLocalElicitation({
   const dialogRequest: DialogElicitation | null = elicitation
     ? {
         requestId: elicitation.requestId,
+        serverId: elicitation.serverId,
         message: elicitation.message,
         schema: elicitation.schema as Record<string, unknown> | undefined,
         timestamp: elicitation.timestamp,

@@ -314,10 +314,30 @@ export function resolveManagedElicitation({
   owner: LocalElicitationOwner;
   emitEvent?: (event: LocalPlaygroundElicitationEvent) => void;
 }) {
-  if (hosted) return { clientCapabilities, callback: hostedCallback };
+  if (hosted) {
+    return {
+      clientCapabilities,
+      modernClientCapabilities: undefined,
+      callback: hostedCallback,
+    };
+  }
   const session = createInProcessElicitationSession(owner, abortSignal, emitEvent);
+  const elicitation = clientCapabilities?.elicitation;
+  const declaresUrlMode =
+    typeof elicitation === "object" &&
+    elicitation !== null &&
+    !Array.isArray(elicitation) &&
+    "url" in elicitation;
   return {
     clientCapabilities: narrowElicitationToLocalSupport(clientCapabilities),
+    ...(declaresUrlMode
+      ? {
+          modernClientCapabilities: narrowElicitationToLocalSupport(
+            clientCapabilities,
+            { urlCapable: true },
+          ),
+        }
+      : {}),
     callback: session.callback,
     dispose: session.dispose,
   };

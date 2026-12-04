@@ -130,7 +130,7 @@ describe("local managed-turn elicitation", () => {
             ...setup,
             hostedBody: {
               ...setup.hostedBody,
-              clientCapabilities: { elicitation: { form: {} } },
+              clientCapabilities: { elicitation: { form: {}, url: {} } },
               ...(clientVersion === undefined
                 ? {}
                 : { hostedElicitationVersion: clientVersion }),
@@ -148,9 +148,26 @@ describe("local managed-turn elicitation", () => {
         expect(clientCapabilities).toMatchObject({
           elicitation: { form: {} },
         });
+        expect(
+          (clientCapabilities as { elicitation?: Record<string, unknown> })
+            .elicitation,
+        ).not.toHaveProperty("url");
         expect(options).toEqual(
-          expect.objectContaining({ elicitationCallback: expect.any(Function) }),
+          expect.objectContaining({
+            elicitationCallback: expect.any(Function),
+            markMrtrUnsupportedWithoutCollector: true,
+          }),
         );
+        const modernCapabilities = (
+          options as {
+            modernClientCapabilitiesForServer?: (
+              serverId: string,
+            ) => Record<string, unknown>;
+          }
+        ).modernClientCapabilitiesForServer?.("server-1");
+        expect(modernCapabilities).toMatchObject({
+          elicitation: { form: {}, url: {} },
+        });
       } finally {
         await resources.dispose();
       }

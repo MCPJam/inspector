@@ -23,7 +23,6 @@ import { describePluginError } from "../../../shared/plugin-diagnostics.js";
 import { pluginHostBindingDigest } from "../plugin-host/bindings.js";
 import { createModelMrtrAdapter } from "../plugin-host/model-mrtr.js";
 import { parseMrtrChatResumeRequest } from "@/shared/mrtr-continuation";
-import { installedFormClientCapabilities } from "../plugin-host/owned-legacy.js";
 import {
   chatPluginFormPlan,
   pluginModelMrtrEnabled,
@@ -92,11 +91,9 @@ import {
 import { createHostedRpcLogCollector } from "../../routes/web/hosted-rpc-logs.js";
 import { resolveXaaIssuer } from "../xaa-mint.js";
 import { resolveMrtrAuthPrincipal } from "../../utils/mrtr-hosted-collector.js";
-import {
-  applyPluginExtensionsToClientCapabilities,
-  resolvePluginExtensions,
-} from "@mcpjam/sdk/host-config/internal";
+import { resolvePluginExtensions } from "@mcpjam/sdk/host-config/internal";
 import { resolveManagedTurnSetup } from "./managed-setup.js";
+import { installManagedFormCapabilities } from "./managed-form-capabilities.js";
 import { optionalAutomaticPluginServers } from "../../utils/optional-plugin-servers.js";
 import { pendingStdioCommandApproval } from "../../utils/stdio-command-approvals.js";
 
@@ -559,6 +556,14 @@ export async function prepareManagedConnections(args: {
   // authorizes via project ownership for both guest and authed users.
   // accessScope is only set when a token is in play (shared chat / scenario)
   // since that's an orthogonal access path keyed on the token, not the actor.
+  const { clientCapabilities, modernClientCapabilities } =
+    installManagedFormCapabilities(
+      managedElicitation,
+      pluginExtensions,
+      modelFormDispatch ? { binding: modelFormDispatch.handlers } : undefined,
+      !!modelMrtr || !!pluginFormPlan?.inlineServerIds?.length,
+    );
+
   const {
     manager,
     oauthServerUrls: urls,
@@ -574,23 +579,7 @@ export async function prepareManagedConnections(args: {
     // Scenario: advertise the HOST's capabilities, not the body's, so the
     // wire matches what we're prepared to honor.
     // OpenAI form extensions are claimed only with a handler installed.
-    installedFormClientCapabilities(
-      managedElicitation.clientCapabilities && pluginExtensions
-        ? applyPluginExtensionsToClientCapabilities(
-            managedElicitation.clientCapabilities,
-            pluginExtensions,
-          )
-        : managedElicitation.clientCapabilities,
-      // Auto connections need both form claims when they negotiate modern MCP.
-      // The SDK withholds the collector's claims on legacy connections.
-      {
-        ...(modelFormDispatch
-          ? { legacy: { binding: modelFormDispatch.handlers } }
-          : {}),
-        mrtr: !!modelMrtr || !!pluginFormPlan?.inlineServerIds?.length,
-      },
-      pluginExtensions?.capabilities.forms,
-    ),
+    clientCapabilities,
     {
       pluginComputerRuntime: !!hostRuntimeConfig?.computer,
       multiConnection: true,
@@ -615,7 +604,14 @@ export async function prepareManagedConnections(args: {
       // per-server configured) — without it the builder 500s rather than
       // connecting tokenless.
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
+      markMrtrUnsupportedWithoutCollector: true,
       ...(managedElicitation.callback ? { elicitationCallback: managedElicitation.callback } : {}),
+      ...(modernClientCapabilities
+        ? {
+            modernClientCapabilitiesForServer: () =>
+              modernClientCapabilities,
+          }
+        : {}),
       ...(elicitationBridge
         ? { elicitationTimeoutExtensionMs: ELICITATION_TIMEOUT_EXTENSION_MS }
         : {}),

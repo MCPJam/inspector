@@ -58,6 +58,7 @@ describe("Playground local elicitation", () => {
     );
     expect(TestEventSource.instances).toHaveLength(0);
     expect(screen.getByText("Choose a date")).toBeInTheDocument();
+    expect(screen.getByText("server-1")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: label }));
 

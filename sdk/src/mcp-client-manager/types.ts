@@ -243,6 +243,12 @@ export type BaseServerConfig = {
    */
   clientCapabilities?: ClientCapabilityOptions;
   /**
+   * Exact client capability set for a connection after it negotiates modern.
+   * The connect-time `clientCapabilities` remains the legacy-safe set; this
+   * override is used only when a registered MRTR collector can fulfill it.
+   */
+  modernClientCapabilities?: ClientCapabilityOptions;
+  /**
    * Era-conditional capability overlays, applied once the connection's era is
    * actually KNOWN — the post-negotiation re-resolution seam.
    *

@@ -191,7 +191,10 @@ async function openElicitationEvents(app: Hono) {
   const decoder = new TextDecoder();
   let buffer = "";
   return {
-    next: async () => {
+    next: async (
+      expectedType: "elicitation_request" | "elicitation_aborted" =
+        "elicitation_request",
+    ) => {
       while (true) {
         const separator = buffer.indexOf("\n\n");
         if (separator >= 0) {
@@ -204,7 +207,7 @@ async function openElicitationEvents(app: Hono) {
               requestId?: string;
               owner?: { chatSessionId: string; turnId: string; compareId?: string };
             };
-            if ((event.type === "elicitation_request" || event.type === "elicitation_aborted") && event.requestId) {
+            if (event.type === expectedType && event.requestId) {
               return event;
             }
           }
@@ -453,6 +456,8 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
       const abortedEvent = await events.next();
       controller.abort();
       await expect(pending).rejects.toThrow("managed turn ended");
+      const abortedTerminal = await events.next("elicitation_aborted");
+      expect(abortedTerminal.requestId).toBe(abortedEvent.requestId);
       expect((await respond(app, abortedEvent.requestId, "accept", undefined, abortedEvent.owner)).status).toBe(404);
 
       const pendingDisconnect = disconnected.callback!({
@@ -462,6 +467,7 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
         schema: requestedSchema,
       });
       const disconnectEvent = await events.next();
+      expect(disconnectEvent.requestId).not.toBe(abortedEvent.requestId);
       disconnected.dispose?.();
       await expect(pendingDisconnect).rejects.toThrow("managed turn ended");
       expect((await respond(app, disconnectEvent.requestId, "accept", undefined, disconnectEvent.owner)).status).toBe(404);
