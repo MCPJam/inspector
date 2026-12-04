@@ -12,10 +12,16 @@
  *
  * Nothing in a tool's metadata says which tool asks for input, so the check
  * calls the operator's `inputRequiredProbe`, declaring all three client
- * capabilities so that any of the three kinds may be asked for. A state-only
+ * capabilities with every sub-feature (form and URL elicitation, sampling with
+ * tools) so that any request of the three kinds may be asked for: an
+ * undeclared one would draw -32021 instead (mrtr.mdx:246). A state-only
  * answer is retried with its `requestState`, as a client does.
+ *
+ * S132 grades only each request's `method`. The shape of the map and of each
+ * request's params is the schema's, so Wire Schema Valid grades it.
  */
 
+import { isRequestTimeoutError } from "../../conformance-timeout.js";
 import type { MCPCheckResult } from "../types.js";
 import {
   answeredInFrontOfServer,
@@ -32,6 +38,7 @@ import {
   failedResult,
   notApplicableResult,
   passedResult,
+  timedOutResult,
 } from "./helpers.js";
 
 type CheckMetadata = Parameters<typeof passedResult>[0];
@@ -43,15 +50,21 @@ export const INPUT_REQUEST_METHODS = [
   "roots/list",
 ] as const;
 
-/** The client capabilities the probe declares: every kind may be asked for. */
+/**
+ * The client capabilities the probe declares: every kind may be asked for.
+ * Bare `elicitation: {}` means form mode only (client/elicitation.mdx), and
+ * sampling with tools needs `sampling.tools` (client/sampling.mdx).
+ */
 export const INPUT_REQUEST_CAPABILITIES = {
-  elicitation: {},
-  sampling: {},
+  elicitation: { form: {}, url: {} },
+  sampling: { tools: {} },
   roots: {},
 };
 
 const NO_PROBE =
-  "No inputRequiredProbe was given, so no tool was called that asks for input, and there are no input requests to check. To run this check, set inputRequiredProbe.toolName to a tool that asks the user for input.";
+  "No inputRequiredProbe was given, so no tool was called that asks for input. To run this check, set inputRequiredProbe.toolName to a tool that asks the user for input.";
+const NO_PROBE_HINT =
+  "Select a tool that asks for input in setup, then run again.";
 
 export interface InputRequestProbe {
   toolName: string;
@@ -75,13 +88,37 @@ function inputRequestProblem(value: unknown): string | undefined {
     : `is a ${method} request`;
 }
 
+/**
+ * Run S132, reading a request the check's timer ended (server/discover or the
+ * tool call) as could-not-run: it saw no input request, so it is no failure.
+ * The run's own abort still ends the run.
+ */
+export async function couldNotRunOnTimeout(
+  meta: CheckMetadata,
+  config: { checkTimeout: number; signal?: AbortSignal },
+  run: () => Promise<MCPCheckResult>
+): Promise<MCPCheckResult> {
+  try {
+    return await run();
+  } catch (error) {
+    config.signal?.throwIfAborted();
+    if (
+      isRequestTimeoutError(error) ||
+      (error instanceof Error && error.name === "AbortError")
+    ) {
+      return timedOutResult(meta, config.checkTimeout);
+    }
+    throw error;
+  }
+}
+
 export async function runInputRequestKindsCheck(
   meta: CheckMetadata,
   startedAt: number,
   deps: {
     probe: InputRequestProbe | undefined;
-    /** Whether server/discover advertises the tools capability. */
-    toolsAdvertised: boolean;
+    /** `capabilities` of the server/discover result, as the server sent it. */
+    capabilities: unknown;
     signal?: AbortSignal;
     /** Sends one `tools/call` round with these params, capabilities declared. */
     send: (
@@ -97,8 +134,21 @@ export async function runInputRequestKindsCheck(
   }
 ): Promise<MCPCheckResult> {
   const probe = deps.probe;
-  if (!probe) return notApplicableResult(meta, NO_PROBE);
-  if (!deps.toolsAdvertised) {
+  if (!probe) {
+    return couldNotRunResult(
+      meta,
+      NO_PROBE,
+      needsSetupDetails("inputRequiredProbe", NO_PROBE_HINT)
+    );
+  }
+  const capabilities = asRecord(deps.capabilities);
+  if (!capabilities) {
+    return couldNotRunResult(
+      meta,
+      "server/discover returned no capabilities object, so whether the server serves tools is unknown and no tool was called"
+    );
+  }
+  if (capabilities.tools === undefined) {
     return notApplicableResult(
       meta,
       "Server does not advertise the tools capability"
@@ -155,8 +205,15 @@ export async function runInputRequestKindsCheck(
     );
   }
   // Every input_required answer carried only requestState: the server asked
-  // for no input request, whether it then finished or kept answering so.
-  if (stateOnly || (retries > 0 && payload.resultType !== "input_required")) {
+  // for no input request, whether it then finished or kept answering so. A
+  // tool error or a missing resultType on the retry goes on to the branches
+  // below, as on the first round.
+  if (
+    stateOnly ||
+    (retries > 0 &&
+      payload.resultType === "complete" &&
+      payload.isError !== true)
+  ) {
     return notApplicableResult(
       meta,
       stateOnly
@@ -166,11 +223,11 @@ export async function runInputRequestKindsCheck(
     );
   }
   // With no resultType a client reads the answer as complete, so it is not an
-  // input_required answer whatever it carries. That gap is check 23's.
+  // input_required answer whatever it carries. Modern Result Type grades it.
   if (payload.resultType === undefined && payload.inputRequests !== undefined) {
     return couldNotRunResult(
       meta,
-      `Tool "${toolName}" answered with inputRequests but no resultType, so a client reads it as complete, not input_required. Check 23 grades the missing resultType.`,
+      `Tool "${toolName}" answered with inputRequests but no resultType, so a client reads it as complete, not input_required. Modern Result Type grades the missing resultType.`,
       details
     );
   }
@@ -203,15 +260,22 @@ export async function runInputRequestKindsCheck(
     );
   }
 
+  // Not a map: there is no request method to read. Its shape is the schema's.
+  if (!asRecord(requests)) {
+    return couldNotRunResult(
+      meta,
+      `Tool "${toolName}" answered input_required with inputRequests that is not a map of requests, so no request method could be read. Wire Schema Valid grades its shape.`,
+      details
+    );
+  }
+
   const methods = Object.fromEntries(
     entries.map(([key, value]) => [key, asRecord(value)?.method])
   );
-  const problems = asRecord(requests)
-    ? entries.flatMap(([key, value]) => {
-        const problem = inputRequestProblem(value);
-        return problem ? [`"${key}" ${problem}`] : [];
-      })
-    : ["inputRequests is not a map of requests"];
+  const problems = entries.flatMap(([key, value]) => {
+    const problem = inputRequestProblem(value);
+    return problem ? [`"${key}" ${problem}`] : [];
+  });
   const graded = { ...details, inputRequests: methods };
   if (problems.length === 0) {
     return passedResult(meta, Date.now() - startedAt, graded);
@@ -219,7 +283,7 @@ export async function runInputRequestKindsCheck(
   return failedResult(
     meta,
     Date.now() - startedAt,
-    `MCPJam called tool "${toolName}", declaring elicitation, sampling and roots. The server answered input_required, and in its inputRequests ${problems.join(
+    `MCPJam called tool "${toolName}", declaring elicitation (form and URL), sampling (with tools) and roots. The server answered input_required, and in its inputRequests ${problems.join(
       "; "
     )}. Each input request must be an elicitation/create, sampling/createMessage or roots/list request.`,
     graded

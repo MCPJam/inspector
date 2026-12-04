@@ -186,8 +186,8 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
 
     // Exit gate: no false failures, no crash.
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
-    // These checks need setup this fixture does not give: the -32021 path
-    // needs an `inputRequiredProbe`, and both logging checks need a `logProbe`
+    // These checks need setup this fixture does not give: the -32021 path and
+    // S132 need an `inputRequiredProbe`, and both logging checks need a `logProbe`
     // naming a tool that actually logs. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
@@ -199,6 +199,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .sort(),
     ).toEqual([
       "logging-capability-declared",
+      "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
     ]);
@@ -316,8 +317,8 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     }).run();
 
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
-    // These checks need setup this fixture does not give: the -32021 path
-    // needs an `inputRequiredProbe`, and both logging checks need a `logProbe`
+    // These checks need setup this fixture does not give: the -32021 path and
+    // S132 need an `inputRequiredProbe`, and both logging checks need a `logProbe`
     // naming a tool that actually logs. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
@@ -329,6 +330,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .sort(),
     ).toEqual([
       "logging-capability-declared",
+      "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
     ]);

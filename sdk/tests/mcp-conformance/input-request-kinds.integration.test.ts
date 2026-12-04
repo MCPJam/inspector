@@ -36,6 +36,11 @@ async function run(
     status?: number;
     protocolVersion?: string;
     noTools?: boolean;
+    /** Drop `capabilities` from the server/discover result. */
+    noCapabilities?: boolean;
+    /** Never answer this method; the check's timer ends it. */
+    hang?: "tools/call" | "server/discover";
+    checkTimeout?: number;
   } = {}
 ): Promise<{ check: MCPCheckResult; calls: Array<Record<string, unknown>> }> {
   const handler = createMrtrFixtureHandler();
@@ -45,7 +50,7 @@ async function run(
     protocolVersion: options.protocolVersion ?? MODERN,
     checkIds: [ID],
     readinessIds: [],
-    checkTimeout: 5_000,
+    checkTimeout: options.checkTimeout ?? 5_000,
     ...(options.probe === null
       ? {}
       : { inputRequiredProbe: options.probe ?? PROBE }),
@@ -60,13 +65,26 @@ async function run(
       if (method === "tools/call") {
         calls.push((await request.clone().json()).params);
       }
+      if (options.hang && method === options.hang) {
+        return await new Promise<Response>((_, reject) => {
+          const abort = () =>
+            reject(
+              new DOMException("This operation was aborted", "AbortError")
+            );
+          if (init?.signal?.aborted) abort();
+          init?.signal?.addEventListener("abort", abort);
+        });
+      }
       const response = await handler.fetch(request);
-      const discover = options.noTools && method === "server/discover";
+      const discover =
+        (options.noTools || options.noCapabilities) &&
+        method === "server/discover";
       if ((method !== "tools/call" || !options.rewrite) && !discover) {
         return response;
       }
       const answer = await response.json();
-      if (discover) delete answer.result.capabilities.tools;
+      if (discover && options.noCapabilities) delete answer.result.capabilities;
+      else if (discover) delete answer.result.capabilities.tools;
       else if (answer.result) answer.result = options.rewrite!(answer.result);
       return Response.json(answer, { headers: response.headers });
     },
@@ -96,7 +114,11 @@ describe("S132: each input request is elicitation, sampling or roots", () => {
       inputRequests: { q: "elicitation/create" },
     });
     expect(calls[0]?._meta).toMatchObject({
-      [CLIENT_CAPABILITIES]: { elicitation: {}, sampling: {}, roots: {} },
+      [CLIENT_CAPABILITIES]: {
+        elicitation: { form: {}, url: {} },
+        sampling: { tools: {} },
+        roots: {},
+      },
     });
   });
 
@@ -123,7 +145,7 @@ describe("S132: each input request is elicitation, sampling or roots", () => {
     });
     expect(verdict(check)).toBe("failed");
     expect(check.error?.message).toBe(
-      'MCPJam called tool "confirm", declaring elicitation, sampling and roots. The server answered input_required, and in its inputRequests "q" is a ping request. Each input request must be an elicitation/create, sampling/createMessage or roots/list request.'
+      'MCPJam called tool "confirm", declaring elicitation (form and URL), sampling (with tools) and roots. The server answered input_required, and in its inputRequests "q" is a ping request. Each input request must be an elicitation/create, sampling/createMessage or roots/list request.'
     );
     expect(check.details?.inputRequests).toEqual({ q: "ping" });
   });
@@ -144,20 +166,28 @@ describe("S132: each input request is elicitation, sampling or roots", () => {
     expect(check.error?.message).not.toContain('"good"');
   });
 
-  it("fails inputRequests that is not a map of requests", async () => {
+  it("could not run when inputRequests is not a map: its shape is the schema's", async () => {
     const { check } = await run({
       rewrite: asking([{ method: "elicitation/create" }]),
     });
-    expect(verdict(check)).toBe("failed");
+    expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toContain(
-      "inputRequests is not a map of requests"
+      "not a map of requests, so no request method could be read"
     );
   });
 
-  it("S1: is not applicable without an inputRequiredProbe", async () => {
+  it("grades only the method, not the request's params", async () => {
+    const { check } = await run({
+      rewrite: asking({ q: { method: "elicitation/create", params: {} } }),
+    });
+    expect(verdict(check)).toBe("passed");
+  });
+
+  it("could not run, as a setup gap, without an inputRequiredProbe", async () => {
     const { check, calls } = await run({ probe: null });
-    expect(verdict(check)).toBe("not-applicable");
+    expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toContain("No inputRequiredProbe was given");
+    expect(check.details?.missingInput).toBe("inputRequiredProbe");
     expect(calls).toEqual([]);
   });
 
@@ -188,6 +218,30 @@ describe("S132: each input request is elicitation, sampling or roots", () => {
     expect(calls[1]?.requestState).toBe("only-state");
   });
 
+  it("could not run when the retry after a requestState-only answer is a tool error", async () => {
+    let round = 0;
+    const { check } = await run({
+      rewrite: () =>
+        round++ === 0
+          ? { resultType: "input_required", requestState: "only-state" }
+          : { resultType: "complete", isError: true, content: [] },
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.details?.toolError).toBe(true);
+  });
+
+  it("could not run when the retry carries inputRequests but no resultType", async () => {
+    let round = 0;
+    const { check } = await run({
+      rewrite: () =>
+        round++ === 0
+          ? { resultType: "input_required", requestState: "only-state" }
+          : { inputRequests: { q: { method: "ping" } } },
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("Modern Result Type grades");
+  });
+
   it("is not applicable when input_required carries no inputRequests at all", async () => {
     const { check } = await run({
       rewrite: () => ({ resultType: "input_required" }),
@@ -205,12 +259,29 @@ describe("S132: each input request is elicitation, sampling or roots", () => {
     });
     expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toContain("but no resultType");
+    expect(check.error?.message).not.toContain("Check 23");
     expect(check.details?.missingInput).toBeUndefined();
   });
 
   it("W1: could not run behind a login wall", async () => {
     const { check } = await run({ status: 401 });
     expect(verdict(check)).toBe("could-not-run");
+  });
+
+  it.each(["tools/call", "server/discover"] as const)(
+    "could not run, not failed, when %s times out",
+    async (hang) => {
+      const { check } = await run({ hang, checkTimeout: 300 });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.details).toMatchObject({ timeoutMs: 300 });
+    }
+  );
+
+  it("could not run when server/discover has no capabilities object", async () => {
+    const { check, calls } = await run({ noCapabilities: true });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("no capabilities object");
+    expect(calls).toEqual([]);
   });
 
   it("could not run, as a setup gap, when the tool completes without asking", async () => {
@@ -245,8 +316,9 @@ describe("S132: each input request is elicitation, sampling or roots", () => {
   it.each(["2025-11-25", "2025-06-18", "2025-03-26"])(
     "is not applicable on %s",
     async (protocolVersion) => {
-      const { check } = await run({ protocolVersion, probe: null });
+      const { check, calls } = await run({ protocolVersion });
       expect(verdict(check)).toBe("not-applicable");
+      expect(calls).toEqual([]);
     }
   );
 });

@@ -108,6 +108,7 @@ import {
 } from "./resource-templates.js";
 import {
   INPUT_REQUEST_CAPABILITIES,
+  couldNotRunOnTimeout,
   runInputRequestKindsCheck,
 } from "./input-request-kinds.js";
 import {
@@ -1596,27 +1597,30 @@ async function runInputRequestKinds(
   startedAt: number
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-input-requests-known-kinds"];
-  const probe = ctx.config.inputRequiredProbe;
-  const discover = probe && (await discoverOnce(ctx, state));
-  if (discover && jsonRpcResult(discover) === undefined) {
-    const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
-    return blamedOnDiscover(couldNotRunResult(meta, reason), state);
-  }
-  return await runInputRequestKindsCheck(meta, startedAt, {
-    probe,
-    toolsAdvertised:
-      !discover || advertisedCapabilities(discover).tools !== undefined,
-    signal: ctx.config.signal,
-    send: (params, round) =>
-      modernToolCall(ctx, state, {
-        id: 8132 + round * 10,
-        method: "tools/call",
-        params,
-        name: String(params.name),
-        clientCapabilities: INPUT_REQUEST_CAPABILITIES,
-      }),
-    badArgs: (tool, args, status) =>
-      badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
+  return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+    const probe = ctx.config.inputRequiredProbe;
+    const discover = probe && (await discoverOnce(ctx, state));
+    if (discover && jsonRpcResult(discover) === undefined) {
+      const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
+      return blamedOnDiscover(couldNotRunResult(meta, reason), state);
+    }
+    const discovered = discover && jsonRpcResult(discover);
+    if (discovered) requireCompleteDiscovery(discovered);
+    return await runInputRequestKindsCheck(meta, startedAt, {
+      probe,
+      capabilities: discovered?.capabilities,
+      signal: ctx.config.signal,
+      send: (params, round) =>
+        modernToolCall(ctx, state, {
+          id: 8132 + round * 10,
+          method: "tools/call",
+          params,
+          name: String(params.name),
+          clientCapabilities: INPUT_REQUEST_CAPABILITIES,
+        }),
+      badArgs: (tool, args, status) =>
+        badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
+    });
   });
 }
 
