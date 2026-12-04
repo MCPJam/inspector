@@ -102,10 +102,10 @@ export function createFakeResponsesServer({
       const declared = new Set(
         (parsed?.tools ?? []).flatMap((tool) => {
           const name = tool?.name ?? tool?.function?.name ?? tool?.type;
-          const namespaceMembers = (tool?.tools ?? []).map(
-            (member) => `${name}.${member.name}`,
-          );
-          return name ? [name, ...namespaceMembers] : [];
+          if (!name) return [];
+          return tool?.type === "namespace"
+            ? (tool.tools ?? []).map((member) => `${name}.${member.name}`)
+            : [name];
         }),
       );
       // BOTH call arrays. Validating only `functionCalls` let a scripted

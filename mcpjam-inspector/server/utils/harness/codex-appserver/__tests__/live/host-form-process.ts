@@ -200,8 +200,11 @@ child.on("exit", code => process.exit(code ?? 0));`,
           throw error;
       } finally {
         for (const bridge of bridges) bridge.kill();
-        await Promise.all(bridges.map((bridge) => bridge.wait));
-        await model.close();
+        try {
+          await Promise.all(bridges.map((bridge) => bridge.wait));
+        } finally {
+          await model.close();
+        }
       }
     },
   };
