@@ -37,7 +37,7 @@ describe("NewSwarmConfirmFooter", () => {
     fireEvent.click(screen.getByRole("button", { name: "See credit options" }));
     expect(notifyLimitHit).toHaveBeenCalledWith(expect.objectContaining({
       organizationId: "org-swarm",
-      limitKind: "credits",
+      limitKind: "total",
       surface: "swarm",
       userInitiated: true,
     }));

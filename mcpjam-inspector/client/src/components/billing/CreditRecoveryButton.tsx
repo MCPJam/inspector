@@ -19,7 +19,7 @@ export function CreditRecoveryButton({
         useMCPJamLimitDialogStore.getState().notifyLimitHit({
           organizationId,
           surface,
-          limitKind: "credits",
+          limitKind: "total",
           userInitiated: true,
         })
       }

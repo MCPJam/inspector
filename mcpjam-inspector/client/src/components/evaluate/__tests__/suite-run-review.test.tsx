@@ -51,7 +51,7 @@ describe("suite run review", () => {
     await userEvent.click(screen.getByRole("button", { name: "See credit options" }));
     expect(notifyLimitHit).toHaveBeenCalledWith(expect.objectContaining({
       organizationId: "org-eval",
-      limitKind: "credits",
+      limitKind: "total",
       userInitiated: true,
     }));
     expect(props.onStart).not.toHaveBeenCalled();
