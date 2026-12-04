@@ -108,6 +108,10 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },
   "modern-server-discover": { modern: `${MODERN_SPEC}/server/discover` },
+  // Same MUST in server/prompts and server/resources.
+  "modern-declared-list-answered": {
+    modern: `${MODERN_SPEC}/server/tools#capabilities`,
+  },
   "modern-result-type-present": {
     modern: `${MODERN_SPEC}/basic/index#result-responses`,
   },

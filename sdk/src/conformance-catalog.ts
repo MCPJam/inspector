@@ -64,7 +64,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "capabilities-consistent": {
     title: "Capabilities Consistent",
     description:
-      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing, and on 2026-07-28 a declared listing answers.",
+      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
   },
   "tools-list": {
     title: "Tools List",
@@ -135,6 +135,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Modern Server Discovery",
     description:
       "server/discover returns the supported protocol versions, capabilities, and server identity.",
+  },
+  "modern-declared-list-answered": {
+    title: "Declared Lists Answered",
+    description:
+      "A server that declares tools, prompts or resources answers that list call with the list.",
   },
   "modern-result-type-present": {
     title: "Modern Result Type",

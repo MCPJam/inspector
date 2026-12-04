@@ -271,6 +271,24 @@ describe("sealHarnessSessionEnvelope (one value for a whole session)", () => {
     );
   });
 
+  it("seals the backend-frozen Eval evidence decision with the session handle", () => {
+    const harnessEvidence = { captureEnabled: true, gradingSource: "evidence" } as const;
+    const sealed = session({ harnessEvidence });
+    expect(sealed).toMatch(/^mcpjps7\./);
+    expect(session({ harnessEvidence })).toBe(sealed);
+    expect(unsealHarnessProxyToken(sealed, "srv-a")?.harnessEvidence).toEqual(
+      harnessEvidence,
+    );
+    expect(
+      unsealHarnessProxyToken(
+        session({
+          harnessEvidence: { captureEnabled: false, gradingSource: "narration" },
+        }),
+        "srv-a",
+      )?.harnessEvidence,
+    ).toEqual({ captureEnabled: false, gradingSource: "narration" });
+  });
+
   it("refuses a tampered envelope", () => {
     const [prefix, iv, body] = session().split(".");
     const flipped = body!.slice(0, -2) + (body!.endsWith("A") ? "BB" : "AA");

@@ -47,6 +47,10 @@ export const PROTOCOL_CHECK_FEATURES = {
     "lifecycle.server-discover",
     "lifecycle.supported-versions",
   ],
+  // Grades whichever of the three lists are declared, so a pass cannot tie to
+  // one list row; like capabilities-consistent, which graded it before, it
+  // reflects on the discovery that carries the declaration.
+  "modern-declared-list-answered": ["lifecycle.server-discover"],
   "modern-result-type-present": ["tool-results.result-type"],
   "modern-cacheable-result-hints": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-coverage": ["caching.ttl-ms", "caching.cache-scope"],

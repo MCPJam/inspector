@@ -95,6 +95,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "post-response-content-type": "side-effecting",
   "modern-client-handshake": "read-only",
   "modern-server-discover": "read-only",
+  // Reads the run's own list calls; sends nothing.
+  "modern-declared-list-answered": "passive",
   // Sends the operator's tool fixtures with the tasks extension declared
   // (catalog 23.F2), so it may change server state.
   "modern-result-type-present": "side-effecting",
