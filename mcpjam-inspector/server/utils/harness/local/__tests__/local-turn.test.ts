@@ -657,6 +657,7 @@ describe("local Codex", () => {
     expect(result.prepared.auth).toEqual({
       CODEX_API_KEY: "cap",
       OPENAI_BASE_URL: "http://127.0.0.1:1",
+      MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1",
     });
     expect(`${result.prepared.homeDir}/${HARNESS_SKILLS.codex.writeFolder}`).toMatch(/[/\\]\.agents[/\\]skills$/);
     expect(createSupervisedLocalHarnessProvider).toHaveBeenCalledWith(
@@ -672,6 +673,9 @@ describe("local Codex", () => {
     await expect(
       prepareLocalHarnessTurn(codexArgs({ scopedEnv: { CODEX_HOME: "/x" } })),
     ).rejects.toThrow();
+    await expect(
+      prepareLocalHarnessTurn(codexArgs({ scopedEnv: { MCPJAM_CODEX_DIRECT_HOST_TOOLS: "0" } })),
+    ).rejects.toThrow(/conflicts with the local harness runtime/);
     // A Claude Code project may carry an OPENAI_API_KEY for its MCP server.
     const claude = await prepareLocalHarnessTurn({
       ...turnArgs(),
