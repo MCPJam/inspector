@@ -163,7 +163,7 @@ export function ToolCallsPayloadInspector({
           {executionSummary}
         </span>
         <span
-          aria-label={`Argument check overall: ${argumentSummary}`}
+          aria-label={`Overall argument check: ${argumentSummary}`}
           title={`Overall argument check: ${argumentSummary}`}
           className={
             argumentSummary === "Failed"

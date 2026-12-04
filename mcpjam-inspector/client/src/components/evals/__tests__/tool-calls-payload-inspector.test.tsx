@@ -315,7 +315,7 @@ describe("ToolCallsPayloadInspector", () => {
     expect(within(cards[0]).getByText("expected-search → actual-search")).toBeInTheDocument();
     expect(screen.getAllByTestId("tool-call-payload-summary")).toHaveLength(1);
     expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent("Execution status unavailable");
-    expect(screen.getByLabelText("Argument check overall: Failed")).toBeInTheDocument();
+    expect(screen.getByLabelText("Overall argument check: Failed")).toBeInTheDocument();
     expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent("Mismatch");
     expect(within(cards[0]).getByText("Execution succeeded")).toBeInTheDocument();
     expect(within(cards[0]).queryByText("Mismatch")).toBeNull();
