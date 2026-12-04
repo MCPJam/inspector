@@ -248,11 +248,8 @@ function EvaluateTabContent({
   const billingStatus = useOrganizationBillingStatus(organizationId, {
     enabled: Boolean(evalRunsDisabledReason),
   });
-  const pricingVersion =
-    billingStatus?.pricingVersion ??
-    (billingStatus?.catalogPlanId?.endsWith("_v2") ? "v2" : undefined);
   // PlanLimitDialog only handles legacy quota limits.
-  const canOpenEvalLimitDialog = Boolean(billingStatus && pricingVersion !== "v2");
+  const canOpenEvalLimitDialog = billingStatus?.pricingVersion === "v1";
   const {
     servers: projectServers = [],
     isLoading: isProjectServersLoading,

@@ -19,6 +19,7 @@ import { executeInspectorCommand } from "@/lib/inspector-command-handlers";
 import { readSurfaceSnapshot } from "@/lib/webmcp/surface-snapshot-registry";
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
 import { DbUserReadyProvider } from "@/contexts/db-user-ready-context";
+import type { OrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
 import type {
   InspectorCommand,
   InspectorCommandResponse,
@@ -49,7 +50,9 @@ const mocks = vi.hoisted(() => ({
   isDirectGuest: false,
   isAuthenticated: true,
   useQuery: vi.fn(),
-  pricingVersion: "v1" as "v1" | "v2" | undefined,
+  billingStatus: undefined as
+    | Pick<OrganizationBillingStatus, "pricingVersion" | "catalogPlanId">
+    | undefined,
   evalIterationQuota: undefined as
     | {
         used: number;
@@ -448,13 +451,13 @@ describe("EvaluateTab", () => {
     // value. Specs that care about the redesign flag opt in explicitly.
     mocks.evaluateFlag.enabled = undefined;
     mocks.evalIterationQuota = undefined;
-    mocks.pricingVersion = "v1";
+    mocks.billingStatus = { pricingVersion: "v1" };
     mocks.getEffectiveSuiteServers.mockImplementation(() => []);
     mocks.useQuery.mockImplementation((name: unknown) => {
       if (name === "billing:getEvalIterationQuota")
         return mocks.evalIterationQuota;
-      if (name === "billing:getOrganizationBillingStatus" && mocks.pricingVersion)
-        return { pricingVersion: mocks.pricingVersion };
+      if (name === "billing:getOrganizationBillingStatus")
+        return mocks.billingStatus;
       return undefined;
     });
     mocks.route.current = { type: "suite-overview", suiteId: "suite-a" };
@@ -1330,10 +1333,15 @@ describe("EvaluateTab", () => {
     expect(screen.queryByRole("button", { name: "See upgrade options" })).toBeNull();
   });
 
-  it.each(["v2", undefined] as const)(
-    "keeps a reported quota blocker without offering the legacy dialog for pricing version %s",
-    (pricingVersion) => {
-      mocks.pricingVersion = pricingVersion;
+  it.each([
+    { label: "V2 pricing", billingStatus: { pricingVersion: "v2" as const } },
+    { label: "a catalog ID alone", billingStatus: { catalogPlanId: "free_v2" } },
+    { label: "unknown pricing", billingStatus: {} },
+    { label: "missing billing status", billingStatus: undefined },
+  ])(
+    "keeps a reported quota blocker without offering the legacy dialog for $label",
+    ({ billingStatus }) => {
+      mocks.billingStatus = billingStatus;
       mocks.evalIterationQuota = {
         used: 25,
         allowed: 25,
