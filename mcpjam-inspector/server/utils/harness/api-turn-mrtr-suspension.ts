@@ -1,10 +1,10 @@
 import type { HarnessAgent, HarnessAgentContinueTurnState } from "@ai-sdk/harness/agent";
+import { canonicalDigest } from "@mcpjam/sdk/contract";
 import { z } from "zod";
 import {
   isMrtrSuspendedSignal,
   type MrtrSuspendedSignal,
 } from "../mrtr-hosted-collector.js";
-import { canonicalDigest } from "../tool-approval-token.js";
 import type { ApiTurnMrtrCapture } from "../api-turn-mrtr-collector.js";
 import type { HostExecutedMcpProjection } from "./host-executed-mcp-tools.js";
 import { commitHarnessSessionState } from "./harness-session-state.js";
@@ -208,8 +208,8 @@ export function withApiTurnMrtrSuspension(args: {
         return await execute(input, options);
       } catch (error) {
         if (!isMrtrSuspendedSignal(error)) throw error;
+        // The backend matches the canonical JSON digest in lowercase hex.
         const inputDigest = canonicalDigest(input);
-        if (!inputDigest) throw new Error("Could not safely bind the suspended tool input.");
         const execution = { toolCallId, toolName: args.toolName, input, inputDigest };
         args.onSuspend({ signal: error, execution });
         return undefined;
