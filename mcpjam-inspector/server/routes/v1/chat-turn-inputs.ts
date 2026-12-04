@@ -144,11 +144,33 @@ async function driveFormRound(c: Context, target: ResumeTarget, input: z.infer<t
         authPrincipal: resolveMrtrAuthPrincipal(c),
       }),
       selectFormSchema: selectLocalMrtrSchema,
-      driveLeg: (state, responses) => resumeInputRequiredOperation(client, state, responses, {
-        requestOptions: { timeout: WEB_CALL_TIMEOUT_MS },
-        selectFormSchema: selectLocalMrtrSchema,
-        validateContent: validateLocalMrtrAnswer,
-      }),
+      driveLeg: async (state, responses) => {
+        const { name, arguments: toolArguments } = state.originalParams;
+        if (state.method !== "tools/call" || typeof name !== "string") {
+          throw new Error("The saved form is missing its original tool.");
+        }
+        const serverId = target.serverId;
+        const requestOptions = { timeout: WEB_CALL_TIMEOUT_MS, signal: c.req.raw.signal };
+        const headers = await manager.mrtrToolParamHeaders(
+          serverId, name, toolArguments, requestOptions,
+        );
+        const resumeWith = (headers: Record<string, string>) =>
+          resumeInputRequiredOperation(client, state, responses, {
+            requestOptions: { ...requestOptions, headers },
+            signal: requestOptions.signal,
+            selectFormSchema: selectLocalMrtrSchema,
+            validateContent: validateLocalMrtrAnswer,
+          });
+        try {
+          return await resumeWith(headers);
+        } catch (error) {
+          const refreshed = await manager.mrtrToolParamHeadersAfterMismatch(
+            serverId, name, toolArguments, { error, headers }, requestOptions,
+          );
+          if (refreshed === undefined) throw error;
+          return await resumeWith(refreshed);
+        }
+      },
     });
     if (outcome.outcome === "failed" && !outcome.terminal && outcome.status !== 409)
       return v1Error(c, "CONFLICT", "The saved form could not resume. Read the turn's inputs before retrying.");

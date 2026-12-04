@@ -4,6 +4,7 @@ import {
   MCPClientManager,
   MCP_SKILLS_EXTENSION_ID,
   withSkillsExtensionCapability,
+  type MrtrOperationState,
 } from "@mcpjam/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiTurnMrtrRegistration } from "../../../utils/api-turn-mrtr-collector.js";
@@ -88,6 +89,7 @@ afterEach(() => {
 
 function fixture(resumeTurn = vi.fn(async () => new Response(null, { status: 200 }))) {
   const app = new Hono();
+  app.onError((error) => { throw error; });
   registerApiTurnInputs(app, resumeTurn);
   return app;
 }
@@ -140,6 +142,18 @@ describe("API turn form inputs", () => {
     const resumeTurn = vi.fn(async () => new Response(null, { status: 200 }));
     const discoveryStarted = Promise.withResolvers<void>();
     const discoveryReady = Promise.withResolvers<void>();
+    const operation: MrtrOperationState = {
+      opId: "operation", method: "tools/call", round: 1, maxRounds: 3,
+      originalParams: { name: "input", arguments: { region: "west" } },
+      requestState: "opaque-state",
+      pendingInputRequests: {
+        profile: {
+          method: "elicitation/create",
+          params: { mode: "form", ...state.forms[0] },
+        },
+      },
+    };
+    const resultPayload = { content: [], structuredContent: { written: 1 } };
     const wire = vi.fn<typeof fetch>(async (_url, init) => {
       if (typeof init?.body !== "string") return new Response(null, { status: 405 });
       const request = JSON.parse(init.body);
@@ -153,8 +167,19 @@ describe("API turn form inputs", () => {
       };
       if (request.method === "server/discover")
         return Response.json({ jsonrpc: "2.0", id: request.id, result });
+      if (request.method === "tools/call")
+        return Response.json({
+          jsonrpc: "2.0", id: request.id, result: { ...resultPayload, resultType: "complete" },
+        });
       return Response.json({
-        jsonrpc: "2.0", id: request.id, result: { ...result, tools: [] },
+        jsonrpc: "2.0", id: request.id,
+        result: { ...result, tools: [{
+          name: "input",
+          inputSchema: {
+            type: "object",
+            properties: { region: { type: "string", "x-mcp-header": "Region" } },
+          },
+        }] },
       });
     });
     const config = { url: "https://mcp.example.test/mcp" };
@@ -209,10 +234,16 @@ describe("API turn form inputs", () => {
       manager.setMrtrInputCollector(
         "server", collector, options?.mrtrInputOptionsForServer?.("server"),
       );
-      drive.mockImplementation(async () => {
+      drive.mockImplementation(async ({
+        driveLeg, submission,
+      }: Parameters<typeof import("../../../utils/mrtr-hosted-collector.js").resumeMrtrContinuationLeg>[0]) => {
         replacementInfo = manager.getInitializationInfo("server");
-        await manager.listTools("server");
-        return { outcome: "completed", result: { written: 1 } };
+        if (!("responses" in submission)) throw new Error("Missing form response");
+        const leg = await driveLeg(operation, {
+          profile: { action: "accept", content: { name: "Ada" } },
+        });
+        expect(leg).toMatchObject({ status: "complete", result: resultPayload });
+        return { outcome: "completed", result: resultPayload };
       });
       return { manager };
     });
@@ -249,7 +280,23 @@ describe("API turn form inputs", () => {
         ? [new Headers(init.headers).get("MCP-Protocol-Version")]
         : [],
     );
-    expect(toolListHeaders).toEqual([target.negotiatedEra, target.negotiatedEra]);
+    expect(toolListHeaders.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(toolListHeaders)).toEqual(new Set([target.negotiatedEra]));
+    const resumedWire = wire.mock.calls.flatMap(([, init]) => {
+      if (typeof init?.body !== "string") return [];
+      const request = JSON.parse(init.body);
+      return request.method === "tools/call"
+        ? [{ params: request.params, region: new Headers(init.headers).get("Mcp-Param-Region") }]
+        : [];
+    });
+    expect(resumedWire).toEqual([{
+      params: {
+        ...operation.originalParams,
+        requestState: "opaque-state",
+        inputResponses: { profile: { action: "accept", content: { name: "Ada" } } },
+      },
+      region: "west",
+    }]);
     expect(drive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       apiForm: true,
       bindingFingerprint: fingerprint,
