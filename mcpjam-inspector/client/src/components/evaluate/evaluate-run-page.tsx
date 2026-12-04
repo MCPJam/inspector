@@ -57,6 +57,9 @@ import type {
   EvalSuiteRunListItem,
 } from "../evals/types";
 import { EvaluateRunCompare } from "./evaluate-run-compare";
+import { ReviewView } from "../review/review-view";
+import { RunPageTabs } from "../review/run-page-tabs";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { resolveHostLogo } from "@/lib/host-logo";
 import { modelsFromRun } from "./run-launch-context";
@@ -134,6 +137,8 @@ export function EvaluateRunPage({
   iterations,
   launchReview,
   suiteName,
+  view,
+  onViewChange,
   children,
 }: {
   run: EvalSuiteRun;
@@ -157,8 +162,14 @@ export function EvaluateRunPage({
   launchReview?: Omit<SuiteRunReviewProps, "onClose">;
   /** Names the run in the heading. Omitted where the suite is not in scope. */
   suiteName?: string;
+  /** The selected tab, from the URL. Absent means Results. */
+  view?: "review";
+  /** Switches the tab by changing the URL. Without it the tab row is hidden. */
+  onViewChange?: (view: "review" | undefined) => void;
   children: ReactNode;
 }) {
+  const reviewTab =
+    useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
   const [comparing, setComparing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const runActionsTrigger = useRef<HTMLButtonElement>(null);
@@ -389,7 +400,21 @@ export function EvaluateRunPage({
                 onCancel={() => setComparing(false)}
               />
             ) : (
-              children
+              <>
+                {reviewTab ? (
+                  <RunPageTabs
+                    value={view === "review" ? "review" : "results"}
+                    onChange={(tab) =>
+                      onViewChange?.(tab === "review" ? "review" : undefined)
+                    }
+                  />
+                ) : null}
+                {reviewTab && view === "review" ? (
+                  <ReviewView runId={run._id} />
+                ) : (
+                  children
+                )}
+              </>
             )}
           </div>
           {reviewing && launchReview && (

@@ -1,0 +1,69 @@
+import { ArrowLeft } from "lucide-react";
+import { Badge } from "@mcpjam/design-system/badge";
+import { Button } from "@mcpjam/design-system/button";
+import { fixShort } from "./review-api";
+import { sourceLabel, type SortCard } from "./review-cards";
+
+export function ResultStep({
+  cards,
+  noteCount,
+  onBackToSort,
+}: {
+  cards: SortCard[];
+  noteCount: number;
+  onBackToSort: () => void;
+}) {
+  const accepted = cards.filter((c) => c.status === "accepted");
+  const dismissed = cards.filter((c) => c.status === "dismissed");
+  return (
+    <div className="min-h-0 flex-1 overflow-auto">
+      <div className="mx-auto w-full max-w-[760px] px-8 py-8">
+        <h2 className="text-lg font-semibold" data-testid="result-title">
+          {accepted.length} {accepted.length === 1 ? "finding" : "findings"} accepted
+          {dismissed.length > 0 ? `, ${dismissed.length} dismissed` : ""}
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {noteCount} {noteCount === 1 ? "note stays" : "notes stay"} on their sessions.
+        </p>
+        <h3 className="mb-2 mt-6 text-sm font-semibold">Accepted</h3>
+        {accepted.length > 0 ? (
+          <ul className="divide-y divide-border/60 border-y border-border/60">
+            {accepted.map((c) => (
+              <li key={c.id} className="flex items-start gap-4 py-3.5">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">{c.title}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {sourceLabel(c.source)} · {c.sessionCount}{" "}
+                    {c.sessionCount === 1 ? "session" : "sessions"}
+                  </p>
+                </div>
+                <Badge variant="outline" className="shrink-0" data-testid={`result-fix-${c.id}`}>
+                  Fix: {fixShort(c.fixIn)}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No finding is accepted yet. Go back to sorting to accept one.
+          </p>
+        )}
+        {dismissed.length > 0 ? (
+          <>
+            <h3 className="mb-2 mt-6 text-sm font-semibold">Dismissed</h3>
+            <ul className="divide-y divide-border/60 border-y border-border/60">
+              {dismissed.map((c) => (
+                <li key={c.id} className="py-3.5 text-sm text-muted-foreground">
+                  {c.title}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        <Button variant="outline" size="sm" className="mt-6" onClick={onBackToSort}>
+          <ArrowLeft /> Back to sorting
+        </Button>
+      </div>
+    </div>
+  );
+}

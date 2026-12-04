@@ -1,0 +1,124 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
+
+const state = vi.hoisted(() => ({
+  queue: undefined as unknown,
+  notes: [] as unknown[],
+  found: { suggestions: [], findings: [] } as unknown,
+}));
+const mutations = vi.hoisted(() => ({ calls: [] as [string, unknown][] }));
+
+vi.mock("convex/react", () => ({
+  useQuery: (ref: never) => {
+    const name = getFunctionName(ref);
+    if (name === "reviewQueue:getForRun") return state.queue;
+    if (name === "sessionNotes:listForRun") return state.notes;
+    return state.found;
+  },
+  useMutation: (ref: never) => {
+    const name = getFunctionName(ref);
+    return async (args: unknown) => {
+      mutations.calls.push([name, args]);
+      return name === "reviewFindings:propose" ? ["f1"] : null;
+    };
+  },
+  useAction: () => async () => ({ messages: [] }),
+}));
+vi.mock("../../evals/trace-viewer", () => ({
+  TraceViewer: () => <div data-testid="trace" />,
+}));
+
+import { ReviewView } from "../review-view";
+
+const item = (id: string, result: "passed" | "failed", reason: unknown) => ({
+  sessionId: id,
+  iterationId: `it-${id}`,
+  caseKey: "c1",
+  caseTitle: `Case ${id}`,
+  environment: `Client ${id}`,
+  result,
+  reason,
+  digest: { prompt: "p", toolCalls: [] },
+});
+const suggestion = {
+  id: "sg1",
+  title: "Wrong date format",
+  rootCause: "The tool wants ISO dates.",
+  recommendation: "Accept both spellings.",
+  affected: [{ sessionId: "s1", caseKey: "c1" }],
+  decision: null,
+};
+
+beforeEach(() => {
+  cleanup();
+  mutations.calls = [];
+  state.queue = {
+    total: 3,
+    items: [
+      item("s1", "failed", { kind: "group", groupSize: 4, groupIndex: 0 }),
+      item("s2", "passed", { kind: "same_case" }),
+      item("s3", "passed", { kind: "random" }),
+    ],
+  };
+  state.notes = [];
+  state.found = { suggestions: [suggestion], findings: [] };
+});
+
+describe("ReviewView", () => {
+  it("groups the queue by reason and counts progress", () => {
+    render(<ReviewView runId="r1" />);
+    expect(screen.getByRole("region", { name: "Failed, from each group" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Passed, same cases" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Picked at random" })).toBeTruthy();
+    expect(screen.getByTestId("progress").textContent).toBe("0 of 3 read, 0 with notes");
+    expect(screen.getByTestId("how-it-works")).toBeTruthy();
+  });
+
+  it("says when the run has no sessions", () => {
+    state.queue = { total: 0, items: [] };
+    render(<ReviewView runId="r1" />);
+    expect(screen.getByText("This run has no sessions to review")).toBeTruthy();
+  });
+
+  it("writes a note and keeps the guess hidden until one exists", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ReviewView runId="r1" />);
+    await user.click(screen.getByTestId("queue-row-s1"));
+    expect(screen.getByTestId("guess-hidden")).toBeTruthy();
+    expect(screen.queryByTestId("guess")).toBeNull();
+    await user.click(screen.getByTestId("add-note"));
+    await user.type(screen.getByLabelText("Note"), "Wrong date");
+    await user.click(screen.getByTestId("save-note"));
+    await waitFor(() =>
+      expect(mutations.calls).toContainEqual([
+        "sessionNotes:add",
+        { sessionId: "s1", kind: "note", anchor: { kind: "session" }, body: "Wrong date" },
+      ]),
+    );
+    state.notes = [
+      { _id: "n1", sessionId: "s1", kind: "note", anchor: { kind: "session" }, body: "Wrong date", createdAt: 1 },
+    ];
+    rerender(<ReviewView runId="r1" />);
+    expect(screen.getByTestId("guess").textContent).toContain("Accept both spellings.");
+  });
+
+  it("accepts a suggestion with where the fix belongs", async () => {
+    const user = userEvent.setup();
+    render(<ReviewView runId="r1" />);
+    await user.click(screen.getByRole("button", { name: /Sort your notes/ }));
+    const card = screen.getByTestId("sort-suggestion:sg1");
+    await user.click(within(card).getByRole("button", { name: /Accept/ }));
+    await waitFor(() =>
+      expect(mutations.calls).toContainEqual([
+        "reviewFindings:decide",
+        {
+          suggestion: { runKind: "eval", runId: "r1", id: "sg1" },
+          decision: "accept",
+          fixIn: "unknown",
+        },
+      ]),
+    );
+  });
+});
