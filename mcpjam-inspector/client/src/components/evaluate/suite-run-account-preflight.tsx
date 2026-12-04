@@ -107,7 +107,7 @@ export function useSuiteAccountPreflight({
  * The names of the servers these refs (ids or names) connect. A name no saved
  * server matches, like one an SDK run reported, is shown as given.
  */
-function runServerNames(
+export function runServerNames(
   refs: readonly string[],
   projectServers: RemoteServer[] | undefined,
 ): string[] {
