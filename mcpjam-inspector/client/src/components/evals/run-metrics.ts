@@ -91,6 +91,7 @@ export function runMetricsFromIterations(
     skipped: 0,
     unscored: 0,
     infraError: 0,
+    leftRecording: 0,
   };
   const durationsMs: number[] = [];
   let tokensTotal = 0;
@@ -113,7 +114,9 @@ export function runMetricsFromIterations(
           ? "setupFailed"
           : result === "infra_error"
             ? "infraError"
-            : result;
+            : result === "left_recording"
+              ? "leftRecording"
+              : result;
     results[bucket] += 1;
 
     if (iteration.status === "completed") {
@@ -172,10 +175,12 @@ export function runMetricsFromIterations(
 
   const latencyP50Ms = iterationLatencyP50([...iterations]);
   const latencyP95Ms = iterationLatencyP95([...iterations]);
+  // Like the backend fold: the bucket appears only when an iteration left.
+  const { leftRecording, ...counts } = results;
   return {
     version: 1,
     iterationCount: iterations.length,
-    results,
+    results: leftRecording > 0 ? results : counts,
     completedCount: durationsMs.length,
     ...(latencyP50Ms !== null ? { latencyP50Ms } : {}),
     ...(latencyP95Ms !== null ? { latencyP95Ms } : {}),

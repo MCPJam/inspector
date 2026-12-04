@@ -955,7 +955,7 @@ export function createUiChunkProvenanceSigner(
                 RESULT_SIGNATURE_FIELD,
                 signature,
               ),
-              undefined,
+              chunk.type === "tool-output-available" ? chunk.output : undefined,
               signToolResult,
             ) as never,
           },

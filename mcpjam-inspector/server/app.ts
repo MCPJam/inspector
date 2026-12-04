@@ -60,7 +60,6 @@ import { recordLocalObservation } from "./services/server-canvas/observation-rec
 import { startProcessVitalsSampler } from "./utils/process-vitals.js";
 import { inspectorCommandBus } from "./services/inspector-command-bus.js";
 import { CORS_OPTIONS, HOSTED_MODE, ALLOWED_HOSTS, LOCAL_HARNESS_ENABLED } from "./config.js";
-import { inAppBrowserMiddleware } from "./middleware/in-app-browser.js";
 import path from "path";
 
 // Security imports
@@ -624,11 +623,6 @@ export async function createHonoApp() {
     // Serve static assets (JS, CSS, images) - no token injection needed
     app.use("/assets/*", serveStatic({ root }));
 
-    // In-app browser redirect: detect embedded WebViews (LinkedIn, Facebook, etc.)
-    // and serve a redirect page before the SPA loads, since Google OAuth blocks
-    // sign-in from in-app browsers with `disallowed_useragent`.
-    app.use("/*", inAppBrowserMiddleware);
-
     // Serve all static files from client root (images, svgs, etc.)
     // This handles files like /mcp_jam_light.png, /favicon.ico, etc.
     //
@@ -724,8 +718,7 @@ export async function createHonoApp() {
       return c.redirect(target, 307);
     });
   } else {
-    // Development mode - in-app browser redirect + API
-    app.use("/*", inAppBrowserMiddleware);
+    // Development mode - API only
     app.get("/", (c) => {
       return c.json({
         message: "MCPJam API Server",

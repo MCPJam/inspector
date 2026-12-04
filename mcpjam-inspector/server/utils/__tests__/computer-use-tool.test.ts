@@ -4,6 +4,8 @@ import {
   COMPUTER_USE_TOOL_VERSIONS,
   resolveComputerUseToolVersion,
   buildComputerUseTools,
+  isScreenshotOnlyComputerAction,
+  markInternalComputerScreenshotSpans,
   mapToBrowserAction,
   summarizeWidgetToolCalls,
   toComputerModelOutput,
@@ -122,6 +124,67 @@ describe("mapToBrowserAction", () => {
   });
 });
 
+describe("internal computer screenshot trace markers", () => {
+  it("accepts only an exact screenshot action and marks its built-in span", () => {
+    expect(
+      isScreenshotOnlyComputerAction({ action: "screenshot" }),
+    ).toBe(true);
+    expect(
+      isScreenshotOnlyComputerAction({ action: "screenshot", region: [0, 0, 1, 1] }),
+    ).toBe(false);
+    expect(isScreenshotOnlyComputerAction({ action: "left_click" })).toBe(false);
+
+    const spans = [
+      {
+        id: "computer-span",
+        name: "computer",
+        category: "tool" as const,
+        startMs: 0,
+        endMs: 1,
+        status: "ok" as const,
+        toolCallId: "computer-shot",
+        toolName: "computer",
+        toolOrigin: "unknown" as const,
+      },
+      {
+        id: "mcp-span",
+        name: "computer",
+        category: "tool" as const,
+        startMs: 1,
+        endMs: 2,
+        status: "ok" as const,
+        toolCallId: "mcp-shot",
+        toolName: "computer",
+        toolOrigin: "mcp" as const,
+        serverId: "weather-server",
+      },
+      {
+        id: "native-span",
+        name: "computer",
+        category: "tool" as const,
+        startMs: 2,
+        endMs: 3,
+        status: "ok" as const,
+        toolCallId: "native-shot",
+        toolName: "computer",
+        toolOrigin: "native" as const,
+      },
+    ];
+
+    const markedSpans = markInternalComputerScreenshotSpans(
+      spans,
+      new Set(["computer-shot", "mcp-shot", "native-shot"]),
+    );
+
+    expect(markedSpans[0]).toMatchObject({
+      toolCallId: "computer-shot",
+      toolOrigin: "builtin",
+    });
+    expect(markedSpans[1]).toEqual(spans[1]);
+    expect(markedSpans[2]).toEqual(spans[2]);
+  });
+});
+
 describe("summarizeWidgetToolCalls", () => {
   it("returns null for no calls", () => {
     expect(summarizeWidgetToolCalls([])).toBeNull();
@@ -173,6 +236,28 @@ describe("toComputerModelOutput", () => {
     expect(
       out.value.some((p) => p.type === "text" && p.text.includes("reserve(seat=12)")),
     ).toBe(true);
+  });
+
+  it("gives the model the same output for an isError result recorded as failed", () => {
+    const result = {
+      isError: true,
+      content: [{ type: "text", text: "Seat 12 is taken" }],
+    };
+    const call = { name: "reserve", args: { seat: 12 }, elapsedMs: 3, result };
+    const failed = toComputerModelOutput({
+      ...base,
+      widgetToolCalls: [{ ...call, ok: false }],
+    });
+    // How the harness recorded the same call before it read `isError`.
+    const before = toComputerModelOutput({
+      ...base,
+      widgetToolCalls: [{ ...call, ok: true }],
+    });
+    expect(failed).toEqual(before);
+    expect(failed.value).toContainEqual({
+      type: "text",
+      text: "During this action the widget invoked: reserve(seat=12) → OK",
+    });
   });
 
   it("budget-exceeded note surfaces to the model", () => {
