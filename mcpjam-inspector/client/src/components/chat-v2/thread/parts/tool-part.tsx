@@ -80,6 +80,7 @@ import { webSearchRefusalCodeOf } from "@/lib/web-search-refusal";
 import { WebSearchRefusalNotice } from "./web-search-refusal-notice";
 
 import { ToolApprovalCard, type ApprovalVisualState } from "./tool-approval-card";
+import { STOPPED_HARNESS_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
 
 export function ToolPart({
   part,
@@ -244,6 +245,8 @@ export function ToolPart({
   }, [state, label, toolCallId, part]);
   const toolState = getToolStateMeta(state);
   const StatusIcon = toolState?.Icon;
+  const approvalStopped = part.state === "output-denied" &&
+    part.approval?.reason === STOPPED_HARNESS_APPROVAL_REASON;
   const themeMode = usePreferencesStore((s) => s.themeMode);
   const scenarioHostTheme = useScenarioHostTheme();
   const resolvedThemeMode = scenarioHostTheme ?? themeMode;
@@ -1037,7 +1040,10 @@ export function ToolPart({
               {renderEditControls()}
             </>
           )}
-          {toolState &&
+          {approvalStopped && (
+            <span className="text-xs font-medium normal-case">Stopped</span>
+          )}
+          {!approvalStopped && toolState &&
             StatusIcon &&
             state !== "output-available" &&
             state !== "input-available" && (
