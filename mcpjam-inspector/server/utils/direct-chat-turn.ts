@@ -24,6 +24,10 @@ import {
   wrapToolSetForEvalTrace,
 } from "../services/evals/eval-trace-capture";
 import {
+  bindToolTraceContext,
+  type ToolTraceContextPlan,
+} from "../services/trace-context/tool-trace-context.js";
+import {
   capRequestPayloadsForPersist,
   cloneTraceValue,
   generateLiveTraceTurnId,
@@ -323,6 +327,8 @@ function providerReadyModel(
 export interface RunDirectChatTurnOptions {
   llmModel: LanguageModel;
   modelId: string;
+  /** Send `traceparent` on this turn's MCP tool calls. Absent: none sent. */
+  toolTraceContext?: ToolTraceContextPlan;
   /**
    * Logical provider for span metadata (OTel `gen_ai.provider.name`, e.g.
    * "anthropic"). Threaded from the caller's model config — never derived from
@@ -661,6 +667,10 @@ export function runDirectChatTurn(
   };
   const traceContext = createAiSdkEvalTraceContext(traceAnchor);
   traceContext.onToolNotification = traceEvents?.onToolNotification;
+  traceContext.traceparentFor = bindToolTraceContext(
+    options.toolTraceContext,
+    traceTurn,
+  );
   const providerSystemPrompt = normalizeSystemPromptForProvider(systemPrompt);
   const rejectedToolCallIds = new Set<string>();
   let currentStepIndex = 0;

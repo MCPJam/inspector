@@ -118,6 +118,7 @@ import type {
   AiSdkTool,
 } from "./types.js";
 import type { TraceContextProvider } from "./trace-context.js";
+import { toolCallMetadataOf } from "./tool-call-metadata.js";
 import {
   createFeatureFrameTap,
   isFeatureObservationPaused,
@@ -578,8 +579,8 @@ export class MCPClientManager {
   private readonly cacheEventLogger?: CacheEventLogger;
   /**
    * Optional accessor for the ambient OpenTelemetry trace context to
-   * propagate. Unset by default — MCPJam runs no tracer, so no
-   * `traceparent`/`tracestate`/`baggage` `_meta` key is ever emitted.
+   * propagate. Unset in MCPJam's apps, which send `traceparent` per tool
+   * call through `executeTool`'s `metadata` instead.
    */
   private readonly traceContextProvider?: TraceContextProvider;
   private readonly negotiationOutcomeLogger?: NegotiationOutcomeLogger;
@@ -1584,10 +1585,18 @@ export class MCPClientManager {
                   options.toolCallCancellation
                 );
               const toolArgs = (args ?? {}) as ExecuteToolArguments;
+              // Request `_meta` the host attached to this call; with none,
+              // executeTool gets exactly the arguments it always did.
+              const metadata = toolCallMetadataOf(callOptions);
+              const callPlain = () =>
+                metadata
+                  ? this.executeTool(id, name, toolArgs, {
+                      request: requestOptions,
+                      metadata,
+                    })
+                  : this.executeTool(id, name, toolArgs, requestOptions);
               if (!options.tasks) {
-                const result = await settle(
-                  this.executeTool(id, name, toolArgs, requestOptions)
-                );
+                const result = await settle(callPlain());
                 return assertCallToolResult(result, `Tool "${name}" result`);
               }
               // `id` is captured per server, so the wire is resolved per call:
@@ -1604,11 +1613,11 @@ export class MCPClientManager {
                     serverId: id,
                     toolName: name,
                     wire: this.getTasksSupport(id).wire,
-                    callPlain: () =>
-                      this.executeTool(id, name, toolArgs, requestOptions),
+                    callPlain,
                     callEligible: () =>
                       this.executeTool(id, name, toolArgs, {
                         ...(requestOptions ? { request: requestOptions } : {}),
+                        ...(metadata ? { metadata } : {}),
                         allowTaskResult: true,
                       }),
                     getTask: async (taskId) =>
@@ -3296,8 +3305,8 @@ export class MCPClientManager {
       // inert: the shadow is installed on the first such call, never at
       // connect. See `tasks-ext-era-gate.ts`.
       // The trace-context decorator is layered only when an embedder supplied
-      // a provider; without one the chain is exactly what it was, so no
-      // `traceparent`/`tracestate`/`baggage` key can reach the wire.
+      // a provider; without one the chain is exactly what it was, and only a
+      // tool call's own `metadata` can put trace context on the wire.
       const managedClient: ManagedMcpClient = wrapLegacyClient(
         upstreamClient,
         () => this.perRequestLogLevels.get(serverId),

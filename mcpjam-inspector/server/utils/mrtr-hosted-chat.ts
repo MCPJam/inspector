@@ -69,6 +69,7 @@ import {
   type ResumeMrtrOutcome,
 } from "./mrtr-hosted-collector.js";
 import { logger } from "./logger.js";
+import type { BearerSource } from "./run-bearer.js";
 
 /**
  * What the engine should do with a resolved resume. A `toolResultMessage` means
@@ -207,7 +208,7 @@ export function hasUnresolvedToolCall(
 
 export interface ResolveMrtrChatResumeDeps {
   manager: MCPClientManager;
-  bearer: string;
+  bearer: BearerSource;
   serverId: string;
   serverName?: string;
   toolCallId: string;

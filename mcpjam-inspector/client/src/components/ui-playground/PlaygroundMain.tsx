@@ -217,6 +217,7 @@ import {
   useResumedThreadPersistence,
 } from "@/hooks/use-resumed-thread-persistence";
 import { Button } from "@mcpjam/design-system/button";
+import { UNKNOWN_TURN_NOTICE } from "@/hooks/use-harness-approval-stop";
 import {
   Tooltip,
   TooltipContent,
@@ -1568,6 +1569,7 @@ export function PlaygroundMain({
     traceViewsSupported,
     isStreaming,
     disableForAuthentication,
+    stoppedTurnSendBlock,
     submitBlocked: baseSubmitBlocked,
     requireToolApproval,
     setRequireToolApproval,
@@ -6604,6 +6606,14 @@ export function PlaygroundMain({
         onDismiss={() => setLocalHarnessJustReady(false)}
       />
     ) : null;
+  const stoppedTurnNotice = stoppedTurnSendBlock ? (
+    <div role="status" className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm text-foreground">
+      <span>{stoppedTurnSendBlock}</span>
+      {stoppedTurnSendBlock === UNKNOWN_TURN_NOTICE && (
+        <Button variant="outline" size="sm" onClick={() => void handleNewChat()}>Start a new chat</Button>
+      )}
+    </div>
+  ) : null;
   const apiSessionNotice = apiSessionViewOnly ? (
     <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
       This conversation is driven by an agent. Continue it through the session
@@ -6627,6 +6637,7 @@ export function PlaygroundMain({
       : { model: selectedModel },
   );
   const composerNotice =
+    stoppedTurnNotice ||
     multiModelSessions.notice ||
     apiSessionNotice ||
     conversationTargetNotice ||
@@ -6635,6 +6646,7 @@ export function PlaygroundMain({
     clientInitNotice ||
     signInNotice ? (
       <div className="flex flex-col gap-2">
+        {stoppedTurnNotice}
         {multiModelSessions.notice}
         {apiSessionNotice}
         {conversationTargetNotice}
@@ -6992,7 +7004,7 @@ export function PlaygroundMain({
   // docked footer as a conversation.
   const threadLayoutEmpty = isThreadEmpty && !showsInlineApp && !tester;
   const showPinnedConversationTargetNotice =
-    !!(apiSessionNotice || conversationTargetNotice) &&
+    !!(stoppedTurnNotice || apiSessionNotice || conversationTargetNotice) &&
     isWidgetFullTakeover &&
     !showLiveTraceDiagnostics &&
     !(threadLayoutEmpty && showSingleModelEmptyStateComposer);
@@ -7033,6 +7045,7 @@ export function PlaygroundMain({
               className="pointer-events-auto absolute inset-x-0 top-0 z-30 px-2 pt-2"
             >
               <div className="rounded-md bg-background/95 shadow-lg backdrop-blur-md">
+                {stoppedTurnNotice}
                 {apiSessionNotice || conversationTargetNotice}
               </div>
             </div>
