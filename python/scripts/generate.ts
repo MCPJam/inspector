@@ -177,6 +177,13 @@ function modelsOf(schema: Schema, nameHint: string): string[] {
   return [];
 }
 
+/** Whether a property's schema allows `null` (zod's `.nullable()`). */
+function allowsNull(schema: Schema): boolean {
+  if (schema.type === "null") return true;
+  if (Array.isArray(schema.type)) return schema.type.includes("null");
+  return (schema.anyOf ?? schema.oneOf ?? []).some(allowsNull);
+}
+
 function emitModel(name: string, schema: Schema): void {
   if (!claimModelName(name, schema)) return;
   models.set(name, ""); // reserve before recursing
@@ -187,7 +194,9 @@ function emitModel(name: string, schema: Schema): void {
   lines.push(
     `    model_config = ConfigDict(populate_by_name=True, extra="${extra}", arbitrary_types_allowed=True, protected_namespaces=())`
   );
+  const nullable: string[] = [];
   for (const [key, prop] of Object.entries(schema.properties ?? {})) {
+    if (allowsNull(prop)) nullable.push(pyName(key));
     let annotation = typeOf(prop, `${name}${pascal(key)}`);
     if (annotation === "Remote" || annotation.startsWith("Callable")) annotation = "Any";
     const field = pyName(key);
@@ -197,6 +206,10 @@ function emitModel(name: string, schema: Schema): void {
     } else {
       lines.push(`    ${field}: ${annotation} | None = Field(default=None${alias ? `, ${alias}` : ""})`);
     }
+  }
+  if (nullable.length > 0) {
+    const names = nullable.map((field) => JSON.stringify(field)).join(", ");
+    lines.push(`    _nullable: ClassVar[frozenset[str]] = frozenset({${names}})`);
   }
   if (lines.length === 2) lines.push("    pass");
   models.set(name, lines.join("\n"));
@@ -312,9 +325,9 @@ export function generate(protocol: Protocol): string {
     "",
     "import json as _json",
     "from collections.abc import Callable, Mapping, Sequence",
-    "from typing import Any, Literal",
+    "from typing import Any, ClassVar, Literal",
     "",
-    "from pydantic import BaseModel, ConfigDict, Field",
+    "from pydantic import BaseModel, ConfigDict, Field, SerializationInfo, SerializerFunctionWrapHandler, model_serializer",
     "",
     "from .._runtime.remote import Remote, call_function, coerce",
     "",
@@ -323,6 +336,18 @@ export function generate(protocol: Protocol): string {
     "",
     "class _Model(BaseModel):",
     '    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())',
+    "    #: Fields whose schema allows null. ``None`` elsewhere means absent and is",
+    "    #: left out; ``None`` set on one of these is sent as null.",
+    "    _nullable: ClassVar[frozenset[str]] = frozenset()",
+    "",
+    '    @model_serializer(mode="wrap")',
+    "    def _keep_nulls(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo) -> Any:",
+    "        data = handler(self)",
+    "        for name in self._nullable & self.model_fields_set:",
+    "            if getattr(self, name) is None:",
+    "                alias = type(self).model_fields[name].alias",
+    "                data[alias if info.by_alias and alias else name] = None",
+    "        return data",
     "",
     "",
     ...modelOrder.map((name) => `${models.get(name)}\n\n`),
