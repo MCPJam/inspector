@@ -3,6 +3,8 @@
  * or recorded in `agent-parity/map.ts`. See that file for the rule and for
  * what a name-level check cannot see.
  */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALL_OPERATIONS } from "@mcpjam/sdk/platform";
@@ -49,6 +51,13 @@ describe("agent parity", () => {
     expect(appCalls.has("md:hidden")).toBe(false);
   });
 
+  it("keeps the conformance run query but ignores the OAuth scope example", () => {
+    expect(appCalls.get("conformanceRuns:getRun")).toContain(
+      "client/src/components/conformance/ConformanceHistory.tsx",
+    );
+    expect(appCalls.has("orders:write")).toBe(false);
+  });
+
   it("accounts for every backend function the app calls", () => {
     const problems = checkParity({
       appCalls,
@@ -65,6 +74,29 @@ describe("agent parity", () => {
 
   it("keeps the backlog sorted, so a diff shows exactly what changed", () => {
     expect(backlog).toEqual([...backlog].sort());
+  });
+});
+
+describe("agent parity scanner", () => {
+  it("ignores literal JSX copy but keeps references used inside JSX", () => {
+    const root = mkdtempSync(join(tmpdir(), "agent-parity-"));
+    const path = join(root, "input.tsx");
+    try {
+      writeFileSync(
+        path,
+        `<Input
+          placeholder="orders:write"
+          aria-label={("orders:filter")}
+          title={\`orders:help\`}
+          count={useQuery("orders:list")}
+        />`,
+      );
+      expect(backendNamesIn([path], root, new Set())).toEqual(
+        new Map([["orders:list", ["input.tsx"]]]),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
