@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { ProcessingPayment } from "../UpgradeSuccess";
 
 describe("ProcessingPayment", () => {
-  it("fades in an explanation of the wait after 30 seconds", () => {
+  it("explains the wait only after the first note fades out", () => {
     render(<ProcessingPayment action={null} />);
-    const slow = screen.getByTestId("upgrade-processing-slow");
-    expect(slow).toHaveTextContent("Stripe hasn't confirmed your payment yet.");
-    expect(slow).toHaveClass("fill-mode-both");
-    expect(slow).toHaveStyle({ animationDelay: "30s" });
+    expect(screen.queryByTestId("upgrade-processing-slow")).toBeNull();
+    fireEvent.animationEnd(
+      screen.getByText(/This usually takes a few seconds/),
+    );
+    expect(screen.getByTestId("upgrade-processing-slow")).toHaveTextContent(
+      "Stripe hasn't confirmed your payment yet.",
+    );
+    expect(screen.queryByText(/This usually takes a few seconds/)).toBeNull();
   });
 });

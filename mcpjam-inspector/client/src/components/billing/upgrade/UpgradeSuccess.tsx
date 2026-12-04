@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import type { UpgradeBenefit } from "./upgrade-benefits";
@@ -95,27 +96,33 @@ export function ProcessingLabel() {
 
 /** After a redirect-based payment, until the org reads the new plan. */
 export function ProcessingPayment(props: { action: React.ReactNode }) {
+  // Mounted only once the first note fades out, so screen readers hear one.
+  const [slow, setSlow] = useState(false);
   return (
     <section className="space-y-3" data-testid="upgrade-processing">
       <Button className="w-full" size="lg" disabled>
         <ProcessingLabel />
       </Button>
-      <div className="grid text-xs text-foreground/80 [&>p]:[grid-area:1/1]">
-        <p
-          className="animate-out fade-out fill-mode-forwards"
-          style={{ animationDelay: "30s" }}
-        >
-          This usually takes a few seconds. Bank payments can take a few days.
-        </p>
-        <p
-          className="animate-in fade-in fill-mode-both"
-          style={{ animationDelay: "30s" }}
-          data-testid="upgrade-processing-slow"
-        >
-          Stripe hasn't confirmed your payment yet. You can leave this page;
-          your plan switches once it's confirmed. If it hasn't in a few days,
-          email support@mcpjam.com.
-        </p>
+      <div className="text-xs text-foreground/80">
+        {slow ? (
+          <p
+            className="animate-in fade-in"
+            role="status"
+            data-testid="upgrade-processing-slow"
+          >
+            Stripe hasn't confirmed your payment yet. You can leave this page;
+            your plan switches once it's confirmed. If it hasn't in a few days,
+            email support@mcpjam.com.
+          </p>
+        ) : (
+          <p
+            className="animate-out fade-out fill-mode-forwards"
+            style={{ animationDelay: "30s" }}
+            onAnimationEnd={() => setSlow(true)}
+          >
+            This usually takes a few seconds. Bank payments can take a few days.
+          </p>
+        )}
       </div>
       {props.action}
     </section>
