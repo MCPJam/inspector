@@ -366,7 +366,7 @@ describe("a turn never waits on a download it does not need", () => {
     expect(mocks.authorize).toHaveBeenCalledExactlyOnceWith({
       userId: "authkit:user", machineId: "machine", projectId: "project",
       workspaceGrantId: "chosen-workspace", harnessId: "claude-code",
-    });
+    }, undefined);
   });
 
   it("repairs a missing pack using the custom folder in the existing authorization", async () => {

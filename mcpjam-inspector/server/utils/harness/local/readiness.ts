@@ -261,8 +261,7 @@ async function resolveLocalHarnessTarget(
   // A 202 or a failed verification leaves no new authorization for automatic
   // readiness to pick up. Only a completed setup saves the user's choice.
   if (setup) {
-    setup.signal?.throwIfAborted();
-    await authorizeLocalHarness({ userId: actor.userId, machineId, projectId: args.projectId, workspaceGrantId, harnessId });
+    await authorizeLocalHarness({ userId: actor.userId, machineId, projectId: args.projectId, workspaceGrantId, harnessId }, setup.signal);
   }
   const target = {
     kind: "local-native", machineId, workspaceGrantId, runtimeId: runtime.runtime.runtimeId,
