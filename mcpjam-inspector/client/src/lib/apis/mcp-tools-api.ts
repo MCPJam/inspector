@@ -570,7 +570,7 @@ export async function getToolElicitationStatusApi(
     throw new WebApiError(
       res.status,
       null,
-      `Could not check the tool request status (${res.status}). Reconnect to retry the check.`,
+      "Couldn't check the tool request status. Reconnect to retry.",
     );
   }
   const body = (await res.json()) as { pending?: unknown };

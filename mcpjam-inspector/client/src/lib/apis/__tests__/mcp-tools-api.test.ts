@@ -79,8 +79,7 @@ describe("getToolElicitationStatusApi", () => {
     expect(error).toMatchObject({
       status: 503,
       code: null,
-      message:
-        "Could not check the tool request status (503). Reconnect to retry the check.",
+      message: "Couldn't check the tool request status. Reconnect to retry.",
     });
   });
 });
