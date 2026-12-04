@@ -4,17 +4,22 @@ export {
   findLatestRecord,
   findLatestUsage,
   signContextCompactionRecord,
-  stripContextCompactionMetadata,
   verifyContextCompactionRecord,
 } from "./record.js";
+export { stripContextCompactionMetadata } from "./metadata.js";
 export {
   findCompactionCut,
   findLatestUserMessageIndex,
 } from "./cut.js";
-export { buildCompactedContextView } from "./view.js";
+export {
+  buildCompactedContextView,
+  buildContextCompactionSummaryInput,
+} from "./view.js";
 export {
   buildContextCompactionSummaryBlock,
   buildContextCompactionSummaryRequest,
+  contextCompactionRecordNonce,
+  contextCompactionSystemPromptLine,
   CONTEXT_COMPACTION_SUMMARY_INSTRUCTION,
   CONTEXT_COMPACTION_SYSTEM_PROMPT_LINE,
   toolsWithoutExecution,

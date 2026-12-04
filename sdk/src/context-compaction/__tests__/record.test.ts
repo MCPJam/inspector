@@ -5,9 +5,9 @@ import {
   findLatestRecord,
   findLatestUsage,
   signContextCompactionRecord,
-  stripContextCompactionMetadata,
   verifyContextCompactionRecord,
 } from "../record.js";
+import { stripContextCompactionMetadata } from "../metadata.js";
 import {
   contextCompactionFixtureMessages,
   plantedToolInstruction,

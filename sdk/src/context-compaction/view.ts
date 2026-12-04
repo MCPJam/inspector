@@ -29,3 +29,28 @@ export function buildCompactedContextView<
     ...messages.slice(record.covers),
   ];
 }
+
+export function buildContextCompactionSummaryInput<
+  T extends ContextCompactionMessage,
+>(
+  messages: readonly T[],
+  validatedPreviousRecord: ContextCompactionRecord | undefined,
+  covers: number,
+  createSummaryMessage: (record: ContextCompactionRecord) => T,
+): T[] {
+  if (!Number.isSafeInteger(covers) || covers < 1 || covers > messages.length) {
+    throw new RangeError("Compaction covers must name a message prefix.");
+  }
+  if (!validatedPreviousRecord) return messages.slice(0, covers);
+  if (
+    !Number.isSafeInteger(validatedPreviousRecord.covers) ||
+    validatedPreviousRecord.covers < 1 ||
+    validatedPreviousRecord.covers >= covers
+  ) {
+    throw new RangeError("A new summary cut must extend the previous record.");
+  }
+  return [
+    createSummaryMessage(validatedPreviousRecord),
+    ...messages.slice(validatedPreviousRecord.covers, covers),
+  ];
+}

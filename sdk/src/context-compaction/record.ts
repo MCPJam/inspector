@@ -1,4 +1,5 @@
 import { sha256Hex } from "../host-config/hash.js";
+import { digestableUserMedia } from "./media-fingerprint.js";
 import {
   isContextCompactionObject,
   isContextCompactionRecord,
@@ -85,56 +86,6 @@ function digestableUserText(message: ContextCompactionMessage): string {
     .join("");
 }
 
-function userMediaFingerprint(value: unknown): string | undefined {
-  const object = asObject(value);
-  if (!object || (object.type !== "file" && object.type !== "image")) {
-    return undefined;
-  }
-  const media = object.data ?? object.url;
-  let bytes: Uint8Array;
-  if (typeof media === "string") {
-    const match = /^data:[^;,]+;base64,([A-Za-z0-9+/]*={0,2})$/.exec(media);
-    if (!match) return "unrepresentable";
-    try {
-      bytes = Uint8Array.from(atob(match[1]!), (character) =>
-        character.charCodeAt(0)
-      );
-    } catch {
-      return "unrepresentable";
-    }
-  } else if (media instanceof Uint8Array) {
-    bytes = media;
-  } else if (media instanceof ArrayBuffer) {
-    bytes = new Uint8Array(media);
-  } else {
-    return "unrepresentable";
-  }
-  const mediaType = typeof object.mediaType === "string" ? object.mediaType : "";
-  const encodedBytes = Array.from(bytes, (byte) =>
-    byte.toString(16).padStart(2, "0")
-  ).join("");
-  return `${mediaType}:${encodedBytes}`;
-}
-
-function digestableUserMedia(message: ContextCompactionMessage): {
-  fingerprints: string[];
-  unverifiable: boolean;
-} {
-  const fingerprints: string[] = [];
-  let unverifiable = false;
-  for (const part of messageParts(message)) {
-    const object = asObject(part);
-    if (object?.type !== "file" && object?.type !== "image") continue;
-    const fingerprint = userMediaFingerprint(part);
-    if (!fingerprint || fingerprint === "unrepresentable") {
-      unverifiable = true;
-    } else {
-      fingerprints.push(fingerprint);
-    }
-  }
-  return { fingerprints, unverifiable };
-}
-
 function digestableToolCalls(message: ContextCompactionMessage): {
   toolCallId: string;
   toolName: string;
@@ -156,41 +107,41 @@ function digestableToolCalls(message: ContextCompactionMessage): {
   });
 }
 
-function digestableMessage(message: ContextCompactionMessage): string {
+async function digestableMessage(
+  message: ContextCompactionMessage,
+): Promise<{ value: string; unverifiableUserMedia: boolean }> {
   const role = typeof message.role === "string" ? message.role : "";
-  const userMedia =
-    role === "user" ? digestableUserMedia(message).fingerprints : [];
-  return JSON.stringify({
-    role,
-    userText: role === "user" ? digestableUserText(message) : "",
-    ...(userMedia.length > 0 ? { userMedia } : {}),
-    toolCalls: role === "assistant" ? digestableToolCalls(message) : [],
-  });
-}
-
-function hasUnverifiableUserMedia(
-  messages: readonly ContextCompactionMessage[],
-  covers: number
-): boolean {
-  return messages
-    .slice(0, covers)
-    .some(
-      (message) =>
-        message.role === "user" && digestableUserMedia(message).unverifiable
-    );
+  const media =
+    role === "user"
+      ? await digestableUserMedia(message)
+      : { fingerprints: [], unverifiable: false };
+  return {
+    value: JSON.stringify({
+      role,
+      userText: role === "user" ? digestableUserText(message) : "",
+      ...(media.fingerprints.length > 0 ? { userMedia: media.fingerprints } : {}),
+      toolCalls: role === "assistant" ? digestableToolCalls(message) : [],
+    }),
+    unverifiableUserMedia: media.unverifiable,
+  };
 }
 
 async function prefixDigests(
   messages: readonly ContextCompactionMessage[]
-): Promise<string[]> {
+): Promise<{ digests: string[]; unverifiableUserMedia: boolean[] }> {
   const digests = [await sha256Hex(COMPACTION_DIGEST_DOMAIN)];
+  const unverifiableUserMedia = [false];
+  let hasUnverifiableUserMedia = false;
   for (const message of messages) {
+    const digestable = await digestableMessage(message);
+    hasUnverifiableUserMedia ||= digestable.unverifiableUserMedia;
     const previous = digests[digests.length - 1];
     digests.push(
-      await sha256Hex(previous + "\n" + digestableMessage(message))
+      await sha256Hex(previous + "\n" + digestable.value),
     );
+    unverifiableUserMedia.push(hasUnverifiableUserMedia);
   }
-  return digests;
+  return { digests, unverifiableUserMedia };
 }
 
 export async function digestContextCompactionPrefix(
@@ -200,7 +151,7 @@ export async function digestContextCompactionPrefix(
   if (!Number.isSafeInteger(covers) || covers < 1 || covers > messages.length) {
     throw new RangeError("Compaction covers must name a non-empty message prefix.");
   }
-  return (await prefixDigests(messages))[covers];
+  return (await prefixDigests(messages)).digests[covers];
 }
 
 export async function createContextCompactionRecord(
@@ -349,10 +300,10 @@ export async function findLatestRecord(
     }
   }
   if (candidates.length === 0) return undefined;
-  const digests = await prefixDigests(messages);
+  const { digests, unverifiableUserMedia } = await prefixDigests(messages);
   for (let index = candidates.length - 1; index >= 0; index -= 1) {
     const record = candidates[index];
-    if (hasUnverifiableUserMedia(messages, record.covers)) continue;
+    if (unverifiableUserMedia[record.covers]) continue;
     if (digests[record.covers] === record.digest) return record;
   }
   return undefined;
@@ -377,62 +328,4 @@ export function findLatestUsage(
     if (usage) return usage;
   }
   return undefined;
-}
-
-function stripMetadata(value: unknown): { value: unknown; changed: boolean } {
-  const object = asObject(value);
-  if (!object) return { value, changed: false };
-  let next = object;
-  let changed = false;
-  for (const key of ["providerOptions", "providerMetadata"] as const) {
-    const container = asObject(next[key]);
-    const mcpjam = asObject(container?.mcpjam);
-    if (!container || !mcpjam) continue;
-    if (!("compaction" in mcpjam) && !("usage" in mcpjam)) continue;
-    const nextMcpjam = { ...mcpjam };
-    delete nextMcpjam.compaction;
-    delete nextMcpjam.usage;
-    const nextContainer = { ...container };
-    if (Object.keys(nextMcpjam).length === 0) {
-      delete nextContainer.mcpjam;
-    } else {
-      nextContainer.mcpjam = nextMcpjam;
-    }
-    const nextObject = { ...next };
-    if (Object.keys(nextContainer).length === 0) {
-      delete nextObject[key];
-    } else {
-      nextObject[key] = nextContainer;
-    }
-    next = nextObject;
-    changed = true;
-  }
-  return { value: changed ? next : value, changed };
-}
-
-function stripPart(value: unknown): unknown {
-  return stripMetadata(value).value;
-}
-
-export function stripContextCompactionMetadata<
-  T extends ContextCompactionMessage,
->(message: T): T {
-  let next = message as ContextCompactionMessage;
-  let changed = false;
-  for (const key of ["providerOptions", "providerMetadata"] as const) {
-    const result = stripMetadata({ [key]: next[key] });
-    if (!result.changed) continue;
-    next = { ...next, [key]: (result.value as Record<string, unknown>)[key] };
-    changed = true;
-  }
-  for (const key of ["content", "parts"] as const) {
-    if (!Array.isArray(next[key])) continue;
-    const values = next[key] as unknown[];
-    const stripped = values.map(stripPart);
-    if (stripped.some((value, index) => value !== values[index])) {
-      next = { ...next, [key]: stripped };
-      changed = true;
-    }
-  }
-  return changed ? (next as T) : message;
 }
