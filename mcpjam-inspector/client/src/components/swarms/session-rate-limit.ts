@@ -250,13 +250,21 @@ function describeOrgKeysSwarmRefusal(
   };
 }
 
-/** Use the producer's humanized meaning, while retaining raw diagnostics. */
+/**
+ * Use the producer's humanized meaning, while retaining raw diagnostics.
+ * `storedRecovery` is the structured step the attempt row keeps beside its
+ * sentence; it wins over one parsed back out of the message.
+ */
 export function describeSwarmAttemptFailure(
   rawMessage: string | null | undefined,
   errorCode: string | null | undefined,
   providerLabel: string,
+  storedRecovery?: CreditRecovery | null,
 ): NormalizedError {
-  const info = humanizeSwarmAttemptError(rawMessage, errorCode);
+  const humanized = humanizeSwarmAttemptError(rawMessage, errorCode);
+  const info = storedRecovery
+    ? { ...humanized, recovery: storedRecovery }
+    : humanized;
   const code = errorCode ?? info.code;
   // Setup stopped the target before any conversation. The stored sentence
   // already names what stopped it and what to do, so the card adds no list.
