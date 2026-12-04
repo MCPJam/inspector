@@ -150,6 +150,7 @@ beta; they are listed [after the table](#held-tools).
 | `launch_swarm_run` | Launch every goal of a swarm run, of a swarm, or of a list in one call, returning once the first goal starts. Spends credits on every session; requires an idempotency key, so a retry answers with the same launch. | — |
 | `stop_swarm_run` | Stop a swarm run: its launch starts no more goals and every goal run still running stops. Results already collected are kept. | — |
 | `resume_swarm_run` | Start the goals a stopped or interrupted launch did not start, so none starts twice. Spends credits on their sessions. | — |
+| `request_swarm_run_judge` | Grade a swarm run's sessions that have no verdict again, or only the ones named, optionally on another judge. Spends credits on each grade; returns once the grades are queued. | — |
 | `list_swarms` | List swarm containers — the groups goals are authored under, holding their shared execution config. | — |
 | `get_swarm` | Get one swarm container: its name, defaults and fan-out. | — |
 | `create_swarm` | Create a container to author goals under. Runs nothing. | — |

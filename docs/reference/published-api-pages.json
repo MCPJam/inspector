@@ -256,6 +256,7 @@
   "/api-reference/swarm-runs/cancel-a-journey-run",
   "/api-reference/swarm-runs/get-a-journey-run",
   "/api-reference/swarm-runs/get-a-swarm-run",
+  "/api-reference/swarm-runs/grade-a-swarm-runs-sessions-again",
   "/api-reference/swarm-runs/launch-a-journey",
   "/api-reference/swarm-runs/launch-a-swarm-run",
   "/api-reference/swarm-runs/list-a-journeys-runs",

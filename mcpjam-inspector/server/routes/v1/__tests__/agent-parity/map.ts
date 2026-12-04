@@ -64,7 +64,11 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
  * App calls whose capability agents reach through a DIFFERENT function: the
  * backend function → the operation that covers it.
  */
-export const COVERED: Readonly<Record<string, string>> = {};
+export const COVERED: Readonly<Record<string, string>> = {
+  // One session's regrade in the app; agents name the session in a swarm
+  // run regrade.
+  "swarmJudge:requestSwarmSessionJudge": "request_swarm_run_judge",
+};
 
 /**
  * App calls agents should not have: a function, or `module:*` for a whole
@@ -120,4 +124,4 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
  * move it into `COVERED` or `NOT_EXPOSED`, then delete it here and lower this
  * number. It never goes up.
  */
-export const BACKLOG_MAX = 315;
+export const BACKLOG_MAX = 314;

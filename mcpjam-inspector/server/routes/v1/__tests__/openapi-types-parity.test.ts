@@ -227,6 +227,13 @@ const PAIRS: Readonly<Record<string, string>> = {
   SwarmRunStoppedRun: "PlatformSwarmRunStoppedRun",
   SwarmRunStopped: "PlatformSwarmRunStopped",
 
+  // ── Grading a swarm run again, from `swarm-run-judge-types.ts` ────────
+  SwarmRunJudgeRequest: "PlatformSwarmRunJudgeBody",
+  SwarmRunJudgeRequested: "PlatformSwarmRunJudgeRequested",
+  SwarmRunJudgeSkip: "PlatformSwarmRunJudgeSkip",
+  SwarmJudgeRetry: "PlatformSwarmJudgeRetry",
+  SessionGoalScore: "PlatformSessionGoalScore",
+
   // ── A4: User testing ──────────────────────────────────────────────────
   //
   // `StudyLinkRotated`, `StudyMemberRemoved`, `StudyMemberUpserted` and the
@@ -371,7 +378,8 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
       resolve(dirname(TYPES_PATH), "eval-run-account-types.ts"),
       resolve(dirname(TYPES_PATH), "session-export-types.ts"),
       resolve(dirname(TYPES_PATH), "swarm-run-read-types.ts"),
-      resolve(dirname(TYPES_PATH), "swarm-run-launch-types.ts")]
+      resolve(dirname(TYPES_PATH), "swarm-run-launch-types.ts"),
+      resolve(dirname(TYPES_PATH), "swarm-run-judge-types.ts")]
       .map(path => readFileSync(path, "utf8"))
       .join("\n"),
     ts.ScriptTarget.Latest,

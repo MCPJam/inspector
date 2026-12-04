@@ -336,6 +336,18 @@ describe("agent op registry", () => {
       proposalMetaFor("stop_swarm_run").description({ swarmRun: "sr_1" }),
     ).toBe("Stop swarm run sr_1");
     expect(proposalMetaFor("stop_swarm_run").kind).toBe("cancel");
+    const judge = proposalMetaFor("request_swarm_run_judge");
+    expect(judge.description({ swarmRun: "sr_1" })).toBe(
+      "Grade the sessions of swarm run sr_1 without a verdict",
+    );
+    expect(
+      judge.description({
+        swarmRun: "sr_1",
+        sessions: ["s1", "s2"],
+        model: "m",
+      }),
+    ).toBe("Grade 2 sessions of swarm run sr_1 with m");
+    expect(judge.kind).toBe("generate");
   });
 
   it("reads only the selector the operation's schema actually declares", () => {
@@ -2515,6 +2527,7 @@ const EXPECTED_PROMPT_NOTES = [
   "- To explain why a run failed, read `get_goal_run_scorecard` first. It is deterministic, free, and usually the whole answer. `failedGradingCount` is grading that BROKE — never add it to `failCount`, or you will report a crashed judge as a product regression.",
   "- Launching a goal fans out real model conversations and spends credits for every one. Calling `launch_goal_run` PROPOSES the launch; a person approves it. Say how many sessions it will produce in the message around the proposal — you can compute it from `get_goal`.",
   "- A swarm run launches many goals at once, and every session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same request and state its goals x targets x iterations, the session total it returns, in the message around the proposal. A plan with `problems` cannot launch: say what they are instead of proposing.",
+  "- `request_swarm_run_judge` returns a pending receipt, not grades. Read them from `list_swarm_run_sessions` once each session's `goalScore.status` is `completed` or `failed`. It grades only sessions without a verdict, so asking again before those grades finish queues nothing new.",
   "- `request_swarm_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with study, user-testing and eval run insights — a request here takes one from there. Read the run scorecards first; they cost no quota and usually explain the failure without a model pass.",
   "- Included operations (generation and insights) can be refused with `RATE_LIMITED`. `canTopUp` is false on those refusals: tell the user when it lifts (`retryAfterSeconds`, or 00:00 UTC for a daily budget), and do not retry sooner, suggest topping up credits, or switch identities to get around it.",
   "- For user testing, read `get_study_metrics` and `list_study_findings` first. They answer how a study is going without pulling real visitors' conversations into the turn, which is both the privacy-preserving move and the cheaper one.",

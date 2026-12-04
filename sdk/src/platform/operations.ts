@@ -260,6 +260,7 @@ import {
   resumeSwarmRunOperation,
   stopSwarmRunOperation,
 } from "./swarm-run-launch-operations.js";
+import { requestSwarmRunJudgeOperation } from "./swarm-run-judge-operations.js";
 import type {
   PlatformScenarioSummary,
   PlatformScenarioDetail,
@@ -2613,6 +2614,7 @@ export * from "./session-export-operations.js";
 export * from "./export-destination-operations.js";
 export * from "./swarm-run-read-operations.js";
 export * from "./swarm-run-launch-operations.js";
+export * from "./swarm-run-judge-operations.js";
 
 // ── Eval operations ──────────────────────────────────────────────────
 
@@ -19828,6 +19830,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   launchSwarmRunOperation,
   stopSwarmRunOperation,
   resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   // Studies. The deprecated `*_scenario` and `*_user_testing_*` operations are
   // deliberately NOT here, for the same reason the `*_host` ones are not: every
   // registered surface partitions this list, so leaving them out is what

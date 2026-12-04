@@ -27,6 +27,16 @@ export function describeSwarmRunResume(input: Record<string, unknown>) {
   return `Start the rest of swarm run ${selector(input) ?? "(unnamed)"}`;
 }
 
+export function describeSwarmRunJudge(input: Record<string, unknown>) {
+  const run = selector(input) ?? "(unnamed)";
+  const named = Array.isArray(input.sessions) ? input.sessions.length : 0;
+  const which = named
+    ? `${named} ${named === 1 ? "session" : "sessions"} of swarm run ${run}`
+    : `the sessions of swarm run ${run} without a verdict`;
+  const model = input.model;
+  return `Grade ${which}${typeof model === "string" && model.trim() ? ` with ${model}` : ""}`;
+}
+
 /** The swarm run a proposal is about, for a host to match it with. */
 export function swarmRunTarget(
   input: Record<string, unknown>,

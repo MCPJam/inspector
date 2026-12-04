@@ -213,6 +213,8 @@ export * from "./swarm-run-read-operations.js";
 export type * from "./swarm-run-read-types.js";
 export * from "./swarm-run-launch-operations.js";
 export type * from "./swarm-run-launch-types.js";
+export * from "./swarm-run-judge-operations.js";
+export type * from "./swarm-run-judge-types.js";
 
 export {
   computeRunTargets,

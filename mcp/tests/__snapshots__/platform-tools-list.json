@@ -1272,6 +1272,17 @@
     "spendNotice": true
   },
   {
+    "name": "request_swarm_run_judge",
+    "annotations": {
+      "title": "Grade an MCPJam swarm run again",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "spendNotice": true
+  },
+  {
     "name": "list_swarms",
     "annotations": {
       "title": "List MCPJam swarm containers",

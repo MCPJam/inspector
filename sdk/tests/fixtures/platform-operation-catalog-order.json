@@ -188,6 +188,7 @@
   "launch_swarm_run",
   "stop_swarm_run",
   "resume_swarm_run",
+  "request_swarm_run_judge",
   "publish_study",
   "unpublish_study",
   "list_clients",

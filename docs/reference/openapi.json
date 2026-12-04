@@ -9615,6 +9615,67 @@
         }
       }
     },
+    "/projects/{projectId}/swarm-runs/{swarmRunId}/judge": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/projectId"
+        },
+        {
+          "$ref": "#/components/parameters/swarmRunId"
+        }
+      ],
+      "post": {
+        "operationId": "requestSwarmRunJudge",
+        "tags": [
+          "Swarm runs"
+        ],
+        "summary": "Grade a swarm run's sessions again",
+        "description": "**SPENDS.** Queues a goal-completion grade for each session of the swarm run without a verdict (no grade, or a failed one), or only for the named `sessionIds`, optionally on another judge. Grades are billed as the swarm run's own grades are, to the organization of the account that launched it.\n\n`202`: queued, not done. Read the grades from each session's `goalScore` on `GET /projects/{projectId}/swarm-runs/{swarmRunId}/sessions`. A run-wide request leaves sessions with a verdict as they are. A named request lists the sessions it left under `skipped`: one with a completed grade, or one still being graded. Asking again before the grades finish queues nothing new.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwarmRunJudgeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The grades are queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwarmRunJudgeRequested"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/environments/{environmentId}/study": {
       "parameters": [
         {
@@ -27327,7 +27388,15 @@
             "description": "Opaque readiness block."
           },
           "goalScore": {
-            "description": "Opaque goal-completion block."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionGoalScore"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session's goal-completion grade. `null` until one is recorded."
           },
           "messageCount": {
             "type": "integer"
@@ -28963,6 +29032,119 @@
           },
           "error": {
             "$ref": "#/components/schemas/SwarmRunLaunchError"
+          }
+        }
+      },
+      "SwarmRunJudgeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Optional. A bodyless POST grades every session without a verdict on each goal run's own judge.",
+        "properties": {
+          "sessionIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "string"
+            },
+            "description": "Grade only these sessions of the swarm run. Omit to grade every session without a verdict."
+          },
+          "model": {
+            "type": "string",
+            "description": "Judge model for these grades only. Omit for each goal run's own judge.",
+            "example": "anthropic/claude-sonnet-4.5"
+          },
+          "modelSelection": {
+            "$ref": "#/components/schemas/ModelSelection",
+            "description": "The judge's full selection. Must name `model` when both are sent."
+          }
+        }
+      },
+      "SwarmRunJudgeRequested": {
+        "type": "object",
+        "required": [
+          "swarmRunId",
+          "projectId",
+          "status"
+        ],
+        "properties": {
+          "swarmRunId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending"
+            ]
+          },
+          "skipped": {
+            "type": "array",
+            "description": "Only for named sessions: the ones left as they were.",
+            "items": {
+              "$ref": "#/components/schemas/SwarmRunJudgeSkip"
+            }
+          }
+        }
+      },
+      "SwarmRunJudgeSkip": {
+        "type": "object",
+        "required": [
+          "sessionId",
+          "reason"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "has_verdict",
+              "grading"
+            ],
+            "description": "`has_verdict`: the session has a completed grade. `grading`: one is running."
+          }
+        }
+      },
+      "SwarmJudgeRetry": {
+        "type": "object",
+        "description": "The one retry a grade got after its default judge failed with `judge_context_limit`, `judge_model_limits_unknown` or `judge_output_invalid`. `model` names the retry's model; `skipped` says why no retry call was made.",
+        "required": [
+          "fromModel",
+          "fromErrorCode"
+        ],
+        "properties": {
+          "fromModel": {
+            "type": "string"
+          },
+          "fromErrorCode": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "skipped": {
+            "type": "string",
+            "enum": [
+              "judge_picked",
+              "organization_keys",
+              "sponsored",
+              "no_eligible_model",
+              "spend_refused"
+            ]
+          }
+        }
+      },
+      "SessionGoalScore": {
+        "type": "object",
+        "description": "A session's goal-completion grade. Keys other than those listed are undocumented and may change.",
+        "additionalProperties": true,
+        "properties": {
+          "retry": {
+            "$ref": "#/components/schemas/SwarmJudgeRetry"
           }
         }
       },

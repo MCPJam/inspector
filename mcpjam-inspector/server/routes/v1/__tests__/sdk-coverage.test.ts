@@ -555,6 +555,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "post /projects/{projectId}/swarm-runs/{swarmRunId}/stop": "stopSwarmRun",
   "post /projects/{projectId}/swarm-runs/{swarmRunId}/resume":
     "resumeSwarmRun",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/judge":
+    "requestSwarmRunJudge",
   // The DEPRECATED `/waves` aliases, each on its own client method calling
   // its own old route.
   "get /projects/{projectId}/waves/{waveId}/insights": "getWaveInsights",

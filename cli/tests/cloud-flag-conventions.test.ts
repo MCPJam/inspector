@@ -50,6 +50,7 @@ const CLOUD_COMMAND_FILES = [
   "sessions-browser.ts",
   "sessions-export.ts",
   "skills.ts",
+  "swarm-run-judge.ts",
   "swarm-run-launch.ts",
   "swarms.ts",
   "trace-destinations.ts",

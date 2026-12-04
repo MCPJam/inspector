@@ -165,6 +165,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   launch_swarm_run: { command: "cloud swarms run" },
   stop_swarm_run: { command: "cloud swarms stop" },
   resume_swarm_run: { command: "cloud swarms resume" },
+  request_swarm_run_judge: { command: "cloud swarms judge" },
 
   // ── Capabilities ────────────────────────────────────────────────────────
   // Nested under projects: the answer is project-scoped (role, org betas,
