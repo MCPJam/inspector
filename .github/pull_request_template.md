@@ -89,3 +89,4 @@ flowchart LR
 - [ ] Under 800 changed lines of hand-written source, not counting tests (`npm run slop:size`), or labelled `large-pr` / `mechanical`.
 - [ ] No new `as any`, empty `catch`, `.catch(() => {})` or raw `console` on the server.
 - [ ] Comments say why the code is this way, not how it got here.
+- [ ] A user-visible `@mcpjam/sdk` change reaches Python: the driver protocol carries it, or `sdk/src/driver/exports.list` classifies it (`npm run exports:check -w @mcpjam/sdk`).
