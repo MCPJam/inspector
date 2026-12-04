@@ -7,7 +7,11 @@ export interface UpgradeRequestRecipient {
   name?: string | null;
 }
 
-export type UpgradeRequestAction = "upgrade" | "buyCredits";
+/**
+ * `arrangeCredits`: the organization is invoiced, so no plan or checkout sells
+ * it more credits and the owner has to ask MCPJam support for them.
+ */
+export type UpgradeRequestAction = "upgrade" | "buyCredits" | "arrangeCredits";
 
 /** What stopped the requester, in the upgrade request, by the wall they hit. */
 const UPGRADE_REQUEST_REASON: Record<UpgradeOrigin, string> = {
@@ -21,6 +25,13 @@ const UPGRADE_REQUEST_REASON: Record<UpgradeOrigin, string> = {
     "I'd like our organization on a paid MCPJam plan, so our credits roll over and we can top up when we run low.",
 };
 
+/** Ends "…with the steps to", under the request button. */
+const REQUEST_STEPS_LABEL: Record<UpgradeRequestAction, string> = {
+  upgrade: "upgrade",
+  buyCredits: "buy credits",
+  arrangeCredits: "arrange credits",
+};
+
 /**
  * Builds the owner-facing request. Exported so a test can assert the body
  * without reading it off a URL-encoded href by eye.
@@ -31,6 +42,8 @@ export function buildUpgradeRequestMail(params: {
   teamName: string;
   origin: UpgradeOrigin;
   requestAction?: UpgradeRequestAction;
+  /** The refusal's own recovery link, handed on so the owner can open it. */
+  link?: string;
 }): string | null {
   const {
     recipients,
@@ -38,6 +51,7 @@ export function buildUpgradeRequestMail(params: {
     teamName,
     origin,
     requestAction = "upgrade",
+    link,
   } = params;
   // Encoded per address, not over the joined list: a legal local part can
   // contain `#`, `?` or `%`, and raw those end the mailto path early — the
@@ -56,33 +70,44 @@ export function buildUpgradeRequestMail(params: {
 
   const firstName = recipients[0]?.name?.trim().split(/\s+/)[0];
   const greeting = firstName ? `Hi ${firstName},` : "Hi,";
-  const isCreditPurchase = requestAction === "buyCredits";
-  const blocked = isCreditPurchase
-    ? "Our organization has run out of MCPJam credits."
-    : UPGRADE_REQUEST_REASON[origin];
+  const blocked =
+    requestAction === "upgrade"
+      ? UPGRADE_REQUEST_REASON[origin]
+      : "Our organization has run out of MCPJam credits.";
 
-  const subject = isCreditPurchase
-    ? `Credit purchase request for ${organizationName}`
-    : `Upgrade request: MCPJam ${teamName} plan for ${organizationName}`;
-  const request = isCreditPurchase
-    ? `Could you buy more shared credits for ${organizationName} so we can continue testing before our included allowance renews?`
-    : `Could you upgrade ${organizationName} to the ${teamName} plan?`;
-  const steps = isCreditPurchase
-    ? [
-        "1. Open MCPJam, go to Organizations, then Billing.",
-        "2. Under Credits, click Buy credits.",
-        "3. Choose an amount and finish checkout with Stripe.",
-      ]
-    : [
-        "1. Open MCPJam, go to Organizations, then Billing.",
-        `2. Under the ${teamName} plan, pick Annual or Monthly.`,
-        "3. Click Upgrade and finish checkout with Stripe.",
-      ];
+  const subject = {
+    upgrade: `Upgrade request: MCPJam ${teamName} plan for ${organizationName}`,
+    buyCredits: `Credit purchase request for ${organizationName}`,
+    arrangeCredits: `Credit request for ${organizationName}`,
+  }[requestAction];
+  const request = {
+    upgrade: `Could you upgrade ${organizationName} to the ${teamName} plan?`,
+    buyCredits: `Could you buy more shared credits for ${organizationName} so we can continue testing before our included allowance renews?`,
+    arrangeCredits: `Could you ask MCPJam support to arrange more credits for ${organizationName}?`,
+  }[requestAction];
+  const steps = {
+    upgrade: [
+      "1. Open MCPJam, go to Organizations, then Billing.",
+      `2. Under the ${teamName} plan, pick Annual or Monthly.`,
+      "3. Click Upgrade and finish checkout with Stripe.",
+    ],
+    buyCredits: [
+      "1. Open MCPJam, go to Organizations, then Billing.",
+      "2. Under Credits, click Buy credits.",
+      "3. Choose an amount and finish checkout with Stripe.",
+    ],
+    // An invoiced organization has no checkout; MCPJam adds its credits.
+    arrangeCredits: [
+      "1. Email MCPJam support at founders@mcpjam.com.",
+      `2. Ask them to add credits to ${organizationName}.`,
+    ],
+  }[requestAction];
   const body = [
     greeting,
     "",
     blocked,
     request,
+    ...(link ? ["", `Here's the link: ${link}`] : []),
     "",
     "Here's how:",
     ...steps,
@@ -108,6 +133,7 @@ interface RequestUpgradeButtonProps {
   origin: UpgradeOrigin;
   limitKind: string;
   requestAction?: UpgradeRequestAction;
+  link?: string;
   organizationId?: string | null;
   engagementContext?: CreditEngagementContext;
 }
@@ -133,6 +159,7 @@ export function RequestUpgradeButton({
   origin,
   limitKind,
   requestAction = "upgrade",
+  link,
   organizationId,
   engagementContext,
 }: RequestUpgradeButtonProps) {
@@ -142,6 +169,7 @@ export function RequestUpgradeButton({
     teamName,
     origin,
     requestAction,
+    link,
   });
   if (!href) return null;
 
@@ -173,9 +201,7 @@ export function RequestUpgradeButton({
             });
           }}
         >
-          {requestAction === "buyCredits"
-            ? "Request credits"
-            : "Request upgrade"}
+          {requestAction === "upgrade" ? "Request upgrade" : "Request credits"}
         </a>
       </Button>
       <p className="text-xs text-muted-foreground">
@@ -183,8 +209,7 @@ export function RequestUpgradeButton({
         {extraCount > 0
           ? ` and ${extraCount} other owner${extraCount === 1 ? "" : "s"}`
           : ""}
-        , with the steps to{" "}
-        {requestAction === "buyCredits" ? "buy credits" : "upgrade"}.
+        , with the steps to {REQUEST_STEPS_LABEL[requestAction]}.
       </p>
     </div>
   );

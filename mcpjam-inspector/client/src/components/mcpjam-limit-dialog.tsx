@@ -31,6 +31,7 @@ import {
 import { ScenarioOwnerLimitDialogView } from "@/components/billing/ScenarioOwnerLimitDialogView";
 import { NativeHarnessLimitDialog } from "@/components/billing/NativeHarnessLimitDialog";
 import { track } from "@/lib/analytics";
+import { formatPlanName } from "@/lib/billing-entitlements";
 import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
 
 /** Preserve the backend's allowance period without guessing a reset time. */
@@ -62,15 +63,30 @@ function creditRecoveryControl(
   recovery: CreditRecovery,
 ): CreditRecoveryControl {
   if (recovery.action === "contact_support") return { kind: "contact_support" };
+  // `ask_admin` is an invoiced organization's refusal: its owner can't buy
+  // credits in the app and has to arrange them with support.
   if (recovery.action === "ask_admin") {
-    return { kind: "request_owner", requestAction: "buyCredits" };
+    return { kind: "request_owner", requestAction: "arrangeCredits" };
   }
   if (recovery.actor === "owner_or_admin") {
     if (recovery.action === "upgrade_plan") {
-      return { kind: "request_owner", requestAction: "upgrade" };
+      const plan = recovery.plan;
+      return {
+        kind: "request_owner",
+        requestAction: "upgrade",
+        link: recovery.url,
+        planName:
+          plan === "pro" || plan === "team" || plan === "enterprise"
+            ? formatPlanName(plan)
+            : undefined,
+      };
     }
     if (recovery.action === "buy_credits") {
-      return { kind: "request_owner", requestAction: "buyCredits" };
+      return {
+        kind: "request_owner",
+        requestAction: "buyCredits",
+        link: recovery.url,
+      };
     }
     // The request email can only ask for an upgrade or credits; the
     // description already gives the raise-budget link to pass on.
