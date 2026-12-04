@@ -91,7 +91,7 @@ export class LocalAutoApproveConsentRequiredError extends Error {
   constructor() { super("Allow commands without asking before turning Tool Approval off on this computer."); }
 }
 
-export async function setupLocalHarness(args: { bearer: string; projectId: string; workspaceGrantId?: string; waitForInstall?: boolean; harnessId?: SupportedLocalHarnessId; expect?: LocalHarnessConsentExpectations }) {
+export async function setupLocalHarness(args: { bearer: string; projectId: string; workspaceGrantId?: string; waitForInstall?: boolean; harnessId?: SupportedLocalHarnessId; expect?: LocalHarnessConsentExpectations; signal?: AbortSignal }) {
   const harnessId = args.harnessId ?? DEFAULT_LOCAL_HARNESS_ID;
   const actor = await verifyLocalHarnessMember(args.bearer, args.projectId, undefined, harnessId);
   const machineId = await getLocalMachineId();
@@ -116,29 +116,29 @@ export async function setupLocalHarness(args: { bearer: string; projectId: strin
     if (!workspace.ok) throw new Error(workspace.message);
     workspaceGrantId = workspace.grant.workspaceGrantId;
   }
-  // Persist intent before downloading so reload/restart can safely finish setup.
-  await authorizeLocalHarness({ userId: actor.userId, machineId, projectId: args.projectId, workspaceGrantId, harnessId });
-  // Setup is the user's explicit gesture: it never backs off the way a
-  // background readiness check does after a failed attempt.
-  return ensureLocalHarnessTarget({
+  const targetArgs = {
     bearer: args.bearer,
     projectId: args.projectId,
     waitForInstall: args.waitForInstall,
     workspaceGrantId,
     harnessId,
     scope: "attended",
+    // An explicit setup gesture bypasses background retry backoff.
     trigger: "gesture",
-    expect: args.expect,
-  });
+  } satisfies LocalHarnessTargetOptions;
+  if (args.expect) {
+    return resolveLocalHarnessTarget(targetArgs, { workspaceGrantId, expectations: args.expect, signal: args.signal });
+  }
+  // Add client and Evals can resume their default setup via durable authorization.
+  await authorizeLocalHarness({ userId: actor.userId, machineId, projectId: args.projectId, workspaceGrantId, harnessId });
+  return ensureLocalHarnessTarget(targetArgs);
 }
 
-export async function ensureLocalHarnessTarget(args: {
+interface LocalHarnessTargetOptions {
   bearer: string; projectId: string; scope: "attended" | "unattended";
   /** Folder just authorized by setup, or registered scratch space from a trusted scheduler. */
   workspaceGrantId?: string;
   waitForInstall?: boolean;
-  /** The first-time setup terms, including when readiness finishes that install. */
-  expect?: LocalHarnessConsentExpectations;
   requireToolApproval?: boolean;
   /** Verified once at the signed-in launch; only trusted schedulers pass this. */
   trustedActor?: LocalHarnessActor;
@@ -151,14 +151,24 @@ export async function ensureLocalHarnessTarget(args: {
   /** A chat turn: reuse the registration and grant an earlier turn minted for
    *  the same terms while the grant is good (`launch-credentials.ts`). */
   reuseCredentials?: boolean;
-}) {
+}
+
+export function ensureLocalHarnessTarget(args: LocalHarnessTargetOptions) {
+  return resolveLocalHarnessTarget(args);
+}
+
+async function resolveLocalHarnessTarget(
+  args: LocalHarnessTargetOptions,
+  setup?: { workspaceGrantId: string; expectations: LocalHarnessConsentExpectations; signal?: AbortSignal },
+) {
   const harnessId = args.harnessId ?? DEFAULT_LOCAL_HARNESS_ID;
   const name = harnessDisplayName(harnessId);
   const actor = await verifyLocalHarnessMember(args.bearer, args.projectId, args.trustedActor, harnessId);
   const machineId = await getLocalMachineId();
-  const authorization = await readLocalHarnessAuthorization(actor.userId, machineId, args.projectId, harnessId);
-  if (!authorization) throw new Error(`Set up ${name} from Add client to allow it to run on this computer`);
-  if (args.scope === "attended" && args.requireToolApproval === false && !authorization.autoApproveAcknowledgedAt) {
+  setup?.signal?.throwIfAborted();
+  const authorization = setup ? null : await readLocalHarnessAuthorization(actor.userId, machineId, args.projectId, harnessId);
+  if (!setup && !authorization) throw new Error(`Set up ${name} from Add client to allow it to run on this computer`);
+  if (args.scope === "attended" && args.requireToolApproval === false && !authorization?.autoApproveAcknowledgedAt) {
     throw new LocalAutoApproveConsentRequiredError();
   }
   noteRuntimeMetricsActor(actor.subject);
@@ -171,7 +181,7 @@ export async function ensureLocalHarnessTarget(args: {
   // previous one. A turn never waits on a download it does not need.
   let status = await readRuntimeInstallStatus({ harnessId });
   if (status.state === "ready") {
-    if (status.role === "permitted") {
+    if (status.role === "permitted" && !setup) {
       // Not awaited: the session goes ahead on the previous pack, and the
       // install (policy, revocation and backoff permitting) runs beside it.
       void startBackgroundRuntimeUpdate(harnessId).catch((error) =>
@@ -185,7 +195,7 @@ export async function ensureLocalHarnessTarget(args: {
     const installOptions = {
       harnessId,
       trigger: args.trigger ?? "readiness",
-      ...(args.expect && { expectedPack: { packVersion: args.expect.packVersion, treeDigest: args.expect.treeDigest } }),
+      ...(setup && { expectedPack: { packVersion: setup.expectations.packVersion, treeDigest: setup.expectations.treeDigest } }),
     } satisfies Parameters<typeof startRuntimeInstall>[0];
     if (args.waitForInstall === false) {
       const started = await startRuntimeInstall(installOptions);
@@ -201,8 +211,8 @@ export async function ensureLocalHarnessTarget(args: {
   });
   if (status.state === "revoked") throw new Error(status.message);
   if (status.state !== "ready") throw new Error(`${name} installation is ${status.state}. Retry setup when the runtime is available.`);
-  if (args.expect) {
-    const conflict = compareLocalHarnessConsent(args.expect, localHarnessConsentTerms(machineId, {
+  if (setup) {
+    const conflict = compareLocalHarnessConsent(setup.expectations, localHarnessConsentTerms(machineId, {
       packVersion: status.packVersion,
       treeDigest: status.digest,
     }));
@@ -215,7 +225,8 @@ export async function ensureLocalHarnessTarget(args: {
     runtimeRoot: status.runtimeRoot, platform,
   });
   if (!runtime.ok) throw new Error(runtime.message);
-  const workspaceGrantId = args.workspaceGrantId ?? authorization.workspaceGrantId;
+  const workspaceGrantId = setup?.workspaceGrantId ?? args.workspaceGrantId ?? authorization?.workspaceGrantId;
+  if (!workspaceGrantId) throw new Error(`Choose a folder to set up local ${name}`);
   const workspace = await resolveWorkspaceGrant(workspaceGrantId);
   if (!workspace.ok) throw new Error(workspace.message);
   const identity = await readLocalInstanceIdentity();
@@ -226,6 +237,7 @@ export async function ensureLocalHarnessTarget(args: {
     permissionProfile, policyVersion: LOCAL_HARNESS_POLICY_VERSION, scope: args.scope,
   };
   const reuse = args.reuseCredentials === true && !args.trustedActor;
+  setup?.signal?.throwIfAborted();
   const reused = reuse ? await reusableLaunchCredentials(binding, identity.publicKey) : null;
   let granted: MintedHarnessGrant;
   if (reused) {
@@ -245,6 +257,12 @@ export async function ensureLocalHarnessTarget(args: {
     }
     granted = await grantLocalHarnessConsent(binding, { ttlMs: args.scope === "attended" ? 15 * 60_000 : 12 * 60 * 60_000 });
     if (reuse && keyId !== null) rememberLaunchCredentials(binding, identity.publicKey, { keyId, grant: granted });
+  }
+  // A 202 or a failed verification leaves no new authorization for automatic
+  // readiness to pick up. Only a completed setup saves the user's choice.
+  if (setup) {
+    setup.signal?.throwIfAborted();
+    await authorizeLocalHarness({ userId: actor.userId, machineId, projectId: args.projectId, workspaceGrantId, harnessId });
   }
   const target = {
     kind: "local-native", machineId, workspaceGrantId, runtimeId: runtime.runtime.runtimeId,

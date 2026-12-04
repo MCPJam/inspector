@@ -163,9 +163,10 @@ for (const path of ["/setup", "/readiness"] as const) {
         (typeof body.workspaceGrantId !== "string" || body.workspaceGrantId.length === 0)) {
       return c.json({ error: "Choose a valid folder for setup." }, 400);
     }
-    const claims: unknown = body.expect;
+    const claims: unknown = path === "/setup" ? body.expect : undefined;
     const expectations = isLocalHarnessConsentExpectations(claims) ? claims : undefined;
-    if (!expectations && (claims !== undefined || (path === "/setup" && body.workspaceGrantId !== undefined))) {
+    if ((claims !== undefined && !expectations) ||
+        (path === "/setup" && body.workspaceGrantId !== undefined && !expectations)) {
       return c.json({ error: "Review and authorize local setup again." }, 400);
     }
     const harnessId = await requestHarnessId(c);
@@ -177,8 +178,9 @@ for (const path of ["/setup", "/readiness"] as const) {
             bearer, waitForInstall: false, projectId: body.projectId, harnessId,
             workspaceGrantId: body.workspaceGrantId,
             expect: expectations,
+            signal: c.req.raw.signal,
           })
-        : await ensureLocalHarnessTarget({ bearer, waitForInstall: false, projectId: body.projectId, scope: "attended", harnessId, expect: expectations });
+        : await ensureLocalHarnessTarget({ bearer, waitForInstall: false, projectId: body.projectId, scope: "attended", harnessId });
       const { grantToken, actingUserId: _user, ...target } = ready.target;
       return c.json({ state: "ready", target: { ...target, harnessId }, serverAuthorized: true, expiresAt: ready.expiresAt, grantId: ready.grantId, workspaceDisplayRoot: ready.workspaceDisplayRoot, runtime: ready.runtime, grantedAt: new Date().toISOString() });
     } catch (error) {

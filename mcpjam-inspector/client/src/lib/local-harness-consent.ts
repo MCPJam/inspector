@@ -735,9 +735,10 @@ export async function stopAllLocalHarnessSessions(): Promise<boolean> {
 /** Durable authorization lives on the server; this cache is only a launch credential. */
 export async function ensureLocalHarnessReady(projectId: string, setup = false, signal?: AbortSignal, onProgress?: (message: string) => void, harnessId: LocalHarnessClientId = DEFAULT_LOCAL_HARNESS_ID, workspaceGrantId?: string, expect?: LocalHarnessConsentExpectations): Promise<StoredLocalHarnessConsent> {
   const name = LOCAL_HARNESS_CLIENT_NAMES[harnessId];
+  signal?.throwIfAborted();
   const response = await authFetch(`/api/mcp/local-harness/${setup ? "setup" : "readiness"}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ projectId, ...(harnessId !== DEFAULT_LOCAL_HARNESS_ID ? { harnessId } : {}), ...(setup ? { accepted: true, workspaceGrantId } : {}), expect }),
+    body: JSON.stringify({ projectId, ...(harnessId !== DEFAULT_LOCAL_HARNESS_ID ? { harnessId } : {}), ...(setup ? { accepted: true, workspaceGrantId, expect } : {}) }),
     signal,
   });
   const result = await response.json();
@@ -759,7 +760,11 @@ export async function ensureLocalHarnessReady(projectId: string, setup = false, 
       if (!statusResponse.ok) throw new Error(`Could not check ${name} installation. Please retry.`);
       const status = await statusResponse.json();
       onProgress?.(status.state === "downloading" ? `Downloading ${name}: ${Math.round(status.percent ?? 0)}%` : `${name}: ${status.state}`);
-      if (status.state === "ready") return ensureLocalHarnessReady(projectId, false, signal, undefined, harnessId, undefined, expect);
+      // The explicit folder approval only becomes durable when the approved
+      // runtime is ready. Finish that same setup with the same terms.
+      if (status.state === "ready") {
+        return ensureLocalHarnessReady(projectId, setup && expect !== undefined, signal, undefined, harnessId, workspaceGrantId, expect);
+      }
       if (!["downloading", "verifying", "extracting", "installing"].includes(status.state)) throw new Error(status.message ?? `${name} installation was interrupted. Please retry.`);
     }
   }

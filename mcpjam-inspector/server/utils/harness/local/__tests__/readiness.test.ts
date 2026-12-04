@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   query: vi.fn(), actor: vi.fn(), authorization: vi.fn(), grant: vi.fn(), rollout: vi.fn(),
-  status: vi.fn(), install: vi.fn(), register: vi.fn(), rolloutAnswer: vi.fn(),
+  status: vi.fn(), install: vi.fn(), startInstall: vi.fn(), register: vi.fn(), rolloutAnswer: vi.fn(),
   workspace: vi.fn(async () => ({ ok: true, grant: { workspaceGrantId: "set-up-workspace" } })),
   resolveWorkspace: vi.fn(),
   authorize: vi.fn(),
@@ -20,7 +20,7 @@ vi.mock("../../../feature-flag-source.js", async (original) => ({
   ...await original<typeof import("../../../feature-flag-source.js")>(),
   resolveFeatureFlagSource: () => ({ kind: flagSource.kind, answers: {} }),
 }));
-vi.mock("../runtime-install.js", () => ({ expectedPackFor: () => ({ packVersion: "1", treeDigest: "sha256:verified" }), readRuntimeInstallStatus: mocks.status, installRuntimePack: mocks.install, startRuntimeInstall: vi.fn(), startBackgroundRuntimeUpdate: mocks.background, MANUAL_UPDATES_MESSAGE: "managed by your administrator", manifestWithExpectedBundleDigest: (value: unknown) => value }));
+vi.mock("../runtime-install.js", () => ({ expectedPackFor: () => ({ packVersion: "1", treeDigest: "sha256:verified" }), readRuntimeInstallStatus: mocks.status, installRuntimePack: mocks.install, startRuntimeInstall: mocks.startInstall, startBackgroundRuntimeUpdate: mocks.background, MANUAL_UPDATES_MESSAGE: "managed by your administrator", manifestWithExpectedBundleDigest: (value: unknown) => value }));
 vi.mock("../runtime-update-policy.js", () => ({ readLocalRuntimeUpdatePolicy: async () => ({ policy: mocks.policy(), source: null }) }));
 vi.mock("../runtime-identity.js", () => ({ resolveManagedBundle: async () => ({ ok: true, runtime: { runtimeId: "verified-runtime", adapterVersion: "1", digest: "sha256:verified" } }) }));
 vi.mock("../availability.js", () => ({ localHarnessManifestsForDevelopment: (value: unknown) => value }));
@@ -335,13 +335,38 @@ describe("a turn never waits on a download it does not need", () => {
     expect(mocks.grant).not.toHaveBeenCalled();
   });
 
-  it("does not mint readiness for a different pack after first-time setup installs", async () => {
-    mocks.status.mockResolvedValue({ state: "ready", runtimeRoot: "/runtime", packVersion: "2", digest: "sha256:new" });
-    await expect(ensureLocalHarnessTarget({
-      bearer: "session", projectId: "project", scope: "attended",
+  it("leaves no durable authorization to renew when the installed pack differs", async () => {
+    mocks.authorization.mockResolvedValue(null);
+    mocks.status.mockResolvedValue({ state: "absent", packVersion: "1" });
+    mocks.install.mockResolvedValue({ state: "ready", runtimeRoot: "/runtime", packVersion: "2", digest: "sha256:new" });
+    await expect(setupLocalHarness({
+      bearer: "session", projectId: "project", workspaceGrantId: "chosen-workspace",
       expect: localHarnessConsentTerms("machine", { packVersion: "1", treeDigest: "sha256:verified" }),
     })).rejects.toMatchObject({ changed: ["packVersion", "treeDigest"] });
+    expect(mocks.authorize).not.toHaveBeenCalled();
+    await expect(ensureLocalHarnessTarget({ bearer: "session", projectId: "project", scope: "attended" })).rejects.toThrow(/Add client/);
     expect(mocks.grant).not.toHaveBeenCalled();
+  });
+
+  it("waits for runtime readiness before completing the explicit folder authorization", async () => {
+    mocks.authorization.mockResolvedValue(null);
+    mocks.status.mockResolvedValue({ state: "absent", packVersion: "1" });
+    mocks.startInstall.mockResolvedValue({ kind: "started" });
+    const approved = localHarnessConsentTerms("machine", { packVersion: "1", treeDigest: "sha256:verified" });
+    const args = {
+      bearer: "session", projectId: "project", workspaceGrantId: "chosen-workspace",
+      waitForInstall: false, expect: approved,
+    };
+    await expect(setupLocalHarness(args)).rejects.toThrow(/Installing/);
+    expect(mocks.authorize).not.toHaveBeenCalled();
+    expect(mocks.grant).not.toHaveBeenCalled();
+    mocks.status.mockResolvedValue({ state: "ready", runtimeRoot: "/runtime", packVersion: "1", digest: "sha256:verified" });
+    const ready = await setupLocalHarness(args);
+    expect(ready.target.workspaceGrantId).toBe("chosen-workspace");
+    expect(mocks.authorize).toHaveBeenCalledExactlyOnceWith({
+      userId: "authkit:user", machineId: "machine", projectId: "project",
+      workspaceGrantId: "chosen-workspace", harnessId: "claude-code",
+    });
   });
 
   it("repairs a missing pack using the custom folder in the existing authorization", async () => {

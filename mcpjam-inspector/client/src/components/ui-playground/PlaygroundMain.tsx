@@ -5118,6 +5118,7 @@ export function PlaygroundMain({
         }
       }
       if (!convexProjectId || localHarnessPreparingRef.current) return false;
+      const signal = action === "setup" ? localHarness.beginSetup() : undefined;
       localHarnessPreparingRef.current = true;
       setLocalHarnessPreparing(true);
       try {
@@ -5126,14 +5127,16 @@ export function PlaygroundMain({
         await ensureLocalHarnessReady(
           convexProjectId,
           action === "setup",
-          undefined,
+          signal,
           undefined,
           localHarness.harnessId ?? "claude-code",
           setupApproval?.workspaceGrantId,
           setupApproval?.expect,
         );
+        if (signal?.aborted) return false;
         return action !== "send" || await localAutoApprove.ensure();
       } catch (error) {
+        if (signal?.aborted) return false;
         toast.error(
           error instanceof Error
             ? error.message
@@ -5153,6 +5156,7 @@ export function PlaygroundMain({
       localHarness.phase,
       localHarness.harnessId,
       localHarness.harnessName,
+      localHarness.beginSetup,
       localAutoApprove.ensure,
     ],
   );

@@ -63,6 +63,7 @@ const mockLocalHarness = vi.hoisted(() => ({
     authorize: vi.fn(async () => ({ ok: true, consent: {} })),
     revoke: vi.fn(async () => {}),
     resolveSendTarget: vi.fn(() => null),
+    beginSetup: () => new AbortController().signal,
   },
 }));
 const localControllerArgs = vi.hoisted(() => ({
@@ -1067,7 +1068,7 @@ describe("PlaygroundMain — local Claude Code", () => {
         expect(screen.getByTestId("local-harness-trust-folder")).toHaveTextContent(chosen.displayRoot);
         fireEvent.click(screen.getByRole("button", { name: "Install & allow" }));
         await waitFor(() =>
-          expect(ensureReadyMock).toHaveBeenCalledWith(expect.any(String), true, undefined, undefined, "claude-code", chosen.workspaceGrantId, {
+          expect(ensureReadyMock).toHaveBeenCalledWith(expect.any(String), true, expect.any(AbortSignal), undefined, "claude-code", chosen.workspaceGrantId, {
             machineId: "mach_1",
             packVersion: "3.4.0",
             treeDigest: "sha256:" + "a".repeat(64),
