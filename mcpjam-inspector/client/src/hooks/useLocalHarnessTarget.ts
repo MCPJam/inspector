@@ -320,6 +320,8 @@ export interface LocalHarnessControllerState {
   /** Only meaningful from a SUCCESSFUL availability response. */
   hostedAvailable: boolean | null;
 
+  /** A first-time setup belongs to the current member, project and client. */
+  beginSetup: () => AbortSignal;
   select: (target: HarnessExecutionTarget) => void;
   refresh: () => void;
   chooseWorkspace: (
