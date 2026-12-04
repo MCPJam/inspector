@@ -35,7 +35,6 @@ import { hasServiceCredential, isServiceCredentialUnavailableError, WORKOS_API_K
 import {
   evictExchangedApiKey,
   exchangeApiKey,
-  isTokenExchangeEnabled,
   type ApiKeyExchange,
 } from "../services/token-exchange.js";
 
@@ -248,10 +247,8 @@ export async function bearerAuthMiddleware(
   if (token.startsWith("sk_")) {
     const flooded = guardWorkosValidation(c, token);
     if (flooded) return flooded;
-    if (usesBackendEvalAdmission(c) || isTokenExchangeEnabled()) {
-      const handled = await authenticateApiKeyByExchange(c, next, token);
-      if (handled !== FALL_BACK_TO_LOCAL_VALIDATION) return handled;
-    }
+    const handled = await authenticateApiKeyByExchange(c, next, token);
+    if (handled !== FALL_BACK_TO_LOCAL_VALIDATION) return handled;
     // Request-local memoization: a single `/api/v1/...` call hits this
     // middleware AND `authorizeBatch`, both of which would otherwise
     // pay the ~200ms WorkOS validate cost. Cached per request only —

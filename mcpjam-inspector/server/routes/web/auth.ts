@@ -761,7 +761,7 @@ export interface ManagerCallerContext {
   /** Convex organization id scope for the delegated exchange. */
   mcpjamOrganizationId?: string;
   /**
-   * The backend's token for an exchanged `sk_` key (`MCPJAM_TOKEN_EXCHANGE`),
+   * The backend's token for an exchanged `sk_` key,
    * and when it expires. Sent instead of acting-as while it has 30 s left
    * (`usableExchangedBearer`). Callers synthesized for harness routes have
    * none and keep acting-as.

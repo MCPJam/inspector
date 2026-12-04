@@ -7,13 +7,12 @@
  * the key's organization, for at most 10 minutes. This server never picks the
  * user: it forwards the caller's own credential.
  *
- * Eval starts and iteration payments always request an exchange. Other API
- * routes opt in with `MCPJAM_TOKEN_EXCHANGE`. Older backends that do not
- * implement the exchange still use gateway validation.
+ * If an older backend has no exchange route, the gateway validates the key.
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { AgentSurface } from "../utils/agent-attribution.js";
+import { lookupWorkosKeyBinding } from "./workos-key-bindings.js";
 import { getInternalBackendConfig } from "./internal-backend.js";
 import {
   INSPECTOR_SERVICE_TOKEN_HEADER,
@@ -34,14 +33,6 @@ const gatewayAdmissionPolicy = z.object({
   apiRead: gatewayLimit,
   mcpOperation: gatewayLimit,
 });
-
-/** Whether `sk_` keys go through the exchange. Read per call, like `config.ts`. */
-export function isTokenExchangeEnabled(
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
-): boolean {
-  const value = env.MCPJAM_TOKEN_EXCHANGE?.trim().toLowerCase();
-  return value === "1" || value === "true" || value === "on";
-}
 
 export type ExchangedApiKey = {
   token: string;
@@ -97,9 +88,8 @@ export function evictExchangedApiKey(
 }
 
 /**
- * The token for this key: cached until a minute before it expires, else
- * exchanged once however many requests ask at the same moment. Refusals are
- * never cached, so a fixed key works on its next request. Throws
+ * Concurrent requests share one exchange or binding check. A cached token
+ * can be reused while its binding is live and it has a minute left. Throws
  * `ServiceCredentialUnavailableError` on a server without the service
  * credential, and an `Error` when the backend can't be reached or fails.
  */
@@ -108,21 +98,36 @@ export async function exchangeApiKey(
   surface: AgentSurface,
 ): Promise<ApiKeyExchange> {
   const key = cacheKey(apiKey, surface);
-  const cached = exchangedByDigest.get(key);
-  if (cached && cached.expiresAt - Date.now() > REFRESH_BEFORE_EXPIRY_MS) {
-    return { kind: "exchanged", value: cached };
-  }
   const inflight = inflightByDigest.get(key);
   if (inflight) return inflight;
-  const exchange = requestExchange(apiKey, surface)
+  const cached = exchangedByDigest.get(key);
+  const exchange = (
+    cached && cached.expiresAt - Date.now() > REFRESH_BEFORE_EXPIRY_MS
+      ? validateCachedBinding(cached)
+      : requestExchange(apiKey, surface)
+  )
     .then((result) => {
-      if (result.kind === "exchanged") exchangedByDigest.set(key, result.value);
-      else exchangedByDigest.delete(key);
+      if (result.kind !== "exchanged") exchangedByDigest.delete(key);
+      // Only a fresh exchange can restore a token evicted during a lookup.
+      else if (result.value !== cached) exchangedByDigest.set(key, result.value);
       return result;
     })
     .finally(() => inflightByDigest.delete(key));
   inflightByDigest.set(key, exchange);
   return exchange;
+}
+
+// Some routes finish in Inspector. Check the binding before they can use a
+// cached token, including when revocation happened on another replica.
+async function validateCachedBinding(cached: ExchangedApiKey): Promise<ApiKeyExchange> {
+  const binding = await lookupWorkosKeyBinding(cached.apiKeyId);
+  if (!binding || binding.mcpjamOrganizationId !== cached.organizationId) {
+    return { kind: "refused", status: 401, reason: "key_orphaned" };
+  }
+  if (binding.expiresAt != null && binding.expiresAt <= Date.now()) {
+    return { kind: "refused", status: 401, reason: "key_expired" };
+  }
+  return { kind: "exchanged", value: cached };
 }
 
 async function requestExchange(

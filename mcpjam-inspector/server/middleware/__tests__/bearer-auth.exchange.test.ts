@@ -1,8 +1,6 @@
 /**
- * The `sk_` branch with `MCPJAM_TOKEN_EXCHANGE`: the backend validates the
- * key and issues its token; this server sets the same identity as local
- * validation and sends that token instead of acting-as. Off, local validation
- * runs exactly as before (`bearer-auth.test.ts`).
+ * API keys use the backend token exchange. A backend without that route
+ * uses gateway validation, covered in bearer-auth.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
@@ -98,7 +96,6 @@ beforeEach(() => {
   resolveUserByExternalIdMock.mockReset();
   lookupWorkosKeyBindingMock.mockReset();
   resetWorkOSRateLimitForTests();
-  vi.stubEnv("MCPJAM_TOKEN_EXCHANGE", "on");
 });
 
 afterEach(() => {
@@ -109,7 +106,6 @@ describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
   it.each(["start-run", "pay-iteration"])(
     "uses backend admission for %s without a gateway switch",
     async (operation) => {
-      vi.stubEnv("MCPJAM_TOKEN_EXCHANGE", undefined);
       const path = `/api/v1/projects/default/eval-ingest/${operation}`;
       const app = new Hono();
       app.use("*", bearerAuthMiddleware);
@@ -183,8 +179,8 @@ describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
     expect(lookupWorkosKeyBindingMock).not.toHaveBeenCalled();
   });
 
-  it("validates locally, as before, when the switch is off", async () => {
-    vi.stubEnv("MCPJAM_TOKEN_EXCHANGE", "");
+  it("authenticates a valid key locally when the backend has no exchange route", async () => {
+    exchangeApiKeyMock.mockResolvedValue({ kind: "unsupported" });
     validateApiKeyMock.mockResolvedValue({
       apiKey: { id: "api_key_1", owner: { id: "user_workos_1" } },
     });
@@ -212,7 +208,7 @@ describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
         exchanged: null,
         convexBearer: "acting-as-jwt",
       });
-      expect(exchangeApiKeyMock).not.toHaveBeenCalled();
+      expect(exchangeApiKeyMock).toHaveBeenCalledWith(KEY, "rest");
       expect(validateApiKeyMock).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
@@ -265,6 +261,7 @@ describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
     });
     const res = await request();
     expect(res.status).toBe(403);
+    expect(validateApiKeyMock).not.toHaveBeenCalled();
     expect(await res.json()).toEqual({
       code: "FORBIDDEN",
       message: "This API key's user is not a member of its organization.",
@@ -302,6 +299,7 @@ describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
     );
     const res = await request();
     expect(res.status).toBe(500);
+    expect(validateApiKeyMock).not.toHaveBeenCalled();
     expect(await res.json()).toMatchObject({ code: "INTERNAL_ERROR" });
   });
 });
