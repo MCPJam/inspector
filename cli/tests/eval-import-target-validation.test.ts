@@ -537,4 +537,88 @@ describe("eval run --file --host checks the target the launch selects", () => {
       await fixture.close();
     }
   });
+
+  test("a first run checks the default client against the file's servers", async () => {
+    // No suite yet: the sync creates one whose environment `prod` runs the
+    // file's servers on the default client "MCPJam".
+    const fixture = await startFixture({
+      hosts: { MCPJam: [] },
+      environments: { prod: ["billing"] },
+      suiteEnvironments: { prod: "MCPJam" },
+      suiteListing: [],
+    });
+    try {
+      await withSuiteFile(promptOnly(SERVERS_BILLING), async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(runArgv(fixture.baseUrl, file, "--host", "MCPJam"), {
+            telemetry: telemetryDisabled,
+          })
+        );
+        assert.equal(run.result.exitCode, 0, run.stdout + run.stderr);
+        assert.equal(fixture.runBodies.length, 1);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("an environment is checked against the server group the sync moves it to", async () => {
+    // `prod` is attached on the disabled `billing`; the file now names the
+    // enabled `billing_v2`, which the sync makes `prod`'s group.
+    const fixture = await startFixture({
+      servers: [
+        { id: "srv_billing", name: "billing" },
+        { id: "srv_billing_v2", name: "billing_v2" },
+      ],
+      disabledServers: ["billing"],
+      hosts: { "Claude Desktop": [] },
+      environments: { prod: ["billing"] },
+      groupedEnvironments: ["prod"],
+      suiteEnvironments: { prod: "Claude Desktop" },
+    });
+    try {
+      await withSuiteFile(
+        promptOnly("  servers:\n    - name: billing_v2\n"),
+        async (file) => {
+          const run = await captureProcessOutput(() =>
+            main(runArgv(fixture.baseUrl, file, "--host", "Claude Desktop"), {
+              telemetry: telemetryDisabled,
+            })
+          );
+          assert.equal(run.result.exitCode, 0, run.stdout + run.stderr);
+          assert.equal(fixture.runBodies.length, 1);
+        }
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a suite deleted after the listing does not block a renamed file's run", async () => {
+    const fixture = await startFixture({
+      ...hostThroughEnvironment,
+      suiteListing: [
+        { id: "suite-file-1", name: "Old billing name" },
+        { id: "suite-gone", name: "Unrelated" },
+      ],
+    });
+    try {
+      await withSuiteFile(promptOnly(SERVERS_BILLING), async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(runArgv(fixture.baseUrl, file, "--host", "Claude Desktop"), {
+            telemetry: telemetryDisabled,
+          })
+        );
+        assert.equal(run.result.exitCode, 0, run.stdout + run.stderr);
+        assert.ok(
+          fixture.requests.includes(
+            "GET /api/v1/projects/proj-alpha/eval-suites/suite-gone"
+          )
+        );
+        assert.equal(fixture.runBodies.length, 1);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
 });

@@ -97,6 +97,18 @@ export type FixtureOptions = {
    */
   suiteEnvironments?: Record<string, string>;
   /**
+   * Environment names whose servers are a server group, so the resolve
+   * reports them as `selectedServerIds` rather than as plugin servers.
+   */
+  groupedEnvironments?: readonly string[];
+  /**
+   * The project's suite listing. Defaults to the file's suite under its own
+   * name; `[]` is a file that has not been synced yet, whose suite is listed
+   * once the sync creates it. A listed id other than `suite-file-1` answers
+   * its detail read with 404.
+   */
+  suiteListing?: Array<{ id: string; name: string }>;
+  /**
    * Host name → the server NAMES its own config pins.
    *
    * A host runs against its own configured set, never the file's — so a host
@@ -374,16 +386,33 @@ export async function startFixture(
         (serverName) =>
           options.storedServerIds?.[serverName] ?? serverId(serverName)
       );
+      const ownServerIds = (environments[name] ?? []).map(serverId);
+      if (options.groupedEnvironments?.includes(name)) {
+        json({
+          environment: { id: environmentId, name, revision: 1 },
+          hostId: "host_1",
+          hostName: "Claude Desktop",
+          hostConfigId: "hc_1",
+          serverAttachmentId: `group_${name}`,
+          selectedServerIds: ownServerIds,
+          effectiveServerIds: ownServerIds,
+          pluginVersions: [],
+          servers: (environments[name] ?? []).map((serverName) => ({
+            serverId: serverId(serverName),
+            name: serverName,
+          })),
+        });
+        return;
+      }
       // With no server group, the environment's own servers are its plugin
       // servers, appended after the host config's.
-      const pluginServerIds = (environments[name] ?? []).map(serverId);
       json({
         environment: { id: environmentId, name, revision: 1 },
         hostId: "host_1",
         hostName: "Claude Desktop",
         hostConfigId: "hc_1",
         selectedServerIds: hostDefaults,
-        effectiveServerIds: [...hostDefaults, ...pluginServerIds],
+        effectiveServerIds: [...hostDefaults, ...ownServerIds],
         pluginVersions: [],
         servers: [
           ...(options.environmentHostDefaults?.[name] ?? []),
@@ -498,19 +527,21 @@ export async function startFixture(
       url.pathname === "/api/v1/projects/proj-alpha/eval-suites" &&
       method === "GET"
     ) {
+      const fileSuite = { id: "suite-file-1", name: "Billing smoke" };
+      const listing = options.suiteListing ?? [fileSuite];
+      const synced =
+        fromFileBodies.length > 0 &&
+        !listing.some((suite) => suite.id === fileSuite.id);
       json({
-        items: [
-          {
-            id: "suite-file-1",
-            name: "Billing smoke",
-            projectId: "proj-alpha",
-            createdAt: 1,
-            updatedAt: 2,
-            latestRun: null,
-            totals: { passed: 0, failed: 0, runs: 0 },
-            passRateTrend: [],
-          },
-        ],
+        items: [...listing, ...(synced ? [fileSuite] : [])].map((suite) => ({
+          ...suite,
+          projectId: "proj-alpha",
+          createdAt: 1,
+          updatedAt: 2,
+          latestRun: null,
+          totals: { passed: 0, failed: 0, runs: 0 },
+          passRateTrend: [],
+        })),
       });
       return;
     }
