@@ -9,6 +9,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { UsageBreakdown } from "@/hooks/useUsageInsights";
+import { AppRouteReactContext } from "@/lib/app-route-context";
 import type {
   JourneySessionRow,
   SwarmOverview,
@@ -49,6 +50,11 @@ import {
 
 vi.mock("@/hooks/use-available-models", () => ({
   useAvailableModels: () => ({ availableModels: [] }),
+}));
+
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  HOSTED_MODE: true,
 }));
 
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
@@ -972,12 +978,27 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
   });
 
   it("copies the share URL", async () => {
-    renderTab("run-2b");
+    const projectId = "projectsource1234";
+    render(
+      <AppRouteReactContext.Provider
+        value={{
+          activeProject: { sharedProjectId: projectId, name: "Test project" },
+          isAuthenticated: true,
+          workOsUser: { id: "user" },
+        }}
+      >
+        <SwarmsTab projectId={projectId} isAuthenticated swarmId="run-2b" />
+      </AppRouteReactContext.Provider>,
+    );
     await screen.findByTestId("swarm-run-detail");
 
     fireEvent.click(screen.getByTestId("swarm-run-detail-share"));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
+    expect(
+      await screen.findByRole("button", { name: "Link copied" }),
+    ).toBeVisible();
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      "https://app.test/swarms/run-2b?tab=findings"
+      `${window.location.origin}/p/${projectId}/swarms/sr_wave?tab=findings`,
     );
   });
 
@@ -1184,7 +1205,7 @@ describe("Overview — empty and loading states", () => {
 
 describe("Swarm header chrome", () => {
   const HEADLINE =
-    "Simulated users try your server in each client and show you how it performs.";
+    "Design synthetic testing agents with unique personas and goals, then run automated user journeys to see how users actually interact with your MCP server.";
 
   it("keeps tabs inline and shows the headline on the empty state", async () => {
     personasData = [];

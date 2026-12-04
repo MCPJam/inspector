@@ -1546,7 +1546,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_DEPLOYS_BOT_TOKEN }}
           SLACK_CHANNEL: ${{ vars.SLACK_DEPLOYS_CHANNEL || 'C0BF4A8A1QQ' }}
-          NAME: ${{ needs.preflight.outputs.release_tag || inputs.versions || 'packages' }}
+          NAME: ${{ needs.preflight.outputs.release_tag || inputs.versions || (needs.preflight.outputs.publish_python == 'true' && 'Python SDK' || 'packages') }}
           RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
           BACKEND: ${{ inputs.deploy_backend_prod }}
           WEBAPP: ${{ inputs.deploy_webapp }}
@@ -1624,10 +1624,12 @@ jobs:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_DEPLOYS_BOT_TOKEN }}
           SLACK_CHANNEL: ${{ vars.SLACK_DEPLOYS_CHANNEL || 'C0BF4A8A1QQ' }}
           SLACK_TS: ${{ needs.announce-start.outputs.slack_ts }}
-          KIND: ${{ needs.announce-start.outputs.kind || format('Release {0}', needs.preflight.outputs.release_tag || inputs.versions || 'packages') }}
-          NAME: ${{ needs.preflight.outputs.release_tag || inputs.versions || 'packages' }}
+          KIND: ${{ needs.announce-start.outputs.kind || format('Release {0}', needs.preflight.outputs.release_tag || inputs.versions || (needs.preflight.outputs.publish_python == 'true' && 'Python SDK' || 'packages')) }}
+          NAME: ${{ needs.preflight.outputs.release_tag || inputs.versions || (needs.preflight.outputs.publish_python == 'true' && 'Python SDK' || 'packages') }}
           STARTED_AT: ${{ needs.announce-start.outputs.started_at }}
           FINALIZE: ${{ needs.finalize.result }}
+          PUBLISH_PYTHON: ${{ needs.preflight.outputs.publish_python }}
+          PYTHON: ${{ needs.publish-python.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -uo pipefail
@@ -1640,7 +1642,8 @@ jobs:
             text="⚠️ *$KIND* ended (${mins}m), job results unreadable · <$RUN_URL|run>"
           elif [ -n "$failed" ]; then
             text="❌ *$KIND* failed (${mins}m) at $failed · <$RUN_URL|run>"
-          elif [ "$FINALIZE" = success ]; then
+          # A Python-only run skips `finalize`; its upload succeeding is the release.
+          elif [ "$FINALIZE" = success ] || { [ "$FINALIZE" = skipped ] && [ "$PUBLISH_PYTHON" = true ] && [ "$PYTHON" = success ]; }; then
             text="✅ *$KIND* done (${mins}m) · <$RUN_URL|run>"
           else
             text="⚪ *$KIND* stopped (${mins}m) · <$RUN_URL|run>"

@@ -28,9 +28,15 @@ const {
   managerConfigsMock,
   disconnectAllServersMock,
   delegatedBearer,
+  backgroundBearer,
 } = vi.hoisted(() => ({
   // Set by a test to stand in for the delegated JWT an `sk_` key exchanges to.
   delegatedBearer: { value: undefined as string | undefined },
+  // Set by a test to stand in for the token a hosted run refreshes to.
+  backgroundBearer: {
+    refresh: undefined as (() => Promise<string>) | undefined,
+    lastArgs: undefined as unknown[] | undefined,
+  },
   environmentQueryMock: vi.fn(),
   runEvalsWithManagerMock: vi.fn(),
   prepareEvalRunMock: vi.fn(),
@@ -67,6 +73,15 @@ vi.mock("../../../utils/v1-convex-token.js", async () => {
     getConvexBearerForRequest: async (
       ...args: Parameters<typeof actual.getConvexBearerForRequest>
     ) => delegatedBearer.value ?? actual.getConvexBearerForRequest(...args),
+    getBackgroundRunBearerForRequest: async (
+      ...args: Parameters<typeof actual.getBackgroundRunBearerForRequest>
+    ) => {
+      backgroundBearer.lastArgs = args;
+      return (
+        backgroundBearer.refresh ??
+        actual.getBackgroundRunBearerForRequest(...args)
+      );
+    },
   };
 });
 
@@ -364,7 +379,10 @@ describe("web routes — evals", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     delegatedBearer.value = undefined;
+    backgroundBearer.refresh = undefined;
+    backgroundBearer.lastArgs = undefined;
     if (testGuestKeyDir) {
       rmSync(testGuestKeyDir, { recursive: true, force: true });
       testGuestKeyDir = null;
@@ -555,6 +573,43 @@ describe("web routes — evals", () => {
         "io.modelcontextprotocol/enterprise-managed-authorization"
       ],
     ).toBeDefined();
+  });
+
+  it("gives a hosted run a token that keeps refreshing after the request ends", async () => {
+    // The browser's access token lives minutes; a run that kept it lost its
+    // heartbeat partway through ("Worker heartbeat lost").
+    backgroundBearer.refresh = vi.fn(async () => "refreshed-jwt");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "service-token");
+    let executed!: () => void;
+    const finished = new Promise<void>((resolve) => {
+      executed = resolve;
+    });
+    prepareEvalRunMock.mockResolvedValueOnce({
+      suiteId: "suite-1",
+      runId: "run-1",
+      caseUpsert: { committed: [], failed: [] },
+      recorder: { finalize: vi.fn() },
+      execute: vi.fn(() => finished),
+    });
+
+    const { app, token } = createEvalsTestApp();
+    await postJson(app, "/api/web/evals/run", runSuiteBody, token);
+
+    const bearer = prepareEvalRunMock.mock.calls.at(-1)?.[1]
+      ?.convexAuthToken as { current(): string; stop(): void };
+    expect(typeof bearer).toBe("object");
+    expect(backgroundBearer.lastArgs?.[2]).toMatchObject({
+      requireFreshSessionOnUse: true,
+      retryWhenSessionListUnavailable: true,
+    });
+    await vi.waitFor(() => expect(bearer.current()).toBe("refreshed-jwt"));
+    expect(backgroundBearer.refresh).toHaveBeenCalled();
+
+    // The run's end stops the refresh. A short wait on the call count passes
+    // even when the route never calls stop.
+    const stop = vi.spyOn(bearer, "stop");
+    executed();
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
   });
 
   it("carries a frozen run's mode to the run start, and refuses an unknown one", async () => {
