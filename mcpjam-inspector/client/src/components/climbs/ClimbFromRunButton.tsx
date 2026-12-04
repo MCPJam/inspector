@@ -20,18 +20,25 @@ import {
 import { useProjectServers } from "@/hooks/useProjects";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
+import { convexErrMessage } from "@/lib/convex-error";
 import { toast } from "@/lib/toast";
 import { startClimb } from "./climb-api";
 
 export type ClimbServerOption = { id: string; name: string; isMock?: boolean };
 
-/** The button for a run page: shown only with climbs on, over the project's servers. */
+/**
+ * The button for a run page: shown only with climbs on. It offers the
+ * project's servers the run used, found by name in the run's snapshot, or
+ * every project server when the run recorded none.
+ */
 export function ClimbFromRunAction({
   projectId,
   runId,
+  serverNames,
 }: {
   projectId: string | undefined;
   runId: string;
+  serverNames?: string[];
 }) {
   const enabled = useFeatureFlagEnabled("climbs-enabled") === true;
   const { isAuthenticated } = useConvexAuth();
@@ -44,11 +51,13 @@ export function ClimbFromRunAction({
     <ClimbFromRunButton
       projectId={projectId}
       runId={runId}
-      serverOptions={servers.map((s) => ({
-        id: s._id,
-        name: s.name,
-        isMock: s.lifecycleScope === "mock",
-      }))}
+      serverOptions={servers
+        .filter((s) => !serverNames?.length || serverNames.includes(s.name))
+        .map((s) => ({
+          id: s._id,
+          name: s.name,
+          isMock: s.lifecycleScope === "mock",
+        }))}
     />
   );
 }
@@ -79,8 +88,9 @@ export function ClimbFromRunButton({
       const climbId = await start({ baselineRunId: runId, serverId });
       setOpen(false);
       navigate(`/climbs/${climbId}`);
-    } catch {
-      toast.error("Could not start the climb. Check that the run finished, then try again.");
+    } catch (error) {
+      // The backend says which check failed and what to pick instead.
+      toast.error(convexErrMessage(error, "Could not start the climb. Try again."));
     } finally {
       setBusy(false);
     }

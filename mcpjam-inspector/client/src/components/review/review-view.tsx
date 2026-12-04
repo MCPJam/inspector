@@ -31,9 +31,12 @@ type Step = "queue" | "sort" | "result";
 export function ReviewView({
   runId,
   projectId,
+  serverNames,
 }: {
   runId: string;
   projectId?: string;
+  /** The names of the servers the run used, so Climb offers only those. */
+  serverNames?: string[];
 }) {
   return (
     <ErrorBoundary
@@ -52,7 +55,7 @@ export function ReviewView({
         </div>
       )}
     >
-      <ReviewBody runId={runId} projectId={projectId} />
+      <ReviewBody runId={runId} projectId={projectId} serverNames={serverNames} />
     </ErrorBoundary>
   );
 }
@@ -60,9 +63,11 @@ export function ReviewView({
 function ReviewBody({
   runId,
   projectId,
+  serverNames,
 }: {
   runId: string;
   projectId?: string;
+  serverNames?: string[];
 }) {
   const run = useMemo(() => ({ runKind: "eval" as const, runId }), [runId]);
   const queue = useQuery(getQueue, { runId });
@@ -230,6 +235,7 @@ function ReviewBody({
         onBackToSort={() => setStep("sort")}
         projectId={projectId}
         runId={runId}
+        serverNames={serverNames}
       />
     ) : (
       <>

@@ -18,6 +18,7 @@ vi.mock("@/lib/toast", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 import { ClimbList } from "../ClimbList";
 import { ClimbPage } from "../ClimbPage";
+import { reasonSentence } from "../climb-format";
 
 const climb: ClimbDoc = {
   _id: "c1",
@@ -165,6 +166,24 @@ describe("ClimbPage", () => {
         verdict,
       }),
     );
+  });
+
+  it("describes every reason the keep rule can give", () => {
+    const unknown = reasonSentence("not_a_reason");
+    for (const code of [
+      "kept_aim_better",
+      "aim_did_not_move",
+      "aim_worse",
+      "other_target_worse",
+      "drifted_from_baseline",
+      "run_not_completed",
+      "lost_iterations",
+      "not_comparable",
+      "run_did_not_finish",
+      "baseline_recorded",
+    ]) {
+      expect(reasonSentence(code)).not.toBe(unknown);
+    }
   });
 
   it("stops the climb", () => {

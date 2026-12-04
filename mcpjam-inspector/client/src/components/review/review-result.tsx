@@ -11,12 +11,14 @@ export function ResultStep({
   onBackToSort,
   projectId,
   runId,
+  serverNames,
 }: {
   cards: SortCard[];
   noteCount: number;
   onBackToSort: () => void;
   projectId?: string;
   runId: string;
+  serverNames?: string[];
 }) {
   const accepted = cards.filter((c) => c.status === "accepted");
   const dismissed = cards.filter((c) => c.status === "dismissed");
@@ -71,7 +73,7 @@ export function ResultStep({
           <Button variant="outline" size="sm" onClick={onBackToSort}>
             <ArrowLeft /> Back to sorting
           </Button>
-          <ClimbFromRunAction projectId={projectId} runId={runId} />
+          <ClimbFromRunAction projectId={projectId} runId={runId} serverNames={serverNames} />
         </div>
       </div>
     </div>

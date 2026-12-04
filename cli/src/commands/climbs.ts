@@ -84,7 +84,7 @@ export function registerClimbsCommands(cloud: Command): void {
         .requiredOption("--mock <id-or-name>", "The mock server holding the change")
         .requiredOption("--summary <text>", "What changed in the mock (up to 500 characters)")
         .option("--aim <key>", "The target key the change should move (required for a change round)")
-        .option("--mock-version <n>", "The mock version to run (default: its head)")
+        .option("--mock-version <n>", "The mock's current version, checked before the run, since a round runs the mock as it is now")
         .option("--baseline", "Run the mock unchanged to measure noise")
     ),
     submitClimbRoundOperation,

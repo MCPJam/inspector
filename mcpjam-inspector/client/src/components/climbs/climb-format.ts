@@ -49,6 +49,8 @@ const REASONS: Record<string, string> = {
     "The target this round aimed at got better by more than the noise.",
   aim_did_not_move:
     "The target this round aimed at did not move beyond the noise, so the change was reverted.",
+  aim_worse:
+    "The target this round aimed at got worse by more than the noise, so the change was reverted.",
   other_target_worse:
     "Another watched target got worse, so the change was reverted.",
   drifted_from_baseline:
