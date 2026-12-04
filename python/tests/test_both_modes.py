@@ -58,7 +58,7 @@ async def test_eval_test_and_suite_run(api: Api, fixtures: dict[str, str]) -> No
     single = await api.new("EvalTest", {"id": "once", "name": "once", "execute": execute})
     assert (await api.call(single.run, runner, {"iterations": 1}))["successes"] == 1
     suite = await api.new("EvalSuite", {"name": f"both-modes-{api.mode}"})
-    await api.call(suite.add, await api.new("EvalTest", {"id": "twice", "name": "twice", "execute": execute}))
+    suite.add(await api.new("EvalTest", {"id": "twice", "name": "twice", "execute": execute}))
     result = await api.call(suite.run, runner, {"iterations": 2, "concurrency": 2})
     assert result["aggregate"]["successes"] == 2
     assert texts == ["confirmed"] * 3
@@ -142,6 +142,19 @@ async def test_an_error_result_converts_to_an_eval_result(api: Api) -> None:
     assert result.has_error() and result.get_error() == "boom"
     converted = await api.call(result.to_eval_result)
     assert converted["passed"] is False
+
+
+async def test_to_eval_result_options_take_snake_case_and_drop_none(api: Api, fixtures: dict[str, str]) -> None:
+    manager = await connected(api, fixtures)
+    runner = await api.new("HostRunner", runner_config(fixtures, await api.call(manager.get_tools), manager))
+    result = await api.call(runner.run, "please confirm")
+    options = {"case_id": "c_x", "passed": False, "query": None, "is_negative_test": True}
+    converted = await api.call(result.to_eval_result, options)
+    assert converted["caseId"] == "c_x"
+    assert converted["passed"] is False
+    assert converted["query"] == "please confirm"
+    assert converted["isNegativeTest"] is True
+    await api.call(manager.disconnect_all_servers)
 
 
 async def test_engine_functions(api: Api) -> None:

@@ -47,14 +47,24 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Logging Set Level",
     description: "Server accepts logging/setLevel requests.",
   },
+  "logging-capability-declared": {
+    title: "Logging capability declared",
+    description:
+      "Servers that send log messages must declare the logging capability.",
+  },
   "completion-complete": {
     title: "Completion Complete",
     description: "Server responds to completion/complete requests.",
   },
+  "completions-capability-declared": {
+    title: "Completions Capability Declared",
+    description:
+      "Servers that support completions must declare the completions capability.",
+  },
   "capabilities-consistent": {
     title: "Capabilities Consistent",
     description:
-      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing, and on 2026-07-28 a declared listing answers.",
+      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
   },
   "tools-list": {
     title: "Tools List",
@@ -84,14 +94,9 @@ export const PROTOCOL_CHECK_CATALOG = {
       "Server answers an unrecognized method name with the JSON-RPC Method not found error (-32601), and with HTTP 404 on 2026-07-28.",
   },
   "localhost-host-rebinding-rejected": {
-    title: "Reject Evil Host Header",
+    title: "Reject Invalid Origin",
     description:
-      "Local servers reject initialize requests with a non-localhost Host/Origin header.",
-  },
-  "localhost-host-valid-accepted": {
-    title: "Accept Valid Local Host Header",
-    description:
-      "Local servers accept initialize requests with a valid localhost Host/Origin header.",
+      "Checks whether the server rejects an untrusted Origin.",
   },
   "server-sse-polling-session": {
     title: "SSE Polling Session",
@@ -131,9 +136,15 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "server/discover returns the supported protocol versions, capabilities, and server identity.",
   },
+  "modern-declared-list-answered": {
+    title: "Declared Lists Answered",
+    description:
+      "A server that declares tools, prompts or resources answers that list call with the list.",
+  },
   "modern-result-type-present": {
     title: "Modern Result Type",
-    description: "Every modern result carries the wire member resultType.",
+    description:
+      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",
@@ -233,11 +244,6 @@ export const PROTOCOL_CHECK_CATALOG = {
 
 /** MCP Apps suite. Keys follow `MCP_APPS_CHECK_IDS` order. */
 export const APPS_CHECK_CATALOG = {
-  "ui-tools-present": {
-    title: "UI Tools Present",
-    description:
-      "At least one tool advertises MCP Apps UI metadata through _meta.ui.resourceUri or the deprecated ui/resourceUri field.",
-  },
   "ui-tool-metadata-valid": {
     title: "UI Tool Metadata Valid",
     description:
@@ -325,7 +331,7 @@ export const TASKS_CHECK_CATALOG = {
   "tasks-ttl-integer-shape": {
     title: "TTL And Poll Interval Are Integers",
     description:
-      "ttlMs and pollIntervalMs are integer milliseconds, as the extension's Task interface states.",
+      "The task's TTL and poll interval are integer milliseconds, as each wire's schema types them: ttl and pollInterval on 2025-11-25, ttlMs and pollIntervalMs on the extension.",
   },
   "tasks-undeclared-capability-names-requirements": {
     title: "Undeclared Capability Error Names What Is Missing",

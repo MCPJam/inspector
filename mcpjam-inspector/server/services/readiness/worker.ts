@@ -69,7 +69,9 @@ import {
   type ReadinessPublisher,
 } from "./runner.js";
 import { requestTestArgumentDrafts } from "./test-argument-drafts.js";
-import { runDirectoryTestPlan } from "./test-plan-run.js";
+import { saveRehearsalMedia } from "./rehearsal-media.js";
+import type { RehearsalCollection } from "./emulator-rehearsal.js";
+import { runDirectoryTestPlan, type DirectoryToolTestReport } from "./test-plan-run.js";
 import {
   ReadinessPackageUnreadableError,
   readRunPackage,
@@ -85,6 +87,7 @@ import {
   redactConformanceReportForSharing,
   type DirectoryFeatureClaim,
   type DirectoryReviewerIdentityEvidence,
+  type DirectoryReviewerPathEvidence,
   type DirectoryFlow,
   type DirectoryLazyAuthProbeConfig,
   type OpenAISubmissionMode,
@@ -132,6 +135,7 @@ export interface ExecuteHostedReadinessOptions {
    * takes no attempt, so the run joins it before anything dials.
    */
   reviewerAttemptId?: string;
+  saveRehearsalMedia?: typeof saveRehearsalMedia;
   /**
    * Rehearses the reviewer's sign-in on the attempt the run joined, before
    * grading. The routes inject the live rehearsal, so a run without one, and
@@ -525,8 +529,41 @@ export async function executeHostedReadinessRun(
       ? await readRunPackage(lease)
       : undefined;
     const reviewer = await reviewerFor(options, signIn);
+    const saveMedia = options.saveRehearsalMedia ?? saveRehearsalMedia;
+    const emulator: RehearsalCollection = { ...(signIn?.kind === "connected" && options.reviewerAttemptId && { reviewerAttemptId: options.reviewerAttemptId }), marketplace: options.publisher === "claude" ? "claude" : "openai", widgets: [], saveMedia: (caseId, media) => saveMedia(lease, caseId, media, controller.signal) };
+    let toolTests: DirectoryToolTestReport | undefined;
+    const runTests = async (reviewerPath?: DirectoryReviewerPathEvidence) => {
+      toolTests = options.submissionId
+      ? await runDirectoryTestPlan({
+          lease,
+          ...(options.publisher !== "muse" && { emulator }),
+          target: options.target,
+          fetchFn: options.fetchFn,
+          // As the reviewer checks: the reviewer account, never `mcpHeaders`,
+          // and not at all once its identity check names someone else.
+          // With no sign-in, as a directory's reviewer: with no credential,
+          // and with no reviewer account's fixtures or identity either.
+          ...(directoryDeclaresNoSignIn(submission?.answers ?? [])
+            ? { reviewer: NO_SIGN_IN }
+            : {
+                reviewer,
+                fixtures: reviewerPath?.fixtures,
+                identity: reviewerPath?.identity,
+              }),
+          signal: controller.signal,
+          deadlineAt: startedAtMs + RUN_DEADLINE_MS,
+          // The same opt-in: drafting sends the tools' text to a model.
+          requestDrafts: options.includeLlmObservations
+            ? (request) => requestTestArgumentDrafts(lease, request)
+            : undefined,
+        })
+      : undefined;
+
+      return emulator.widgets;
+    };
     const { result, reviewerPath } = await runDirectoryReadiness({
       publisher: options.publisher,
+      observeWidgets: runTests,
       target: options.target,
       submissionMode: options.submissionMode,
       mcpHeaders: options.mcpHeaders,
@@ -559,31 +596,7 @@ export async function executeHostedReadinessRun(
         : undefined,
     });
 
-    // Test plans belong to submissions, so only a submission run has one.
-    const toolTests = options.submissionId
-      ? await runDirectoryTestPlan({
-          lease,
-          target: options.target,
-          fetchFn: options.fetchFn,
-          // As the reviewer checks: the reviewer account, never `mcpHeaders`,
-          // and not at all once its identity check names someone else.
-          // With no sign-in, as a directory's reviewer: with no credential,
-          // and with no reviewer account's fixtures or identity either.
-          ...(directoryDeclaresNoSignIn(submission?.answers ?? [])
-            ? { reviewer: NO_SIGN_IN }
-            : {
-                reviewer,
-                fixtures: reviewerPath?.fixtures,
-                identity: reviewerPath?.identity,
-              }),
-          signal: controller.signal,
-          deadlineAt: startedAtMs + RUN_DEADLINE_MS,
-          // The same opt-in: drafting sends the tools' text to a model.
-          requestDrafts: options.includeLlmObservations
-            ? (request) => requestTestArgumentDrafts(lease, request)
-            : undefined,
-        })
-      : undefined;
+    if (options.publisher !== "openai") await runTests(reviewerPath);
 
     if (signIn?.kind === "connected" && options.reviewerAttemptId) {
       await endAttempt(
@@ -635,6 +648,7 @@ export async function executeHostedReadinessRun(
         ...(runPackage ? { gradedPluginVersion: runPackage.version } : {}),
         // Redacted where it is built, so the plan issues' codes stay readable.
         ...(toolTests ? { toolTests } : {}),
+        ...(emulator.selected ? { publishingRehearsal: emulator.selected } : {}),
       },
     );
 

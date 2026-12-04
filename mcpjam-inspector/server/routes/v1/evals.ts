@@ -149,6 +149,7 @@ import {
   evalStageAnalyticsSchema,
   evalSuiteFileCaseImportSchema,
   evalExecutionBudgetsSchema,
+  evalRunModeSchema,
   IMPORT_MAPPING_STATUSES,
   inputAnswersSchema,
   toolApprovalsSchema,
@@ -4896,7 +4897,8 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
         servers: launched.servers,
         environment: launched.environment,
         // Echoed as a LABEL, never as quota: a caller-supplied group id groups
-        // rows for display and does nothing else. Grouped-launch semantics —
+        // rows for display. Its one other effect only ever narrows: runs that
+        // share it share their suite's maxConcurrentCases (EFTW-105). Grouped-launch semantics —
         // one org slot for a whole fan-out, validate-all-then-launch — live
         // exclusively on POST /eval-run-groups, where the server mints the id
         // itself. Honouring a client id here would let a caller claim group
@@ -4954,6 +4956,8 @@ const createEvalRunGroupSchema = z
     passCriteria: passCriteriaSchema.optional(),
     idempotencyKey: z.string().min(1).max(256).optional(),
     ephemeralEnvironment: z.boolean().optional(),
+    /** Every target runs in this mode; see `POST /eval-runs`. */
+    mode: evalRunModeSchema.optional(),
     /**
      * Per-run approval of `approximated` imported cases, by hosted case id.
      *
@@ -5296,6 +5300,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
           ...(body.importApprovals
             ? { importApprovals: body.importApprovals }
             : {}),
+          ...(body.mode ? { mode: body.mode } : {}),
           // PER-TARGET run key derived from the group key. This is what makes a
           // replay after a crash mid-launch safe: each target dedupes at the
           // RUN level against the run the first attempt created, instead of

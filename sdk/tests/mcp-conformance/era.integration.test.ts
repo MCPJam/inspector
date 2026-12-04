@@ -25,6 +25,14 @@ import {
  * must be served over an actual port rather than driven in-process.
  */
 
+function isLocalOrigin(origin: string): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
 interface ServedFixture {
   url: string;
   close: () => Promise<void>;
@@ -33,8 +41,19 @@ interface ServedFixture {
 async function serveFixtureOnPort(
   options: BuildFixtureServerOptions = {},
 ): Promise<ServedFixture> {
-  const handler = createFixtureHandler(options);
-  const httpServer = http.createServer(toNodeHandler(handler));
+  const handler = toNodeHandler(createFixtureHandler(options));
+  // Every revision says a server MUST validate Origin and, since 2025-11-25,
+  // answer a foreign one with 403. The fixture does it in front of the
+  // handler, as a local server would, so the Origin check has a conforming
+  // server to grade on both eras.
+  const httpServer = http.createServer((req, res) => {
+    const origin = req.headers.origin;
+    if (origin !== undefined && !isLocalOrigin(origin)) {
+      res.writeHead(403).end();
+      return;
+    }
+    void handler(req, res);
+  });
   await new Promise<void>((resolve) =>
     httpServer.listen(0, "127.0.0.1", resolve)
   );
@@ -63,8 +82,6 @@ const LEGACY_ONLY: MCPCheckId[] = [
   "logging-set-level",
   "server-sse-polling-session",
   "server-sse-streams-functional",
-  "localhost-host-rebinding-rejected",
-  "localhost-host-valid-accepted",
 ];
 
 // Neutral checks that carry real surface on the modern fixture — must pass.
@@ -75,6 +92,8 @@ const MODERN_PASSING: MCPCheckId[] = [
   "prompts-list",
   "resources-list",
   "protocol-invalid-method-error",
+  // 2026-07-28 keeps the Origin MUST, so the modern run grades it too.
+  "localhost-host-rebinding-rejected",
 ];
 
 /**
@@ -166,11 +185,11 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
 
     // Exit gate: no false failures, no crash.
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
-    // Two modern obligations need setup this fixture does not give: the
-    // -32021 path needs an `inputRequiredProbe`, and the logging check needs a
-    // `logProbe` naming a tool that actually logs. Both are gray "Not run" at
-    // no cost. A graceful subscription close is server-initiated and cannot be
-    // induced by a client-side probe, so it has nothing to test here.
+    // These checks need setup this fixture does not give: the -32021 path
+    // needs an `inputRequiredProbe`, and both logging checks need a `logProbe`
+    // naming a tool that actually logs. They are gray "Not run" at no cost. A
+    // graceful subscription close is server-initiated and cannot be induced
+    // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
     expect(
       result.checks
@@ -178,6 +197,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .map((c) => c.id)
         .sort(),
     ).toEqual([
+      "logging-capability-declared",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
     ]);
@@ -196,9 +216,12 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     }
 
     // The fixture's tools declare no `x-mcp-header` at all, so the SEP-2243
-    // declaration check passes vacuously — which is the correct verdict.
+    // declaration check has nothing to grade: not applicable (catalog 8.S2).
     for (const id of MODERN_ONLY_UNPREFIXED) {
-      expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
+      expect([id, byId(result.checks, id).skipReason]).toEqual([
+        id,
+        "not-applicable",
+      ]);
     }
 
     // §15.3: the conforming modern fixture passes the modern MUST set.
@@ -292,11 +315,11 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     }).run();
 
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
-    // Two modern obligations need setup this fixture does not give: the
-    // -32021 path needs an `inputRequiredProbe`, and the logging check needs a
-    // `logProbe` naming a tool that actually logs. Both are gray "Not run" at
-    // no cost. A graceful subscription close is server-initiated and cannot be
-    // induced by a client-side probe, so it has nothing to test here.
+    // These checks need setup this fixture does not give: the -32021 path
+    // needs an `inputRequiredProbe`, and both logging checks need a `logProbe`
+    // naming a tool that actually logs. They are gray "Not run" at no cost. A
+    // graceful subscription close is server-initiated and cannot be induced
+    // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
     expect(
       result.checks
@@ -304,6 +327,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .map((c) => c.id)
         .sort(),
     ).toEqual([
+      "logging-capability-declared",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
     ]);

@@ -13,9 +13,11 @@ export const PROTOCOL_CHECK_FEATURES = {
   ],
   ping: ["request-control.ping"],
   "logging-set-level": ["request-control.logging-set-level"],
+  "logging-capability-declared": ["request-control.logging"],
   // Sends ref/prompt when the server has prompts, else ref/resource, and only
   // grades the values array, so a pass says nothing about which reference.
   "completion-complete": ["completion.result-shape"],
+  "completions-capability-declared": ["completion.capability"],
   // Grades the advertised capability set against the lists; the handshake
   // that carries the capabilities is the row it reflects on.
   "capabilities-consistent": [
@@ -30,7 +32,6 @@ export const PROTOCOL_CHECK_FEATURES = {
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
-  "localhost-host-valid-accepted": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],
   "notification-post-accepted": ["transport.streamable-http"],
@@ -46,6 +47,10 @@ export const PROTOCOL_CHECK_FEATURES = {
     "lifecycle.server-discover",
     "lifecycle.supported-versions",
   ],
+  // Grades whichever of the three lists are declared, so a pass cannot tie to
+  // one list row; like capabilities-consistent, which graded it before, it
+  // reflects on the discovery that carries the declaration.
+  "modern-declared-list-answered": ["lifecycle.server-discover"],
   "modern-result-type-present": ["tool-results.result-type"],
   "modern-cacheable-result-hints": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-coverage": ["caching.ttl-ms", "caching.cache-scope"],

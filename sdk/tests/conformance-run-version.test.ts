@@ -453,12 +453,16 @@ describe("shared login for CLI runs", () => {
       },
     });
     expect(login).not.toHaveBeenCalled();
+    // The probe ran and saw the 500: a plain-text 500 carries no JSON-RPC
+    // error, so nothing at the MCP layer was observed to grade.
     expect(
       report.reports.protocol?.groups.flatMap((group) => group.cases)
     ).toContainEqual(
       expect.objectContaining({
         id: "modern-removed-methods-not-found",
-        status: "failed",
+        status: "skipped",
+        skipReason: "could-not-run",
+        error: expect.stringContaining("HTTP 500"),
       })
     );
   });

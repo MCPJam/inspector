@@ -37,6 +37,14 @@ import {
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -115,7 +123,6 @@ import {
   getExportDestinationOperation,
   deleteExportDestinationOperation,
   testExportDestinationOperation,
-  compileRecordedAppCaseOperation,
   proposeEvalCaseOperation,
   summarizeRecordedAppActionsOperation,
   listEvalCasesOperation,
@@ -375,6 +382,14 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -516,7 +531,6 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   getExportDestinationOperation,
   deleteExportDestinationOperation,
   testExportDestinationOperation,
-  compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
   proposeEvalCaseOperation,
 
@@ -627,6 +641,8 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
 
 /** Every SDK operation not exposed by the generic MCP catalog, with policy. */
 export const EXCLUDED_FROM_CATALOG: Readonly<Record<string, string>> = {
+  get_chat_turn_approvals:
+    "Only the project API credential that started a durable turn can read its approvals.",
   show_servers: "Registered by the dedicated show_servers MCP Apps tool.",
   create_reviewer_handoff:
     "Returns a single-use browser sign-in link that should stay with the requester. Generate it in Readiness or through a direct API or CLI call so it stays out of the MCP host transcript.",

@@ -19,7 +19,7 @@ test("buildAppsConformanceConfig rejects unknown categories and check ids", () =
     () =>
       buildAppsConformanceConfig({
         url: "https://example.com/mcp",
-        checkId: ["ui-tools-present", "bogus"],
+        checkId: ["ui-tool-metadata-valid", "bogus"],
       }),
     (error) =>
       error instanceof CliError &&
@@ -33,20 +33,17 @@ test("buildAppsConformanceConfig expands categories into check ids", () => {
     category: ["tools"],
   });
 
-  assert.deepEqual(config.checkIds, [
-    "ui-tools-present",
-    "ui-tool-metadata-valid",
-  ]);
+  assert.deepEqual(config.checkIds, ["ui-tool-metadata-valid"]);
 });
 
 test("buildAppsConformanceConfig lets explicit check ids override categories", () => {
   const config = buildAppsConformanceConfig({
     url: "https://example.com/mcp",
     category: ["resources"],
-    checkId: ["ui-tools-present"],
+    checkId: ["ui-tool-metadata-valid"],
   });
 
-  assert.deepEqual(config.checkIds, ["ui-tools-present"]);
+  assert.deepEqual(config.checkIds, ["ui-tool-metadata-valid"]);
 });
 
 test("buildAppsConformanceConfig pins mcpProtocolVersion when --protocol-version is a known version", () => {

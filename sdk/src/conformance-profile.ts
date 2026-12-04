@@ -76,7 +76,7 @@ export interface ConformanceProfile {
 }
 
 /**
- * `mcp-protocol` v2026-11-29.1 — 33 of the 36 checks shipping before the
+ * `mcp-protocol` v2026-11-30.1 — 32 of the 36 checks shipping before the
  * conformance-gap program's new checks landed, plus eight of those checks.
  *
  * FROZEN AT EXACTLY TODAY'S POOL, deliberately. Every check the gap program
@@ -117,14 +117,18 @@ export interface ConformanceProfile {
  *
  * v2026-11-28.1 retires the session ID check into SHOULD advice.
  * v2026-11-29.1 moves subscription graceful close to SHOULD advice.
+ * v2026-11-30.1 removes the localhost Origin acceptance check.
+ * v2026-12-03.1 adds the logging capability declaration check.
+ * v2026-12-03.2 adds the S007 declared list answered check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-11-29.1",
+  version: "2026-12-03.2",
   scored: [
     "server-initialize",
     "ping",
     "logging-set-level",
+    "logging-capability-declared",
     "completion-complete",
     "capabilities-consistent",
     "tools-list",
@@ -134,7 +138,6 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "resources-list",
     "protocol-invalid-method-error",
     "localhost-host-rebinding-rejected",
-    "localhost-host-valid-accepted",
     "server-sse-polling-session",
     "server-sse-streams-functional",
     "notification-post-accepted",
@@ -143,6 +146,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "post-response-content-type",
     "modern-client-handshake",
     "modern-server-discover",
+    "modern-declared-list-answered",
     "modern-result-type-present",
     "modern-cacheable-result-hints",
     "modern-protocol-version-header-mismatch",

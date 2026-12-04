@@ -65,8 +65,10 @@ export function createClientDecisionLog(): ClientDecisionLog {
       // A request to the run's model is not a question to the person.
       if (exchange.kind !== "question") return;
       // A form question no saved reply fit. A URL question is declined by
-      // design, since an eval cannot follow a link, so it marks nothing.
-      const offRecording = exchange.replyIndex === undefined && exchange.mode === "form";
+      // design, since an eval cannot follow a link, so it marks nothing, and
+      // an agent step answering is part of the case.
+      const offRecording = exchange.replyIndex === undefined && exchange.mode === "form" &&
+        exchange.byAgent !== true;
       const where = {
         ...(exchange.server !== undefined && { server: exchange.server }),
         ...(exchange.tool !== undefined && { tool: exchange.tool }),

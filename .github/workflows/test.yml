@@ -232,13 +232,31 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Install ripgrep (repo-guard checks in `npm test`)
-        # GitHub-hosted runners ship ripgrep, but the Playwright image does not.
-        # `npm test` opens with check:mcp-v1-runtime-imports / check:platform-
-        # runtime-safety, which are `! rg -n '...'`. With rg missing the shell
-        # returns 127 and `! 127` evaluates to 0 — the guards would vacuously
-        # pass instead of running. Installing one package is fast (~seconds),
-        # unlike the `--with-deps` browser libs we dropped.
-        run: apt-get update && apt-get install -y ripgrep
+        # The guards use negated rg commands, so a missing executable could
+        # make them pass without scanning. Verify the binary before the guards run.
+        run: |
+          set -eu
+          case "$(uname -m)" in
+            x86_64)
+              target=x86_64-unknown-linux-musl
+              digest=1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599 ;;
+            aarch64)
+              target=aarch64-unknown-linux-gnu
+              digest=2b661c6ef508e902f388e9098d9c4c5aca72c87b55922d94abdba830b4dc885e ;;
+            *)
+              apt-get -o Acquire::Retries=3 update
+              apt-get -o Acquire::Retries=3 install -y ripgrep
+              rg --version
+              exit 0 ;;
+          esac
+          release="ripgrep-15.1.0-$target"
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --fail --silent --show-error --location --retry 3 \
+            "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/$release.tar.gz" -o "$release.tar.gz"
+          echo "$digest  $release.tar.gz" | sha256sum --check
+          tar -xzf "$release.tar.gz" "$release/rg"
+          "$RUNNER_TEMP/$release/rg" --version
+          echo "$RUNNER_TEMP/$release" >> "$GITHUB_PATH"
 
       - name: Run SDK → CLI verification
         # Everything except the inspector suite, which the sharded `inspector`
@@ -435,6 +453,11 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci --legacy-peer-deps
 
+      # The driver imports the SDK's source, which reads @mcpjam/evaluators
+      # from its built dist/, as the SDK's own pretest builds it.
+      - name: Build @mcpjam/evaluators
+        run: npm run build -w @mcpjam/evaluators
+
       - name: Check the generated protocol and Python code are current
         run: |
           npm run driver:protocol:check -w @mcpjam/sdk
@@ -454,8 +477,8 @@ jobs:
         run: |
           python -m uv sync --frozen --python ${{ matrix.python }}
           python -m uv run --frozen python scripts/generate_sync.py --check
-          python -m uv run --frozen ruff check src tests scripts
-          python -m uv run --frozen ruff format --check src tests scripts
+          python -m uv run --frozen ruff check src tests scripts examples
+          python -m uv run --frozen ruff format --check src tests scripts examples
           python -m uv run --frozen pyright
           python -m uv run --frozen pytest
 

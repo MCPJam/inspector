@@ -18,6 +18,7 @@ import {
   failedResult,
   notApplicableResult,
   timedOutResult,
+  undeclaredCapabilityResult,
 } from "./checks/helpers.js";
 import {
   isRequestTimeoutError,
@@ -54,6 +55,18 @@ const CONNECTION_DATA_CHECK_IDS = new Set<MCPCheckId>([
 ]);
 
 /**
+ * The request each of these checks sends. A server can answer everything but
+ * one request, so asking it again says nothing new: checks that send the same
+ * request add one timeout between them.
+ */
+const CHECK_REQUESTS: Partial<Record<MCPCheckId, string>> = {
+  "tools-list": "tools/list",
+  "tools-input-schemas-valid": "tools/list",
+  "completion-complete": "completion/complete",
+  "completions-capability-declared": "completion/complete",
+};
+
+/**
  * The check whose timeout means the connection is lost. Every 2025 revision
  * says of a ping: "Timeouts SHOULD be treated as connection failures"
  * (basic/utilities/ping.mdx, Error Handling).
@@ -77,15 +90,23 @@ export async function runSelectedClientChecks(
   let timeoutStreak = 0;
   /** The checks in the current streak, named in the skips that follow. */
   let timedOut: MCPClientCheckDefinition[] = [];
+  /** The requests that timed out in the current streak. */
+  const timedOutRequests = new Set<string>();
 
   /**
-   * Count a timed-out check. A timed-out ping is the exception to "the session
-   * stays usable": the connection counts as lost, so the remaining checks skip.
+   * Count a timed-out check, unless its request already timed out in this
+   * streak. A timed-out ping is the exception to "the session stays usable":
+   * the connection counts as lost, so the remaining checks skip.
    */
   const recordTimeout = (
     check: MCPClientCheckDefinition,
     result: MCPCheckResult
   ): MCPCheckResult => {
+    const request = CHECK_REQUESTS[check.id];
+    if (request !== undefined) {
+      if (timedOutRequests.has(request)) return result;
+      timedOutRequests.add(request);
+    }
     timeoutStreak += 1;
     timedOut.push(check);
     if (check.id !== PING_CHECK_ID) return result;
@@ -108,6 +129,21 @@ export async function runSelectedClientChecks(
     const eraSkip = eraGate(check, config.era, config.protocolVersion);
     if (eraSkip) {
       results.push(eraSkip);
+      continue;
+    }
+
+    // Also deterministic, and also before the session guards below: a list
+    // the server never declared is not applicable whether or not the server
+    // has stopped answering (catalog 6.S1, 7.S1, 9.S1, 10.S1).
+    const undeclared =
+      check.capability &&
+      undeclaredCapabilityResult(
+        check,
+        ctx.initializationInfo?.serverCapabilities,
+        check.capability
+      );
+    if (undeclared) {
+      results.push(undeclared);
       continue;
     }
 
@@ -146,6 +182,7 @@ export async function runSelectedClientChecks(
       ) {
         timeoutStreak = 0;
         timedOut = [];
+        timedOutRequests.clear();
       }
       results.push(result);
     } catch (error) {

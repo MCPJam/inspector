@@ -1,10 +1,11 @@
 import { useCursorModels } from "./use-cursor-models";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
-import { useHarnessApprovalStop } from "./use-harness-approval-stop";
+import { useHarnessApprovalStop, useStoppedTurnSendBlock } from "./use-harness-approval-stop";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { isHarness } from "@mcpjam/sdk/host-config/internal";
 import { createTurnAuthorizationRenewal } from "@/lib/turn-authorization-renewal";
+import { createStoppedTurnRecovery, type StopScope } from "@/lib/stopped-turn-persistence";
 import { createPersistReceiptRecovery } from "@/lib/persist-receipt-recovery";
 import { appToolInvocationEvent, appToolInvocations } from "@/shared/app-tool-rendezvous";
 import { fulfillHarnessAppTool } from "@/components/playground/fulfill-harness-app-tool";
@@ -236,6 +237,7 @@ import {
   buildToolRenderOverridesFromSnapshots,
 } from "@/components/evals/trace-viewer-adapter";
 import { useSharedChatWidgetCapture } from "@/hooks/useSharedChatWidgetCapture";
+import { useAppActivityCapture } from "@/hooks/use-app-activity-capture";
 import {
   ingestHostedHttpLogs,
   ingestHostedRpcLogs,
@@ -1058,6 +1060,7 @@ export interface UseChatSessionReturn {
       toolRenderOverrides?: Record<string, ToolRenderOverride>;
     },
   ) => Promise<{ chatSessionId: string } | null>;
+  recoverStoppedChat: (chatSessionId: string) => Promise<boolean>;
   loadChatSession: (
     session: {
       chatSessionId: string;
@@ -1145,6 +1148,7 @@ export interface UseChatSessionReturn {
   isStreaming: boolean;
   canStopApproval: boolean;
   disableForAuthentication: boolean;
+  stoppedTurnSendBlock: string | null;
   submitBlocked: boolean;
   inputDisabled: boolean;
   /**
@@ -2398,16 +2402,52 @@ export function useChatSession(
    * noise.
    */
   const persistReceiptRef = useRef<PersistReceiptData | null>(null);
+  const stoppedTurnScopeRef = useRef<StopScope | null>(null);
+  const [{ recover: recoverStoppedTurn, recoverProject: recoverStoppedProject }] = useState(() => createStoppedTurnRecovery(authFetch, {
+    open: () => window.sessionStorage,
+    failed: (error) => reportCaught(error, { source: "interrupted_chat_save_marker" }),
+  }, (scope, turnId) => {
+    const current = stoppedTurnScopeRef.current;
+    if (current?.subject !== scope.subject || current.projectId !== scope.projectId ||
+        current.chatSessionId !== scope.chatSessionId) return false;
+    toast.error("Couldn't confirm the stopped reply was saved. Check your chat history.", {
+      id: `stopped-save-${scope.chatSessionId}-${turnId}`,
+    });
+    return true;
+  }));
   const [recoverPersistReceipt] = useState(() => createPersistReceiptRecovery(authFetch));
   const persistReceiptGenerationRef = useRef(0);
+  const workOsUserId = workOsUser?.id;
+  const recoverStoppedChat = useCallback(async (targetChatId: string) => {
+    if (!workOsUserId || !hostedProjectId) return false;
+    try {
+      const receipts = await recoverStoppedTurn({
+        subject: workOsUserId, projectId: hostedProjectId, chatSessionId: targetChatId,
+      });
+      return receipts.some((receipt) => receipt?.outcome === "saved" || receipt?.outcome === "duplicate");
+    } catch (error) {
+      reportCaught(error, { source: "interrupted_chat_persistence" });
+      return false;
+    }
+  }, [hostedProjectId, recoverStoppedTurn, workOsUserId]);
   useEffect(() => {
     persistReceiptGenerationRef.current++;
-    return () => { persistReceiptGenerationRef.current++; };
-  }, [chatSessionId]);
+    if (workOsUserId && hostedProjectId) {
+      const scope = { subject: workOsUserId, projectId: hostedProjectId, chatSessionId };
+      stoppedTurnScopeRef.current = scope;
+      void recoverStoppedProject(scope)
+        .catch((error: unknown) => reportCaught(error, { source: "interrupted_chat_persistence" }));
+    }
+    return () => {
+      stoppedTurnScopeRef.current = null;
+      persistReceiptGenerationRef.current++;
+    };
+  }, [recoverStoppedProject, workOsUserId, hostedProjectId, chatSessionId]);
   /** Session + turn the in-flight turn belongs to; set at `turn_start`. */
   const receiptTurnIdentityRef = useRef<{
     chatSessionId: string;
     turnId: string;
+    requestId: string | null;
   } | null>(null);
   /**
    * Whether the turn that just ended was ABORTED rather than allowed to finish.
@@ -3145,7 +3185,7 @@ export function useChatSession(
           const accept = (receipt: PersistReceiptData) => {
             const expectedTurn = receiptTurnIdentityRef.current;
             if (receipt.chatSessionId !== chatSessionIdRef.current ||
-                (receipt.turnId && expectedTurn?.turnId && receipt.turnId !== expectedTurn.turnId)) return false;
+                (receipt.turnId && expectedTurn?.turnId && receipt.turnId !== expectedTurn.turnId && receipt.turnId !== expectedTurn.requestId)) return false;
             const prior = persistReceiptRef.current;
             if (receipt.outcome === "failed" && prior?.chatSessionId === receipt.chatSessionId &&
                 prior.turnId === receipt.turnId && (prior.outcome === "saved" || prior.outcome === "duplicate")) return false;
@@ -3239,6 +3279,7 @@ export function useChatSession(
         receiptTurnIdentityRef.current = {
           chatSessionId: chatSessionIdRef.current,
           turnId: part.data.turnId,
+          requestId: harnessStartupRequestRef.current,
         };
         persistReceiptRef.current = null;
         persistReceiptGenerationRef.current++;
@@ -3286,7 +3327,7 @@ export function useChatSession(
     // sync its version baseline — or detach it — on the wrong conversation.
     if (receipt && (receipt.chatSessionId !== chatSessionIdRef.current ||
         (receipt.turnId && receiptTurnIdentityRef.current?.turnId &&
-         receipt.turnId !== receiptTurnIdentityRef.current.turnId))) {
+         receipt.turnId !== receiptTurnIdentityRef.current.turnId && receipt.turnId !== receiptTurnIdentityRef.current.requestId))) {
       return null;
     }
     return receipt;
@@ -3827,6 +3868,10 @@ export function useChatSession(
     !hostedScenarioId &&
     localHarnessExecution?.requested === true;
   const isHostedTransport = HOSTED_MODE || hostedRequiresWebChatApi || Boolean(hostedProjectId);
+  const directHarnessOwner = useMemo(() => isHostedTransport && isAuthenticated && hostedProjectId && isHarness(harnessId) && !hostedScenarioId
+    ? { projectId: hostedProjectId, harnessId, chatSessionId } : null, [isHostedTransport, isAuthenticated, hostedProjectId, harnessId, hostedScenarioId, chatSessionId]);
+  const { reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef, waitForOwner } =
+    useStoppedTurnSendBlock(directHarnessOwner, isMemberActor, workOsUserId);
   // Managed setup uses stable server IDs on either ingress. Endpoint choice
   // remains a deployment decision below, independent of this request shape.
   const shouldUseOrgAwareChatApi = isHostedTransport;
@@ -4306,6 +4351,7 @@ export function useChatSession(
       api: chatApi,
       fetch: chatFetch,
       body: () => {
+        if (stoppedTurnBlockRef.current) throw new Error(stoppedTurnBlockRef.current);
         if (harnessStopBlockedRef.current) throw new Error("Confirm Stop before continuing this conversation.");
         savedClientSendGuard.assertCurrent();
         if (requestChoiceRef.current.kind === "blocked") throw new Error(requestChoiceRef.current.reason);
@@ -4532,6 +4578,7 @@ export function useChatSession(
     });
   }, [
     savedClientSendGuard,
+    stoppedTurnBlockRef,
     options.savedClientConfig,
     selectedModel,
     requestChoice,
@@ -4853,6 +4900,7 @@ export function useChatSession(
     // cut-off reply or a spent step budget, or a turn the server can no
     // longer serve is re-posted indefinitely (`autoResumeStopReason`).
     sendAutomaticallyWhen: (incoming) => {
+      if (stoppedTurnBlockRef.current || harnessStopBlockedRef.current) return false;
       const options = { ...incoming, messages: withoutForwardingGateParts(incoming.messages) };
       autoResumeHeldBackRef.current = null;
       if (lastStepHasPendingApproval(options)) return false;
@@ -4899,6 +4947,7 @@ export function useChatSession(
       addToolOutput,
     });
     return async (response: Parameters<typeof respond>[0]): Promise<boolean> => {
+      if (stoppedTurnBlockRef.current) { toast.error(stoppedTurnBlockRef.current); return false; }
       if (isForwardingApprovalId(response.id)) {
         const result = await authFetch("/api/web/harness-forwarding/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: response.id, approved: response.approved }) });
         if (!result.ok) { toast.error("This approval is no longer available. Try the turn again."); return false; }
@@ -4968,7 +5017,7 @@ export function useChatSession(
       }
       return true;
     };
-  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds]);
+  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds, stoppedTurnBlockRef]);
 
   useEffect(() => {
     if (
@@ -5008,7 +5057,7 @@ export function useChatSession(
     const sessionId = chatSessionIdRef.current;
     if (
       !sessionId ||
-      options.authRecoveryPaused ||
+      options.authRecoveryPaused || stoppedTurnSendBlock ||
       scopeStepUpResumeInFlightRef.current
     )
       return;
@@ -5142,6 +5191,7 @@ export function useChatSession(
     signInReplayTick,
     pendingRecoveryRevision,
     options.authRecoveryPaused,
+    stoppedTurnSendBlock,
   ]);
 
   // Back/reload must restore waiting cards, and expiry must not depend on a callback.
@@ -5691,6 +5741,17 @@ export function useChatSession(
     messages,
     onStaleHostedAccess: requestRefreshAccessVersion,
   });
+  // Under the snapshot's gate; a scenario chat's backend refuses App activity.
+  useAppActivityCapture({
+    enabled:
+      (HOSTED_MODE || hostedRequiresWebChatApi) &&
+      isAuthenticated &&
+      !hostedScenarioId,
+    ready: status !== "submitted" && status !== "streaming",
+    chatSessionId,
+    messages,
+    persistedSnapshotToolCallIds,
+  });
 
   const setMessages = useCallback<
     React.Dispatch<React.SetStateAction<UIMessage[]>>
@@ -5784,6 +5845,10 @@ export function useChatSession(
       widgetModelContext?: WidgetModelContextEntry[];
       eventAtTurn?: EventAtTurn;
     }) => {
+      if (stoppedTurnBlockRef.current) {
+        toast.error(stoppedTurnBlockRef.current);
+        return Promise.resolve(false);
+      }
       if (harnessStopBlockedRef.current) throw new Error("Confirm Stop before continuing this conversation.");
       const {
         text,
@@ -5828,10 +5893,6 @@ export function useChatSession(
       savedClientSendGuard.begin();
       const sendIsCurrent = sendPreparationGuard.begin();
       chatToolCallRequestIdsRef.current.clear();
-      pendingWidgetModelContextRef.current =
-        widgetModelContext && widgetModelContext.length > 0
-          ? widgetModelContext
-          : undefined;
       // Resolves `true` once `baseSendMessage` has actually been invoked, and
       // `false` on every fail-closed path below. The preflight bails by
       // RETURNING (after surfacing its own toast), not by rejecting, so a caller
@@ -5859,6 +5920,10 @@ export function useChatSession(
         // during the preflight below would post this turn under an unrelated
         // session and ingest it into that transcript.
         const sessionAtSend = chatSessionIdRef.current;
+        let preparedServers: {
+          serverIds: string[];
+          serverNames: string[];
+        } | null = null;
         const browserProjectAtSend = browserProjectIdRef.current;
         // NEVER for an environment target. The environment's servers already
         // carry authoritative Convex ids and are re-resolved server-side; some
@@ -5881,8 +5946,6 @@ export function useChatSession(
             // to the NEW target, so sending would run a message composed for
             // one bundle against another. Fail closed and let the user resend.
             if (hostedTargetKeyRef.current !== targetAtSend) {
-              pendingWidgetModelContextRef.current = undefined;
-              resolvedHostedServersRef.current = null;
               toast.error(
                 "The chat target changed while this message was being prepared. Send it again to run it against the current selection.",
               );
@@ -5893,20 +5956,16 @@ export function useChatSession(
             // while this message was being prepared, so the POST would land in
             // a transcript this message was never composed for. Fail closed.
             if (chatSessionIdRef.current !== sessionAtSend) {
-              pendingWidgetModelContextRef.current = undefined;
-              resolvedHostedServersRef.current = null;
               toast.error(
                 "The chat changed while this message was being prepared. Send it again to run it in the current thread.",
               );
               return false;
             }
-            resolvedHostedServersRef.current = {
+            preparedServers = {
               serverIds: resolved.map((r) => r.serverId),
               serverNames: serverNamesSnapshot,
             };
           } catch (error) {
-            pendingWidgetModelContextRef.current = undefined;
-            resolvedHostedServersRef.current = null;
             toast.error(
               error instanceof Error
                 ? error.message
@@ -5918,8 +5977,6 @@ export function useChatSession(
         // A scenario's servers come from the scenario, not this selection.
         if (usesWebEngine && !hostedScenarioId && !hostedEnvironmentId && !hostedEnsureServerIds &&
             hostedSelectedServerIds.length !== serverNamesSnapshot.length) {
-          pendingWidgetModelContextRef.current = undefined;
-          resolvedHostedServersRef.current = null;
           toast.error("Save the selected servers before sending this message.");
           return false;
         }
@@ -5934,8 +5991,6 @@ export function useChatSession(
             );
           }
         } catch (error) {
-          pendingWidgetModelContextRef.current = undefined;
-          resolvedHostedServersRef.current = null;
           toast.error(
             error instanceof Error
               ? error.message
@@ -5945,9 +6000,9 @@ export function useChatSession(
         }
         let admitted = false;
         try {
-          if (!canStartTurn() || !sendIsCurrent() || (isCurrent && !isCurrent())) {
-            pendingWidgetModelContextRef.current = undefined;
-            resolvedHostedServersRef.current = null;
+          const stoppedTurnBlock = stoppedTurnBlockRef.current;
+          if (stoppedTurnBlock || !canStartTurn() || !sendIsCurrent() || (isCurrent && !isCurrent())) {
+            if (stoppedTurnBlock) toast.error(stoppedTurnBlock);
             return false;
           }
           // History for this request, written only once the send is admitted.
@@ -6005,6 +6060,14 @@ export function useChatSession(
           const requestOptions = cancelSignIn
             ? { body: { scopeStepUpCancel: cancelSignIn } }
             : undefined;
+          // Set only once admitted: a send refused while it was prepared (a
+          // cancel, a thread change) must not clear or replace the next one's.
+          pendingWidgetModelContextRef.current =
+            widgetModelContext && widgetModelContext.length > 0
+              ? widgetModelContext
+              : undefined;
+          if (preparedServers)
+            resolvedHostedServersRef.current = preparedServers;
           appMessageTurnRef.current = pluginMessage !== undefined;
           turnEventAtTurnRef.current = eventAtTurn
             ? { chatSessionId: sessionAtSend, event: eventAtTurn }
@@ -6069,6 +6132,7 @@ export function useChatSession(
       canStartTurn,
       setMessages,
       savedClientSendGuard,
+      stoppedTurnBlockRef,
       sendPreparationGuard,
       hostedEnsureServerIds,
       hostedSelectedServerIds,
@@ -6251,6 +6315,13 @@ export function useChatSession(
       // `rewindToMessage`, so a caller can confirm ITS OWN id — not some
       // superseding session change — is the one that actually went live.
       // Existing callers that ignore the return value are unaffected.
+      // An approval belongs to its original session; copied history cannot authorize a tool.
+      const seed = messages.flatMap((message) => {
+        const parts = message.parts.filter((part) => !(isToolUIPart(part) &&
+          part.state === "approval-responded" && part.approval.approved));
+        if (parts.length === message.parts.length) return [message];
+        return parts.length ? [{ ...message, parts }] : [];
+      });
       const nextSessionId = generateId();
       const previousSessionHadBrowser =
         useActiveChatSessionStore.getState().browserSessionId ===
@@ -6268,9 +6339,9 @@ export function useChatSession(
               ],
               metadata: { source: "browser-fork-note" },
             },
-            ...messages,
+            ...seed,
           ]
-        : messages;
+        : seed;
       const hydrationPromise = queueSessionHydration({
         sessionId: nextSessionId,
         messages: branchMessages,
@@ -6367,6 +6438,7 @@ export function useChatSession(
       /** Restored Apps data for tool calls the branch copies. */
       toolRenderOverrides?: Record<string, ToolRenderOverride>,
     ): Promise<{ previousChatSessionId: string } | null> => {
+      if (stoppedTurnBlockRef.current) return null;
       const previousChatSessionId = chatSessionIdRef.current;
 
       // Past every refusal that leaves the thread untouched — safe to detach.
@@ -6382,7 +6454,7 @@ export function useChatSession(
       // that window, the live id is either still the original or some third
       // session an interloper installed — sending into either corrupts a row
       // that has nothing to do with this branch. Refuse instead.
-      if (chatSessionIdRef.current !== branchSessionId) {
+      if (!(await waitForOwner.current()) || chatSessionIdRef.current !== branchSessionId) {
         return null;
       }
 
@@ -6434,7 +6506,7 @@ export function useChatSession(
 
       return { previousChatSessionId };
     },
-    [startChatWithMessages],
+    [startChatWithMessages, stoppedTurnBlockRef, waitForOwner],
   );
 
   const rewindToMessage = useCallback(
@@ -6571,6 +6643,7 @@ export function useChatSession(
         toolRenderOverrides?: Record<string, ToolRenderOverride>;
       },
     ): Promise<{ chatSessionId: string } | null> => {
+      if (stoppedTurnBlockRef.current) return null;
       const forkSessionId = await startChatWithMessages(messages, {
         resetReason: "fork",
         toolRenderOverrides: options?.toolRenderOverrides,
@@ -6582,7 +6655,7 @@ export function useChatSession(
         ? { chatSessionId: forkSessionId }
         : null;
     },
-    [startChatWithMessages],
+    [startChatWithMessages, stoppedTurnBlockRef],
   );
 
   const loadChatSession = useCallback(
@@ -6829,7 +6902,6 @@ export function useChatSession(
   // reset helpers through a ref, since opening a conversation swaps the chat
   // and with it their identities. Each rerun briefly clears the bootstrap and
   // unmounts what it gates, Sessions included.
-  const workOsUserId = workOsUser?.id;
   const bootstrapResetRef = useRef({
     clearPendingSessionHydration,
     setMessages,
@@ -7279,9 +7351,7 @@ export function useChatSession(
    * a suspended operation's stream always ends while its round is pending.)
    */
   const { canStopApproval, stopApproval, stopActiveTurn, stopping: stoppingHarness, stopFailed } = useHarnessApprovalStop({
-    owner: isHostedTransport && isAuthenticated && hostedProjectId && isHarness(harnessId) && !hostedScenarioId
-      ? { projectId: hostedProjectId, harnessId, chatSessionId }
-      : null,
+    owner: directHarnessOwner,
     dispatchBlocked: harnessStopBlockedRef,
     messages,
     setMessages,
@@ -7294,6 +7364,11 @@ export function useChatSession(
     const requestId = harnessStartupRequestRef.current;
     if (requestId && (status === "submitted" || status === "streaming")) {
       void stopActiveTurn(requestId);
+      if (directHarnessOwner && workOsUserId) {
+        const { projectId, chatSessionId } = directHarnessOwner;
+        void recoverStoppedTurn({ subject: workOsUserId, projectId, chatSessionId }, requestId)
+          .catch((error: unknown) => reportCaught(error, { source: "interrupted_chat_persistence" }));
+      }
     }
     turnAuthorizationRenewal.stop();
       harnessStartupRequestRef.current = null;
@@ -7303,10 +7378,10 @@ export function useChatSession(
     const store = useHostedMrtrStore.getState();
     for (const round of store.rounds) void store.cancel(round.key);
     stop();
-  }, [stop, savedClientSendGuard, sendPreparationGuard, status, canStopApproval, stopApproval, stopActiveTurn]);
+  }, [stop, savedClientSendGuard, sendPreparationGuard, status, canStopApproval, stopApproval, stopActiveTurn, directHarnessOwner, recoverStoppedTurn, workOsUserId]);
 
   const submitBlocked =
-    stoppingHarness || stopFailed ||
+    Boolean(stoppedTurnSendBlock) || stoppingHarness || stopFailed ||
     disableForAuthentication ||
     isAuthLoading ||
     authHeadersNotReady ||
@@ -7447,6 +7522,7 @@ export function useChatSession(
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
+    recoverStoppedChat,
     loadChatSession,
     syncResumedVersion,
     consumePersistReceipt,
@@ -7478,6 +7554,7 @@ export function useChatSession(
     // Computed state
     isStreaming,
     disableForAuthentication,
+    stoppedTurnSendBlock,
     submitBlocked,
     inputDisabled,
     hiddenEnvironmentActive,

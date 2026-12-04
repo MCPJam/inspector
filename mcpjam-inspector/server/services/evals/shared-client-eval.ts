@@ -32,6 +32,9 @@ export async function executeStepsWithClientControls(
   browser: BrowserSessionContext,
   options: ClientControlOptions,
 ): ReturnType<typeof executeSteps> {
+  params = { ...params, abortSignal: options.signal ?? params.abortSignal };
+  // A harness host answers questions through its own proxy, not this runner.
+  if (!options.eligible) params = { ...params, repliesAnsweredElsewhere: true };
   const decisions = options.eligible ? createClientDecisionLog() : undefined;
   if (decisions) params.state.clientDecisionLog = decisions;
   return withClientDecisionLog(decisions, () =>
@@ -70,12 +73,15 @@ async function runWithClientControls(
   decisions: ClientDecisionLog | undefined,
 ): ReturnType<typeof executeSteps> {
   const hasApprovals = params.steps.some((step) => step.kind === "toolCall" && step.approval);
-  const hasModelApprovals = options.toolApprovals !== undefined;
+  const hasRules = options.toolApprovals !== undefined;
+  // An agent step that can approve decides on the card the calls no rule
+  // fits, so its case needs the card and the rules' driver without rules.
+  const hasModelApprovals = hasRules || agentCanApprove(params.steps, options);
   if (!options.eligible && !hasModelApprovals) return executeSteps(params);
   if (!await sharedInterfaceEnabled(options.bearer)) {
     // No client interface to show a card on, but the case's rules still
     // decide its calls: a deny rule must keep its tool from running.
-    return hasModelApprovals
+    return hasRules
       ? withCaseToolApprovals(params, undefined, options, decisions, () => executeSteps(params))
       : executeSteps(params);
   }
@@ -126,6 +132,10 @@ async function runWithClientControls(
   );
 }
 
+/** Only where the runner makes the client's decisions itself, which a harness host makes through its own proxy. */
+const agentCanApprove = (steps: Parameters<typeof executeSteps>[0]["steps"], options: ClientControlOptions) =>
+  options.eligible && steps.some((step) => step.kind === "agent" && step.canApprove === true);
+
 /** Runs the steps with the case's approval rules deciding the model's calls. */
 function withCaseToolApprovals(
   params: Parameters<typeof executeSteps>[0],
@@ -144,6 +154,7 @@ function withCaseToolApprovals(
       browser,
       onDecision: params.onClientDecision,
       ...(decisions && { decisions }),
+      agentCanApprove: agentCanApprove(params.steps, options),
     }, run);
   } catch (error) {
     if (!(error instanceof InvalidModelToolApprovalsError)) throw error;

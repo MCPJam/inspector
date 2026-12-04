@@ -1,4 +1,4 @@
-import type { JudgeRubric } from "@mcpjam/sdk/contract";
+import type { InputAnswer, JudgeRubric, ToolApproval } from "@mcpjam/sdk/contract";
 import type {
   ModelCostRollup,
   RequestedModelSelection,
@@ -15,7 +15,10 @@ import type {
   EvalTraceBlobV1,
   EvalTraceBrowserInteractionStepView,
 } from "@/shared/eval-trace";
-import type { EvalStreamToolCall } from "@/shared/eval-stream-events";
+import type {
+  EvalStreamToolCall,
+  QuickRunExecutionSummary,
+} from "@/shared/eval-stream-events";
 import type {
   EvalMatchOptions,
   Predicate,
@@ -539,6 +542,10 @@ export type EvalCase = {
    * threshold (see backend `convex/lib/judgeConfig.ts` for rationale).
    */
   judgeConfigOverride?: EvalJudgeConfigOverride;
+  /** What the run answers when a server asks, at whichever step it asks. */
+  inputAnswers?: InputAnswer[];
+  /** How the run decides a tool call that needs approval. */
+  toolApprovals?: ToolApproval[];
   /** Case kind; absent ⇒ prompt case. */
   caseType?: import("@/shared/probe-config").TestCaseType;
   /** Pinned tool call for widget_probe cases. */
@@ -644,6 +651,9 @@ export type EvalIteration = {
     probeConfig?: import("@/shared/probe-config").ProbeConfig;
   };
   suiteRunId?: string;
+  environmentRef?: { environmentId: string; revision: number };
+  quickRunEnvironment?: { hostId: string; effectiveModelId: string };
+  executionVenue?: "hosted" | "local";
   /**
    * `comparisonKey` of the selection this iteration ran with: the bare model
    * id for a default selection. Absent on older backends — read it through
@@ -710,6 +720,8 @@ export type EvalIteration = {
    * an em dash rather than a currency amount.
    */
   usage?: EvalIterationUsage;
+  /** The questions, approvals and clicks the iteration took (KES-1125). */
+  effort?: import("@mcpjam/sdk/contract").IterationEffort;
   /**
    * What this iteration actually ran on (backend `lib/executionRecord.ts`):
    * resolved model, rail and connection, harness runtime, effective settings,
@@ -770,13 +782,17 @@ export type CompareRunRecord = {
     | "cancelled"
     | "timed_out"
     | "setup_failed"
-    | "skipped";
+    | "skipped"
+    | "unavailable";
   /**
    * When `status === "running"` and there is no iteration yet, true if this run
    * replaces a prior completed/failed attempt (user hit Retry or re-ran compare).
    */
   isRetrying?: boolean;
   iteration: EvalIteration | null;
+  quickRunExecutionSummary?: QuickRunExecutionSummary;
+  quickRunCompareRunId?: string;
+  quickRunCompareAnchorIterationId?: string | null;
   error?: string | null;
   startedAt: number | null;
   completedAt: number | null;
@@ -1092,6 +1108,12 @@ export type EvalSuiteRun = {
     scripts?: import("./code-grading/code-grading-values").SuiteScripts;
     grading?: import("./code-grading/code-grading-values").SuiteGrading;
     codeEvaluators?: import("@mcpjam/sdk/contract").CodeEvaluatorInput[];
+    /**
+     * The budgets this run froze at launch. Carried by the selected run's
+     * full snapshot (`getTestSuiteRun`), not by list rows; absent on runs
+     * launched before budgets were frozen.
+     */
+    executionBudgets?: import("@mcpjam/sdk/contract").ResolvedExecutionBudgets;
     /**
      * This run is the REWRITE arm of a description experiment. The catalog
      * snapshot stays the original; this marker is the only record of the
@@ -1729,4 +1751,6 @@ export type CaseRunLaunchOptions = {
   ephemeralEnvironment?: boolean;
   throwOnFailure?: boolean;
   suiteOverride?: EvalSuite;
+  /** Only `frozen` is ever sent; a live run leaves it out. */
+  mode?: "frozen";
 };

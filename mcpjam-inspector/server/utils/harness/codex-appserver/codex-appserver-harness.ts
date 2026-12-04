@@ -290,6 +290,7 @@ export function createCodexAppServer(
 ): HarnessV1<typeof CODEX_APPSERVER_BUILTIN_TOOLS> {
   return createRetainedBridgeHarness(settings, {
     id: CODEX_APPSERVER_HARNESS_ID,
+    requiresNativeThreadIdForResume: true,
     builtinTools: CODEX_APPSERVER_BUILTIN_TOOLS,
     bootstrapDir: CODEX_APPSERVER_BOOTSTRAP_DIR,
     getBootstrap: async () => getCodexAppServerBootstrap(),
@@ -301,6 +302,7 @@ export function createRetainedBridgeHarness<T extends NonNullable<HarnessV1["bui
   settings: CodexAppServerSettings,
   runtime: {
     id: string;
+    requiresNativeThreadIdForResume?: boolean;
     builtinTools: T;
     requiresLiveContinuation?: boolean;
     bootstrapDir: string;
@@ -455,6 +457,17 @@ export function createRetainedBridgeHarness<T extends NonNullable<HarnessV1["bui
         } catch {
           // Unreachable bridge — respawn below.
         }
+      }
+
+      if (
+        runtime.requiresNativeThreadIdForResume &&
+        !isContinue &&
+        startOpts.resumeFrom != null &&
+        !parsed.threadId
+      ) {
+        throw new Error(
+          "Couldn't resume this Codex conversation because its saved history is incomplete. Review the saved results before starting a new chat or Eval run.",
+        );
       }
 
       /*
