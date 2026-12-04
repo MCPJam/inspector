@@ -5,6 +5,7 @@
  */
 
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/client";
+import { ConvexError } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 
@@ -136,6 +137,7 @@ describe("eval launch server preflight", () => {
         expect.objectContaining({
           suiteId: "suite-1",
           idempotencyKey: "trigger-1",
+          replayRunId: "run-1",
         }),
       );
       expect(prepared).toMatchObject({
@@ -174,6 +176,43 @@ describe("eval launch server preflight", () => {
         "testSuites:markSetupPendingIterationsFailed",
         expect.objectContaining({ runId: "run-1" }),
       );
+    });
+
+    it("keeps the refusal when the looked-up run went stale before the start", async () => {
+      answerLookup(async () => ({ runId: "run-1" }));
+      mocks.mutation.mockImplementation(async (name: string) => {
+        if (name === "testSuites:startTestSuiteRun") {
+          throw new ConvexError({
+            code: "IDEMPOTENCY_REPLAY_STALE",
+            message: "The run this idempotencyKey named ended without running.",
+          });
+        }
+        return null;
+      });
+
+      await expect(
+        launch(disconnected(), { idempotencyKey: "trigger-1" }),
+      ).rejects.toMatchObject({ status: 409, code: "SERVER_UNREACHABLE" });
+      expect(mocks.mutation.mock.calls.map(([name]) => name)).toEqual([
+        "testSuites:startTestSuiteRun",
+      ]);
+    });
+
+    it("replays without replayRunId on a backend that predates it", async () => {
+      answerLookup(async () => ({ runId: "run-1" }));
+      mocks.mutation.mockImplementation(
+        async (name: string, args: Record<string, unknown>) => {
+          if (name !== "testSuites:startTestSuiteRun") return null;
+          if ("replayRunId" in args) {
+            throw new Error("ArgumentValidationError: Object contains extra field `replayRunId`");
+          }
+          return { runId: "run-1", testCases: [], deduped: true, status: "running" };
+        },
+      );
+
+      await expect(
+        launch(disconnected(), { idempotencyKey: "trigger-1" }),
+      ).resolves.toMatchObject({ runId: "run-1", deduped: true });
     });
 
     it("is not executed by the inline runner either", async () => {
