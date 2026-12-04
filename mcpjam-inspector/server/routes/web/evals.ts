@@ -423,13 +423,13 @@ async function preflightQuickRunEnvironment(
       : {}),
   };
   assertNoConflictingEnvironmentOverrides(requestFields);
-  const venue = hostedRunTestCaseSchema.shape.retryTarget.safeParse(rawBody.retryTarget).data?.venue;
+  const retryTarget = parseWithSchema(hostedRunTestCaseSchema.shape.retryTarget, rawBody.retryTarget);
   // `requestFields` was read before the batch is primed below, so the
   // conflict check compares the BODY's own servers with the resolution.
   const resolved = await resolveEnvironmentOnRawBody(c, rawBody, {
     projectId: requestFields.projectId!,
     environmentId,
-    runtimeVenue: venue,
+    runtimeVenue: retryTarget?.venue,
   });
   assertNoConflictingEnvironmentOverrides(requestFields, resolved);
   assertEnvironmentQuickRunAdmissible(resolved);
@@ -456,7 +456,8 @@ evals.post("/run-test-case", async (c) => {
       return runEvalTestCaseWithManager(manager, {
         ...body,
         quickRunAccounts: accounts?.accountContext,
-        ...((await anyUnattendedLocalHarness(c.req.header("authorization"), body.projectId)) ? { runtimeVenue: "local" as const } : {}),
+        runtimeVenue: body.retryTarget?.venue ??
+          ((await anyUnattendedLocalHarness(c.req.header("authorization"), body.projectId)) ? "local" : undefined),
         // The DELEGATED JWT: the run's Convex calls use this bearer, and an
         // `sk_` API key 401s Convex's query and action surfaces.
         convexAuthToken: await getConvexBearerForRequest(c),

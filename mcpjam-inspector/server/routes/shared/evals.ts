@@ -3686,7 +3686,9 @@ export async function prepareSingleCaseExecution(
     assertNoConflictingEnvironmentOverrides(request);
     environmentLaunch =
       request.resolvedEnvironment &&
-      request.resolvedEnvironment.environmentRef.environmentId === environmentId
+      request.resolvedEnvironment.environmentRef.environmentId === environmentId &&
+      (!retryTarget ||
+        (request.resolvedEnvironment.runtimeVenue ?? "hosted") === runtimeVenue)
         ? request.resolvedEnvironment
         : await resolveEnvironmentForLaunch(convexClient, {
             serverSource: EVAL_LAUNCH_SERVER_SOURCE,
