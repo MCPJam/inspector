@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import type { ModelMessage } from "ai";
 import {
+  parseModelCallCostEvidence,
+  type ModelCallCostEvidence,
+} from "@mcpjam/sdk/browser";
+import {
   buildCompactedContextView,
   buildContextCompactionSummaryInput,
   buildContextCompactionSummaryRequest,
@@ -31,7 +35,10 @@ import {
 } from "../signing-keys.js";
 import { summarizeForCompaction } from "./summary-failure.js";
 
-export { hostedContextCompactionTelemetry } from "./hosted-telemetry.js";
+export {
+  hostedContextCompactionFailureTelemetry,
+  hostedContextCompactionTelemetry,
+} from "./hosted-telemetry.js";
 
 const CONTEXT_COMPACTION_KEY_LABEL = "mcpjam/context-compaction/v1";
 
@@ -57,6 +64,7 @@ export function contextCompactionSigningKeys(
 export interface HostedContextCompactionSummary {
   text: string;
   usage?: ContextCompactionUsage;
+  cost?: ModelCallCostEvidence;
 }
 
 export async function requestHostedContextSummary(args: {
@@ -147,9 +155,11 @@ export async function requestHostedContextSummary(args: {
           outputTokens: usageValue.outputTokens,
         }
       : undefined;
+  const cost = parseModelCallCostEvidence(body.cost);
   return {
     text,
     ...(usage ? { usage } : {}),
+    ...(cost ? { cost } : {}),
   };
 }
 
@@ -162,13 +172,17 @@ export interface HostedContextCompactionResult {
   inputTokensBefore?: number;
   summaryTokens?: number;
   usage?: ContextCompactionUsage;
+  cost?: ModelCallCostEvidence;
   startedAt?: number;
   endedAt?: number;
 }
 
 export interface HostedContextCompactionController {
   readonly enabled: boolean;
-  recognizesRefusal(refusal: ContextLengthRefusal): boolean;
+  recognizesRefusal(
+    refusal: ContextLengthRefusal,
+    messageCount: number,
+  ): boolean;
   beforeStep(
     messages: ModelMessage[],
     firstStep: boolean,
@@ -206,7 +220,7 @@ export function createHostedContextCompactionController(args: {
     usage: ContextCompactionUsage;
     messageCount: number;
   } | undefined;
-  let refusalCompactionAttempted = false;
+  let lastRefusalAttemptMessageCount: number | undefined;
 
   const lookup = {
     ...(args.projectId && args.chatSessionId
@@ -299,15 +313,19 @@ export function createHostedContextCompactionController(args: {
         ? { summaryTokens: summary.usage.outputTokens }
         : {}),
       ...(summary.usage ? { usage: summary.usage } : {}),
+      ...(summary.cost ? { cost: summary.cost } : {}),
       startedAt,
       endedAt,
     };
   }
 
-  function recognizesRefusal(refusal: ContextLengthRefusal): boolean {
+  function recognizesRefusal(
+    refusal: ContextLengthRefusal,
+    messageCount: number,
+  ): boolean {
     return (
       enabled &&
-      !refusalCompactionAttempted &&
+      lastRefusalAttemptMessageCount !== messageCount &&
       contextCompactionTrigger({
         settings,
         compactionsThisTurn,
@@ -378,8 +396,8 @@ export function createHostedContextCompactionController(args: {
       return trigger ? compact(messages, firstStep, trigger, null) : undefined;
     },
     async onRefusal(messages, firstStep, refusal) {
-      if (!recognizesRefusal(refusal)) return undefined;
-      refusalCompactionAttempted = true;
+      if (!recognizesRefusal(refusal, messages.length)) return undefined;
+      lastRefusalAttemptMessageCount = messages.length;
       return compact(messages, firstStep, "refusal");
     },
   };

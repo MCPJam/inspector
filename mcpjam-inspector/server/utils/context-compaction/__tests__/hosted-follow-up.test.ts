@@ -154,7 +154,15 @@ describe("hosted compaction follow-up behavior", () => {
     expect(summarize).toHaveBeenCalledTimes(1);
   });
 
-  it("names the previous summary nonce in the summary request system prompt", async () => {
+  it("names the previous summary nonce and returns its cost", async () => {
+    const summaryCost = {
+      calculationVersion: 1,
+      currency: "USD",
+      completeness: "complete",
+      amountUsd: 0.01,
+      source: "list_price",
+      funding: "customer",
+    };
     const nonce = "sig-v1.key-1.signature";
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) =>
@@ -162,6 +170,7 @@ describe("hosted compaction follow-up behavior", () => {
           JSON.stringify({
             ok: true,
             messages: [{ role: "assistant", content: "Summary" }],
+            cost: summaryCost,
           }),
           { status: 200 },
         ),
@@ -170,7 +179,7 @@ describe("hosted compaction follow-up behavior", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     try {
-      await requestHostedContextSummary({
+      const summary = await requestHostedContextSummary({
         messages: [
           {
             role: "user",
@@ -186,6 +195,7 @@ describe("hosted compaction follow-up behavior", () => {
         stepIndex: 0,
         summaryNonce: nonce,
       });
+      expect(summary.cost).toEqual(summaryCost);
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

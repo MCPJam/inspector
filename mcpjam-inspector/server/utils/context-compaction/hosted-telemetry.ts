@@ -29,6 +29,7 @@ export function hostedContextCompactionTelemetry(args: {
     status: "ok",
     ...(inputTokens !== undefined ? { inputTokens } : {}),
     ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(result.cost ? { cost: result.cost } : {}),
     ...(inputTokens !== undefined && outputTokens !== undefined
       ? { totalTokens: inputTokens + outputTokens }
       : {}),
@@ -51,4 +52,40 @@ export function hostedContextCompactionTelemetry(args: {
     outcome: "success",
   };
   return { span, event };
+}
+
+export function hostedContextCompactionFailureTelemetry(args: {
+  trigger: "refusal" | "usage";
+  modelId: string;
+  turnId: string;
+  promptIndex: number;
+  stepIndex: number;
+  turnStartedAt: number;
+  startedAt: number;
+  endedAt: number;
+}): { span: EvalTraceSpan; event: LiveChatTraceEvent } {
+  return {
+    span: {
+      id: randomUUID(),
+      name: CONTEXT_COMPACTION_SPAN_NAME,
+      category: "llm",
+      startMs: args.startedAt - args.turnStartedAt,
+      endMs: args.endedAt - args.turnStartedAt,
+      promptIndex: args.promptIndex,
+      stepIndex: args.stepIndex,
+      modelId: args.modelId,
+      status: "error",
+    },
+    event: {
+      type: "context_compaction",
+      turnId: args.turnId,
+      promptIndex: args.promptIndex,
+      stepIndex: args.stepIndex,
+      loop: "hosted",
+      trigger: args.trigger,
+      model: args.modelId,
+      messagesCovered: 0,
+      outcome: "failure",
+    },
+  };
 }

@@ -21,6 +21,7 @@ import type {
   HostedContextCompactionOptions,
   HostedContextCompactionStepContext,
 } from "./hosted-context-adapter.js";
+import { recordHostedContextCompactionFailure } from "./hosted-context-adapter.js";
 
 export type {
   HostedContextCompactionOptions,
@@ -29,6 +30,7 @@ export type {
 export {
   completeHostedContextCompactionStep,
   prepareHostedContextCompactionStep,
+  recordHostedContextCompactionFailure,
   systemPromptWithHostedContextCompaction,
 } from "./hosted-context-adapter.js";
 export type {
@@ -212,7 +214,13 @@ export function createHostedTurnContextCompactionForOptions(args: {
 type HostedContextCompactionRetryContext = Pick<
   HostedContextCompactionStepContext,
   "contextCompaction" | "messageHistory" | "firstStep" | "abortSignal"
->;
+> &
+  Partial<
+    Pick<
+      HostedContextCompactionStepContext,
+      "modelId" | "stepIndex" | "writer" | "traceTurn"
+    >
+  >;
 
 export async function retryHostedContextCompaction<T>(args: {
   context: HostedContextCompactionRetryContext;
@@ -220,6 +228,7 @@ export async function retryHostedContextCompaction<T>(args: {
   retry: (prepared: HostedContextCompactionResult) => Promise<T>;
 }): Promise<T | undefined> {
   let prepared: HostedContextCompactionResult | undefined;
+  const startedAt = Date.now();
   try {
     prepared = await args.context.contextCompaction?.onRefusal(
       args.context.messageHistory,
@@ -227,6 +236,22 @@ export async function retryHostedContextCompaction<T>(args: {
       args.refusal,
     );
   } catch (error) {
+    if (
+      args.context.modelId !== undefined &&
+      args.context.stepIndex !== undefined &&
+      args.context.traceTurn
+    ) {
+      recordHostedContextCompactionFailure(
+        {
+          modelId: args.context.modelId,
+          stepIndex: args.context.stepIndex,
+          writer: args.context.writer,
+          traceTurn: args.context.traceTurn,
+        },
+        "refusal",
+        startedAt,
+      );
+    }
     if (args.context.abortSignal?.aborted || isAbortError(error)) throw error;
     return undefined;
   }

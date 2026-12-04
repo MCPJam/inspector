@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ModelMessage } from "ai";
 import {
+  buildContextCompactionSummaryBlock,
+  contextCompactionRecordNonce,
+  findCompactionCut,
   createContextCompactionRecord,
   findLatestRecord,
+  type ContextCompactionRecord,
 } from "@mcpjam/sdk/internal/context-compaction";
 import {
   createHostedContextCompactionController,
   type HostedContextCompactionSummary,
+  type HostedContextCompactionResult,
 } from "../hosted.js";
 import {
   prepareHostedContextCompactionStep,
@@ -237,7 +242,7 @@ describe("hosted context compaction", () => {
     expect(summarize).toHaveBeenCalledTimes(1);
   });
 
-  it("does not compact again after a context refusal retry", async () => {
+  it("does not compact again for a second refusal of the same request", async () => {
     const summarize = vi.fn(async () => ({ text: "summary" }));
     const controller = createController(summarize);
     const refusal = {
@@ -254,16 +259,149 @@ describe("hosted context compaction", () => {
     expect(summarize).toHaveBeenCalledTimes(1);
   });
 
+  it("compacts again after tool results advance the refused request history", async () => {
+    const messages = [...history];
+    const summarize = vi.fn(
+      async (_input: ModelMessage[], _previousNonce?: string) => ({
+        text: "summary",
+      }),
+    );
+    const controller = createController(summarize);
+    const refusal = {
+      error: { code: "context_length_exceeded" },
+      message: "Context length exceeded",
+      status: 400,
+    };
+    let firstRecord: ContextCompactionRecord | undefined;
+    const retry = vi.fn(async (prepared: HostedContextCompactionResult) => {
+      firstRecord ??= prepared.record;
+      return "retried";
+    });
+    const firstContext = {
+      contextCompaction: controller,
+      messageHistory: messages,
+      firstStep: true,
+    };
+
+    await expect(
+      retryHostedContextCompaction({
+        context: firstContext,
+        refusal,
+        retry,
+      }),
+    ).resolves.toBe("retried");
+    await expect(
+      retryHostedContextCompaction({
+        context: firstContext,
+        refusal,
+        retry,
+      }),
+    ).resolves.toBeUndefined();
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(firstRecord).toBeDefined();
+
+    messages.push(
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "The first tool group started.",
+            providerOptions: { mcpjam: { compaction: firstRecord } },
+          },
+          {
+            type: "tool-call",
+            toolCallId: "call-1",
+            toolName: "lookup",
+            input: {},
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "lookup",
+            output: "First result",
+          },
+        ],
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "call-2",
+            toolName: "lookup",
+            input: {},
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-2",
+            toolName: "lookup",
+            output: "Second result",
+          },
+        ],
+      },
+    );
+    const nextCut = findCompactionCut(messages, false);
+    const previousNonce = contextCompactionRecordNonce(firstRecord!);
+    const laterContext = { ...firstContext, firstStep: false };
+
+    await expect(
+      retryHostedContextCompaction({
+        context: laterContext,
+        refusal,
+        retry,
+      }),
+    ).resolves.toBe("retried");
+
+    expect(retry).toHaveBeenCalledTimes(2);
+    expect(summarize).toHaveBeenCalledTimes(2);
+    expect(summarize).toHaveBeenNthCalledWith(
+      2,
+      [
+        {
+          role: "user",
+          content: buildContextCompactionSummaryBlock(
+            firstRecord!.summary,
+            previousNonce,
+          ),
+        },
+        ...messages.slice(firstRecord!.covers, nextCut),
+      ],
+      previousNonce,
+    );
+  });
+
   it("preserves an HTTP refusal when summary generation fails", async () => {
     const summarize = vi.fn(async () => {
       throw new Error("Context summary request failed with HTTP 503.");
     });
     const retry = vi.fn(async () => "retried");
+    const traceTurn = {
+      turnId: "turn-1",
+      promptIndex: 0,
+      turnStartedAt: Date.now(),
+      turnSpans: [],
+    };
+    const writer = { write: vi.fn() };
     const result = await retryHostedContextCompaction({
       context: {
         contextCompaction: createController(summarize),
         messageHistory: history,
         firstStep: true,
+        modelId: "test-model",
+        stepIndex: 0,
+        traceTurn,
+        writer,
       },
       refusal: {
         error: { code: "context_length_exceeded" },
@@ -277,6 +415,15 @@ describe("hosted context compaction", () => {
     expect(retry).not.toHaveBeenCalled();
     expect(summarize).toHaveBeenCalledTimes(1);
     expect(await findLatestRecord(history)).toBeUndefined();
+    expect(traceTurn.turnSpans).toEqual([
+      expect.objectContaining({
+        category: "llm",
+        modelId: "test-model",
+        name: expect.any(String),
+        status: "error",
+      }),
+    ]);
+    expect(writer.write).toHaveBeenCalledTimes(1);
   });
 
   it("propagates cancellation during an HTTP refusal summary", async () => {

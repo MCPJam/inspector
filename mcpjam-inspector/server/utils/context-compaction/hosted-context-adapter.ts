@@ -11,6 +11,7 @@ import {
 } from "@mcpjam/sdk/internal/context-compaction";
 import { attachContextCompactionMetadata } from "./history-metadata.js";
 import {
+  hostedContextCompactionFailureTelemetry,
   hostedContextCompactionTelemetry,
   type HostedContextCompactionController,
   type HostedContextCompactionResult,
@@ -53,6 +54,28 @@ export function systemPromptWithHostedContextCompaction(
     : instruction;
 }
 
+export function recordHostedContextCompactionFailure(
+  context: Pick<
+    HostedContextCompactionStepContext,
+    "modelId" | "stepIndex" | "traceTurn" | "writer"
+  >,
+  trigger: "refusal" | "usage",
+  startedAt: number,
+): void {
+  const telemetry = hostedContextCompactionFailureTelemetry({
+    trigger,
+    modelId: context.modelId,
+    turnId: context.traceTurn.turnId,
+    promptIndex: context.traceTurn.promptIndex,
+    stepIndex: context.stepIndex,
+    turnStartedAt: context.traceTurn.turnStartedAt,
+    startedAt,
+    endedAt: Date.now(),
+  });
+  context.traceTurn.turnSpans.push(telemetry.span);
+  if (context.writer) writeTraceEvent(context.writer, telemetry.event);
+}
+
 export async function prepareHostedContextCompactionStep(
   context: HostedContextCompactionStepContext,
 ): Promise<{
@@ -61,12 +84,19 @@ export async function prepareHostedContextCompactionStep(
   systemPrompt: string;
   startIndex?: number;
 }> {
-  const result =
-    context.preparedCompaction ??
-    (await context.contextCompaction?.beforeStep(
-      context.messageHistory,
-      context.firstStep === true,
-    ));
+  const startedAt = Date.now();
+  let result: HostedContextCompactionResult | undefined;
+  try {
+    result =
+      context.preparedCompaction ??
+      (await context.contextCompaction?.beforeStep(
+        context.messageHistory,
+        context.firstStep === true,
+      ));
+  } catch (error) {
+    recordHostedContextCompactionFailure(context, "usage", startedAt);
+    throw error;
+  }
   if (result?.newlyCompacted) {
     recordHostedContextCompaction({
       result,
