@@ -6,6 +6,7 @@ import {
   renderSettingsSheet,
   noopNav,
 } from "./settings-sheet-harness";
+import type { SuiteAccountsView } from "@/lib/evals/eval-accounts";
 
 // The judge model picker's logo reads the preferences store.
 vi.mock("@/components/chat-v2/chat-input/model/provider-logo", () => ({
@@ -40,6 +41,11 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
 }));
 
+const accountState = vi.hoisted(() => ({
+  enabled: false,
+  view: undefined as SuiteAccountsView | undefined,
+}));
+
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: async () => null }),
 
@@ -51,6 +57,16 @@ vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   // Per-run row loads (Evaluate only); legacy suite views request none.
   useQueries: () => ({}),
+}));
+
+vi.mock("@/hooks/use-suite-accounts", () => ({
+  useSuiteAccounts: () => ({
+    view: accountState.enabled ? accountState.view : undefined,
+    error: undefined,
+    loading: !accountState.enabled,
+    serverIds: accountState.enabled ? ["srv-asana"] : [],
+    serverName: () => "Asana",
+  }),
 }));
 
 // S3 — the settings sheet reads per-suite capabilities. `unavailable` is the
@@ -155,7 +171,36 @@ beforeEach(() => {
   capability.canUpgrade = false;
   capability.permissions = {};
   flags.suiteSettingsTabs = false;
+  accountState.enabled = false;
+  accountState.view = undefined;
 });
+
+function accountView(chosen: string[] | null = null): SuiteAccountsView {
+  return {
+    servers: [
+      {
+        serverId: "srv-asana",
+        mode: "accounts",
+        accounts: [
+          {
+            connectionId: "conn-live",
+            name: "Live",
+            isDefault: true,
+            needsReauth: false,
+          },
+          {
+            connectionId: "conn-dummy",
+            name: "Dummy",
+            isDefault: false,
+            needsReauth: false,
+          },
+        ],
+        chosen,
+      },
+    ],
+    scheduleOwners: [],
+  };
+}
 
 describe("suite settings page", () => {
   it("shows the three sections in order without tabs and a disabled clean Save", () => {
@@ -202,6 +247,103 @@ describe("suite settings page", () => {
     ).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(mocks.applySuiteSettings).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.queryByTestId("suite-settings-commit-bar")).toBeNull(),
+    );
+  });
+
+  it("enables Save settings for an account-only change", async () => {
+    accountState.enabled = true;
+    accountState.view = accountView();
+    mocks.updateTestSuite.mockImplementationOnce(async () => {
+      accountState.view = accountView(["conn-live", "conn-dummy"]);
+      return {};
+    });
+    renderSettingsSheet();
+    expect(screen.queryByTestId("suite-settings-commit-bar")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Asana Dummy" }));
+    const save = screen.getByRole("button", { name: "Save settings" });
+    expect(save).toBeEnabled();
+    expect(mocks.updateTestSuite).not.toHaveBeenCalled();
+
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(mocks.updateTestSuite).toHaveBeenCalledWith({
+        suiteId: "suite-1",
+        serverId: "srv-asana",
+        connectionIds: ["conn-live", "conn-dummy"],
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("suite-settings-commit-bar")).toBeNull(),
+    );
+    expect(mocks.applySuiteSettings).not.toHaveBeenCalled();
+  });
+
+  it("keeps both drafts when suite settings fail and retries them together", async () => {
+    accountState.enabled = true;
+    accountState.view = accountView();
+    mocks.applySuiteSettings.mockRejectedValueOnce(new Error("offline"));
+    mocks.updateTestSuite.mockImplementationOnce(async () => {
+      accountState.view = accountView(["conn-live", "conn-dummy"]);
+      return {};
+    });
+    const { container } = renderSettingsSheet();
+    openSettingsRow(container, "name");
+    fireEvent.change(screen.getByRole("textbox", { name: "Suite name" }), {
+      target: { value: "Renamed suite" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Asana Dummy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() => expect(mocks.applySuiteSettings).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save settings" })).toBeEnabled(),
+    );
+    expect(screen.getByRole("checkbox", { name: "Asana Dummy" })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: "Suite name" })).toHaveValue(
+      "Renamed suite",
+    );
+    expect(mocks.updateTestSuite).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(mocks.applySuiteSettings).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mocks.updateTestSuite).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.queryByTestId("suite-settings-commit-bar")).toBeNull(),
+    );
+  });
+
+  it("keeps an account draft after its save fails, then retries only that change", async () => {
+    accountState.enabled = true;
+    accountState.view = accountView();
+    mocks.updateTestSuite
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementationOnce(async () => {
+        accountState.view = accountView(["conn-live", "conn-dummy"]);
+        return {};
+      });
+    const { container } = renderSettingsSheet();
+    openSettingsRow(container, "name");
+    fireEvent.change(screen.getByRole("textbox", { name: "Suite name" }), {
+      target: { value: "Renamed suite" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Asana Dummy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() => expect(mocks.updateTestSuite).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save settings" })).toBeEnabled(),
+    );
+    expect(mocks.applySuiteSettings).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("checkbox", { name: "Asana Dummy" })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: "Suite name" })).toHaveValue(
+      "Renamed suite",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(mocks.updateTestSuite).toHaveBeenCalledTimes(2));
+    expect(mocks.applySuiteSettings).toHaveBeenCalledTimes(1);
     await waitFor(() =>
       expect(screen.queryByTestId("suite-settings-commit-bar")).toBeNull(),
     );

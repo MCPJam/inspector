@@ -1,17 +1,13 @@
-import { useState, type ReactNode } from "react";
-import { useMutation } from "convex/react";
-import { makeFunctionReference } from "convex/server";
-import { toast } from "sonner";
+import type { ReactNode } from "react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
+import { ErrorCard } from "@/components/ui/error-card";
 import { cn } from "@/lib/utils";
-import { describeConvexFailure } from "@/lib/convex-error";
 import { buildProjectServerPath, navigateApp } from "@/lib/app-navigation";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
 import { useWebClientsEnabled } from "@/hooks/useWebClientsEnabled";
 import { useSuiteWebAccounts } from "@/hooks/use-web-accounts";
-import { webAccountsApi } from "@/lib/web-accounts/api";
 import { webAccountName, webClientName } from "@/lib/web-accounts/clients";
 import { WEB_CLIENT_VENDORS, type WebClientVendor } from "@/shared/web-clients";
 import { useSuiteAccounts } from "@/hooks/use-suite-accounts";
@@ -19,7 +15,6 @@ import { shouldQueryProjectId } from "@/hooks/useProjects";
 import {
   checkedAccountIds,
   choosesAccounts,
-  SET_SUITE_ACCOUNT_SELECTION_MUTATION,
   type SharedEvalAccountSelection,
   type SuiteAccountsServer,
   type SuiteAccountsView,
@@ -27,12 +22,7 @@ import {
 import { SharedServerAccountRows } from "./shared-account-pickers";
 import { SuiteSettingsRow } from "./suite-settings-row";
 import type { EvalSuite } from "./types";
-
-const setSuiteAccountSelection = makeFunctionReference<
-  "mutation",
-  { suiteId: string; serverId: string; connectionIds: string[] },
-  unknown
->(SET_SUITE_ACCOUNT_SELECTION_MUTATION);
+import type { SuiteAccountSelectionDraft } from "./use-suite-account-selection-draft";
 
 /** Marks a server whose accounts are the project's, as the Authorization tab says. */
 const SHARED_TAG = "Shared with the project";
@@ -46,6 +36,33 @@ type SharedDefaultsDraft = {
   disabled: boolean;
 };
 
+type AccountSelectionDraftProps = {
+  accountSelectionDraft: SuiteAccountSelectionDraft;
+  onServerSelectionChange: (
+    serverId: string,
+    next: string[],
+    saved: string[],
+  ) => void;
+  onWebClientSelectionChange: (
+    vendor: WebClientVendor,
+    next: string[],
+    saved: string[],
+  ) => void;
+  savingAccountSelections: boolean;
+};
+
+type AccountSelectionSaveErrorProps = {
+  accountSelectionSaveError: string | null;
+  onRetryAccountSelectionSave: () => void;
+};
+
+const PERSONAL_ACCOUNTS_FOOTER =
+  "Select Save settings to apply account changes. Teammates choose their own accounts.";
+
+function savedAccountIds(server: SuiteAccountsServer): string[] {
+  return server.chosen?.length ? [...server.chosen] : checkedAccountIds(server);
+}
+
 /**
  * Shared server defaults participate in the settings draft. Personal server
  * and web-client preferences still save to the person who owns them.
@@ -54,11 +71,17 @@ export function SuiteAccountsRow({
   suite,
   projectId,
   sharedDefaults,
+  accountSelectionDraft,
+  onServerSelectionChange,
+  onWebClientSelectionChange,
+  savingAccountSelections,
+  accountSelectionSaveError,
+  onRetryAccountSelectionSave,
 }: {
   suite: EvalSuite;
   projectId?: string | null;
   sharedDefaults?: SharedDefaultsDraft;
-}) {
+} & AccountSelectionDraftProps & AccountSelectionSaveErrorProps) {
   const enabled = useEvalAccountSelectionEnabled();
   // Web accounts follow their own flag alone, with or without server accounts.
   const webClients = useWebClientsEnabled();
@@ -73,6 +96,12 @@ export function SuiteAccountsRow({
         projectId={project}
         webAccounts={webClients}
         sharedDefaults={sharedDefaults && { ...sharedDefaults, disabled: sharedDefaults.disabled || !enabled }}
+        accountSelectionDraft={accountSelectionDraft}
+        onServerSelectionChange={onServerSelectionChange}
+        onWebClientSelectionChange={onWebClientSelectionChange}
+        savingAccountSelections={savingAccountSelections}
+        accountSelectionSaveError={accountSelectionSaveError}
+        onRetryAccountSelectionSave={onRetryAccountSelectionSave}
       />
     );
   if (!webClients) return null;
@@ -80,6 +109,10 @@ export function SuiteAccountsRow({
     <SuiteWebAccountsGroup
       suiteId={suite._id}
       projectId={project}
+      accountSelectionDraft={accountSelectionDraft}
+      onServerSelectionChange={onServerSelectionChange}
+      onWebClientSelectionChange={onWebClientSelectionChange}
+      savingAccountSelections={savingAccountSelections}
       frame={(group) => (
         <SuiteSettingsRow
           settingKey="accounts"
@@ -88,6 +121,10 @@ export function SuiteAccountsRow({
           hint={SUITE_ACCOUNTS_HINT}
         >
           {group}
+          <AccountSelectionSaveError
+            error={accountSelectionSaveError}
+            onRetry={onRetryAccountSelectionSave}
+          />
         </SuiteSettingsRow>
       )}
     />
@@ -99,12 +136,18 @@ function SuiteAccountsSection({
   projectId,
   webAccounts,
   sharedDefaults,
+  accountSelectionDraft,
+  onServerSelectionChange,
+  onWebClientSelectionChange,
+  savingAccountSelections,
+  accountSelectionSaveError,
+  onRetryAccountSelectionSave,
 }: {
   suite: EvalSuite;
   projectId: string;
   webAccounts: boolean;
   sharedDefaults?: SharedDefaultsDraft;
-}) {
+} & AccountSelectionDraftProps & AccountSelectionSaveErrorProps) {
   const { view, error, loading, serverIds, serverName } = useSuiteAccounts(
     suite,
     projectId,
@@ -127,10 +170,12 @@ function SuiteAccountsSection({
         <p className="text-xs text-muted-foreground">Loading accounts…</p>
       ) : view && serverIds.length ? (
         <SuiteAccountGroups
-          suiteId={suite._id}
           view={view}
           serverName={serverName}
           sharedDefaults={managedDefaults}
+          accountSelectionDraft={accountSelectionDraft}
+          onServerSelectionChange={onServerSelectionChange}
+          savingAccountSelections={savingAccountSelections}
         />
       ) : (
         <p className="text-xs text-muted-foreground">
@@ -141,11 +186,33 @@ function SuiteAccountsSection({
         <SuiteWebAccountsGroup
           suiteId={suite._id}
           projectId={projectId}
+          accountSelectionDraft={accountSelectionDraft}
+          onServerSelectionChange={onServerSelectionChange}
+          onWebClientSelectionChange={onWebClientSelectionChange}
+          savingAccountSelections={savingAccountSelections}
           frame={(group) => <div className="pt-4">{group}</div>}
         />
       ) : null}
+      <AccountSelectionSaveError
+        error={accountSelectionSaveError}
+        onRetry={onRetryAccountSelectionSave}
+      />
     </SuiteSettingsRow>
   );
+}
+
+function AccountSelectionSaveError({
+  error,
+  onRetry,
+}: {
+  error: string | null;
+  onRetry: () => void;
+}) {
+  return error ? (
+    <div className="pt-4">
+      <ErrorCard error={error} onRetry={onRetry} />
+    </div>
+  ) : null;
 }
 
 /**
@@ -157,17 +224,18 @@ function SuiteWebAccountsGroup({
   suiteId,
   projectId,
   frame,
+  accountSelectionDraft,
+  onWebClientSelectionChange,
+  savingAccountSelections,
 }: {
   suiteId: string;
   projectId: string;
   frame: (group: ReactNode) => ReactNode;
-}) {
+} & AccountSelectionDraftProps) {
   const { accounts, selections, selectionsLoaded } = useSuiteWebAccounts(
     suiteId,
     projectId,
   );
-  const save = useMutation(webAccountsApi.setSuiteSelection);
-  const [pending, setPending] = useState<Partial<Record<string, string[]>>>({});
   // Each web client reads as a shared server, so the server rows' choices,
   // and their rules, carry over.
   const rows = WEB_CLIENT_VENDORS.map((vendor) => {
@@ -190,32 +258,12 @@ function SuiteWebAccountsGroup({
   }).filter(({ server }) => server.accounts.length);
   if (!rows.length) return null;
 
-  const choose = async (vendor: WebClientVendor, next: string[]) => {
-    setPending((current) => ({ ...current, [vendor]: next }));
-    try {
-      await save({ suiteId, vendor, webAccountIds: next });
-      // The choice is outside the settings draft, so Save settings stays
-      // off; this is the only sign that it saved.
-      toast.success(`Saved your ${webClientName(vendor)} accounts.`);
-    } catch (failure) {
-      const fallback = `Couldn't save your ${webClientName(vendor)} accounts. Try again.`;
-      const refusal = describeConvexFailure(failure, fallback);
-      toast.error(refusal.refusal ? refusal.message : fallback);
-    } finally {
-      setPending((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(([id]) => id !== vendor),
-        ),
-      );
-    }
-  };
-
   return frame(
     <AccountGroup
       testId="suite-accounts-web"
       title="Web clients"
       description="The accounts Claude web and ChatGPT web sign in as for runs you start and schedules you own."
-      footer="Changes save right away. Teammates choose their own accounts."
+      footer={PERSONAL_ACCOUNTS_FOOTER}
       column="Client"
     >
       {rows.map(({ vendor, server }) => (
@@ -223,11 +271,16 @@ function SuiteWebAccountsGroup({
           <AccountChoices
             server={server}
             serverName={webClientName(vendor)}
-            checked={pending[vendor] ?? checkedAccountIds(server)}
+            checked={
+              accountSelectionDraft.webClients[vendor] ??
+              checkedAccountIds(server)
+            }
             // Until the saved choice loads the default shows as checked,
             // and a click would save over the person's real choice.
-            saving={vendor in pending || !selectionsLoaded}
-            onChange={(next) => void choose(vendor, next)}
+            saving={savingAccountSelections || !selectionsLoaded}
+            onChange={(next) =>
+              onWebClientSelectionChange(vendor, next, savedAccountIds(server))
+            }
             needsReauthLabel="Needs sign-in"
           />
         </AccountServerRow>
@@ -238,20 +291,17 @@ function SuiteWebAccountsGroup({
 
 /** The three groups, given a loaded view. Exported for the row's tests. */
 export function SuiteAccountGroups({
-  suiteId,
   view,
   serverName,
   sharedDefaults,
+  accountSelectionDraft,
+  onServerSelectionChange,
+  savingAccountSelections,
 }: {
-  suiteId: string;
   view: SuiteAccountsView;
   serverName: (serverId: string) => string;
   sharedDefaults?: SharedDefaultsDraft;
-}) {
-  const save = useMutation(setSuiteAccountSelection);
-  // A save in flight shows its result at once; the query then confirms it,
-  // and a failure falls back to what the query says.
-  const [pending, setPending] = useState<Record<string, string[]>>({});
+} & Omit<AccountSelectionDraftProps, "onWebClientSelectionChange">) {
   const shared = sharedDefaults
     ? view.servers.filter((server) => server.mode === "shared" && server.managed)
     : [];
@@ -273,29 +323,6 @@ export function SuiteAccountGroups({
     );
   }
 
-  const choose = async (server: SuiteAccountsServer, next: string[]) => {
-    const { serverId } = server;
-    setPending((current) => ({ ...current, [serverId]: next }));
-    try {
-      await save({ suiteId, serverId, connectionIds: next });
-      // The choice is outside the settings draft, so Save settings stays
-      // off; this is the only sign that it saved.
-      toast.success(`Saved your ${serverName(serverId)} accounts.`);
-    } catch (failure) {
-      console.warn("[Suite settings] Could not save accounts.", failure);
-      // The backend's own sentence when it refused the choice; otherwise ours.
-      const fallback = `Could not save your ${serverName(serverId)} accounts. Try again.`;
-      const refusal = describeConvexFailure(failure, fallback);
-      toast.error(refusal.refusal ? refusal.message : fallback);
-    } finally {
-      setPending((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(([id]) => id !== serverId),
-        ),
-      );
-    }
-  };
-
   return (
     <div className="space-y-4">
       {shared.length && sharedDefaults ? (
@@ -315,7 +342,7 @@ export function SuiteAccountGroups({
           testId="suite-accounts-mine"
           title="Runs as you"
           description="Used by runs you start in the app or with your API key, and by schedules you own."
-          footer="Changes save right away. Teammates choose their own accounts."
+          footer={PERSONAL_ACCOUNTS_FOOTER}
         >
           {own.map((server) => (
             <AccountServerRow
@@ -326,9 +353,18 @@ export function SuiteAccountGroups({
               <AccountChoices
                 server={server}
                 serverName={serverName(server.serverId)}
-                checked={pending[server.serverId] ?? checkedAccountIds(server)}
-                saving={server.serverId in pending}
-                onChange={(next) => void choose(server, next)}
+                checked={
+                  accountSelectionDraft.servers[server.serverId] ??
+                  checkedAccountIds(server)
+                }
+                saving={savingAccountSelections}
+                onChange={(next) =>
+                  onServerSelectionChange(
+                    server.serverId,
+                    next,
+                    savedAccountIds(server),
+                  )
+                }
               />
             </AccountServerRow>
           ))}
