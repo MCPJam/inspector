@@ -35,13 +35,26 @@ export function buildWidgetToolVerbs(
         }),
         execute: async (input, { abortSignal }) => {
           let queued = false;
-          const result = await harness().viewTools.call(
-            input.viewId,
-            input.name,
-            input.arguments,
-            abortSignal,
-            trackAppFollowUps ? () => { queued = true; } : undefined,
-          );
+          const result = await harness().viewTools
+            .call(
+              input.viewId,
+              input.name,
+              input.arguments,
+              abortSignal,
+              trackAppFollowUps ? () => { queued = true; } : undefined,
+            )
+            .catch((error: unknown) => {
+              if (!queued || abortSignal?.aborted) throw error;
+              // Report the error through the tool result so the native bridge
+              // also receives the receipt for the message already admitted.
+              return {
+                isError: true,
+                content: [{
+                  type: "text",
+                  text: error instanceof Error ? error.message : String(error),
+                }],
+              };
+            });
           if (!trackAppFollowUps) return result;
           // Wrap the App-owned result so its own fields cannot signal a yield.
           return {

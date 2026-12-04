@@ -38,7 +38,7 @@ export function createCodexAppHandoff(
         const meta =
           item.type === "mcpToolCall" &&
           "server" in item && item.server === RELAY_MCP_SERVER_NAME &&
-          "status" in item && item.status === "completed" &&
+          "status" in item && (item.status === "completed" || item.status === "failed") &&
           "result" in item && item.result &&
           typeof item.result === "object" && "_meta" in item.result
             ? item.result._meta

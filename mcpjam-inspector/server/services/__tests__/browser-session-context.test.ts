@@ -1711,6 +1711,44 @@ describe("view tool carry", () => {
     await ctx.dispose();
   });
 
+  it("preserves a mounted call rejection with a receipt and propagates Stop", async () => {
+    const ctx = await createBrowserSessionContext({
+      model: CLAUDE_MODEL,
+      enableComputerUse: true,
+      enableViewTools: true,
+      yieldNativeTurnOnAppMessage: true,
+      mcpClientManager: stubManager(),
+    });
+    const harness = harnessInstances[0]!;
+    const failure = new Error("WebMCP app tool result exceeds the 256 KiB limit");
+    const execute = ctx.viewTools.widget_call_tool.execute!;
+    const call = (abortSignal?: AbortSignal) => execute(
+      { viewId: "view-a", name: "continue", arguments: {} },
+      { toolCallId: "mounted-action", messages: [], context: undefined, abortSignal },
+    );
+
+    harness.viewTools.call.mockImplementationOnce(async (_viewId, _name, _args, _signal, queued) => {
+      queued();
+      throw failure;
+    });
+    expect(readNativeAppHandoff(await call())).toEqual({
+      queued: true,
+      result: { isError: true, content: [{ type: "text", text: failure.message }] },
+    });
+
+    harness.viewTools.call.mockRejectedValueOnce(failure);
+    await expect(call()).rejects.toBe(failure);
+
+    const stop = new AbortController();
+    harness.viewTools.call.mockImplementationOnce(async (_viewId, _name, _args, _signal, queued) => {
+      queued();
+      stop.abort();
+      throw stop.signal.reason;
+    });
+    await expect(call(stop.signal)).rejects.toBe(stop.signal.reason);
+    await ctx.dispose();
+  });
+
   it("records a view tool call as it ended, with a protected secret scrubbed", async () => {
     const ctx = await createBrowserSessionContext({ model: CLAUDE_MODEL, enableComputerUse: true, enableViewTools: true, mcpClientManager: stubManager() });
     const secret = "pin-7d2f9c41";

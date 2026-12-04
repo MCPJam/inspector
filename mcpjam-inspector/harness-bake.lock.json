@@ -20,13 +20,13 @@
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "9a30c929c1fc0e20",
+      "identity": "48d67ad66dca8a44",
       "runtimeVersion": "0.163.0"
     },
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "fc671efcdbc25e22",
+      "identity": "d842b7562be94dba",
       "runtimeVersion": "0.163.0"
     },
     {

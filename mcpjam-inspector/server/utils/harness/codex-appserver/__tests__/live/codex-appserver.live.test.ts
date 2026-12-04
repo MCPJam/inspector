@@ -329,7 +329,7 @@ async function runLiveTurn(options: {
 }
 
 describe.skipIf(!LIVE || !CODEX_BIN)("codex app-server, end to end", () => {
-  it("yields after the host action completes and keeps the thread for the App input", async () => {
+  it.each([false, true])("yields after the host action settles (tool error: %s) and keeps the thread", async (isError) => {
     const appInput = "Mounted App input marker";
     const tool = { name: "widget_call_tool", description: "Use the mounted App", inputSchema: { type: "object", properties: {} } };
     const options = { approve: true, permissionMode: "allow-all", model: "gpt-5.4", tools: [tool] };
@@ -337,13 +337,18 @@ describe.skipIf(!LIVE || !CODEX_BIN)("codex app-server, end to end", () => {
       { functionCalls: [{ namespace: "mcp__mcpjam", name: "widget_call_tool", arguments: {} }] },
       { holdUnlessUserInput: appInput, text: "App input received" },
     ]);
+    const result = isError
+      ? { isError: true, content: [{ type: "text", text: "Mounted App returned an invalid tool result" }] }
+      : "App action acknowledged";
     const onTool = vi.fn(() => ({
-      [NATIVE_APP_HANDOFF]: { queued: true, result: "App action acknowledged" },
+      [NATIVE_APP_HANDOFF]: { queued: true, result },
     }));
     try {
       const first = await session.runTurn({ ...options, prompt: "Use the App", onTool });
       expect(onTool).toHaveBeenCalledTimes(1);
-      expect(first.find((frame) => frame.type === "tool-result")).toMatchObject({ result: "App action acknowledged" });
+      expect(first.find((frame) => frame.type === "tool-result")).toMatchObject(
+        isError ? { result, isError: true } : { result },
+      );
       expect(first.at(-1)).toMatchObject({ type: "finish", finishReason: { raw: "interrupted" } });
       const next = await session.runTurn({ ...options, prompt: appInput, onTool });
       expect(next.find((frame) => frame.type === "bridge-thread")?.threadId).toEqual(first.find((frame) => frame.type === "bridge-thread")?.threadId);
