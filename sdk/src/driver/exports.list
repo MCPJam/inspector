@@ -215,7 +215,7 @@
 .:MCPConformanceSuite	python
 .:MCPConformanceTest	python
 .:MCPError	not-applicable undocumented
-.:MCPEventsWireError	deferred PS-1
+.:MCPEventsWireError	python
 .:MCPJAM_EVENTS_EXTENSION_ID	not-applicable undocumented
 .:MCPJAM_TASKS_POLICY_EXTENSION_ID	not-applicable undocumented
 .:MCPJAM_TRACE_CONTEXT_EXTENSION_ID	app-internal
@@ -614,7 +614,7 @@
 .:defaultResultSchemaForMethod	not-applicable undocumented
 .:definitionHash	not-applicable undocumented
 .:deriveMirroredBodyValues	app-internal
-.:deriveOAuthEmulation	deferred PS-1
+.:deriveOAuthEmulation	python
 .:derivedFrom	not-applicable undocumented
 .:describeAsSlug	app-internal
 .:describeAuthChallengeDecision	app-internal
@@ -835,7 +835,7 @@
 .:isInputRequiredResult	app-internal
 .:isInsufficientScopeError	app-internal
 .:isInvalidEventsPayloadError	app-internal
-.:isInvalidRedirectUriRejection	deferred PS-1
+.:isInvalidRedirectUriRejection	python
 .:isInvalidSkillsPayloadError	not-applicable undocumented
 .:isInvalidTaskExtPayloadError	not-applicable undocumented
 .:isKnownFeatureVersion	not-applicable undocumented
@@ -1000,7 +1000,7 @@
 .:passRateFractionFromPercent	app-internal
 .:pauseFeatureObservation	app-internal
 .:placeDirectoryResults	app-internal
-.:planCompletionSafeRedirects	deferred PS-1
+.:planCompletionSafeRedirects	python
 .:planDiscoveryStep	app-internal
 .:planMCPAppsResourceReads	app-internal
 .:planPlatformSuiteGradingUpdate	app-internal
@@ -1116,11 +1116,11 @@
 .:runClaudeSubmissionChecks	not-applicable undocumented
 .:runClaudeToolChecks	not-applicable undocumented
 .:runConformance	python
-.:runEmulatedOAuthPreflight	deferred PS-1
+.:runEmulatedOAuthPreflight	python
 .:runEvaluatorContextFromIterations	not-applicable undocumented
 .:runEvaluators	not-applicable undocumented
 .:runEvaluatorsProjected	not-applicable undocumented
-.:runEventsConformance	deferred PS-1
+.:runEventsConformance	python
 .:runInputRequiredOperation	app-internal
 .:runMuseEndpointChecks	not-applicable undocumented
 .:runMuseSubmissionChecks	not-applicable undocumented
@@ -1202,7 +1202,7 @@
 .:stableStringify	not-applicable undocumented
 .:stageLanesFor	not-applicable undocumented
 .:startConformanceRun	not-applicable undocumented
-.:startEventsConformanceReceiver	deferred PS-1
+.:startEventsConformanceReceiver	python
 .:stepCountIs	python
 .:stripXMcpHeaderAnnotations	not-applicable undocumented
 .:structuredContentRuleOf	app-internal
@@ -2712,7 +2712,7 @@ events:DEFAULT_POLL_FLOOR_MS	not-applicable undocumented
 events:DEFAULT_TIMESTAMP_TOLERANCE_SECONDS	not-applicable undocumented
 events:DELIVERY_ERROR_CATEGORIES	not-applicable undocumented
 events:DRAFT_PROFILE	not-applicable undocumented
-events:DRAFT_PROFILE_ID	deferred PS-1
+events:DRAFT_PROFILE_ID	python
 events:DRAFT_SOURCE_URL	not-applicable undocumented
 events:EVENTS_ERROR_CODES	not-applicable undocumented
 events:EVENTS_PROFILES	not-applicable undocumented
@@ -2723,7 +2723,7 @@ events:EVENT_TURN_SYSTEM_PROMPT	not-applicable undocumented
 events:EventPayloadValidationError	not-applicable undocumented
 events:EventsActiveNotificationMethod	not-applicable undocumented
 events:EventsCapabilityCapture	not-applicable undocumented
-events:EventsCoordinator	deferred PS-1
+events:EventsCoordinator	python
 events:EventsErrorNotificationMethod	not-applicable undocumented
 events:EventsEventNotificationMethod	not-applicable undocumented
 events:EventsHeartbeatNotificationMethod	not-applicable undocumented
@@ -2731,7 +2731,7 @@ events:EventsListChangedNotificationMethod	not-applicable undocumented
 events:EventsListMethod	not-applicable undocumented
 events:EventsNotificationMethods	not-applicable undocumented
 events:EventsPollMethod	not-applicable undocumented
-events:EventsPushRuntime	deferred PS-1
+events:EventsPushRuntime	python
 events:EventsRequestMethods	not-applicable undocumented
 events:EventsStreamMethod	not-applicable undocumented
 events:EventsSubscribeMethod	not-applicable undocumented
@@ -2744,9 +2744,9 @@ events:MAX_DELIVERY_BODY_BYTES	app-internal
 events:MAX_TIMER_MS	not-applicable undocumented
 events:MCPEventsWireError	not-applicable undocumented
 events:MCPJAM_REQUESTED_TTL_MS	not-applicable undocumented
-events:MemoryEventInbox	deferred PS-1
+events:MemoryEventInbox	python
 events:REDACTED_WEBHOOK_SECRET	not-applicable undocumented
-events:applySubscriptionPatch	deferred PS-1
+events:applySubscriptionPatch	python
 events:assertBetaEventsResult	not-applicable undocumented
 events:assertEventOccurrence	not-applicable undocumented
 events:assertEventsListResult	not-applicable undocumented
@@ -2764,7 +2764,7 @@ events:classifyStepFailure	app-internal
 events:classifyWebhookBody	not-applicable undocumented
 events:computeArgumentsHash	app-internal
 events:computeBackoffMs	app-internal
-events:computeBindingKey	deferred PS-1
+events:computeBindingKey	python
 events:computeControlKey	not-applicable undocumented
 events:computeDeliveryKey	not-applicable undocumented
 events:computeDescriptorHash	not-applicable undocumented
@@ -2772,7 +2772,7 @@ events:computePollBatchId	not-applicable undocumented
 events:computeRefreshAt	not-applicable undocumented
 events:computeRunKey	not-applicable undocumented
 events:computeSlotAllocationKey	not-applicable undocumented
-events:createManagerPushPort	deferred PS-1
+events:createManagerPushPort	python
 events:createRpcLogRedactor	not-applicable undocumented
 events:decodeWebhookSecret	not-applicable undocumented
 events:deliveryStatusSchema	not-applicable undocumented
@@ -2806,7 +2806,7 @@ events:rememberEventsErrorProfile	app-internal
 events:renderEventTurnMessage	app-internal
 events:renderEventTurnMessages	app-internal
 events:resolveEventsSupport	not-applicable undocumented
-events:runEventStep	deferred PS-1
+events:runEventStep	python
 events:selectDeliveryMode	app-internal
 events:signWebhookPayload	not-applicable undocumented
 events:subscribeEventsExt	not-applicable undocumented
@@ -2817,7 +2817,7 @@ events:usableDeliveryModes	not-applicable undocumented
 events:validateEventPayload	app-internal
 events:verificationEnvelopeSchema	not-applicable undocumented
 events:verifyWebhookDelivery	not-applicable undocumented
-host-compat:HostCompatBridge	deferred PS-1
+host-compat:HostCompatBridge	python
 host-compat:MCP_APPS_CHATGPT	app-internal
 host-compat:MCP_APPS_CLAUDE	app-internal
 host-compat:MCP_APPS_COPILOT	app-internal
@@ -2833,10 +2833,10 @@ host-compat:SUPPORTED_CATALOG_SCHEMA_VERSION	app-internal
 host-compat:buildHostProfilesFromCatalog	app-internal
 host-compat:buildMarketHostProfiles	app-internal
 host-compat:bundledHostCompatCatalog	app-internal
-host-compat:deriveServerRequirements	deferred PS-1
-host-compat:detectHostCompatBridgeFromMeta	deferred PS-1
-host-compat:evaluateAllHosts	deferred PS-1
-host-compat:evaluateHostCompat	deferred PS-1
+host-compat:deriveServerRequirements	python
+host-compat:detectHostCompatBridgeFromMeta	python
+host-compat:evaluateAllHosts	python
+host-compat:evaluateHostCompat	python
 host-compat:evaluateMarketHosts	app-internal
 host-compat:fetchHostCompatCatalog	app-internal
 host-compat:getCatalogHost	app-internal
@@ -2849,9 +2849,9 @@ host-compat:hostConfigFieldsToImageSupport	not-applicable undocumented
 host-compat:hydrateHostCompatCatalog	app-internal
 host-compat:imageSupportToHostConfigFields	not-applicable undocumented
 host-compat:mcpAppsCapabilitiesSchema	app-internal
-host-compat:scanWidgetMeta	deferred PS-1
+host-compat:scanWidgetMeta	python
 host-compat:scanWidgetPermissionNames	app-internal
-host-compat:scanWidgetSource	deferred PS-1
+host-compat:scanWidgetSource	python
 host-compat:scanWidgetUsage	app-internal
 host-config/internal:ANTHROPIC_REASONING_EFFORTS	app-internal
 host-config/internal:DEFAULT_TEMPERATURE_V2	app-internal
