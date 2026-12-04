@@ -126,6 +126,7 @@ let leaseCount = 0;
 let ingest: () => Response;
 const ingestBodies: Array<Record<string, unknown>> = [];
 const releaseBodies: Array<Record<string, unknown>> = [];
+const unknownBodies: Array<Record<string, unknown>> = [];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
@@ -136,11 +137,19 @@ async function fakeConvex(input: RequestInfo | URL, init?: RequestInit) {
   if (url === `${CONVEX}/ingest-chat`) {
     ingestBodies.push(body);
     const response = ingest();
+    const receipt = response.ok
+      ? (await response.clone().json()) as { skipped?: boolean }
+      : undefined;
     // The commit rides the transcript's mutation: it lands only if the write
     // does, and only against the lease it names.
     const commit = body.harnessSessionCommit as
       { leaseId?: string } | undefined;
-    if (response.ok && commit?.leaseId && commit.leaseId === lane.lease) {
+    if (
+      response.ok &&
+      !receipt?.skipped &&
+      commit?.leaseId &&
+      commit.leaseId === lane.lease
+    ) {
       lane = { stateVersion: lane.stateVersion + 1 };
     }
     return response;
@@ -148,6 +157,10 @@ async function fakeConvex(input: RequestInfo | URL, init?: RequestInit) {
   if (url === `${CONVEX}/web/harness/session-state/release`) {
     releaseBodies.push(body);
     if (body.leaseId === lane.lease) lane = { stateVersion: lane.stateVersion };
+    return json({ ok: true });
+  }
+  if (url === `${CONVEX}/web/harness/session-state/unknown-result`) {
+    unknownBodies.push(body);
     return json({ ok: true });
   }
   if (url === "https://blob.test/messages") return json([]);
@@ -176,6 +189,7 @@ async function harnessTurn() {
     turnTrace: { turnId: "turn_1", spans: [] },
     usage: { inputTokens: 1, outputTokens: 2 },
     finishReason: "stop",
+    harnessRequestId: "request_1",
     harnessSessionCommit: {
       ownerType: "direct-chat",
       chatSessionId: "runtime-uuid",
@@ -225,6 +239,7 @@ beforeEach(() => {
   leaseCount = 0;
   ingestBodies.length = 0;
   releaseBodies.length = 0;
+  unknownBodies.length = 0;
   ingest = () => json({ version: 1, sessionId: "cs_1" });
   process.env.CONVEX_URL = CONVEX;
   process.env.CONVEX_HTTP_URL = CONVEX;
@@ -302,11 +317,45 @@ describe("a saved turn settles the harness lane", () => {
     });
     expect(lane).toEqual({ stateVersion: 1 });
     expect(releaseBodies).toEqual([]);
+    expect(unknownBodies).toEqual([]);
     await expectNextTurnRuns();
+  });
+
+  it("marks a duplicate transcript receipt unknown instead of committing the sidecar", async () => {
+    ingest = () =>
+      json({
+        version: 2,
+        skipped: true,
+        duplicateTurn: true,
+        sessionId: "cs_1",
+      });
+
+    const response = await send(firstTurn());
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.persisted.outcome).toBe("duplicate");
+    expect(ingestBodies[0]?.harnessSessionCommit).toMatchObject({
+      leaseId: "lease_1",
+      expectedStateVersion: 0,
+    });
+    expect(lane).toEqual({ lease: "lease_1", stateVersion: 0 });
+    expect(releaseBodies).toEqual([]);
+    expect(unknownBodies).toEqual([
+      expect.objectContaining({
+        leaseId: "lease_1",
+        requestId: "request_1",
+        ownerType: "direct-chat",
+        chatSessionId: "runtime-uuid",
+        harnessId: "claude-code",
+        projectId: PROJECT,
+      }),
+    ]);
+    expect(unknownBodies[0]).not.toHaveProperty("turnId");
   });
 });
 
-describe("an unsaved turn releases the lane without committing", () => {
+describe("an unsaved turn keeps the lane fenced without committing", () => {
   it.each([
     ["a rejected write (4xx)", () => json({ error: "bad" }, 400)],
     [
@@ -327,17 +376,19 @@ describe("an unsaved turn releases the lane without committing", () => {
       // than that it failed; a retry with the same key must not run again.
       expect(response.status).toBe(200);
       expect(body.persisted.outcome).toBe("failed");
-      expect(releaseBodies).toEqual([
+      expect(releaseBodies).toEqual([]);
+      expect(unknownBodies).toEqual([
         expect.objectContaining({
           leaseId: "lease_1",
+          requestId: "request_1",
           ownerType: "direct-chat",
           chatSessionId: "runtime-uuid",
           harnessId: "claude-code",
           projectId: PROJECT,
         }),
       ]);
-      expect(lane).toEqual({ stateVersion: 0 });
-      await expectNextTurnRuns();
+      expect(unknownBodies[0]).not.toHaveProperty("turnId");
+      expect(lane).toEqual({ lease: "lease_1", stateVersion: 0 });
     },
     10_000,
   );
@@ -349,10 +400,11 @@ describe("an unsaved turn releases the lane without committing", () => {
 
     expect(response.status).toBe(500);
     expect(ingestBodies).toEqual([]);
-    expect(releaseBodies).toHaveLength(1);
-    expect(lane).toEqual({ stateVersion: 0 });
-    await expectNextTurnRuns();
+    expect(releaseBodies).toHaveLength(0);
+    expect(unknownBodies).toHaveLength(1);
+    expect(lane).toEqual({ lease: "lease_1", stateVersion: 0 });
   });
+
 });
 
 describe("the harness turn's closing event", () => {

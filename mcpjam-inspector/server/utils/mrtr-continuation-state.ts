@@ -30,6 +30,7 @@ import {
 } from "../config.js";
 import { logger } from "./logger.js";
 import { backendFailureText } from "./backend-failure-text.js";
+import { bearerAt, type BearerSource } from "./run-bearer.js";
 import type {
   MrtrElicitationResponse,
   MrtrOperationMethod,
@@ -116,6 +117,28 @@ export type ContinuationCallError = {
 
 type Ok<T> = { ok: true } & T;
 export type ContinuationCallResult<T> = Ok<T> | ContinuationCallError;
+
+/**
+ * A store call that resolves its bearer when it runs. A bearer that can't be
+ * resolved (an exchanged token ran out and no new one could be minted)
+ * answers as a failed store call, so callers keep their own failure handling:
+ * a resume leg that already went out still ends on its post-wire path.
+ */
+export function withBearerSource<A extends unknown[], R>(
+  source: BearerSource,
+  call: (bearer: string, ...args: A) => Promise<R>,
+): (...args: A) => Promise<R | ContinuationCallError> {
+  return async (...args) => {
+    let bearer: string;
+    try {
+      bearer = await bearerAt(source);
+    } catch (error) {
+      logger.warn("[mrtr-continuation] bearer unavailable", { error });
+      return { ok: false, status: 502, error: "bearer_unavailable" };
+    }
+    return call(bearer, ...args);
+  };
+}
 
 // ── HTTP plumbing (mirrors harness-session-state.postSessionState) ────────────
 

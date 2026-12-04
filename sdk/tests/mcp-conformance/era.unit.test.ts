@@ -114,6 +114,7 @@ describe("CHECK_ERAS map", () => {
     ];
     const bothEras: MCPCheckId[] = [
       "capabilities-consistent",
+      "logging-capability-declared",
       // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.
       "localhost-host-rebinding-rejected",
       "post-response-content-type",
@@ -122,6 +123,7 @@ describe("CHECK_ERAS map", () => {
       "prompts-list",
       "resources-list",
       "completion-complete",
+      "completions-capability-declared",
       "protocol-invalid-method-error",
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.
@@ -188,10 +190,12 @@ describe("modern checks on a legacy run", () => {
 
     const config = normalize({ fetchFn });
     // The output-schema check is left out: it runs on the 2025 revisions.
+    // The handshake and declared-list checks are client-backed, not raw.
     const modernIds = MCP_CHECK_IDS.filter(
       (id): id is MCPCheckId =>
         id.startsWith("modern-") &&
         id !== "modern-client-handshake" &&
+        id !== "modern-declared-list-answered" &&
         CHECK_ERAS[id].length === 1
     );
     const results = await runModernChecks(
@@ -444,22 +448,19 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
     expect(requests).toEqual(["POST"]);
   });
 
-  it("the Origin check is not era-skipped on a modern run", async () => {
-    // A remote target, so the check stops at its localhost gate before any
-    // socket is opened. What matters is the reason: not the era.
-    const serverUrl = "https://mcp.example.com/mcp";
-    const config = normalize({ protocolVersion: "2026-07-28", serverUrl });
+  it("reports a connection error on the modern Origin probe as could not run", async () => {
+    // SERVER_URL is a closed local port, so the probe is refused at once.
+    const config = normalize({ protocolVersion: "2026-07-28" });
     const results = await runSecurityChecks(
-      { config, serverUrl, fetchFn: config.fetchFn },
+      { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
       new Set<MCPCheckId>(["localhost-host-rebinding-rejected"])
     );
 
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({
       status: "skipped",
-      skipReason: "not-applicable",
+      skipReason: "could-not-run",
+      details: { probeError: expect.stringContaining("ECONNREFUSED") },
     });
-    expect(results[0].error?.message).toMatch(/only apply to localhost/);
-    expect(results[0].error?.message).not.toMatch(/era/);
   });
 });

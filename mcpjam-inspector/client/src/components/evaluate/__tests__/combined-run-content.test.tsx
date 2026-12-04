@@ -198,6 +198,42 @@ beforeEach(() => {
 });
 
 describe("combined run report", () => {
+  it("shows each case's live state, not the rows the history read fetched", () => {
+    // The history read is a one-time fetch: it still holds run 3's case as
+    // queued, while the page's live rows say it has started.
+    const live = [
+      { ...iterations[2], status: "running", result: "pending" },
+    ] as EvalIteration[];
+    mocks.history.details.set("3", {
+      run: runs[2],
+      iterations: [
+        {
+          ...iterations[2],
+          status: "pending",
+          result: "pending",
+          startedAt: undefined,
+        } as EvalIteration,
+      ],
+    });
+    const { rerender } = render(
+      <CombinedRunContent {...props} allIterations={live} />,
+    );
+    const matrix = screen.getByTestId("run-results-matrix");
+    expect(within(matrix).getByText("Running")).toBeVisible();
+    expect(within(matrix).queryByText("Queued")).toBeNull();
+
+    // A cancel settles the case; the grid follows without a reload.
+    rerender(
+      <CombinedRunContent
+        {...props}
+        allIterations={[
+          { ...live[0], status: "cancelled", result: "cancelled" },
+        ]}
+      />,
+    );
+    expect(within(matrix).queryByText("Running")).toBeNull();
+  });
+
   it("narrows client and model choices by the selected case status", async () => {
     const user = userEvent.setup();
     render(<CombinedRunContent {...props} />);

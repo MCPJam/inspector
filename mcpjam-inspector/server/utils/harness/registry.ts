@@ -520,6 +520,9 @@ type HarnessRuntimeAdapterBase = {
  *  are delivered outside the VM, see `buildBrokerDummyAuth`; an
  *  external-account harness gets its customer credential in `auth` instead.) */
 export type HarnessCreateArgs = {
+  /** The bridge remains attached across Eval prompts. Its first launch selects
+   * strict session matching; a cold follow-up also pins the saved native id. */
+  openCodeEval?: { resumeSessionId?: string };
   /** HOME returned by the current successful warm sandbox probe. */
   sandboxHomeDir?: string;
   startupTimeoutMs?: number;
@@ -1359,6 +1362,7 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
 
 const opencodeAdapter: HarnessRuntimeAdapter = {
   id: "opencode",
+  durableApiApprovalVersion: "1.18.34",
   // No `hostedWarmAgent`: its bridge keeps the OpenCode server it started
   // until `openCodeConfig` changes, so an agent kept between messages would
   // answer with the previous message's tools and MCP servers.
@@ -1387,8 +1391,9 @@ const opencodeAdapter: HarnessRuntimeAdapter = {
   parseToolName: parseHarnessToolName,
   runtimeVersionCommand: () =>
     '"$HOME/.ai-sdk-harness/.harness-bootstrap/opencode/node_modules/.bin/opencode" --version',
-  createHarness({ modelId, auth, upstream, startupTimeoutMs }) {
+  createHarness({ modelId, auth, upstream, startupTimeoutMs, openCodeEval }) {
     return createOpenCodeHarness({
+      openCodeEval,
       modelId,
       auth,
       upstream,

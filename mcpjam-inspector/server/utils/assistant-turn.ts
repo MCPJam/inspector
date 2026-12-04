@@ -47,7 +47,12 @@ import {
   harnessReasoningEffortRefusalReason,
   turnReasoningEffortOf,
 } from "./harness/harness-availability.js";
-import type { HarnessSessionCommitPayload } from "./harness/harness-session-state.js";
+import type { HarnessCallerSessionCommitPayload } from "./harness/harness-session-state.js";
+import {
+  evalHarnessTurnOptionsFrom,
+  type EvalHarnessTurnOptions,
+} from "./harness/eval-harness-continuity.js";
+import type { TurnResult } from "./turn-result";
 import { logger } from "./logger.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 
@@ -74,8 +79,9 @@ export type RunAssistantTurnStreamSink = "ui" | "none";
 /** Whether `runAssistantTurn` runs the chat-ingestion path itself. */
 export type RunAssistantTurnPersistMode = "handler" | "caller";
 
-export interface RunAssistantTurnOptions extends Pick<MCPJamHandlerOptions,
-  "turnTiming" | "harnessApiApproval" | "harnessApiInput" | "harnessApiInputResume"> {
+export interface RunAssistantTurnOptions
+  extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext" | "harnessApiApproval" | "harnessApiInput" | "harnessApiInputResume">,
+    EvalHarnessTurnOptions {
   messages: ModelMessage[];
   projectId?: string;
   scenarioId?: string;
@@ -259,12 +265,6 @@ export interface RunAssistantTurnOptions extends Pick<MCPJamHandlerOptions,
    * unpoliced path.
    */
   harnessToolPolicy?: MCPJamHandlerOptions["harnessToolPolicy"];
-  /**
-   * The eval iteration this turn executes, when there is one. Threaded through
-   * to the harness turn, where it becomes the authorized claim on the proxy
-   * tokens that lets firsthand tool-call evidence be recorded.
-   */
-  evalIterationId?: MCPJamHandlerOptions["evalIterationId"];
   /** Reports back what the run FROZE about evidence, as the mint saw it. */
   onHarnessEvidenceDecision?: MCPJamHandlerOptions["onHarnessEvidenceDecision"];
   onHarnessPolicyBlocks?: MCPJamHandlerOptions["onHarnessPolicyBlocks"];
@@ -278,11 +278,9 @@ export interface RunAssistantTurnOptions extends Pick<MCPJamHandlerOptions,
    */
   journeyRunId?: MCPJamHandlerOptions["journeyRunId"];
   hostId?: MCPJamHandlerOptions["hostId"];
-
   /** The turn's skill plan. Pass-through to `runHarnessTurn`, which carries it
    *  out. */
   skillPlan?: MCPJamHandlerOptions["skillPlan"];
-
   /**
    * The disposable box this session already owns (B-isolation phase 6).
    * Pass-through to `runHarnessTurn`: present ⇒ the harness runs on THAT box
@@ -365,6 +363,7 @@ export interface RunAssistantTurnResult {
     output: unknown;
   }>;
   turnTrace?: PersistedTurnTrace;
+  turnResult?: TurnResult;
   usage?: LiveChatTraceUsage;
   finishReason?: string;
   /** Set only for `streamSink: "ui"`. */
@@ -378,7 +377,8 @@ export interface RunAssistantTurnResult {
    * resume-state rides `/ingest-chat` atomically with the transcript — otherwise
    * the harness lease is never committed/released and the next turn 409s.
    */
-  harnessSessionCommit?: HarnessSessionCommitPayload;
+  harnessSessionCommit?: HarnessCallerSessionCommitPayload;
+  harnessRequestId?: string;
   /**
    * A harness turn whose wait for Claude Code background agents was ended by
    * a Stop or the caller's deadline AFTER its answer was delivered. The turn
@@ -386,7 +386,6 @@ export interface RunAssistantTurnResult {
    */
   backgroundDrainEnded?: true;
 }
-
 function extractAssistantMessages(
   messages: ModelMessage[],
 ): AssistantModelMessage[] {
@@ -455,23 +454,18 @@ function buildExtraBodyFields(
  * Translate `RunAssistantTurnOptions` into the underlying
  * `MCPJamHandlerOptions` shape. Wraps `onConversationComplete` so the
  * `runAssistantTurn` caller (or the result object) always sees the
- * final transcript even when `persistMode: "caller"` suppresses the
- * handler-side persistence.
+ * final transcript when caller-mode persistence is suppressed.
  */
 function buildHandlerOptions(
   opts: RunAssistantTurnOptions,
   captureTranscript: (
     messages: ModelMessage[],
     turnTrace: PersistedTurnTrace,
-    harnessSessionCommit?: HarnessSessionCommitPayload,
+    harnessSessionCommit?: HarnessCallerSessionCommitPayload,
   ) => void,
 ): MCPJamHandlerOptions {
   const wrappedOnConversationComplete: MCPJamHandlerOptions["onConversationComplete"] =
-    async (fullHistory, turnTrace, harnessSessionCommit) => {
-      // Capture the harness resume-state commit (3rd arg) alongside the
-      // transcript so a `persistMode: "caller"` consumer can forward it into its
-      // own ingest. Dropping it here (the old behavior) silently stranded the
-      // harness lease for every synthetic/swarm harness turn.
+    async (fullHistory, turnTrace, harnessSessionCommit, turnResult) => {
       captureTranscript(fullHistory, turnTrace, harnessSessionCommit);
       if (
         opts.persistMode === "handler" &&
@@ -487,6 +481,7 @@ function buildHandlerOptions(
           fullHistory,
           turnTrace,
           harnessSessionCommit,
+          turnResult,
         );
       }
       return undefined;
@@ -530,13 +525,16 @@ function buildHandlerOptions(
     harnessTurnContext: opts.harnessTurnContext,
     harnessUnavailableAppTools: opts.harnessUnavailableAppTools,
     harnessAppTools: opts.harnessAppTools,
-    ...(opts.harnessExecutionTarget ? { harnessExecutionTarget: opts.harnessExecutionTarget } : {}),
+    ...(opts.harnessExecutionTarget
+      ? { harnessExecutionTarget: opts.harnessExecutionTarget }
+      : {}),
     // Harness MCP-proxy plane + swarm continuity identity: pass-throughs so an
     // eval/synthetic harness turn driven through this facade can (a) reach MCP
     // (runHarnessTurn REQUIRES harnessMcpProxy when servers are selected) and
     // (b) claim the correct owner lane (`swarm-chat` for swarm).
     ...(opts.harnessMcpProxy ? { harnessMcpProxy: opts.harnessMcpProxy } : {}),
-    ...(opts.evalIterationId ? { evalIterationId: opts.evalIterationId } : {}),
+    ...evalHarnessTurnOptionsFrom(opts),
+    toolTraceContext: opts.toolTraceContext,
     ...(opts.onHarnessEvidenceDecision
       ? { onHarnessEvidenceDecision: opts.onHarnessEvidenceDecision }
       : {}),
@@ -663,7 +661,7 @@ export async function runAssistantTurn(
   opts = { ...opts, harness: dispatch.harnessId };
   let capturedMessages: ModelMessage[] | undefined;
   let capturedTrace: PersistedTurnTrace | undefined;
-  let capturedHarnessCommit: HarnessSessionCommitPayload | undefined;
+  let capturedHarnessCommit: HarnessCallerSessionCommitPayload | undefined;
 
   const handlerOptions = buildHandlerOptions(
     opts,
@@ -771,6 +769,7 @@ export async function runAssistantTurn(
     assistantMessages,
     toolCalls,
     toolResults,
+    ...(engineResult.turnResult ? { turnResult: engineResult.turnResult } : {}),
     ...(turnTrace ? { turnTrace } : {}),
     ...(turnTrace?.usage ? { usage: turnTrace.usage } : {}),
     ...(turnTrace?.finishReason
@@ -782,6 +781,7 @@ export async function runAssistantTurn(
     ...(capturedHarnessCommit
       ? { harnessSessionCommit: capturedHarnessCommit }
       : {}),
+    ...(engineResult.harnessRequestId ? { harnessRequestId: engineResult.harnessRequestId } : {}),
     ...(engineResult.backgroundDrainEnded
       ? { backgroundDrainEnded: true as const }
       : {}),

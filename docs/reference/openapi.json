@@ -30835,7 +30835,7 @@
             "enum": [
               "durable"
             ],
-            "description": "Pause for tool approvals or supported form input. Requires a project API key and a supported saved client on a public HTTPS Inspector with a matching backend session-grant origin. Claude Code and GitHub Copilot CLI support approvals for configured MCP endpoints. Hosted Codex supports approvals and form input for tools executed by MCPJam. Forms require an MCP 2026-07-28 server that requests form-mode input. Read and answer pending forms at /chat-sessions/turns/{turnId}/inputs with the key that initiated the turn."
+            "description": "Pause for tool approvals or supported form input. Requires a project API key and a supported saved client on a public HTTPS Inspector with a matching backend session-grant origin. Claude Code and GitHub Copilot CLI support approvals for configured MCP endpoints. Hosted Codex supports approvals and form input for tools executed by MCPJam. OpenCode supports approvals for tools executed by MCPJam. Forms require an MCP 2026-07-28 server that requests form-mode input. Read and answer pending forms at /chat-sessions/turns/{turnId}/inputs with the key that initiated the turn."
           },
           "idempotencyKey": {
             "type": "string",

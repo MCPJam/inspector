@@ -63,7 +63,7 @@ export const SECURITY_CHECK_METADATA = {
     category: "security",
     title: "Reject Invalid Origin",
     description:
-      "Local servers reject an untrusted Origin while accepting the same request without Origin.",
+      "Checks whether the server rejects an untrusted Origin.",
   },
 } as const satisfies Record<
   "localhost-host-rebinding-rejected",
@@ -227,6 +227,9 @@ async function sendRaw(
   });
 }
 
+const REMOTE_SERVED_MESSAGE =
+  "The server answered a request with the foreign Origin http://evil.example.com. Servers must validate Origin, but each remote server decides which origins it allows, so MCPJam cannot tell whether this one is invalid there.";
+
 /** The 2026-07-28 wire, for a modern run that pinned no exact version. */
 const MODERN_PROBE_VERSION = "2026-07-28";
 
@@ -292,7 +295,7 @@ const NOT_SENT_REASON = {
     "The initialize answer carried no result, so initialization was not confirmed.",
 } as const;
 
-/** Finish the control handshake and release its session. */
+/** Finish a legacy handshake and release any session the server issued. */
 async function finishHandshake(
   ctx: RawHttpCheckContext,
   probeHeaders: Record<string, string>,
@@ -387,15 +390,10 @@ export async function runSecurityChecks(
       ),
     ];
   }
-  if (!isLocalhostUrl(ctx.serverUrl)) {
-    return [
-      notApplicableResult(
-        metadata,
-        "Security host-header checks only apply to localhost servers",
-        { serverUrl: ctx.serverUrl }
-      ),
-    ];
-  }
+  // "Servers MUST validate the Origin header on all incoming connections"
+  // names no kind of server, so a remote one is probed too. Only the reading
+  // of a served request differs (see below).
+  const local = isLocalhostUrl(ctx.serverUrl);
 
   const modern = ctx.config.era === "modern";
   const protocolVersion =
@@ -409,12 +407,10 @@ export async function runSecurityChecks(
     headers.forEach((value, name) => {
       controlHeaders[name] = value;
     });
+    const probeHeaders = { ...controlHeaders, Origin: "http://evil.example.com" };
     const response = await sendRequest(
       ctx.serverUrl,
-      {
-        ...controlHeaders,
-        Origin: "http://evil.example.com",
-      },
+      probeHeaders,
       ctx.config.checkTimeout,
       protocolVersion,
       // The foreign-Origin request is graded on its status line.
@@ -438,6 +434,23 @@ export async function runSecurityChecks(
     const rejected = requires403
       ? response.statusCode === 403
       : response.statusCode >= 400 && response.statusCode < 500;
+    // A local server is what DNS rebinding reaches, and no web page's Origin
+    // belongs there, so serving the foreign one fails it. A remote server
+    // decides which origins it allows, and a public one may allow any, so
+    // serving it does not show the Origin was invalid there.
+    if (!local && response.statusCode >= 200 && response.statusCode < 300) {
+      // The status-only initialize can still open a session in its headers.
+      const handshake = !modern && response.headers["mcp-session-id"]
+        ? await finishHandshake(ctx, probeHeaders, response, protocolVersion)
+        : undefined;
+      return [
+        couldNotRunResult(metadata, REMOTE_SERVED_MESSAGE, {
+          ...(handshake ? { handshake } : {}),
+          statusCode: response.statusCode,
+          serverUrl: ctx.serverUrl,
+        }),
+      ];
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       try {
         const control = await sendRequest(
@@ -506,12 +519,10 @@ export async function runSecurityChecks(
     if (error instanceof ProbeTimeoutError)
       return [timedOutResult(metadata, ctx.config.checkTimeout)];
     return [
-      failedResult(
+      couldNotRunResult(
         metadata,
-        Date.now() - startedAt,
-        error instanceof Error ? error.message : String(error),
-        undefined,
-        error
+        "Origin validation is inconclusive because the probe could not complete.",
+        { probeError: errorMessage(error) }
       ),
     ];
   }

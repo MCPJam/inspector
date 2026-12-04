@@ -9,6 +9,19 @@ import type { ApiTurnMrtrCapture } from "../api-turn-mrtr-collector.js";
 import type { HostExecutedMcpProjection } from "./host-executed-mcp-tools.js";
 import { commitHarnessSessionState } from "./harness-session-state.js";
 
+export function apiFormClaim(saved: HarnessApiInputResume | undefined) {
+  if (!saved) return {};
+  const { turnId, executionOwnerToken } = saved;
+  return { apiInputResume: { turnId, executionOwnerToken } };
+}
+
+export function requireFormResumeState(isFormResume: boolean, state: unknown): boolean {
+  if (isFormResume && !state) {
+    throw new Error("The saved runtime could not deliver this form's tool result. Read the turn before retrying.");
+  }
+  return isFormResume;
+}
+
 export type HarnessApiInputResume = {
   turnId: string;
   executionOwnerToken: string;
@@ -114,6 +127,20 @@ export function commitApiFormSuspension(
     apiInputPause: pause,
     resumeState: encode({ ...continueState, mcpjamApiInputOperation: operation }),
   });
+}
+
+export function isMatchingApiFormContinuation(
+  state: unknown,
+  saved: HarnessApiInputResume | undefined,
+): boolean {
+  if (!saved || !state || typeof state !== "object") return false;
+  const checkpoint = state as Partial<HarnessAgentContinueTurnState> & {
+    mcpjamApiInputOperation?: ApiTurnInputOperation;
+  };
+  return checkpoint.type === "continue-turn" &&
+    checkpoint.mcpjamApiInputOperation?.serverId === saved.serverId &&
+    checkpoint.pendingToolResults?.some(({ toolCallId, toolName }) =>
+      toolCallId === saved.toolCallId && toolName === saved.toolName) === true;
 }
 
 export async function projectApiFormResult(
