@@ -615,6 +615,10 @@ export function rewriteTaskResultMessage(
     result: {
       resultType: "complete",
       content: [],
+      // Skip upstream `callTool`'s outputSchema check on this synthetic
+      // placeholder; `unwrapCreatedTaskExt` recovers the real task envelope
+      // before the caller sees it.
+      isError: true,
       _meta: { [TASK_CREATED_META_KEY]: result },
     },
   } as unknown as JSONRPCMessage;

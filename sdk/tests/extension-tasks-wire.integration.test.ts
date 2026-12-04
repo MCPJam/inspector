@@ -287,6 +287,83 @@ describe("tasks extension wire — task creation (real client)", () => {
     expect(created.error).toBeUndefined();
   });
 
+  it("accepts a CreateTaskResult when the tool declares an outputSchema", async () => {
+    const outputSchema = {
+      type: "object",
+      properties: { value: { type: "string" } },
+      required: ["value"],
+    };
+    const fixture = await serve({
+      tools: {
+        [TASK_TOOL_NAME]: taskTool(
+          [
+            { status: "working" },
+            {
+              status: "completed",
+              result: {
+                content: [{ type: "text", text: "done" }],
+                structuredContent: { value: "done" },
+              },
+            },
+          ],
+          { outputSchema }
+        ),
+        [SYNC_TOOL_NAME]: {
+          mode: "sync",
+          outputSchema,
+          syncResult: { content: [{ type: "text", text: "missing structured" }] },
+        },
+      },
+    });
+    const manager = await connect(fixture.url);
+
+    // Task creation must NOT be rejected by outputSchema validation on the
+    // synthetic placeholder before unwrapCreatedTaskExt recovers the task.
+    const created = await createTask(manager);
+    expect(created).toMatchObject({
+      resultType: "task",
+      taskId: "ext-task-1",
+      status: "working",
+    });
+
+    expect((await getTask(manager, created.taskId as string)).status).toBe(
+      "working"
+    );
+    const polled = await getTask(manager, created.taskId as string);
+    expect(polled.status).toBe("completed");
+    expect((polled.result as Record<string, unknown>).structuredContent).toEqual({
+      value: "done",
+    });
+
+    // A genuine synchronous result without structuredContent still fails
+    // outputSchema validation even when allowTaskResult is true.
+    await expect(
+      manager.executeTool(
+        SERVER_ID,
+        SYNC_TOOL_NAME,
+        {},
+        { allowTaskResult: true }
+      )
+    ).rejects.toThrow(/structured content/i);
+
+    // Same behavior when an MRTR elicitation collector is registered.
+    manager.setElicitationCallback(async () => ({ action: "decline" }));
+    const mrtrCreated = await createTask(manager);
+    expect(mrtrCreated).toMatchObject({
+      resultType: "task",
+      taskId: "ext-task-2",
+      status: "working",
+    });
+    await expect(
+      manager.executeTool(
+        SERVER_ID,
+        SYNC_TOOL_NAME,
+        {},
+        { allowTaskResult: true }
+      )
+    ).rejects.toThrow(/structured content/i);
+  });
+
   it("declares the extension in the tools/call _meta, and only when eligible", async () => {
     const fixture = await serve();
     const manager = await connect(fixture.url);
