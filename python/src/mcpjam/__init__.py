@@ -20,6 +20,7 @@ from ._api import (
     step_count_is,
 )
 from ._generated.protocol import (
+    MCP_APPS_READINESS_IDS,
     STANDARD_CHECKS,
     CustomProvider,
     EvalExpectedToolCall,
@@ -76,15 +77,32 @@ from ._runtime.errors import (
     InvalidParamsError,
     MCPJamError,
     MethodNotFoundError,
+    NodeStartError,
     NodeVersionError,
     NotInitializedError,
     ProtocolMismatchError,
     SuiteFileRunError,
     SyncCallInLoopError,
 )
+from ._runtime.locate import engine_version as _engine_version
 from ._runtime.remote import call_timeout
 from ._runtime.remote import close_default_driver as close
 from .auth import OAuthClientProvider
+from .conformance import (
+    ConformanceReport,
+    ConformanceResult,
+    MCPAppsConformanceSuite,
+    MCPAppsConformanceTest,
+    MCPConformanceSuite,
+    MCPConformanceTest,
+    MCPTasksConformanceTest,
+    OAuthConformanceSuite,
+    OAuthConformanceTest,
+    render_conformance_report_json,
+    render_conformance_report_junit_xml,
+    run_conformance,
+    to_conformance_report,
+)
 from .elicitation import select_elicitation_form_schema
 from .evaluators import assertion, evaluator, judge
 from .in_process import InProcessServer, InProcessServerError, serve_in_process, serve_in_process_sync
@@ -117,9 +135,14 @@ try:
 except _metadata.PackageNotFoundError:
     __version__ = "0.0.0"
 
+#: The ``@mcpjam/sdk`` engine this package's driver was built from.
+__engine_version__ = _engine_version()
+
 __all__ = [
     "CallbackFailedError",
     "CallbackPlacementError",
+    "ConformanceReport",
+    "ConformanceResult",
     "ConnectionClosedError",
     "CustomProvider",
     "Driver",
@@ -155,12 +178,21 @@ __all__ = [
     "LatencyBreakdown",
     "MCPClientManager",
     "MCPClientManagerOptions",
+    "MCPAppsConformanceSuite",
+    "MCPAppsConformanceTest",
+    "MCPConformanceSuite",
+    "MCPConformanceTest",
+    "MCPTasksConformanceTest",
+    "MCP_APPS_READINESS_IDS",
     "MCPJamError",
     "MCPJamReportingConfig",
     "MethodNotFoundError",
+    "NodeStartError",
     "NodeVersionError",
     "NotInitializedError",
     "OAuthClientProvider",
+    "OAuthConformanceSuite",
+    "OAuthConformanceTest",
     "PromptOptions",
     "PromptResult",
     "PromptResultData",
@@ -179,6 +211,7 @@ __all__ = [
     "TokenUsage",
     "ToolCall",
     "ToolList",
+    "__engine_version__",
     "__version__",
     "all_gating_evaluators_passed",
     "assert_call_tool_result",
@@ -207,18 +240,22 @@ __all__ = [
     "parse_llm_string",
     "reasoning_effort_provider_options",
     "release_mcpjam_model_leases",
+    "render_conformance_report_json",
+    "render_conformance_report_junit_xml",
     "render_structured_run_html",
     "render_structured_run_json",
     "render_structured_run_junit_xml",
     "report_eval_results",
     "report_eval_results_safely",
     "resolve_match_options",
+    "run_conformance",
     "run_suite_file",
     "select_elicitation_form_schema",
     "serve_in_process",
     "serve_in_process_sync",
     "step_count_is",
     "supported_reasoning_efforts",
+    "to_conformance_report",
     "trace_message_part_indicates_tool_failure",
     "upload_eval_artifact",
     "validators",

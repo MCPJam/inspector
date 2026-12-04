@@ -72,7 +72,6 @@ import {
   useCreateProjectEnvironment,
   type ProjectEnvironmentView,
 } from "@/hooks/useProjectEnvironments";
-import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
 import { shouldQueryProjectId } from "@/hooks/useProjects";
 // The badge + wide-shape guard live in the shared session-quality module so
 // surfaces rendered inside this subtree can use them without an import cycle.
@@ -86,13 +85,11 @@ import { RunScorecardSection } from "@/components/swarms/run-scorecard";
 import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
 import {
   buildSwarmPath,
-  buildSwarmSessionPath,
   parseSwarmSessionParams,
   routePaths,
   swarmsCreatePath,
   useAppNavigate,
 } from "@/lib/app-navigation";
-import { getShareableAppOrigin } from "@/lib/scenario-session";
 import { SwarmsSessionsPanel } from "@/components/swarms/SwarmsSessionsPanel";
 import { SwarmOverviewPanel } from "@/components/swarms/swarm-overview-workspace";
 import { RepairableSwarmRunDetail } from "./swarm-rerun-repair";
@@ -284,7 +281,6 @@ export function SwarmsTab({
   const swarmId = swarmIdProp?.trim() ? swarmIdProp : null;
   const personas = usePersonas(effectiveProjectId);
   const hosts = useProjectHosts(effectiveProjectId);
-  const environmentsEnabled = useProjectEnvironmentsEnabled();
   const environments = useProjectEnvironmentsList(effectiveProjectId);
   const [runningPersonaIds, setRunningPersonaIds] = useState<string[]>([]);
   const runningSet = useMemo(
@@ -1007,7 +1003,7 @@ export function SwarmsTab({
                   setSelectedPersonaId((id) => id === selectedPersona._id ? (next?._id ?? null) : id);
                 }}
                 goals={
-                  <section>
+                  <section className="rounded-lg border border-border bg-background p-4 dark:bg-muted/45">
                   <div
                     className={cn(
                       "mb-3",
@@ -1059,9 +1055,6 @@ export function SwarmsTab({
                     {journeys ? (
                       <SwarmPersonaGoals
                         journeys={journeys}
-                        projectId={projectId}
-                        environments={environments}
-                        environmentsEnabled={environmentsEnabled}
                         onSave={(journeyRefId, goal) => updateJourney({ journeyRefId, goal })}
                       />
                     ) : (
@@ -1214,7 +1207,6 @@ function RunDetailPanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <RunSessionsView
-          personaRefId={journey.personaRefId}
           runId={run._id}
           goalScoreSummary={run.goalScoreSummary}
         />
@@ -1224,11 +1216,9 @@ function RunDetailPanel({
 }
 
 function RunSessionsView({
-  personaRefId,
   runId: scorecardRunId,
   goalScoreSummary,
 }: {
-  personaRefId: string;
   runId: string;
   goalScoreSummary?: GoalScoreRollup;
 }) {
@@ -1336,12 +1326,14 @@ function RunSessionsView({
           <div className="h-[420px] overflow-hidden rounded-lg border">
             <ShareUsageThreadDetail
               threadId={detailSession.id}
-              sessionLink={`${getShareableAppOrigin()}${buildSwarmSessionPath({
-                personaRefId,
-                runId,
-                hostId: detailSession.hostId,
-                threadId: detailSession.id,
-              })}`}
+              shareTarget={{
+                projectId: detailSession.projectId,
+                resourceName: `${detailSession.visitorDisplayName ?? detailSession.personaLabel ?? "Swarm"} session`,
+                path: buildSwarmPath(runId, {
+                  tab: "sessions",
+                  session: detailSession.id,
+                }),
+              }}
               hideInternalScreenshotCalls
               promote={
                 detailSession.projectId

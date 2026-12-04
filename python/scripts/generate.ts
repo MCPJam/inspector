@@ -118,7 +118,9 @@ function typeOf(schema: Schema, nameHint: string): string {
     if (name === HANDLE) return "Remote";
     if (name === CALLBACK) return "Callable[..., Any]";
     const target = defs[name] ?? {};
-    if (target.oneOf) return unionOf(name, target.oneOf);
+    // A named union, discriminated (`oneOf`) or not (`anyOf`), becomes an alias.
+    const variants = target.oneOf ?? target.anyOf;
+    if (variants) return unionOf(name, variants);
     emitModel(name, target);
     return name;
   }
@@ -163,7 +165,10 @@ function typeOf(schema: Schema, nameHint: string): string {
 function modelsOf(schema: Schema, nameHint: string): string[] {
   if (schema.$ref) {
     const name = refName(schema.$ref);
-    return name === HANDLE || name === CALLBACK ? [] : [name];
+    if (name === HANDLE || name === CALLBACK) return [];
+    // A named `anyOf` coerces into whichever variant model fits.
+    const variants = defs[name]?.anyOf;
+    return variants ? variants.flatMap((s, i) => modelsOf(s, `${name}${i}`)) : [name];
   }
   if (schema.anyOf) return schema.anyOf.flatMap((s, i) => modelsOf(s, `${nameHint}${i}`));
   if (schema.type === "object" && schema.properties && Object.keys(schema.properties).length > 0) {

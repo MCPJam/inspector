@@ -1,5 +1,39 @@
 # `@mcpjam/sdk` changelog
 
+## 12.2.0
+
+### Minor Changes
+
+- [#8688](https://github.com/MCPJam/inspector/pull/8688) [`ec71f46`](https://github.com/MCPJam/inspector/commit/ec71f46f2ed910d5ee5179b598f5fd11acbca0c6) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add the S006 completions capability declaration conformance check.
+
+- [#8630](https://github.com/MCPJam/inspector/pull/8630) [`1782c81`](https://github.com/MCPJam/inspector/commit/1782c811bb0a31162ea226d68ad825a66afcc88d) Thanks [@chelojimenez](https://github.com/chelojimenez)! - A host can attach request `_meta` to one model tool call: `withToolCallMetadata(options, metadata)` puts the entries on the AI SDK execution options, and the tools from `getToolsForAiSdk` send them as the `tools/call` request's `_meta` on every leg and retry of that call, on every protocol revision. A call with none sends exactly what it did before. `resolveHostTraceContext(host)` reads a client's `com.mcpjam/trace-context` setting; the MCPJam, VS Code and Goose templates now save `{ toolCalls: true }`.
+
+### Patch Changes
+
+- [#8658](https://github.com/MCPJam/inspector/pull/8658) [`d5b9e87`](https://github.com/MCPJam/inspector/commit/d5b9e879ef6270a8d5f141c7b63e3784cb349d19) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add a check for servers that send log messages without declaring the `logging` capability.
+
+- [#8674](https://github.com/MCPJam/inspector/pull/8674) [`7195151`](https://github.com/MCPJam/inspector/commit/71951517cc754e0584c7e1113ae5352fd0251316) Thanks [@ZeHuari](https://github.com/ZeHuari)! - Add the 2026-07-28 conformance check `modern-declared-list-answered` (S007): a
+  server that declares tools, prompts or resources must answer that list call
+  with the list. It reads the run's own list calls and sends no request.
+  `capabilities-consistent` no longer grades declared lists, so one server bug
+  fails one check.
+
+- [#8366](https://github.com/MCPJam/inspector/pull/8366) [`1123c80`](https://github.com/MCPJam/inspector/commit/1123c8012370f52f2104d370d64c92ec38f6d540) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Show a plain-language summary and retry guidance for Swarm session failures. Keep the redacted error in the card’s details.
+  
+  Use the shared design-system Alert for consistent error card styling and spacing.
+  
+  Keep error-card help links on MCPJam Docs.
+- Updated dependencies [[`65ebcba`](https://github.com/MCPJam/inspector/commit/65ebcbaad0c4aa0f972012f8e0b38866c615d883)]:
+  - @mcpjam/evaluators@0.10.0
+
+## 12.1.2
+
+### Patch Changes
+
+- [#8578](https://github.com/MCPJam/inspector/pull/8578) [`de6f13e`](https://github.com/MCPJam/inspector/commit/de6f13e687fb08b571ddf560045b178e5b0428f2) Thanks [@ZeHuari](https://github.com/ZeHuari)! - Tool Input Schemas Valid is now not applicable when the server lists no tools, and x-mcp-header Declarations Valid when no tool declares `x-mcp-header`, instead of passing with nothing checked. An empty tool list is allowed and `x-mcp-header` is optional, so there is no subject to grade; the output-schema check already reports the same case as not applicable.
+
+- [#8585](https://github.com/MCPJam/inspector/pull/8585) [`3893f6c`](https://github.com/MCPJam/inspector/commit/3893f6c594a43e726c05e4242683e004a42b8263) Thanks [@ZeHuari](https://github.com/ZeHuari)! - Wire Schema Valid (`wire-schema-valid`) now reports could not run when a result could not be matched to the request it answers (its id matched no request), instead of passing. Such a result is checked only against the generic JSON-RPC message, not its method's result, so the check had not graded it as it says it does. The unmatched results are listed in the details, also when a schema violation elsewhere fails the check.
+
 ## 12.1.1
 
 ### Patch Changes

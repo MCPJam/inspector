@@ -12,6 +12,13 @@ import type { EvalTest } from "../EvalTest.js";
 import type { HostRunner } from "../HostRunner.js";
 import type { MCPClientManager } from "../mcp-client-manager/MCPClientManager.js";
 import type { PromptResult } from "../PromptResult.js";
+import type { MCPConformanceTest } from "../mcp-conformance/runner.js";
+import type { MCPConformanceSuite } from "../mcp-conformance/suite.js";
+import type { OAuthConformanceTest } from "../oauth-conformance/runner.js";
+import type { OAuthConformanceSuite } from "../oauth-conformance/suite.js";
+import type { MCPAppsConformanceTest } from "../apps-conformance/runner.js";
+import type { MCPAppsConformanceSuite } from "../apps-conformance/suite.js";
+import type { MCPTasksConformanceTest } from "../tasks-conformance/runner.js";
 
 export type Classification =
   "python" | "app-internal" | `deferred ${string}` | `not-applicable ${string}`;
@@ -29,6 +36,34 @@ const ENGINE_CODE =
   "not-applicable shadowed by DriverError.code; read engine_code";
 
 export const memberClassifications = {
+  MCPConformanceTest: {
+    instance: { run: PYTHON } satisfies Classified<MCPConformanceTest>,
+    static: {} satisfies Statics<typeof MCPConformanceTest>,
+  },
+  MCPConformanceSuite: {
+    instance: { run: PYTHON } satisfies Classified<MCPConformanceSuite>,
+    static: {} satisfies Statics<typeof MCPConformanceSuite>,
+  },
+  OAuthConformanceTest: {
+    instance: { run: PYTHON } satisfies Classified<OAuthConformanceTest>,
+    static: {} satisfies Statics<typeof OAuthConformanceTest>,
+  },
+  OAuthConformanceSuite: {
+    instance: { run: PYTHON } satisfies Classified<OAuthConformanceSuite>,
+    static: {} satisfies Statics<typeof OAuthConformanceSuite>,
+  },
+  MCPAppsConformanceTest: {
+    instance: { run: PYTHON } satisfies Classified<MCPAppsConformanceTest>,
+    static: {} satisfies Statics<typeof MCPAppsConformanceTest>,
+  },
+  MCPAppsConformanceSuite: {
+    instance: { run: PYTHON } satisfies Classified<MCPAppsConformanceSuite>,
+    static: {} satisfies Statics<typeof MCPAppsConformanceSuite>,
+  },
+  MCPTasksConformanceTest: {
+    instance: { run: PYTHON } satisfies Classified<MCPTasksConformanceTest>,
+    static: {} satisfies Statics<typeof MCPTasksConformanceTest>,
+  },
   SuiteFileRunError: {
     instance: {
       category: PYTHON,

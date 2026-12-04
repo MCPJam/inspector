@@ -93,6 +93,7 @@ function sliceTraceIntoTurns(args: {
   messages: ModelMessage[];
   spans: EvalTraceSpan[];
   prompts: PromptTraceSummary[];
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
 }): TurnSlice[] {
   // The set of turn indices we know about — union of spans + prompts
   // indices. Spans with undefined promptIndex go onto the LAST turn so
@@ -106,6 +107,9 @@ function sliceTraceIntoTurns(args: {
   for (const prompt of args.prompts) {
     promptIndices.add(prompt.promptIndex);
   }
+  args.traceMessagePromptIndices?.forEach((promptIndex) =>
+    promptIndices.add(promptIndex),
+  );
   if (promptIndices.size === 0) {
     promptIndices.add(0);
   }
@@ -123,9 +127,12 @@ function sliceTraceIntoTurns(args: {
   for (const message of args.messages) {
     if (message.role === "user") {
       userOrdinal += 1;
-      const candidate = sortedIndices[userOrdinal];
-      if (candidate !== undefined) currentTurn = candidate;
     }
+    const associatedTurn = args.traceMessagePromptIndices?.get(message);
+    const candidate =
+      associatedTurn ??
+      (message.role === "user" ? sortedIndices[userOrdinal] : undefined);
+    if (candidate !== undefined) currentTurn = candidate;
     const bucket = messageBuckets.get(currentTurn);
     if (bucket) bucket.push(message);
   }
@@ -233,6 +240,7 @@ export type EvalTraceModelSource =
 export async function persistEvalTraceFanout(args: {
   convexClient: ConvexHttpClient;
   iterationId: string;
+  attemptId?: string;
   /** Used as `chatSessions.displayLabel`. */
   displayLabel?: string;
   /** Real iteration start (ms epoch) — surfaces in `chatSessions.startedAt`.
@@ -245,6 +253,8 @@ export async function persistEvalTraceFanout(args: {
   modelSource?: EvalTraceModelSource;
   messages: ModelMessage[];
   spans: EvalTraceSpan[] | undefined;
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
+  capturedSpanPromptIndices?: ReadonlyMap<EvalTraceSpan, number>;
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /**
    * Each harness turn's MCP route, by promptIndex. Sent with its own turn, and
@@ -298,10 +308,15 @@ export async function persistEvalTraceFanout(args: {
   /** What that recording says about itself. Rides the same last-turn call. */
   videoMeta?: EvalTraceVideoMeta;
 }): Promise<FanoutResult> {
+  const persistedSpans = (args.spans ?? []).map((span) => {
+    const promptIndex = args.capturedSpanPromptIndices?.get(span);
+    return typeof promptIndex === "number" ? { ...span, promptIndex } : span;
+  });
   const turns = sliceTraceIntoTurns({
     messages: args.messages,
-    spans: args.spans ?? [],
+    spans: persistedSpans,
     prompts: args.prompts ?? [],
+    traceMessagePromptIndices: args.traceMessagePromptIndices,
   });
 
   // Bucket the (already-serialized) browser artifacts by promptIndex so each
@@ -364,6 +379,7 @@ export async function persistEvalTraceFanout(args: {
         args.convexClient,
         {
           iterationId: args.iterationId,
+          ...(args.attemptId ? { attemptId: args.attemptId } : {}),
           modelId,
           modelSource,
           ...(args.displayLabel ? { displayLabel: args.displayLabel } : {}),
@@ -458,12 +474,17 @@ export async function persistEvalTraceFanout(args: {
 export async function lockEvalSessionAfterUpdate(args: {
   convexClient: ConvexHttpClient;
   iterationId: string;
+  attemptId?: string;
   reason: "eval_completed" | "eval_failed" | "eval_cancelled";
 }): Promise<void> {
   try {
     await args.convexClient.action(
       "testSuites:lockEvalSession" as any,
-      { iterationId: args.iterationId, reason: args.reason },
+      {
+        iterationId: args.iterationId,
+        ...(args.attemptId ? { attemptId: args.attemptId } : {}),
+        reason: args.reason,
+      },
     );
   } catch (error) {
     logger.warn(
