@@ -143,6 +143,10 @@ const ERROR_ORIGINS: Record<string, ErrorOrigin> = {
   // MCPJam retired the model the request names. Nothing failed: the backend
   // refused before any provider work, and choosing a current model is the fix.
   "provider/model_retired": "user_config",
+  // The request needs a provider that keeps no data and doesn't train on it
+  // (MCPJam pays for it, or the organization requires it), and none of the
+  // model's providers qualifies. Choosing another model is the fix.
+  "provider/no_zdr_endpoint": "user_config",
   // The chat does not fit the model's context window. Its size is the user's
   // to change, so it never pages.
   "provider/context_length_exceeded": "user_config",
@@ -884,6 +888,20 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     ],
     ["Choose a newer model, then run again."],
     "model-retired",
+    "warning",
+  ),
+  // The backend's `policy_no_zdr_endpoint` code. The rule is MCPJam's for
+  // requests it pays for and the organization's otherwise, so the copy names
+  // neither.
+  "provider/no_zdr_endpoint": entry(
+    "provider/no_zdr_endpoint",
+    "No private provider for this model",
+    "This request needs a provider that keeps no data and doesn't train on it, and none of this model's providers qualifies. Choose another model.",
+    [
+      "MCPJam requires this for requests it pays for, and an organization can require it for every request.",
+    ],
+    ["Choose a different model."],
+    "no-private-provider-for-this-model",
     "warning",
   ),
   // The backend's `context_length_exceeded` code, and the same refusal read
