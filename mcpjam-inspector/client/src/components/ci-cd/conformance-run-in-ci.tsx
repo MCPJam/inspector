@@ -126,9 +126,11 @@ export function conformanceCiTarget(
   const suites = ciConformanceSuites(suiteKinds);
   if (suites.length === 0) return null;
   // An OAuth or XAA token expires and CI can't refresh it or sign in again.
-  // `useOAuth` alone doesn't count: Auto mode sets it on anonymous connects.
+  // Auto mode sets `useOAuth` on anonymous connects too, so it counts only
+  // on servers saved before `authMethod`.
   if (
     server.authMethod === "oauth" ||
+    (server.useOAuth && !server.authMethod) ||
     server.authMethod === "xaa" ||
     server.useXaa ||
     server.oauthTokens ||

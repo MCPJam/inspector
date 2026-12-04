@@ -146,6 +146,7 @@ describe("ConformanceRunInCi", () => {
     ["an OAuth login", { oauthTokens: { access_token: "a" } }],
     ["OAuth as its auth method", { authMethod: "oauth" }],
     ["XAA", { useXaa: true }],
+    ["only the legacy OAuth flag", { useOAuth: true }],
   ])("is unavailable for a server with %s", (_, fields) => {
     expect(
       conformanceCiTarget(
