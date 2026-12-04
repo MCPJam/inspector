@@ -749,6 +749,12 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "The forwarding policy is read with the set call below on the agent surfaces; chat does not offer the pair.",
   set_mock_forwarding_policy:
     "Decides whether every mock in a workspace may call its real server, so who can reach those servers. It is gated on the agent catalog behind a person's approval, which chat does not have for this call.",
+
+  get_review_queue: "The Review tab shows the queue with the session beside it; agents read it on the API, CLI and MCP.",
+  list_session_notes: "The Review tab lists notes next to their sessions; agents read them on the API, CLI and MCP.",
+  add_session_note: "Notes are written in the Review tab; an agent's notes arrive as suggestions through the API, CLI and MCP.",
+  propose_findings: "Findings are proposed in the Review tab or by a coding agent; a member decides on them in the app.",
+  list_review_findings: "The Review tab lists findings and the project's accepted ones; agents read them on the API, CLI and MCP.",
 };
 
 const OPERATIONS_BY_ID = new Map(

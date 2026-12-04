@@ -160,6 +160,13 @@ import {
   resetMockRunOperation,
 } from "./mock-run-operations.js";
 import {
+  addSessionNoteOperation,
+  getReviewQueueOperation,
+  listReviewFindingsOperation,
+  listSessionNotesOperation,
+  proposeFindingsOperation,
+} from "./review-operations.js";
+import {
   deleteServerAccountOperation,
   getServerAccountOperation,
   listServerAccountsOperation,
@@ -19623,6 +19630,12 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   closeMockRunOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  // Session review: read what an eval run did, write notes and findings.
+  getReviewQueueOperation,
+  listSessionNotesOperation,
+  addSessionNoteOperation,
+  proposeFindingsOperation,
+  listReviewFindingsOperation,
   // Server accounts. Tokens are write-only, and the upload and the update are
   // excluded from the MCP catalog and the agent registry: the upload carries a
   // token in its INPUT, and the default decides which account runs with no

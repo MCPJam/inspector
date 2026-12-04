@@ -66,6 +66,11 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   close_mock_run: { command: "cloud mocks run close" },
   get_mock_forwarding_policy: { command: "cloud mocks policy get" },
   set_mock_forwarding_policy: { command: "cloud mocks policy set" },
+  get_review_queue: { command: "cloud review queue" },
+  list_session_notes: { command: "cloud review notes" },
+  add_session_note: { command: "cloud review note" },
+  propose_findings: { command: "cloud review propose" },
+  list_review_findings: { command: "cloud review findings" },
   // `default` runs the same operation as `rename`, with `isDefault` in place
   // of a name.
   list_server_accounts: { command: "cloud server-accounts list" },

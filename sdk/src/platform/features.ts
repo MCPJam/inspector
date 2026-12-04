@@ -61,6 +61,7 @@ export const PLATFORM_FEATURE_KEYS = [
   "eval-code-evaluators",
   "eval-setup-cleanup-scripts",
   "mock-servers",
+  "session-review",
   "github-checks",
   "scheduled-evals",
   "export-destinations",
@@ -97,6 +98,7 @@ export const PLATFORM_FEATURES: Readonly<Record<PlatformFeatureKey, string>> = {
   "eval-code-evaluators": "Code evaluators",
   "eval-setup-cleanup-scripts": "Setup and cleanup scripts",
   "mock-servers": "Mock servers",
+  "session-review": "Session review",
   "github-checks": "GitHub checks",
   "scheduled-evals": "Scheduled evals",
   "export-destinations": "Export destinations",
@@ -226,6 +228,11 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   close_mock_run: "mock-servers",
   get_mock_forwarding_policy: "mock-servers",
   set_mock_forwarding_policy: "mock-servers",
+  get_review_queue: "session-review",
+  list_session_notes: "session-review",
+  add_session_note: "session-review",
+  propose_findings: "session-review",
+  list_review_findings: "session-review",
   // Released: no feature, or only some inputs need one (see the comment at
   // the top). Swarms, studies, conformance and readiness runs have no rollout
   // gate.

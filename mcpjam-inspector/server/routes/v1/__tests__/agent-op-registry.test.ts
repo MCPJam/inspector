@@ -213,6 +213,8 @@ describe("agent op registry", () => {
         "open_mock_run",
         "reset_mock_run",
         "close_mock_run",
+        "add_session_note",
+        "propose_findings",
         "create_persona",
         "update_persona",
         "create_goal",

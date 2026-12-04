@@ -132,6 +132,11 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "get /projects/{projectId}/mock-servers/{mockId}/forwarding-policy",
       "get /projects/{projectId}/mock-forwarding-policy",
       "put /projects/{projectId}/mock-forwarding-policy",
+  "get /projects/{projectId}/eval-runs/{runId}/review-queue",
+  "get /projects/{projectId}/session-notes",
+  "post /projects/{projectId}/session-notes",
+  "post /projects/{projectId}/eval-runs/{runId}/review-findings",
+  "get /projects/{projectId}/review-findings",
     ],
   },
   // Deliberately internal: executing an action a human approved in Slack. The

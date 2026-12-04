@@ -172,6 +172,11 @@ import {
   closeMockRunOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  getReviewQueueOperation,
+  listSessionNotesOperation,
+  addSessionNoteOperation,
+  proposeFindingsOperation,
+  listReviewFindingsOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
   readServerResourceOperation,
@@ -1830,6 +1835,11 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       confirmSeverity: "external",
     },
   },
+  { operation: getReviewQueueOperation, tier: "direct" },
+  { operation: listSessionNotesOperation, tier: "direct" },
+  { operation: addSessionNoteOperation, tier: "direct" },
+  { operation: proposeFindingsOperation, tier: "direct" },
+  { operation: listReviewFindingsOperation, tier: "direct" },
   // Account metadata only, structurally without a token, like the secrets
   // reads; the three writes are in EXCLUDED_FROM_AGENT.
   { operation: listServerAccountsOperation, tier: "direct" },
