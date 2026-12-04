@@ -82,12 +82,14 @@ function Harness({
   onChange,
   judgeConfig = judge,
   authorableKinds,
+  checkPolicy,
   reload,
 }: {
   initial: CaseStepsDraft;
   onChange?: (draft: CaseStepsDraft) => void;
   judgeConfig?: EvalJudgeConfig;
   authorableKinds?: PredicateKind[];
+  checkPolicy?: boolean;
   /** A draft replaced from outside, like a generated draft's reload. */
   reload?: CaseStepsDraft;
 }) {
@@ -129,6 +131,7 @@ function Harness({
         defaultPredicates: suiteDefaults,
         servers: ["excalidraw"],
         authorableKinds,
+        checkPolicy,
       }}
       availableTools={[]}
       readOnly={false}
@@ -650,7 +653,11 @@ describe("Case evaluator library", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
-      <Harness initial={base({ steps: [sketch[0]!] })} onChange={onChange} />,
+      <Harness
+        initial={base({ steps: [sketch[0]!] })}
+        onChange={onChange}
+        checkPolicy
+      />,
     );
 
     await user.click(
@@ -658,6 +665,9 @@ describe("Case evaluator library", () => {
     );
     const modal = within(await screen.findByRole("dialog", { name: "Assertions" }));
     await user.click(modal.getByTestId("add-step-item-route:exactOrder"));
+    expect(
+      modal.queryByRole("group", { name: "If this assertion misses" }),
+    ).not.toBeInTheDocument();
     fireEvent.change(modal.getByPlaceholderText("Tool name"), {
       target: { value: "read_me" },
     });
@@ -694,5 +704,10 @@ describe("Case evaluator library", () => {
       }),
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: /^tools must be called in this exact order/i,
+      }),
+    ).toHaveTextContent("read_me");
   });
 });

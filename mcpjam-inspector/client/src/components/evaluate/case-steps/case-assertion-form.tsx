@@ -143,7 +143,7 @@ export function CaseAssertionForm({
             fixedPlacement
             availableTools={availableTools}
             readOnly={false}
-            checkPolicy={checkPolicy}
+            checkPolicy={checkPolicy && !result.routeToolId}
             showAllErrors={tried}
             caseMatching={{
               value: matchingMode,
