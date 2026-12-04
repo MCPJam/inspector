@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useEvalRecordedCasesEnabled } from "@/hooks/use-decision-recording";
 import { convexErrMessage } from "@/lib/convex-error";
 import { runsOnMcpjamInstead, suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
@@ -19,6 +19,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@mcpjam/design-system/sheet";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@mcpjam/design-system/tooltip";
 import { compactModelIdTail } from "@/lib/environment-label";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { ConfiguredSuiteRunReview } from "./suite-run-matrix";
@@ -212,7 +217,6 @@ export function SuiteRunReviewContent({
   );
   const starting = startingAction !== null;
   const replayEnabled = useEvalRecordedCasesEnabled();
-  const replayDescriptionId = useId();
   const replayableCount = replayEnabled
     ? cases.filter(canReplayToolCalls).length
     : 0;
@@ -593,33 +597,28 @@ export function SuiteRunReviewContent({
                 : "Start run"}
           </Button>
           {replayableCount > 0 && (
-            <div className="space-y-2">
-              <Button
-                className="w-full"
-                variant="outline"
-                aria-describedby={replayDescriptionId}
-                disabled={startDisabled}
-                onClick={() => void start("replay")}
-              >
-                {startingAction === "replay" ? (
-                  <>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  className="w-full"
+                  variant="outline"
+                  disabled={startDisabled}
+                  onClick={() => void start("replay")}
+                >
+                  {startingAction === "replay" && (
                     <Loader2 className="size-4 animate-spin" />
-                    Starting replay…
-                  </>
-                ) : (
-                  "Replay tool calls"
-                )}
-              </Button>
-              <p id={replayDescriptionId} className="text-xs text-muted-foreground">
-                Check how your server responds to the same calls without running the model.
-                Checks on the model's reply are skipped.
-                {replayableCount < cases.length && (
-                  <span className="mt-1 block">
-                    Only {replayableCount} of {cases.length} selected cases can replay.
-                  </span>
-                )}
-              </p>
-            </div>
+                  )}
+                  {startingAction === "replay"
+                    ? "Starting replay…"
+                    : "Replay tool calls"}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent variant="muted" sideOffset={6}>
+                {replayableCount < cases.length
+                  ? `Only ${replayableCount} of ${cases.length} cases can replay. The rest fail.`
+                  : "Run the same calls without the model."}
+              </TooltipContent>
+            </Tooltip>
           )}
         </div>
       </SheetContent>

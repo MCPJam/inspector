@@ -84,16 +84,18 @@ describe("Replay tool calls in Set up run", () => {
     expect(onStart.mock.calls[0]![1]).not.toHaveProperty("mode");
   });
 
-  it("starts a suite replay directly and describes partial coverage", async () => {
+  it("describes partial coverage on hover and starts a suite replay directly", async () => {
     const user = userEvent.setup();
     const onStart = renderSheet([
       caseOf("one", recorded),
       caseOf("two", withAgent),
     ]);
     const replay = screen.getByRole("button", { name: "Replay tool calls" });
-    expect(replay).toHaveAccessibleDescription(
-      /Only 1 of 2 selected cases can replay/,
-    );
+    const guidance = "Only 1 of 2 cases can replay. The rest fail.";
+    expect(screen.queryByText(guidance)).not.toBeInTheDocument();
+    await user.hover(replay);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(guidance);
+    expect(replay).toHaveAccessibleDescription(guidance);
     await user.click(replay);
     expect(onStart).toHaveBeenCalledWith(expect.anything(), {
       iterationOverride: 1,
