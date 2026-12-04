@@ -19,13 +19,15 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { FILE_BUDGET, GROWTH_ALLOWANCE, checkNewPath } from "./hook.mjs";
-import { stagedBase } from "./ratchet.mjs";
+import { stagedBases } from "./ratchet.mjs";
 import { isMeasuredFile } from "./rules.mjs";
 
 function git(args) {
   return execFileSync("git", args, {
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
+    // Piped, so a path missing at a ref fails lineCountAt() quietly.
+    stdio: ["ignore", "pipe", "pipe"],
   });
 }
 
@@ -76,25 +78,43 @@ export function checkChange(entries, linesBefore, linesAfter) {
 
 // Compared as URLs: on Windows argv[1] is a `C:\` path, not a `file:` URL.
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  // --staged checks what is staged against stagedBase() (git pre-commit);
+  // --staged checks what is staged against stagedBases() (git pre-commit);
   // otherwise HEAD against --base or the merge-base with origin/main.
   const staged = process.argv.includes("--staged");
   const index = process.argv.indexOf("--base");
-  const base =
+  const bases =
     index !== -1
-      ? process.argv[index + 1]
+      ? [process.argv[index + 1]]
       : staged
-        ? stagedBase()
-        : git(["merge-base", "HEAD", "origin/main"]).trim();
-  const range = staged ? ["--cached", base] : [base, "HEAD"];
-  const entries = parseNameStatus(
-    git(["diff", "--name-status", "-z", "--no-renames", ...range]),
-  );
+        ? stagedBases()
+        : [git(["merge-base", "HEAD", "origin/main"]).trim()];
+  const statuses = (base) => {
+    const range = staged ? ["--cached", base] : [base, "HEAD"];
+    const output = git([
+      "diff",
+      "--name-status",
+      "-z",
+      "--no-renames",
+      ...range,
+    ]);
+    return new Map(parseNameStatus(output).map((e) => [e.path, e.status]));
+  };
+  // A merge is judged against both parents: a path counts only if it
+  // differs from each, and is new only if neither has it.
+  const [changed, ...others] = bases.map(statuses);
+  const entries = [...changed]
+    .filter(([path]) => others.every((other) => other.has(path)))
+    .map(([path, status]) => ({
+      path,
+      status: others.every((other) => other.get(path) === status)
+        ? status
+        : "M",
+    }));
   // An empty ref makes `git show :path` read the staged copy.
   const after = staged ? "" : "HEAD";
   const { failures, warnings } = checkChange(
     entries,
-    (path) => lineCountAt(base, path),
+    (path) => Math.max(...bases.map((base) => lineCountAt(base, path))),
     (path) => lineCountAt(after, path),
   );
   const waived = process.env.SLOP_WAIVER === "true";

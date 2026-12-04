@@ -30,6 +30,9 @@ function git(args) {
   return execFileSync("git", args, {
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
+    // Piped, so a path missing at a ref fails readAt() quietly instead of
+    // printing `fatal: path ... exists on disk, but not in <ref>`.
+    stdio: ["ignore", "pipe", "pipe"],
   });
 }
 
@@ -47,27 +50,52 @@ function readPathList(file) {
 }
 
 /**
- * The base for --staged: HEAD, except while concluding a merge. The commit
- * about to be made then merges HEAD and MERGE_HEAD, so this returns that
- * merge's merge-base with origin/main, the base CI compares it with. Merging
- * main thus checks the branch's own change, not every file main changed
- * since the branch point.
+ * The bases for --staged: HEAD, and MERGE_HEAD too while concluding a merge.
+ * A merge commit is charged only for what it adds beyond both parents, so
+ * merging main never charges what main changed, and does not depend on how
+ * current origin/main is.
  */
-export function stagedBase() {
+export function stagedBases() {
   const merging =
     spawnSync("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status ===
     0;
-  if (!merging) return "HEAD";
-  return git(["merge-base", "origin/main", "HEAD", "MERGE_HEAD"]).trim();
+  return merging ? ["HEAD", "MERGE_HEAD"] : ["HEAD"];
+}
+
+/**
+ * origin/main, unless `ref` merged in a commit that already contains it.
+ * Where origin/main stops moving, as in a security-advisory fork, the main
+ * the branch last merged is the newest main there is; comparing with the
+ * stale ref would charge the branch with everything main did since.
+ */
+function mainFor(ref) {
+  const merges = git([
+    "rev-list",
+    "--first-parent",
+    "--merges",
+    `origin/main..${ref}`,
+  ]).split("\n");
+  // Newest first, so the latest main the branch merged wins.
+  for (const merge of merges.filter(Boolean)) {
+    const merged = `${merge}^2`;
+    const contains = spawnSync("git", [
+      "merge-base",
+      "--is-ancestor",
+      "origin/main",
+      merged,
+    ]);
+    if (contains.status === 0) return merged;
+  }
+  return "origin/main";
 }
 
 /**
  * What the change is compared against, and what it is:
  *   default:      base = merge-base with origin/main, change = the working
  *                 tree plus untracked files (CI and the Stop hook).
- *   --staged:     base = stagedBase(), change = what is staged (git
+ *   --staged:     bases = stagedBases(), change = what is staged (git
  *                 pre-commit).
- *   --head REF:   base = merge-base of REF with origin/main, change = REF
+ *   --head REF:   base = merge-base of REF with mainFor(REF), change = REF
  *                 (git pre-push).
  * --base REF overrides the base in every mode.
  */
@@ -77,12 +105,10 @@ export function resolveScope(argv) {
   const base =
     argValue(argv, "--base") ??
     (staged
-      ? stagedBase()
-      : git([
-          "merge-base",
-          head === WORKTREE ? "HEAD" : head,
-          "origin/main",
-        ]).trim());
+      ? stagedBases()
+      : head === WORKTREE
+        ? git(["merge-base", "HEAD", "origin/main"]).trim()
+        : git(["merge-base", head, mainFor(head)]).trim());
   return { base, head };
 }
 
@@ -125,14 +151,25 @@ function readChanged(head, path) {
   return readAt(head === INDEX ? "" : head, path);
 }
 
+/**
+ * `base` is one ref, or a merge's parents. With parents, a path counts only
+ * if it differs from every one, and each rule rises only past the highest
+ * parent's count.
+ */
 export function compare(base, head = WORKTREE, options = {}) {
+  const bases = [base].flat();
   const deltas = Object.fromEntries(RULES.map((rule) => [rule.id, 0]));
   const increases = [];
-  for (const path of changedPaths(base, head, options)) {
-    const before = countFile(path, readAt(base, path));
+  const [paths, ...others] = bases.map(
+    (ref) => new Set(changedPaths(ref, head, options)),
+  );
+  for (const path of paths) {
+    if (!others.every((changed) => changed.has(path))) continue;
+    const before = bases.map((ref) => countFile(path, readAt(ref, path)));
     const after = countFile(path, readChanged(head, path));
     for (const rule of RULES) {
-      const delta = after[rule.id] - before[rule.id];
+      const delta =
+        after[rule.id] - Math.max(...before.map((counts) => counts[rule.id]));
       deltas[rule.id] += delta;
       if (delta > 0) increases.push({ path, rule: rule.id, delta });
     }
