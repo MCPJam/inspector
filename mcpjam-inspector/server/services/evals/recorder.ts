@@ -865,7 +865,8 @@ export const startSuiteRunWithRecorder = async ({
       ...(idempotencyKey ? { idempotencyKey } : {}),
       // A keyed credit refusal comes back as a value carrying
       // `idempotentReplay`, which a thrown refusal cannot: the throw rolls
-      // back the record that the key was refused before.
+      // back the record that the key was refused before. Needs a backend
+      // with mcpjam-backend#3209, which validates arguments strictly.
       ...(idempotencyKey ? { refusalAsValue: true } : {}),
       ...(replayRunId ? { replayRunId } : {}),
       ...(sourceHash ? { sourceHash } : {}),
@@ -892,29 +893,22 @@ export const startSuiteRunWithRecorder = async ({
       retrySuiteStartOnConflict(() =>
         convexClient.mutation("testSuites:startTestSuiteRun" as any, args),
       );
-    // An older backend rejects the whole call for an argument it does not
-    // know. These are dropped there and the start retried, which behaves as
-    // that backend did before them: replayRunId loses the stale-run check,
-    // refusalAsValue means refusals are thrown, and accountsAtRun has nowhere
-    // to be kept. Requested run accounts are not optional, so they stay.
-    const droppable = new Set([
-      "replayRunId",
-      "refusalAsValue",
-      ...(evalAccountPlan || runAccounts?.length ? [] : ["accountsAtRun"]),
-    ]);
-    const startWithoutUnknown = async (
-      args: Record<string, unknown>,
-    ): Promise<unknown> => {
-      try {
-        return await start(args);
-      } catch (error) {
-        const field = /extra field `?(\w+)/.exec(String(error))?.[1];
-        if (!field || !droppable.has(field) || !(field in args)) throw error;
-        const { [field]: _unsupported, ...older } = args;
-        return startWithoutUnknown(older);
+    response = await start(mutationArgs).catch((error: unknown) => {
+      // A backend that predates replayRunId rejects it outright. Starting
+      // without it replays the key as before, minus the stale-run check.
+      if (replayRunId && /extra field `?replayRunId/.test(String(error))) {
+        const { replayRunId: _unsupported, ...older } = mutationArgs;
+        return start(older);
       }
-    };
-    response = await startWithoutUnknown(mutationArgs);
+      // A backend that predates run accounts rejects the argument outright.
+      // Every run carries it, so start without it there rather than fail
+      // every launch; that backend has nowhere to keep it anyway.
+      if (evalAccountPlan || runAccounts?.length || !/extra field `?accountsAtRun/.test(String(error))) {
+        throw error;
+      }
+      const { accountsAtRun: _unsupported, ...older } = mutationArgs;
+      return start(older);
+    });
     // The same payload the backend throws without `refusalAsValue`, so it
     // takes the same mapping below.
     if (response?.status === "refused") throw new ConvexError(response.data);

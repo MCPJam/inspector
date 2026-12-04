@@ -2496,8 +2496,8 @@ export async function fetchRunPinnedSkillsWithRetry(
 }
 
 /**
- * The run an earlier attempt with the same key started, for a keyed launch
- * that failed the server preflight, or null.
+ * What an earlier attempt with the same key started, for a keyed launch that
+ * failed the server preflight, or null.
  *
  * The backend dedupes a keyed launch inside the start mutation, which the
  * preflight runs before. Without this a retry of a started launch — a
@@ -2510,18 +2510,15 @@ export async function fetchRunPinnedSkillsWithRetry(
  * keeps the refusal: that was the behaviour before the lookup existed, and a
  * refusal never creates or charges anything.
  */
-async function keyedLaunchRunId(
+async function keyedLaunchLookup(
   convexClient: ReturnType<typeof createConvexClients>["convexClient"],
   query:
     | "testSuites:findSuiteRunByIdempotencyKey"
     | "testSuites:findQuickRunByIdempotencyKey",
   args: { idempotencyKey: string; suiteId?: string },
-): Promise<string | null> {
+): Promise<unknown> {
   try {
-    const found = (await convexClient.query(query as any, args)) as {
-      runId: string;
-    } | null;
-    return found?.runId ?? null;
+    return await convexClient.query(query as any, args);
   } catch (error) {
     logger.warn(
       "[evals] Idempotent launch lookup failed; keeping the refusal",
@@ -2808,16 +2805,17 @@ export async function prepareEvalRun(
         }),
       });
     } catch (refusal) {
-      const startedRunId = idempotencyKey
-        ? await keyedLaunchRunId(
+      const started = idempotencyKey
+        ? await keyedLaunchLookup(
             convexClient,
             "testSuites:findSuiteRunByIdempotencyKey",
             { idempotencyKey, ...(suiteId ? { suiteId } : {}) },
           )
         : null;
-      if (!startedRunId) throw refusal;
+      if (started === null || started === undefined) throw refusal;
       preflightRefusal = refusal;
-      replayRunId = startedRunId;
+      const startedRunId = (started as { runId?: unknown }).runId;
+      if (typeof startedRunId === "string") replayRunId = startedRunId;
     }
   }
 
@@ -3978,11 +3976,11 @@ export async function prepareSingleCaseExecution(
     } catch (refusal) {
       if (
         !idempotencyKey ||
-        !(await keyedLaunchRunId(
+        (await keyedLaunchLookup(
           convexClient,
           "testSuites:findQuickRunByIdempotencyKey",
           { idempotencyKey },
-        ))
+        )) === null
       ) {
         throw refusal;
       }
