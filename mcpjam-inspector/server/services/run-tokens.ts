@@ -152,9 +152,13 @@ export async function requestBackgroundGrant(
   }
   // A backend without grants: no exchange route (404), no `session` subject
   // (400), or an exchange that ignores `background` (200 without `grantId`).
-  if ([200, 400, 404].includes(answer.status)) {
-    return { kind: "unsupported", status: answer.status };
-  }
+  // A `grantId` means the backend has grants, so a grant this can't use is a
+  // failure, not a reason to delegate as before.
+  const noGrants =
+    answer.status === 200
+      ? typeof grantId !== "string"
+      : [400, 404].includes(answer.status);
+  if (noGrants) return { kind: "unsupported", status: answer.status };
   throw new Error(`Background grant failed (${answer.status})`);
 }
 

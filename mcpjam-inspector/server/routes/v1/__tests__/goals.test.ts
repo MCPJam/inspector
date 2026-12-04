@@ -39,9 +39,13 @@ vi.mock("convex/browser", () => ({
   },
 }));
 
+const bearers = vi.hoisted(() => ({
+  request: vi.fn(async () => "convex-jwt"),
+  background: vi.fn(async () => async () => "convex-jwt"),
+}));
 vi.mock("../../../utils/v1-convex-token.js", () => ({
-  getConvexBearerForRequest: async () => "convex-jwt",
-  getBackgroundRunBearerForRequest: async () => async () => "convex-jwt",
+  getConvexBearerForRequest: bearers.request,
+  getBackgroundRunBearerForRequest: bearers.background,
 }));
 
 vi.mock("../../../services/xaa-mint.js", () => ({
@@ -596,6 +600,23 @@ describe("POST .../goals/:goalId/runs", () => {
     });
     expect(res.status).toBe(400);
     expect(launchMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves no grant behind when the launch's own bearer fails before it starts", async () => {
+    // The launch ends the run's grant once it has it; before then, nothing would.
+    const { bindRelease } = await import("../../../services/run-tokens.js");
+    const release = vi.fn(async () => {});
+    bearers.background.mockImplementationOnce(async () =>
+      bindRelease(async () => "grant-token", release),
+    );
+    bearers.request
+      .mockResolvedValueOnce("convex-jwt")
+      .mockRejectedValueOnce(
+        new WebRouteError(502, ErrorCode.SERVER_UNREACHABLE, "Mint failed"),
+      );
+    expect((await launch()).status).toBe(502);
+    expect(launchMock).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(bearers.background.mock.calls.length);
   });
 });
 

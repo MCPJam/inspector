@@ -54,15 +54,31 @@ export async function prepareBackgroundRequestAuthorization(
     (method !== "authkit_jwt" && !isOrgBoundCredential(method))
   )
     return;
-  const prepare = () => abortable(
-    getBackgroundRunBearerForRequest(c, projectId, {
+  let acquired: Promise<() => Promise<string>> | undefined;
+  const prepare = () => {
+    acquired = getBackgroundRunBearerForRequest(c, projectId, {
       requireFreshSessionOnUse: true, allowOriginalBearerOnMintFailure: true,
       run: { kind: options.run },
-    }),
-    AbortSignal.timeout(20_000),
-  );
+    });
+    return abortable(acquired, AbortSignal.timeout(20_000));
+  };
+  // Waits for the bearer itself, not the timed wait for it, so a grant that
+  // arrives after the wait gave up still ends.
+  const release = async () => {
+    let getBearer: (() => Promise<string>) | undefined;
+    try {
+      getBearer = await acquired;
+    } catch {
+      return; // Never authorized, so there is no grant to end.
+    }
+    await releaseRunBearer(getBearer);
+  };
   let prepared = options.lazy ? undefined : prepare();
-  if (prepared) await prepared;
+  if (prepared)
+    await prepared.catch((error: unknown) => {
+      void release();
+      throw error;
+    });
   let inFlight: Promise<string> | undefined;
   const subject = c.get("workosUserId");
   const organizationId = c.get("mcpjamOrganizationId");
@@ -96,15 +112,7 @@ export async function prepareBackgroundRequestAuthorization(
     inFlight ??= resolve().finally(() => { inFlight = undefined; });
     return inFlight;
   };
-  return bindRelease(getAuthorization, async () => {
-    let getBearer: (() => Promise<string>) | undefined;
-    try {
-      getBearer = await prepared;
-    } catch {
-      return; // Never authorized, so there is no grant to end.
-    }
-    await releaseRunBearer(getBearer);
-  });
+  return bindRelease(getAuthorization, release);
 }
 
 /**

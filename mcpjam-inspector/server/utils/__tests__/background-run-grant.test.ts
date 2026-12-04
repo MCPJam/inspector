@@ -1,10 +1,10 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const deployment = vi.hoisted(() => ({ hosted: true }));
 vi.mock("../../config.js", () => ({
   get HOSTED_MODE() {
     return deployment.hosted;
   },
 }));
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { Context } from "hono";
 
@@ -31,6 +31,7 @@ import {
   getBackgroundRunBearerForRequest,
   getConvexBearerForApprovedAction,
 } from "../v1-convex-token.js";
+import { reviewerAuthorizerFor } from "../../routes/shared/reviewer-attempts.js";
 
 const MINUTE = 60_000;
 const backend = vi.fn();
@@ -250,6 +251,37 @@ describe("a run started from a browser session", () => {
       message: "No access to this project.",
     });
     expect(sent()).toHaveLength(1);
+  });
+});
+
+describe("a reviewer attempt", () => {
+  it.each([
+    [
+      "refuses",
+      () => Response.json({ ok: false, error: "No access." }, { status: 403 }),
+      403,
+    ],
+    ["fails", () => new Response("", { status: 500 }), 502],
+  ])(
+    "stops when the backend %s its grant, rather than using the request's bearer",
+    async (_, answer, status) => {
+      backend.mockImplementation(async () => answer());
+      const { result, error } = await inRequest((c) =>
+        reviewerAuthorizerFor(c, "browser-token", "project-1", "server-1"),
+      );
+      expect(result).toBeUndefined();
+      expect(error).toMatchObject({ status });
+    },
+  );
+
+  it("keeps the request's bearer, as before, when a backend without grants can't delegate", async () => {
+    backend.mockImplementation(async () => new Response("", { status: 404 }));
+    const { result, error } = await inRequest((c) =>
+      reviewerAuthorizerFor(c, "browser-token", "project-1", "server-1"),
+    );
+    expect(error).toBeUndefined();
+    expect(result).toBeTypeOf("function");
+    expect(sent().map((call) => call.path)).toContain("/web/token-exchange");
   });
 });
 

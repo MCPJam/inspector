@@ -9,9 +9,13 @@ import { makeFunctionReference } from "convex/server";
 import type { PlatformReviewerAttempt } from "@mcpjam/sdk/platform";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { authorizeServerAs, callerContextFromHono } from "../web/auth.js";
-import { getBackgroundRunBearerForRequest } from "../../utils/v1-convex-token.js";
+import {
+  getBackgroundGrantForRequest,
+  getBackgroundRunBearerForRequest,
+} from "../../utils/v1-convex-token.js";
 import { logger } from "../../utils/logger.js";
 import {
+  bindGrant,
   bindRelease,
   callerContextForRun,
   releaseRunBearer,
@@ -177,11 +181,16 @@ export async function reviewerAuthorizerFor(
   projectId: string,
   serverId: string,
 ): Promise<(accountId: string) => Promise<ReadinessReviewerAccount>> {
+  // A grant refused or failed ends the attempt here: the request's own bearer
+  // would only act as the caller instead.
+  const grant = await getBackgroundGrantForRequest(c, projectId, {
+    kind: "reviewer_attempt",
+  });
   let bearer: () => Promise<string>;
   try {
-    bearer = await getBackgroundRunBearerForRequest(c, projectId, {
-      run: { kind: "reviewer_attempt" },
-    });
+    bearer = grant
+      ? bindGrant(async () => grant.current(), grant)
+      : await getBackgroundRunBearerForRequest(c, projectId);
   } catch (error) {
     logger.warn("[readiness] no background credential for the reviewer account", {
       detail: error instanceof Error ? error.message : String(error),

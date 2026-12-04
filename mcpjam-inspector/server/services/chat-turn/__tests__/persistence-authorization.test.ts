@@ -1,6 +1,6 @@
 import type { InternalExecutionTarget } from "../../../../shared/execution-target.js";
 import { Hono } from "hono";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context } from "hono";
 const state = vi.hoisted(() => ({
   hosted: true,
@@ -25,10 +25,8 @@ vi.mock("../../service-credential.js", () => ({
   hasServiceCredential: () => state.service,
 }));
 vi.mock("../../../utils/v1-convex-token.js", () => ({
-  getBackgroundRunBearerForRequest: async (...args: unknown[]) => {
-    state.prepare(...args);
-    return state.getBearer;
-  },
+  getBackgroundRunBearerForRequest: async (...args: unknown[]) =>
+    (await state.prepare(...args)) ?? state.getBearer,
 }));
 vi.mock("../../../middleware/bearer-auth.js", () => ({
   bearerAuthMiddleware: async (c: Context, next: () => Promise<void>) => {
@@ -224,4 +222,62 @@ it("ends the turn's background grant when released, and only one it made", async
   } finally {
     state.getBearer = vi.fn(async () => "current-delegation");
   }
+});
+
+describe("a grant that arrives after the 20 s wait for it", () => {
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const end = vi.fn(async () => {});
+  let arrive: () => void;
+  beforeEach(async () => {
+    const { bindRelease } = await import("../../run-tokens.js");
+    state.prepare.mockReset(); // Drops an earlier test's unused answer.
+    state.prepare.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          arrive = () => resolve(bindRelease(async () => "late-grant", end));
+        }),
+    );
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) =>
+      ms === 20_000
+        ? AbortSignal.abort(new Error("timed out"))
+        : realTimeout(ms),
+    );
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const request = async (lazy: boolean) => {
+    const seen: { authorization?: () => Promise<string>; error?: unknown } = {};
+    const app = new Hono().get("/", async (c) => {
+      c.set("authMethod", "authkit_jwt");
+      try {
+        seen.authorization = await prepareBackgroundRequestAuthorization(
+          c,
+          "project",
+          { lazy, run: "chat_turn" },
+        );
+      } catch (error) {
+        seen.error = error;
+      }
+      return c.json({ ok: true });
+    });
+    await app.request("/");
+    return seen;
+  };
+
+  it("ends it when the turn's setup gave up waiting", async () => {
+    const { error } = await request(false);
+    expect(error).toMatchObject({ message: "timed out" });
+    arrive();
+    await vi.waitFor(() => expect(end).toHaveBeenCalledOnce());
+  });
+
+  it("ends it when the turn is released after its first use gave up waiting", async () => {
+    const { releaseRunBearer } = await import("../../run-tokens.js");
+    const { authorization } = await request(true);
+    await expect(authorization!()).rejects.toThrow("timed out");
+    const released = releaseRunBearer(authorization);
+    arrive();
+    await released;
+    expect(end).toHaveBeenCalledOnce();
+  });
 });

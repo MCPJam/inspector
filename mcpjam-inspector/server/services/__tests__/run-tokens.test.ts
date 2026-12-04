@@ -159,6 +159,26 @@ describe("requestBackgroundGrant", () => {
       requestBackgroundGrant({ type: "session", bearer: "s" }, run),
     ).rejects.toThrow("Background grant failed (502)");
   });
+
+  it.each([
+    ["no expiry", { token: "t", grantId: "g" }],
+    [
+      "an expiry that is not a number",
+      { token: "t", expiresAt: "soon", grantId: "g" },
+    ],
+    ["no token", { expiresAt: NOW + MINUTE, grantId: "g" }],
+  ])(
+    "throws for a grant it cannot use (%s), never treating it as no grants",
+    async (_, body) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json({ ok: true, ...body })),
+      );
+      await expect(
+        requestBackgroundGrant({ type: "session", bearer: "s" }, run),
+      ).rejects.toThrow("Background grant failed (200)");
+    },
+  );
 });
 
 describe("startGrantBearer", () => {

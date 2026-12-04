@@ -1234,6 +1234,12 @@ both(
 
     let result: Awaited<ReturnType<typeof launchJourneyRun>>;
     try {
+      // Resolved before the run's bearer, whose grant the launch ends: a
+      // failure between the two would leave it running.
+      const bearerToken = await getConvexBearerForRequest(c);
+      // Both read the LIVE request and must be resolved before the 202.
+      const xaaIssuer = resolveXaaIssuer(c, HOSTED_MODE);
+      const caller = callerContextFromHono(c);
       // A THUNK for the detached runner. The launch outlives the delegated
       // JWT that authorized it; see `launch-journey-run.ts`.
       const getRunBearer = await getBackgroundRunBearerForRequest(
@@ -1243,14 +1249,10 @@ both(
       );
       result = await launchJourneyRun(
         {
-          bearerToken: await getConvexBearerForRequest(c),
+          bearerToken,
           getRunBearer,
-          // Both read the LIVE request and must be resolved before the 202.
-          xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
-          callerContext: callerContextForRun(
-            callerContextFromHono(c),
-            getRunBearer,
-          ),
+          xaaIssuer,
+          callerContext: callerContextForRun(caller, getRunBearer),
         },
         {
           projectId,
