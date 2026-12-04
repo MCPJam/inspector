@@ -109,6 +109,9 @@ type SessionRow = {
   browser?: Record<string, unknown> | null;
   cumulativeInputTokens?: number;
   cumulativeOutputTokens?: number;
+  /** The goal run, and its goal, that produced a swarm session. */
+  journeyRunId?: string;
+  journeyRefId?: string;
   resumeConfig?: {
     modelId?: string;
     toolMode?: "read_only" | "auto";
@@ -339,6 +342,9 @@ chatSessions.get("/chat-sessions/:sessionId", async (c) => {
       : {}),
     projectId: session.projectId ?? null,
     origin: session.origin ?? null,
+    // The goal run and goal behind a swarm session; null for any other kind.
+    goalRunId: session.journeyRunId ?? null,
+    goalId: session.journeyRefId ?? null,
     modelId: session.modelId ?? null,
     version: session.version ?? null,
     startedAt: session.startedAt ?? null,

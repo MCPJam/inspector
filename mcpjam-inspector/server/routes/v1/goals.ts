@@ -287,6 +287,8 @@ export type JourneySessionRow = {
   lastActivityAt?: number;
   modelId?: string;
   messageCount?: number;
+  /** Stored tool results, from every server and the client's own tools. */
+  toolCallCount?: number;
   firstMessagePreview?: string;
   personaLabel?: string;
   synthetic?: boolean;
@@ -434,6 +436,13 @@ export function toGoalSessionDto(
     readiness: row.readiness ?? null,
     goalScore: row.goalScore ?? null,
     messageCount: row.messageCount ?? 0,
+    /**
+     * Tool results the session stored, from every server and from the
+     * client's own tools. Absent on rows that predate the counter.
+     */
+    ...(row.toolCallCount !== undefined
+      ? { toolCallCount: row.toolCallCount }
+      : {}),
     ...(row.firstMessagePreview !== undefined
       ? { preview: row.firstMessagePreview }
       : {}),

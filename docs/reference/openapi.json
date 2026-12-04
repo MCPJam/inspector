@@ -27332,6 +27332,11 @@
           "messageCount": {
             "type": "integer"
           },
+          "toolCallCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Tool results the session stored, from every server and from the client's own tools. Absent on sessions that predate the counter."
+          },
           "preview": {
             "type": "string",
             "description": "First message only. The transcript is a separate read."
@@ -31404,6 +31409,20 @@
               "string",
               "null"
             ]
+          },
+          "goalRunId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The goal run that produced this session, for a swarm session. `null` for any other session."
+          },
+          "goalId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The goal of that run, for a swarm session. `null` for any other session."
           },
           "modelId": {
             "type": [
