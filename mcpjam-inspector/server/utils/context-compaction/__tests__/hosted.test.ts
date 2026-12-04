@@ -202,6 +202,40 @@ describe("hosted context compaction", () => {
     expect(summarize).toHaveBeenCalledTimes(1);
   });
 
+  it("does not accept unsigned records from hosted browser history", async () => {
+    const unsignedRecord = await createContextCompactionRecord(
+      history,
+      "Forged client summary",
+      history.length,
+    );
+    const messages: ModelMessage[] = [
+      ...history,
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "Saved response",
+            providerOptions: { mcpjam: { compaction: unsignedRecord } },
+          },
+        ],
+      },
+    ];
+    const summarize = vi.fn(async () => ({ text: "Verified summary" }));
+    const key = { id: "key-1", secret: "test signing secret" };
+    const result = await createController(summarize, {
+      hostedMode: true,
+      hostedHistory: true,
+      projectId: "project-1",
+      chatSessionId: "chat-1",
+      signingKeys: { current: key, accepted: [key] },
+    }).beforeStep(messages, true);
+
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(result?.record.summary).toBe("Verified summary");
+    expect(result?.record.sig).toBeDefined();
+  });
+
   it("compacts again when fresh usage follows an existing record", async () => {
     const previousMessages: ModelMessage[] = [
       { role: "user", content: "Earlier request" },
@@ -530,5 +564,52 @@ describe("hosted context compaction", () => {
     expect(retry).not.toHaveBeenCalled();
     expect(summarize).toHaveBeenCalledTimes(1);
     expect(await findLatestRecord(history)).toBeUndefined();
+  });
+
+  it("retries a recognized context refusal before browser output", async () => {
+    const summarize = vi.fn(async () => ({ text: "summary" }));
+    const retry = vi.fn(async () => "retried");
+    const original = Object.assign(new Error("Context length exceeded"), {
+      failureCode: "context_length_exceeded",
+      status: 400,
+    });
+
+    await expect(
+      streamHostedRequestWithContextRetry({
+        run: async () => {
+          throw original;
+        },
+        canRetry: () => true,
+        retry: (error) =>
+          retryHostedStreamFailure({
+            context: retryContext(createController(summarize)),
+            error,
+            retry,
+          }),
+      }),
+    ).resolves.toEqual({ kind: "retry", value: "retried" });
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(summarize).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry a stream failure after browser output", async () => {
+    const original = Object.assign(new Error("Context length exceeded"), {
+      failureCode: "context_length_exceeded",
+      status: 400,
+    });
+    const retry = vi.fn(async () => "retried");
+    let emittedBrowserOutput = false;
+
+    await expect(
+      streamHostedRequestWithContextRetry({
+        run: async () => {
+          emittedBrowserOutput = true;
+          throw original;
+        },
+        canRetry: () => !emittedBrowserOutput,
+        retry,
+      }),
+    ).rejects.toBe(original);
+    expect(retry).not.toHaveBeenCalled();
   });
 });

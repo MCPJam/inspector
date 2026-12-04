@@ -76,9 +76,20 @@ export function tagUiMessagesWithCompactionMetadata<T>(uiMessages: T): {
       ...(compaction ? { compaction } : {}),
       ...(usage ? { usage } : {}),
     });
+    let markerIndex = 0;
+    while (
+      isRecord(uiMessage.parts[markerIndex]) &&
+      uiMessage.parts[markerIndex].type === "step-start"
+    ) {
+      markerIndex += 1;
+    }
     return {
       ...uiMessage,
-      parts: [{ type: "text", text: marker }, ...uiMessage.parts],
+      parts: [
+        ...uiMessage.parts.slice(0, markerIndex),
+        { type: "text", text: marker },
+        ...uiMessage.parts.slice(markerIndex),
+      ],
     };
   });
 

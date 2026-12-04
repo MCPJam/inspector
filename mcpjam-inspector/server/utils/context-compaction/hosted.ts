@@ -67,7 +67,6 @@ function compactedContextMessages(
 
 export async function requestHostedContextSummary(args: {
   messages: ModelMessage[];
-  tools: readonly { name: string }[];
   modelId: string;
   endpointPath: string;
   headers: Record<string, string>;
@@ -79,18 +78,7 @@ export async function requestHostedContextSummary(args: {
   signal?: AbortSignal;
   summaryNonce?: string;
 }): Promise<HostedContextCompactionSummary> {
-  const toolMap: Record<string, object> = {};
-  for (const tool of args.tools) {
-    const definition: Record<string, unknown> = { ...tool };
-    delete definition.name;
-    delete definition.execute;
-    toolMap[tool.name] = definition;
-  }
-  const request = buildContextCompactionSummaryRequest(args.messages, toolMap);
-  const tools = Object.entries(request.tools).map(([name, definition]) => ({
-    name,
-    ...definition,
-  }));
+  const request = buildContextCompactionSummaryRequest(args.messages);
   const response = await fetch(
     `${process.env.CONVEX_HTTP_URL}${args.endpointPath}`,
     {
@@ -100,7 +88,10 @@ export async function requestHostedContextSummary(args: {
         ...args.extraBodyFields,
         mode: "step",
         skipChatIngestion: true,
-        model: args.modelId,
+        model:
+          typeof args.extraBodyFields?.model === "string"
+            ? args.extraBodyFields.model
+            : args.modelId,
         turnId: args.turnId,
         promptIndex: args.promptIndex,
         stepIndex: args.stepIndex,
@@ -111,8 +102,6 @@ export async function requestHostedContextSummary(args: {
             : CONTEXT_COMPACTION_SYSTEM_PROMPT_LINE,
           TOOL_OUTPUT_TRUST_NOTE,
         ].join("\n\n"),
-        tools,
-        toolChoice: request.toolChoice,
         ...(args.temperature !== undefined
           ? { temperature: args.temperature }
           : {}),

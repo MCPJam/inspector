@@ -2571,6 +2571,7 @@ async function processStream(
   dispatchPath?: string,
   validateCall?: (name: string, input: unknown) => Promise<string | undefined>,
   loadRequired?: readonly string[],
+  onUserVisibleOutput?: () => void,
 ): Promise<StreamResult> {
   const contentParts: PersistedAssistantPart[] = [];
   const toolInputErrors: string[] = [];
@@ -2585,6 +2586,10 @@ async function processStream(
   let finishChunk: UIMessageChunk | null = null;
   let firstChunkAt: number | undefined;
   const rejectedChunkTypes = new Set<string>();
+  const writeToClient = (chunk: UIMessageChunk) => {
+    writer.write(chunk);
+    onUserVisibleOutput?.();
+  };
 
   const flushText = () => {
     if (pendingText) {
@@ -2713,7 +2718,7 @@ async function processStream(
           flushReasoning();
           flushText();
           pendingTextMetadata = chunkProviderOptions(chunk);
-          writer.write(chunk);
+          writeToClient(chunk);
           break;
 
         case "text-delta":
@@ -2723,7 +2728,7 @@ async function processStream(
           if (chunk.delta) {
             safelyEmitLiveTextDelta(onLiveTextDelta, chunk.delta);
           }
-          writer.write(chunk);
+          writeToClient(chunk);
           if (chunk.delta) {
             writeTraceEvent(writer, {
               type: "text_delta",
@@ -2739,7 +2744,7 @@ async function processStream(
           pendingTextMetadata =
             chunkProviderOptions(chunk) ?? pendingTextMetadata;
           flushText();
-          writer.write(chunk);
+          writeToClient(chunk);
           break;
 
         case "reasoning-start":
@@ -2747,7 +2752,7 @@ async function processStream(
           flushReasoning();
           pendingReasoningId = chunk.id;
           pendingReasoningMetadata = chunkProviderOptions(chunk);
-          writer.write(chunk);
+          writeToClient(chunk);
           break;
 
         case "reasoning-delta":
@@ -2759,7 +2764,7 @@ async function processStream(
           pendingReasoningMetadata =
             chunkProviderOptions(chunk) ?? pendingReasoningMetadata;
           pendingReasoning += chunk.delta ?? "";
-          writer.write(chunk);
+          writeToClient(chunk);
           break;
 
         case "reasoning-end":
@@ -2770,7 +2775,7 @@ async function processStream(
           pendingReasoningMetadata =
             chunkProviderOptions(chunk) ?? pendingReasoningMetadata;
           flushReasoning();
-          writer.write(chunk);
+          writeToClient(chunk);
           break;
 
         case "tool-input-start":
@@ -2833,7 +2838,7 @@ async function processStream(
                   tools[chunk.toolName],
                 )
               : undefined;
-          writer.write({
+          writeToClient({
             ...chunk,
             toolCallId,
             ...(providerMetadata ? { providerMetadata } : {}),
@@ -2876,7 +2881,7 @@ async function processStream(
             ...(providerMetadata ? { providerOptions: providerMetadata } : {}),
           });
           hasToolCalls = true;
-          writer.write({
+          writeToClient({
             ...chunk,
             toolCallId,
             ...(providerMetadata ? { providerMetadata } : {}),
@@ -3020,7 +3025,7 @@ async function processStream(
           // Forward other chunks (step-start, etc.) — only ones the browser
           // can parse. One it can't would fail the whole turn.
           if (await clientAcceptsBackendChunk(chunk, rejectedChunkTypes)) {
-            writer.write(chunk);
+            writeToClient(chunk);
           }
       }
     }
@@ -4467,6 +4472,7 @@ async function processOneStep(ctx: StepContext): Promise<{
 
   // Process the stream
   const streamBody = res.body;
+  let emittedBrowserOutput = false;
   const streamResult = await hostedContextCompaction.streamHostedRequestWithContextRetry({
     run: () =>
       processStream(
@@ -4496,7 +4502,11 @@ async function processOneStep(ctx: StepContext): Promise<{
           }
         },
         stepTools.loadRequired,
+        () => {
+          emittedBrowserOutput = true;
+        },
       ),
+    canRetry: () => !emittedBrowserOutput,
     retry: (error) =>
       hostedContextCompaction.retryHostedStreamFailure({
         context: ctx,

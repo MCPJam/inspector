@@ -137,7 +137,6 @@ function createHostedTurnContextCompaction(args: {
         : args.authHeader;
       return requestHostedContextSummary({
         messages: args.prepareMessages(messages),
-        tools: args.tools,
         modelId: args.modelId,
         endpointPath: args.endpointPath,
         headers: {
@@ -280,11 +279,13 @@ export async function retryHostedStreamFailure<T>(args: {
 
 export async function streamHostedRequestWithContextRetry<TStream, TRetry>(args: {
   run: () => Promise<TStream>;
+  canRetry?: () => boolean;
   retry: (error: unknown) => Promise<TRetry | undefined>;
 }): Promise<{ kind: "stream"; value: TStream } | { kind: "retry"; value: TRetry }> {
   try {
     return { kind: "stream", value: await args.run() };
   } catch (error) {
+    if (args.canRetry && !args.canRetry()) throw error;
     const value = await args.retry(error);
     if (value !== undefined) return { kind: "retry", value };
     throw error;
