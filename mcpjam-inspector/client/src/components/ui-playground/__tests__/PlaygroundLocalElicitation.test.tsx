@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlaygroundLocalElicitation } from "../PlaygroundLocalElicitation";
 import { useTaskElicitation } from "@/hooks/use-task-elicitation";
+import { WebApiError } from "@/lib/apis/web/base";
 
 const mockRespond = vi.hoisted(() => vi.fn());
 const mockToastError = vi.hoisted(() => vi.fn());
@@ -280,7 +281,9 @@ describe("Playground local elicitation stream", () => {
   });
 
   it("shows an expiry message instead of suggesting a retry", async () => {
-    mockRespond.mockRejectedValueOnce(new Error("Unknown or expired requestId"));
+    mockRespond.mockRejectedValueOnce(
+      new WebApiError(404, null, "Unknown or expired requestId"),
+    );
     renderRequest();
 
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
