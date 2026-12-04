@@ -40,6 +40,7 @@ import {
   isRequestTimeoutError,
 } from "../../conformance-timeout.js";
 import { READINESS_CATALOG } from "../../conformance-catalog.js";
+import { extractNodeErrno } from "../../error-describer/node-errno.js";
 import type {
   MCPReadinessOutcome,
   MCPCheckSkipReason,
@@ -2237,7 +2238,6 @@ async function runResourceNotFoundCheck(
         meta,
         Date.now() - startedAt,
         `Reading an unknown resource was not rejected as required: ${problems.join(
-
           "; "
         )}`,
         details
@@ -2799,6 +2799,17 @@ function isUnansweredRequest(error: unknown): boolean {
   );
 }
 
+/**
+ * A request that never reached the server: fetch rejects it with a
+ * `TypeError` (Node puts the errno, like `ECONNREFUSED`, in its `cause`).
+ */
+function isUnreachable(error: unknown): boolean {
+  return (
+    error instanceof TypeError &&
+    (extractNodeErrno(error) !== undefined || /fetch/i.test(error.message))
+  );
+}
+
 function blamedOnDiscover(
   result: MCPCheckResult,
   state: ModernRunState
@@ -3174,8 +3185,8 @@ export async function runModernChecks(
         );
         continue;
       }
-      // The run's own timer ends a request the server never answered: that
-      // leaves the resultType unseen, it does not show a wrong one.
+      // A request the run's timer ended, or one that never reached the
+      // server, leaves the resultType unseen; it does not show a wrong one.
       if (RESULT_TYPE_CHECK_IDS.has(id) && isUnansweredRequest(error)) {
         const timeout = ctx.config.checkTimeout;
         results.push(
@@ -3183,6 +3194,15 @@ export async function runModernChecks(
             MODERN_CHECK_METADATA[id],
             checkTimedOutMessage(timeout),
             checkTimedOutDetails(timeout)
+          )
+        );
+        continue;
+      }
+      if (RESULT_TYPE_CHECK_IDS.has(id) && isUnreachable(error)) {
+        results.push(
+          couldNotRunResult(
+            MODERN_CHECK_METADATA[id],
+            `The server could not be reached, so no result was seen: ${errorMessage(error)}`
           )
         );
         continue;

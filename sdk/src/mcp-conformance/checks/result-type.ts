@@ -9,11 +9,13 @@
  * protocol and include any additional values of supported extensions that are
  * advertised via capabilities", and "A `resultType` of any value unrecognized
  * by the client **MUST** be considered invalid." The tasks extension adds
- * `task` (tasks.md:99-102), and only as the answer to a `tools/call` whose
- * request declared the extension (tasks.md:61), from a server that advertises
- * it. Discovery and the lists only ever take the core values, and
- * `server/discover` never `input_required` (the rule `DiscoveryResultError`
- * also enforces).
+ * `task` (tasks.md:99-102), so `task` is in the set only when the server
+ * advertises that extension.
+ *
+ * S041 grades set membership only. Which request may get which value is
+ * other rules: `input_required` only on the MRTR methods is S147
+ * (mrtr.mdx:192), and `task` only to a request that declared the extension is
+ * S241 (tasks.md:61, `tasks-undeclared-creation-refused`).
  */
 
 import { serverDeclaresTasksExtension } from "../../mcp-client-manager/tasks-dispatch.js";
@@ -41,18 +43,13 @@ export function advertisesTasks(capabilities: Record<string, unknown>): boolean 
 }
 
 /**
- * What is wrong with one result's `resultType`: `missing`, a described
- * value that is not allowed here, or undefined when it is fine. `task` is
- * allowed only on a `tools/call` that declared the extension, from a server
- * that advertises it.
+ * What is wrong with one result's `resultType`: `missing`, a described value
+ * outside the supported set, or undefined when it is in the set. `task` is in
+ * the set only when the server advertises the tasks extension.
  */
 export function resultTypeProblem(
   resultType: unknown,
-  where: {
-    method: string;
-    tasksAdvertised: boolean;
-    requestDeclaresTasks?: boolean;
-  }
+  where: { tasksAdvertised: boolean }
 ): "missing" | string | undefined {
   // No value at all is check 23's; a value that is there but is not one of
   // the supported strings (a number, an object) is S041's.
@@ -62,24 +59,15 @@ export function resultTypeProblem(
   if (typeof resultType !== "string") {
     return `${shownResultType(resultType)} is not a value the server supports`;
   }
-  if (resultType === "input_required" && where.method === "server/discover") {
-    return `"input_required", which server/discover may not return`;
-  }
   if ((CORE_RESULT_TYPES as readonly string[]).includes(resultType)) {
     return undefined;
   }
   if (resultType !== "task") {
     return `${JSON.stringify(resultType)} is not a value the server supports`;
   }
-  if (where.method !== "tools/call") {
-    return `"task", which only a tools/call may return`;
-  }
-  if (!where.tasksAdvertised) {
-    return `"task", but the server does not advertise the tasks extension`;
-  }
-  return where.requestDeclaresTasks
+  return where.tasksAdvertised
     ? undefined
-    : `"task", but the request did not declare the tasks extension`;
+    : `"task", but the server does not advertise the tasks extension`;
 }
 
 /**
@@ -97,8 +85,7 @@ function gradeResultTypes(
   const missing: string[] = [];
   const invalid: Array<{ method: string; problem: string }> = [];
   const observed: Record<string, unknown> = {};
-  // Whether a tools/call may answer "task" depends on what discovery
-  // advertises; discovery and the lists only ever take the core values. The
+  // Whether "task" is in the set depends on what discovery advertises. The
   // capabilities are read as sent: a discovery with an unsupported
   // resultType is graded here, not refused.
   const discoverProbe = probes.find(
@@ -121,7 +108,7 @@ function gradeResultTypes(
     }
     const resultType = payload.resultType;
     observed[method] = resultType;
-    const problem = resultTypeProblem(resultType, { method, tasksAdvertised });
+    const problem = resultTypeProblem(resultType, { tasksAdvertised });
     if (problem === "missing") missing.push(method);
     else if (problem) invalid.push({ method, problem });
   }
@@ -232,7 +219,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  * A `task` result only shows up on a `tools/call`. After every family has
  * run, this adds the `tools/call` answers the run got, including the
  * operator's fixture call the two checks send in an explicit run, to both
- * verdicts: a missing value fails check 23, a value not allowed for that call
+ * verdicts: a missing value fails check 23, a value outside the supported set
  * fails S041, and the values read are listed in each one's details.
  *
  * Only a verdict a check reached itself is extended, recognised by the
@@ -247,18 +234,8 @@ export function withRecordedToolCallResultTypes(
 ): MCPCheckResult[] {
   const toolResults = observations
     .filter((entry) => entry.requestMethod === "tools/call")
-    .map((entry) => ({
-      result: asRecord(asRecord(entry.message)?.result),
-      requestDeclaresTasks: entry.requestDeclaresTasks === true,
-    }))
-    .filter(
-      (
-        entry
-      ): entry is {
-        result: Record<string, unknown>;
-        requestDeclaresTasks: boolean;
-      } => entry.result !== undefined
-    );
+    .map((entry) => asRecord(asRecord(entry.message)?.result))
+    .filter((result): result is Record<string, unknown> => result !== undefined);
   if (toolResults.length === 0) return checks;
 
   return checks.map((check) => {
@@ -277,12 +254,8 @@ export function withRecordedToolCallResultTypes(
     const problems = new Set<string>();
     let missing = false;
     let carried = false;
-    for (const { result, requestDeclaresTasks } of toolResults) {
-      const problem = resultTypeProblem(result.resultType, {
-        method: "tools/call",
-        tasksAdvertised,
-        requestDeclaresTasks,
-      });
+    for (const result of toolResults) {
+      const problem = resultTypeProblem(result.resultType, { tasksAdvertised });
       if (problem === "missing") missing = true;
       else {
         carried = true;
@@ -299,7 +272,7 @@ export function withRecordedToolCallResultTypes(
       ...(asRecord(check.details?.resultTypes) ?? {}),
       "tools/call": [
         ...new Set(
-          toolResults.map(({ result }) => shownResultType(result.resultType))
+          toolResults.map((result) => shownResultType(result.resultType))
         ),
       ].join(", "),
     };

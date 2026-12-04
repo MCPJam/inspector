@@ -636,12 +636,14 @@ describe.each(["raw", "mixed"] as const)("invalid discovery in a %s run", mode =
         expect(check.status, id).toBe(resultType === null ? "failed" : "passed");
       } else if (id === "modern-result-type-known") {
         if (resultType === null) expect(check.skipReason, id).toBe("not-applicable");
-        else {
+        else if (resultType === "input_required") {
+          // A core value, so it is in the supported set. That discovery must
+          // not send it is the handshake's failure above (and S147's rule).
+          expect(check.status, id).toBe("passed");
+        } else {
           expect(check.status, id).toBe("failed");
           expect(check.error?.message).toContain(
-            resultType === "input_required"
-              ? 'server/discover: "input_required", which server/discover may not return'
-              : 'server/discover: "partial" is not a value the server supports',
+            'server/discover: "partial" is not a value the server supports',
           );
         }
       } else expect(check.skipReason, id).toBe("could-not-run");

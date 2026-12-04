@@ -149,13 +149,15 @@ describe("S041 grades the resultType value (2026-07-28)", () => {
     expect(present?.status).toBe("passed");
   });
 
-  it("fails task on a list even when the tasks extension is advertised", async () => {
+  // S041 grades set membership only (basic/index.mdx:83): with the tasks
+  // extension advertised, "task" is in the set wherever it shows up. Which
+  // request may get it is another rule.
+  it("passes task on a list when the tasks extension is advertised", async () => {
     const { check, present } = await run({
       tasksExtension: true,
       resultTypes: { "tools/list": "task" },
     });
-    expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain("only a tools/call may return");
+    expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
     expect(present?.status).toBe("passed");
   });
 
@@ -170,14 +172,13 @@ describe("S041 grades the resultType value (2026-07-28)", () => {
     expect(present?.status).toBe("passed");
   });
 
-  it("fails input_required on server/discover, which the spec forbids there", async () => {
+  // input_required is a core value, so it is in the set. That server/discover
+  // must not send it is S147's rule (mrtr.mdx:192), not S041's.
+  it("does not fail input_required on server/discover: it is a core value", async () => {
     const { check } = await run({
       resultTypes: { "server/discover": "input_required" },
     });
-    expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain(
-      'server/discover: "input_required", which server/discover may not return'
-    );
+    expect(check.status).not.toBe("failed");
   });
 
   it("S1: is not applicable when no result carries a resultType, and check 23 fails that", async () => {
@@ -247,6 +248,29 @@ describe("S041 grades the resultType value (2026-07-28)", () => {
     }
   });
 
+  it("could not run, with check 23, when the server cannot be reached", async () => {
+    const result = await new MCPConformanceTest({
+      serverUrl: "http://localhost/mcp",
+      protocolVersion: "2026-07-28",
+      checkIds: [ID, PRESENT],
+      readinessIds: [],
+      checkTimeout: 2_000,
+      // How Node's fetch reports a refused connection.
+      fetchFn: async () => {
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), {
+            code: "ECONNREFUSED",
+          }),
+        });
+      },
+    }).run();
+    for (const id of [ID, PRESENT]) {
+      const check = byId(result.checks, id);
+      expect(verdict(check), id).toBe("could-not-run");
+      expect(check.error?.message, id).toContain("could not be reached");
+    }
+  });
+
   it("W1: could not run behind a login wall", async () => {
     const { check } = await run({ status: 401 });
     expect(verdict(check)).toBe("could-not-run");
@@ -301,7 +325,10 @@ describe("S041 and tool results", () => {
     expect(present?.status).toBe("passed");
   });
 
-  it("fails a task answer to a tools/call that did not declare the extension, even when advertised", async () => {
+  // A task to a request that did not declare the extension is S241's rule
+  // (tasks.md:61, tasks-undeclared-creation-refused). The value is still in
+  // the set when the server advertises the extension.
+  it("passes a task answer to an undeclared tools/call when the extension is advertised", async () => {
     // The output-schema check calls the fixture without declaring it.
     const { check, declared } = await run({
       withOutputSchema: true,
@@ -309,10 +336,7 @@ describe("S041 and tool results", () => {
       resultTypes: { "tools/call": "task" },
     });
     expect(declared).toContain(false);
-    expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain(
-      "but the request did not declare the tasks extension"
-    );
+    expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
   });
 
   it("names the tool results it read when they are fine", async () => {
