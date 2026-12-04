@@ -8,11 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
 const {
+  evictExchangedApiKeyMock,
   exchangeApiKeyMock,
   validateApiKeyMock,
   resolveUserByExternalIdMock,
   lookupWorkosKeyBindingMock,
 } = vi.hoisted(() => ({
+  evictExchangedApiKeyMock: vi.fn(),
   exchangeApiKeyMock: vi.fn(),
   validateApiKeyMock: vi.fn(),
   resolveUserByExternalIdMock: vi.fn(),
@@ -23,6 +25,7 @@ vi.mock("../../services/token-exchange.js", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../../services/token-exchange.js")
   >()),
+  evictExchangedApiKey: evictExchangedApiKeyMock,
   exchangeApiKey: exchangeApiKeyMock,
 }));
 vi.mock("../../services/workos-client.js", () => ({
@@ -89,6 +92,7 @@ function request(app = createApp()) {
 }
 
 beforeEach(() => {
+  evictExchangedApiKeyMock.mockReset();
   exchangeApiKeyMock.mockReset();
   validateApiKeyMock.mockReset();
   resolveUserByExternalIdMock.mockReset();
@@ -102,6 +106,16 @@ afterEach(() => {
 });
 
 describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
+  it("drops a cached exchange token after a downstream 401", async () => {
+    exchangeApiKeyMock.mockResolvedValue(exchangedResult());
+    const app = new Hono();
+    app.use("*", bearerAuthMiddleware);
+    app.get("/test", (c) => c.json({ code: "UNAUTHORIZED" }, 401));
+
+    expect((await request(app)).status).toBe(401);
+    expect(evictExchangedApiKeyMock).toHaveBeenCalledWith(KEY, "rest", "exchanged-jwt");
+  });
+
   it("sets the key's identity and makes the backend's token the request's Convex bearer", async () => {
     exchangeApiKeyMock.mockResolvedValue(exchangedResult());
     const res = await request();

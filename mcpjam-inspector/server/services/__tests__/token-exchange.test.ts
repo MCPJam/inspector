@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  evictExchangedApiKey,
   exchangeApiKey,
   isTokenExchangeEnabled,
   resetTokenExchangeCacheForTests,
@@ -51,6 +52,29 @@ describe("MCPJAM_TOKEN_EXCHANGE", () => {
 });
 
 describe("exchangeApiKey", () => {
+  it("caches the backend policy and evicts only the token that was refused", async () => {
+    const policy = {
+      plan: "team",
+      apiRead: { capacity: 120, ratePerMinute: 600 },
+      mcpOperation: { capacity: 8, ratePerMinute: 30 },
+    };
+    const fetchMock = vi.fn(async () =>
+      Response.json({ ...(await exchanged().json()), policy }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(exchangeApiKey(KEY, "rest")).resolves.toMatchObject({
+      value: { policy },
+    });
+    evictExchangedApiKey(KEY, "rest", "previous-token");
+    await exchangeApiKey(KEY, "rest");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    evictExchangedApiKey(KEY, "rest", "exchanged-jwt");
+    await exchangeApiKey(KEY, "rest");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("presents the key with the service credential and returns the backend's token", async () => {
     const fetchMock = vi.fn(async () => exchanged());
     vi.stubGlobal("fetch", fetchMock);

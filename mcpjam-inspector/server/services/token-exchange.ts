@@ -12,6 +12,7 @@
  * switch off is the rollback.
  */
 import { createHmac, randomBytes } from "node:crypto";
+import { z } from "zod";
 import type { AgentSurface } from "../utils/agent-attribution.js";
 import { getInternalBackendConfig } from "./internal-backend.js";
 import {
@@ -23,6 +24,16 @@ const EXCHANGE_PATH = "/web/token-exchange";
 const EXCHANGE_TIMEOUT_MS = 10_000;
 /** A cached token is reused until this close to its expiry. */
 const REFRESH_BEFORE_EXPIRY_MS = 60_000;
+
+const gatewayLimit = z.object({
+  capacity: z.number().int().positive(),
+  ratePerMinute: z.number().int().positive(),
+});
+const gatewayAdmissionPolicy = z.object({
+  plan: z.enum(["free", "pro", "team", "enterprise"]),
+  apiRead: gatewayLimit,
+  mcpOperation: gatewayLimit,
+});
 
 /** Whether `sk_` keys go through the exchange. Read per call, like `config.ts`. */
 export function isTokenExchangeEnabled(
@@ -41,6 +52,7 @@ export type ExchangedApiKey = {
   userId: string;
   externalId: string;
   organizationId: string;
+  policy?: z.infer<typeof gatewayAdmissionPolicy>;
 };
 
 export type ApiKeyExchange =
@@ -71,6 +83,17 @@ setInterval(() => {
 
 function cacheKey(apiKey: string, surface: AgentSurface): string {
   return `${surface}:${createHmac("sha256", CACHE_DIGEST_KEY).update(apiKey).digest("hex")}`;
+}
+
+export function evictExchangedApiKey(
+  apiKey: string,
+  surface: AgentSurface,
+  refusedToken: string,
+): void {
+  const key = cacheKey(apiKey, surface);
+  if (exchangedByDigest.get(key)?.token === refusedToken) {
+    exchangedByDigest.delete(key);
+  }
 }
 
 /**
@@ -176,7 +199,16 @@ function parseExchanged(body: Record<string, unknown>): ExchangedApiKey | null {
   ) {
     return null;
   }
-  return { token, expiresAt, apiKeyId, userId, externalId, organizationId };
+  const policy = gatewayAdmissionPolicy.safeParse(body.policy);
+  return {
+    token,
+    expiresAt,
+    apiKeyId,
+    userId,
+    externalId,
+    organizationId,
+    ...(policy.success ? { policy: policy.data } : {}),
+  };
 }
 
 /** Test-only: what the cache holds, to prove no raw key is kept. */
