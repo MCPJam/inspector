@@ -719,6 +719,89 @@ describe("startSuiteRunWithRecorder", () => {
     expect(action).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])(
+    "answers a keyed refusal returned as a value like the thrown one, with idempotentReplay %s",
+    async (idempotentReplay) => {
+      const payload = {
+        code: "ORGANIZATION_SPEND_BUDGET_REACHED",
+        message: "The backend says why.",
+      };
+      const thrown = vi.fn().mockRejectedValueOnce(new ConvexError(payload));
+      const returned = vi.fn().mockResolvedValueOnce({
+        status: "refused",
+        code: payload.code,
+        message: payload.message,
+        data: { ...payload, idempotentReplay },
+      });
+      const launch = (mutation: typeof thrown) =>
+        startSuiteRunWithRecorder({
+          convexClient: { mutation, action: vi.fn() } as any,
+          suiteId: "suite-1",
+          idempotencyKey: "key-1",
+        }).catch((error: unknown) => error);
+
+      const fromThrow = (await launch(thrown)) as {
+        status: number;
+        code: string;
+        message: string;
+        details: Record<string, unknown>;
+      };
+      const fromValue = await launch(returned);
+
+      expect(returned.mock.calls[0][1]).toMatchObject({
+        idempotencyKey: "key-1",
+        refusalAsValue: true,
+      });
+      expect(fromValue).toMatchObject({
+        status: fromThrow.status,
+        code: fromThrow.code,
+        message: fromThrow.message,
+        details: { ...fromThrow.details, idempotentReplay },
+      });
+    },
+  );
+
+  it("asks for refusals as values only on a keyed start", async () => {
+    const mutation = vi.fn().mockResolvedValue({ runId: "run-1", testCases: [] });
+    await startSuiteRunWithRecorder({
+      convexClient: { mutation, action: vi.fn() } as any,
+      suiteId: "suite-1",
+    });
+    expect(mutation.mock.calls[0][1]).not.toHaveProperty("refusalAsValue");
+  });
+
+  it("starts without refusalAsValue on a backend that predates it, which throws its refusal", async () => {
+    const mutation = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          "ArgumentValidationError: Object contains extra field `refusalAsValue` that is not in the validator.",
+        ),
+      )
+      .mockRejectedValueOnce(
+        new ConvexError({
+          code: "ORGANIZATION_SPEND_BUDGET_REACHED",
+          message: "The backend says why.",
+        }),
+      );
+
+    const failure = await startSuiteRunWithRecorder({
+      convexClient: { mutation, action: vi.fn() } as any,
+      suiteId: "suite-1",
+      idempotencyKey: "key-1",
+    }).catch((error: unknown) => error);
+
+    expect(mutation).toHaveBeenCalledTimes(2);
+    expect(mutation.mock.calls[1][1]).not.toHaveProperty("refusalAsValue");
+    expect(failure).toMatchObject({
+      status: 403,
+      details: { reason: "ORGANIZATION_SPEND_BUDGET_REACHED" },
+    });
+    expect((failure as { details: object }).details).not.toHaveProperty(
+      "idempotentReplay",
+    );
+  });
+
   it("keeps PLATFORM_FEE_UNAVAILABLE on the retryable 500 path", async () => {
     const { ConvexError } = await import("convex/values");
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
