@@ -1012,7 +1012,7 @@ describe("runHarnessTurn local continuity", () => {
     const app = new Hono().route("/api/web/chat-persistence", routes);
     const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       if (String(url).endsWith("/web/authorize-project")) return Response.json({ chatEnvironments: true });
-      if (String(url).endsWith("/web/harness/session-state/release")) {
+      if (String(url).endsWith("/web/harness/session-state/settle-stopped")) {
         releases.push({ body: JSON.parse(String(init?.body)), bearer: new Headers(init?.headers).get("authorization") });
         if (releases.length === 1) {
           recoveryBearer = "refreshed-actor";
@@ -1092,7 +1092,7 @@ describe("runHarnessTurn local continuity", () => {
     );
     const claim = vi.mocked(claimHarnessSessionState).mock.lastCall![0];
     if (settled) {
-      const binding = { ...claim.owner, leaseId: claim.leaseId, stoppedRequestId: claim.requestId };
+      const binding = { ...claim.owner, leaseId: claim.leaseId, requestId: claim.requestId };
       expect(releases).toEqual([
         { body: binding, bearer: "Bearer fresh-actor" },
         { body: binding, bearer: "Bearer refreshed-actor" },

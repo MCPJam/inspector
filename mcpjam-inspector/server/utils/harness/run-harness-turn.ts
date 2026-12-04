@@ -2438,7 +2438,7 @@ export async function runHarnessTurn(
             );
             if (!HOSTED_MODE) {
               settleLocalStoppedLease = (bearer) => settleStoppedHarnessLease({
-                owner, leaseId, stoppedRequestId: requestId, bearer,
+                owner, leaseId, requestId, bearer,
                 signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
               });
             }

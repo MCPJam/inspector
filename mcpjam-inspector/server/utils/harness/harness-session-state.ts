@@ -389,14 +389,14 @@ export async function releaseHarnessSessionState(args: {
 export async function settleStoppedHarnessLease(args: {
   owner: HarnessOwnerRef;
   leaseId: string;
-  stoppedRequestId: string;
+  requestId: string;
   bearer: string;
   signal: AbortSignal;
 }): Promise<boolean> {
   const result = await postSessionState(
-    "release",
+    "settle-stopped",
     args.bearer,
-    { ...args.owner, leaseId: args.leaseId, stoppedRequestId: args.stoppedRequestId },
+    { ...args.owner, leaseId: args.leaseId, requestId: args.requestId },
     args.signal,
   );
   if (result.ok && result.payload.settled === true) return true;
