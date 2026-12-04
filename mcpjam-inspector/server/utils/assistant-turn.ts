@@ -265,6 +265,7 @@ export interface RunAssistantTurnOptions
   /** Reports back what the run FROZE about evidence, as the mint saw it. */
   onHarnessEvidenceDecision?: MCPJamHandlerOptions["onHarnessEvidenceDecision"];
   onWebTurnEvidence?: MCPJamHandlerOptions["onWebTurnEvidence"];
+  onWebTurnHeld?: MCPJamHandlerOptions["onWebTurnHeld"];
   onHarnessPolicyBlocks?: MCPJamHandlerOptions["onHarnessPolicyBlocks"];
   onBoxSkillsWritten?: MCPJamHandlerOptions["onBoxSkillsWritten"];
 
@@ -535,6 +536,7 @@ function buildHandlerOptions(
     ...evalHarnessTurnOptionsFrom(opts),
     toolTraceContext: opts.toolTraceContext,
     ...(opts.onWebTurnEvidence ? { onWebTurnEvidence: opts.onWebTurnEvidence } : {}),
+    ...(opts.onWebTurnHeld ? { onWebTurnHeld: opts.onWebTurnHeld } : {}),
     ...(opts.onHarnessEvidenceDecision
       ? { onHarnessEvidenceDecision: opts.onHarnessEvidenceDecision }
       : {}),

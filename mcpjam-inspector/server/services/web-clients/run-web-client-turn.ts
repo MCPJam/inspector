@@ -48,6 +48,7 @@ import {
   type RealUiFailure,
   type RealUiPageModule,
 } from "../../utils/harness/real-ui/page-module.js";
+import type { PageDriver } from "../../utils/harness/real-ui/page-driver.js";
 import { logger } from "../../utils/logger.js";
 import {
   webClientToolCallLedger,
@@ -63,6 +64,7 @@ import {
 import type { WebClientEnvironment, WebTurnOutcome } from "./web-client-environment.js";
 import { matchWebToolCalls, type WebToolCall } from "./web-client-trace.js";
 import { captureReplyEvidence, type WebTurnEvidence } from "./evidence/capture.js";
+import { watchTurnCalls, type TurnCall } from "./turn-calls.js";
 
 /** The approval this turn applies, from the turn's policy (`turnApprovalPolicy`). */
 export type WebTurnApproval = {
@@ -110,6 +112,22 @@ export type WebClientTurnInput = {
   onReply?: (reply: WebTurnReply) => void;
   /** Capture the vendor's page after the reply, for an eval's judge. Off by default. */
   evidence?: boolean;
+  /**
+   * Keep the turn's browser and windows open after a reply, for an eval's
+   * steps on the vendor's App: the result's `held` closes them. Off by default.
+   */
+  holdForSteps?: boolean;
+};
+
+/** A finished turn whose browser and windows stay open for an eval's steps. */
+export type HeldWebTurn = {
+  turnId: string;
+  driver: PageDriver;
+  module: RealUiPageModule;
+  /** Calls MCPJam forwarded for the turn since it was held. */
+  calls(): TurnCall[];
+  /** Closes the turn's browser and windows. Never throws; later calls do nothing. */
+  release(): Promise<void>;
 };
 
 export type WebTurnReply = { replyText: string; toolCalls: WebToolCall[] };
@@ -159,6 +177,8 @@ export type WebClientTurnResult =
       toolCalls: WebToolCall[];
       /** Present when the turn asked for evidence. */
       evidence?: WebTurnEvidence;
+      /** Present when the turn was held for steps; the caller must release it. */
+      held?: HeldWebTurn;
     }
   | {
       ok: false;
@@ -272,6 +292,7 @@ export async function runWebClientTurn(
   const serverOfConnector = new Map<string, string>();
   const opened: string[] = [];
   let browser: Awaited<ReturnType<WebClientEnvironment["openBrowser"]>> | undefined;
+  let held: HeldWebTurn | undefined;
   let webAccountId: string | undefined;
   const blocked: HarnessPolicyBlockRecord[] = [];
   const wireCalls = (conversation: Parameters<typeof matchWebToolCalls>[0]["conversation"]) =>
@@ -347,7 +368,9 @@ export async function runWebClientTurn(
     const evidence = input.evidence
       ? await captureReplyEvidence({ driver: browser.driver, module, ...(input.signal ? { signal: input.signal } : {}) })
       : undefined;
-    await closeAll();
+    // An App's calls during the steps still reach this turn while its windows stay open.
+    if (input.holdForSteps) held = holdTurn(browser.driver);
+    else await closeAll();
     await report({ ok: true, webAccountId: account.webAccountId, account: page.account });
     return {
       ok: true,
@@ -357,6 +380,7 @@ export async function runWebClientTurn(
       page,
       toolCalls: wireCalls(page.conversation.toolCalls),
       ...(evidence ? { evidence } : {}),
+      ...(held ? { held } : {}),
     };
   } catch (error) {
     // A Stop goes up as the run's own cancellation: no page failed, and an
@@ -394,7 +418,27 @@ export async function runWebClientTurn(
       toolCalls: wireCalls([]),
     };
   } finally {
-    await closeAll();
+    // A held turn is closed by whoever holds it.
+    if (!held) await closeAll();
+  }
+
+  function holdTurn(driver: PageDriver): HeldWebTurn {
+    const watch = watchTurnCalls({ turnId, serverIds: input.serverIds });
+    let released: Promise<void> | undefined;
+    return {
+      turnId,
+      driver,
+      module,
+      calls: () => watch.calls(),
+      release: () =>
+        (released ??= (async () => {
+          try {
+            await watch.close();
+          } finally {
+            await closeAll();
+          }
+        })()),
+    };
   }
 
   /**
