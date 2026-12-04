@@ -90,7 +90,7 @@ describe("ToolCallsPayloadInspector", () => {
     expect(within(cards[0]).getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Expected arguments ",
       "Actual arguments ",
-      "Tool output ",
+      "Tool result ",
     ]);
     expect(within(cards[0]).getAllByRole("tab")[0]).toHaveClass("h-8", "flex-none");
     fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Expected arguments" }));
@@ -99,7 +99,7 @@ describe("ToolCallsPayloadInspector", () => {
       "data-line-numbers",
       "true",
     );
-    fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Tool output" }));
+    fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Tool result" }));
     const outputPane = within(cards[0]).getByTestId("tool-call-output-pane");
     expect(within(outputPane).getAllByTestId("json-editor")).toHaveLength(1);
     expect(within(outputPane).getByTestId("json-editor")).toHaveAttribute(
@@ -123,7 +123,7 @@ describe("ToolCallsPayloadInspector", () => {
     expect(within(outputPane).getAllByTestId("json-editor")).toHaveLength(1);
     expect(within(outputPane).getByTestId("json-editor")).toHaveTextContent('"type":"tool-result"');
 
-    fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Tool output" }));
+    fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Tool result" }));
     const secondOutputPane = within(cards[1]).getByTestId("tool-call-output-pane");
     expect(within(secondOutputPane).getByRole("button", { name: "Full record" }))
       .toHaveAttribute("aria-pressed", "false");
@@ -161,7 +161,7 @@ describe("ToolCallsPayloadInspector", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool output" }));
+    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
     const outputPane = within(card).getByTestId("tool-call-output-pane");
     const fullRecord = within(outputPane).getByRole("button", { name: "Full record" });
     const editor = within(outputPane).getByTestId("json-editor");
@@ -202,7 +202,7 @@ describe("ToolCallsPayloadInspector", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool output" }));
+    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
     expect(within(card).getByTestId("tool-call-output-pane")).toHaveTextContent("ordinal output");
   });
 
@@ -230,7 +230,7 @@ describe("ToolCallsPayloadInspector", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool output" }));
+    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
     const outputPane = within(card).getByTestId("tool-call-output-pane");
     expect(within(outputPane).getByText("No output recorded for this call.")).toBeInTheDocument();
     expect(within(outputPane).queryByTestId("json-editor")).toBeNull();
@@ -285,7 +285,7 @@ describe("ToolCallsPayloadInspector", () => {
     expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent(
       "Execution failed",
     );
-    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool output" }));
+    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
     const outputPane = within(card).getByTestId("tool-call-output-pane");
     const fullRecord = within(outputPane).getByRole("button", { name: "Full record" });
     const editor = within(outputPane).getByTestId("json-editor");

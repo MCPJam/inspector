@@ -750,7 +750,7 @@ describe("TraceViewer", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Actual arguments" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Expected arguments" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Tool output" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Tool result" })).toBeInTheDocument();
   });
 
   it("keeps missing call/output evidence explicit while loading", () => {
@@ -770,7 +770,7 @@ describe("TraceViewer", () => {
     ).toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Expected arguments" }));
     expect(screen.getByText("Expected call was not recorded.")).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Tool output" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Tool result" }));
     expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
   });
 
@@ -812,7 +812,7 @@ describe("TraceViewer", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool output" }));
+    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
     expect(within(card).getByTestId("tool-call-output-pane")).toHaveTextContent(
       "stored output",
     );
@@ -845,7 +845,7 @@ describe("TraceViewer", () => {
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Actual arguments" }));
     expect(screen.getByText("Actual arguments · read_me")).toBeInTheDocument();
     expect(screen.getByTestId("json-editor")).toHaveTextContent("/x");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Tool output" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Tool result" }));
     expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
   });
 
@@ -926,7 +926,7 @@ describe("TraceViewer", () => {
       expect(within(refused).getByText(reason)).toBeInTheDocument();
 
       const retry = screen.getByTestId("tool-call-payload-card");
-      fireEvent.mouseDown(within(retry).getByRole("tab", { name: "Tool output" }));
+      fireEvent.mouseDown(within(retry).getByRole("tab", { name: "Tool result" }));
       expect(within(retry).getByTestId("tool-call-output-pane")).toHaveTextContent("shipped");
       expect(screen.getByTestId("refused-tool-calls")).toBeInTheDocument();
     });

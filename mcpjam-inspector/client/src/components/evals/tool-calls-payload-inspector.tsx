@@ -71,7 +71,7 @@ function ToolOutput({ call, isLoading }: { call: ToolCallPayloadItem; isLoading:
     <PayloadPane
       title={
         <div className="flex items-center justify-between gap-2">
-          Tool output
+          Tool result
           {call.fullRecord !== undefined && (
             <Button
               type="button" variant="ghost" size="sm"
@@ -227,7 +227,7 @@ export function ToolCallsPayloadInspector({
                   Actual arguments <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
                 </TabsTrigger>
                 <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="output">
-                  Tool output <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
+                  Tool result <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
                 </TabsTrigger>
               </TabsList>
               <TabsContent value="expectation" className="mt-0 min-w-0 flex-1">
