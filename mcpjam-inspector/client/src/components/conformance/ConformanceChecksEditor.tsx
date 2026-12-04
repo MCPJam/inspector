@@ -1,6 +1,6 @@
 import { isTasksToolCheck } from "@mcpjam/sdk/browser";
 import { TasksSuiteDefaults, TasksCheckOverride } from "./TasksCheckOverride";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import {
   isHttpServer,
@@ -91,13 +91,16 @@ export function ConformanceChecksEditor({
     );
   };
   const promptValidationKey = `prompt:${probeServer?.name ?? ""}:${probeServer?.connectionStatus ?? ""}:${PROMPT_IMAGE_DATA_CHECK_ID}`;
+  const previousPromptValidationKey = useRef(promptValidationKey);
+  const promptValidationContextChanged =
+    previousPromptValidationKey.current !== promptValidationKey;
   // The parts whose draft blocks Run. A protocol field reports as
   // "row|part", and only a picked row's report counts: an off row's field,
   // shown while it is open, is not used. Opened beside the picked log level
   // advice, it is a second log tool field, so closing it must clear only its
   // own report.
   const blocking = Object.entries(probeValid).flatMap(([report, ok]) => {
-    if (ok) return [];
+    if (ok || report.startsWith("prompt:")) return [];
     const at = report.indexOf("|");
     if (at < 0)
       return taskProbePartIsSelected(report, probes, selection.tasks)
@@ -152,10 +155,22 @@ export function ConformanceChecksEditor({
   const valid =
     blocking.length === 0 &&
     (!protocolPicked(PROMPT_IMAGE_DATA_CHECK_ID) ||
+      promptValidationContextChanged ||
       probeValid[promptValidationKey] !== false);
   useEffect(() => {
+    if (promptValidationContextChanged) {
+      previousPromptValidationKey.current = promptValidationKey;
+      setProbeValid((current) => {
+        const next = Object.fromEntries(
+          Object.entries(current).filter(([report]) => !report.startsWith("prompt:")),
+        );
+        return Object.keys(next).length === Object.keys(current).length
+          ? current
+          : next;
+      });
+    }
     onValidChange(valid);
-  }, [valid, onValidChange]);
+  }, [valid, onValidChange, promptValidationContextChanged, promptValidationKey]);
   return (
     <ConformanceCheckPicker
       versionPin={versionPin}
