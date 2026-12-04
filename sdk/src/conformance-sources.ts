@@ -62,7 +62,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   ping: { legacy: `${LEGACY_SPEC}/basic/utilities/ping` },
   "logging-set-level": { legacy: `${LEGACY_SPEC}/server/utilities/logging` },
+  "logging-capability-declared": bothEras("/server/utilities/logging"),
   "completion-complete": bothEras("/server/utilities/completion"),
+  "completions-capability-declared": bothEras("/server/utilities/completion"),
   "capabilities-consistent": {
     legacy: `${LEGACY_SPEC}/basic/lifecycle#capability-negotiation`,
     modern: `${MODERN_SPEC}/server/discover`,
@@ -106,6 +108,10 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },
   "modern-server-discover": { modern: `${MODERN_SPEC}/server/discover` },
+  // Same MUST in server/prompts and server/resources.
+  "modern-declared-list-answered": {
+    modern: `${MODERN_SPEC}/server/tools#capabilities`,
+  },
   "modern-result-type-present": {
     modern: `${MODERN_SPEC}/basic/index#result-responses`,
   },

@@ -18,6 +18,12 @@ const harnessState = vi.hoisted(() => ({
   finalText: "",
   session: {
     sessionId: "session-1",
+    detach: vi.fn(async () => ({
+      type: "resume-session",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: {},
+    })),
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
   },
@@ -184,6 +190,13 @@ function options(overrides: Record<string, unknown> = {}) {
     requireToolApproval: false,
     sourceType: "eval",
     harness: "claude-code",
+    evalIterationId: "iteration-1",
+    evalExecutionAttemptId: "attempt-1",
+    evalHostConfigId: "host-config-1",
+    harnessSandboxBinding: {
+      sandboxRowId: "sandbox-row-1",
+      sandboxId: "sandbox-1",
+    },
     harnessToolPolicy: { "srv-a": snapshot },
     harnessMcpProxy: {
       plane: "web-authorized",
