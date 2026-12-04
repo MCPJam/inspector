@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/lib/toast";
 import { Mountain } from "lucide-react";
 import { getClimb, getProjectServers, stopClimb } from "./climb-api";
-import { formatBaseline, plural, runPath } from "./climb-format";
+import { formatBaseline, plural, runPath, targetNoise } from "./climb-format";
 import { STATE_WORD } from "./ClimbList";
 import { RoundDetail, RoundVerdict } from "./ClimbRound";
 
@@ -89,14 +89,22 @@ export function ClimbPage({
       <section className="flex flex-col gap-2" aria-label="Climb for">
         <h2 className="text-lg font-semibold tracking-tight">Climb for</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {climb.targets.map((t) => (
-            <Card key={t.key} className="gap-1 px-4 py-3 shadow-none">
-              <span className="text-sm font-medium">{t.title}</span>
-              <span className="text-sm text-muted-foreground">
-                {formatBaseline(t, baseline[t.key])}
-              </span>
-            </Card>
-          ))}
+          {climb.targets.map((t) => {
+            const noise = targetNoise(climb.noise, t);
+            return (
+              <Card key={t.key} className="gap-1 px-4 py-3 shadow-none">
+                <span className="text-sm font-medium">{t.title}</span>
+                <span className="text-sm text-muted-foreground">
+                  {formatBaseline(t, baseline[t.key])}
+                </span>
+                {noise !== undefined ? (
+                  <span className="text-xs text-muted-foreground">
+                    Noise: {plural(noise, "iteration")}
+                  </span>
+                ) : null}
+              </Card>
+            );
+          })}
         </div>
       </section>
 
@@ -119,9 +127,6 @@ export function ClimbPage({
           <ol className="flex flex-col gap-1" aria-label="Rounds">
             <li className="rounded-md border border-dashed p-3 text-sm">
               <span className="font-medium">Baseline on the mock</span>
-              <span className="block text-xs text-muted-foreground">
-                Noise: {plural(climb.noise?.passIterations ?? 0, "iteration")}
-              </span>
             </li>
             {changes.map((r) => (
               <li key={r._id}>

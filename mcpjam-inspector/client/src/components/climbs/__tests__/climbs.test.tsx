@@ -39,7 +39,14 @@ const climb: ClimbDoc = {
   state: "ready",
   bestRunId: "r1",
   bestRound: 1,
-  noise: { passIterations: 2 },
+  noise: {
+    passIterations: 2,
+    byTarget: [
+      { key: "pass_rate", iterations: 2 },
+      { key: "goal", iterations: 1 },
+      { key: "finding:f1", iterations: 0 },
+    ],
+  },
   createdAt: 1,
 };
 
@@ -140,11 +147,24 @@ describe("ClimbPage", () => {
     expect(screen.getByText("Running")).toBeTruthy();
   });
 
-  it("shows the baseline round with its noise, and the next step without one", () => {
+  it("shows each target's own noise, and the next step without a round", () => {
     const { unmount } = render(<ClimbPage climbId="c1" projectId="p1" />);
     expect(screen.getByText("Baseline on the mock")).toBeTruthy();
-    expect(screen.getByText("Noise: 2 iterations")).toBeTruthy();
+    const targets = within(screen.getByRole("region", { name: "Climb for" }));
+    expect(targets.getByText("Noise: 2 iterations")).toBeTruthy();
+    expect(targets.getByText("Noise: 1 iteration")).toBeTruthy();
+    expect(targets.getByText("Noise: 0 iterations")).toBeTruthy();
+    // Tokens have a 10% margin, not a noise.
+    expect(targets.getAllByText(/^Noise:/)).toHaveLength(3);
     unmount();
+    // A climb from before per-target noise uses the pass rate's for all.
+    data["climbs:get"] = {
+      ...detail,
+      climb: { ...climb, noise: { passIterations: 2 } },
+    };
+    const old = render(<ClimbPage climbId="c1" projectId="p1" />);
+    expect(screen.getAllByText("Noise: 2 iterations")).toHaveLength(3);
+    old.unmount();
     data["climbs:get"] = { ...detail, rounds: [] };
     render(<ClimbPage climbId="c1" projectId="p1" />);
     expect(screen.getByText(/submit_climb_round/)).toBeTruthy();

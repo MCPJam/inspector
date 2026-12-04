@@ -29,7 +29,16 @@ export interface PlatformClimb {
   state: "ready" | "running" | "stopped";
   bestRunId: string;
   bestRound?: number;
-  noise?: { passIterations: number };
+  /**
+   * Recorded by the baseline round: how far the unchanged mock's run was from
+   * the baseline run, in iterations. `byTarget` holds each count target's own,
+   * which is the margin its moves must beat; climbs from before it have only
+   * `passIterations`, which then stands for every target.
+   */
+  noise?: {
+    passIterations: number;
+    byTarget?: { key: string; iterations: number }[];
+  };
   createdAt: number;
   updatedAt: number;
 }

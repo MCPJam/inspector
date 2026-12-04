@@ -1,5 +1,5 @@
 import { buildEvaluatePath } from "@/lib/app-navigation";
-import type { ClimbTarget, Move, TargetNumber } from "./climb-api";
+import type { ClimbDoc, ClimbTarget, Move, TargetNumber } from "./climb-api";
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const mean = (n: number) => (Math.round(n * 10) / 10).toLocaleString();
@@ -27,6 +27,23 @@ export function formatNumber(
 
 export const formatBaseline = (target: ClimbTarget, n?: TargetNumber) =>
   formatNumber(target.kind, n?.value, n?.total);
+
+/**
+ * The noise a count target's moves must beat, in iterations, once the
+ * baseline round has recorded it. Costs have a 10% margin instead.
+ */
+export function targetNoise(
+  noise: ClimbDoc["noise"],
+  target: ClimbTarget,
+): number | undefined {
+  if (!noise || target.kind === "tokens" || target.kind === "tool_calls") {
+    return undefined;
+  }
+  return (
+    noise.byTarget?.find((n) => n.key === target.key)?.iterations ??
+    noise.passIterations
+  );
+}
 
 export const formatMove = (target: ClimbTarget, m: Move, side: "before" | "after") =>
   formatNumber(target.kind, m[side], side === "before" ? m.beforeTotal : m.afterTotal);

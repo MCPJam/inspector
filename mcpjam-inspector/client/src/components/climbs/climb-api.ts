@@ -27,7 +27,12 @@ export type ClimbDoc = {
   state: "ready" | "running" | "stopped";
   bestRunId: string;
   bestRound?: number;
-  noise?: { passIterations: number };
+  // Recorded by the baseline round, in iterations. `byTarget` holds each count
+  // target's own; climbs from before it have only the pass rate's.
+  noise?: {
+    passIterations: number;
+    byTarget?: { key: string; iterations: number }[];
+  };
   createdAt: number;
 };
 
