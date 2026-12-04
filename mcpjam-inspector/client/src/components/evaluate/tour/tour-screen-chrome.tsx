@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { cn } from "@mcpjam/design-system/cn";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { PAGE_HEADER_STRIP_CLASSNAME } from "@/components/shared/landing-page-header";
 
 export type TourCrumb = { label: string; anchor?: string };
@@ -91,15 +92,8 @@ export function FakeButton({
 
 export function StatusTag({ status }: { status: "passed" | "failed" }) {
   return (
-    <span
-      className={cn(
-        "rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-        status === "failed"
-          ? "bg-destructive/10 text-destructive"
-          : "bg-success/15 text-success",
-      )}
-    >
+    <ResultBadge tone={status}>
       {status}
-    </span>
+    </ResultBadge>
   );
 }

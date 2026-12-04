@@ -1,10 +1,5 @@
-import {
-  AlertTriangle,
-  CheckCircle2,
-  CircleSlash,
-  MinusCircle,
-  XCircle,
-} from "lucide-react";
+import { AlertTriangle, CircleSlash, MinusCircle } from "lucide-react";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import type {
   EvaluationConfigSnapshot,
   ResolvedScoreDefinition,
@@ -20,10 +15,6 @@ import {
   HOSTED_RUBRIC_CHECKS_MODEL,
   HOSTED_RUBRIC_CHECKS_SCORER_PREFIX,
 } from "@/shared/hosted-criterion-id";
-import {
-  EVAL_FAILED_BADGE_STRONG_CLASS,
-  EVAL_PASSED_BADGE_STRONG_CLASS,
-} from "./constants";
 import { CodeEvaluatorLogs } from "./code-grading/code-evaluator-logs";
 import {
   isCodeScorerId,
@@ -220,17 +211,10 @@ function statusBadge(joined: JoinedScore) {
     };
   }
   if (status === "scored") {
-    return passed
-      ? {
-          label: "PASS",
-          icon: CheckCircle2,
-          className: EVAL_PASSED_BADGE_STRONG_CLASS,
-        }
-      : {
-          label: "FAIL",
-          icon: XCircle,
-          className: EVAL_FAILED_BADGE_STRONG_CLASS,
-        };
+    return {
+      label: passed ? "Passed" : "Failed",
+      tone: passed ? "passed" : "failed",
+    } as const;
   }
   if (status === "error") {
     return {
@@ -262,10 +246,8 @@ function formatValue(score: ScoreResult): string | null {
   return `${value} / ${threshold}`;
 }
 
-/** The header badge's three tones. `none` is muted: it asserts nothing. */
+/** Unverified or absent scores keep their own status treatment. */
 const SUMMARY_TONE = {
-  passed: { icon: CheckCircle2, className: EVAL_PASSED_BADGE_STRONG_CLASS },
-  failed: { icon: XCircle, className: EVAL_FAILED_BADGE_STRONG_CLASS },
   none: {
     icon: MinusCircle,
     className: "bg-muted text-muted-foreground border border-border/40",
@@ -275,6 +257,30 @@ const SUMMARY_TONE = {
     className: "bg-warning/15 text-foreground border border-warning/30",
   },
 } as const;
+
+function ScoreSummaryStatus({
+  tone,
+  label,
+}: {
+  tone: keyof typeof SUMMARY_TONE | "passed" | "failed";
+  label: string;
+}) {
+  if (tone === "passed" || tone === "failed") {
+    return (
+      <ResultBadge tone={tone} className="min-w-0 shrink whitespace-normal">
+        {label}
+      </ResultBadge>
+    );
+  }
+
+  const { icon: Icon, className } = SUMMARY_TONE[tone];
+  return (
+    <div className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${className}`}>
+      <Icon className="h-3 w-3 shrink-0" aria-hidden />
+      {label}
+    </div>
+  );
+}
 
 /**
  * Render the per-iteration score gate.
@@ -350,7 +356,10 @@ export function ScoresList({
   // met a gate nor missed one, and a binary badge has to lie in one direction
   // or the other: a green check claims a threshold was cleared, a red cross
   // reports a regression that did not happen. It renders neutral instead.
-  const summary: { tone: keyof typeof SUMMARY_TONE; label: string } =
+  const summary: {
+    tone: keyof typeof SUMMARY_TONE | "passed" | "failed";
+    label: string;
+  } =
     integrityInvalid
       ? { tone: "failed", label: "evaluator evidence did not verify" }
       : counted.some(isUnresolvedCodeRow)
@@ -363,9 +372,6 @@ export function ScoresList({
             counted.length
           } required evaluators passed`,
         };
-  const tone = SUMMARY_TONE[summary.tone];
-  const SummaryIcon = tone.icon;
-
   return (
     <div
       role="region"
@@ -376,12 +382,7 @@ export function ScoresList({
         <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
           Evaluator results{hidingJudges ? " · judge hidden" : ""}
         </div>
-        <div
-          className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${tone.className}`}
-        >
-          <SummaryIcon className="h-3 w-3 shrink-0" aria-hidden />
-          {summary.label}
-        </div>
+        <ScoreSummaryStatus {...summary} />
       </div>
 
       {integrity === "score_integrity_invalid" ? (
@@ -509,7 +510,7 @@ function ScoreRow({
   logs?: CodeEvaluatorLog;
 }) {
   const badge = statusBadge(row);
-  const Icon = badge.icon;
+  const { icon: Icon, tone } = badge;
   const code = isCodeRow(row);
   // Unresolved leaves the iteration out of the pass rate; it fails nothing.
   const failing = failsGate(row) && !isUnresolvedCodeRow(row);
@@ -527,12 +528,18 @@ function ScoreRow({
     >
       <details className="group" open={failing || code}>
         <summary className="flex cursor-pointer list-none items-start gap-2 p-2 [&::-webkit-details-marker]:hidden">
-          <span
-            className={`mt-0.5 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.className}`}
-          >
-            <Icon className="h-3 w-3" aria-hidden />
-            {badge.label}
-          </span>
+          {tone ? (
+            <ResultBadge tone={tone} className="mt-0.5">
+              {badge.label}
+            </ResultBadge>
+          ) : (
+            <span
+              className={`mt-0.5 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.className}`}
+            >
+              <Icon className="h-3 w-3" aria-hidden />
+              {badge.label}
+            </span>
+          )}
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span className="text-xs font-medium">{label}</span>
