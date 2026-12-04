@@ -2648,6 +2648,52 @@ describe("v1 write routes", () => {
       });
     });
 
+    it("keeps the backend's mark that a target's key was already refused", async () => {
+      hostSuiteQueries();
+      createAuthorizedManagerMock.mockResolvedValue({
+        manager: { disconnectAllServers: vi.fn().mockResolvedValue(undefined) },
+        oauthServerUrls: {},
+        authenticatedUserId: null,
+      });
+      const recovery = {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "upgrade_plan",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+        plan: "pro",
+      };
+      prepareEvalRunMock.mockRejectedValue(
+        new WebRouteError(403, ErrorCode.FORBIDDEN, "Out of credits.", {
+          reason: "PLATFORM_FEE_REQUIRED",
+          recovery,
+          idempotentReplay: true,
+        })
+      );
+
+      const res = await request(
+        makeApp(),
+        "POST",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
+        {
+          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+          targets: [{ namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" }],
+          idempotencyKey: "group-key",
+        }
+      );
+
+      expect(res.status).toBe(202);
+      const body = (await res.json()) as {
+        targets: Array<{ error?: Record<string, unknown> }>;
+      };
+      expect(body.targets[0]?.error).toEqual({
+        code: "FORBIDDEN",
+        message: "Out of credits.",
+        recovery,
+        idempotentReplay: true,
+      });
+    });
+
     it("refuses a caller-supplied approver on the group body (400, no launch)", async () => {
       hostSuiteQueries();
       mockPendingLaunches();

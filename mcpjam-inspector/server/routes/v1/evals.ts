@@ -4829,6 +4829,7 @@ function describeLaunchFailure(error: unknown): {
   code: string;
   message: string;
   recovery?: CreditRecovery;
+  idempotentReplay?: boolean;
 } {
   if (error instanceof WebRouteError) {
     // A credit refusal's one next step rides on the entry, re-parsed so only a
@@ -4836,10 +4837,14 @@ function describeLaunchFailure(error: unknown): {
     // refused for credits reads like any other failure, and the caller cannot
     // tell it apart from a fault.
     const recovery = parseCreditRecovery(error.details?.recovery);
+    const idempotentReplay = error.details?.idempotentReplay;
     return {
       code: String(error.code ?? ErrorCode.INTERNAL_ERROR),
       message: error.message.slice(0, 500),
       ...(recovery ? { recovery } : {}),
+      // Whether this target's key was already refused, so the caller can
+      // tell its own replay apart from a first refusal.
+      ...(typeof idempotentReplay === "boolean" ? { idempotentReplay } : {}),
     };
   }
   return {
