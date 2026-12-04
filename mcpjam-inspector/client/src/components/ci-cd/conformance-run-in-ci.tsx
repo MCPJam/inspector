@@ -125,8 +125,15 @@ export function conformanceCiTarget(
   if (!url) return null;
   const suites = ciConformanceSuites(suiteKinds);
   if (suites.length === 0) return null;
-  // An OAuth token expires and CI can't refresh it or sign in again.
-  if (server.useOAuth || server.oauthTokens || config.refreshToken) {
+  // An OAuth or XAA token expires and CI can't refresh it or sign in again.
+  // `useOAuth` alone doesn't count: Auto mode sets it on anonymous connects.
+  if (
+    server.authMethod === "oauth" ||
+    server.authMethod === "xaa" ||
+    server.useXaa ||
+    server.oauthTokens ||
+    config.refreshToken
+  ) {
     return null;
   }
   const headers = config.requestInit?.headers;

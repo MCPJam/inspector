@@ -144,7 +144,8 @@ describe("ConformanceRunInCi", () => {
 
   it.each([
     ["an OAuth login", { oauthTokens: { access_token: "a" } }],
-    ["OAuth turned on", { useOAuth: true }],
+    ["OAuth as its auth method", { authMethod: "oauth" }],
+    ["XAA", { useXaa: true }],
   ])("is unavailable for a server with %s", (_, fields) => {
     expect(
       conformanceCiTarget(
@@ -154,6 +155,19 @@ describe("ConformanceRunInCi", () => {
         } as ServerWithName,
         ["protocol"],
       ),
+    ).toBe(null);
+  });
+
+  it("is available for an Auto server that connected without signing in", () => {
+    expect(
+      conformanceCiTarget(
+        {
+          ...server({ url: "https://mcp.example.com/mcp" }),
+          authMethod: "auto",
+          useOAuth: true,
+        } as ServerWithName,
+        ["protocol"],
+      )?.tokenHeader,
     ).toBe(null);
   });
 
