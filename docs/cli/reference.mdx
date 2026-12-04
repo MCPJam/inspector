@@ -780,97 +780,14 @@ This REPLACES the server set: every server you leave out is detached.
 
 ---
 
-## `cloud environments` commands
-
-Manage **project environments** in your hosted MCPJam projects. A project environment is an execution bundle of one host and, optionally, a standalone server group that eval suites and goals run against.
+## Deployment support for model overrides and secret grants
 
 <Note>
-A project environment is not the STDIO environment variables you pass with `--env`.
-</Note>
-
-All `environments` commands require an `sk_` API key (via `--api-key` or the `MCPJAM_API_KEY` environment variable) or a prior `mcpjam cloud login`. Reading requires project membership; **archiving requires project admin**, and a key bound to a non-admin gets a `FORBIDDEN` error.
-
-### Shared platform flags
-
-| Flag | Description |
-|------|-------------|
-| `--api-key <key>` | MCPJam `sk_` API key (overrides `MCPJAM_API_KEY`) |
-| `--api-url <url>` | MCPJam API base URL (defaults to `https://app.mcpjam.com/api/v1`) |
-| `--api-header <header...>` | Extra request header as `"Name: value"`, repeatable, for a deployment behind Cloudflare Access, a WAF, or a corporate proxy. Also `MCPJAM_API_HEADERS`, one per line. Cannot set `authorization`, `idempotency-key`, or `content-type`. |
-
-### The revision workflow
-
-Environments use optimistic concurrency. `archive` takes `--expected-revision`, the `revision` you last read:
-
-```bash
-mcpjam cloud environments get --environment Staging          # note the "revision" field
-mcpjam cloud environments archive --environment Staging --expected-revision 3
-```
-
-If someone else changed the environment in between, the write fails with a `CONFLICT` error (HTTP 409) instead of overwriting their edit. Re-read it and retry. `CONFLICT` also covers archiving an environment that is already archived, so read the message.
-
-### `cloud environments list`
-
-| Flag | Description |
-|------|-------------|
-| `--project <id-or-name>` | Project name or ID (defaults to the most recently updated project) |
-| `--include-archived` | Include archived environments |
-
-### `cloud environments get`
-
-| Flag | Required | Description |
-|------|----------|-------------|
-| `--environment <id-or-name>` | Yes | Environment name or ID |
-| `--project <id-or-name>` | No | Project name or ID |
-
-### `cloud environments resolve`
-
-Preview what the environment resolves to right now: the host's current config and the closed server set. Fails with `CONFLICT` when the environment can't currently produce a runnable configuration; `details.code` carries the specific reason.
-
-| Flag | Required | Description |
-|------|----------|-------------|
-| `--environment <id-or-name>` | Yes | Environment name or ID |
-| `--project <id-or-name>` | No | Project name or ID |
-
-### `cloud environments archive`
-
-Archiving frees the name; the row is kept.
-
-| Flag | Required | Description |
-|------|----------|-------------|
-| `--environment <id-or-name>` | Yes | Environment name or ID |
-| `--expected-revision <n>` | Yes | The revision you last read |
-| `--project <id-or-name>` | No | Project name or ID |
-
-### `cloud environments ensure-adhoc`
-
-Get or create an **unnamed** environment for a composed stack. Deduplicated by content: the same stack always returns the same environment, with `created: false` on the second call. Ad-hoc environments do not appear in `environments list`; they exist so a one-off combination can be run and reproduced without adding a name to the project's list.
-
-Requires project membership, not admin.
-
-| Flag | Required | Description |
-|------|----------|-------------|
-| `--host <id-or-name>` | Yes | Host the stack runs as: the client whose configuration a run is stamped with |
-| `--server-group <id>` | No | Standalone server group to pin (omit to use the host's own servers) |
-| `--model <id>` | No | Model to run instead of the host's pinned one |
-| `--model-selection <json>` | No | Whole saved model selection (source, connection, `settings.reasoningEffort`) as JSON. Stacks that differ only by effort are different environments |
-| `--secret <id...>` | No | Project secret IDs the stack grants to its runs (`secrets list` shows them) |
-| `--project <id-or-name>` | No | Project name or ID |
-
-### Secret grants
-
-`--secret` is a grant, not a pin: the environment is the boundary, so a run receives the secrets it lists and nothing else. There is no "all of them" mode, an empty list is rejected, and a `sharing: "user"` secret still reaches only sessions its owner started.
-
-### Deployment support for model overrides and secret grants
-
-<Note>
-  `--model` / `"modelId"` and `--secret` / `"secretSelection"` are answered by
-  the deployment, not by your account: a self-hosted or older MCPJam whose
-  environment surface predates a field rejects it outright. The CLI asks first:
-  `GET /projects/:id/environments/capabilities` reports `modelOverrides` and
-  `secretGrants`, and refuses before sending, rather than letting the field
-  die in a validator. Absence reads as a no, so a deployment too old to answer
-  the probe at all is treated as not supporting either.
+  A model override or a secret grant on a composed stack is answered by the
+  deployment, not by your account: a self-hosted or older MCPJam that predates
+  the field rejects it outright. The CLI asks first and refuses before sending,
+  rather than letting the field die in a validator. A deployment too old to
+  answer at all is treated as supporting neither.
 
   The refusal opens with one of these sentences:
 
@@ -879,19 +796,16 @@ Requires project membership, not admin.
   - **This MCPJam deployment does not support saved model selections (and so reasoning effort) on composed stacks.**
   - **This MCPJam deployment does not support saved model selections (and so reasoning effort) on environments.**
 
-  A second sentence then names what to drop, and it differs by surface:
-  `--model` / `"modelId"` on `environments ensure-adhoc`,
-  `--compose-model` / `compose.models` on a composed launch, the
-  `--secret` / `--compose-secret` equivalents, and
-  `--model-selection` / `--compose-model-selection` for the two
-  saved-selection sentences (the deployment publishes `modelSelections` when
-  it accepts them). Grep for the sentence above, not for the whole message.
+  A second sentence then names what to drop, such as `--compose-model` /
+  `compose.models`, `--compose-secret` / `compose.secrets`, or
+  `--compose-model-selection` / `compose.modelSelections`. Grep for the
+  sentence above, not for the whole message.
 
-  Every other flag on these commands works regardless; only the calls that
-  actually carry a model or a grant are checked.
+  Every other flag works regardless; only the calls that actually carry a
+  model or a grant are checked.
 </Note>
 
-### Reasoning effort
+## Reasoning effort
 
 A reasoning effort is saved on a **model selection**: `settings.reasoningEffort`
 inside the `modelSelection` a client, environment, eval case (`models[].selection`)
@@ -906,7 +820,7 @@ effort replaces the sampling temperature.
 Three ways to set one:
 
 - **A whole selection**: `--set modelSelection='{…}'` (clients),
-  `--model-selection '{…}'` (environments, `eval update`),
+  `--model-selection '{…}'` (`eval update`),
   `--compose-model-selection '{…}'` (composed launches). A selection holds
   `source` and a connection that only you know, so it is always sent whole:
 
@@ -1419,8 +1333,7 @@ This six-code contract is new and deliberately **different** from `eval gate`'s 
 `--compose-client <id-or-name>` builds an execution stack for this run instead of
 naming a saved environment, refined by `--compose-model`,
 `--compose-server-group` and `--compose-secret`. The stack becomes an unnamed,
-content-addressed environment (the same one `environments ensure-adhoc`
-produces), so composing the same stack twice reuses one environment.
+content-addressed environment, so composing the same stack twice reuses one environment.
 `--compose-host` is the deprecated spelling of the same flag.
 
 `--compose-model` and `--compose-secret` carry the deployment requirement
@@ -2804,10 +2717,10 @@ After a successful login, the result includes:
 | `apiUrl` | MCPJam API base URL persisted with the session |
 | `authFile` | Path to the stored session file |
 | `email` | Account email address (present when account lookup succeeded) |
-| `plan` | Account plan (present when account lookup succeeded) |
+| `organizations` | Your organizations, each with its `id`, `name` and `plan` (present when the organization lookup succeeded) |
 | `expiresAt` | ISO 8601 access-token expiry (present when the token carries an expiry) |
 
-Account details (`email` and `plan`) are fetched from the platform after the OAuth exchange completes. If the lookup fails, login still succeeds and a warning is printed to stderr (suppressed with `--quiet`).
+Account details (`email` and `organizations`) are fetched from the platform after the OAuth exchange completes. A plan belongs to an organization, so the output has no account-level `plan`. If a lookup fails, login still succeeds and a warning is printed to stderr (suppressed with `--quiet`).
 
 ### `cloud logout`
 
@@ -2821,6 +2734,8 @@ When `MCPJAM_API_KEY` is set to an active `sk_` key, `logout` prints a warning t
 |------|---------|-------------|
 | `--api-key <key>` | | MCPJam `sk_` API key (overrides `MCPJAM_API_KEY`). |
 | `--api-url <url>` | `https://app.mcpjam.com/api/v1` | MCPJam API base URL. |
+
+The result includes `id`, `email`, `name`, `organizations` (each with its `id`, `name` and `plan`) and `credential`, the kind of credential in use. If the organization lookup fails, `whoami` fails.
 
 ---
 
