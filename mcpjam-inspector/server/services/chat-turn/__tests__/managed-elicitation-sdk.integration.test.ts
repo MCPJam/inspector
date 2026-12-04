@@ -11,6 +11,13 @@ import elicitationRoute, {
   initElicitationCallback,
   resolveManagedElicitation,
 } from "../../../routes/mcp/elicitation.js";
+import { resolveAndOwnManagedElicitation } from "../managed-elicitation.js";
+import { TurnResources } from "../resources.js";
+import {
+  isLocalPlaygroundElicitationDataPart,
+  LOCAL_PLAYGROUND_ELICITATION_DATA_PART_TYPE,
+  type LocalPlaygroundElicitationEvent,
+} from "../../../../shared/local-playground-elicitation.js";
 
 const clientCapabilities = { elicitation: { form: {} } };
 const requestedSchema = {
@@ -126,18 +133,59 @@ function responseApp(manager: MCPClientManager) {
   return app;
 }
 
-async function openElicitationEvents(
-  app: Hono,
-  chatSessionIds: readonly string[],
+function createPartStream() {
+  const events: Array<{ type: string; data: LocalPlaygroundElicitationEvent; transient: boolean }> = [];
+  const queued: typeof events = [];
+  const waiters: Array<(event: (typeof events)[number]) => void> = [];
+  return {
+    events,
+    writer: {
+      write: (chunk: { type?: unknown; data?: unknown; transient?: unknown }) => {
+        if (!isLocalPlaygroundElicitationDataPart(chunk)) return;
+        const event = {
+          type: LOCAL_PLAYGROUND_ELICITATION_DATA_PART_TYPE,
+          data: chunk.data,
+          transient: true,
+        };
+        events.push(event);
+        const waiter = waiters.shift();
+        if (waiter) waiter(event);
+        else queued.push(event);
+      },
+    },
+    next: () => {
+      const event = queued.shift();
+      return event
+        ? Promise.resolve(event)
+        : new Promise<(typeof events)[number]>((resolve) => waiters.push(resolve));
+    },
+  };
+}
+
+function createManagedElicitationTurn(
+  owner: { chatSessionId: string; turnId: string; compareId?: string },
 ) {
-  const controller = new AbortController();
-  const query = new URLSearchParams({
-    chatSessionIds: JSON.stringify(chatSessionIds),
+  const parts = createPartStream();
+  const resources = new TurnResources(() => {});
+  const managed = resolveAndOwnManagedElicitation(resources, {
+    hosted: false,
+    clientCapabilities,
+    hostedChatSessionId: undefined,
+    rawBody: {
+      chatSessionId: owner.chatSessionId,
+      messages: [{ role: "user", id: owner.turnId }],
+      ...(owner.compareId ? { multiModel: { compareId: owner.compareId } } : {}),
+    },
   });
-  const response = await app.request(
-    `/api/mcp/elicitation/stream?${query.toString()}`,
-    { signal: controller.signal },
-  );
+  managed.attachStreamWriter(parts.writer);
+  return { managed, resources, parts };
+}
+
+async function openElicitationEvents(app: Hono) {
+  const controller = new AbortController();
+  const response = await app.request("/api/mcp/elicitation/stream", {
+    signal: controller.signal,
+  });
   if (!response.body) throw new Error("Missing elicitation event stream");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -214,7 +262,7 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
       expect(fixed.initializations[0]).toMatchObject({ elicitation: { form: {} } });
 
       const app = responseApp(fixed.manager);
-      events = await openElicitationEvents(app, [owner.chatSessionId]);
+      events = await openElicitationEvents(app);
       let callbackCount = 0;
       const callback = managed.callback;
       fixed.manager.setElicitationCallback((request) => {
@@ -259,26 +307,80 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
   it("aborts a local form when the MCP server cancels its pending request", async () => {
     const served = await createSyntheticMcpFixture();
     const owner = { chatSessionId: "cancel-chat", turnId: "cancel-turn" };
-    const managed = resolveManagedElicitation({ hosted: false, clientCapabilities, owner });
-    const connection = await connectSyntheticServer(served.url, managed.callback);
+    const turn = createManagedElicitationTurn(owner);
+    const connection = await connectSyntheticServer(served.url, turn.managed.callback);
     const app = responseApp(connection.manager);
-    const events = await openElicitationEvents(app, [owner.chatSessionId]);
     try {
       const tool = connection.manager.executeTool("synthetic", "ask", {}).catch(() => undefined);
-      const request = await events.next();
+      const requestPart = await turn.parts.next();
+      expect(requestPart).toMatchObject({
+        type: LOCAL_PLAYGROUND_ELICITATION_DATA_PART_TYPE,
+        transient: true,
+        data: { kind: "request", owner },
+      });
+      const request = requestPart.data;
+      if (request.kind !== "request") throw new Error("Expected an elicitation request part");
       served.cancelRequest();
-      expect(await events.next()).toMatchObject({
-        type: "elicitation_aborted",
-        requestId: request.requestId,
-        owner,
+      expect(await turn.parts.next()).toMatchObject({
+        type: LOCAL_PLAYGROUND_ELICITATION_DATA_PART_TYPE,
+        transient: true,
+        data: { kind: "aborted", requestId: request.requestId, owner },
       });
       expect((await respond(app, request.requestId, "decline", undefined, owner)).status).toBe(404);
       await tool;
       expect(connection.wireResponses).toEqual([]);
     } finally {
-      await events.close();
-      managed.dispose?.();
+      await turn.resources.dispose();
       await connection.manager.disconnectAllServers();
+      await served.close();
+    }
+  });
+
+  it("isolates requests and responses between two owner-scoped chat streams", async () => {
+    const served = await createSyntheticMcpFixture();
+    const ownerA = { chatSessionId: "owner-chat-a", turnId: "owner-turn-a", compareId: "lane-a" };
+    const ownerB = { chatSessionId: "owner-chat-b", turnId: "owner-turn-b", compareId: "lane-b" };
+    const turnA = createManagedElicitationTurn(ownerA);
+    const turnB = createManagedElicitationTurn(ownerB);
+    const connectionA = await connectSyntheticServer(served.url, turnA.managed.callback);
+    const connectionB = await connectSyntheticServer(served.url, turnB.managed.callback);
+    const app = responseApp(connectionA.manager);
+    try {
+      const requestAResult = connectionA.manager.executeTool("synthetic", "ask", {});
+      const requestBResult = connectionB.manager.executeTool("synthetic", "ask", {});
+      const [partA, partB] = await Promise.all([turnA.parts.next(), turnB.parts.next()]);
+      expect(partA).toMatchObject({ data: { kind: "request", owner: ownerA } });
+      expect(partB).toMatchObject({ data: { kind: "request", owner: ownerB } });
+      expect(turnA.parts.events).toHaveLength(1);
+      expect(turnB.parts.events).toHaveLength(1);
+      if (partA.data.kind !== "request" || partB.data.kind !== "request") {
+        throw new Error("Expected owner-scoped request parts");
+      }
+
+      expect(
+        (await respond(app, partA.data.requestId, "accept", { date: "2027-01-15" }, ownerB)).status,
+      ).toBe(404);
+      expect(
+        (await respond(app, partA.data.requestId, "accept", { date: "2027-01-15" }, ownerA)).status,
+      ).toBe(200);
+      expect(
+        (await respond(app, partB.data.requestId, "decline", undefined, ownerB)).status,
+      ).toBe(200);
+      await expect(requestAResult).resolves.toMatchObject({
+        structuredContent: { action: "accept", content: { date: "2027-01-15" } },
+      });
+      await expect(requestBResult).resolves.toMatchObject({
+        structuredContent: { action: "decline" },
+      });
+      expect(connectionA.wireResponses).toHaveLength(1);
+      expect(connectionB.wireResponses).toHaveLength(1);
+    } finally {
+      await Promise.all([
+        turnA.resources.dispose(),
+        turnB.resources.dispose(),
+        connectionA.manager.disconnectAllServers(),
+        connectionB.manager.disconnectAllServers(),
+      ]);
       await served.close();
     }
   });
@@ -287,11 +389,7 @@ describe("managed elicitation through MCPClientManager and synthetic MCP transpo
     const appManager = new MCPClientManager({}, { lazyConnect: true });
     initElicitationCallback(appManager);
     const app = responseApp(appManager);
-    const events = await openElicitationEvents(app, [
-      "collision-chat",
-      "managed-chat",
-      "disconnected-chat",
-    ]);
+    const events = await openElicitationEvents(app);
     const collision = resolveManagedElicitation({
       hosted: false,
       clientCapabilities,

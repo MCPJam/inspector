@@ -57,11 +57,10 @@ import {
   WEBMCP_INSPECTOR_ENABLED,
 } from "../../config.js";
 import {
-  HostedElicitationBridge,
   hostDeclaresElicitation,
   resolveElicitationGate,
 } from "../../routes/web/hosted-elicitation.js";
-import { resolveAndOwnManagedElicitation } from "./managed-elicitation.js";
+import { resolveTurnElicitationBridges } from "./managed-elicitation.js";
 import { HostedMrtrBridge } from "../../utils/mrtr-hosted-bridge.js";
 import {
   resolveMrtrChatResume,
@@ -308,8 +307,11 @@ export async function prepareManagedConnections(args: {
   resources.own(async () => {
     await connectedManager?.disconnectAllServers();
   });
-  const elicitationBridge = HOSTED_MODE && elicitationEnabled
-    ? new HostedElicitationBridge({
+  const { hosted: elicitationBridge, local: managedElicitation } =
+    resolveTurnElicitationBridges(resources, {
+      hosted: HOSTED_MODE,
+      enabled: elicitationEnabled,
+      hostedOptions: {
         convexBearer: convexBearer!,
         getConvexBearer: later,
         projectId: hostedBody.projectId,
@@ -317,16 +319,12 @@ export async function prepareManagedConnections(args: {
         serverNamesById:
           buildServerNamesById(effectiveServerIds, effectiveServerNames) ?? {},
         abortSignal: c.req.raw.signal as AbortSignal | undefined,
-      })
-    : undefined;
-  resources.own(async () => {
-    await elicitationBridge?.dispose();
-  });
-  const managedElicitation = resolveAndOwnManagedElicitation(resources, {
-    hosted: HOSTED_MODE, clientCapabilities: effectiveClientCapabilities,
-    hostedCallback: elicitationBridge?.callback, abortSignal: c.req.raw.signal,
-    rawBody, hostedChatSessionId: hostedBody.chatSessionId,
-  });
+      },
+      clientCapabilities: effectiveClientCapabilities,
+      abortSignal: c.req.raw.signal,
+      rawBody,
+      hostedChatSessionId: hostedBody.chatSessionId,
+    });
   const inputHostId = isHostAuthoritative ? hostRuntimeConfig?.hostId : hostId;
   const harnessInput =
     elicitationBridge &&
@@ -780,6 +778,7 @@ export async function prepareManagedConnections(args: {
     convexBearer,
     mrtrAuthPrincipal,
     elicitationBridge,
+    localElicitationBridge: managedElicitation,
     mrtrBridge,
     taskCreatedBridge,
     modelPluginAdmission,

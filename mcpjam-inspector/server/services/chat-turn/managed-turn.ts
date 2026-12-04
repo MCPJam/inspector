@@ -193,6 +193,7 @@ export async function handleManagedChatTurn(
       convexBearer,
       mrtrAuthPrincipal,
       elicitationBridge,
+      localElicitationBridge,
       mrtrBridge,
       taskCreatedBridge,
       modelPluginAdmission,
@@ -732,7 +733,10 @@ export async function handleManagedChatTurn(
               }
             : {}),
           c,
-          onStreamWriterReady: localMachine?.emitBrowserReadiness,
+          onStreamWriterReady: (writer) => {
+            localElicitationBridge?.attachStreamWriter(writer);
+            localMachine?.emitBrowserReadiness?.(writer);
+          },
           dispose: () => resources.dispose(),
         },
       });

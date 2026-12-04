@@ -41,6 +41,11 @@ import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
 import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
 import { BROWSER_CONSENT_HEADER } from "@/lib/local-browser-consent";
+import {
+  isLocalPlaygroundElicitationDataPart,
+  type LocalPlaygroundElicitationEvent,
+  type LocalPlaygroundElicitationOwner,
+} from "@/shared/local-playground-elicitation";
 /**
  * useChatSession
  *
@@ -534,6 +539,7 @@ function pluginGlobalTurnFields(
 }
 
 export interface UseChatSessionOptions {
+  onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /**
    * Called after the person's answers to a suspended server question round are
    * sent, with the chat and the messages as they were when the person submitted.
@@ -2866,8 +2872,36 @@ export function useChatSession(
   );
 
   const paidFallbackNotices = useRef(new Set<string>());
+  const localElicitationEventHandlerRef = useRef(options.onLocalElicitationEvent);
+  localElicitationEventHandlerRef.current = options.onLocalElicitationEvent;
+  const localElicitationOwnersRef = useRef(
+    new Map<string, LocalPlaygroundElicitationOwner>(),
+  );
+  const disposeLocalElicitationOwners = useCallback(() => {
+    const disposedOwners = new Map<string, LocalPlaygroundElicitationOwner>();
+    for (const owner of localElicitationOwnersRef.current.values()) {
+      disposedOwners.set(
+        JSON.stringify([owner.chatSessionId, owner.turnId, owner.compareId]),
+        owner,
+      );
+    }
+    localElicitationOwnersRef.current.clear();
+    for (const owner of disposedOwners.values()) {
+      localElicitationEventHandlerRef.current?.({ kind: "turn_disposed", owner });
+    }
+  }, []);
   const handleStreamDataPart = useCallback(
     (part: unknown) => {
+      if (isLocalPlaygroundElicitationDataPart(part)) {
+        const event = part.data;
+        if (event.kind === "request") {
+          localElicitationOwnersRef.current.set(event.requestId, event.owner);
+        } else if (event.kind !== "turn_disposed") {
+          localElicitationOwnersRef.current.delete(event.requestId);
+        }
+        localElicitationEventHandlerRef.current?.(event);
+        return;
+      }
       if (turnAuthorizationRenewal.accept(part)) return;
       const appToolEvent = appToolInvocationEvent(part);
       if (appToolEvent) {
@@ -4638,6 +4672,7 @@ export function useChatSession(
     onFinish: ({ isAbort, message, finishReason }) => {
       turnAuthorizationRenewal.stop();
       turnAbortedRef.current = isAbort;
+      disposeLocalElicitationOwners();
       lastFinishRef.current = {
         chatSessionId: chatSessionIdRef.current,
         finishReason,

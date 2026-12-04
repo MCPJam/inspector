@@ -1,25 +1,23 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ElicitationDialog } from "@/components/ElicitationDialog";
 import type { DialogElicitation } from "@/components/ToolsTab";
-import type { TaskElicitationOwner } from "@/lib/apis/mcp-tasks-api";
-import { usePlaygroundElicitation } from "@/hooks/use-task-elicitation";
 import { toast } from "sonner";
 import { WebApiError } from "@/lib/apis/web/base";
+import type { LocalPlaygroundElicitationRequest } from "@/shared/local-playground-elicitation";
 
 export function PlaygroundLocalElicitation({
-  enabled,
-  activeOwners,
-  chatSessionIds,
+  requests,
+  respond,
 }: {
-  enabled: boolean;
-  activeOwners: readonly TaskElicitationOwner[];
-  chatSessionIds: readonly string[];
+  requests: readonly LocalPlaygroundElicitationRequest[];
+  respond: (
+    request: LocalPlaygroundElicitationRequest,
+    action: "accept" | "decline" | "cancel",
+    content?: Record<string, unknown>,
+  ) => Promise<void>;
 }) {
-  const { elicitation, isResponding, respond } = usePlaygroundElicitation(
-    activeOwners,
-    chatSessionIds,
-    enabled,
-  );
+  const elicitation = requests[0] ?? null;
+  const [isResponding, setIsResponding] = useState(false);
   const responseInFlight = useRef(false);
   const dialogRequest: DialogElicitation | null = elicitation
     ? {
@@ -38,8 +36,9 @@ export function PlaygroundLocalElicitation({
     ) => {
       if (responseInFlight.current) return;
       responseInFlight.current = true;
+      setIsResponding(true);
       try {
-        await respond(action, content);
+        if (elicitation) await respond(elicitation, action, content);
       } catch (error) {
         toast.error(
           error instanceof WebApiError && error.status === 404
@@ -47,10 +46,11 @@ export function PlaygroundLocalElicitation({
             : "Couldn't send the response. Try again.",
         );
       } finally {
+        setIsResponding(false);
         responseInFlight.current = false;
       }
     },
-    [respond],
+    [elicitation, respond],
   );
 
   return (

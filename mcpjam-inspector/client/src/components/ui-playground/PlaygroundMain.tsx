@@ -146,7 +146,6 @@ import { useBrowserToolIds } from "@/hooks/useBrowserToolIds";
  */
 import { useConversationTargetRestoration } from "@/hooks/use-conversation-target-restoration";
 import { playgroundSelection, usePlaygroundClientSession } from "@/hooks/use-playground-client-session";
-import { usePlaygroundElicitationOwners } from "@/hooks/use-playground-elicitation-owners";
 import { useAppStepRecording, useDecisionRecording } from "@/hooks/use-decision-recording";
 
 import {
@@ -292,6 +291,7 @@ import {
 } from "@/lib/local-harness-scope";
 import { HOSTED_MODE } from "@/lib/config";
 import { usePlaygroundEnvironment } from "@/hooks/use-playground-environment";
+import { usePlaygroundLocalElicitationQueue } from "@/hooks/use-playground-local-elicitation";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { useProjectEnvironmentsVisible } from "@/hooks/useProjectEnvironmentsEnabled";
 import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
@@ -988,6 +988,7 @@ export function PlaygroundMain({
   );
   const [comparisonServersRestored, setComparisonServersRestored] =
     useState(false);
+  const playgroundLocalElicitation = usePlaygroundLocalElicitationQueue();
   const {
     isAuthenticated: isConvexAuthenticated,
     isLoading: isConvexAuthLoading,
@@ -1595,6 +1596,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
     onMrtrRoundAnswered: (round, responses, origin) =>
       playgroundSession.recordQuestionRound(round, responses, origin),
@@ -2976,16 +2978,6 @@ export function PlaygroundMain({
   const [settledCompareTurns, setSettledCompareTurns] = useState<
     Record<string, { chatSessionId: string; messages: UIMessage[] }>
   >({});
-  const {
-    activeOwners: playgroundElicitationOwners,
-    chatSessionIds: playgroundElicitationChatSessionIds,
-    onCompareOwnerChange: handleCompareElicitationOwnerChange,
-    onCompareChatSessionChange: handleCompareElicitationChatSessionChange,
-  } = usePlaygroundElicitationOwners({
-    chatSessionId,
-    compareMode: isCompareMode,
-    messages,
-  });
   const handleCompareTurnSettled = useCallback(
     (compareId: string, laneSessionId: string, laneMessages: UIMessage[]) =>
       setSettledCompareTurns((prev) => {
@@ -7947,8 +7939,7 @@ export function PlaygroundMain({
                           compareEnterVersion={1}
                           compareEnterMessages={compareTranscriptsRef.current[clientTranscriptKey(column.compareId)] ?? []}
                           onTranscriptSync={handleClientTranscriptSync}
-                          onElicitationOwnerChange={handleCompareElicitationOwnerChange}
-                          onElicitationChatSessionChange={handleCompareElicitationChatSessionChange}
+                          onLocalElicitationEvent={playgroundLocalElicitation.handleEvent}
                           onTurnSettled={handleCompareTurnSettled}
                           showSenderAvatars={showSenderAvatars}
                           resolveSenderAvatar={resolveSenderAvatar}
@@ -8093,8 +8084,7 @@ export function PlaygroundMain({
                               compareAddColumnSeeds[compareId] ?? null
                             }
                             onTranscriptSync={handleMultiModelTranscriptSync}
-                            onElicitationOwnerChange={handleCompareElicitationOwnerChange}
-                            onElicitationChatSessionChange={handleCompareElicitationChatSessionChange}
+                            onLocalElicitationEvent={playgroundLocalElicitation.handleEvent}
                             onTurnSettled={handleCompareTurnSettled}
                             // Model-mode does NOT pass `hostSnapshot`. The
                             // card falls back to tab-root provider values
@@ -8298,9 +8288,9 @@ export function PlaygroundMain({
         loading={elicitationResponding}
       />
       <PlaygroundLocalElicitation
-        activeOwners={playgroundElicitationOwners}
-        chatSessionIds={playgroundElicitationChatSessionIds}
-        enabled={!HOSTED_MODE}
+        key={playgroundLocalElicitation.requests[0]?.requestId ?? "no-local-elicitation"}
+        requests={playgroundLocalElicitation.requests}
+        respond={playgroundLocalElicitation.respond}
       />
       <UrlElicitationRequiredDialog
         key={urlElicitationRequired[0]?.toolCallId ?? "no-url-required"}
