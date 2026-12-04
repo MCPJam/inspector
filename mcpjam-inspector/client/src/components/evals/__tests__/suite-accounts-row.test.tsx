@@ -146,9 +146,7 @@ describe("SuiteAccountsRow", () => {
     });
     const row = document.querySelector('[data-setting-key="accounts"]');
     expect(row).toHaveTextContent("Accounts");
-    expect(row).toHaveTextContent(
-      "Choose the accounts your runs use.",
-    );
+    expect(screen.getByRole("button", { name: "About Accounts" })).toBeTruthy();
   });
 
   it("drafts a shared server default through suite settings", async () => {

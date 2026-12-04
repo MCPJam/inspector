@@ -88,7 +88,7 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => true,
 }));
 vi.mock("posthog-js/react", () => ({
-  useFeatureFlagEnabled: (flag: string) => flag !== "eval-suite-settings-tabs",
+  useFeatureFlagEnabled: () => true,
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [],
