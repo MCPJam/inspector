@@ -113,6 +113,8 @@ export type WebClientTurnInput = {
   onReply?: (reply: WebTurnReply) => void;
   /** Capture the vendor's page after the reply, for an eval's judge. Off by default. */
   evidence?: boolean;
+  /** With `evidence`: whether the turn called a tool that declares an MCP App, so the capture waits for it to appear. */
+  expectsApp?: () => boolean;
   /**
    * Keep the turn's browser and windows open after a reply, for an eval's
    * steps on the vendor's App: the result's `held` closes them. Off by default.
@@ -376,7 +378,12 @@ export async function runWebClientTurn(
     // After the reply is out and before the window closes. Never throws, so
     // a capture can't resend the prompt or start recovery.
     const evidence = input.evidence
-      ? await captureReplyEvidence({ driver: browser.driver, module, ...(input.signal ? { signal: input.signal } : {}) })
+      ? await captureReplyEvidence({
+          driver: browser.driver,
+          module,
+          ...(input.signal ? { signal: input.signal } : {}),
+          ...(input.expectsApp ? { expectApp: input.expectsApp } : {}),
+        })
       : undefined;
     // An App's calls during the steps still reach this turn while its windows stay open.
     if (input.holdForSteps) held = holdTurn(browser.driver);
