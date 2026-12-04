@@ -589,10 +589,6 @@ export function probesAfterRun(
   } as ConformanceProbes;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** The saved checks and advice of one server, as the backend returns them. */
 export interface StoredConformanceSettings {
   defaultChecks?: ConformanceSelection;
