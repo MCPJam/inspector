@@ -44,6 +44,7 @@ export const MCP_CHECK_IDS = [
   "prompts-list",
   "resources-list",
   "protocol-invalid-method-error",
+  "error-response-echoes-request-id",
   "localhost-host-rebinding-rejected",
   "server-sse-polling-session",
   "server-sse-streams-functional",
@@ -120,11 +121,10 @@ export type MCPCheckSkipReason = ConformanceSkipReason;
 export type MCPRunOutcome = ConformanceRunOutcome;
 
 /**
- * Protocol era a conformance run targets. Derived once in
+ * Protocol era a conformance run targets, derived once in
  * {@link NormalizedMCPConformanceConfig} from the pinned `protocolVersion`
- * (via `isStatelessProtocolVersion`): a stateless/2026-era pin ⇒ `"modern"`,
- * an absent or stateful pin ⇒ `"legacy"`. An absent pin therefore reproduces
- * byte-identical legacy behavior.
+ * (via `isStatelessProtocolVersion`): a 2026-era pin ⇒ `"modern"`, an absent
+ * or stateful pin ⇒ `"legacy"`, so an absent pin keeps legacy behavior.
  */
 export type MCPCheckEra = "legacy" | "modern";
 
@@ -176,10 +176,9 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
  *     modern equivalents are Phase 7 work.
  *   - Both-era checks either self-skip on an unadvertised capability
  *     (`completion-complete`), probe without that gate to apply per-response
- *     grading (`completions-capability-declared`), or assert primitive
- *     surface / generic JSON-RPC behavior that is era-agnostic
- *     (`tools-list`, `tools-input-schemas-valid`, `prompts-list`,
- *     `resources-list`, `protocol-invalid-method-error`).
+ *     grading (`completions-capability-declared`), or assert era-agnostic
+ *     primitive surface / JSON-RPC behavior (`tools-list`, `prompts-list`,
+ *     `resources-list`, `tools-input-schemas-valid`, the unknown-method pair).
  *   - `tools-x-mcp-header-declarations-valid` is modern-only WITHOUT a
  *     `modern-` prefix: it belongs to the tools family (it judges tool
  *     definitions a `tools/list` already returned, sending no probe), but
@@ -238,6 +237,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "completion-complete": ["legacy", "modern"],
   "completions-capability-declared": ["legacy", "modern"],
   "protocol-invalid-method-error": ["legacy", "modern"],
+  "error-response-echoes-request-id": ["legacy", "modern"],
   "modern-client-handshake": ["modern"],
   "modern-server-discover": ["modern"],
   "modern-declared-list-answered": ["modern"],
