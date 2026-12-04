@@ -750,7 +750,7 @@ describe("TraceViewer", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Observed arguments" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Expected arguments" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Tool output" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Tool result" })).toBeInTheDocument();
   });
 
   it("keeps missing call/output evidence explicit while loading", () => {

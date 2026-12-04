@@ -83,7 +83,7 @@ function ToolOutput({
   const fullRecord = showFullRecord && call.fullRecord !== undefined;
   return (
     <PayloadPane
-      title="Tool output"
+      title="Tool result"
       action={
         call.fullRecord !== undefined ? (
           <Button
