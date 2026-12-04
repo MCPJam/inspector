@@ -145,7 +145,12 @@ export function TrialScorecardTabs({
           heading={failedCheck ? `${failedCheck.label} failed` : (
             <>
               Iteration verdict
-              <IterationResultBadge result={verdict.result} label={verdict.label} data-testid="iteration-verdict-label" />
+              <IterationResultBadge
+                result={verdict.result}
+                label={verdict.label}
+                className={verdictPassed || verdictFailed ? "bg-transparent" : undefined}
+                data-testid="iteration-verdict-label"
+              />
             </>
           )}
           description={failedCheck && "reason" in failedCheck.result ? failedCheck.result.reason : undefined}
@@ -158,7 +163,7 @@ export function TrialScorecardTabs({
                 {requiredCountLabel}
               </p>
               {additionalCounts.length > 0 ? (
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-xs text-foreground">
                   {additionalCounts
                     .map(({ count, label }) => `${count} ${label}`)
                     .join(" · ")}

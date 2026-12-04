@@ -311,6 +311,19 @@ describe("TrialScorecard inspector and chain views", () => {
     );
   });
 
+  it("uses the failure banner as the only tint for a timed-out verdict", () => {
+    renderInspector({
+      iteration: { ...iteration(), status: "timed_out", result: "failed" },
+    });
+
+    const banner = screen.getByTestId("iteration-verdict-band");
+    expect(banner).toHaveClass("bg-outcome-fail/10");
+    const badge = within(banner).getByTestId("iteration-verdict-label");
+    expect(badge).toHaveTextContent("Timed out");
+    expect(badge).toHaveClass("bg-transparent", "text-outcome-fail");
+    expect(badge).not.toHaveClass("bg-outcome-fail/10");
+  });
+
   it("uses the failed evaluator and reason in the iteration banner", () => {
     const reason = "The run never called get_me.";
     renderInspector({
@@ -328,7 +341,7 @@ describe("TrialScorecard inspector and chain views", () => {
     });
 
     const banner = screen.getByTestId("iteration-verdict-band");
-    expect(banner).toHaveTextContent(reason);
+    expect(within(banner).getByText(reason)).toHaveClass("text-foreground");
     expect(banner.querySelector("svg")).toHaveClass("lucide-circle-x");
     const failedRow = screen.getAllByTestId("evaluator-result-option")
       .find((option) => option.getAttribute("data-result-state") === "failed");

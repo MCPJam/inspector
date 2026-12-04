@@ -37,7 +37,7 @@ export function IterationResultBadge({
   result,
   label = outcomeLabel(result),
   ...props
-}: { result: string; label?: string; "data-testid"?: string }) {
+}: { result: string; label?: string; className?: string; "data-testid"?: string }) {
   const tone = result === "passed"
     ? "passed"
     : ["failed", "timed_out", "setup_failed"].includes(result)
