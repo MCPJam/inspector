@@ -4,7 +4,10 @@ import { renderHook } from "@testing-library/react";
 const { toastSuccessMock, toastInfoMock, billing } = vi.hoisted(() => ({
   toastSuccessMock: vi.fn(),
   toastInfoMock: vi.fn(),
-  billing: { status: undefined as { plan: string } | undefined },
+  billing: {
+    status: undefined as { plan: string } | undefined,
+    byOrg: {} as Record<string, { plan: string }>,
+  },
 }));
 
 vi.mock("sonner", () => ({
@@ -13,7 +16,9 @@ vi.mock("sonner", () => ({
 
 vi.mock("@/hooks/useOrganizationBilling", () => ({
   useOrganizationBillingStatus: (organizationId: string | null) =>
-    organizationId ? billing.status : undefined,
+    organizationId
+      ? (billing.byOrg[organizationId] ?? billing.status)
+      : undefined,
 }));
 
 import {
@@ -30,6 +35,7 @@ afterEach(() => {
   toastSuccessMock.mockReset();
   toastInfoMock.mockReset();
   billing.status = undefined;
+  billing.byOrg = {};
   window.history.replaceState(null, "", "/");
 });
 
@@ -53,6 +59,22 @@ describe("usePlanCheckoutReturn", () => {
       PLAN_CHECKOUT_SUCCESS_MESSAGE,
       { id: toastInfoMock.mock.calls[0]![1].id },
     );
+  });
+
+  it("confirms only the organization whose checkout returned", () => {
+    visit("?plan_checkout=success");
+    billing.byOrg = { org_a: { plan: "free" }, org_b: { plan: "pro" } };
+    const { rerender } = renderHook(
+      ({ organizationId }) => usePlanCheckoutReturn(organizationId),
+      { initialProps: { organizationId: "org_a" } },
+    );
+
+    rerender({ organizationId: "org_b" });
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+
+    billing.byOrg.org_a = { plan: "pro" };
+    rerender({ organizationId: "org_b" });
+    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
   });
 
   it("leaves a limit-wall upgrade to its own confirmation", () => {

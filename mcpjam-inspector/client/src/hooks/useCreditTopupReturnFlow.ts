@@ -131,6 +131,22 @@ export function useCreditTopupReturnFlowBilling({
   );
 
   useEffect(() => {
+    // The return's params are already stripped while its grant is awaited.
+    if (awaitingSessionId) {
+      if (
+        entries?.some(
+          (entry) =>
+            entry.sessionId === awaitingSessionId &&
+            entry.status === "succeeded",
+        )
+      ) {
+        setAwaitingSessionId(null);
+        toast.success(TOPUP_RETURN_SUCCESS_MESSAGE, {
+          id: TOPUP_RETURN_TOAST_ID,
+        });
+      }
+      return;
+    }
     if (!enabled) return;
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -162,20 +178,5 @@ export function useCreditTopupReturnFlowBilling({
       location: "credit_topup_return_billing",
       organization_id: organizationId,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, organizationId]);
-
-  useEffect(() => {
-    if (
-      !awaitingSessionId ||
-      !entries?.some(
-        (entry) =>
-          entry.sessionId === awaitingSessionId && entry.status === "succeeded",
-      )
-    ) {
-      return;
-    }
-    setAwaitingSessionId(null);
-    toast.success(TOPUP_RETURN_SUCCESS_MESSAGE, { id: TOPUP_RETURN_TOAST_ID });
-  }, [awaitingSessionId, entries]);
+  }, [enabled, organizationId, awaitingSessionId, entries]);
 }

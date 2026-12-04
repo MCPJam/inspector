@@ -1106,6 +1106,49 @@ describe("v1 write routes", () => {
           },
         );
 
+        it("keeps a named host that is the suite's only attachment", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuite": () => ({
+              ...SUITE_DOC,
+              hostAttachments: [
+                { namedHostId: "hostaxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
+              ],
+            }),
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "failed",
+              namedHostId: "hostaxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              namedHostRequested: true,
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: ["s_host"],
+              serverNames: ["host"],
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(202);
+          expect(convexQueryMock).toHaveBeenCalledWith(
+            "testSuites:getSuiteRunServerSelection",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              namedHostId: "hostaxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            },
+          );
+        });
+
         it("refuses a host run whose host was swapped for an environment", async () => {
           mockHappyCreate();
           mockConvexQueries({
