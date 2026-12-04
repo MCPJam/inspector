@@ -124,14 +124,21 @@ describe("protocol conformance against a server that requires authorization", ()
     expect(score.notApplicable).toBe(0);
     expect(score.passed).toBe(0);
     expect(score.failed).toBe(0);
-    // A login is the caller's to fix: every check is "Not run" at no cost,
-    // so nothing is applicable and there is no score, only an incomplete run.
+    // A login is the caller's to fix. Prompt-image and S006 are pending
+    // outside the frozen profile; every scored check is "Not run" at no cost.
     expect(score.applicable).toBe(0);
     expect(score.score).toBeNull();
     const scoredIds = new Set(conformanceProfile("mcp-protocol").scored);
+    expect(result.profile?.pendingCheckIds).toEqual(
+      expect.arrayContaining([
+        "completions-capability-declared",
+        "prompt-image-data-base64",
+      ]),
+    );
     expect(score.couldNotRun).toBe(
       result.checks.filter((check) => scoredIds.has(check.id)).length,
     );
+    expect(score.pending).toBe(2);
     for (const check of result.checks) {
       expect(missingInputMessage(check), check.id).toBe(LOGIN_NEEDED_MESSAGE);
     }

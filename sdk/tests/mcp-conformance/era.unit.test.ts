@@ -124,6 +124,7 @@ describe("CHECK_ERAS map", () => {
       "prompt-image-data-base64",
       "resources-list",
       "completion-complete",
+      "completions-capability-declared",
       "protocol-invalid-method-error",
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.

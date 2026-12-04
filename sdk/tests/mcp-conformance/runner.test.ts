@@ -59,7 +59,7 @@ describe("MCPConformanceTest", () => {
       expect(
         result.readiness.every((item) => item.severity === "warning"),
       ).toBe(true);
-      expect(result.categorySummary.core.passed).toBe(5);
+      expect(result.categorySummary.core.passed).toBe(6);
       // `protocol-invalid-method-error` plus `wire-schema-valid`: the schema
       // check is era-neutral, so it runs and passes on this legacy fixture too.
       expect(result.categorySummary.protocol.passed).toBe(2);
@@ -69,26 +69,29 @@ describe("MCPConformanceTest", () => {
       expect(result.categorySummary.security.passed).toBe(1);
       expect(result.categorySummary.transport.passed).toBe(6);
 
-      // The run stamps WHICH questions it asked. Prompt-image remains visible
-      // but pending until a profile explicitly includes it.
+      // The run stamps which checks remain outside the frozen scoring profile.
       const profile = conformanceProfile("mcp-protocol");
       expect(result.profile).toMatchObject({
         profileId: "mcp-protocol",
         profileVersion: profile.version,
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
-        // Every gap-program check ran (or era-skipped) and reported a real
-        // verdict. v2026-11-02.1 scores every one of them.
-        pendingCheckIds: ["prompt-image-data-base64"],
+        pendingCheckIds: expect.arrayContaining([
+          "completions-capability-declared",
+          "prompt-image-data-base64",
+        ]),
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(1);
-      // Prompt-image is pending; checks needing absent probes are nonblocking
-      // and do not enter the score; other applicable checks score.
+      expect(score.pending).toBe(2);
+      // Both new checks are pending; absent probes remain nonblocking and do
+      // not enter the score.
       const legacyScored = result.checks.filter(
         (check) =>
-          appliesToThisServer(check.id) && check.skipReason !== "could-not-run",
+          appliesToThisServer(check.id) &&
+          check.id !== "completions-capability-declared" &&
+          check.id !== "prompt-image-data-base64" &&
+          check.skipReason !== "could-not-run",
       ).length;
       expect(score.applicable).toBe(legacyScored);
     } finally {
