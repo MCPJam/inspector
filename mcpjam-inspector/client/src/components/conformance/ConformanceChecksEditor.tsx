@@ -11,6 +11,7 @@ import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   probeInputStatus,
+  promptSelectionInputStatus,
   PROBE_KEYS,
   probeKeyFor,
   probesApply,
@@ -20,7 +21,10 @@ import {
 } from "@/hooks/use-conformance-probes";
 import { ConformanceCheckPicker } from "./ConformanceCheckPicker";
 import { ProbeCheckExtra, useProbeTools } from "./ConformanceProbeField";
+import { PromptCheckOverride } from "./PromptCheckOverride";
 import { acceptsToolArguments } from "./conformance-tool-input";
+
+const PROMPT_IMAGE_DATA_CHECK_ID = "prompt-image-data-base64" as const;
 
 /** One editor for setup drafts and server defaults. */
 export function ConformanceChecksEditor({
@@ -86,6 +90,7 @@ export function ConformanceChecksEditor({
       (!protocolAdvice || (protocolAdvice as string[]).includes(id))
     );
   };
+  const promptValidationKey = `prompt:${probeServer?.name ?? ""}:${probeServer?.connectionStatus ?? ""}:${PROMPT_IMAGE_DATA_CHECK_ID}`;
   // The parts whose draft blocks Run. A protocol field reports as
   // "row|part", and only a picked row's report counts: an off row's field,
   // shown while it is open, is not used. Opened beside the picked log level
@@ -144,7 +149,10 @@ export function ConformanceChecksEditor({
   const inputsSettling =
     probeServer?.connectionStatus === "connected" &&
     (probeTools.status === "idle" || probeTools.status === "loading");
-  const valid = blocking.length === 0;
+  const valid =
+    blocking.length === 0 &&
+    (!protocolPicked(PROMPT_IMAGE_DATA_CHECK_ID) ||
+      probeValid[promptValidationKey] !== false);
   useEffect(() => {
     onValidChange(valid);
   }, [valid, onValidChange]);
@@ -186,6 +194,32 @@ export function ConformanceChecksEditor({
                   }
                 />
               ) : suite === "protocol" &&
+                checkId === PROMPT_IMAGE_DATA_CHECK_ID ? (
+                <PromptCheckOverride
+                  key={`${probeServer.name}:${probeServer.connectionStatus}:${probes.promptOverrides?.[PROMPT_IMAGE_DATA_CHECK_ID]?.promptName ?? ""}`}
+                  server={probeServer}
+                  picked={shown(checkId)}
+                  override={probes.promptOverrides?.[PROMPT_IMAGE_DATA_CHECK_ID]}
+                  onChange={(override) => {
+                    const promptOverrides = { ...(probes.promptOverrides ?? {}) };
+                    if (override) promptOverrides[PROMPT_IMAGE_DATA_CHECK_ID] = override;
+                    else delete promptOverrides[PROMPT_IMAGE_DATA_CHECK_ID];
+                    onProbesChange({
+                      ...probes,
+                      promptOverrides:
+                        Object.keys(promptOverrides).length > 0
+                          ? promptOverrides
+                          : undefined,
+                    });
+                  }}
+                  onInvalidChange={(valid) =>
+                    setProbeValid((prev) => ({
+                      ...prev,
+                      [promptValidationKey]: valid,
+                    }))
+                  }
+                />
+              ) : suite === "protocol" &&
                 protocolProbes &&
                 !outputCheckNotApplicable(suite, checkId) ? (
                 <ProbeCheckExtra
@@ -207,6 +241,16 @@ export function ConformanceChecksEditor({
           : undefined
       }
       checkInputStatus={(suite, checkId) => {
+        if (suite === "protocol" && checkId === PROMPT_IMAGE_DATA_CHECK_ID) {
+          const promptsCapability =
+            probeServer?.connectionStatus === "connected"
+              ? probeServer.initializationInfo?.serverCapabilities?.prompts
+              : undefined;
+          return promptSelectionInputStatus(
+            Boolean(probes.promptOverrides?.[PROMPT_IMAGE_DATA_CHECK_ID]),
+            promptsCapability,
+          );
+        }
         if (suite === "protocol" && protocolProbes) {
           return outputCheckNotApplicable(suite, checkId)
             ? undefined

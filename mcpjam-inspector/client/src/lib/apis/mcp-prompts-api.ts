@@ -41,7 +41,29 @@ export async function listPrompts(
   serverId: string,
   opts?: { forceHosted?: boolean; cursor?: string; refresh?: boolean },
 ): Promise<PromptListWithProvenance> {
-  const { prompts, servedFromCache } = await listPromptsPage(serverId, opts);
+  const prompts: MCPPrompt[] = [];
+  const requestedCursor = opts?.cursor;
+  const hasRequestedCursor = requestedCursor !== undefined;
+  const seenCursors = new Set<string>();
+  let cursor = requestedCursor;
+  let servedFromCache: ServedFromCache | undefined;
+
+  do {
+    const page = await listPromptsPage(serverId, {
+      forceHosted: opts?.forceHosted,
+      refresh: opts?.refresh,
+      ...(cursor !== undefined ? { cursor } : {}),
+    });
+    prompts.push(...page.prompts);
+    servedFromCache ??= page.servedFromCache;
+    if (hasRequestedCursor || page.nextCursor === undefined) break;
+    if (seenCursors.has(page.nextCursor)) {
+      throw new Error("Prompt list pagination did not advance.");
+    }
+    seenCursors.add(page.nextCursor);
+    cursor = page.nextCursor;
+  } while (true);
+
   const withProvenance = prompts as PromptListWithProvenance;
   if (servedFromCache) {
     // Non-enumerable so object-spread / for-in / Object.entries over the

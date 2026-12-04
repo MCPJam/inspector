@@ -147,6 +147,55 @@ describe("probesAfterRun", () => {
     expect(probesAfterRun(saved, {}, {}, "2026-07-28")).toEqual({});
   });
 
+  it("updates only a prompt override whose check ran and preserves siblings", () => {
+    const savedPrompts = {
+      "prompt-image-data-base64": { promptName: "saved-prompt" },
+      "future-prompt-check": { promptName: "sibling-prompt" },
+      "another-saved-sibling": { promptName: "other-prompt" },
+    };
+    const draftPrompts = {
+      "prompt-image-data-base64": {
+        promptName: "draft-prompt",
+        arguments: { name: "Ada" },
+      },
+    };
+    const expectedAfterPromptRun = {
+      promptOverrides: {
+        ...savedPrompts,
+        "prompt-image-data-base64": draftPrompts["prompt-image-data-base64"],
+      },
+    };
+    expect(
+      probesAfterRun(
+        { promptOverrides: savedPrompts },
+        { promptOverrides: draftPrompts },
+        { protocol: ["prompt-image-data-base64"] },
+        "auto",
+      ),
+    ).toEqual(expectedAfterPromptRun);
+    expect(
+      probesAfterRun(
+        { promptOverrides: savedPrompts },
+        { promptOverrides: draftPrompts },
+        { protocol: ["prompts-list"] },
+        "auto",
+      ),
+    ).toEqual({ promptOverrides: savedPrompts });
+    expect(
+      probesAfterRun(
+        { promptOverrides: savedPrompts },
+        {},
+        { protocol: ["prompt-image-data-base64"] },
+        "auto",
+      ),
+    ).toEqual({
+      promptOverrides: {
+        "future-prompt-check": savedPrompts["future-prompt-check"],
+        "another-saved-sibling": savedPrompts["another-saved-sibling"],
+      },
+    });
+  });
+
   it("keeps the Tasks tool by the Tasks picks, on any pin", () => {
     const other = { toolName: "other-job" };
     // Tasks left out: the saved tool stays, the draft's is not saved.

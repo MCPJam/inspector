@@ -12,7 +12,7 @@ import type {
 import type { McpProtocolVersion } from "../mcp-client-manager/mcp-protocol-version.js";
 import type { Tool } from "@modelcontextprotocol/client";
 import type { MCPLoggingCapabilityProbe } from "./logging-capability-probe.js";
-
+import type { MCPPromptOverride } from "./prompt-override-types.js";
 export const MCP_CHECK_CATEGORIES = [
   "core",
   "protocol",
@@ -41,6 +41,7 @@ export const MCP_CHECK_IDS = [
   // 2026-07-28: flagging it on a 2025 run would invent a requirement.
   "tools-x-mcp-header-declarations-valid",
   "prompts-list",
+  "prompt-image-data-base64",
   "resources-list",
   "protocol-invalid-method-error",
   "localhost-host-rebinding-rejected",
@@ -228,6 +229,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "tools-input-schemas-valid": ["legacy", "modern"],
   "tools-x-mcp-header-declarations-valid": ["modern"],
   "prompts-list": ["legacy", "modern"],
+  "prompt-image-data-base64": ["legacy", "modern"],
   "resources-list": ["legacy", "modern"],
   // logging/setLevel was removed in 2026-07-28; advertising logging does not
   // make this legacy method applicable to a modern server.
@@ -431,6 +433,7 @@ export interface MCPConformanceConfig {
    * `GetPromptResult` — result shapes an unfixtured run never sees at all.
    */
   fixtures?: MCPConformanceFixtures;
+  promptOverrides?: Partial<Record<MCPCheckId, MCPPromptOverride>>;
 }
 
 /** @see {@link MCPConformanceConfig.fixtures} */
@@ -488,6 +491,7 @@ export interface NormalizedMCPConformanceConfig {
    * reads `fixtures.toolCalls.length` rather than a chain of optionals.
    */
   fixtures: Required<MCPConformanceFixtures>;
+  promptOverrides?: Partial<Record<MCPCheckId, MCPPromptOverride>>;
 }
 
 /**

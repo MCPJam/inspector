@@ -20,7 +20,11 @@ vi.mock("@/lib/apis/web/context", () => ({
     resolveHostedServerIdMock(...args),
 }));
 
-import { listPromptsForServers, listPromptsPage } from "../mcp-prompts-api";
+import {
+  listPrompts,
+  listPromptsForServers,
+  listPromptsPage,
+} from "../mcp-prompts-api";
 
 describe("mcp-prompts-api hosted mode", () => {
   beforeEach(() => {
@@ -60,6 +64,27 @@ describe("mcp-prompts-api hosted mode", () => {
     });
     expect(result).toEqual({ prompts: [{ name: "draw" }] });
     expect("nextCursor" in result).toBe(false);
+  });
+
+  it("aggregates all prompt pages through the page helper", async () => {
+    listHostedPromptsMock
+      .mockResolvedValueOnce({
+        prompts: [{ name: "first" }],
+        nextCursor: "page-2",
+      })
+      .mockResolvedValueOnce({ prompts: [{ name: "second" }] });
+
+    const result = await listPrompts("server");
+
+    expect(result.map(({ name }) => name)).toEqual(["first", "second"]);
+    expect(listHostedPromptsMock).toHaveBeenNthCalledWith(1, {
+      serverNameOrId: "server",
+      cursor: undefined,
+    });
+    expect(listHostedPromptsMock).toHaveBeenNthCalledWith(2, {
+      serverNameOrId: "server",
+      cursor: "page-2",
+    });
   });
 
   it("keeps the batch hosted path for hosted guests", async () => {

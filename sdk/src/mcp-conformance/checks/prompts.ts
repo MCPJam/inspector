@@ -1,10 +1,20 @@
 import type { MCPClientCheckDefinition } from "../types.js";
+import { AUTHORIZATION_REQUIRED_MESSAGE, isAuthorizationRefusal } from "../../conformance-authorization.js";
+import { loginRequiredDetails } from "../../conformance-login.js";
+import { needsSetupDetails } from "../../conformance-input.js";
 import {
   declaredListRefusal,
+  couldNotRunResult,
   failedResult,
   listErrorResult,
+  notApplicableResult,
   passedResult,
+  undeclaredCapabilityResult,
+  errorMessage,
 } from "./helpers.js";
+
+const PROMPT_IMAGE_DATA_CHECK_ID = "prompt-image-data-base64" as const;
+const BASE64_DATA = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
   {
@@ -52,6 +62,135 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           timeoutMs: ctx.config.checkTimeout,
         });
       }
+    },
+  },
+  {
+    id: PROMPT_IMAGE_DATA_CHECK_ID,
+    category: "prompts",
+    title: "Prompt Image Data Base64",
+    description: "Prompt image data uses standard Base64 encoding.",
+    async run(ctx) {
+      const startedAt = Date.now();
+      const credentials = {
+        accessToken: ctx.config.accessToken,
+        headers: ctx.config.customHeaders,
+      };
+      const listError = ctx.listingErrors?.get("prompts");
+      if (listError && isAuthorizationRefusal(listError)) {
+        return couldNotRunResult(
+          this,
+          AUTHORIZATION_REQUIRED_MESSAGE,
+          loginRequiredDetails(listError, credentials),
+        );
+      }
+
+      const capabilityMissing = undeclaredCapabilityResult(
+        this,
+        ctx.initializationInfo?.serverCapabilities,
+        "prompts",
+      );
+      if (capabilityMissing) return capabilityMissing;
+
+      const selected = ctx.config.promptOverrides?.[PROMPT_IMAGE_DATA_CHECK_ID];
+      const fixtures = selected ? [selected] : ctx.config.fixtures.promptGets;
+      if (fixtures.length === 0) {
+        return couldNotRunResult(
+          this,
+          "No prompt is configured for this check.",
+          needsSetupDetails("promptSelection"),
+        );
+      }
+
+      const invalidImages: Array<{ promptName: string; messageIndex: number }> = [];
+      const requestFailures: Array<{ promptName: string; message: string }> = [];
+      let authFailure: unknown;
+      let validImageCount = 0;
+
+      for (const fixture of fixtures) {
+        try {
+          const result = await ctx.manager.getPrompt(
+            ctx.serverId,
+            {
+              name: fixture.promptName,
+              ...(fixture.arguments ? { arguments: fixture.arguments } : {}),
+            },
+            { signal: ctx.config.signal, cacheMode: "bypass" },
+          );
+          if (!Array.isArray(result.messages)) {
+            requestFailures.push({
+              promptName: fixture.promptName,
+              message: "The prompt response did not contain a messages array.",
+            });
+            continue;
+          }
+          result.messages.forEach((message, messageIndex) => {
+            const content = message?.content;
+            if (!content || typeof content !== "object" || !("type" in content)) {
+              requestFailures.push({
+                promptName: fixture.promptName,
+                message: "The prompt response contained an invalid content block.",
+              });
+              return;
+            }
+            if (content.type !== "image") return;
+            if (typeof content.data !== "string") {
+              requestFailures.push({
+                promptName: fixture.promptName,
+                message: "The prompt image did not contain string data.",
+              });
+              return;
+            }
+            if (!BASE64_DATA.test(content.data)) {
+              invalidImages.push({
+                promptName: fixture.promptName,
+                messageIndex,
+              });
+              return;
+            }
+            validImageCount += 1;
+          });
+        } catch (error) {
+          if (isAuthorizationRefusal(error)) authFailure ??= error;
+          requestFailures.push({
+            promptName: fixture.promptName,
+            message: errorMessage(error),
+          });
+        }
+      }
+
+      if (invalidImages.length > 0) {
+        return failedResult(
+          this,
+          Date.now() - startedAt,
+          "A prompt returned image data that is not valid Base64.",
+          { invalidImages },
+        );
+      }
+      if (authFailure) {
+        return couldNotRunResult(
+          this,
+          AUTHORIZATION_REQUIRED_MESSAGE,
+          loginRequiredDetails(authFailure, credentials),
+        );
+      }
+      if (requestFailures.length > 0) {
+        return couldNotRunResult(
+          this,
+          "One or more requested prompts could not be evaluated.",
+          { requestFailures },
+        );
+      }
+      if (validImageCount > 0) {
+        return passedResult(this, Date.now() - startedAt, {
+          imageBlockCount: validImageCount,
+          prompts: fixtures.map(({ promptName }) => promptName),
+        });
+      }
+      return notApplicableResult(
+        this,
+        "The prompt response contained no image content.",
+        { prompts: fixtures.map(({ promptName }) => promptName) },
+      );
     },
   },
 ];
