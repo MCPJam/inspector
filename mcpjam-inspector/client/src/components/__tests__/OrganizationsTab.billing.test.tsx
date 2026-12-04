@@ -1169,7 +1169,7 @@ describe("OrganizationsTab billing", () => {
     });
   });
 
-  it("reports a fresh impression when the organization changes", async () => {
+  it("resets paid plan comparison cadence and reports a fresh impression on organization switch", async () => {
     mockUseOrganizationQueries.mockReturnValue({
       sortedOrganizations: [
         {
@@ -1193,12 +1193,16 @@ describe("OrganizationsTab billing", () => {
     });
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
-        billingStatus: billingStatusFixture({ plan: "free" }),
+        billingStatus: billingStatusFixture({
+          plan: "pro",
+          effectivePlan: "pro",
+          billingInterval: "monthly",
+        }),
       }),
     );
 
     const view = render(
-      <OrganizationsTab organizationId="org-1" section="billing" />,
+      <OrganizationsTab organizationId="org-1" section="plans" />,
     );
     await waitFor(() =>
       expect(
@@ -1208,9 +1212,14 @@ describe("OrganizationsTab billing", () => {
       ).toHaveLength(1),
     );
 
-    view.rerender(
-      <OrganizationsTab organizationId="org-2" section="billing" />,
-    );
+    const intervalRadio = (name: RegExp) =>
+      within(screen.getByTestId("compare-plans-card")).getByRole("radio", { name });
+    expect(intervalRadio(/^Monthly/)).toBeChecked();
+    fireEvent.click(intervalRadio(/^Annual/));
+    expect(intervalRadio(/^Annual/)).toBeChecked();
+
+    view.rerender(<OrganizationsTab organizationId="org-2" section="plans" />);
+    expect(intervalRadio(/^Monthly/)).toBeChecked();
     await waitFor(() =>
       expect(
         trackMock.mock.calls.filter(
