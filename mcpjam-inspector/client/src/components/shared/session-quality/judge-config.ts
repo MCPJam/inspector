@@ -27,8 +27,8 @@ export type GoalCompletionJudgeSlot = {
   judgeSelection?: ModelSelection;
   threshold?: number;
   /**
-   * When true, the judge fires automatically as each run completes. Default
-   * off so surfaces preserve cost-conscious behavior until they opt in.
+   * When true, the judge fires automatically as each run completes. The
+   * backend defaults this to on; an explicit false keeps the surface manual.
    */
   autoRun?: boolean;
   /**

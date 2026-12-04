@@ -1,12 +1,7 @@
 import { isBearerRefusal } from "../../utils/run-bearer.js";
 
-/** What a run summary reads from one iteration's outcome. */
-type CountedOutcome = {
-  evaluation: { passed: boolean };
-  infraError?: unknown;
-  leftRecording?: true;
-  policyBlockCount?: number;
-};
+/** One completed iteration's outcome, as the run summary later counts it. */
+type CountedOutcome = { evaluation: { passed: boolean } };
 
 /**
  * A refused job token that ended a case after some of its iterations had
@@ -45,38 +40,14 @@ export async function keepCompletedOnRefusal<T extends CountedOutcome>(
   }
 }
 
-/** The outcomes a rejected case completed before a refused job token ended it. */
-export function completedBeforeRefusal(
-  reason: unknown,
-): readonly CountedOutcome[] {
-  return reason instanceof CaseRefusedAfterIterations ? reason.completed : [];
-}
-
 /**
- * Adds iterations' outcomes to a run summary. A trial our infrastructure
- * failed measured nothing about the server, and one that left its recording
- * measured a different journey, so neither is in any count, matching the
- * backend's header.
+ * The outcomes a rejected case completed before a refused job token ended it,
+ * as the type the case's runner collected (`keepCompletedOnRefusal<T>`).
  */
-export function countIterationOutcomes(
-  summary: {
-    total: number;
-    passed: number;
-    failed: number;
-    policyBlockedIterations: number;
-  },
-  outcomes: readonly CountedOutcome[],
-): void {
-  for (const { evaluation, infraError, leftRecording } of outcomes) {
-    if (infraError || leftRecording) continue;
-    summary.total += 1;
-    if (evaluation.passed) {
-      summary.passed += 1;
-    } else {
-      summary.failed += 1;
-    }
-  }
-  summary.policyBlockedIterations += outcomes.filter(
-    (outcome) => (outcome.policyBlockCount ?? 0) > 0,
-  ).length;
+export function completedBeforeRefusal<T extends CountedOutcome>(
+  reason: unknown,
+): readonly T[] {
+  return reason instanceof CaseRefusedAfterIterations
+    ? (reason.completed as readonly T[])
+    : [];
 }

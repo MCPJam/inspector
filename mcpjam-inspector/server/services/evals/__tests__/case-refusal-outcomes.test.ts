@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { isBearerRefusal } from "../../../utils/run-bearer.js";
 import {
   completedBeforeRefusal,
-  countIterationOutcomes,
   keepCompletedOnRefusal,
 } from "../case-refusal-outcomes.js";
 
@@ -50,28 +49,5 @@ describe("keepCompletedOnRefusal", () => {
         return completed;
       }),
     ).toEqual([passed]);
-  });
-});
-
-describe("countIterationOutcomes", () => {
-  it("counts each measured outcome and leaves out an infra trial and one that left its recording", () => {
-    const summary = {
-      total: 0,
-      passed: 0,
-      failed: 0,
-      policyBlockedIterations: 0,
-    };
-    countIterationOutcomes(summary, [
-      passed,
-      failed,
-      { evaluation: { passed: false }, infraError: { kind: "provider" } },
-      { evaluation: { passed: true }, leftRecording: true },
-    ]);
-    expect(summary).toEqual({
-      total: 2,
-      passed: 1,
-      failed: 1,
-      policyBlockedIterations: 1,
-    });
   });
 });

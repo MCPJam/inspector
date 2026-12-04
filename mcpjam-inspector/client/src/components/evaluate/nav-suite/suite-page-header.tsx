@@ -71,6 +71,7 @@ export function SuitePageHeader({
   ciLocked,
   onDuplicate,
   cancel,
+  share,
   runBlockedReason,
   runBusy,
   onRun,
@@ -87,6 +88,7 @@ export function SuitePageHeader({
   onDuplicate?: () => void;
   /** Today's Cancel run button, when a run can be cancelled. */
   cancel: ReactNode;
+  share?: ReactNode;
   runBlockedReason: string | null;
   runBusy: boolean;
   onRun: () => void;
@@ -155,6 +157,7 @@ export function SuitePageHeader({
           </Button>
         ) : null}
         {cancel}
+        {share}
         <SuiteRunButton
           blockedReason={runBlockedReason}
           busy={runBusy}
