@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   buildSwarmRunTargets,
-  buildUnrunJourneyTargets,
   findTargetCellForChatSessionId,
   snapshotTargetModelLabels,
   summaryTargetKey,
@@ -156,33 +155,6 @@ describe("a target that ran the client's own model", () => {
       hostName: () => "MCPJam",
     });
     expect(columns[0]!.label).toBe("MCPJam · gpt-5-nano");
-  });
-});
-
-describe("buildUnrunJourneyTargets", () => {
-  it("env-based journey: environmentIds order, env labels, host from the live env", () => {
-    const targets = buildUnrunJourneyTargets({
-      hostIds: ["hostA"],
-      environmentIds: ["e2", "e1"],
-      environments: [
-        { environmentId: "e1", projectId: "p", name: "One", hostId: "hostA", revision: 1 },
-        { environmentId: "e2", projectId: "p", name: "Two", hostId: "hostA", revision: 1 },
-      ],
-      hostName,
-    });
-    expect(targets.map((t) => t.label)).toEqual(["Two", "One"]);
-    expect(targets.map((t) => t.key)).toEqual([
-      "environment:e2",
-      "environment:e1",
-    ]);
-  });
-
-  it("legacy journey: hostIds order", () => {
-    const targets = buildUnrunJourneyTargets({
-      hostIds: ["hostB", "hostA"],
-      hostName,
-    });
-    expect(targets.map((t) => t.key)).toEqual(["hostB", "hostA"]);
   });
 });
 
