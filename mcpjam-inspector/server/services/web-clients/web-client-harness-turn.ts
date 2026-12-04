@@ -286,10 +286,7 @@ export async function runWebClientHarnessTurn(
     // Another replica's late frames are drained before the turn is told.
     await watch.close();
     const calls = withTurnCalls(result.toolCalls, watch.calls());
-    // The vendor's name for the model its chat used, where the turn couldn't
-    // set the run's own (a model the site has no name for).
-    const modelId =
-      result.ok && result.page.model && !result.page.modelPinned ? result.page.model : options.modelId;
+    const modelId = traceModelId(options.modelId, result.ok ? result.page : undefined);
     const traceOf = (failed: boolean): PersistedTurnTrace => ({
       ...inspectorDiscoveryRunMetadata(undefined, true),
       turnId: result.turnId,
@@ -428,4 +425,16 @@ function handOver(held: HeldWebTurn, promptIndex: number, onHeld: MCPJamHandlerO
     });
   }
   void held.release();
+}
+
+/**
+ * The model a web turn's trace names: the run's own when the chat was set
+ * to it, or the vendor's name for the model its chat used when the turn
+ * couldn't set the run's (`claude-web/default`, another vendor's model).
+ */
+export function traceModelId(
+  runModelId: string,
+  page: { model?: string; modelPinned?: true } | undefined,
+): string {
+  return page?.model && !page.modelPinned ? page.model : runModelId;
 }

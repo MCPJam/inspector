@@ -82,12 +82,13 @@ const MODEL_NAME = /\b(?:Fable|Opus|Sonnet|Haiku) \d+(?:\.\d+)?\b/;
 const MORE_MODELS = "role=menuitem[name=/^More models/]";
 
 /**
- * claude.ai's name for an Anthropic model id: `claude-opus-5-5` (with or
- * without a provider prefix or a date) is "Opus 5.5". Older ids that put the
- * version first (`claude-3-5-sonnet`) have no name here.
+ * claude.ai's name for an Anthropic model id: `claude-opus-5-5` or MCPJam's
+ * `claude-opus-5.5` (with or without a provider prefix or a date) is
+ * "Opus 5.5". Older ids that put the version first (`claude-3-5-sonnet`),
+ * and `claude-web/default` (the site's own pick), have no name here.
  */
 export function claudeWebModelName(modelId: string): string | undefined {
-  const match = /(?:^|\/)claude-(fable|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(modelId);
+  const match = /(?:^|\/)claude-(fable|opus|sonnet|haiku)-(\d+)(?:[-.](\d{1,2}))?(?:-\d{8})?$/.exec(modelId);
   if (!match) return undefined;
   const family = match[1]!;
   const version = match[3] ? `${match[2]}.${match[3]}` : match[2];

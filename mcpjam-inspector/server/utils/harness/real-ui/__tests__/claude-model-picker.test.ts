@@ -21,10 +21,14 @@ describe("claude.ai's name for the run's model", () => {
     expect(claudeWebModelName("claude-fable-5-2")).toBe("Fable 5.2");
     expect(claudeWebModelName("claude-opus-4-1-20250805")).toBe("Opus 4.1");
     expect(claudeWebModelName("claude-sonnet-4-20250514")).toBe("Sonnet 4");
+    // MCPJam's catalog writes the version with a dot.
+    expect(claudeWebModelName("claude-haiku-5.5")).toBe("Haiku 5.5");
+    expect(claudeWebModelName("anthropic/claude-opus-4.7")).toBe("Opus 4.7");
   });
 
   it("has no name for another vendor's model or an old-style id", () => {
     expect(claudeWebModelName("gpt-5")).toBeUndefined();
+    expect(claudeWebModelName("claude-web/default")).toBeUndefined();
     expect(claudeWebModelName("claude-3-5-sonnet-20241022")).toBeUndefined();
   });
 });
