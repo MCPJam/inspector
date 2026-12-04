@@ -12,6 +12,7 @@ import { inspectorDiscoveryRunMetadata } from "../../utils/discovery-run-metadat
  * server first. A setting the vendor's app can't honor throws
  * `WebClientTurnRefusedError` before anything runs.
  */
+import { randomUUID } from "node:crypto";
 import {
   createUIMessageStream,
   createUIMessageStreamResponse,
@@ -197,6 +198,9 @@ export async function runWebClientHarnessTurn(
   }
   const messages = options.messages;
   const promptIndex = Math.max(0, messages.filter((m) => m.role === "user").length - 1);
+  // Minted here, not by the turn, so this turn's calls can be watched from
+  // before its first window opens (`turn-calls.ts`). A retry keeps it.
+  const turnId = randomUUID();
   const run = async (
     onPaused?: WebTurnPauseListener,
   ): Promise<ChatEngineLoopResult> => {
@@ -206,6 +210,7 @@ export async function runWebClientHarnessTurn(
       serverIds: options.selectedServers ?? [],
       prompt: lastUserText(messages),
       runId,
+      turnId,
       ...(options.evalIterationId ? { iterationId: options.evalIterationId } : {}),
       approval: {
         requireToolApproval: options.requireToolApproval === true,
