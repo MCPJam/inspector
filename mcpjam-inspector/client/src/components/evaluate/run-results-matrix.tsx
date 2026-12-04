@@ -50,7 +50,7 @@ import { cellStatus, type CellStatus } from "./run-queue-model";
 import { CellResults } from "./run-results-cell";
 import { CaseIterations } from "./run-result-pages/case-iterations";
 import { IterationReport } from "./run-result-pages/iteration-report";
-import { outcomeLabel } from "./run-result-pages/outcome";
+import { IterationResultBadge } from "./run-result-pages/result-page-parts";
 import {
   trackCaseResultViewed,
   trackIterationViewed,
@@ -695,20 +695,7 @@ function IterationDrawer({
         onBack={onBack}
         backAriaLabel="Back to test case iterations"
         title={`#${iterationNumber} ${suiteName ?? target.run.name ?? "Run"}`}
-        badge={
-          <span
-            className={cn(
-              "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-              result === "passed"
-                ? "border-success/30 bg-success/10 text-success"
-                : result === "failed" || result === "timed_out"
-                  ? "border-destructive/30 bg-destructive/10 text-destructive"
-                  : "border-border bg-muted text-muted-foreground",
-            )}
-          >
-            {outcomeLabel(result)}
-          </span>
-        }
+        badge={<IterationResultBadge result={result} />}
         description={
           <>
             {target.client} · {target.model} ·{" "}

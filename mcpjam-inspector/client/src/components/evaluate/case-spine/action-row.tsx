@@ -39,10 +39,10 @@ import {
   InteractActionFields,
   invokableTools,
   STEP_META,
-  StepStatusBadge,
   summarizeStep,
   type AvailableTool,
 } from "@/components/evals/step-fields";
+import { StepStatusBadge } from "@/components/evals/step-status-badge";
 import { PinnedToolCallFields } from "@/components/evals/pinned-tool-call-fields";
 import type { SpineAction } from "@/shared/steps";
 
@@ -173,7 +173,7 @@ export function ActionRow({
               User prompt
             </Label>
           )}
-          {status ? <StepStatusBadge status={status} /> : null}
+          {status ? <StepStatusBadge status={status} assertion={false} /> : null}
           {!readOnly && isActionCard ? (
             <Popover open={optionsOpen} onOpenChange={setOptionsOpen}>
               <PopoverTrigger asChild>

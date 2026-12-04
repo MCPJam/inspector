@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { CheckCircle2, CircleHelp, XCircle } from "lucide-react";
+import { EvalOutcomeBanner } from "@/components/evals/eval-outcome-banner";
+import { IterationResultBadge } from "../run-result-pages/result-page-parts";
 import {
   Tabs,
   TabsContent,
@@ -96,16 +97,9 @@ export function TrialScorecardTabs({
   const verdictFailed = ["failed", "timed_out", "setup_failed"].includes(
     verdict.result,
   );
-  const VerdictIcon = verdictPassed
-    ? CheckCircle2
-    : verdictFailed
-      ? XCircle
-      : CircleHelp;
-  const verdictTone = verdictPassed
-    ? "border-success/30 bg-success/5"
-    : verdictFailed
-      ? "border-destructive/30 bg-destructive/5"
-      : "border-border bg-muted/20";
+  const failedCheck = verdict.result === "failed"
+    ? requiredRows.find((row) => row.result.state === "failed")
+    : undefined;
   const countLabel =
     view === "evaluators"
       ? `${evaluatorEntries.length} evaluator ${evaluatorEntries.length === 1 ? "result" : "results"}`
@@ -144,42 +138,40 @@ export function TrialScorecardTabs({
         </span>
       </div>
       <TabsContent value="evaluators" className="space-y-4">
-        <section
-          className={cn(
-            "flex flex-col gap-2 rounded-md border px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
-            verdictTone,
-          )}
+        <EvalOutcomeBanner
+          tone={verdictPassed ? "passed" : verdictFailed ? "failed" : "neutral"}
           data-testid="iteration-verdict-band"
           data-verdict={verdict.result}
-        >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <VerdictIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
-            <div>
-              <p className="text-xs text-muted-foreground">Iteration verdict</p>
-              <p
-                className="text-lg font-semibold text-foreground"
+          heading={failedCheck ? `${failedCheck.label} failed` : (
+            <>
+              Iteration verdict
+              <IterationResultBadge
+                result={verdict.result}
+                label={verdict.label}
+                className={verdictPassed || verdictFailed ? "bg-transparent" : undefined}
                 data-testid="iteration-verdict-label"
+              />
+            </>
+          )}
+          description={failedCheck && "reason" in failedCheck.result ? failedCheck.result.reason : undefined}
+          summary={
+            <div className="min-w-0 sm:text-right">
+              <p
+                className="text-sm font-medium text-foreground"
+                data-testid="required-evaluator-count"
               >
-                {verdict.label}
+                {requiredCountLabel}
               </p>
+              {additionalCounts.length > 0 ? (
+                <p className="mt-1 text-xs text-foreground">
+                  {additionalCounts
+                    .map(({ count, label }) => `${count} ${label}`)
+                    .join(" · ")}
+                </p>
+              ) : null}
             </div>
-          </div>
-          <div className="min-w-0 sm:text-right">
-            <p
-              className="text-sm font-medium text-foreground"
-              data-testid="required-evaluator-count"
-            >
-              {requiredCountLabel}
-            </p>
-            {additionalCounts.length > 0 ? (
-              <p className="mt-1 text-xs text-muted-foreground">
-                {additionalCounts
-                  .map(({ count, label }) => `${count} ${label}`)
-                  .join(" · ")}
-              </p>
-            ) : null}
-          </div>
-        </section>
+          }
+        />
         <section
           className={cn(
             "flex flex-col gap-3 rounded-lg border border-border md:grid md:grid-cols-[minmax(13rem,0.8fr)_minmax(0,1.2fr)] md:gap-0",
@@ -201,7 +193,7 @@ export function TrialScorecardTabs({
                     hidden ? { state: "notMeasured" } : row.result,
                     row.role,
                   );
-                  const Icon = glyph.Icon;
+                  const status = hidden ? "Hidden" : glyph.label;
                   return (
                     <li key={key}>
                       <button
@@ -217,12 +209,10 @@ export function TrialScorecardTabs({
                         data-result-state={hidden ? "notMeasured" : row.result.state}
                         data-provenance={row.provenance}
                         aria-pressed={selected?.key === key}
+                        title={status}
                         onClick={() => setSelection({ iterationId, key })}
                       >
-                        <Icon
-                          className={`h-4 w-4 shrink-0 ${glyph.cls}`}
-                          aria-hidden="true"
-                        />
+                        <glyph.Icon className={cn("size-4 shrink-0", glyph.cls)} aria-hidden />
                         <span className="min-w-0 flex-1 truncate text-foreground">
                           {row.label}
                           <span className="ml-2 text-xs font-normal text-muted-foreground">
@@ -230,9 +220,7 @@ export function TrialScorecardTabs({
                           </span>
                         </span>
                         <ProvenanceChip provenance={row.provenance} />
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {hidden ? "Hidden" : glyph.label}
-                        </span>
+                        <span className="sr-only">{status}</span>
                       </button>
                     </li>
                   );

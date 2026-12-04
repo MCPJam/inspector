@@ -1,12 +1,11 @@
 import {
-  Check,
   CircleAlert,
   CircleSlash,
   LoaderCircle,
   Minus,
   TriangleAlert,
-  X,
 } from "lucide-react";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,18 +23,6 @@ export type VerdictStatus =
   | "partial";
 
 const VERDICT = {
-  passed: {
-    label: "Passed",
-    icon: Check,
-    className: "bg-success/15 text-success",
-  },
-  failed: {
-    label: "Failed",
-    icon: X,
-    // A tint with the reading foreground: small text on the solid
-    // destructive fill is below 4.5:1 in both themes (DESIGN.md).
-    className: "bg-destructive/15 text-foreground",
-  },
   error: {
     label: "Error",
     icon: CircleAlert,
@@ -78,6 +65,18 @@ export function VerdictPill({
   label?: string;
   size?: "sm" | "md";
 }) {
+  if (status === "passed" || status === "failed") {
+    const fallback = status === "passed" ? "Passed" : "Failed";
+    return (
+      <ResultBadge
+        tone={status}
+        data-status={status}
+        accessiblePrefix={label === undefined ? undefined : `${fallback}: `}
+      >
+        {label ?? fallback}
+      </ResultBadge>
+    );
+  }
   const { icon: Icon, className, label: fallback } = VERDICT[status];
   return (
     <span
@@ -93,7 +92,6 @@ export function VerdictPill({
         className={cn(
           size === "sm" ? "size-3" : "size-3.5",
           status === "running" && "animate-spin",
-          status === "failed" && "text-destructive",
         )}
       />
       {label === undefined ? (

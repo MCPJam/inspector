@@ -3,6 +3,7 @@ import { JsonEditor } from "@/components/ui/json-editor";
 import { cn } from "@/lib/utils";
 import { Button } from "@mcpjam/design-system/button";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
+import { EvalOutcomeBanner, OUTCOME_GLYPHS } from "./eval-outcome-banner";
 import {
   resolveToolCallPayloads,
   type ToolCallComparisonOptions,
@@ -167,6 +168,9 @@ export function ToolCallsPayloadInspector({
                 : item.fullRecord
                   ? "Execution succeeded"
                   : undefined);
+          const glyph = issue || item.failed
+            ? OUTCOME_GLYPHS.failed
+            : status ? OUTCOME_GLYPHS.passed : null;
           return (
             <li key={item.key}>
               <button
@@ -179,17 +183,11 @@ export function ToolCallsPayloadInspector({
                 onClick={() => setSelectedKey(item.key)}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-muted"
               >
-                <span
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    issue || item.failed
-                      ? "bg-destructive"
-                      : status
-                        ? "bg-success"
-                        : "bg-transparent",
-                  )}
-                  aria-hidden
-                />
+                {glyph ? (
+                  <glyph.Icon className={cn("size-4 shrink-0", glyph.cls)} aria-hidden />
+                ) : (
+                  <span className="size-4 shrink-0" aria-hidden />
+                )}
                 <span className="w-5 shrink-0 tabular-nums text-muted-foreground">
                   {item.ordinal + 1}
                 </span>
@@ -225,6 +223,8 @@ function CallInspector({
   isLoading: boolean;
 }) {
   const issue = callIssue(call);
+  const mismatch = call.comparison === "argument-mismatch";
+  const issueHeading = mismatch ? "Arguments match failed" : issue;
   const execution = call.failed
     ? "Execution failed"
     : call.fullRecord
@@ -248,10 +248,13 @@ function CallInspector({
           <span className="text-xs text-muted-foreground">{execution}</span>
         ) : null}
       </div>
-      {issue ? (
-        <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-          {issue}
-        </p>
+      {issueHeading ? (
+        <EvalOutcomeBanner
+          tone="failed"
+          aria-label={issueHeading}
+          heading={issueHeading}
+          description={mismatch ? issue : undefined}
+        />
       ) : null}
       <div className="grid min-w-0 gap-2 xl:grid-cols-2">
         <PayloadPane

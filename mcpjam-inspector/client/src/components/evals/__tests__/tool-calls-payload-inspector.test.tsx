@@ -270,7 +270,7 @@ describe("ToolCallsPayloadInspector", () => {
     expect(editor).toHaveTextContent("stored server error");
   });
 
-  it("marks only the mismatching duplicate call red even when execution succeeds", () => {
+  it("shows the failed icon and outcome banner only for the mismatching duplicate call", () => {
     render(
       <ToolCallsPayloadInspector
         expected={[
@@ -289,12 +289,14 @@ describe("ToolCallsPayloadInspector", () => {
 
     const failing = screen.getByRole("button", { name: /^1 echo Arguments didn’t match/ });
     const passing = screen.getByRole("button", { name: "2 echo Matched expectation" });
-    expect(failing.firstElementChild).toHaveClass("bg-destructive");
-    expect(passing.firstElementChild).toHaveClass("bg-success");
+    expect(failing.querySelector("svg")).toHaveClass("lucide-circle-x", "text-destructive");
+    expect(passing.querySelector("svg")).toHaveClass("lucide-circle-check", "text-success");
     expect(failing).toHaveAttribute("aria-pressed", "true");
     const card = screen.getByTestId("tool-call-payload-card");
     expect(within(card).getByText("Execution succeeded")).toBeInTheDocument();
-    expect(within(card).getByText("Arguments didn’t match the expectation.")).toBeInTheDocument();
+    const banner = within(card).getByRole("region", { name: "Arguments match failed" });
+    expect(banner).toHaveTextContent("Arguments didn’t match the expectation.");
+    expect(banner.querySelector("svg")).toHaveClass("lucide-circle-x");
     expect(within(card).getAllByTestId("json-editor")[0]).toHaveTextContent('{"query":"two"}');
     fireEvent.click(passing);
     expect(screen.getByTestId("tool-call-payload-card")).not.toHaveTextContent("Arguments didn’t match");
@@ -316,6 +318,7 @@ describe("ToolCallsPayloadInspector", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "2 search" }));
+    expect(screen.getByRole("button", { name: "2 search" }).querySelector("svg")).toBeNull();
     expect(screen.getByTestId("tool-call-payload-card")).toHaveTextContent(
       "No expectation recorded for this call.",
     );
@@ -327,28 +330,28 @@ describe("ToolCallsPayloadInspector", () => {
       origin: "builtin",
       comparisonOptions: { isNegativeTest: true },
       status: "Execution succeeded",
-      color: "bg-success",
+      color: "text-success",
     },
     {
       label: "an exempt skill call with no extras allowed",
       origin: "builtin",
       comparisonOptions: { maxExtraToolCalls: 0 },
       status: "Execution succeeded",
-      color: "bg-success",
+      color: "text-success",
     },
     {
       label: "an MCP tool named loadSkill",
       origin: "mcp",
       comparisonOptions: { maxExtraToolCalls: 0 },
       status: "The iteration exceeded the allowed number of extra calls.",
-      color: "bg-destructive",
+      color: "text-destructive",
     },
     {
       label: "a tool with no recorded origin",
       origin: undefined,
       comparisonOptions: { maxExtraToolCalls: 0 },
       status: "Execution succeeded",
-      color: "bg-success",
+      color: "text-success",
     },
   ] as const)(
     "uses the recorded origin for $label",
@@ -453,14 +456,14 @@ describe("ToolCallsPayloadInspector", () => {
       expect(
         screen.getByRole("button", { name: `${name} Matched expectation` })
           .firstElementChild,
-      ).toHaveClass("bg-success");
+      ).toHaveClass("text-success");
     }
   });
 
   it.each([
-    { mode: "exact" as const, color: "bg-destructive" },
-    { mode: "partial" as const, color: "bg-success" },
-    { mode: "ignore" as const, color: "bg-success" },
+    { mode: "exact" as const, color: "text-destructive" },
+    { mode: "partial" as const, color: "text-success" },
+    { mode: "ignore" as const, color: "text-success" },
   ])("uses $mode argument matching for the dot", ({ mode, color }) => {
     render(
       <ToolCallsPayloadInspector

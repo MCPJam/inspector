@@ -311,6 +311,44 @@ describe("TrialScorecard inspector and chain views", () => {
     );
   });
 
+  it("uses the failure banner as the only tint for a timed-out verdict", () => {
+    renderInspector({
+      iteration: { ...iteration(), status: "timed_out", result: "failed" },
+    });
+
+    const banner = screen.getByTestId("iteration-verdict-band");
+    expect(banner).toHaveClass("bg-destructive/5");
+    const badge = within(banner).getByTestId("iteration-verdict-label");
+    expect(badge).toHaveTextContent("Timed out");
+    expect(badge).toHaveClass("bg-transparent", "text-result-fail");
+    expect(badge).not.toHaveClass("bg-destructive/10");
+  });
+
+  it("uses the failed evaluator and reason in the iteration banner", () => {
+    const reason = "The run never called get_me.";
+    renderInspector({
+      authored: authoredWithEvaluators,
+      steps: evaluatorSteps,
+      iteration: {
+        ...iteration(),
+        result: "failed",
+        metadata: {
+          stepResults: [
+            { stepId: "a1", stepIndex: 1, kind: "assert", status: "fail", reason },
+          ],
+        },
+      },
+    });
+
+    const banner = screen.getByTestId("iteration-verdict-band");
+    expect(within(banner).getByText(reason)).toHaveClass("text-foreground");
+    expect(banner.querySelector("svg")).toHaveClass("lucide-circle-x");
+    const failedRow = screen.getAllByTestId("evaluator-result-option")
+      .find((option) => option.getAttribute("data-result-state") === "failed");
+    expect(failedRow).toHaveAccessibleName(/Failed/);
+    expect(failedRow?.querySelector("svg")).toHaveClass("lucide-circle-x");
+  });
+
   it("keeps not-applicable stage state explicit in the chain strip", async () => {
     const user = userEvent.setup();
     renderInspector({ chain: chain("notApplicable") });
