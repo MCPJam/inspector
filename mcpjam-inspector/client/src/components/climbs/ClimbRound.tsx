@@ -70,7 +70,7 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
   };
 
   return (
-    <section className="flex flex-col gap-4" aria-label={`Round ${round.number}`}>
+    <section className="flex min-w-0 flex-col gap-4" aria-label={`Round ${round.number}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs text-muted-foreground">Round {round.number}</p>
@@ -124,7 +124,8 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
               if (!target) return null;
               return (
                 <TableRow key={move.key}>
-                  <TableCell>
+                  {/* A finding's title can be a sentence; let it wrap so the counts stay in view. */}
+                  <TableCell className="whitespace-normal">
                     {target.title}
                     {move.key === round.aimKey ? (
                       <span className="text-muted-foreground"> (aim)</span>
