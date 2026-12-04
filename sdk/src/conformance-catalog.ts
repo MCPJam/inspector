@@ -56,6 +56,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Completion Complete",
     description: "Server responds to completion/complete requests.",
   },
+  "completions-capability-declared": {
+    title: "Completions Capability Declared",
+    description:
+      "Servers that support completions must declare the completions capability.",
+  },
   "capabilities-consistent": {
     title: "Capabilities Consistent",
     description:
