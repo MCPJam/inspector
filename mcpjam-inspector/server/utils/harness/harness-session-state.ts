@@ -608,6 +608,9 @@ export async function commitHarnessSessionState(args: {
       "The agent could not save this approval because its conversation state is too large. Start a new chat.",
     );
   const res = await postSessionState("commit", args.bearer, body, args.signal);
+  if (args.apiInputPause) {
+    logger.info(`[rele21-form] first_party_commit_finished turn=${args.apiInputPause.turnId} accepted=${res.ok} failure_status=${res.ok ? "none" : res.status}`);
+  }
   if (!res.ok) {
     logger.warn("[harness-session-state] commit failed", { error: res.error });
     return false;

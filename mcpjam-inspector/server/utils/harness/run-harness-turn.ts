@@ -1975,7 +1975,9 @@ export async function runHarnessTurn(
                   if (!apiInput || suspensionStarted) {
                     throw new Error("This API turn cannot safely suspend more than one managed tool call.");
                   }
+                  logger.info(`[rele21-form] signal_received turn=${apiInput.turnId}`);
                   const form = correlateApiForm(apiInput, event);
+                  logger.info(`[rele21-form] signal_correlated turn=${apiInput.turnId}`);
                   suspensionStarted = true;
                   pendingApiInputSuspension = beginApiFormSuspension(form, () => session.suspendTurn());
                 },
@@ -3712,6 +3714,9 @@ export async function runHarnessTurn(
         teardownSignal: () => AbortSignal.any([effectiveAbortSignal, AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS)]),
       });
       const destroySuspension = async () => {
+        if (pendingApiInputSuspension && options.harnessApiInput) {
+          logger.info(`[rele21-form] runtime_destroy_requested turn=${options.harnessApiInput.turnId} has_suspended_state=${Boolean(suspendedState)}`);
+        }
         if (suspendedState && bridgeEndpoint) {
           try { await destroySuspendedBridge(suspendedState, bridgeEndpoint); return; }
           catch (error) { logger.warn("[harness] bridge cleanup unconfirmed; stopping session processes", { error }); }
@@ -5171,11 +5176,14 @@ export async function runHarnessTurn(
           } else if (pendingApiInputSuspension) {
             const form = await pendingApiInputSuspension();
             suspendedState = form.continueState;
+            const formTurnId = form.pause.turnId;
+            logger.info(`[rele21-form] runtime_suspended turn=${formTurnId} aborted=${effectiveAbortSignal.aborted} credentials_cleaned=${!credentialCleanupError}`);
             effectiveAbortSignal.throwIfAborted();
             if (credentialCleanupError) throw credentialCleanupError;
             if (!continuity || managedHandoffUncommitted) {
               throw new Error("The runtime could not commit this form pause. Start a new turn.");
             }
+            logger.info(`[rele21-form] commit_requested turn=${formTurnId} lane_present=${Boolean(continuity.laneId)}`);
             const ok = continuity.laneId && await commitApiFormSuspension(form, {
               owner: continuity.owner,
               leaseId: continuity.leaseId,
@@ -5186,6 +5194,7 @@ export async function runHarnessTurn(
               bearer: await currentAuthorization(),
               signal: AbortSignal.any([effectiveAbortSignal, AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS)]),
             }, (state) => org.commitState(approvalPolicyStamp ? stampNativeForwardingPolicy(state, approvalPolicyStamp) : state));
+            logger.info(`[rele21-form] commit_finished turn=${formTurnId} accepted=${Boolean(ok)} aborted=${effectiveAbortSignal.aborted}`);
             effectiveAbortSignal.throwIfAborted();
             if (!ok) {
               await destroySuspension();
@@ -5418,6 +5427,10 @@ export async function runHarnessTurn(
     // Anything not already reported at detection (a turn that ended between a
     // block and its flush) still has to be accounted for.
     flushHarnessPolicyBlocks();
+    const formDiagnosticTurnId = options.harnessApiInput?.turnId ?? options.harnessApiInputResume?.turnId;
+    if (formDiagnosticTurnId) {
+      logger.info(`[rele21-form] teardown_started turn=${formDiagnosticTurnId} broker_present=${Boolean(brokerRunId)}`);
+    }
     // Broker teardown runs FIRST — the model stream has ended, so revoke the lease
     // + clear the E2B egress rule before the persistence/cleanup callbacks below,
     // which could hang and would otherwise keep the credential live until TTL/cron.
@@ -5461,7 +5474,7 @@ export async function runHarnessTurn(
       // `computerId` we used to send, and with two kinds of box now possible,
       // sending a sandbox row id under that name would be a lie the reader has
       // to unpick.
-      await cleanupAuthorization().then((bearer) => revokeHarnessModelBroker({
+      const revokeResult = await cleanupAuthorization().then((bearer) => revokeHarnessModelBroker({
         runId: brokerRunId!,
         ...(projectId ? { projectId } : {}),
         bearer,
@@ -5469,6 +5482,9 @@ export async function runHarnessTurn(
       })).catch((error) => {
         logger.warn("[harness] broker cleanup deferred to expiry", { error });
       });
+      if (formDiagnosticTurnId) {
+        logger.info(`[rele21-form] broker_revoke_finished turn=${formDiagnosticTurnId} accepted=${revokeResult?.ok === true} network_cleared=${revokeResult?.networkCleared === true}`);
+      }
     }
     // The box was claimed but never leased — preparation failed, or the turn was
     // aborted during it. Hand the box back now; the reservation's TTL would
@@ -5478,6 +5494,9 @@ export async function runHarnessTurn(
     if (reservationHeld && releaseBoxReservation) {
       reservationHeld = false;
       await releaseBoxReservation();
+    }
+    if (formDiagnosticTurnId) {
+      logger.info(`[rele21-form] teardown_finished turn=${formDiagnosticTurnId}`);
     }
     capturedTurnResult = classifyFinalizedHarnessTurn(
       capturedHarnessFinalizationEvidence,

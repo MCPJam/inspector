@@ -24,6 +24,7 @@ export function createApiTurnMrtrRegistration(args: {
   chatSessionId: string;
   authPrincipal: string;
   manager: () => MCPClientManager | undefined;
+  onCapture?: () => void;
   serverName?: (serverId: string) => string | undefined;
   mintId?: HostedMrtrCollectorDeps["mintId"];
   create?: HostedMrtrCollectorDeps["create"];
@@ -95,6 +96,7 @@ export function createApiTurnMrtrRegistration(args: {
               round: error.round,
             },
           });
+          args.onCapture?.();
         }
         throw error;
       }

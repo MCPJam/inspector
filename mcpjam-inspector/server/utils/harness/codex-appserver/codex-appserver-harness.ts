@@ -432,6 +432,7 @@ export function createRetainedBridgeHarness<T extends NonNullable<HarnessV1["bui
             onBridgeError,
           });
           await attachChannel.open(isContinue ? { resume: true } : undefined);
+          logger.info(`[rele21-form] codex_bridge_attached continue=${isContinue}`);
           return createRetainedBridgeSession({
             harnessId: runtime.id,
             sessionId: startOpts.sessionId,
@@ -548,6 +549,7 @@ export function createRetainedBridgeHarness<T extends NonNullable<HarnessV1["bui
         env,
         abortSignal: startOpts.abortSignal,
       });
+      logger.info(`[rele21-form] codex_bridge_spawned continue=${isContinue}`);
       const stderrTail: string[] = [];
       const bridgeStderrDone = forwardBridgeProcessStream({
         stream: proc.stderr,

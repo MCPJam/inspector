@@ -1639,6 +1639,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
           chatSessionId: runtimeChatSessionId!,
           authPrincipal: resolveMrtrAuthPrincipal(c),
           manager: () => manager,
+          onCapture: () => logger.info(`[rele21-form] collector_captured turn=${leaseTurnId}`),
           serverName: (serverId) =>
             connectableSelection.find((entry) => entry.id === serverId)?.name,
         })
@@ -2064,6 +2065,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     await runtime.finalizeUsage(result);
     if (apiTurnMrtr && apiTurnMrtr.capture().length > 0) {
       const pause = await readApiTurnInput(c, leaseTurnId);
+      logger.info(`[rele21-form] public_checkpoint_read turn=${leaseTurnId} pending=${pause?.status === "pending"} present=${Boolean(pause)}`);
       if (pause?.status === "pending") {
         leaseSettled = true;
         return v1Resource(c, pause, 202);
