@@ -70,19 +70,6 @@ export function assistantTurnModelOptions(args: {
   };
 }
 
-function prepareHostedSummaryMessages(args: {
-  messages: ModelMessage[];
-  scrub: (messages: ModelMessage[]) => ModelMessage[];
-  modelId: string;
-  provider?: string;
-}): ModelMessage[] {
-  return hostedMessagesWithoutEmptyText(
-    args.scrub(args.messages),
-    args.modelId,
-    args.provider,
-  );
-}
-
 function createHostedTurnContextCompaction(args: {
   options: HostedTurnContextCompactionOptions;
   endpointPath: string;
@@ -151,12 +138,12 @@ export function createHostedTurnContextCompactionForOptions(args: {
   return createHostedTurnContextCompaction({
     options: args.options,
     endpointPath: args.endpointPath,
-    prepareMessages: (messages) => prepareHostedSummaryMessages({
-      messages,
-      scrub: args.scrubMessages,
-      modelId: args.options.modelId,
-      provider: args.options.provider,
-    }),
+    prepareMessages: (messages) =>
+      hostedMessagesWithoutEmptyText(
+        args.scrubMessages(messages),
+        args.options.modelId,
+        args.options.provider,
+      ),
     extraBodyFields: args.extraBodyFields,
     trace: args.trace,
   });
