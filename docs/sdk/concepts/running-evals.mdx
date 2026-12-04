@@ -289,7 +289,7 @@ const agent = new HostRunner({
 
 ### Handle Rate Limits
 
-If CI gets `429 RATE_LIMITED` before the first case runs, stagger suite starts across all jobs using the same `MCPJAM_API_KEY`. Each `EvalSuite.run()` makes its own `start-run` request, even with `mcpjam.enabled: false`. Leave room in the [key’s request limit](/reference/api-keys) for iteration payments and other API calls. See [eval identity and local data](/cli/local-evals#eval-identity-and-local-data) for the start request and retry window.
+On hosted MCPJam, overlapping CI jobs can run suites in parallel with one `MCPJAM_API_KEY`. Eval starts and iteration payments are exempt from the [general API key limit](/reference/api-keys) of 60 requests per minute and a burst of 10. Each `EvalSuite.run()` starts its own run, including when `mcpjam.enabled: false` keeps results local. See [eval identity and local data](/cli/local-evals#eval-identity-and-local-data) for the start request and retry window.
 
 If a model or tool API rate-limits calls during a suite, lower the number of iterations running at once:
 
