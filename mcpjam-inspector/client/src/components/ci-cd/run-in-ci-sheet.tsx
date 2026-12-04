@@ -25,9 +25,11 @@ export function RunInCiButton({
   description,
   agentPrompt,
   testId,
+  onOpenChange,
 }: {
   children: ReactNode;
   description: string;
+  onOpenChange?: (open: boolean) => void;
   /** Copied by the footer action for readers who hand setup to a coding agent. */
   agentPrompt: string;
   testId: string;
@@ -39,7 +41,11 @@ export function RunInCiButton({
       toast.error("Could not copy the prompt. Copy the workflow instead.");
     }
   };
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
   return (
     <>
       <Button
@@ -108,11 +114,11 @@ export function CiStep({
   );
 }
 
-/** "Add GitHub secret. Learn more." above the secret name it asks for. */
+/** Where the secret goes in GitHub, with the CI/CD guide one click away. */
 export function GitHubSecretLine() {
   return (
     <p className="text-sm text-muted-foreground">
-      Add GitHub secret.{" "}
+      Add it as a repository secret in GitHub Actions.{" "}
       <a
         href={CI_DOCS_URL}
         target="_blank"
@@ -122,6 +128,22 @@ export function GitHubSecretLine() {
         Learn more
       </a>
     </p>
+  );
+}
+
+/** A labeled field of GitHub's new-secret form: Name or Secret. */
+export function SecretField({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      {children}
+    </div>
   );
 }
 

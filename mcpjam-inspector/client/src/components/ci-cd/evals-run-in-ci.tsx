@@ -12,6 +12,7 @@ import {
   CiWorkflowFile,
   GitHubSecretLine,
   RunInCiButton,
+  SecretField,
   SecretName,
 } from "./run-in-ci-sheet";
 
@@ -29,36 +30,45 @@ export function EvalsRunInCi({
     () => buildEvalsWorkflow({ projectId, suiteId }),
     [projectId, suiteId],
   );
-  // The one-time plaintext value, kept only in this mount.
+  // The one-time plaintext value, dropped when the drawer closes.
   const [mintedKey, setMintedKey] = useState<string | null>(null);
   return (
     <RunInCiButton
       testId={testId}
       description="Run this suite on every pull request with GitHub Actions."
       agentPrompt={buildCiAgentPrompt(workflow, EVALS_API_KEY_SECRET)}
+      onOpenChange={(open) => {
+        if (!open) setMintedKey(null);
+      }}
     >
       <CiStep number={1} title="Add your MCPJam API key to GitHub">
-        <CreateApiKeyStep
-          onKeyCreated={setMintedKey}
-          hasKey={mintedKey !== null}
-          projectId={projectId}
-          signInReturnPath={captureCurrentReturnPath() ?? undefined}
-        />
-        {mintedKey ? (
-          <>
-            <CopyableCodeBlock
-              code={mintedKey}
-              copyLabel="Copy API key"
-              preClassName="py-2.5"
-              sensitive
-            />
-            <p className="text-sm text-muted-foreground">
-              This key won't be shown again. Copy it now.
-            </p>
-          </>
-        ) : null}
         <GitHubSecretLine />
-        <SecretName name={EVALS_API_KEY_SECRET} />
+        <SecretField label="Name">
+          <SecretName name={EVALS_API_KEY_SECRET} />
+        </SecretField>
+        <SecretField label="Secret">
+          {mintedKey ? (
+            <>
+              <CopyableCodeBlock
+                code={mintedKey}
+                copyLabel="Copy API key"
+                preClassName="py-2.5"
+                sensitive
+              />
+              <p className="text-xs text-muted-foreground">
+                Shown only until you close this panel.
+              </p>
+            </>
+          ) : (
+            <CreateApiKeyStep
+              onKeyCreated={setMintedKey}
+              hasKey={false}
+              projectId={projectId}
+              signInReturnPath={captureCurrentReturnPath() ?? undefined}
+              showKeyStatus={false}
+            />
+          )}
+        </SecretField>
       </CiStep>
       <CiStep number={2} title="Add the workflow to your repository">
         <CiWorkflowFile workflow={workflow} />

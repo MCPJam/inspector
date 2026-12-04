@@ -55,6 +55,10 @@ import {
   type SuiteState,
 } from "@/hooks/use-conformance-run";
 import { ConformanceRunHeader } from "./ConformanceRunHeader";
+import { conformanceCiTarget } from "@/components/ci-cd/conformance-run-in-ci";
+
+/** In the order of `[protocol, apps, tasks, oauth]`. */
+const CI_SUITE_KINDS = ["protocol", "apps", "tasks", "oauth"] as const;
 import { useConformanceRunCompleted } from "./use-conformance-run-completed";
 import {
   ConformanceRunButton,
@@ -528,6 +532,18 @@ export function ConformanceContent({
           shareServerName={persist?.serverId ? server.name : undefined}
           onRunAgain={onRunAgain ? () => onRunAgain(versionPin) : handleRun}
           runDisabled={runDisabled}
+          ciTarget={
+            persist?.serverId && hasStarted && !isRunning && !isConnecting
+              ? conformanceCiTarget(
+                  server,
+                  CI_SUITE_KINDS.filter(
+                    (_, index) =>
+                      ![protocol, apps, tasks, oauth][index].notSelected,
+                  ),
+                  snapshot.resolvedProtocolVersion,
+                )
+              : null
+          }
         />
       ) : (
         <ConformanceHeader

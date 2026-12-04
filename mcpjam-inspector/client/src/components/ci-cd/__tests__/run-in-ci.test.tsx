@@ -37,7 +37,9 @@ describe("EvalsRunInCi", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy workflow" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Download/ })).toBeTruthy();
-    expect(screen.getByText("Add GitHub secret.")).toBeTruthy();
+    expect(
+      screen.getByText(/Add it as a repository secret in GitHub Actions/),
+    ).toBeTruthy();
     expect(screen.getByRole("link", { name: "Learn more" })).toBeTruthy();
     expect(
       screen.getByRole("button", { name: /Copy prompt for your agent/ }),
@@ -52,6 +54,18 @@ describe("EvalsRunInCi", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create API key" }));
     expect(screen.getByText("sk_test_123")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy API key" })).toBeTruthy();
+  });
+
+  it("drops the created key when the drawer closes", () => {
+    render(<EvalsRunInCi projectId="proj_1" suiteId="suite_1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Run in CI/CD" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create API key" }));
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Run in CI/CD" }));
+    expect(screen.queryByText("sk_test_123")).toBeNull();
+    expect(screen.getByRole("button", { name: "Create API key" })).toBeTruthy();
   });
 });
 
