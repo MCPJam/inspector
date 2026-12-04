@@ -94,7 +94,7 @@ function ToolOutput({
             aria-pressed={showFullRecord}
             onClick={() => setShowFullRecord((value) => !value)}
           >
-            Full record
+            Full payload
           </Button>
         ) : null
       }
