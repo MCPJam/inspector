@@ -104,7 +104,7 @@ A saved answer for one kind of call. Cases are tried in order; `when` matches wh
 
 A saved answer matches only the arguments its `when` lists, usually the test's own. It shows what the code change would return for that input, not that the change works for others. When you hand it over, describe the general behavior (for example, answer plainly for any repository DeepWiki has not indexed), not the one case. The suite has no held-back cases, so a climb cannot show that a change holds beyond the cases it ran.
 
-When the tool declares an output schema, a saved result must carry a `structuredContent` that matches it. The mock saves an answer without one, then refuses the call. Read the schema first: `mcpjam cloud mocks get --mock <mock> --family tools --name <tool> --path outputSchema`.
+When the tool declares an output schema, a saved result must carry a `structuredContent` that matches it, or the save is refused with the case's path. Read the schema first: `mcpjam cloud mocks get --mock <mock> --family tools --name <tool> --path outputSchema` (with `--format json`, under `value`).
 
 ## What can change, and who sees it
 
