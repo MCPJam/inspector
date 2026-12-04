@@ -47,3 +47,26 @@ describe("a web client's MCP Apps", () => {
     expect(renders({ activeHost: codexLike, hostStyle: "codex", webClientApps: true })).toBe("false");
   });
 });
+
+describe("a Compare pane's own client scope", () => {
+  function nested(outer: boolean | undefined) {
+    const { getByTestId, unmount } = render(
+      <ActiveHostCapsResolverScope activeHost={null} hostStyle="claude" webClientApps={outer}>
+        <ActiveHostCapsResolverScope activeHost={claudeWeb as HostConfigDtoV2} hostStyle="web-claude">
+          <Probe />
+        </ActiveHostCapsResolverScope>
+      </ActiveHostCapsResolverScope>,
+    );
+    const value = getByTestId("renders").textContent;
+    unmount();
+    return value;
+  }
+
+  it("draws a web client's Apps inside the Playground", () => {
+    expect(nested(true)).toBe("true");
+  });
+
+  it("does not inside a view that leaves the exception off", () => {
+    expect(nested(undefined)).toBe("false");
+  });
+});

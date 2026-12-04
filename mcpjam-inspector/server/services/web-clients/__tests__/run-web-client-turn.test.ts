@@ -132,6 +132,41 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     expect(call?.params).toMatchObject({ name: "echo", arguments: { message: "say hello" } });
   });
 
+  it("keeps its window open until the vendor's App has drawn, so the App's own calls still reach the server", async () => {
+    const env = environment();
+    const fixture = env.pageModule!;
+    const windowOpen: boolean[] = [];
+    let reads = 0;
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        pageModule: {
+          ...fixture,
+          // The App shows after the reply, empty on the first read, drawn on the next.
+          appFrames: () => {
+            windowOpen.push(windows.active("conn-orders") !== undefined);
+            reads += 1;
+            return [{ toolName: "echo", root: { role: "Iframe", children: reads > 1 ? [{ role: "button", name: "Zoom", children: [] }] : [] } }];
+          },
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      expectsApp: () => true,
+    });
+    expect(result.ok).toBe(true);
+    expect(windowOpen).toEqual([true, true]);
+    expect(windows.active("conn-orders")).toBeUndefined();
+  });
+
   it("holds its browser and window open for an eval's steps until released, once", async () => {
     const close = vi.fn();
     const env = environment();
