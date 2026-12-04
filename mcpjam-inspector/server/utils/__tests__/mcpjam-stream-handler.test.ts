@@ -8,6 +8,7 @@ import {
   handleMCPJamFreeChatModel,
   runChatEngineLoop,
   STEP_LIMIT_NOTE,
+  writeClientStreamChunk,
 } from "../mcpjam-stream-handler";
 import { handleHostedOrgChatModel } from "../org-model-stream-handler";
 import * as hostedContextCompaction from "../context-compaction/hosted-runtime.js";
@@ -49,6 +50,49 @@ function signedApprovalId(
 
 let lastExecution: Promise<void> | null = null;
 let writtenChunks: any[] = [];
+
+describe("hosted stream visible-output retry boundary", () => {
+  it("retries after opening frames but not after text or tool output", async () => {
+    const run = async (chunks: Parameters<typeof writeClientStreamChunk>[1][]) => {
+      let visibleOutput = false;
+      const retry = vi.fn(async () => "retried");
+      const writer = { write: vi.fn() };
+      for (const chunk of chunks) {
+        writeClientStreamChunk(writer, chunk, () => {
+          visibleOutput = true;
+        });
+      }
+      return hostedContextCompaction.streamHostedRequestWithContextRetry({
+        run: async () => {
+          throw new Error("Context length exceeded");
+        },
+        canRetry: () => !visibleOutput,
+        retry,
+      });
+    };
+
+    await expect(
+      run([
+        { type: "start", messageId: "message-1" },
+        { type: "start-step" },
+      ]),
+    ).resolves.toEqual({ kind: "retry", value: "retried" });
+
+    const textOutput = run([
+      { type: "text-delta", id: "text-1", delta: "visible" },
+    ]);
+    await expect(textOutput).rejects.toThrow("Context length exceeded");
+
+    const toolOutput = run([
+      {
+        type: "tool-output-available",
+        toolCallId: "tool-1",
+        output: "visible",
+      } as Parameters<typeof writeClientStreamChunk>[1],
+    ]);
+    await expect(toolOutput).rejects.toThrow("Context length exceeded");
+  });
+});
 
 const buildSsePayload = (events: any[]) =>
   `${events

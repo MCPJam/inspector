@@ -12,6 +12,15 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function mergeMcpjamMetadata(
+  providerOptions: unknown,
+  values: Record<string, unknown>,
+): Record<string, unknown> {
+  const options = isRecord(providerOptions) ? providerOptions : {};
+  const mcpjam = isRecord(options.mcpjam) ? options.mcpjam : {};
+  return { ...options, mcpjam: { ...mcpjam, ...values } };
+}
+
 export function preserveCompactionProviderOptions(
   stripped: Record<string, unknown> | undefined,
   marks: unknown,
@@ -155,18 +164,9 @@ export function attachContextCompactionMetadata<
   const result = parts.map((part) => ({ ...part }));
   const merge = (index: number, values: Record<string, unknown>) => {
     const part = result[index]!;
-    const providerOptions = isRecord(part.providerOptions)
-      ? part.providerOptions
-      : {};
-    const mcpjam = isRecord(providerOptions.mcpjam)
-      ? providerOptions.mcpjam
-      : {};
     result[index] = {
       ...part,
-      providerOptions: {
-        ...providerOptions,
-        mcpjam: { ...mcpjam, ...values },
-      },
+      providerOptions: mergeMcpjamMetadata(part.providerOptions, values),
     };
   };
   if (record) merge(0, { compaction: record });
@@ -201,64 +201,34 @@ export function attachUiMessageCompactionMetadata(
       return text.length > 0 ? [{ ...part, text }] : [];
     });
     if (!markerRemoved) return message;
+    const messageContent = strippedContent as Extract<
+      ModelMessage,
+      { role: "assistant" }
+    >["content"];
     if (!metadata) {
-      return {
-        ...message,
-        content: strippedContent as Extract<
-          ModelMessage,
-          { role: "assistant" }
-        >["content"],
-      };
+      return { ...message, content: messageContent };
     }
     if (strippedContent.length === 0) {
-      const messageOptions = isRecord(message.providerOptions)
-        ? message.providerOptions
-        : {};
-      const mcpjam = isRecord(messageOptions.mcpjam)
-        ? messageOptions.mcpjam
-        : {};
       return {
         ...message,
-        providerOptions: {
-          ...messageOptions,
-          mcpjam: {
-            ...mcpjam,
-            ...(metadata.compaction
-              ? { compaction: { ...metadata.compaction } }
-              : {}),
-            ...(metadata.usage ? { usage: { ...metadata.usage } } : {}),
-          },
-        },
-        content: strippedContent as Extract<
-          ModelMessage,
-          { role: "assistant" }
-        >["content"],
+        providerOptions: mergeMcpjamMetadata(message.providerOptions, {
+          ...(metadata.compaction
+            ? { compaction: { ...metadata.compaction } }
+            : {}),
+          ...(metadata.usage ? { usage: { ...metadata.usage } } : {}),
+        }) as Extract<ModelMessage, { role: "assistant" }>["providerOptions"],
+        content: messageContent,
       };
     }
     const attach = (index: number, values: Record<string, unknown>) => {
       const part: unknown = strippedContent[index];
       if (!isRecord(part) || part.type === "tool-approval-request") return;
-      const providerOptions = isRecord(part.providerOptions)
-        ? part.providerOptions
-        : {};
-      const providerMcpjam = isRecord(providerOptions.mcpjam)
-        ? providerOptions.mcpjam
-        : {};
       Object.assign(part, {
-        providerOptions: {
-          ...providerOptions,
-          mcpjam: { ...providerMcpjam, ...values },
-        },
+        providerOptions: mergeMcpjamMetadata(part.providerOptions, values),
       });
     };
     if (metadata.compaction) attach(0, { compaction: { ...metadata.compaction } });
     if (metadata.usage) attach(strippedContent.length - 1, { usage: metadata.usage });
-    return {
-      ...message,
-      content: strippedContent as Extract<
-        ModelMessage,
-        { role: "assistant" }
-      >["content"],
-    };
+    return { ...message, content: messageContent };
   });
 }

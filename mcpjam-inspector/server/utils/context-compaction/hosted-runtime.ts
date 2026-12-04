@@ -108,7 +108,6 @@ function createHostedTurnContextCompaction(args: {
   modelId: string;
   endpointPath: string;
   prepareMessages: (messages: ModelMessage[]) => ModelMessage[];
-  tools: readonly { name: string }[];
   extraHeaders?: Record<string, string>;
   extraBodyFields: Record<string, unknown>;
   scenarioId?: string;
@@ -172,41 +171,23 @@ export function createHostedTurnContextCompactionForOptions(args: {
   options: HostedTurnContextCompactionOptions;
   endpointPath: string;
   extraBodyFields: Record<string, unknown>;
-  tools: readonly { name: string }[];
   trace: { turnId: string; promptIndex: number };
   scrubMessages: (messages: ModelMessage[]) => ModelMessage[];
 }): HostedContextCompactionController {
+  const { tools, ...options } = args.options;
   return createHostedTurnContextCompaction({
-    options: {
-      contextWindowTokens: args.options.contextWindowTokens,
-      isGuest: args.options.isGuest,
-      hostedMode: args.options.hostedMode,
-      clientSuppliedHistory: args.options.clientSuppliedHistory,
-      turnAuthorization: args.options.turnAuthorization,
-    },
-    authHeader: args.options.authHeader,
-    projectId: args.options.projectId,
-    chatSessionId: args.options.chatSessionId,
-    modelId: args.options.modelId,
+    ...options,
+    options: args.options,
     endpointPath: args.endpointPath,
-    prepareMessages: (messages) =>
-      prepareHostedSummaryMessages({
-        messages,
-        scrub: args.scrubMessages,
-        modelId: args.options.modelId,
-        provider: args.options.provider,
-        tools: args.options.tools,
-        historyPresentation: args.options.historyPresentation,
-      }),
-    tools: args.tools,
-    extraHeaders: args.options.extraHeaders,
+    prepareMessages: (messages) => prepareHostedSummaryMessages({
+      ...options,
+      messages,
+      scrub: args.scrubMessages,
+      tools,
+    }),
     extraBodyFields: args.extraBodyFields,
-    scenarioId: args.options.scenarioId,
-    accessVersion: args.options.accessVersion,
-    sourceType: args.options.sourceType,
     trace: args.trace,
-    temperature: args.options.temperature,
-    signal: args.options.abortSignal,
+    signal: options.abortSignal,
   });
 }
 

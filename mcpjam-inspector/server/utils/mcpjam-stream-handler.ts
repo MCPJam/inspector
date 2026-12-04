@@ -2539,6 +2539,20 @@ function safelyEmitEngineError(
  * Process the SSE stream from Convex and extract content parts.
  * Forwards relevant chunks to the client while building up the message content.
  */
+export function writeClientStreamChunk(
+  writer: { write: (chunk: UIMessageChunk) => void },
+  chunk: UIMessageChunk,
+  onUserVisibleOutput?: () => void,
+): void {
+  writer.write(chunk);
+  if (
+    (chunk.type === "text-delta" && chunk.delta.length > 0) ||
+    chunk.type.startsWith("tool-")
+  ) {
+    onUserVisibleOutput?.();
+  }
+}
+
 async function processStream(
   body: ReadableStream<Uint8Array>,
   writer: StepContext["writer"],
@@ -2573,6 +2587,16 @@ async function processStream(
   loadRequired?: readonly string[],
   onUserVisibleOutput?: () => void,
 ): Promise<StreamResult> {
+  const streamWriter = writer;
+  writer = new Proxy(streamWriter, {
+    get(target, property, receiver) {
+      if (property === "write") {
+        return (chunk: UIMessageChunk) =>
+          writeClientStreamChunk(streamWriter, chunk, onUserVisibleOutput);
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  });
   const contentParts: PersistedAssistantPart[] = [];
   const toolInputErrors: string[] = [];
   const rejectedToolCalls: RejectedToolCall[] = [];
@@ -2586,10 +2610,6 @@ async function processStream(
   let finishChunk: UIMessageChunk | null = null;
   let firstChunkAt: number | undefined;
   const rejectedChunkTypes = new Set<string>();
-  const writeToClient = (chunk: UIMessageChunk) => {
-    writer.write(chunk);
-    onUserVisibleOutput?.();
-  };
 
   const flushText = () => {
     if (pendingText) {
@@ -2718,7 +2738,7 @@ async function processStream(
           flushReasoning();
           flushText();
           pendingTextMetadata = chunkProviderOptions(chunk);
-          writeToClient(chunk);
+          writer.write(chunk);
           break;
 
         case "text-delta":
@@ -2728,7 +2748,7 @@ async function processStream(
           if (chunk.delta) {
             safelyEmitLiveTextDelta(onLiveTextDelta, chunk.delta);
           }
-          writeToClient(chunk);
+          writer.write(chunk);
           if (chunk.delta) {
             writeTraceEvent(writer, {
               type: "text_delta",
@@ -2744,7 +2764,7 @@ async function processStream(
           pendingTextMetadata =
             chunkProviderOptions(chunk) ?? pendingTextMetadata;
           flushText();
-          writeToClient(chunk);
+          writer.write(chunk);
           break;
 
         case "reasoning-start":
@@ -2752,7 +2772,7 @@ async function processStream(
           flushReasoning();
           pendingReasoningId = chunk.id;
           pendingReasoningMetadata = chunkProviderOptions(chunk);
-          writeToClient(chunk);
+          writer.write(chunk);
           break;
 
         case "reasoning-delta":
@@ -2764,7 +2784,7 @@ async function processStream(
           pendingReasoningMetadata =
             chunkProviderOptions(chunk) ?? pendingReasoningMetadata;
           pendingReasoning += chunk.delta ?? "";
-          writeToClient(chunk);
+          writer.write(chunk);
           break;
 
         case "reasoning-end":
@@ -2775,7 +2795,7 @@ async function processStream(
           pendingReasoningMetadata =
             chunkProviderOptions(chunk) ?? pendingReasoningMetadata;
           flushReasoning();
-          writeToClient(chunk);
+          writer.write(chunk);
           break;
 
         case "tool-input-start":
@@ -2838,7 +2858,7 @@ async function processStream(
                   tools[chunk.toolName],
                 )
               : undefined;
-          writeToClient({
+          writer.write({
             ...chunk,
             toolCallId,
             ...(providerMetadata ? { providerMetadata } : {}),
@@ -2881,7 +2901,7 @@ async function processStream(
             ...(providerMetadata ? { providerOptions: providerMetadata } : {}),
           });
           hasToolCalls = true;
-          writeToClient({
+          writer.write({
             ...chunk,
             toolCallId,
             ...(providerMetadata ? { providerMetadata } : {}),
@@ -3025,7 +3045,7 @@ async function processStream(
           // Forward other chunks (step-start, etc.) — only ones the browser
           // can parse. One it can't would fail the whole turn.
           if (await clientAcceptsBackendChunk(chunk, rejectedChunkTypes)) {
-            writeToClient(chunk);
+            writer.write(chunk);
           }
       }
     }
@@ -5563,7 +5583,6 @@ export async function runChatEngineLoop(
       options,
       endpointPath: resolvedEndpointPath,
       extraBodyFields,
-      tools: toolDefs,
       trace: traceTurn,
       scrubMessages: (messages) =>
         scrubMessagesForBackend(

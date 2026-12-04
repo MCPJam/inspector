@@ -1963,6 +1963,7 @@ export async function streamChatTurn(
       providerKey: orgRuntime.providerKey,
       modelId,
       contextWindowTokens: prepare.modelDefinition.contextLength,
+      hostedMode: runtime.hostedMode,
       ...(prepare.routingSelection?.source === "org"
         ? { modelSelection: { ...prepare.routingSelection, source: "org" as const }, modelSelectionOrigin: prepare.routingSelectionOrigin }
         : {}),

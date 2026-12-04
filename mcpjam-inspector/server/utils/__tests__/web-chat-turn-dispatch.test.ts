@@ -489,6 +489,7 @@ describe("streamWebChatTurn model dispatch", () => {
     await streamWebChatTurn({
       ...turn,
       persist: { ...turn.persist, setupEnvironment: environment, setupConnectionPolicyIncomplete: true },
+      runtime: { ...turn.runtime, hostedMode: true },
     } as never);
     expect(handlers.hostedOrg).toHaveBeenCalledTimes(1);
     expect(handlers.mcpjamFree).not.toHaveBeenCalled();
@@ -500,6 +501,7 @@ describe("streamWebChatTurn model dispatch", () => {
     });
     expect(handlers.hostedOrg.mock.lastCall?.[0]).toMatchObject({
       maxSteps: 30,
+      hostedMode: true,
     });
     capture.mockRestore();
   });
