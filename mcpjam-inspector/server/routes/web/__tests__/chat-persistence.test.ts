@@ -38,7 +38,7 @@ vi.mock("../../../utils/v1-convex-token.js", () => ({
 }));
 import routes from "../chat-persistence.js";
 import { persistChatSessionToConvex } from "../../../utils/chat-ingestion.js";
-import { finishPendingPersist } from "../../../utils/completed-turn-finalization.js";
+import { finishPendingPersist, markRetainedTurnUnknownAfterPersistFailure } from "../../../utils/completed-turn-finalization.js";
 import { completedTurnPersistence } from "../../../services/completed-turn-persistence.js";
 import { createStoppedTurnRecovery } from "../../../../client/src/lib/stopped-turn-persistence.js";
 import { createPersistReceiptRecovery } from "../../../../client/src/lib/persist-receipt-recovery.js";
@@ -297,4 +297,53 @@ it("reauthorizes a hosted interrupted ingest and saves the same bytes after disc
   expect(saved).toEqual({ outcome: "saved", version: 2 });
   expect(new Set(bodies).size).toBe(1);
   expect(bodies).toHaveLength(4);
+});
+
+it.each([
+  { initialStatus: 401, status: 409, reply: { error: "VERSION_CONFLICT", currentVersion: 4 },
+    expected: { outcome: "conflict", currentVersion: 4 } },
+  { initialStatus: 503, status: 409, reply: { error: "VERSION_CONFLICT", currentVersion: 4 },
+    expected: { outcome: "conflict", currentVersion: 4, commitDisposition: "unknown" } },
+  { initialStatus: 200, status: 409, reply: { error: "VERSION_CONFLICT", currentVersion: 4 },
+    expected: { outcome: "conflict", currentVersion: 4, commitDisposition: "committed" } },
+  { initialStatus: 503, status: 403, reply: { error: "Denied" },
+    expected: { outcome: "failed", failureKind: "http_error", status: 403, commitDisposition: "unknown" } },
+  { initialStatus: 503, status: 200, reply: { skipped: true, version: 4 },
+    expected: { outcome: "skipped", version: 4, commitDisposition: "unknown" } },
+])("returns the authenticated $status after $initialStatus without a retry ticket", async ({
+  initialStatus, status, reply, expected,
+}) => {
+  vi.useFakeTimers();
+  mocks.hosted = true;
+  vi.stubEnv("HISTORY_PROVENANCE_SECRET", "fixture shared hosted signing key long enough");
+  const authHeaders: Array<string | null> = [];
+  vi.stubGlobal("fetch", vi.fn(async (_input: string, init: RequestInit) => {
+    const authorization = new Headers(init.headers).get("authorization");
+    authHeaders.push(authorization);
+    bodies.push(String(init.body));
+    return authorization === "Bearer fresh-actor"
+      ? Response.json(reply, { status })
+      : Response.json(initialStatus === 200 ? { version: 3 } : { error: "Unavailable with original authority" }, { status: initialStatus });
+  }));
+
+  const pending = persistChatSessionToConvex({
+    chatSessionId: "chat", modelId: "model", modelSource: "mcpjam", origin: "playground", startedAt: 1,
+    projectId: "project", authHeader: "Bearer expired", retryOwner: { subject: "actor", projectId: "project" },
+    refreshInterruptedAuthorization: async () => "Bearer fresh-actor",
+    requireTraceReceipt: initialStatus === 200,
+    turnTrace: { turnId: "stopped-hosted", finishReason: "interrupted", spans: [], modelId: "model", promptIndex: 0, startedAt: 1, endedAt: 2 },
+    sessionMessages: [{ role: "user", content: "write a note" }],
+  });
+  await vi.advanceTimersByTimeAsync(2_000);
+  const outcome = await pending;
+  expect(outcome).toEqual(expected);
+  expect(authHeaders).toEqual([
+    ...Array(initialStatus === 401 ? 1 : 3).fill("Bearer expired"),
+    "Bearer fresh-actor",
+  ]);
+  expect(new Set(bodies).size).toBe(1);
+
+  const markUnknown = vi.fn(async () => {});
+  await markRetainedTurnUnknownAfterPersistFailure(outcome, markUnknown, vi.fn());
+  expect(markUnknown).toHaveBeenCalledOnce();
 });

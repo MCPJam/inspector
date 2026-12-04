@@ -73,18 +73,20 @@ export type PersistChatFailureKind =
  * mode was silent, which is how hosted turns went missing without anyone —
  * user, client, or log — being told.
  */
+type PossibleIngestCommit = "committed" | "unknown";
+
 export type PersistChatOutcome =
   | { outcome: "saved"; version: number; sessionDocId?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
   /** The backend recognized this exact turnId as already applied. As good as saved. */
   | { outcome: "duplicate"; version: number; sessionDocId?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
   /** Legacy count-based replay skip (old backend, or a payload with no turnId). */
-  | { outcome: "skipped"; version?: number; sessionDocId?: string }
-  | { outcome: "conflict"; currentVersion?: number }
+  | { outcome: "skipped"; version?: number; sessionDocId?: string; commitDisposition?: PossibleIngestCommit }
+  | { outcome: "conflict"; currentVersion?: number; commitDisposition?: PossibleIngestCommit }
   | {
       outcome: "failed";
       failureKind: PersistChatFailureKind;
       status?: number;
-      commitDisposition?: "committed" | "unknown" | "not-committed";
+      commitDisposition?: PossibleIngestCommit | "not-committed";
       retryHandle?: string;
       retryProjectId?: string;
     }
@@ -729,7 +731,7 @@ type IngestAttemptResult =
       kind: "transient";
       failureKind: PersistChatFailureKind;
       status?: number;
-      commitDisposition?: "committed" | "unknown";
+      commitDisposition?: PossibleIngestCommit;
       preview?: string;
       error?: Error;
     };
@@ -936,23 +938,35 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
       commitDisposition: "not-committed",
     };
   }
+  const refreshInterruptedAuthorization = options.turnTrace?.finishReason === "interrupted" &&
+    options.refreshInterruptedAuthorization;
   const retain = async (outcome: PersistChatOutcome): Promise<PersistChatOutcome> => {
     if (outcome.outcome !== "failed" || !options.retryOwner || !options.turnTrace?.turnId) return outcome;
     if (!retryableIngest(outcome)) return outcome;
-    if (options.refreshInterruptedAuthorization && options.turnTrace.finishReason === "interrupted") {
+    if (refreshInterruptedAuthorization) {
       // A hosted browser's generation fetch is gone. Reauthorize the same owner
       // and replay only the already scrubbed, idempotent ingest on this replica.
       try {
-        const authorization = await options.refreshInterruptedAuthorization();
+        const authorization = await refreshInterruptedAuthorization();
         const retry = await attemptChatIngest(
           `${convexUrl}/ingest-chat`, { ...ingestHeaders, authorization }, body, perAttemptTimeoutMs,
         );
-        if (retry.kind === "settled" &&
-            (retry.outcome.outcome === "saved" || retry.outcome.outcome === "duplicate")) {
-          return retry.outcome;
-        }
-        if (retry.kind === "transient" && retry.commitDisposition === "committed") {
-          outcome = { ...outcome, commitDisposition: "committed" };
+        const earlierCommit = outcome.commitDisposition === "not-committed" ? undefined : outcome.commitDisposition;
+        if (retry.kind === "settled") {
+          const final = retry.outcome;
+          if (final.outcome === "saved" || final.outcome === "duplicate" || final.outcome === "not-attempted") return final;
+          // A refusal only settles this attempt. A prior transport failure
+          // can still have committed the transcript before losing its reply.
+          const settled = earlierCommit ? { ...final, commitDisposition: earlierCommit } : final;
+          if (settled.outcome !== "failed" || !retryableIngest(settled)) return settled;
+          outcome = settled;
+        } else {
+          outcome = {
+            outcome: "failed",
+            failureKind: retry.failureKind,
+            status: retry.status,
+            commitDisposition: retry.commitDisposition === "committed" ? "committed" : earlierCommit ?? "unknown",
+          };
         }
       } catch (error) {
         logger.warn("[chat-session-persistence] Interrupted save authorization unavailable", {
@@ -1021,7 +1035,7 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
     preview?: string;
     error?: Error;
   } = { failureKind: "exception" };
-  let commitDisposition: "committed" | "unknown" | undefined;
+  let commitDisposition: PossibleIngestCommit | undefined;
 
   for (let attempt = 0; ; attempt += 1) {
     const remainingMs = deadline - Date.now();
@@ -1072,8 +1086,12 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
       if (
         commitDisposition &&
         outcome.outcome !== "saved" &&
-        outcome.outcome !== "duplicate"
+        outcome.outcome !== "duplicate" &&
+        outcome.outcome !== "not-attempted"
       ) {
+        if (refreshInterruptedAuthorization) {
+          return retain({ ...outcome, commitDisposition });
+        }
         return retain({
           outcome: "failed",
           failureKind:
@@ -1093,7 +1111,7 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
       return retain(outcome);
     }
 
-    if (options.requireTraceReceipt || options.harnessSessionCommit) {
+    if (options.requireTraceReceipt || options.harnessSessionCommit || refreshInterruptedAuthorization) {
       commitDisposition =
         result.commitDisposition === "committed"
           ? "committed"
