@@ -21,6 +21,7 @@ import type { ModelMessage } from "@ai-sdk/provider-utils";
 import { z } from "zod/v4";
 import type { RunAssistantTurnOptions } from "../../assistant-turn.js";
 import {
+  ApiFormCommitUnconfirmedError,
   claimHarnessSessionState,
   releaseHarnessSessionState,
 } from "../harness-session-state.js";
@@ -839,7 +840,8 @@ describe("runHarnessTurn hosted resume", () => {
     });
   });
 
-  it.skipIf(!process.env.MCPJAM_CODEX_BIN)("commits a form checkpoint while continuing the native Codex approval", async () => {
+  it.skipIf(!process.env.MCPJAM_CODEX_BIN).each([true, false])(
+    "keeps the native Codex bridge after a form checkpoint (commit acknowledged: %s)", async (acknowledged) => {
     const codexBin = process.env.MCPJAM_CODEX_BIN;
     if (!codexBin) throw new Error("Missing pinned Codex executable");
     const dir = await mkdtemp(join(tmpdir(), "hosted-codex-api-form-"));
@@ -919,6 +921,7 @@ describe("runHarnessTurn hosted resume", () => {
       commit.mockImplementationOnce(async (args) => {
         requestAbort.abort();
         expect(args.signal?.aborted).toBe(false);
+        if (!acknowledged) throw new ApiFormCommitUnconfirmedError();
         return true;
       });
       await runHarnessTurn({

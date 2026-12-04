@@ -5170,10 +5170,7 @@ export async function runHarnessTurn(
             suspendedState = form.continueState;
             effectiveAbortSignal.throwIfAborted();
             if (credentialCleanupError) throw credentialCleanupError;
-            if (!continuity || managedHandoffUncommitted) {
-              throw new Error("The runtime could not commit this form pause. Start a new turn.");
-            }
-            const ok = continuity.laneId && await commitApiFormSuspension(form, {
+            const ok = !managedHandoffUncommitted && continuity?.laneId && await commitApiFormSuspension(form, {
               owner: continuity.owner,
               leaseId: continuity.leaseId,
               expectedStateVersion: continuity.stateVersion,
@@ -5183,12 +5180,7 @@ export async function runHarnessTurn(
               bearer: await currentAuthorization(),
               signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
             }, (state) => org.commitState(approvalPolicyStamp ? stampNativeForwardingPolicy(state, approvalPolicyStamp) : state));
-            if (!ok) {
-              await destroySuspension();
-              suspendedState = undefined;
-              await releaseHarnessLease?.();
-              throw new Error("The runtime could not commit this form pause. Start a new turn.");
-            }
+            if (!ok) throw new Error("The runtime could not commit this form pause. Start a new turn.");
             localStateCommitted = true;
             retainLocalState = true;
           } else if (!managedHandoffUncommitted && continuity && !aborted && !runSucceeded && !credentialCleanupError && session.hasUnfinishedTurn()) {
@@ -5278,8 +5270,6 @@ export async function runHarnessTurn(
           // stop()/destroy() threw → no resume payload to commit. Drop any
           // half-built commit and retain the lane if dispatch cannot be ruled out.
           capturedHarnessCommit = undefined;
-          // The backend may have committed the pause before we lost its
-          // response. Keep the bridge and let the durable lease settle.
           if (finalizeErr instanceof ApiFormCommitUnconfirmedError) {
             retainLocalState = true;
             throw finalizeErr;
@@ -5702,7 +5692,7 @@ export async function runHarnessTurn(
     // blocked with "Another turn is already running" until the lease TTL. This runs
     // on BOTH stream paths (UI onFinish + inline finally). Idempotent, and a no-op
     // on non-continuity turns (releaseHarnessLease is undefined).
-    if ((!sessionEstablished || (discardLocalState && !localStateCommitted)) &&
+    if ((!sessionEstablished || (discardLocalState && !retainLocalState && !localStateCommitted)) &&
       (!localInterruptedRetry || !mustRetainHarnessLease(true)) && !mustRetainHarnessLease()) {
       await releaseHarnessLease?.();
     }

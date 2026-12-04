@@ -570,6 +570,7 @@ export async function markUncommittedHarnessLaneUnknown(args: {
   }
 }
 
+/** The backend may have committed the pause before losing the response. */
 export class ApiFormCommitUnconfirmedError extends Error {
   constructor() {
     super("The runtime could not confirm the form pause. Read the turn's inputs.");
