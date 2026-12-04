@@ -24,6 +24,21 @@ interface CacheFixtureOptions {
   templatePageScopes?: unknown[];
   /** Answer a read of an unknown resource with `{ contents: [] }`. */
   emptyContentsForMissing?: boolean;
+  /** List this one resource template. */
+  template?: string;
+  /** Answer every `resources/templates/list` page with the same cursor. */
+  templatesCursorLoop?: boolean;
+  /** Serve these `resources/templates/list` pages in request order. */
+  templatePages?: Array<{ templates: string[]; nextCursor?: unknown }>;
+  /**
+   * Serve `resources/templates/list` pages by the cursor the request sends
+   * (`""` for none), so a page is only reached by following its cursor.
+   */
+  templatePagesByCursor?: Record<string, { templates: string[]; nextCursor?: string }>;
+  /** Answer `resources/templates/list` with this JSON-RPC error code. */
+  templatesErrorCode?: number;
+  /** Answer a read of an unknown resource with one text content. */
+  contentsForMissing?: boolean;
   missingResourceStatus?: number;
   missingResourceCode?: number;
   /**
@@ -52,6 +67,7 @@ const LISTED_RESOURCE = "test://greeting";
  * framework will emit on request.
  */
 async function serveCacheFixture(options: CacheFixtureOptions) {
+  let templatePagesServed = 0;
   const hintFor = (method: string) => {
     const override = options.hints?.[method];
     const out: Record<string, unknown> = {};
@@ -149,7 +165,53 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
               },
             });
           }
-          return ok({ resourceTemplates: [] });
+          if (options.templatesCursorLoop) {
+            return ok({ resourceTemplates: [], nextCursor: "again" });
+          }
+          if (options.templatesErrorCode !== undefined) {
+            return send({
+              jsonrpc: "2.0",
+              id,
+              error: { code: options.templatesErrorCode, message: "templates" },
+            });
+          }
+          if (options.templatePagesByCursor) {
+            const cursor = typeof params?.cursor === "string" ? params.cursor : "";
+            const page = options.templatePagesByCursor[cursor];
+            if (!page) {
+              return send({
+                jsonrpc: "2.0",
+                id,
+                error: { code: -32602, message: `Unknown cursor: ${cursor}` },
+              });
+            }
+            return ok({
+              resourceTemplates: page.templates.map((uriTemplate) => ({
+                uriTemplate,
+                name: uriTemplate,
+              })),
+              ...(page.nextCursor !== undefined
+                ? { nextCursor: page.nextCursor }
+                : {}),
+            });
+          }
+          if (options.templatePages) {
+            const page = options.templatePages[templatePagesServed++];
+            return ok({
+              resourceTemplates: (page?.templates ?? []).map((uriTemplate) => ({
+                uriTemplate,
+                name: uriTemplate,
+              })),
+              ...(page?.nextCursor !== undefined
+                ? { nextCursor: page.nextCursor }
+                : {}),
+            });
+          }
+          return ok({
+            resourceTemplates: options.template
+              ? [{ uriTemplate: options.template, name: "template" }]
+              : [],
+          });
         }
         case "resources/read": {
           const uri = params?.uri ?? "";
@@ -160,6 +222,11 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
           }
           if (options.emptyContentsForMissing) {
             return ok({ contents: [] });
+          }
+          if (options.contentsForMissing) {
+            return ok({
+              contents: [{ uri, mimeType: "text/plain", text: `from ${uri}` }],
+            });
           }
           return send(
             {
@@ -485,6 +552,194 @@ describe("modern-resource-not-found-invalid-params", () => {
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain(
       "expected in-band JSON-RPC code -32602",
+    );
+  });
+});
+
+describe("a made-up resource URI a listed template can match", () => {
+  const CHECKS: MCPCheckId[] = [
+    "modern-resource-not-found-invalid-params",
+    "modern-resource-read-no-empty-contents",
+  ];
+  const verdicts = (checks: MCPCheckResult[]) =>
+    CHECKS.map((id) => {
+      const check = byId(checks, id);
+      return [id, check.status, check.skipReason];
+    });
+
+  it("could not run either check when a catch-all template serves the URI", async () => {
+    // `{+uri}` matches every URI, so the probe's made-up URI may name a
+    // resource that exists: the answer proves nothing about a missing one.
+    const result = await run(
+      { template: "{+uri}", contentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+    );
+    expect(
+      byId(result.checks, CHECKS[0]!).error?.message,
+    ).toContain("{+uri}");
+  });
+
+  it("could not run either check on an empty result through a catch-all", async () => {
+    const result = await run(
+      { template: "{+uri}", emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+    );
+  });
+
+  it("still grades an error the server answers through a catch-all", async () => {
+    // The server itself called the URI missing, so the rule applies.
+    const result = await run(
+      { template: "{+uri}", missingResourceCode: -32002 },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual([
+      ["modern-resource-not-found-invalid-params", "failed", undefined],
+      ["modern-resource-read-no-empty-contents", "passed", undefined],
+    ]);
+  });
+
+  it("matches a template with many adjacent expressions without stalling", async () => {
+    // Twenty-five expressions then a slash: the made-up URI has no trailing
+    // slash, so it cannot match, and the check grades the read as usual.
+    const template = `${Array.from({ length: 25 }, (_, i) => `{v${i}}`).join("")}/`;
+    const startedAt = Date.now();
+    const result = await run(
+      { template, emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "failed", undefined]),
+    );
+  });
+
+  it("could not run when the template listing never reached its last page", async () => {
+    // A template on an unread page may serve the made-up URI.
+    const result = await run(
+      { templatesCursorLoop: true, emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+    );
+    expect(byId(result.checks, CHECKS[0]!).error?.message).toContain(
+      "could not be read to the end",
+    );
+  });
+
+  it("reads past a repeated cursor to the last page", async () => {
+    // Cursors are opaque and may repeat: the listing ends on the third page
+    // with no template that can match, so the empty result is graded.
+    const result = await run(
+      {
+        templatePages: [
+          { templates: [], nextCursor: "same" },
+          { templates: [], nextCursor: "same" },
+          { templates: ["test://items/{id}"] },
+        ],
+        emptyContentsForMissing: true,
+      },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "failed", undefined]),
+    );
+  });
+
+  it.each([
+    ["a number", 42],
+    ["an object", { page: 2 }],
+  ])(
+    "could not run when the template page's nextCursor is %s",
+    async (_label, nextCursor) => {
+      // A cursor that is present but not a string may point to a page that
+      // was never read, so the listing is not known to be complete.
+      const result = await run(
+        {
+          templatePages: [{ templates: ["test://items/{id}"], nextCursor }],
+          emptyContentsForMissing: true,
+        },
+        CHECKS,
+      );
+      expect(verdicts(result.checks)).toEqual(
+        CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+      );
+    },
+  );
+
+  it("ends the listing on a null nextCursor", async () => {
+    const result = await run(
+      {
+        templatePages: [{ templates: ["test://items/{id}"], nextCursor: null }],
+        emptyContentsForMissing: true,
+      },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "failed", undefined]),
+    );
+  });
+
+  it("finds a catch-all on a later page, also beside a client listing", async () => {
+    // `tools-list` makes the run connect a client, whose own template
+    // listing reads only the first page.
+    const result = await run(
+      {
+        // Page one answers every request without a cursor; the catch-all is
+        // only reached by sending the cursor page one hands out.
+        templatePagesByCursor: {
+          "": { templates: ["test://items/{id}"], nextCursor: "p2" },
+          p2: { templates: ["{+uri}"] },
+        },
+        emptyContentsForMissing: true,
+      },
+      [...CHECKS, "tools-list"],
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+    );
+    // Could not run because the catch-all on page two was found, not because
+    // the listing was left unread.
+    for (const id of CHECKS) {
+      expect(byId(result.checks, id).details).toMatchObject({
+        matchingTemplate: "{+uri}",
+      });
+    }
+  });
+
+  it("could not run when the first template page is an internal error", async () => {
+    const result = await run(
+      { templatesErrorCode: -32603, emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+    );
+  });
+
+  it("grades the read when the server has no templates (-32601)", async () => {
+    const result = await run(
+      { templatesErrorCode: -32601, emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "failed", undefined]),
+    );
+  });
+
+  it("still fails an empty result when the template cannot match the URI", async () => {
+    const result = await run(
+      { template: "test://items/{id}", emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "failed", undefined]),
     );
   });
 });

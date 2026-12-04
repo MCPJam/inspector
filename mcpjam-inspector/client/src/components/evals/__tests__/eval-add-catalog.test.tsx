@@ -45,7 +45,9 @@ it("keeps the historical Prompt and Interact menu with the Paper action styling"
     EVAL_ADD_CATALOG.filter((entry) => entry.choice.kind === "step").map(
       (entry) => entry.label,
     ),
-  ).toEqual(["User prompt", "Interact", "Call tool"]);
+  ).toEqual(["User prompt", "Interact", "Call tool", "Agent step"]);
+  // The Agent step is in the catalog, but only the steps editor offers it.
+  expect(screen.queryByTestId("add-step-item-agent")).toBeNull();
   for (const key of ["prompt", "interact"]) {
     const item = screen.getByTestId(`add-step-item-${key}`);
     expect(actions).toContainElement(item);
@@ -54,8 +56,8 @@ it("keeps the historical Prompt and Interact menu with the Paper action styling"
   }
 });
 it("covers every predicate, widget assertion and action once, each with an icon", () => {
-  expect(EVAL_ADD_CATALOG).toHaveLength(46);
-  expect(new Set(EVAL_ADD_CATALOG.map((e) => e.key)).size).toBe(46);
+  expect(EVAL_ADD_CATALOG).toHaveLength(49);
+  expect(new Set(EVAL_ADD_CATALOG.map((e) => e.key)).size).toBe(49);
   expect(
     EVAL_ADD_CATALOG.filter((e) => e.choice.kind === "check")
       .map((e) => e.key)
@@ -76,7 +78,7 @@ it("covers every predicate, widget assertion and action once, each with an icon"
   );
   for (const entry of EVAL_ADD_CATALOG) expect(entry.Icon).toBeTruthy();
   expect(EVAL_ADD_CATALOG.filter((e) => e.scope === "whole-run")).toHaveLength(
-    20,
+    22,
   );
   for (const entry of EVAL_ADD_CATALOG.filter((e) => e.advisory)) {
     if (entry.choice.kind === "check")

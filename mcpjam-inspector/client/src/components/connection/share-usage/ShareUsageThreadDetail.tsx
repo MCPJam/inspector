@@ -11,13 +11,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { AlertTriangle, Loader2, Share2 } from "lucide-react";
+import { AlertTriangle, Gavel, Loader2, RotateCcw, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
 import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { modelDefinitionForId } from "@/lib/model-definition-for-id";
 import { useHostSnapshotForSession } from "@/hooks/use-host-snapshot";
+import { hostSnapshotFromStyle } from "@/lib/host-snapshot";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { hydrateMessageTimestamps } from "@mcpjam/chat-ui";
 import { artifactStableKey, fetchArtifact } from "@/lib/artifact-urls";
@@ -28,6 +29,7 @@ import {
   type TraceWidgetSnapshot,
 } from "@/components/evals/trace-viewer-adapter";
 import { TraceViewer } from "@/components/evals/trace-viewer";
+import { turnEventsFromTurnTraces } from "@/components/evals/trace-turn-event";
 import { BrowserArtifactsView } from "@/components/evals/browser-artifacts-view";
 import { hasReplayArtifacts } from "@/components/evals/browser-step-replay";
 import {
@@ -48,120 +50,78 @@ import {
   useSessionBrowserArtifacts,
 } from "@/hooks/useSharedChatThreads";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { ErrorCard } from "@/components/ui/error-card";
 import { SessionScoredTranscript } from "@/components/connection/share-usage/session-scored-transcript";
 import { SessionFeedbackMark } from "@/components/connection/share-usage/session-feedback-mark";
 import { SessionClientModelChip } from "@/components/connection/share-usage/session-client-model";
 import { SessionAnalyzeNowButton } from "@/components/connection/share-usage/session-analyze-now";
 import { ConvertPromotableSessionDialog } from "@/components/chat-v2/history/convert-promotable-session-dialog";
 import { navigateToPromotedTestCase } from "@/components/chat-v2/shared/promote-to-eval-navigation";
-import { useAction } from "convex/react";
-import { Gavel, RotateCcw } from "lucide-react";
 import { JudgeVerdictCard } from "@/components/shared/session-quality/judge-presentation";
 import {
+  SwarmSessionAttemptFailure,
   SwarmSessionNotRun,
   threadNeverRan,
 } from "@/components/swarms/swarm-session-not-run";
 import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
+import {
+  useSwarmJudgeAutomaticPolicy,
+  useSwarmJudgeRequest,
+} from "./use-swarm-judge";
+
+export { isNotGradeableSwarmSessionError } from "./use-swarm-judge";
 
 const EMPTY_SPANS: EvalTraceSpan[] = [];
 
 /**
  * Goal-completion judge section for SWARM sessions — auto-runs on open when
- * no verdict exists yet. States: pending/running → judging placeholder;
+ * the saved run policy allows it and no verdict exists yet. States:
+ * pending/running → judging placeholder;
  * completed → shared JudgeVerdictCard + Re-judge; failed → "Judge unavailable"
- * + Retry. A session that is not yet gradeable (no succeeded attempt) is a
- * skip, not a failure: no toast, no stuck spinner. Calls
- * `requestSwarmSessionJudge` (sessionId only) and refreshes via the reactive
- * thread subscription.
+ * + Retry. A session that is not gradeable is a skip, not a failure: no toast,
+ * no stuck spinner. Automatic grading uses the
+ * non-forcing action; explicit Grade/Re-grade uses `requestSwarmSessionJudge`.
+ * The reactive thread subscription refreshes the score.
  */
-export function isNotGradeableSwarmSessionError(err: unknown): boolean {
-  const data =
-    err && typeof err === "object" && "data" in err
-      ? (err as { data?: unknown }).data
-      : undefined;
-  const fromData = typeof data === "string" ? data : "";
-  const fromMessage = err instanceof Error ? err.message : "";
-  return (
-    fromData.includes("not a gradeable swarm session") ||
-    fromMessage.includes("not a gradeable swarm session")
-  );
-}
-
 export function SwarmJudgeSection({
   threadId,
   goalScore,
+  automatic,
 }: {
   threadId: string;
   goalScore?: SharedChatThread["goalScore"];
+  automatic?: boolean;
 }) {
-  const requestJudge = useAction(
-    "swarmJudge:requestSwarmSessionJudge" as never,
-  ) as unknown as (args: { sessionId: string }) => Promise<unknown>;
-  const [requesting, setRequesting] = useState(false);
-  const [notGradeable, setNotGradeable] = useState(false);
-  const [requestError, setRequestError] = useState<string | null>(null);
-  const autoAttemptedRef = useRef(false);
-  // The session the UI is currently showing. A judge request that resolves
-  // after the reader moved on must not write over the new session's state.
-  const activeThreadRef = useRef(threadId);
-  activeThreadRef.current = threadId;
-  // Matching on the session id alone is not enough. A reader who leaves this
-  // session and comes back starts a SECOND request for the same id, and the
-  // first one — still in flight — would pass an id-only staleness check and
-  // overwrite the newer request's state. Each request also carries a serial,
-  // so only the most recent one may write.
-  const requestSerialRef = useRef(0);
+  const {
+    requesting,
+    manualRequestPending,
+    notGradeable,
+    requestError,
+    rerun,
+    retry,
+  } =
+    useSwarmJudgeRequest({ threadId, goalScore, automatic });
 
-  const rerun = useCallback(
-    async ({ silent = false }: { silent?: boolean } = {}) => {
-      const requestedFor = threadId;
-      const serial = ++requestSerialRef.current;
-      const isStale = () =>
-        activeThreadRef.current !== requestedFor ||
-        requestSerialRef.current !== serial;
-      setRequesting(true);
-      setRequestError(null);
-      try {
-        const result = await requestJudge({ sessionId: requestedFor });
-        if (isStale()) return;
-        // Current backend returns null for an honest skip. Older deploys
-        // still throw; both mean the same thing.
-        setNotGradeable(result == null);
-      } catch (err) {
-        if (isStale()) return;
-        if (isNotGradeableSwarmSessionError(err)) {
-          setNotGradeable(true);
-          return;
-        }
-        setNotGradeable(false);
-        const message =
-          err instanceof Error ? err.message : "Failed to run the judge";
-        setRequestError(message);
-        if (!silent) {
-          toast.error(message);
-        }
-      } finally {
-        if (!isStale()) setRequesting(false);
-      }
-    },
-    [requestJudge, threadId],
+  const judging = goalScore?.status === "running" || (requesting && !goalScore);
+  const notGradeableNotice = (
+    <div
+      role="status"
+      className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs text-muted-foreground"
+    >
+      <Gavel className="size-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">This session isn’t ready for grading.</span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="ml-auto shrink-0 rounded-xl"
+        onClick={() => void retry()}
+      >
+        <RotateCcw className="mr-1.5 size-3.5" />
+        Retry
+      </Button>
+    </div>
   );
-
-  useEffect(() => {
-    autoAttemptedRef.current = false;
-    setNotGradeable(false);
-    setRequestError(null);
-    // A request for the previous session is abandoned, not awaited.
-    setRequesting(false);
-  }, [threadId]);
-
-  useEffect(() => {
-    if (goalScore || autoAttemptedRef.current) return;
-    autoAttemptedRef.current = true;
-    void rerun({ silent: true });
-  }, [goalScore, rerun]);
-
-  const judging = requesting || goalScore?.status === "running";
 
   return (
     <div className="shrink-0 space-y-1.5 px-4 pt-2">
@@ -171,45 +131,20 @@ export function SwarmJudgeSection({
           Judging against the journey goal…
         </div>
       ) : !goalScore && notGradeable ? (
-        <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs text-muted-foreground">
-          <Gavel className="size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">
-            Not ready to judge — this session has no succeeded attempt yet.
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="ml-auto shrink-0 rounded-xl"
-            onClick={() => void rerun()}
-          >
-            <RotateCcw className="mr-1.5 size-3.5" />
-            Retry
-          </Button>
-        </div>
+        notGradeableNotice
       ) : !goalScore && requestError ? (
-        <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs">
-          <Gavel
-            className="size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden
-          />
-          <span className="font-medium uppercase tracking-wide text-muted-foreground">
-            Judge unavailable
-          </span>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">
-            {requestError}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="ml-auto shrink-0 rounded-xl"
-            onClick={() => void rerun()}
-          >
-            <RotateCcw className="mr-1.5 size-3.5" />
-            Retry
-          </Button>
-        </div>
+        <ErrorCard error={requestError} onRetry={() => void retry()} />
+      ) : !goalScore && automatic !== true ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="rounded-xl"
+          onClick={() => void rerun()}
+        >
+          <Gavel className="mr-1.5 size-3.5" />
+          Grade
+        </Button>
       ) : goalScore &&
         goalScore.status === "completed" &&
         typeof goalScore.score === "number" &&
@@ -233,12 +168,13 @@ export function SwarmJudgeSection({
             size="sm"
             className="shrink-0 rounded-xl"
             onClick={() => void rerun()}
+            disabled={requesting || manualRequestPending}
             title="Re-run the judge on this session"
           >
             <RotateCcw className="size-3.5" />
           </Button>
         </div>
-      ) : goalScore?.status === "failed" ? (
+      ) : goalScore?.status === "failed" && !requestError ? (
         <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs">
           <Gavel
             className="size-3.5 shrink-0 text-muted-foreground"
@@ -247,23 +183,26 @@ export function SwarmJudgeSection({
           <span className="font-medium uppercase tracking-wide text-muted-foreground">
             Judge unavailable
           </span>
-          {goalScore.error ? (
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              {goalScore.error}
-            </span>
-          ) : null}
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            Couldn't grade this session. Retry.
+          </span>
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="ml-auto shrink-0 rounded-xl"
             onClick={() => void rerun()}
+            disabled={manualRequestPending}
           >
             <RotateCcw className="mr-1.5 size-3.5" />
             Retry
           </Button>
         </div>
       ) : null}
+      {goalScore && requestError ? (
+        <ErrorCard error={requestError} onRetry={() => void retry()} />
+      ) : null}
+      {goalScore && notGradeable ? notGradeableNotice : null}
     </div>
   );
 }
@@ -277,7 +216,7 @@ interface ShareUsageThreadDetailProps {
    */
   sessionLink?: string;
   /**
-   * Enables the "Promote to test case" affordance.
+   * Enables the "Save as test case" affordance.
    *
    * Supplied by surfaces that know the two things a `SharedChatThread` cannot
    * tell us: which project the session belongs to, and whether the viewer is
@@ -313,6 +252,12 @@ interface ShareUsageThreadDetailProps {
    * chrome — the Evaluate inspect sheet is the one caller today.
    */
   hideHeader?: boolean;
+  hideInternalScreenshotCalls?: boolean;
+  /**
+   * The host style to show the chat in when the session saved no host
+   * configuration, as a Playground chat doesn't.
+   */
+  fallbackHostStyle?: string;
 }
 
 /**
@@ -345,12 +290,20 @@ export function ShareUsageThreadDetail({
   promote,
   fadeScrollEdges = false,
   hideHeader = false,
+  hideInternalScreenshotCalls = false,
+  fallbackHostStyle,
 }: ShareUsageThreadDetailProps) {
-  const host = useHostSnapshotForSession(threadId);
+  const savedHost = useHostSnapshotForSession(threadId);
+  const fallbackHost = savedHost.status === "unavailable" ? hostSnapshotFromStyle(fallbackHostStyle) : null;
+  const host = fallbackHost ? { status: "ready" as const, snapshot: fallbackHost } : savedHost;
   const { thread } = useSharedChatThread({
     threadId,
     includeRecordedContext: true,
   });
+  const automaticPolicy = useSwarmJudgeAutomaticPolicy(
+    thread?.sourceType === "swarm" && thread.journeyRunId ? threadId : null,
+  );
+  const automaticJudge = automaticPolicy === "enabled";
   const { snapshots } = useSharedChatWidgetSnapshots({ threadId });
   const { traces: turnTraces } = useSharedChatTurnTraces({ threadId });
   const requestPayloads = useRequestPayloads(threadId, turnTraces);
@@ -523,6 +476,7 @@ export function ShareUsageThreadDetail({
   // artifacts ride the envelope so the Raw view includes them.
   const traceEnvelope: TraceEnvelope | null = useMemo(() => {
     if (!messages) return null;
+    const turnEvents = turnEventsFromTurnTraces(turnTraces);
     return {
       ...(thread?.recordedContext
         ? { recordedContext: thread.recordedContext }
@@ -538,9 +492,11 @@ export function ShareUsageThreadDetail({
         ? { browserInteractionSteps: interactionSteps }
         : {}),
       ...(replayUrl ? { videoUrl: replayUrl } : {}),
+      ...(turnEvents.length > 0 ? { turnEvents } : {}),
     };
   }, [
     messages,
+    turnTraces,
     thread?.recordedContext,
     widgetSnapshots,
     hydratedSpans,
@@ -554,15 +510,27 @@ export function ShareUsageThreadDetail({
   const adaptedTrace = useMemo(() => {
     if (!messages) return null;
     const adapted = adaptTraceToUiMessages({
-      trace: { messages: messages as any, widgetSnapshots },
+      trace: {
+        messages: messages as any,
+        widgetSnapshots,
+        spans: hydratedSpans,
+      },
       toolResultDisplay:
         thread?.sourceType === "scenario" ? "attached-to-tool" : "sibling-text",
+      hideInternalScreenshotCalls,
     });
     return {
       ...adapted,
       messages: hydrateMessageTimestamps(adapted.messages, turnTraces),
     };
-  }, [messages, thread?.sourceType, turnTraces, widgetSnapshots]);
+  }, [
+    messages,
+    thread?.sourceType,
+    turnTraces,
+    widgetSnapshots,
+    hydratedSpans,
+    hideInternalScreenshotCalls,
+  ]);
 
   const resolvedModel = useMemo(
     () => modelDefinitionForId(thread?.modelId),
@@ -618,7 +586,7 @@ export function ShareUsageThreadDetail({
         return null;
       case "pending":
       case "running":
-        return "This session is still running. It can be promoted once the run finishes.";
+        return "This session is still running. It can be saved as a test case once the run finishes.";
       case "rate_limited":
         return "This session's run stopped on a rate limit, so the conversation is incomplete. Only sessions from runs that finished can become test cases.";
       case "failed":
@@ -630,12 +598,12 @@ export function ShareUsageThreadDetail({
         // session at once. Without this line the only symptom is a trickle of
         // one-off "unknown outcome" tickets that each look like bad data.
         warnMissingRunAttemptStatusOnce();
-        return "This session's run outcome is unknown, so it cannot be promoted to a test case.";
+        return "This session's run outcome is unknown, so it can't be saved as a test case. Open a session from a run that finished.";
       default:
         // `null` (an attempt the backend could not identify) and any status
         // this client has not learned yet. A property of the session, so no
         // warning.
-        return "This session's run outcome is unknown, so it cannot be promoted to a test case.";
+        return "This session's run outcome is unknown, so it can't be saved as a test case. Open a session from a run that finished.";
     }
   }, [canPromoteThread, thread?.sourceType, thread?.runAttemptStatus]);
 
@@ -726,7 +694,11 @@ export function ShareUsageThreadDetail({
       }
       return (
         <div className="flex h-full flex-col">
-          <SwarmJudgeSection threadId={threadId} goalScore={thread.goalScore} />
+          <SwarmJudgeSection
+            threadId={threadId}
+            goalScore={thread.goalScore}
+            automatic={automaticJudge}
+          />
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
             <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
             {/* This branch has no header, so the disabled promote button and
@@ -821,7 +793,7 @@ export function ShareUsageThreadDetail({
                   aria-disabled
                   aria-describedby={promoteBlockedReasonId}
                 >
-                  Promote to test case
+                  Save as test case
                 </Button>
                 <span id={promoteBlockedReasonId} className="sr-only">
                   {promoteBlockedReason}
@@ -836,7 +808,7 @@ export function ShareUsageThreadDetail({
                 data-testid="share-usage-promote-to-test-case"
                 onClick={() => setPromoteOpen(true)}
               >
-                Promote to test case
+                Save as test case
               </Button>
             )
           ) : null}
@@ -864,10 +836,23 @@ export function ShareUsageThreadDetail({
       </div>
       )}
 
+      {thread.sourceType === "swarm" &&
+      thread.runAttemptStatus === "failed" &&
+      !threadNeverRan(thread) ? (
+        <SwarmSessionAttemptFailure
+          errorCode={thread.runAttemptErrorCode}
+          errorMessage={thread.runAttemptErrorMessage}
+          modelId={thread.modelId}
+        />
+      ) : null}
       {/* Swarm-only: render before the first score exists so deployments with
           automatic judging disabled still expose the on-demand entry point. */}
       {thread.sourceType === "swarm" ? (
-        <SwarmJudgeSection threadId={threadId} goalScore={thread.goalScore} />
+        <SwarmJudgeSection
+          threadId={threadId}
+          goalScore={thread.goalScore}
+          automatic={automaticJudge}
+        />
       ) : null}
 
       {/* Trace / Chat / [Browser] / Raw tabs. The Browser tab appears when the

@@ -26,11 +26,11 @@ import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js
  */
 
 import type { ModelMessage } from "ai";
+import type { TranscriptToolDeclaration } from "@mcpjam/sdk/predicates";
 import type { PredicateResult, ToolErrorRecord } from "@/shared/eval-matching";
 import {
   buildIterationTranscript,
   checkRole,
-  evaluatePredicates,
   extractFinalAssistantMessage,
   summarizeRenderObservations,
   widgetCallToToolCall,
@@ -42,6 +42,7 @@ import type {
 } from "@/shared/eval-trace";
 import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import {
+  isAgentStep,
   isAssertStep,
   isInteractStep,
   isPromptStep,
@@ -54,10 +55,26 @@ import {
   type TestStep,
   type ToolCallStep,
 } from "@/shared/steps";
-import type { BrowserSessionContext } from "../browser-session-context";
+import type { BrowserSessionContext, WidgetStepOutcome } from "../browser-session-context";
 import { MAX_WIDGET_FOLLOWUP_TURNS } from "./drive-hosted-eval-turn.js";
+import {
+  assertionScope,
+  evaluateWithPinnedResults,
+  recordPinnedCall,
+  type AssertionScope,
+  type PinnedCallRecord,
+} from "./pinned-call-grading";
+import type { PinnedCallEvidence } from "./pinned-turn";
 import { extractTranscriptEvidence } from "./transcript-evidence";
+import type { AccountRouting } from "./account-routing";
 import { logger } from "../../utils/logger.js";
+import { runAgentStep, type AgentStepBrowser } from "./agent-step/driver";
+import type { AgentStepModel } from "./agent-step/model";
+import type { AgentStepSecrets } from "./agent-step/secrets";
+import type { InputAnswer } from "@mcpjam/sdk/contract";
+import { resolveCaseSecrets, withTypedSecrets } from "./case-secrets";
+import { scrubCaseSecrets, withReplySecrets } from "./input-answers.js";
+import type { ClientDecisionLog } from "./client-decisions.js";
 
 /** Accumulated token usage in AI-SDK-canonical shape. */
 export interface UsageSummary {
@@ -110,6 +127,12 @@ export interface StepExecutionState {
   /** Tool failures observed outside any trace (pinned calls, etc.). */
   toolErrors: ToolErrorRecord[];
   /**
+   * Each `toolCall` step that ran, with its call's own result, which
+   * `messages` leaves out: what a result assertion about it grades, and which
+   * calls are not the agent's (see `pinned-call-grading.ts`).
+   */
+  pinnedCalls: PinnedCallRecord[];
+  /**
    * Trace spans the engine recorded for the steps run so far. With `messages`
    * they are the evidence result and timing checks read — the same two
    * channels the case-level verdict extracts from the finished trace.
@@ -136,6 +159,17 @@ export interface StepExecutionState {
   failedStep?: FailedEngineStep;
   /** Accumulated usage across `prompt` steps. */
   usage: UsageSummary;
+  /**
+   * What the selected servers declared, so an `assert` step's checks that
+   * read declarations (such as declared output schemas) see the same
+   * inventory the case-level verdict does.
+   */
+  toolDeclarations?: TranscriptToolDeclaration[];
+  declarationsCaptured?: "complete" | "partial" | "absent";
+  accountRouting?: AccountRouting;
+  connectionKeys?: ReadonlyMap<string, string>;
+  /** The decisions channel so far (live); absent where the runner can't see it. */
+  clientDecisionLog?: ClientDecisionLog;
 }
 
 /** A `prompt`/`toolCall` step whose engine reported a fatal error. */
@@ -156,12 +190,17 @@ export interface SkippedStep {
   reason: string;
 }
 
-export function createStepExecutionState(): StepExecutionState {
+type DeclarationField = "toolDeclarations" | "declarationsCaptured" | "accountRouting" | "connectionKeys";
+export function createStepExecutionState(
+  declarations: Pick<StepExecutionState, DeclarationField> = {},
+): StepExecutionState {
   return {
+    ...declarations,
     messages: [],
     toolCalls: [],
     toolCallsByTurn: [],
     toolErrors: [],
+    pinnedCalls: [],
     spans: [],
     widgetRenderObservations: [],
     assertionResults: [],
@@ -179,6 +218,8 @@ export interface StepEngineOutcome {
   toolCalls?: ToolCall[];
   /** Tool failures observed during this step (folded into the transcript). */
   toolErrors?: ToolErrorRecord[];
+  /** A `toolCall` step's own result: its `messages` are text-only. */
+  pinnedCall?: PinnedCallEvidence;
   /** Trace spans recorded during this step (tool timings for step checks). */
   spans?: EvalTraceSpan[];
   /** Usage delta for this step (`prompt` only; `toolCall` issues none). */
@@ -270,6 +311,9 @@ export interface StepExecutorHandlers {
     stepIndex: number;
     turnOrdinal: number;
   }): Promise<StepEngineOutcome>;
+  /** An `agent` step's model, on the path prompt steps use. Absent ⇒ the
+   *  iteration has no model, and an agent step fails saying so. */
+  onAgentModel?: AgentStepModel;
 }
 
 export interface StepExecutorResult {
@@ -289,11 +333,11 @@ export interface StepExecutorResult {
   setupFailure: boolean;
 }
 
-/** True when the case has any `interact`/widget-`assert` step needing a live widget. */
+/** True when the case has any `interact`/`agent`/widget-`assert` step needing a live widget. */
 export function hasWidgetDrivingStep(steps: TestStep[]): boolean {
   return steps.some(
     (s) =>
-      isInteractStep(s) || (isAssertStep(s) && isWidgetAssertion(s.assertion)),
+      isInteractStep(s) || isAgentStep(s) || (isAssertStep(s) && isWidgetAssertion(s.assertion)),
   );
 }
 
@@ -329,23 +373,32 @@ function applyOutcome(
   }
 }
 
-/** Snapshot the state as an `IterationTranscript` for point-in-time predicate eval. */
-function snapshotTranscript(state: StepExecutionState) {
+/**
+ * Snapshot the state as an `IterationTranscript` for point-in-time predicate
+ * eval. `scope` replaces the channels one assertion reads differently.
+ */
+function snapshotTranscript(
+  state: StepExecutionState,
+  scope: AssertionScope = {},
+) {
   const finalAssistantMessage = extractFinalAssistantMessage(state.messages);
   // Tool results and per-call timings, read from the messages and spans the
   // steps so far produced — exactly how the case-level verdict reads them from
   // the finished trace (`iteration-verdict.ts`). Without these, every result or
   // timing check scored at an assert step reported "no tool results captured".
-  const evidence = extractTranscriptEvidence({
-    messages: state.messages,
-    spans: state.spans,
-  });
-  return buildIterationTranscript({
+  const evidence = extractTranscriptEvidence(
+    { messages: state.messages, spans: state.spans },
+    state.accountRouting,
+    state.connectionKeys,
+  );
+  const transcript = buildIterationTranscript({
     toolCalls: state.toolCalls,
     toolResults: evidence.toolResults,
     resultsCaptured: evidence.resultsCaptured,
     toolCallTimings: evidence.toolCallTimings,
     timingsCaptured: evidence.timingsCaptured,
+    toolDeclarations: state.toolDeclarations,
+    declarationsCaptured: state.declarationsCaptured,
     ...(finalAssistantMessage !== undefined ? { finalAssistantMessage } : {}),
     usage:
       state.usage.inputTokens ||
@@ -360,7 +413,11 @@ function snapshotTranscript(state: StepExecutionState) {
     // Counted here rather than passed as a `trace`: a trace would also feed
     // its tool errors in, double-counting `state.toolErrors`.
     turnCount: state.messages.filter((m) => m.role === "user").length,
+    ...scope,
   });
+  return state.clientDecisionLog
+    ? { ...transcript, clientDecisions: [...state.clientDecisionLog.decisions] }
+    : transcript;
 }
 
 async function runInteractStep(
@@ -369,8 +426,13 @@ async function runInteractStep(
   turn: number,
   browser: Pick<BrowserSessionContext, "replayInteractStep">,
   state: StepExecutionState,
-): Promise<void> {
-  const outcome = await browser.replayInteractStep(step.toolName, step.action);
+  secretValues: ReadonlyMap<string, string>,
+): Promise<WidgetStepOutcome> {
+  // A typed secret goes into the field; its record shows the placeholder.
+  const typed = withTypedSecrets(step.action, secretValues);
+  const outcome = typed
+    ? await browser.replayInteractStep(step.toolName, typed.action, typed.shownText)
+    : await browser.replayInteractStep(step.toolName, step.action);
   // Fold any widget→host tool calls this action triggered into the transcript
   // timeline, in order, so a later `toolCalledWith` assert sees widget-initiated
   // calls exactly like model-initiated ones (point-in-time eval against
@@ -395,6 +457,7 @@ async function runInteractStep(
       reason: outcome.reason ?? `interact "${step.action.kind}" failed`,
     });
   }
+  return outcome;
 }
 
 /**
@@ -490,9 +553,12 @@ async function runAssertStep(
   }
   // Transcript-level predicate: evaluate against the state snapshot at this
   // exact position (point-in-time).
-  const [result] = evaluatePredicates(snapshotTranscript(state), [
-    step.assertion,
-  ]);
+  // A pinned call is graded as returned; its reason, which can quote it, keeps the placeholder.
+  const [result] = scrubCaseSecrets(evaluateWithPinnedResults(
+    snapshotTranscript(state, assertionScope(state, step.assertion)),
+    [step.assertion],
+    state.pinnedCalls,
+  ));
   state.assertionResults.push({
     stepId: step.id,
     stepIndex,
@@ -543,7 +609,31 @@ function recordSkippedSteps(
  * `assert`/`interact` (fail-fast) — remaining steps are recorded as Skipped. The
  * verdict stays correct: a halted run can't have passed the steps it never ran.
  */
-export async function executeSteps(args: {
+export async function executeSteps(args: ExecuteStepsArgs): Promise<StepExecutorResult> {
+  const secrets = await resolveCaseSecrets({
+    steps: args.steps,
+    ...(args.inputAnswers && { inputAnswers: args.inputAnswers }),
+    ...(args.projectSecrets && { secrets: args.projectSecrets }),
+    ...(args.repliesAnsweredElsewhere && { repliesAnsweredElsewhere: true }),
+  });
+  if ("failure" in secrets) return notRun(args, secrets.failure);
+  if (!secrets.values.size) return runSteps(args, secrets.values);
+  // A saved reply sends its value whenever its question comes, and the app can show it.
+  const sent = args.inputAnswers?.some((answer) => JSON.stringify(answer.content ?? {}).includes("{{secret:"));
+  args.browser.protectSecrets([...secrets.values].map(([name, value]) => ({ name, value })), sent);
+  return withReplySecrets(secrets.values, () => runSteps(args, secrets.values));
+}
+
+/** A case that can't start: no step runs, and the iteration is a setup failure. */
+function notRun(args: ExecuteStepsArgs, reason: string): StepExecutorResult {
+  recordSkippedSteps(args.state, args.steps, 0, reason);
+  const turns = stepTurnIndices(args.steps);
+  args.steps.forEach((step, stepIndex) =>
+    args.onStepStatus?.({ stepId: step.id, stepIndex, kind: step.kind, turnOrdinal: turns[stepIndex]!, status: "skipped" }));
+  return { state: args.state, iterationError: reason, errorSource: "setup", setupFailure: true };
+}
+
+export type ExecuteStepsArgs = {
   steps: TestStep[];
   state: StepExecutionState;
   browser: Pick<
@@ -555,8 +645,20 @@ export async function executeSteps(args: {
     | "setActiveAuthoredStepId"
     | "widgetRenderObservations"
     | "drainFollowUps"
+    | keyof AgentStepBrowser
   >;
   handlers: StepExecutorHandlers;
+  /** The project secrets the case's steps and replies name. Absent ⇒ this run can't read them. */
+  projectSecrets?: AgentStepSecrets;
+  /** The case's saved replies, checked for secrets before any step runs. */
+  inputAnswers?: readonly InputAnswer[];
+  /** A harness answers the case's questions through its own connection, which can't read project secrets. */
+  repliesAnsweredElsewhere?: boolean;
+  /** Records a span the executor made rather than a turn handler: a client
+   *  decision, an agent step's action, or a note on an action's app tool calls. */
+  onClientDecision?: (span: EvalTraceSpan) => void;
+  onScriptedApproval?: (step: ToolCallStep, approved: boolean) => Promise<void>;
+  resolveDeniedToolServer?: (step: Extract<TestStep, { kind: "toolCall" }>) => string | undefined;
   /** Aborted check — when true at a step boundary the executor stops early. */
   isAborted?: () => boolean;
   /**
@@ -572,8 +674,14 @@ export async function executeSteps(args: {
     turnOrdinal: number;
     status: EvalStepStatus;
   }) => void;
-}): Promise<StepExecutorResult> {
+};
+
+async function runSteps(
+  args: ExecuteStepsArgs,
+  secretValues: ReadonlyMap<string, string>,
+): Promise<StepExecutorResult> {
   const { steps, state, browser, handlers, isAborted, onStepStatus } = args;
+  const startedAt = Date.now();
 
   // Bind the state's render-observation field to the browser session's live
   // array (a stable reference the session pushes into as widgets render). This
@@ -733,13 +841,61 @@ export async function executeSteps(args: {
 
     if (isToolCallStep(step)) {
       browser.setActivePromptIndex(turnOrdinal);
+      const presentApproval = async (approved: boolean): Promise<StepExecutorResult | undefined> => {
+        try {
+          await args.onScriptedApproval?.(step, approved);
+        } catch {
+          if (isAborted?.()) return { state, cancelled: true, setupFailure: false };
+          const iterationError = `Could not present the saved approval for "${step.toolName}".`;
+          emitStatus(stepIndex, "fail");
+          recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
+          emitSkipped(stepIndex + 1);
+          return { state, iterationError, setupFailure: false };
+        }
+      };
+      if (step.approval === "deny") {
+        const serverKey = args.resolveDeniedToolServer?.(step);
+        if (!serverKey || !state.toolDeclarations?.some(
+          (tool) => tool.serverKey === serverKey && tool.name === step.toolName,
+        )) {
+          const iterationError = `Cannot replay a denial for "${step.toolName}" because the selected server does not declare it.`;
+          emitStatus(stepIndex, "fail");
+          recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
+          emitSkipped(stepIndex + 1);
+          return { state, iterationError, setupFailure: false };
+        }
+        const failure = await presentApproval(false);
+        if (failure) return failure;
+        const elapsedMs = Date.now() - startedAt;
+        const denial: EvalTraceSpan = {
+          id: crypto.randomUUID(),
+          name: "Saved client approval denied",
+          category: "step",
+          authoredStepId: step.id,
+          toolName: step.toolName,
+          promptIndex: turnOrdinal,
+          startMs: elapsedMs,
+          endMs: elapsedMs,
+          status: "ok",
+        };
+        state.spans.push(denial);
+        args.onClientDecision?.(denial);
+        emitStatus(stepIndex, "ok");
+        continue;
+      }
       emitStatus(stepIndex, "running");
+      if (step.approval === "approve") {
+        const failure = await presentApproval(true);
+        if (failure) return failure;
+      }
       const outcome = await handlers.onToolCall({
         step,
         stepIndex,
         turnOrdinal,
       });
+      const callsBefore = state.toolCalls.length;
       applyOutcome(state, outcome, turnOrdinal);
+      recordPinnedCall(state, { step, stepIndex, outcome, callsBefore });
       if (outcome.cancelled)
         return { state, cancelled: true, setupFailure: false };
       if (outcome.iterationError) {
@@ -786,7 +942,16 @@ export async function executeSteps(args: {
     if (isInteractStep(step)) {
       emitStatus(stepIndex, "running");
       const failuresBefore = state.interactionFailures.length;
-      await runInteractStep(step, stepIndex, turnOrdinal, browser, state);
+      const { traceNote } = await runInteractStep(step, stepIndex, turnOrdinal, browser, state, secretValues);
+      if (traceNote) {
+        const at = Date.now() - startedAt;
+        const note: EvalTraceSpan = {
+          id: crypto.randomUUID(), name: traceNote, category: "step", authoredStepId: step.id,
+          toolName: step.toolName, promptIndex: turnOrdinal, startMs: at, endMs: at, status: "ok",
+        };
+        state.spans.push(note);
+        args.onClientDecision?.(note);
+      }
       if (state.interactionFailures.length > failuresBefore) {
         // Fail-fast: a failed interaction halts the run; later steps are Skipped.
         emitStatus(stepIndex, "fail");
@@ -815,10 +980,53 @@ export async function executeSteps(args: {
       continue;
     }
 
+    if (isAgentStep(step)) {
+      emitStatus(stepIndex, "running");
+      const followUp: { failed?: StepExecutorResult } = {};
+      const agent = await runAgentStep({
+        step,
+        turnOrdinal,
+        browser,
+        model: handlers.onAgentModel,
+        secrets: args.projectSecrets,
+        now: () => Date.now() - startedAt,
+        onSpan: (span) => {
+          state.spans.push(span);
+          args.onClientDecision?.(span);
+        },
+        // Follow-up turns run inside the step, so the agent decides their questions and approvals.
+        afterAction: async () =>
+          (followUp.failed = await runFollowUps("agent step", stepIndex, turnOrdinal)) !== undefined,
+        isAborted,
+      });
+      recordToolCalls(state, turnOrdinal, agent.appToolCalls.map(widgetCallToToolCall));
+      applyOutcome(state, { usage: agent.usage }, turnOrdinal);
+      if (followUp.failed) return followUp.failed;
+      if (agent.stopped) return { state, cancelled: true, setupFailure: false };
+      const failure = agent.modelError ?? agent.failure;
+      if (!failure) {
+        emitStatus(stepIndex, "ok");
+        continue;
+      }
+      emitStatus(stepIndex, "fail");
+      recordSkippedSteps(state, steps, stepIndex + 1, `agent step failed (step ${stepIndex}): ${failure}`);
+      emitSkipped(stepIndex + 1);
+      if (agent.modelError) {
+        return { state, iterationError: `The agent step's model call failed: ${failure}`, errorSource: "model", setupFailure: false, ...(agent.errorInfra && { errorInfra: agent.errorInfra }) };
+      }
+      // Fail closed: an instruction nobody carried out never reads as passed.
+      state.interactionFailures.push({ stepId: step.id, stepIndex, toolName: step.toolName ?? "agent step", reason: failure });
+      break;
+    }
+
     if (isAssertStep(step)) {
       emitStatus(stepIndex, "running");
       await runAssertStep(step, stepIndex, browser, state);
       const last = state.assertionResults[state.assertionResults.length - 1];
+      if (last?.predicateResult?.status === "not_applicable") {
+        emitStatus(stepIndex, "not_applicable");
+        continue;
+      }
       const gatingFailed =
         last &&
         !last.passed &&
