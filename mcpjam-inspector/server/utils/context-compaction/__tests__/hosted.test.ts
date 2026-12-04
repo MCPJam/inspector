@@ -8,6 +8,7 @@ import {
   findLatestRecord,
   type ContextCompactionRecord,
 } from "@mcpjam/sdk/internal/context-compaction";
+import * as contextCompactionSdk from "@mcpjam/sdk/internal/context-compaction";
 import {
   createHostedContextCompactionController,
   type HostedContextCompactionSummary,
@@ -286,6 +287,46 @@ describe("hosted context compaction", () => {
         false,
       ),
     ).resolves.toBeUndefined();
+  });
+
+  it("propagates unexpected RangeErrors while checking stored records", async () => {
+    const coveredMessages: ModelMessage[] = [
+      { role: "user", content: "Covered request" },
+    ];
+    const record = await createContextCompactionRecord(
+      coveredMessages,
+      "Saved summary",
+      1,
+    );
+    const messages: ModelMessage[] = [
+      ...coveredMessages,
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "Saved response",
+            providerOptions: { mcpjam: { compaction: record } },
+          },
+        ],
+      },
+    ];
+    const view = vi
+      .spyOn(contextCompactionSdk, "buildCompactedContextView")
+      .mockImplementation(() => {
+        throw new RangeError("Unexpected view RangeError");
+      });
+
+    try {
+      await expect(
+        createController(async () => ({ text: "unused" })).beforeStep(
+          messages,
+          true,
+        ),
+      ).rejects.toThrow("Unexpected view RangeError");
+    } finally {
+      view.mockRestore();
+    }
   });
 
   it("compacts again when fresh usage follows an existing record", async () => {

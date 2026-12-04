@@ -228,7 +228,12 @@ export function createHostedContextCompactionController(args: {
     try {
       compactedContextMessages(messages, record);
     } catch (error) {
-      if (error instanceof RangeError) return undefined;
+      if (
+        error instanceof RangeError &&
+        error.message === "Compaction cut cannot separate a tool call from its result."
+      ) {
+        return undefined;
+      }
       throw error;
     }
     return record;
