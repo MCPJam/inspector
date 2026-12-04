@@ -406,8 +406,16 @@ export function useLocalHarnessController(
   const flagEnabled = useLocalHarnessFlag(harnessId);
   const offerable = !HOSTED_MODE && flagEnabled;
 
-  const [availability, setAvailability] =
-    useState<LocalHarnessAvailabilityView | null>(null);
+  const scopeToken = useMemo(() => ({}), [projectId, userKey, inScope, scopeKey, harnessId, offerable]);
+  const currentScope = useRef(scopeToken);
+  currentScope.current = scopeToken;
+  const [availabilityResult, setAvailability] = useState<{
+    scope: object;
+    value: LocalHarnessAvailabilityView;
+  } | null>(null);
+  const availability = availabilityResult?.scope === scopeToken
+    ? availabilityResult.value
+    : null;
   const [availabilityError, setAvailabilityError] =
     useState<LocalHarnessError | null>(null);
   const [loading, setLoading] = useState(true);
@@ -444,22 +452,20 @@ export function useLocalHarnessController(
     displayRoot: string;
   } | null>(null);
   /**
-   * A folder chosen for one harness is not a choice for another. Switching
-   * the previewed host from Claude Code to Codex must not carry the folder
-   * picked in Claude Code's setup into Codex's dialog and approval; a stored
-   * Codex consent still supplies Codex's own folder.
+   * A folder chosen for one setup belongs to that member, project and host.
+   * A stored consent can still supply the new project's folder.
    */
-  const workspaceHarnessRef = useRef(harnessId);
+  const workspaceScope = useRef(scopeToken);
   useEffect(() => {
-    if (workspaceHarnessRef.current === harnessId) return;
-    workspaceHarnessRef.current = harnessId;
+    if (workspaceScope.current === scopeToken) return;
+    workspaceScope.current = scopeToken;
     workspaceRef.current = null;
     setWorkspace(null);
     // Install attempts are per harness too: an id latched from the previous
     // harness's install would read every poll of this one's as a superseded
     // straggler and drop it.
     observedAttemptRef.current = null;
-  }, [harnessId]);
+  }, [scopeToken]);
 
   const [pendingApproval, setPendingApproval] =
     useState<LocalHarnessPendingApproval | null>(null);
@@ -540,14 +546,12 @@ export function useLocalHarnessController(
     void fetchLocalHarnessAvailability(projectId, harnessId).then((result) => {
       if (cancelled) return;
       if (result.ok) {
-        setAvailability(result.availability);
+        setAvailability({ scope: scopeToken, value: result.availability });
         setAvailabilityError(null);
         setRuntimeStatus(result.availability.runtimeStatus);
       } else {
-        // Kept as an ERROR, never folded into "no local target". A 401 means
-        // sign in; a network failure means retry; neither means this machine
-        // cannot run this harness.
-        setAvailability(null);
+        // A refresh error leaves the last reported ownership and grant terms
+        // in effect for this scope.
         setAvailabilityError(result);
       }
       setLoading(false);
@@ -555,7 +559,7 @@ export function useLocalHarnessController(
     return () => {
       cancelled = true;
     };
-  }, [offerable, inScope, refreshToken, projectId, harnessId]);
+  }, [offerable, inScope, refreshToken, projectId, harnessId, scopeToken]);
 
   // Re-read on remount, focus and reconnect. Cheap, and it is what makes a
   // second window notice the first one's finished install.
@@ -891,14 +895,12 @@ export function useLocalHarnessController(
     > => {
       const result = await registerLocalHarnessWorkspace(selection, harnessId);
       if (!result.ok) return result;
-      // The harness changed while the folder was being registered: this
-      // registration belongs to a setup that is no longer on screen.
-      if (workspaceHarnessRef.current !== harnessId) {
+      if (currentScope.current !== scopeToken) {
         return {
           ok: false as const,
           kind: "conflict" as const,
           status: null,
-          message: "The client changed while the folder was being set up. Choose the folder again.",
+          message: "Setup changed while the folder was being registered. Choose the folder again.",
         };
       }
       const registered = {
@@ -909,15 +911,16 @@ export function useLocalHarnessController(
       setWorkspace(registered);
       return { ok: true, workspace: registered };
     },
-    [harnessId],
+    [harnessId, scopeToken],
   );
 
   const adoptWorkspace = useCallback(
     (grant: { workspaceGrantId: string; displayRoot: string }) => {
+      if (currentScope.current !== scopeToken) return;
       workspaceRef.current = grant;
       setWorkspace(grant);
     },
-    [],
+    [scopeToken],
   );
 
   const captureApproval = useCallback(
@@ -990,10 +993,8 @@ export function useLocalHarnessController(
         treeDigest: approval.expectations.treeDigest,
       },
     });
-    // The harness changed while the install was being started: its attempt
-    // and status belong to a setup that is no longer on screen, and adopting
-    // them would make the new harness's own polls look superseded.
-    if (workspaceHarnessRef.current !== harnessId) {
+    // A late acknowledgement belongs to the scope that started the install.
+    if (currentScope.current !== scopeToken) {
       return {
         ok: false as const,
         kind: "conflict" as const,
@@ -1011,7 +1012,7 @@ export function useLocalHarnessController(
     if (result.kind === "ready") setRefreshToken((n) => n + 1);
     setStatusFetchFailed(false);
     return { ok: true as const, kind: result.kind };
-  }, [harnessId]);
+  }, [harnessId, scopeToken]);
 
   const authorize = useCallback(async () => {
     const approval = pendingApprovalRef.current;
@@ -1103,12 +1104,15 @@ export function useLocalHarnessController(
   // closure. A transport built before Allow, before a sign-out, or before an
   // expiry holds a value that was true then; the send has to know what is true
   // now.
-  const ownershipUnprovableRef = useRef(false);
-  ownershipUnprovableRef.current = availability?.status === "ownership-unprovable";
+  const sendContext = useRef({ availability, runtimeStatus, availabilityError });
+  sendContext.current = { availability, runtimeStatus, availabilityError };
   const resolveSendTarget = useCallback(() => {
+    const { availability, runtimeStatus, availabilityError } = sendContext.current;
     if (!offerable || !inScope || !projectId ||
-        availability?.preferredVenue === "hosted" ||
-        ownershipUnprovableRef.current) return null;
+        currentScope.current !== scopeToken || availability === null ||
+        availability.preferredVenue === "hosted" ||
+        availability.status === "ownership-unprovable") return null;
+    if (availabilityError && ["unauthenticated", "forbidden", "not-found"].includes(availabilityError.kind)) return null;
     if (userKey === null || userKey === undefined) return null;
     const fresh = parseStoredLocalHarnessConsent(
       readLocalHarnessConsentSnapshot(projectId, harnessId),
@@ -1120,14 +1124,11 @@ export function useLocalHarnessController(
     // this build would not run is one the server will refuse — and a clear
     // refusal here beats a round trip that fails, because this one leads back
     // to the dialog rather than to a failed turn.
-    if (
-      availability !== null &&
-      !localHarnessGrantIsCurrent(fresh, runtimeStatus ?? availability.runtimeStatus, availability)
-    ) {
+    if (!localHarnessGrantIsCurrent(fresh, runtimeStatus ?? availability.runtimeStatus, availability)) {
       return null;
     }
     return { target: fresh.target, token: fresh.token, ...(fresh.serverAuthorized ? { serverAuthorized: true } : {}) };
-  }, [offerable, inScope, projectId, userKey, availability, runtimeStatus, harnessId]);
+  }, [offerable, inScope, projectId, userKey, harnessId, scopeToken]);
 
   return {
     harnessId,
@@ -1145,8 +1146,7 @@ export function useLocalHarnessController(
     // A grant already names a workspace, so a reload does not have to re-pick
     // one; an explicit choice this session outranks it.
     workspace:
-      workspace ??
-      workspaceRef.current ??
+      (workspaceScope.current === scopeToken ? workspace ?? workspaceRef.current : null) ??
       (consent !== null
         ? {
             workspaceGrantId: consent.target.workspaceGrantId,

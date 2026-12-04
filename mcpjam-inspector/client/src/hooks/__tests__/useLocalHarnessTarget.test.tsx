@@ -464,6 +464,21 @@ describe("phases", () => {
     act(() => result.current.refresh());
     await waitFor(() => expect(result.current.phase).toBe("unavailable"));
     expect(resolveFromReady()).toBeNull();
+
+    fetchAvailabilityMock.mockResolvedValue({ ok: false, kind: "network", status: null, message: "Offline" });
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.availabilityError?.kind).toBe("network"));
+    expect(result.current.availability?.status).toBe("ownership-unprovable");
+    expect(result.current.resolveSendTarget()).toBeNull();
+    expect(resolveFromReady()).toBeNull();
+
+    fetchAvailabilityMock.mockResolvedValue({
+      ok: true,
+      availability: { ...AVAILABILITY, platform: "win32", runtimeStatus: ready },
+    });
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.phase).toBe("ready"));
+    expect(resolveFromReady()).toMatchObject({ target: cachedGrant.target });
   });
 
   it("asks for sign-in on a 401, not 'unavailable'", async () => {
@@ -1287,7 +1302,12 @@ describe("a Codex controller is its own harness", () => {
     expect(registerWorkspaceMock).toHaveBeenCalledWith({ useSuggested: true }, "codex");
   });
 
-  it("drops a folder registration that finishes after the harness changed", async () => {
+  it.each([
+    { harnessId: "codex", scopeKey: "host-1:codex" },
+    { projectId: "another-project" },
+    { userKey: "another-user" },
+    { scopeKey: "host-2:claude-code" },
+  ])("drops a folder registration that finishes after switching %o", async (scope) => {
     let release!: (value: unknown) => void;
     registerWorkspaceMock.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
     const rendered = render();
@@ -1296,8 +1316,7 @@ describe("a Codex controller is its own harness", () => {
     act(() => {
       pending = rendered.result.current.chooseWorkspace({ useSuggested: true });
     });
-    rendered.rerender({ harnessId: "codex", scopeKey: "host-1:codex" } as never);
-    await waitFor(() => expect(rendered.result.current.harnessId).toBe("codex"));
+    rendered.rerender(scope);
     let outcome!: { ok: boolean };
     await act(async () => {
       release({ ok: true, workspaceGrantId: "ws_cc", displayRoot: "~/cc" });

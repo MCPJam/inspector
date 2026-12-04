@@ -115,6 +115,7 @@ export async function setupLocalHarness(args: { bearer: string; projectId: strin
     bearer: args.bearer,
     projectId: args.projectId,
     waitForInstall: args.waitForInstall,
+    workspaceGrantId,
     harnessId,
     scope: "attended",
     trigger: "gesture",
@@ -123,7 +124,7 @@ export async function setupLocalHarness(args: { bearer: string; projectId: strin
 
 export async function ensureLocalHarnessTarget(args: {
   bearer: string; projectId: string; scope: "attended" | "unattended";
-  /** Registered session-owned scratch grant; supplied only by trusted schedulers. */
+  /** Folder just authorized by setup, or registered scratch space from a trusted scheduler. */
   workspaceGrantId?: string;
   waitForInstall?: boolean;
   requireToolApproval?: boolean;

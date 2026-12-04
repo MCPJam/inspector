@@ -329,8 +329,8 @@ describe("a turn never waits on a download it does not need", () => {
     expect(mocks.workspace).not.toHaveBeenCalled();
   });
 
-  it("persists the selected folder during first-time setup", async () => {
-    mocks.authorization.mockResolvedValue({ workspaceGrantId: "chosen-workspace" });
+  it("uses the folder authorized by this setup even if a concurrent setup saved another", async () => {
+    mocks.authorization.mockResolvedValue({ workspaceGrantId: "concurrent-workspace" });
     const ready = await setupLocalHarness({ bearer: "session", projectId: "project", workspaceGrantId: "chosen-workspace" });
     expect(mocks.resolveWorkspace).toHaveBeenCalledWith("chosen-workspace");
     expect(mocks.authorize).toHaveBeenCalledWith({
