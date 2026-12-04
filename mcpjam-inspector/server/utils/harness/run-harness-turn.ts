@@ -1,4 +1,5 @@
 import type { PersistChatOutcome } from "../chat-ingestion.js";
+import { createHash, randomBytes } from "node:crypto";
 import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
 import {
   assertHarnessPromptAllowed,
@@ -23,6 +24,8 @@ import {
   retryUnknownResultMarker,
 } from "../completed-turn-finalization.js";
 import { harnessAppTools } from "./app-tools";
+import { HOSTED_MODE } from "../../config.js";
+import type { InterruptedTurnLease } from "../../services/hosted-interrupted-chat-save.js";
 import { harnessStartupPart } from "@/shared/harness-startup";
 import { withRetainedResourceSource } from "@/shared/retained-app-resources";
 import { retainedResourceExecutor, type RetainedResourcePresentation } from "./forwarding/retained-resources";
@@ -316,6 +319,7 @@ import {
   getHarnessResumeEligibility,
   markHarnessTurnResultUnknown,
   releaseHarnessSessionState,
+  settleStoppedHarnessLease,
   type HarnessOwnerRef,
   type HarnessCallerSessionCommitPayload,
 } from "./harness-session-state.js";
@@ -1159,6 +1163,8 @@ export async function runHarnessTurn(
   let saveSnapshotAfterCommit: (() => void) | undefined;
   let sandboxWorkDir: string | undefined;
   let releaseHarnessLease: (() => Promise<void>) | undefined;
+  let settleLocalStoppedLease: ((bearer: string, sessionDocId: string) => Promise<boolean>) | undefined;
+  let claimedHostedLease: InterruptedTurnLease | undefined;
   let markClaimedTurnUnknown: (() => Promise<void>) | undefined;
   // Broker-delivery run identity, set after the lease is installed into E2B's
   // egress transform; used to revoke + clear the rule on teardown.
@@ -1188,8 +1194,9 @@ export async function runHarnessTurn(
   let failedSuspensionUncommitted = false;
   let managedHandoffUncommitted = false;
   let finalPersistFailureRetainsHarnessLease = false;
+  let unobservedInterruptedAction = false;
   const mustRetainHarnessLease = (includeCompletedActions = false) => finalPersistFailureRetainsHarnessLease || failedSuspensionUncommitted || managedHandoffUncommitted ||
-    (!localStateCommitted && harnessTurnHasUncommittedAction(capturedHarnessFinalizationEvidence, observedActionIds(), includeCompletedActions));
+    (!localStateCommitted && (unobservedInterruptedAction || harnessTurnHasUncommittedAction(capturedHarnessFinalizationEvidence, observedActionIds(), includeCompletedActions)));
   // This turn's claim on the box, held across the preparation window (step 3a)
   // and given up the moment the lease is recorded — recording it consumes the
   // claim, and from then on the lease's own per-box fence is what excludes other
@@ -2344,6 +2351,13 @@ export async function runHarnessTurn(
           ...(executionScope ? { executionScope } : {}),
         };
         const leaseId = crypto.randomUUID();
+        // Only this local Inspector keeps the preimage, independently of the
+        // lease ID. Send it solely after a confirmed save and settled cleanup.
+        const localStoppedProof =
+          !HOSTED_MODE && harnessExecutionTarget && interruptedRequestId &&
+          (!executionScope || (executionScope.kind === "project" && executionScope.projectId === projectId))
+            ? randomBytes(32).toString("hex")
+            : undefined;
         // A runtime that binds approvals renumbers them per process: a decision names its call too.
         decided =
           isApprovalResume &&
@@ -2368,6 +2382,7 @@ export async function runHarnessTurn(
           runtimeFingerprint,
           ...(skillsHash !== undefined ? { skillsHash } : {}),
           leaseId,
+          ...(localStoppedProof ? { localStoppedProofHash: createHash("sha256").update(localStoppedProof).digest("hex") } : {}),
           leasedBy: `${HARNESS_INSTANCE_ID}:${turnId}`,
           leaseTtlMs: HARNESS_LEASE_TTL_MS,
           bearer: await currentAuthorization(),
@@ -2416,6 +2431,9 @@ export async function runHarnessTurn(
             // session to lose, not just a lane a failed first turn created.
             runtimeChanged: claim.fingerprintChanged && claim.stateVersion > 0,
           };
+          if (HOSTED_MODE && claim.laneId && owner.ownerType === "direct-chat") {
+            claimedHostedLease = { laneId: claim.laneId, leaseId };
+          }
           const requestId = harnessRequestId ?? options.harnessStartupRequestId;
           if (requestId) {
             markClaimedTurnUnknown = () => retryUnknownResultMarker(async () =>
@@ -2427,6 +2445,12 @@ export async function runHarnessTurn(
                 signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
               }),
             );
+            if (localStoppedProof) {
+              settleLocalStoppedLease = (bearer, sessionDocId) => settleStoppedHarnessLease({
+                owner, leaseId, requestId, bearer, sessionDocId, proof: localStoppedProof,
+                signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
+              });
+            }
           }
           // Bounded: every caller of this is on the terminal path, and a
           // stalled release would hold the turn open exactly like the broker
@@ -4956,6 +4980,13 @@ export async function runHarnessTurn(
       } finally {
         if (scopeStepUpCreation) await scopeStepUpCreation;
         captureFinalizationEvidence(suspendedState);
+        if (effectiveAbortSignal.aborted && !drainEndedByAbort) aborted = true;
+        const evidence = capturedHarnessFinalizationEvidence;
+        // A stopped native stream may have missed an action before its first event.
+        unobservedInterruptedAction = aborted &&
+          modelInvoked && !nativeStreamClosed && evidence?.sdkHasUnfinishedTurn === true &&
+          !evidence.pendingApprovals.length && !evidence.pendingApprovalBindings.length &&
+          !evidence.suspendedScopeToolCallId && !observedActionIds().length;
         stopHeartbeat?.();
         stopDrainKeepalive();
         let credentialCleanupError: unknown;
@@ -5110,7 +5141,7 @@ export async function runHarnessTurn(
                 }
               }
             }
-          } else if (!managedHandoffUncommitted && continuity && !aborted && !runSucceeded && session.hasUnfinishedTurn()) {
+          } else if (!managedHandoffUncommitted && continuity && !aborted && !runSucceeded && !credentialCleanupError && session.hasUnfinishedTurn()) {
             suspensionStarted = true;
             failedSuspensionUncommitted = true;
             suspendedState = await session.suspendTurn();
@@ -5402,6 +5433,7 @@ export async function runHarnessTurn(
         cancelled: aborted,
         backgroundDrainEnded: drainEndedByAbort,
         pausedForScopeStepUp,
+        unobservedInterruptedAction,
       },
     );
 
@@ -5412,12 +5444,16 @@ export async function runHarnessTurn(
     const cancelledBeforeDispatch =
       capturedTurnResult?.state === "cancelled" &&
       capturedTurnResult.dispatch === "not-started";
+    const skipInterruptedSave = cancelledBeforeDispatch && !resumedApprovalContinuation;
+    if (interruptedRequestId && aborted && !turnErrored && skipInterruptedSave) {
+      await options.onInterruptedSaveSkipped?.(interruptedRequestId);
+    }
     const interruptedSaveContext =
       interruptedRequestId &&
       chatSessionId &&
       aborted &&
       !turnErrored &&
-      (!cancelledBeforeDispatch || resumedApprovalContinuation) &&
+      !skipInterruptedSave &&
       onConversationComplete
         ? {
             requestId: interruptedRequestId,
@@ -5436,6 +5472,19 @@ export async function runHarnessTurn(
       finalPersistFailureRetainsHarnessLease = true;
       await markRetainedTurnUnknownAfterPersistFailure(outcome, markUnknown, reportMarkError);
     };
+    const interruptedSaveConfirmed = (outcome: PersistChatOutcome | void) =>
+      outcome?.outcome === "saved" || (outcome?.outcome === "duplicate" && !capturedHarnessCommit);
+    const reconcileInterruptedSave = async (outcome: PersistChatOutcome | void) => {
+      // Saving history cannot settle a call still running on the server.
+      if (hasUnsettledAction || !mustRetainHarnessLease(true)) return;
+      if (interruptedSaveConfirmed(outcome)) {
+        if (!discardLocalState) await releaseHarnessLease?.();
+      } else {
+        await fenceFailedSave(outcome);
+      }
+    };
+    let localInterruptedRetry: Promise<PersistChatOutcome | void> | undefined;
+    let finishLocalCleanup: (() => void) | undefined;
     if (interruptedSaveContext) {
       const {
         requestId: interruptedRequestId,
@@ -5456,18 +5505,41 @@ export async function runHarnessTurn(
         finishReason: "interrupted",
       };
       const receipt = { chatSessionId, turnId: interruptedRequestId };
-      let interruptedOutcome: PersistChatOutcome | void;
+      const recoverableLease =
+        !hasUnsettledAction && mustRetainHarnessLease(true) &&
+        !discardLocalState && !capturedHarnessCommit
+          ? claimedHostedLease
+          : undefined;
+      let interruptedOutcome: PersistChatOutcome | void = undefined;
       try {
         const outcome = await onConversationComplete(
           presentNativeTranscript(messageHistory, nativePresentations),
           trace,
           undefined,
           capturedTurnResult,
+          ...(recoverableLease ? [recoverableLease] : []),
         );
-        // Stop ended generation. The separate, bounded transcript retry may
-        // still receive fresh authorization while the browser reads its receipt.
-        interruptedOutcome = await finishPendingPersist(outcome, receiptWriter, receipt);
-        if (interruptedOutcome) writePersistReceipt(receiptWriter, interruptedOutcome, receipt);
+        if (!HOSTED_MODE && receiptWriter && outcome?.outcome === "failed" && outcome.retryHandle) {
+          // The recovery request returns its own receipt. Let the UI stream and
+          // connection close while holding the lane for that bounded retry.
+          const cleanupFinished = new Promise<void>((resolve) => { finishLocalCleanup = resolve; });
+          const settle = !hasUnsettledAction && mustRetainHarnessLease(true)
+            ? settleLocalStoppedLease
+            : undefined;
+          localInterruptedRetry = finishPendingPersist(outcome, receiptWriter, receipt, undefined,
+            settle && (async (saved, bearer) => {
+              if (!interruptedSaveConfirmed(saved)) return true;
+              await cleanupFinished;
+              return !!saved.sessionDocId && settle(bearer, saved.sessionDocId);
+            }),
+          ).catch((error): PersistChatOutcome => {
+            reportMarkError(error);
+            return { outcome: "failed", failureKind: "exception" };
+          });
+        } else {
+          interruptedOutcome = await finishPendingPersist(outcome, receiptWriter, receipt);
+          if (interruptedOutcome) writePersistReceipt(receiptWriter, interruptedOutcome, receipt);
+        }
       } catch (error) {
         interruptedOutcome = { outcome: "failed", failureKind: "exception" };
         writePersistReceipt(receiptWriter, interruptedOutcome, receipt);
@@ -5475,18 +5547,7 @@ export async function runHarnessTurn(
           errorName: error instanceof Error ? error.name : typeof error,
         });
       }
-      // Saving history cannot settle a call still running on the server.
-      if (!hasUnsettledAction && mustRetainHarnessLease(true)) {
-        const persistProvesCommit =
-          interruptedOutcome?.outcome === "saved" ||
-          (interruptedOutcome?.outcome === "duplicate" &&
-            !capturedHarnessCommit);
-        if (!persistProvesCommit) {
-          await fenceFailedSave(interruptedOutcome);
-        } else if (!discardLocalState) {
-          await releaseHarnessLease?.();
-        }
-      }
+      if (!localInterruptedRetry) await reconcileInterruptedSave(interruptedOutcome);
     }
 
     // A turn paused on approval is saved like a completed one (the emulated
@@ -5586,7 +5647,7 @@ export async function runHarnessTurn(
     // on BOTH stream paths (UI onFinish + inline finally). Idempotent, and a no-op
     // on non-continuity turns (releaseHarnessLease is undefined).
     if ((!sessionEstablished || (discardLocalState && !localStateCommitted)) &&
-      !mustRetainHarnessLease()) {
+      (!localInterruptedRetry || !mustRetainHarnessLease(true)) && !mustRetainHarnessLease()) {
       await releaseHarnessLease?.();
     }
     // Mirror the emulated engine (mcpjam-stream-handler.ts): a cleanup/teardown
@@ -5599,6 +5660,12 @@ export async function runHarnessTurn(
         "[harness] error while running stream cleanup",
         cleanupError,
       );
+    }
+    if (localInterruptedRetry) {
+      finishLocalCleanup?.();
+      void localInterruptedRetry.then(async (outcome) => {
+        if (!hasUnsettledAction && !interruptedSaveConfirmed(outcome)) await fenceFailedSave(outcome);
+      }).catch(reportMarkError);
     }
   };
 

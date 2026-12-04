@@ -32,15 +32,17 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 43 checks of v2026-12-04.1", () => {
+  it("scores exactly the 44 checks of v2026-12-04.2", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
-    // S126 missing Mcp-Param header check.
-    expect(PROFILE.version).toBe("2026-12-04.1");
-    expect(PROFILE.scored).toHaveLength(43);
+    // S041 known result types check; v2026-12-04.2 the S126 missing
+    // Mcp-Param header check.
+    expect(PROFILE.version).toBe("2026-12-04.2");
+    expect(PROFILE.scored).toHaveLength(44);
     expect(PROFILE.scored).toContain("modern-param-header-missing-rejected");
     expect(PROFILE.scored).toContain("logging-capability-declared");
     expect(PROFILE.scored).toContain("modern-declared-list-answered");
+    expect(PROFILE.scored).toContain("modern-result-type-known");
   });
 
   it("no longer scores the check that graded a client rule", () => {

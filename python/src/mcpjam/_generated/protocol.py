@@ -1071,7 +1071,7 @@ class MCPConformanceSuiteConfigDefaults(_Model):
     custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
     check_timeout: int | None = Field(default=None, alias="checkTimeout")
     categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
-    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-missing-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-missing-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-protocol-version-header-required", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"]] | None = Field(default=None, alias="readinessIds")
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
@@ -1125,7 +1125,7 @@ class MCPConformanceSuiteConfigRunsItem(_Model):
     custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
     check_timeout: int | None = Field(default=None, alias="checkTimeout")
     categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
-    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-missing-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-missing-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-protocol-version-header-required", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"]] | None = Field(default=None, alias="readinessIds")
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
@@ -1189,7 +1189,7 @@ class MCPConformanceConfig(_Model):
     custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
     check_timeout: int | None = Field(default=None, alias="checkTimeout")
     categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
-    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-missing-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-missing-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-protocol-version-header-required", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"]] | None = Field(default=None, alias="readinessIds")
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
@@ -1377,6 +1377,13 @@ class OAuthConformanceSuiteConfigDefaultsVerification(_Model):
     timeout: int | None = Field(default=None)
 
 
+class OAuthConformanceSuiteConfigDefaultsInsufficientScopeProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str | None = Field(default=None, alias="toolName")
+    scope: str | None = Field(default=None)
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
 class OAuthConformanceSuiteConfigDefaults(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
@@ -1391,6 +1398,7 @@ class OAuthConformanceSuiteConfigDefaults(_Model):
     verification: OAuthConformanceSuiteConfigDefaultsVerification | None = Field(default=None)
     oauth_conformance_checks: bool | None = Field(default=None, alias="oauthConformanceChecks")
     readiness_ids: list[Literal["readiness-oauth-iss-advertised"]] | None = Field(default=None, alias="readinessIds")
+    insufficient_scope_probe: OAuthConformanceSuiteConfigDefaultsInsufficientScopeProbe | None = Field(default=None, alias="insufficientScopeProbe")
     on_progress: Any | None = Field(default=None, alias="onProgress")
 
 
@@ -1445,6 +1453,13 @@ class OAuthConformanceSuiteConfigFlowsItemVerification(_Model):
     timeout: int | None = Field(default=None)
 
 
+class OAuthConformanceSuiteConfigFlowsItemInsufficientScopeProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str | None = Field(default=None, alias="toolName")
+    scope: str | None = Field(default=None)
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
 class OAuthConformanceSuiteConfigFlowsItem(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
@@ -1459,6 +1474,7 @@ class OAuthConformanceSuiteConfigFlowsItem(_Model):
     verification: OAuthConformanceSuiteConfigFlowsItemVerification | None = Field(default=None)
     oauth_conformance_checks: bool | None = Field(default=None, alias="oauthConformanceChecks")
     readiness_ids: list[Literal["readiness-oauth-iss-advertised"]] | None = Field(default=None, alias="readinessIds")
+    insufficient_scope_probe: OAuthConformanceSuiteConfigFlowsItemInsufficientScopeProbe | None = Field(default=None, alias="insufficientScopeProbe")
     on_progress: Any | None = Field(default=None, alias="onProgress")
     label: str | None = Field(default=None)
 
@@ -1522,6 +1538,13 @@ class OAuthConformanceConfigVerification(_Model):
     timeout: int | None = Field(default=None)
 
 
+class OAuthConformanceConfigInsufficientScopeProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str | None = Field(default=None, alias="toolName")
+    scope: str | None = Field(default=None)
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
 class OAuthConformanceConfig(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     server_url: str = Field(alias="serverUrl")
@@ -1537,6 +1560,7 @@ class OAuthConformanceConfig(_Model):
     verification: OAuthConformanceConfigVerification | None = Field(default=None)
     oauth_conformance_checks: bool | None = Field(default=None, alias="oauthConformanceChecks")
     readiness_ids: list[Literal["readiness-oauth-iss-advertised"]] | None = Field(default=None, alias="readinessIds")
+    insufficient_scope_probe: OAuthConformanceConfigInsufficientScopeProbe | None = Field(default=None, alias="insufficientScopeProbe")
     on_progress: Any | None = Field(default=None, alias="onProgress")
 
 
@@ -2170,7 +2194,7 @@ class RunConformanceConfigProtocol(_Model):
     custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
     check_timeout: int | None = Field(default=None, alias="checkTimeout")
     categories: list[Literal["core", "protocol", "tools", "prompts", "resources", "security", "transport"]] | None = Field(default=None)
-    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-missing-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
+    check_ids: list[Literal["server-initialize", "ping", "logging-set-level", "logging-capability-declared", "completion-complete", "completions-capability-declared", "capabilities-consistent", "tools-list", "tools-input-schemas-valid", "tools-x-mcp-header-declarations-valid", "prompts-list", "resources-list", "protocol-invalid-method-error", "localhost-host-rebinding-rejected", "server-sse-polling-session", "server-sse-streams-functional", "notification-post-accepted", "get-stream-or-405", "session-id-visible-ascii", "post-response-content-type", "modern-client-handshake", "modern-server-discover", "modern-declared-list-answered", "modern-result-type-present", "modern-result-type-known", "modern-cacheable-result-hints", "modern-cache-hint-coverage", "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages", "modern-protocol-version-header-mismatch", "modern-method-header-mismatch", "modern-name-header-mismatch", "modern-param-header-missing-rejected", "modern-unsupported-version-error", "modern-missing-method-header-rejected", "modern-header-names-case-insensitive", "modern-undeclared-capability-error", "modern-removed-methods-not-found", "modern-resource-not-found-invalid-params", "modern-resource-read-no-empty-contents", "modern-tool-output-schema-conformant", "modern-logs-require-log-level", "modern-subscription-ack-precedes-notifications", "modern-subscription-filter-and-tagging", "wire-schema-valid"] | Any] | None = Field(default=None, alias="checkIds")
     readiness_ids: list[Literal["readiness-tool-order-deterministic", "readiness-deprecated-feature-use", "readiness-session-termination", "readiness-protocol-version-header-required", "readiness-server-identity", "readiness-no-session-id", "readiness-tool-name-conventions", "readiness-log-level-filtering", "readiness-subscription-graceful-close"]] | None = Field(default=None, alias="readinessIds")
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
@@ -2231,6 +2255,13 @@ class RunConformanceConfigOauthVerification(_Model):
     timeout: int | None = Field(default=None)
 
 
+class RunConformanceConfigOauthInsufficientScopeProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str | None = Field(default=None, alias="toolName")
+    scope: str | None = Field(default=None)
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
 class RunConformanceConfigOauth(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     server_url: str = Field(alias="serverUrl")
@@ -2246,6 +2277,7 @@ class RunConformanceConfigOauth(_Model):
     verification: RunConformanceConfigOauthVerification | None = Field(default=None)
     oauth_conformance_checks: bool | None = Field(default=None, alias="oauthConformanceChecks")
     readiness_ids: list[Literal["readiness-oauth-iss-advertised"]] | None = Field(default=None, alias="readinessIds")
+    insufficient_scope_probe: RunConformanceConfigOauthInsufficientScopeProbe | None = Field(default=None, alias="insufficientScopeProbe")
     on_progress: Any | None = Field(default=None, alias="onProgress")
 
 

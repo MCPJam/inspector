@@ -115,6 +115,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-result-type-present": {
     modern: `${MODERN_SPEC}/basic/index#result-responses`,
   },
+  "modern-result-type-known": {
+    modern: `${MODERN_SPEC}/basic/index#result-responses`,
+  },
   "modern-cacheable-result-hints": {
     modern: `${MODERN_SPEC}/server/utilities/caching#cacheable-results`,
   },
@@ -273,6 +276,10 @@ export const OAUTH_CHECK_SOURCES = {
   },
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
+  },
+  oauth_insufficient_scope_403: {
+    legacy: `${LEGACY_AUTHORIZATION}#error-handling`,
+    modern: `${MODERN_AUTHORIZATION}#error-handling`,
   },
 } as const satisfies Record<
   OAuthConformanceCheckId,

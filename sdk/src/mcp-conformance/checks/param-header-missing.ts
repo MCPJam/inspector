@@ -16,7 +16,7 @@ import {
   buildMcpParamHeaders,
   scanXMcpHeaderDeclarations,
 } from "../../mcp-client-manager/mcp-header-mirror.js";
-import type { MCPCheckResult } from "../types.js";
+import type { MCPCheckResult, RawHttpCheckContext } from "../types.js";
 import {
   answeredInFrontOfServer,
   inFrontOfServerMessage,
@@ -56,6 +56,24 @@ const NO_TOOL_CALL =
 
 const NO_MIRRORED_VALUE =
   "None of the given tool calls gives a value to an x-mcp-header argument, so no Mcp-Param header would be sent and there is none to leave out. To run this check, add a fixtures.toolCalls entry that sets such an argument.";
+
+/**
+ * The run's context with `header` taken out of the operator's custom headers,
+ * whatever its letter case, so the probe cannot send the header it leaves out.
+ * Every other custom header, and the bearer token, stays.
+ */
+export function withoutCustomHeader<T extends RawHttpCheckContext>(
+  ctx: T,
+  header: string
+): T {
+  const custom = ctx.config.customHeaders;
+  if (!custom) return ctx;
+  const name = header.toLowerCase();
+  const kept = Object.fromEntries(
+    Object.entries(custom).filter(([key]) => key.toLowerCase() !== name)
+  );
+  return { ...ctx, config: { ...ctx.config, customHeaders: kept } };
+}
 
 /**
  * The first fixture that sets an argument a client mirrors into a header, and
@@ -100,10 +118,11 @@ export async function runParamHeaderMissingCheck(
     inputSchema: (toolName: string) => Promise<unknown>;
     /** Whether the run read the whole tools listing. */
     listingComplete: () => Promise<boolean>;
-    /** Sends the call with these `Mcp-Param-*` headers. */
+    /** Sends the call with these `Mcp-Param-*` headers, and never `omitted`. */
     send: (
       fixture: ParamHeaderToolCall,
-      paramHeaders: Record<string, string>
+      paramHeaders: Record<string, string>,
+      omitted: string
     ) => Promise<RawHttpResult>;
   }
 ): Promise<MCPCheckResult> {
@@ -128,7 +147,11 @@ export async function runParamHeaderMissingCheck(
     return notApplicableResult(meta, NO_MIRRORED_VALUE, { toolCalls });
   }
 
-  const result = await deps.send(probe.fixture, probe.paramHeaders);
+  const result = await deps.send(
+    probe.fixture,
+    probe.paramHeaders,
+    probe.header
+  );
   const toolName = probe.fixture.toolName;
   const error = jsonRpcError(result);
   const details = {
@@ -151,9 +174,13 @@ export async function runParamHeaderMissingCheck(
     return passedResult(meta, Date.now() - startedAt, details);
   }
   const without = `arguments.${probe.argument} in the body and no ${probe.header} header (a client sends ${probe.header}: ${probe.value})`;
+  // Only a 2xx answer shows the tool ran; any other has no JSON-RPC error.
+  const ran = result.status >= 200 && result.status < 300;
   const answer = error
     ? `refused it with HTTP ${result.status} and ${error.code}`
-    : `answered it with HTTP ${result.status} and no error, so the tool ran`;
+    : ran
+      ? `answered it with HTTP ${result.status} and no error, so the tool ran`
+      : `answered it with HTTP ${result.status} and no JSON-RPC error`;
   return failedResult(
     meta,
     Date.now() - startedAt,

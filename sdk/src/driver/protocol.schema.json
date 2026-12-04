@@ -10081,6 +10081,7 @@
                             "modern-server-discover",
                             "modern-declared-list-answered",
                             "modern-result-type-present",
+                            "modern-result-type-known",
                             "modern-cacheable-result-hints",
                             "modern-cache-hint-coverage",
                             "modern-cache-hint-values-valid",
@@ -10461,6 +10462,25 @@
                         "readiness-oauth-iss-advertised"
                       ]
                     }
+                  },
+                  "insufficientScopeProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "scope": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "additionalProperties": false
                   },
                   "onProgress": {
                     "$ref": "#/$defs/CallbackRef"
@@ -16954,6 +16974,7 @@
                             "modern-server-discover",
                             "modern-declared-list-answered",
                             "modern-result-type-present",
+                            "modern-result-type-known",
                             "modern-cacheable-result-hints",
                             "modern-cache-hint-coverage",
                             "modern-cache-hint-values-valid",
@@ -17216,6 +17237,7 @@
                               "modern-server-discover",
                               "modern-declared-list-answered",
                               "modern-result-type-present",
+                              "modern-result-type-known",
                               "modern-cacheable-result-hints",
                               "modern-cache-hint-coverage",
                               "modern-cache-hint-values-valid",
@@ -17552,6 +17574,7 @@
                         "modern-server-discover",
                         "modern-declared-list-answered",
                         "modern-result-type-present",
+                        "modern-result-type-known",
                         "modern-cacheable-result-hints",
                         "modern-cache-hint-coverage",
                         "modern-cache-hint-values-valid",
@@ -18747,6 +18770,25 @@
                       ]
                     }
                   },
+                  "insufficientScopeProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "scope": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "additionalProperties": false
+                  },
                   "onProgress": {
                     "$ref": "#/$defs/CallbackRef"
                   }
@@ -18937,6 +18979,25 @@
                           "readiness-oauth-iss-advertised"
                         ]
                       }
+                    },
+                    "insufficientScopeProbe": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "scope": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "additionalProperties": false
                     },
                     "onProgress": {
                       "$ref": "#/$defs/CallbackRef"
@@ -19214,6 +19275,25 @@
                     "readiness-oauth-iss-advertised"
                   ]
                 }
+              },
+              "insufficientScopeProbe": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "additionalProperties": false
               },
               "onProgress": {
                 "$ref": "#/$defs/CallbackRef"

@@ -41,6 +41,11 @@ async function run(options: {
   status?: number;
   /** The tool call answers this status with an HTML page (a gateway). */
   callGateway?: number;
+  customHeaders?: Record<string, string>;
+  /** Replace server/discover's capabilities with this value. */
+  capabilities?: unknown;
+  /** Headers the tool call carried, by lower-case name. */
+  sent?: Array<Record<string, string>>;
 }): Promise<{ check: MCPCheckResult; log: RegionServerLog }> {
   const log: RegionServerLog = [];
   const server = regionServerFetch(options.server ?? {}, log);
@@ -51,11 +56,21 @@ async function run(options: {
     readinessIds: [],
     checkTimeout: 5_000,
     ...(options.toolCalls ? { fixtures: { toolCalls: options.toolCalls } } : {}),
+    ...(options.customHeaders ? { customHeaders: options.customHeaders } : {}),
     fetchFn: async (input, init) => {
       if (options.status) {
         return Response.json({ error: "unauthorized" }, { status: options.status });
       }
-      const method = new Headers(init?.headers).get("Mcp-Method");
+      const headers = new Headers(init?.headers);
+      const method = headers.get("Mcp-Method");
+      if (method === "tools/call") {
+        options.sent?.push(Object.fromEntries(headers.entries()));
+      }
+      if (options.capabilities !== undefined && method === "server/discover") {
+        const answer = await (await server(input, init)).json();
+        answer.result.capabilities = options.capabilities;
+        return Response.json(answer);
+      }
       if (options.callGateway && method === "tools/call") {
         log.push("tools/call (gateway)");
         return new Response("<html>Bad gateway</html>", {
@@ -165,6 +180,37 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
     const { check } = await run({ status: 401, toolCalls: EU });
     expect(verdict(check)).toBe("could-not-run");
     expect(check.details?.httpStatus).toBe(401);
+  });
+
+  it("never sends the left-out header, even when the operator sets it as a custom header", async () => {
+    const sent: Array<Record<string, string>> = [];
+    const { check, log } = await run({
+      toolCalls: EU,
+      customHeaders: { "mcp-param-REGION": "eu", "X-Team": "qa" },
+      sent,
+    });
+    expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
+    expect(calls(log)).toEqual(["tools/call Mcp-Param-Region=(none)"]);
+    expect(sent[0]?.["mcp-param-region"]).toBeUndefined();
+    expect(sent[0]?.["x-team"]).toBe("qa");
+  });
+
+  it.each([[[]], [null], ["tools"]])(
+    "could not run when server/discover's capabilities is %j, not an object",
+    async (capabilities) => {
+      const { check, log } = await run({ toolCalls: EU, capabilities });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(calls(log)).toEqual([]);
+    }
+  );
+
+  it("fails a 400 with no JSON-RPC error without claiming the tool ran", async () => {
+    const { check } = await run({ callGateway: 400, toolCalls: EU });
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain(
+      "answered it with HTTP 400 and no JSON-RPC error."
+    );
+    expect(check.error?.message).not.toContain("the tool ran");
   });
 
   it("could not run when something in front of the server answers the call", async () => {
