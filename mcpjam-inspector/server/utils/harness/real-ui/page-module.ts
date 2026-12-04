@@ -118,6 +118,7 @@ export type SavedConversation = {
   userPrompt?: string;
   /** The last assistant reply, as the vendor saved it. */
   replyText: string;
+  /** The last user message's calls: in a continued chat, only this turn's. */
   toolCalls: ConversationToolCall[];
 };
 
@@ -146,6 +147,12 @@ export interface RealUiPageModule {
   ): Promise<void>;
   openNewChat(driver: PageDriver, ctx: StepContext): Promise<void>;
   /**
+   * Opens a chat an earlier turn of this Inspector sent to, ready for the
+   * next message, and resolves false when the site no longer has it. Never
+   * opens or lists any other chat. Absent where a chat can't be continued.
+   */
+  openConversation?(driver: PageDriver, conversationUrl: string, ctx: StepContext): Promise<boolean>;
+  /**
    * The vendor's name for a model MCPJam names by id ("claude-opus-5-5" is
    * claude.ai's "Opus 5.5"), or undefined for a model the site doesn't offer
    * by that name. Absent where the module can't pick a chat's model.
@@ -165,12 +172,15 @@ export interface RealUiPageModule {
   /** Sets the open chat's effort to `name`, like {@link selectModel}. */
   selectEffort?(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
   enableConnector(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
-  /** Sends `prompt` once; resolves with the chat it landed in, when known. */
+  /**
+   * Sends `prompt` once; resolves with the chat it landed in, when known,
+   * and how many replies the chat showed before it (`replySignals`).
+   */
   send(
     driver: PageDriver,
     prompt: string,
     ctx: StepContext,
-  ): Promise<{ conversationUrl?: string }>;
+  ): Promise<{ conversationUrl?: string; repliesBefore?: number }>;
   /**
    * After a restart: the chat that already holds this prompt, if any. Only a
    * chat the site created at or after `since`, when the send began, counts:
@@ -184,9 +194,14 @@ export interface RealUiPageModule {
   ): Promise<{ conversationUrl: string } | undefined>;
   /** Answers the app's own tool approval prompt for one of the run's connectors; true when it did. */
   answerApproval(driver: PageDriver, connectorNames: readonly string[]): Promise<boolean>;
-  /** Each positive sign the reply has finished; done only when all hold. */
+  /**
+   * Each positive sign the reply has finished; done only when all hold. In
+   * a continued chat, `since.repliesBefore` (from `send`) keeps an earlier
+   * turn's finished reply from reading as this one's.
+   */
   replySignals(
     driver: PageDriver,
+    since?: { repliesBefore: number },
   ): Promise<{ finished: boolean; signals: string[] }>;
   readConversation(
     driver: PageDriver,

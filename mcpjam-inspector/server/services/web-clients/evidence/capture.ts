@@ -63,6 +63,8 @@ export async function captureReplyEvidence(args: {
   expectApp?: () => boolean;
   /** How long a drawn App gets to finish animating in. */
   appSettleMs?: number;
+  /** In a chat that went on from earlier turns, the Apps those drew: only later ones are this turn's. */
+  appsBefore?: number;
 }): Promise<WebTurnEvidence> {
   const { driver, module, signal } = args;
   const missing = (reason: string): WebTurnEvidence => ({ captures: [], unavailable: [reason] });
@@ -97,6 +99,7 @@ async function appReadyLabel(args: {
   appWaitMs?: number;
   expectApp?: () => boolean;
   appSettleMs?: number;
+  appsBefore?: number;
 }): Promise<string> {
   try {
     const expected = args.expectApp?.() === true;
@@ -104,6 +107,7 @@ async function appReadyLabel(args: {
       onlyIfShown: !expected,
       ...(args.appWaitMs !== undefined ? { timeoutMs: args.appWaitMs } : {}),
       ...(args.signal ? { signal: args.signal } : {}),
+      ...(args.appsBefore !== undefined ? { appsBefore: args.appsBefore } : {}),
     });
     // An App draws its content in over a moment (Excalidraw fades its shapes in).
     if (shown?.drawn) await settle(args.appSettleMs ?? APP_SETTLE_MS, args.signal);
