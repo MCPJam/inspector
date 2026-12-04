@@ -29,6 +29,7 @@ import {
   HISTORY_PROVENANCE_SECRET_ENV,
   resolveSigningKeyRing,
 } from "../signing-keys.js";
+import { summarizeForCompaction } from "./summary-failure.js";
 
 const CONTEXT_COMPACTION_KEY_LABEL = "mcpjam/context-compaction/v1";
 
@@ -263,8 +264,10 @@ export function createHostedContextCompactionController(args: {
     if (!canCompactThisTurn(settings, compactionsThisTurn)) return undefined;
     const covers = findCompactionCut(messages, firstStep);
     if (covers < 1) return undefined;
-    const startedAt = Date.now();
-    const summary = await args.summarize(messages.slice(0, covers));
+    const { summary, startedAt } = await summarizeForCompaction(
+      () => args.summarize(messages.slice(0, covers)),
+      trigger,
+    );
     const endedAt = Date.now();
     const created = await createContextCompactionRecord(
       messages,

@@ -67,6 +67,23 @@ describe("hosted context compaction", () => {
     expect(result?.messages.at(-1)).toEqual(history.at(-1));
   });
 
+  it.each([
+    new Error("Context summary request failed with HTTP 503."),
+    new Error("Context summary model returned a tool call."),
+  ])("normalizes proactive summary failure: %s", async (summaryError) => {
+    const summarize = vi.fn(async () => {
+      throw summaryError;
+    });
+    const controller = createController(summarize);
+
+    await expect(controller.beforeStep(history, true)).rejects.toMatchObject({
+      message: "Context length exceeded",
+      failureCode: "context_length_exceeded",
+      status: 400,
+    });
+    expect(await findLatestRecord(history)).toBeUndefined();
+  });
+
   it("does not summarize sponsored or guest turns", async () => {
     const summarize = vi.fn(async () => ({ text: "summary" }));
 
@@ -261,6 +278,34 @@ describe("hosted context compaction", () => {
     expect(result).toBeUndefined();
     expect(retry).not.toHaveBeenCalled();
     expect(summarize).toHaveBeenCalledTimes(1);
+    expect(await findLatestRecord(history)).toBeUndefined();
+  });
+
+  it("propagates cancellation during an HTTP refusal summary", async () => {
+    const abortError = Object.assign(new Error("Aborted"), {
+      name: "AbortError",
+    });
+    const summarize = vi.fn(async () => {
+      throw abortError;
+    });
+    const retry = vi.fn(async () => "retried");
+
+    await expect(
+      retryHostedContextCompaction({
+        context: {
+          contextCompaction: createController(summarize),
+          messageHistory: history,
+          firstStep: true,
+        },
+        refusal: {
+          error: { code: "context_length_exceeded" },
+          message: "Context length exceeded",
+          status: 400,
+        },
+        retry,
+      }),
+    ).rejects.toBe(abortError);
+    expect(retry).not.toHaveBeenCalled();
     expect(await findLatestRecord(history)).toBeUndefined();
   });
 

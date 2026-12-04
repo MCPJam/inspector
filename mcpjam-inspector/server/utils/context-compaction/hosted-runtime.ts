@@ -1,4 +1,5 @@
 import type { ModelMessage, ToolSet, UIMessageChunk } from "ai";
+import { isAbortError } from "@/shared/abort-errors";
 import { hostedMessagesWithoutEmptyText } from "../empty-text-blocks.js";
 import {
   presentHistoryForModel,
@@ -209,7 +210,8 @@ export async function retryHostedContextCompaction<T>(args: {
       args.context.firstStep === true,
       args.refusal,
     );
-  } catch {
+  } catch (error) {
+    if (isAbortError(error)) throw error;
     return undefined;
   }
   return prepared ? args.retry(prepared) : undefined;

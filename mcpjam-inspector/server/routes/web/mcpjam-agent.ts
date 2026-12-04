@@ -82,10 +82,8 @@ import { isMCPAuthError } from "@mcpjam/sdk";
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { HOSTED_MODE, WEB_STREAM_TIMEOUT_MS } from "../../config.js";
 import { INSPECTOR_MCP_RETRY_POLICY } from "../../utils/mcp-retry-policy.js";
-import {
-  hostedAgentRuntimeOptions,
-  streamWebChatTurn,
-} from "../../utils/web-chat-turn.js";
+import { hostedAgentRuntimeOptions } from "../../utils/hosted-agent-runtime.js";
+import { streamWebChatTurn } from "../../utils/web-chat-turn.js";
 import {
   checkAgentLoopGuard,
   refuseAgentLoop,
