@@ -1002,6 +1002,23 @@ describe("EvaluateTab", () => {
     },
   );
 
+  it("resets the create form when switching from a saved server link to ordinary creation", () => {
+    mocks.route.current = { type: "eval-server", serverId: "srv-a" };
+    const view = render(<EvaluateTab projectId="ws-1" />);
+    const linkedForm = screen.getByTestId("create-suite-page");
+
+    mocks.route.current = { type: "create" };
+    view.rerender(<EvaluateTab projectId="ws-1" />);
+
+    expect(screen.getByTestId("create-suite-page")).not.toBe(linkedForm);
+    expect(mocks.createSuitePage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        initialName: null,
+        initialServerId: null,
+      }),
+    );
+  });
+
   it("renders sdk-created suites instead of redirecting them away", () => {
     mocks.route.current = { type: "suite-overview", suiteId: "suite-sdk" };
     mocks.useEvalQueries.mockImplementation(

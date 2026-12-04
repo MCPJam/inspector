@@ -1827,6 +1827,7 @@ function EvaluateTabContent({
         {isCreateRoute ? (
           <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <CreateSuitePage
+              key={linkedServerId ? `server:${linkedServerId}` : "create"}
               onCancel={handleCancelCreateSuite}
               onSubmit={handleCreateSuite}
               hostsEnabled={hostsEnabled}
