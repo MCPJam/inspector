@@ -80,8 +80,7 @@ export const PLAN_CREDIT_GUIDANCE =
 
 const SPEND_BUDGET_REFUSAL_COPY = {
   title: "Spend budget reached",
-  oneLine:
-    "This organization reached the spend budget an owner or admin set, so this request could not continue.",
+  oneLine: "An owner or admin can raise the spend budget.",
   likelyCauses: ["This billing period's spend budget is used up."],
 };
 

@@ -526,6 +526,9 @@ describe("the error describer", () => {
       )
     );
     expect(described.title).toBe("Spend budget reached");
+    expect(described.oneLine).toBe(
+      "An owner or admin can raise the spend budget."
+    );
   });
 
   it("keeps the HTTP classification for a 403 without MCPJam's refusal code", () => {
