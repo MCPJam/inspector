@@ -58,7 +58,7 @@ export async function listPrompts(
     servedFromCache ??= page.servedFromCache;
     if (hasRequestedCursor || page.nextCursor === undefined) break;
     if (seenCursors.has(page.nextCursor)) {
-      throw new Error("Prompt list pagination did not advance.");
+      throw new Error("Couldn't load more prompts. Try again.");
     }
     seenCursors.add(page.nextCursor);
     cursor = page.nextCursor;
