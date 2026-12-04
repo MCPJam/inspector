@@ -236,6 +236,65 @@ describe("an MRTR collector's elicitation claim follows the negotiated era", () 
     expect(result.content[0]?.text).toBe("form:accept");
   });
 
+  it("keeps a global legacy callback on an Auto connection that lands on 2025", async () => {
+    served = await serveLegacy();
+    manager = new MCPClientManager();
+    const callback = vi.fn(async () => ({
+      action: "accept" as const,
+      content: { answer: "legacy-auto" },
+    }));
+    manager.setElicitationCallback(callback);
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      timeout: 10_000,
+    });
+
+    expect(manager.getInitializationInfo("fixture")?.protocolVersion).toBe(
+      "2025-11-25"
+    );
+    expect(served.initialize[0]!.elicitation).toBeDefined();
+    const result = (await manager.executeTool(
+      "fixture",
+      "ask",
+      {}
+    )) as ToolText;
+    expect(result.content[0]?.text).toBe("form:accept");
+    expect(callback).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["an unpinned (Auto) connection", undefined],
+    ["a 2026 pin", "2026-07-28"],
+  ])(
+    "%s does not advertise a legacy callback as modern elicitation without an MRTR collector",
+    async (_label, mcpProtocolVersion) => {
+      served = await serveModern();
+      manager = new MCPClientManager();
+      const callback = vi.fn(async () => ({
+        action: "accept" as const,
+        content: { answer: "legacy" },
+      }));
+      manager.setElicitationCallback(callback);
+      await manager.connectToServer("fixture", {
+        url: served.url,
+        timeout: 10_000,
+        ...(mcpProtocolVersion ? { mcpProtocolVersion } : {}),
+      });
+
+      expect(manager.getInitializationInfo("fixture")?.protocolVersion).toBe(
+        "2026-07-28"
+      );
+      const error = await manager
+        .executeTool("fixture", "confirm", { topic: "fruit" })
+        .then(() => undefined, (e: unknown) => e);
+      expect((error as { code?: number })?.code).toBe(-32021);
+      expect((error as { message?: string })?.message).toMatch(
+        /client capabilities do not declare/i
+      );
+      expect(callback).not.toHaveBeenCalled();
+    }
+  );
+
   it.each([
     ["an unpinned (Auto) connection", undefined],
     ["a 2026 pin", "2026-07-28"],
@@ -244,10 +303,15 @@ describe("an MRTR collector's elicitation claim follows the negotiated era", () 
     async (_label, mcpProtocolVersion) => {
       served = await serveModern();
       const collect = vi.fn(acceptAll("apples"));
+      const legacyCallback = vi.fn(async () => ({
+        action: "accept" as const,
+        content: { answer: "legacy" },
+      }));
       manager = new MCPClientManager();
       manager.setMrtrInputCollector("fixture", collect, {
         extensionClaims: ["openai/elicitation"],
       });
+      manager.setElicitationCallback(legacyCallback);
       await manager.connectToServer("fixture", {
         url: served.url,
         timeout: 10_000,
@@ -272,6 +336,7 @@ describe("an MRTR collector's elicitation claim follows the negotiated era", () 
       })) as ToolText;
       expect(result.content[0]?.text).toBe("answer:apples");
       expect(collect).toHaveBeenCalledOnce();
+      expect(legacyCallback).not.toHaveBeenCalled();
     }
   );
 });
