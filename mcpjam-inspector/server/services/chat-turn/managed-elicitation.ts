@@ -3,7 +3,7 @@ import {
   resolveManagedElicitationOwner,
 } from "../../routes/mcp/elicitation.js";
 import type { UIMessageChunk } from "ai";
-import { logger } from "@/utils/logger";
+import { logger } from "../../utils/logger.js";
 import { HostedElicitationBridge } from "../../routes/web/hosted-elicitation.js";
 import {
   LOCAL_PLAYGROUND_ELICITATION_DATA_PART_TYPE,
