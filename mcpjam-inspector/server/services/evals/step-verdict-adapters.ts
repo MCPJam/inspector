@@ -84,7 +84,8 @@ export function resolveTurnCheckResultsFromStepExecution(
  *   - any step in `skippedSteps`            → "skipped" (fail-fast halted before it ran)
  *   - `assert`                              → from the recorded predicate verdict or DOM result
  *   - `interact`                            → "fail" if in `interactionFailures`, else "ok"
- *   - `prompt` / `toolCall`                 → "ok" (executed; cycle errors are iteration-level)
+ *   - `prompt` / `toolCall`                 → "fail" with the engine error as reason when it
+ *                                             is `failedStep` (its call halted the run), else "ok"
  *
  * A step where the run left its recording (a question no saved reply fit, a
  * call no approval rule covered) carries those marks as `offRecording`.
@@ -92,7 +93,11 @@ export function resolveTurnCheckResultsFromStepExecution(
 export function buildStepResultRecords(
   state: Pick<
     StepExecutionState,
-    "assertionResults" | "interactionFailures" | "skippedSteps" | "clientDecisionLog"
+    | "assertionResults"
+    | "interactionFailures"
+    | "skippedSteps"
+    | "failedStep"
+    | "clientDecisionLog"
   >,
   steps: TestStep[],
 ): EvalStepResultRecord[] {
@@ -106,7 +111,7 @@ export function buildStepResultRecords(
 function buildStepVerdicts(
   state: Pick<
     StepExecutionState,
-    "assertionResults" | "interactionFailures" | "skippedSteps"
+    "assertionResults" | "interactionFailures" | "skippedSteps" | "failedStep"
   >,
   steps: TestStep[],
 ): EvalStepResultRecord[] {
@@ -139,6 +144,9 @@ function buildStepVerdicts(
       return f
         ? { ...base, status: "fail", reason: f.reason }
         : { ...base, status: "ok" };
+    }
+    if (state.failedStep?.stepId === step.id) {
+      return { ...base, status: "fail", reason: state.failedStep.error };
     }
     if (step.kind === "toolCall" && step.approval === "deny") {
       return { ...base, status: "ok", reason: "The saved approval denied the call." };
