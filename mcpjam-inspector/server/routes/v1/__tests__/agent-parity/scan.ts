@@ -4,8 +4,8 @@
  * The app often names a Convex function in a config object rather than at a
  * call site (`requestMutation: "serverQuality:requestServerQuality"`), so
  * the scan includes literals in code, not only arguments to `useQuery` and
- * friends. The TypeScript AST distinguishes those from static JSX attributes
- * such as placeholders and from comments.
+ * friends. JSX placeholders are display text, but other JSX props can carry
+ * function names, so only static placeholder values are skipped.
  *
  * Inspector CI has no backend checkout, so a literal cannot be checked against
  * the backend's function list. Strings that only look like one are dropped by
@@ -47,14 +47,16 @@ export function sourceFilesIn(dir: string): string[] {
     .map((entry) => join(dir, entry.name));
 }
 
-function isStaticJsxAttributeValue(node: ts.Node): boolean {
+function isJsxPlaceholderText(node: ts.Node): boolean {
   let parent = node.parent;
   while (ts.isParenthesizedExpression(parent)) {
     parent = parent.parent;
   }
+  const attribute = ts.isJsxExpression(parent) ? parent.parent : parent;
   return (
-    ts.isJsxAttribute(parent) ||
-    (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent))
+    ts.isJsxAttribute(attribute) &&
+    ts.isIdentifier(attribute.name) &&
+    attribute.name.text === "placeholder"
   );
 }
 
@@ -78,7 +80,7 @@ export function backendNamesIn(
         (ts.isStringLiteral(node) ||
           ts.isNoSubstitutionTemplateLiteral(node)) &&
         BACKEND_FUNCTION_SHAPE.test(node.text) &&
-        !isStaticJsxAttributeValue(node) &&
+        !isJsxPlaceholderText(node) &&
         !notBackendPrefixes.has(node.text.slice(0, node.text.indexOf(":")))
       ) {
         const files = found.get(node.text) ?? new Set<string>();

@@ -55,7 +55,9 @@ describe("agent parity", () => {
     expect(appCalls.get("conformanceRuns:getRun")).toContain(
       "client/src/components/conformance/ConformanceHistory.tsx",
     );
-    expect(appCalls.has("orders:write")).toBe(false);
+    expect(appCalls.get("orders:write") ?? []).not.toContain(
+      "client/src/components/conformance/InsufficientScopeField.tsx",
+    );
   });
 
   it("accounts for every backend function the app calls", () => {
@@ -78,21 +80,31 @@ describe("agent parity", () => {
 });
 
 describe("agent parity scanner", () => {
-  it("ignores literal JSX copy but keeps references used inside JSX", () => {
+  it("ignores JSX placeholder text but keeps calls and function props", () => {
     const root = mkdtempSync(join(tmpdir(), "agent-parity-"));
     const path = join(root, "input.tsx");
     try {
       writeFileSync(
         path,
-        `<Input
-          placeholder="orders:write"
-          aria-label={("orders:filter")}
-          title={\`orders:help\`}
-          count={useQuery("orders:list")}
-        />`,
+        `<>
+          <Input placeholder="orders:prompt" />
+          <Input placeholder={("orders:filter")} />
+          <Input placeholder={\`orders:help\`} />
+          <Input placeholder={useQuery("orders:hint")} />
+          <QueryPanel
+            functionName="orders:detail"
+            fallbackFunctionName={"orders:list"}
+            onSave={useMutation("orders:write")}
+          />
+        </>`,
       );
       expect(backendNamesIn([path], root, new Set())).toEqual(
-        new Map([["orders:list", ["input.tsx"]]]),
+        new Map([
+          ["orders:detail", ["input.tsx"]],
+          ["orders:hint", ["input.tsx"]],
+          ["orders:list", ["input.tsx"]],
+          ["orders:write", ["input.tsx"]],
+        ]),
       );
     } finally {
       rmSync(root, { recursive: true, force: true });
