@@ -559,7 +559,17 @@ describe("Case evaluator library", () => {
     flags.library = true;
     const user = userEvent.setup();
     const onChange = vi.fn();
-    render(<Harness initial={base({ steps: [sketch[0]!] })} onChange={onChange} />);
+    const followUp = {
+      id: "p2",
+      kind: "prompt",
+      prompt: "Now finish.",
+    } satisfies TestStep;
+    render(
+      <Harness
+        initial={base({ steps: [sketch[0]!, followUp] })}
+        onChange={onChange}
+      />,
+    );
 
     await user.click(screen.getByRole("button", { name: "Add evaluator after step 1" }));
     const step = within(await screen.findByRole("dialog", { name: "Assertions" }));
@@ -572,6 +582,7 @@ describe("Case evaluator library", () => {
         kind: "assert",
         assertion: expect.objectContaining({ type: "responseContains" }),
       }),
+      followUp,
     ]);
 
     await user.click(screen.getByRole("button", { name: "Add evaluator after the run" }));
@@ -580,5 +591,44 @@ describe("Case evaluator library", () => {
     await user.click(afterRun.getByTestId("add-step-item-route:noTools"));
     expect(onChange.mock.lastCall?.[0].toolsChoice).toBe("noTool");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("adds checks after the final prompt from the primary evaluator button", async () => {
+    flags.library = true;
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={base()} onChange={onChange} />);
+
+    const promptChecks = screen.getByRole("group", {
+      name: "Assertions after step 1",
+    });
+    expect(
+      within(promptChecks).getAllByText("Tool was called with:"),
+    ).toHaveLength(2);
+    expect(
+      within(promptChecks).queryByRole("button", { name: /add evaluator/i }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Add evaluator", exact: true }),
+    );
+    const library = within(
+      await screen.findByRole("dialog", { name: "Evaluator library" }),
+    );
+    await user.click(library.getByRole("button", { name: "Assertions" }));
+    const assertions = within(
+      await screen.findByRole("dialog", { name: "Assertions" }),
+    );
+    await user.click(
+      assertions.getByTestId("add-step-item-check:responseContains"),
+    );
+    expect(onChange.mock.lastCall?.[0].steps).toEqual([
+      ...sketch,
+      expect.objectContaining({
+        kind: "assert",
+        assertion: expect.objectContaining({ type: "responseContains" }),
+      }),
+    ]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

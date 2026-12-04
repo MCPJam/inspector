@@ -10,6 +10,7 @@ import { checkRole } from "@mcpjam/sdk/predicates";
 import type { SuiteSettingsTab } from "@/lib/eval-route-types";
 import type { RemoteServer } from "@/hooks/useProjects";
 import { CheckDraftBoundary } from "@/components/evals/checks-section";
+import { useEvaluatorLibraryEnabled } from "@/components/evals/evaluator-library/evaluator-library-flag";
 import type { AvailableTool } from "@/components/evals/step-fields";
 import type { EvalJudgeConfig } from "@/components/evals/types";
 import type { PredicateKind } from "@mcpjam/sdk/contract";
@@ -121,6 +122,7 @@ export function CaseStepsEditor({
   caseOverrides = true,
   proposed,
 }: CaseStepsEditorProps) {
+  const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   const groups = useMemo(() => groupCaseSteps(draft.steps), [draft.steps]);
   const section = useMemo(() => afterRunSection(card), [card]);
   const [pendingRemove, setPendingRemove] = useState<PendingRemove | null>(
@@ -243,6 +245,14 @@ export function CaseStepsEditor({
             if (step.kind === "assert") return null; // never an action
             const copy = STEP_COPY[step.kind];
             const n = action.ordinal;
+            // The primary picker already places inline checks after the last step.
+            const showStepPicker =
+              !readOnly &&
+              !(
+                evaluatorLibraryEnabled &&
+                step.kind === "prompt" &&
+                step.id === lastActionId
+              );
             const menuItems = [
               {
                 label: "Move up",
@@ -308,40 +318,42 @@ export function CaseStepsEditor({
                     }
                   />
                 )}
-                <div
-                  className="mt-4 space-y-2"
-                  role="group"
-                  aria-label={`Assertions after step ${n}`}
-                >
-                  {action.checks.length > 0 ? (
-                    <>
-                      <p className="text-xs font-medium text-muted-foreground">
-                        Assertions at this point
-                      </p>
-                      <ul className="space-y-2">
-                        {action.checks.map((child) =>
-                          renderAssertion(child, step.id),
-                        )}
-                      </ul>
-                    </>
-                  ) : null}
-                  {readOnly ? null : (
-                    <CaseEvaluatorPicker
-                      placement={{ kind: "step", number: n }}
-                      authorableKinds={suite.authorableKinds}
-                      onSelect={(choice) => {
-                        const result = addAssertionAt(
-                          step.id,
-                          choice,
-                          viewOf(step),
-                        );
-                        if (!result) return;
-                        edit(result.edit);
-                        onOpenKeyChange(result.openKey);
-                      }}
-                    />
-                  )}
-                </div>
+                {action.checks.length > 0 || showStepPicker ? (
+                  <div
+                    className="mt-4 space-y-2"
+                    role="group"
+                    aria-label={`Assertions after step ${n}`}
+                  >
+                    {action.checks.length > 0 ? (
+                      <>
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Assertions at this point
+                        </p>
+                        <ul className="space-y-2">
+                          {action.checks.map((child) =>
+                            renderAssertion(child, step.id),
+                          )}
+                        </ul>
+                      </>
+                    ) : null}
+                    {showStepPicker ? (
+                      <CaseEvaluatorPicker
+                        placement={{ kind: "step", number: n }}
+                        authorableKinds={suite.authorableKinds}
+                        onSelect={(choice) => {
+                          const result = addAssertionAt(
+                            step.id,
+                            choice,
+                            viewOf(step),
+                          );
+                          if (!result) return;
+                          edit(result.edit);
+                          onOpenKeyChange(result.openKey);
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
               </StepSection>
             );
           })}
