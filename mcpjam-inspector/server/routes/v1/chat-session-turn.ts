@@ -123,6 +123,11 @@ import {
 import { isBedrockModelId, type ModelProvider } from "@/shared/types";
 import { appliedToolApproval, engineApprovalMode } from "@/shared/tool-approval";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
+import {
+  asAiRefusalRouteError,
+  asHarnessAiRefusalRouteError,
+} from "../../utils/ai-refusal-route-error.js";
+import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js";
 import { createManualHostedConnection } from "../web/auth.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { prepareChatV2 } from "../../utils/chat-v2-orchestration.js";
@@ -1852,7 +1857,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
           message: string;
           code?: string;
           httpStatus?: number;
-          infra?: { code?: string };
+          infra?: InfraFailureEvidence;
         }
       | undefined;
 
@@ -2011,7 +2016,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
         message: string;
         code?: string;
         httpStatus?: number;
-        infra?: { code?: string };
+        infra?: InfraFailureEvidence;
       }) => {
         lastEngineError = event;
       },
@@ -2162,6 +2167,11 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
         c.get("mcpjamOrganizationId"),
       );
       if (trialRefusal) return v1Error(c, "FORBIDDEN", message, trialRefusal);
+      const refusal = asHarnessAiRefusalRouteError(
+        message,
+        lastEngineError?.infra,
+      );
+      if (refusal) throw refusal;
       return v1Error(
         c,
         rateLimited ? "RATE_LIMITED" : "INTERNAL_ERROR",
@@ -2437,7 +2447,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     const unavailable = browserFeatureUnavailable(error);
     if (unavailable)
       return v1Error(c, "FORBIDDEN", unavailable.message, unavailable.details);
-    throw error;
+    throw asAiRefusalRouteError(error) ?? error;
   } finally {
     clearTimeout(wallClock);
     toolListing?.end();
