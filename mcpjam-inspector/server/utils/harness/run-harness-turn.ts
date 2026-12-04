@@ -5167,8 +5167,8 @@ export async function runHarnessTurn(
             }
           } else if (apiForm.pending) {
             const form = await apiForm.pending();
+            suspensionStarted = true;
             suspendedState = form.continueState;
-            effectiveAbortSignal.throwIfAborted();
             if (credentialCleanupError) throw credentialCleanupError;
             const ok = !managedHandoffUncommitted && continuity?.laneId && await commitApiFormSuspension(form, {
               owner: continuity.owner,
@@ -5271,6 +5271,7 @@ export async function runHarnessTurn(
           // half-built commit and retain the lane if dispatch cannot be ruled out.
           capturedHarnessCommit = undefined;
           if (finalizeErr instanceof ApiFormCommitUnconfirmedError) {
+            failedSuspensionUncommitted = true;
             retainLocalState = true;
             throw finalizeErr;
           }
@@ -5692,7 +5693,7 @@ export async function runHarnessTurn(
     // blocked with "Another turn is already running" until the lease TTL. This runs
     // on BOTH stream paths (UI onFinish + inline finally). Idempotent, and a no-op
     // on non-continuity turns (releaseHarnessLease is undefined).
-    if ((!sessionEstablished || (discardLocalState && !retainLocalState && !localStateCommitted)) &&
+    if ((!sessionEstablished || (discardLocalState && !localStateCommitted)) &&
       (!localInterruptedRetry || !mustRetainHarnessLease(true)) && !mustRetainHarnessLease()) {
       await releaseHarnessLease?.();
     }
