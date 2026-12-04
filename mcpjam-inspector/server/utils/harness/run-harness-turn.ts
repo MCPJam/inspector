@@ -25,7 +25,6 @@ import {
 import { harnessAppTools } from "./app-tools";
 import { HOSTED_MODE } from "../../config.js";
 import type { InterruptedTurnLease } from "../../services/hosted-interrupted-chat-save.js";
-import { abortable } from "../../services/sessionSimulation/target-discovery.js";
 import { harnessStartupPart } from "@/shared/harness-startup";
 import { withRetainedResourceSource } from "@/shared/retained-app-resources";
 import { retainedResourceExecutor, type RetainedResourcePresentation } from "./forwarding/retained-resources";
