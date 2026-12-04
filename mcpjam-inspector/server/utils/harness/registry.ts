@@ -14,6 +14,7 @@ import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
  * adapter is a COMPILE error.
  */
 import type { ForwardingRuntimeContract } from "./forwarding/runtime-contract.js";
+import type { HarnessMcpPlan } from "./harness-mcp-plan.js";
 import {
   CLAUDE_CODE_NATIVE_CLIENT,
   CODEX_NATIVE_CLIENT,
@@ -362,6 +363,8 @@ type HarnessRuntimeAdapterBase = {
   liveApprovalRuntime?: boolean;
   /** Pin qualified for a customer API decision after replacing the Inspector worker. */
   durableApiApprovalVersion?: string;
+  /** Pin qualified to deliver a saved host-tool result to the retained native call after replacing the Inspector worker. */
+  durableManagedToolResultVersion?: string;
   /**
    * The adapter applies `HarnessCreateArgs.sandboxPolicy` to its runtime. An
    * adapter without this flag cannot contain an unattended local turn, so the
@@ -1076,6 +1079,7 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
 const codexAdapter: HarnessRuntimeAdapter = {
   id: "codex",
   durableApiApprovalVersion: "0.163.0",
+  durableManagedToolResultVersion: "0.163.0",
   hostedWarmAgent: "refresh",
   promptImageInput: true,
   // Folded into the runtime fingerprint, so a lane saved under the retired
@@ -1363,6 +1367,7 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
 const opencodeAdapter: HarnessRuntimeAdapter = {
   id: "opencode",
   durableApiApprovalVersion: "1.18.34",
+  durableManagedToolResultVersion: "1.18.34",
   // No `hostedWarmAgent`: its bridge keeps the OpenCode server it started
   // until `openCodeConfig` changes, so an agent kept between messages would
   // answer with the previous message's tools and MCP servers.
@@ -1435,6 +1440,15 @@ export function getHarnessAdapter(id: string): HarnessRuntimeAdapter {
 export function supportsDurableApiApprovals(adapter: HarnessRuntimeAdapter): boolean {
   return adapter.durableApiApprovalVersion !== undefined &&
     adapter.durableApiApprovalVersion === adapter.pinnedRuntimeVersion;
+}
+
+export function supportsDurableManagedToolResults(
+  adapter: HarnessRuntimeAdapter,
+  delivery: HarnessMcpPlan["delivery"],
+): boolean {
+  return delivery === "host-tools" &&
+    adapter.durableManagedToolResultVersion !== undefined &&
+    adapter.durableManagedToolResultVersion === adapter.pinnedRuntimeVersion;
 }
 
 /** The registered harness ids (for parity assertions against the SDK list). */
