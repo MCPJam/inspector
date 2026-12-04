@@ -48,6 +48,7 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
   md: "Tailwind responsive class names",
   mode: "tool choice picker values",
   node: "Node built-in module specifiers in test fixtures",
+  orders: "OAuth scope placeholder in the insufficient-scope check",
   preset: "host capability catalog preset ids",
   read: "OAuth scope names",
   route: "case scorecard and case spine keys",
