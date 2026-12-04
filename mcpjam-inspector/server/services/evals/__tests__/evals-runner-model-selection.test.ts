@@ -505,12 +505,19 @@ describe("eval runner reads saved model selections", () => {
         iterationId?: string;
         status?: string;
         error?: string;
+        metadata?: Record<string, unknown>;
       };
       expect(finished.iterationId).toBe("iter-refused");
       expect(finished.status).toBe("setup_failed");
       expect(finished.error).toMatch(
         /^Model selection refused — credential_missing: /,
       );
+      // The backend's eval_execution_stopped event skips an expected refusal.
+      expect(finished.metadata?.evalExecutionFailure).toEqual({
+        phase: "setup",
+        reason: "setup_failed",
+        expectedRefusal: true,
+      });
       expect(JSON.stringify(finished)).not.toContain("sk-org");
       expect(fetchMock).not.toHaveBeenCalled();
     });
@@ -549,10 +556,15 @@ describe("eval runner reads saved model selections", () => {
         iterationId?: string;
         status?: string;
         error?: string;
+        metadata?: Record<string, unknown>;
       };
       expect(finished.iterationId).toBe("iter-bad-profile");
       expect(finished.status).toBe("setup_failed");
       expect(finished.error).toMatch(/^Invalid client profile at mcpProfile\.apps/);
+      expect(finished.metadata?.evalExecutionFailure).toEqual({
+        phase: "setup",
+        reason: "setup_failed",
+      });
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
@@ -1007,11 +1019,15 @@ describe("eval runner reads saved model selections", () => {
       const finished = recorder.finishIteration.mock.calls[0]![0] as {
         status?: string;
         error?: string;
+        metadata?: Record<string, unknown>;
       };
       expect(finished.status).toBe("setup_failed");
       expect(finished.error).toMatch(
         /^Model selection refused — org_keys_required: This organization requires its own provider keys for AI features\./,
       );
+      expect(finished.metadata?.evalExecutionFailure).toMatchObject({
+        expectedRefusal: true,
+      });
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
