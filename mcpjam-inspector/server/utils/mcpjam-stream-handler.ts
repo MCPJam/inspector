@@ -341,10 +341,7 @@ import {
   type EmptyStepFacts,
 } from "./empty-step-failure.js";
 import { omitCallCost, readCallCostFromFinishChunk } from "./backend-call-cost.js";
-import {
-  mergeLiveChatTraceUsage,
-  type LiveChatTraceUsage,
-} from "@/shared/live-chat-trace";
+import type { LiveChatTraceUsage } from "@/shared/live-chat-trace";
 import {
   writePersistReceipt,
   type PersistChatOutcome,
@@ -972,8 +969,8 @@ function applyToolRefresh(
   io.setToolDefs([...kept, ...addedDefs]);
 }
 
-export interface MCPJamHandlerOptions {
-  contextWindowTokens?: number; isGuest?: boolean; hostedMode?: boolean;
+export interface MCPJamHandlerOptions
+  extends hostedContextCompaction.HostedContextCompactionOptions {
   turnAuthorization?: TurnAuthorization;
   /**
    * The route's stage timing. A harness turn adds its stages and first text,
@@ -1570,15 +1567,13 @@ export interface MCPJamHandlerOptions {
   discoveryState?: ToolDiscoveryState;
 }
 
-interface StepContext {
+interface StepContext
+  extends hostedContextCompaction.HostedContextCompactionStepContext {
   admissionBudget: AdmissionWaitBudget;
   durableCheckpoint?: MCPJamHandlerOptions["durableCheckpoint"];
   writer: {
     write: (chunk: UIMessageChunk) => void;
   };
-  messageHistory: ModelMessage[];
-  contextCompaction?: hostedContextCompaction.HostedContextCompactionController;
-  preparedCompaction?: hostedContextCompaction.HostedContextCompactionResult; firstStep?: boolean;
   /**
    * Full serialized tool list. In non-progressive mode this is what's sent
    * to Convex. In progressive mode the handler filters to active tools per
@@ -1595,7 +1590,6 @@ interface StepContext {
   projectId?: string;
   chatSessionId?: string;
   sourceType?: string;
-  modelId: string;
   /** Logical provider for span metadata (OTel gen_ai.provider.name). */
   provider?: string;
   systemPrompt: string;
@@ -1610,12 +1604,11 @@ interface StepContext {
   historyPresentation?: HistoryPresentation;
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
   approvalMode?: "prompt" | "auto-deny";
-  stepIndex: number;
   /**
    * This is the turn's last allowed model call (`stepIndex === maxSteps - 1`).
    * Sent with `toolChoice: "none"` so it writes the reply: a tool call here
    * would run with no model call left to read its result.
-   */
+  */
   isFinalStep?: boolean;
   usedToolCallIds: Set<string>;
   traceTurn: LiveTraceTurnContext;
@@ -3971,7 +3964,6 @@ async function processOneStep(ctx: StepContext): Promise<{
     projectId,
     modelId,
     provider,
-    systemPrompt,
     temperature,
     mcpClientManager,
     selectedServers,
@@ -4029,11 +4021,9 @@ async function processOneStep(ctx: StepContext): Promise<{
   const beforeStepLength = messageHistory.length;
   const stepStartAbs = Date.now();
   let llmStartAbs = stepStartAbs;
-  const providerSystemPrompt = normalizeSystemPromptForProvider(systemPrompt);
-  const prepared = await hostedContextCompaction.prepareHostedContextCompactionStep({
-    context: ctx, emit: (event) => writeTraceEvent(writer, event),
-  });
+  const prepared = await hostedContextCompaction.prepareHostedContextCompactionStep(ctx);
   const { result: preparedCompaction, messages: requestMessages, startIndex } = prepared;
+  const providerSystemPrompt = normalizeSystemPromptForProvider(prepared.systemPrompt);
 
   // Keep current-turn reasoning while cleaning only the outgoing provider copy.
   const backendMessages = hostedMessagesWithoutEmptyText(
@@ -4076,7 +4066,7 @@ async function processOneStep(ctx: StepContext): Promise<{
     promptIndex: traceTurn.promptIndex,
     stepIndex,
     payload: buildResolvedModelRequestPayload({
-      systemPrompt,
+      systemPrompt: prepared.systemPrompt,
       tools: toolsForPayload,
       messages: scrubbedMessages,
     }),
@@ -4364,7 +4354,8 @@ async function processOneStep(ctx: StepContext): Promise<{
     const retry = await hostedContextCompaction.retryHostedContextCompaction({
       context: ctx,
       refusal: { error: parsed, message: errorText, status: res.status },
-      retry: (prepared) => processOneStep({ ...ctx, preparedCompaction: prepared }),
+      retry: (prepared) =>
+        processOneStep({ ...ctx, preparedCompaction: prepared }),
     });
     if (retry) return retry;
     // `isJsonDenial` proves only that the body was JSON — NOT that it was the
@@ -4494,9 +4485,15 @@ async function processOneStep(ctx: StepContext): Promise<{
         onToolCall,
         dispatchPath,
         async (name, input) => {
-          if (stepTools.loadRequired.includes(name)) return "Load the tool with load_mcp_tools before calling it.";
-          if (!callable.has(name)) return "The tool is unavailable in this step.";
-          if (deferred.has(name)) return earlyToolInputError(tools[name], input);
+          if (stepTools.loadRequired.includes(name)) {
+            return "Load the tool with load_mcp_tools before calling it.";
+          }
+          if (!callable.has(name)) {
+            return "The tool is unavailable in this step.";
+          }
+          if (deferred.has(name)) {
+            return earlyToolInputError(tools[name], input);
+          }
         },
         stepTools.loadRequired,
       ),
@@ -4504,7 +4501,8 @@ async function processOneStep(ctx: StepContext): Promise<{
       hostedContextCompaction.retryHostedStreamFailure({
         context: ctx,
         error,
-        retry: (prepared) => processOneStep({ ...ctx, preparedCompaction: prepared }),
+        retry: (prepared) =>
+          processOneStep({ ...ctx, preparedCompaction: prepared }),
       }),
   });
   if (streamResult.kind === "retry") return streamResult.value;
@@ -4517,14 +4515,14 @@ async function processOneStep(ctx: StepContext): Promise<{
     unfinishedToolNames,
   } = streamResult.value;
   const llmEndAbs = Date.now();
-  const usage = readUsageFromFinishChunk(finishChunk);
-  traceTurn.turnUsage = mergeLiveChatTraceUsage(
-    traceTurn.turnUsage,
-    usage,
-  );
-  const assistantParts = hostedContextCompaction.attachHostedCompactionToAssistantParts({
-    context: ctx, parts: contentParts, result: preparedCompaction, usage,
-  });
+  const assistantParts =
+    hostedContextCompaction.completeHostedContextCompactionStep({
+      context: ctx,
+      parts: contentParts,
+      result: preparedCompaction,
+      finishChunk,
+      readUsage: readUsageFromFinishChunk,
+    });
 
   // Update message history with assistant response
   if (assistantParts.length > 0) {
@@ -5550,21 +5548,23 @@ export async function runChatEngineLoop(
     turnStartedAt: Date.now(),
     turnSpans: [],
   };
-  const contextCompaction = hostedContextCompaction.createHostedTurnContextCompaction({
-    options, authHeader, projectId, chatSessionId, modelId,
-    endpointPath: resolvedEndpointPath,
-    prepareMessages: (messages) => hostedContextCompaction.prepareHostedSummaryMessages({
-      messages,
-      scrub: (messages) => scrubMessagesForBackend(messages, tools, mcpClientManager,
-        selectedServers, traceTurn.promptMessageStartIndex,
-        usesOpenAiResponsesApi(resolvedEndpointPath, extraBodyFields)),
-      modelId, provider, tools, historyPresentation: options.historyPresentation,
-    }),
-    tools: toolDefs, extraHeaders, extraBodyFields, scenarioId, accessVersion,
-    sourceType, trace: traceTurn,
-    ...(temperature !== undefined ? { temperature } : {}),
-    ...(abortSignal ? { signal: abortSignal } : {}),
-  });
+  const contextCompaction =
+    hostedContextCompaction.createHostedTurnContextCompactionForOptions({
+      options,
+      endpointPath: resolvedEndpointPath,
+      extraBodyFields,
+      tools: toolDefs,
+      trace: traceTurn,
+      scrubMessages: (messages) =>
+        scrubMessagesForBackend(
+          messages,
+          tools,
+          mcpClientManager,
+          selectedServers,
+          traceTurn.promptMessageStartIndex,
+          usesOpenAiResponsesApi(resolvedEndpointPath, extraBodyFields),
+        ),
+    });
   traceTurn.traceparentFor = bindToolTraceContext(
     options.toolTraceContext,
     traceTurn,

@@ -1,4 +1,4 @@
-import type { ModelMessage, ToolSet, UIMessageChunk } from "ai";
+import type { ModelMessage, ToolSet } from "ai";
 import { isAbortError } from "@/shared/abort-errors";
 import { hostedMessagesWithoutEmptyText } from "../empty-text-blocks.js";
 import {
@@ -7,26 +7,30 @@ import {
 } from "../history-provenance.js";
 import { inspectorAiRequestHeaders } from "../ai-request-headers.js";
 import { serviceCredentialHeaders } from "../../services/service-credential.js";
-import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { ModelDefinition } from "@/shared/types";
 import {
-  mergeLiveChatTraceUsage,
-  type LiveChatTraceEvent,
-  type LiveChatTraceUsage,
-} from "@/shared/live-chat-trace";
-import {
-  stripContextCompactionMetadata,
   type ContextLengthRefusal,
 } from "@mcpjam/sdk/internal/context-compaction";
 import {
   createHostedContextCompactionController,
-  hostedContextCompactionTelemetry,
   requestHostedContextSummary,
   type HostedContextCompactionController,
   type HostedContextCompactionResult,
 } from "./hosted.js";
-import { attachContextCompactionMetadata } from "./history-metadata.js";
+import type {
+  HostedContextCompactionOptions,
+  HostedContextCompactionStepContext,
+} from "./hosted-context-adapter.js";
 
+export type {
+  HostedContextCompactionOptions,
+  HostedContextCompactionStepContext,
+} from "./hosted-context-adapter.js";
+export {
+  completeHostedContextCompactionStep,
+  prepareHostedContextCompactionStep,
+  systemPromptWithHostedContextCompaction,
+} from "./hosted-context-adapter.js";
 export type {
   HostedContextCompactionController,
   HostedContextCompactionResult,
@@ -35,6 +39,25 @@ export type {
 export interface HostedTurnOptions {
   isGuest?: boolean;
   hostedMode?: boolean;
+}
+
+interface HostedTurnContextCompactionOptions
+  extends HostedContextCompactionOptions {
+  provider?: string;
+  tools: ToolSet;
+  historyPresentation?: HistoryPresentation;
+  authHeader?: string;
+  projectId?: string;
+  chatSessionId?: string;
+  modelId: string;
+  extraHeaders?: Record<string, string>;
+  scenarioId?: string;
+  accessVersion?: number;
+  sourceType?: string;
+  temperature?: number;
+  abortSignal?: AbortSignal;
+  clientSuppliedHistory?: boolean;
+  turnAuthorization?: { getAuthorization: () => Promise<string> };
 }
 
 export function assistantTurnModelOptions(args: {
@@ -51,7 +74,7 @@ export function assistantTurnModelOptions(args: {
   };
 }
 
-export function prepareHostedSummaryMessages(args: {
+function prepareHostedSummaryMessages(args: {
   messages: ModelMessage[];
   scrub: (messages: ModelMessage[]) => ModelMessage[];
   modelId: string;
@@ -69,7 +92,7 @@ export function prepareHostedSummaryMessages(args: {
     : safeMessages;
 }
 
-export function createHostedTurnContextCompaction(args: {
+function createHostedTurnContextCompaction(args: {
   options: {
     contextWindowTokens?: number;
     isGuest?: boolean;
@@ -96,6 +119,7 @@ export function createHostedTurnContextCompaction(args: {
   let summaryStep = 0;
   return createHostedContextCompactionController({
     environment: process.env,
+    signal: args.signal,
     contextWindowTokens: args.options.contextWindowTokens,
     isGuest: args.options.isGuest,
     sponsored:
@@ -105,7 +129,7 @@ export function createHostedTurnContextCompaction(args: {
     hostedHistory: args.options.clientSuppliedHistory,
     projectId: args.projectId,
     chatSessionId: args.chatSessionId,
-    summarize: async (messages) => {
+    summarize: async (messages, summaryNonce) => {
       const authorization = args.options.turnAuthorization
         ? await args.options.turnAuthorization.getAuthorization()
         : args.authHeader;
@@ -133,6 +157,7 @@ export function createHostedTurnContextCompaction(args: {
         turnId: args.trace.turnId,
         promptIndex: args.trace.promptIndex,
         stepIndex: summaryStep++,
+        ...(summaryNonce ? { summaryNonce } : {}),
         ...(args.temperature !== undefined
           ? { temperature: args.temperature }
           : {}),
@@ -142,61 +167,52 @@ export function createHostedTurnContextCompaction(args: {
   });
 }
 
-type HostedContextCompactionStepContext = {
-  contextCompaction?: HostedContextCompactionController;
-  messageHistory: ModelMessage[];
-  firstStep?: boolean;
-  preparedCompaction?: HostedContextCompactionResult;
-  modelId: string;
-  stepIndex: number;
-  traceTurn: Parameters<typeof recordHostedContextCompaction>[0]["trace"];
-};
+export function createHostedTurnContextCompactionForOptions(args: {
+  options: HostedTurnContextCompactionOptions;
+  endpointPath: string;
+  extraBodyFields: Record<string, unknown>;
+  tools: readonly { name: string }[];
+  trace: { turnId: string; promptIndex: number };
+  scrubMessages: (messages: ModelMessage[]) => ModelMessage[];
+}): HostedContextCompactionController {
+  return createHostedTurnContextCompaction({
+    options: {
+      contextWindowTokens: args.options.contextWindowTokens,
+      isGuest: args.options.isGuest,
+      hostedMode: args.options.hostedMode,
+      clientSuppliedHistory: args.options.clientSuppliedHistory,
+      turnAuthorization: args.options.turnAuthorization,
+    },
+    authHeader: args.options.authHeader,
+    projectId: args.options.projectId,
+    chatSessionId: args.options.chatSessionId,
+    modelId: args.options.modelId,
+    endpointPath: args.endpointPath,
+    prepareMessages: (messages) =>
+      prepareHostedSummaryMessages({
+        messages,
+        scrub: args.scrubMessages,
+        modelId: args.options.modelId,
+        provider: args.options.provider,
+        tools: args.options.tools,
+        historyPresentation: args.options.historyPresentation,
+      }),
+    tools: args.tools,
+    extraHeaders: args.options.extraHeaders,
+    extraBodyFields: args.extraBodyFields,
+    scenarioId: args.options.scenarioId,
+    accessVersion: args.options.accessVersion,
+    sourceType: args.options.sourceType,
+    trace: args.trace,
+    temperature: args.options.temperature,
+    signal: args.options.abortSignal,
+  });
+}
 
 type HostedContextCompactionRetryContext = Pick<
   HostedContextCompactionStepContext,
-  "contextCompaction" | "messageHistory" | "firstStep"
+  "contextCompaction" | "messageHistory" | "firstStep" | "abortSignal"
 >;
-
-export async function prepareHostedContextCompactionStep(args: {
-  context: HostedContextCompactionStepContext;
-  emit: (event: LiveChatTraceEvent) => void;
-}): Promise<{
-  result?: HostedContextCompactionResult;
-  messages: ModelMessage[];
-  startIndex?: number;
-}> {
-  const result =
-    args.context.preparedCompaction ??
-    (await args.context.contextCompaction?.beforeStep(
-      args.context.messageHistory,
-      args.context.firstStep === true,
-    ));
-  if (result?.newlyCompacted) {
-    recordHostedContextCompaction({
-      result,
-      modelId: args.context.modelId,
-      stepIndex: args.context.stepIndex,
-      trace: args.context.traceTurn,
-      emit: args.emit,
-    });
-  }
-  const request = hostedRequestMessages(args.context.messageHistory, result);
-  return {
-    result,
-    messages: request.messages.map(stripContextCompactionMetadata),
-    startIndex: request.startIndex,
-  };
-}
-
-export function hostedRequestMessages(
-  messages: ModelMessage[],
-  prepared?: HostedContextCompactionResult,
-): { messages: ModelMessage[]; startIndex: number | undefined } {
-  return {
-    messages: prepared?.messages ?? messages,
-    startIndex: prepared ? 0 : undefined,
-  };
-}
 
 export async function retryHostedContextCompaction<T>(args: {
   context: HostedContextCompactionRetryContext;
@@ -211,7 +227,7 @@ export async function retryHostedContextCompaction<T>(args: {
       args.refusal,
     );
   } catch (error) {
-    if (isAbortError(error)) throw error;
+    if (args.context.abortSignal?.aborted || isAbortError(error)) throw error;
     return undefined;
   }
   return prepared ? args.retry(prepared) : undefined;
@@ -259,72 +275,4 @@ export async function streamHostedRequestWithContextRetry<TStream, TRetry>(args:
     if (value !== undefined) return { kind: "retry", value };
     throw error;
   }
-}
-
-export function recordHostedContextCompaction(args: {
-  result: HostedContextCompactionResult;
-  modelId: string;
-  stepIndex: number;
-  trace: {
-    turnId: string;
-    promptIndex: number;
-    turnStartedAt: number;
-    turnSpans: EvalTraceSpan[];
-    turnUsage?: LiveChatTraceUsage;
-  };
-  emit: (event: LiveChatTraceEvent) => void;
-}): void {
-  const telemetry = hostedContextCompactionTelemetry({
-    result: args.result,
-    modelId: args.modelId,
-    turnId: args.trace.turnId,
-    promptIndex: args.trace.promptIndex,
-    stepIndex: args.stepIndex,
-    turnStartedAt: args.trace.turnStartedAt,
-  });
-  args.trace.turnSpans.push(telemetry.span);
-  args.emit(telemetry.event);
-  if (args.result.usage) {
-    args.trace.turnUsage = mergeLiveChatTraceUsage(args.trace.turnUsage, {
-      ...args.result.usage,
-      totalTokens:
-        args.result.usage.inputTokens + args.result.usage.outputTokens,
-    });
-  }
-}
-
-export function attachHostedCompactionToAssistantParts<T extends object>(args: {
-  context: {
-    contextCompaction?: HostedContextCompactionController;
-    writer: { write: (chunk: UIMessageChunk) => void };
-  };
-  parts: T[];
-  result?: HostedContextCompactionResult;
-  usage?: LiveChatTraceUsage;
-}): T[] {
-  if (!args.context.contextCompaction?.enabled) return args.parts;
-  const usage =
-    typeof args.usage?.inputTokens === "number" &&
-    typeof args.usage.outputTokens === "number"
-      ? {
-          inputTokens: args.usage.inputTokens,
-          outputTokens: args.usage.outputTokens,
-        }
-      : undefined;
-  const parts = attachContextCompactionMetadata(
-    args.parts,
-    args.result?.newlyCompacted ? args.result.record : undefined,
-    usage,
-  );
-  const mcpjam = {
-    ...(args.result?.newlyCompacted ? { compaction: args.result.record } : {}),
-    ...(usage ? { usage } : {}),
-  };
-  if (Object.keys(mcpjam).length > 0) {
-    args.context.writer.write({
-      type: "message-metadata",
-      messageMetadata: { mcpjam },
-    });
-  }
-  return parts;
 }

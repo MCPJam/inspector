@@ -55,7 +55,7 @@ describe("hosted context compaction", () => {
 
     const result = await controller.beforeStep(history, true);
 
-    expect(summarize).toHaveBeenCalledWith(history.slice(0, 2));
+    expect(summarize).toHaveBeenCalledWith(history.slice(0, 2), undefined);
     expect(result?.trigger).toBe("usage");
     expect(result?.newlyCompacted).toBe(true);
     expect(result?.inputTokensBefore).toBe(9_200);
@@ -117,18 +117,15 @@ describe("hosted context compaction", () => {
     ];
 
     const prepared = await prepareHostedContextCompactionStep({
-      context: {
-        messageHistory: messages,
-        modelId: "test-model",
-        stepIndex: 0,
-        traceTurn: {
-          turnId: "turn-1",
-          promptIndex: 0,
-          turnStartedAt: 0,
-          turnSpans: [],
-        },
+      messageHistory: messages,
+      modelId: "test-model",
+      stepIndex: 0,
+      traceTurn: {
+        turnId: "turn-1",
+        promptIndex: 0,
+        turnStartedAt: 0,
+        turnSpans: [],
       },
-      emit: vi.fn(),
     });
 
     expect(prepared.result).toBeUndefined();
@@ -212,6 +209,7 @@ describe("hosted context compaction", () => {
           },
         ],
       },
+      { role: "user", content: "Continue" },
     ];
     const summarize = vi.fn(async () => ({ text: "Updated summary" }));
     const controller = createController(summarize);
