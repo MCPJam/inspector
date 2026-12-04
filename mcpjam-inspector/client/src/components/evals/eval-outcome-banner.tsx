@@ -40,7 +40,7 @@ export function EvalOutcomeBanner({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">{heading}</div>
           {description && (
-            <p className="line-clamp-2 break-words text-xs text-muted-foreground">{description}</p>
+            <p className="line-clamp-2 break-words text-xs text-foreground">{description}</p>
           )}
         </div>
         {summary}
