@@ -6,6 +6,7 @@ import { evalMethods } from "./evals.js";
 import { eventsMethods } from "./events.js";
 import { hostCompatMethods } from "./host-compat.js";
 import { oauthEmulationMethods } from "./oauth-emulation.js";
+import { museReadinessMethods } from "./muse-readiness.js";
 import { gateMethods } from "./gates.js";
 import { functionMethods } from "./functions.js";
 import { reportingMethods } from "./reporting.js";
@@ -52,6 +53,7 @@ export const protocolMethods = {
   ...eventsMethods,
   ...hostCompatMethods,
   ...oauthEmulationMethods,
+  ...museReadinessMethods,
   ...gateMethods,
   ...functionMethods,
   ...reportingMethods,
