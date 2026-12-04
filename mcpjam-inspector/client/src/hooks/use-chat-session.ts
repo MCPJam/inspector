@@ -43,7 +43,10 @@ import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
 import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
 import { BROWSER_CONSENT_HEADER } from "@/lib/local-browser-consent";
-import type { LocalPlaygroundElicitationEvent } from "@/shared/local-playground-elicitation";
+import {
+  LOCAL_PLAYGROUND_MRTR_VERSION,
+  type LocalPlaygroundElicitationEvent,
+} from "@/shared/local-playground-elicitation";
 /**
  * useChatSession
  *
@@ -4432,6 +4435,9 @@ export function useChatSession(
               ? { reasoningEffort: requestEffort }
               : { temperature }),
           systemPrompt,
+          ...(!HOSTED_MODE && localElicitationEventHandlerRef.current
+            ? { localPlaygroundMrtrVersion: LOCAL_PLAYGROUND_MRTR_VERSION }
+            : {}),
           ...(shouldUseOrgAwareChatApi
             ? buildHostedBody()
             : {

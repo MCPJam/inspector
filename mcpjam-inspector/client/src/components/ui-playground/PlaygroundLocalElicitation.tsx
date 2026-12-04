@@ -26,7 +26,7 @@ export function PlaygroundLocalElicitation({
         message: elicitation.message,
         schema: elicitation.schema as Record<string, unknown> | undefined,
         timestamp: elicitation.timestamp,
-        origin: "legacy-request",
+        origin: elicitation.origin ?? "legacy-request",
       }
     : null;
 
