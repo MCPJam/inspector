@@ -236,6 +236,58 @@ describe("hosted context compaction", () => {
     expect(result?.record.sig).toBeDefined();
   });
 
+  it("treats a stored record with a tool-splitting cut as unusable", async () => {
+    const splitExchange = [
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "call-1",
+            toolName: "lookup",
+            input: {},
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "lookup",
+            output: "result",
+          },
+        ],
+      },
+    ] as unknown as ModelMessage[];
+    const unsafeRecord = await createContextCompactionRecord(
+      splitExchange,
+      "Saved summary",
+      1,
+    );
+    const messages = [
+      ...splitExchange,
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "Saved response",
+            providerOptions: { mcpjam: { compaction: unsafeRecord } },
+          },
+        ],
+      },
+    ] as unknown as ModelMessage[];
+
+    await expect(
+      createController(async () => ({ text: "unused" })).beforeStep(
+        messages,
+        false,
+      ),
+    ).resolves.toBeUndefined();
+  });
+
   it("compacts again when fresh usage follows an existing record", async () => {
     const previousMessages: ModelMessage[] = [
       { role: "user", content: "Earlier request" },

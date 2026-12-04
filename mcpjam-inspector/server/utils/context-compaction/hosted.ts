@@ -214,8 +214,22 @@ export function createHostedContextCompactionController(args: {
       : {}),
     ...(requireSignature
       ? { keys: signingKeys.accepted, requireSignature: true }
-      : {}),
+    : {}),
   };
+
+  async function findLatestUsableRecord(
+    messages: ModelMessage[],
+  ): Promise<ContextCompactionRecord | undefined> {
+    const record = await findLatestRecord(messages, lookup);
+    if (!record) return undefined;
+    try {
+      compactedContextMessages(messages, record);
+    } catch (error) {
+      if (error instanceof RangeError) return undefined;
+      throw error;
+    }
+    return record;
+  }
 
   async function compact(
     messages: ModelMessage[],
@@ -228,7 +242,7 @@ export function createHostedContextCompactionController(args: {
     if (covers < 1) return undefined;
     const existing =
       previousRecord === undefined
-        ? await findLatestRecord(messages, lookup)
+        ? await findLatestUsableRecord(messages)
         : previousRecord ?? undefined;
     if (existing && covers <= existing.covers) return undefined;
     const previousSummaryNonce = existing
@@ -304,7 +318,7 @@ export function createHostedContextCompactionController(args: {
     recognizesRefusal,
     async beforeStep(messages, firstStep) {
       if (!enabled) return undefined;
-      const existing = await findLatestRecord(messages, lookup);
+      const existing = await findLatestUsableRecord(messages);
       const usage = existing
         ? latestUsageAfterRecord(messages, existing)
         : findLatestUsage(messages);

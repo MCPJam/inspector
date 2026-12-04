@@ -112,6 +112,7 @@ export interface OrgModelHandlerOptions {
   modelId: string;
   contextWindowTokens?: number;
   hostedMode?: boolean;
+  isGuest?: boolean;
   modelSelection?: ModelSelection & { source: "org" };
   modelSelectionOrigin?: "backfill";
   /**
@@ -988,6 +989,7 @@ export async function handleHostedOrgChatModel(
     modelId: options.modelId,
     contextWindowTokens: options.contextWindowTokens,
     hostedMode: options.hostedMode,
+    isGuest: options.isGuest,
     modelSelection: options.modelSelection,
     modelSelectionOrigin: options.modelSelectionOrigin,
     chatSessionId: options.chatSessionId,

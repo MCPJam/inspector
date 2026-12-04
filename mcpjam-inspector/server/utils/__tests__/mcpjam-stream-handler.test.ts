@@ -85,6 +85,16 @@ describe("hosted stream visible-output retry boundary", () => {
 
     const toolOutput = run([
       {
+        type: "tool-input-start",
+        id: "tool-1",
+        toolName: "lookup",
+      } as Parameters<typeof writeClientStreamChunk>[1],
+      {
+        type: "tool-input-delta",
+        id: "tool-1",
+        delta: "{",
+      } as Parameters<typeof writeClientStreamChunk>[1],
+      {
         type: "tool-output-available",
         toolCallId: "tool-1",
         output: "visible",
@@ -239,6 +249,7 @@ describe("mcpjam-stream-handler", () => {
     await handleHostedOrgChatModel({
       projectId: "project-1", modelId, nativeModelId: "stale-native", providerKey, modelSelection,
       contextWindowTokens: 128_000,
+      hostedMode: true, isGuest: false, clientSuppliedHistory: true,
       messages: [{ role: "user", content: "go" }], systemPrompt: "", tools: {},
       reasoningEffort: "high", maxSteps: 2, heartbeatIntervalMs: 0,
       mcpClientManager: { getAllToolsMetadata: vi.fn().mockReturnValue({}) } as never,
@@ -246,7 +257,12 @@ describe("mcpjam-stream-handler", () => {
         modelSelection: { ...modelSelection, connectionRef: { kind: "orgProvider", id: "wrong" } } },
     });
     expect(createCompaction).toHaveBeenCalledWith(expect.objectContaining({
-      options: expect.objectContaining({ contextWindowTokens: 128_000 }),
+      options: expect.objectContaining({
+        contextWindowTokens: 128_000,
+        hostedMode: true,
+        isGuest: false,
+        clientSuppliedHistory: true,
+      }),
     }));
     createCompaction.mockRestore();
     await lastExecution;

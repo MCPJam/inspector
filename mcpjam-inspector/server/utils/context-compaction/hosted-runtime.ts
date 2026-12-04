@@ -1,10 +1,6 @@
-import type { ModelMessage, ToolSet } from "ai";
+import type { ModelMessage } from "ai";
 import { isAbortError } from "@/shared/abort-errors";
 import { hostedMessagesWithoutEmptyText } from "../empty-text-blocks.js";
-import {
-  presentHistoryForModel,
-  type HistoryPresentation,
-} from "../history-provenance.js";
 import { inspectorAiRequestHeaders } from "../ai-request-headers.js";
 import { serviceCredentialHeaders } from "../../services/service-credential.js";
 import type { ModelDefinition } from "@/shared/types";
@@ -46,8 +42,6 @@ export interface HostedTurnOptions {
 interface HostedTurnContextCompactionOptions
   extends HostedContextCompactionOptions {
   provider?: string;
-  tools: ToolSet;
-  historyPresentation?: HistoryPresentation;
   authHeader?: string;
   projectId?: string;
   chatSessionId?: string;
@@ -81,17 +75,12 @@ function prepareHostedSummaryMessages(args: {
   scrub: (messages: ModelMessage[]) => ModelMessage[];
   modelId: string;
   provider?: string;
-  tools: ToolSet;
-  historyPresentation?: HistoryPresentation;
 }): ModelMessage[] {
-  const safeMessages = hostedMessagesWithoutEmptyText(
+  return hostedMessagesWithoutEmptyText(
     args.scrub(args.messages),
     args.modelId,
     args.provider,
   );
-  return args.historyPresentation
-    ? presentHistoryForModel(safeMessages, args.tools, args.historyPresentation)
-    : safeMessages;
 }
 
 function createHostedTurnContextCompaction(args: {
@@ -163,9 +152,10 @@ export function createHostedTurnContextCompactionForOptions(args: {
     options: args.options,
     endpointPath: args.endpointPath,
     prepareMessages: (messages) => prepareHostedSummaryMessages({
-      ...args.options,
       messages,
       scrub: args.scrubMessages,
+      modelId: args.options.modelId,
+      provider: args.options.provider,
     }),
     extraBodyFields: args.extraBodyFields,
     trace: args.trace,
