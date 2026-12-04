@@ -78,6 +78,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "prompt-embedded-resource-uri-valid": bothEras(
     "/server/prompts#embedded-resources"
   ),
+  "prompt-embedded-resource-text-or-blob": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
   "prompt-embedded-resource-mime-type": bothEras(
     "/server/prompts#embedded-resources"
   ),

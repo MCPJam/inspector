@@ -353,6 +353,53 @@ describe("prompt embedded resource URI check reads the raw prompt reply", () => 
   });
 });
 
+describe("prompt embedded resource text-or-blob check reads the raw prompt reply", () => {
+  const CHECK: MCPCheckId = "prompt-embedded-resource-text-or-blob";
+  const promptResult = (resource: Record<string, unknown>) => ({
+    messages: [
+      {
+        role: "user",
+        content: {
+          type: "resource",
+          resource: { uri: "hello://greeting", ...resource },
+        },
+      },
+    ],
+  });
+
+  it("fails a resource with no text and no blob, though the client rejects the reply", async () => {
+    const calls: string[] = [];
+    const result = await run(
+      { calls, promptResult: promptResult({ mimeType: "text/plain" }) },
+      { promptGets: [{ promptName: "welcome" }] },
+      [CHECK],
+    );
+
+    expect(calls).toContain("prompts/get:welcome");
+    expect(byId(result.checks, CHECK)).toMatchObject({
+      status: "failed",
+      details: {
+        invalidResources: [
+          { promptName: "welcome", messageIndex: 0, problem: "missing" },
+        ],
+      },
+    });
+  });
+
+  it("passes a resource with a valid Base64 blob", async () => {
+    const result = await run(
+      { promptResult: promptResult({ blob: "SGVsbG8h" }) },
+      { promptGets: [{ promptName: "welcome" }] },
+      [CHECK],
+    );
+
+    expect(byId(result.checks, CHECK)).toMatchObject({
+      status: "passed",
+      details: { resourceCount: 1, prompts: ["welcome"] },
+    });
+  });
+});
+
 describe("prompt embedded resource MIME presence", () => {
   const protocolVersion = MODERN;
   const id: MCPCheckId = "prompt-embedded-resource-mime-type";

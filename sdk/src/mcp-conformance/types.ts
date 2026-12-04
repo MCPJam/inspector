@@ -34,6 +34,7 @@ export const MCP_CHECK_IDS = [
   "tools-x-mcp-header-declarations-valid",
   "prompts-list",
   "prompt-embedded-resource-uri-valid",
+  "prompt-embedded-resource-text-or-blob",
   "prompt-embedded-resource-mime-type",
   "resources-list",
   "protocol-invalid-method-error",
@@ -224,6 +225,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "tools-x-mcp-header-declarations-valid": ["modern"],
   "prompts-list": ["legacy", "modern"],
   "prompt-embedded-resource-uri-valid": ["legacy", "modern"],
+  "prompt-embedded-resource-text-or-blob": ["legacy", "modern"],
   "prompt-embedded-resource-mime-type": ["legacy", "modern"],
   "resources-list": ["legacy", "modern"],
   // logging/setLevel was removed in 2026-07-28; advertising logging does not
