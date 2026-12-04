@@ -9,11 +9,14 @@ import type {
 } from "@ai-sdk/harness";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { sanitizeForConvexTransport } from "@/shared/convex-sanitize";
 import { MrtrSuspendedSignal } from "../../../mrtr-hosted-collector.js";
 import {
   beginApiFormSuspension,
+  commitApiFormSuspension,
   withApiTurnMrtrSuspension,
 } from "../../api-turn-mrtr-suspension.js";
+import { stampOrgCredentialRevision } from "../../org-credential-continuity.js";
 import { callHostTool } from "../bridge/host-tool-call.js";
 import { createCodexAppServer } from "../codex-appserver-harness.js";
 
@@ -57,7 +60,24 @@ async function collect(stream: AsyncIterable<{ type: string }>) {
 }
 
 describe("Codex retained host-tool result continuation", () => {
-  it("delivers the final result after approval and form suspensions", async () => {
+  it.each([
+    {
+      name: "empty arguments",
+      args: {},
+      changedArgs: { selection: { rank: 1, choices: [] } },
+      expectedDigest: "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    },
+    {
+      name: "nested arguments",
+      args: {
+        selection: { rank: 0, choices: [{ selected: true, label: "café" }, null] },
+      },
+      changedArgs: {
+        selection: { rank: 1, choices: [{ selected: true, label: "café" }, null] },
+      },
+      expectedDigest: "f9b7baa1a6404bfe2b46fa6ff092214bdbfc4e5e2a7dc57a137400f2b8040d93",
+    },
+  ])("delivers the final result after approval and form suspensions with $name", async ({ args, changedArgs, expectedDigest }) => {
     const bridgeStateDir = await mkdtemp(join(tmpdir(), "codex-form-resume-"));
     const token = "retained-bridge-test-token";
     let bridge: Awaited<ReturnType<typeof runBridge>> | undefined;
@@ -65,7 +85,12 @@ describe("Codex retained host-tool result continuation", () => {
     let bridgeOperations = 0;
     let firstSession: HarnessAgentSession | undefined;
     let finishSuspension: ReturnType<typeof beginApiFormSuspension> | undefined;
-    const inputSchema = z.object({ value: z.string() });
+    const inputSchema = z.object({
+      selection: z.object({
+        rank: z.number(),
+        choices: z.array(z.object({ selected: z.boolean(), label: z.string() }).nullable()),
+      }).optional(),
+    });
     const operation = {
       continuationId: "continuation",
       operationId: "operation",
@@ -114,7 +139,7 @@ describe("Codex retained host-tool result continuation", () => {
           bridgeOperations++;
           originalResult = callHostTool(
             { turn, aliasToCanonical: new Map() },
-            { toolName: "server__echo", input: { value: "request" } },
+            { toolName: "server__echo", input: args },
           );
           await originalResult;
           turn.emit({ type: "finish-step", finishReason, usage });
@@ -166,7 +191,71 @@ describe("Codex retained host-tool result continuation", () => {
       });
       await collect(approved.fullStream);
       if (!finishSuspension) throw new Error("The host tool did not suspend the turn");
-      const { continueState: pauseState, pause } = await finishSuspension();
+      const form = await finishSuspension();
+      const { continueState: pauseState, pause } = form;
+      expect(pause.toolInputDigest).toBe(expectedDigest);
+      const fetchCommit = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok: true }));
+      vi.stubEnv("CONVEX_HTTP_URL", "https://checkpoint.invalid");
+      vi.stubGlobal("fetch", fetchCommit);
+      try {
+        expect(await commitApiFormSuspension(form, {
+          owner: { ownerType: "direct-chat", projectId: "project", harnessId: "codex", chatSessionId: "chat" },
+          leaseId: "lease",
+          expectedStateVersion: 1,
+          harnessSessionId: "session",
+          computerId: "computer",
+          runtimeFingerprint: "fingerprint",
+          bearer: "synthetic",
+        }, (state) => sanitizeForConvexTransport(stampOrgCredentialRevision(state, "revision")))).toBe(true);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+      }
+      const body = fetchCommit.mock.calls[0]?.[1]?.body;
+      if (typeof body !== "string") throw new Error("Expected a serialized commit body");
+      const wire = z.object({
+        apiInputPause: z.object({
+          continuationId: z.string(),
+          operationId: z.string(),
+          serverId: z.string(),
+          toolCallId: z.string(),
+          toolName: z.string(),
+          toolInputDigest: z.string(),
+        }),
+        resumeState: z.object({
+          mcpjamOrgCredentialRevision: z.string(),
+          resumeState: z.object({
+            pendingToolResults: z.array(z.object({
+              toolCallId: z.string(),
+              toolName: z.string(),
+              input: z.string(),
+            }).passthrough()),
+          }).passthrough(),
+        }),
+      }).parse(JSON.parse(body));
+      expect(wire.apiInputPause).toEqual(expect.objectContaining({ toolInputDigest: expectedDigest }));
+      const backend = process.env.MCPJAM_FORM_CONTRACT_BACKEND;
+      if (backend) {
+        const { pendingToolResultMatches } = await vi.importActual<{
+          pendingToolResultMatches: (state: unknown, binding: typeof wire.apiInputPause) => boolean;
+        }>(join(backend, "convex/lib/chatSessionTurnLease.ts"));
+        const binding = wire.apiInputPause;
+        const state = wire.resumeState.resumeState;
+        const withInput = (input: unknown) => ({
+          ...state,
+          pendingToolResults: state.pendingToolResults.map((item) => ({ ...item, input })),
+        });
+        expect(pendingToolResultMatches(wire.resumeState, binding)).toBe(true);
+        expect(pendingToolResultMatches(state, binding)).toBe(true);
+        expect(pendingToolResultMatches(withInput(args), binding)).toBe(true);
+        expect(pendingToolResultMatches(withInput(changedArgs), binding)).toBe(false);
+        expect(pendingToolResultMatches(state, { ...binding, toolCallId: "other" })).toBe(false);
+        expect(pendingToolResultMatches(state, { ...binding, toolName: "other" })).toBe(false);
+        expect(pendingToolResultMatches(state, { ...binding, operationId: "other" })).toBe(false);
+        expect(pendingToolResultMatches(state, { ...binding, continuationId: "other" })).toBe(false);
+        expect(pendingToolResultMatches(state, { ...binding, serverId: "other" })).toBe(false);
+      }
+
       const savedState = JSON.parse(JSON.stringify(pauseState));
       const pending = savedState.pendingToolResults?.[0];
       expect(pending?.toolName).toBe("server__echo");
@@ -183,7 +272,7 @@ describe("Codex retained host-tool result continuation", () => {
         permissionMode: "allow-reads",
         tools: {
           server__echo: {
-            inputSchema: z.object({ value: z.string() }),
+            inputSchema,
             execute: replacementExecute,
           },
         },
@@ -203,7 +292,7 @@ describe("Codex retained host-tool result continuation", () => {
             type: "tool-result",
             toolCallId: pending.toolCallId,
             toolName: "server__echo",
-            input: { value: "request" },
+            input: args,
             output: { type: "json", value: finalResult },
           },
         ],
