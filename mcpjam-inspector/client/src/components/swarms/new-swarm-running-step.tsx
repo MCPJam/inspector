@@ -60,7 +60,10 @@ import {
   isHeldCreditsRefusal,
 } from "@/shared/swarm-attempt-error";
 import { isSponsoredStopCode } from "@/shared/swarm-sponsorship";
-import { providerLabelForModelId } from "./session-rate-limit";
+import {
+  describeSwarmAttemptFailure,
+  providerLabelForModelId,
+} from "./session-rate-limit";
 import {
   DEFAULT_PAGE_SIZE,
   SWARM_QUERIES,
@@ -456,9 +459,7 @@ function executionFingerprint(execution: unknown): string {
 }
 
 /**
- * Goal result owns the chip fill. Execution stays on the headline
- * (`Running:` / `Broke:`) so a broken-but-passed session reads green and a
- * completed-but-failed one reads red — without a second "Goal result:" label.
+ * Goal result owns the chip fill; the headline describes execution.
  */
 export function sessionChipTone(args: {
   outcome: CellView["outcome"];
@@ -1086,6 +1087,7 @@ export function NewSwarmRunningStep({
         kind: string;
         code: string | null | undefined;
         info: ReturnType<typeof humanizeSwarmAttemptError>;
+        summary: string;
         count: number;
       }
     >();
@@ -1095,11 +1097,27 @@ export function NewSwarmRunningStep({
           continue;
         }
         if (!attempt.errorMessage && !attempt.errorCode) continue;
+        // The sponsored callout owns these. Dropped before grouping because a
+        // sponsored stop can read the same sentence as an ordinary failure,
+        // and a merged group would carry only one of their codes.
+        if (
+          attempt.status === "failed" &&
+          isSponsoredStopCode(attempt.errorCode)
+        )
+          continue;
         const info = humanizeSwarmAttemptError(
           attempt.errorMessage,
           attempt.errorCode,
         );
-        const key = attempt.errorCode || `${attempt.status}:${info.message}`;
+        const error = describeSwarmAttemptFailure(
+          attempt.errorMessage,
+          attempt.errorCode,
+          providerLabelForModelId(undefined),
+        );
+        const summary = error.oneLine;
+        // Keyed by what the banner prints, so two codes that read the same
+        // sentence count as one line.
+        const key = JSON.stringify([attempt.status, summary]);
         const group = groups.get(key);
         if (group) group.count++;
         else
@@ -1107,6 +1125,7 @@ export function NewSwarmRunningStep({
             kind: attempt.status,
             code: attempt.errorCode,
             info,
+            summary,
             count: 1,
           });
       }
@@ -1293,8 +1312,6 @@ export function NewSwarmRunningStep({
   const bannerFailure = useMemo(() => {
     if (!runFailure) return null;
     const causes = runFailure.causes.filter((cause) => {
-      if (cause.kind === "failed" && isSponsoredStopCode(cause.code))
-        return false;
       const code = cause.code ?? cause.info.code;
       if (
         heldCredits &&
@@ -1371,7 +1388,7 @@ export function NewSwarmRunningStep({
               {chrome === "wizard" ? (
                 <div className="flex items-start gap-2">
                   <h2
-                    className="mb-0 min-w-0 flex-1 text-xl font-semibold tracking-[-0.02em] text-muted-foreground"
+                    className="mb-0 min-w-0 flex-1 text-2xl font-medium tracking-[-0.02em] text-card-foreground"
                     data-testid="new-swarm-running-title"
                   >
                     {startingGoals
@@ -1622,7 +1639,7 @@ export function NewSwarmRunningStep({
                   {bannerFailure.causes.map((cause, index) => (
                     <p className="mt-0.5" key={index}>
                       {cause.count} {cause.count === 1 ? "session" : "sessions"}
-                      : {cause.info.message}
+                      : {cause.summary}
                     </p>
                   ))}
                   {bannerFailure.causes.some((cause) => cause.info.canTopUp) ? (
@@ -1770,6 +1787,10 @@ export function NewSwarmRunningStep({
                                   const selected =
                                     selection?.chatSessionId ===
                                     slot.chatSessionId;
+                                  const goalFailure =
+                                    slot.view.verdict?.verdict === "failed"
+                                      ? "Goal failed"
+                                      : null;
                                   return (
                                     <button
                                       key={slot.chatSessionId}
@@ -1784,7 +1805,7 @@ export function NewSwarmRunningStep({
                                         run.personaName
                                       } on ${column.label} session ${
                                         slot.sessionIndex + 1
-                                      }`}
+                                      }${goalFailure ? `. ${goalFailure}` : ""}`}
                                       onClick={() =>
                                         setSelection({
                                           runId: slot.runId,
@@ -1815,6 +1836,11 @@ export function NewSwarmRunningStep({
                                       />
                                       <p className="min-w-0 flex-1 text-xs font-semibold leading-tight text-foreground">
                                         {slot.view.headline}
+                                        {goalFailure && (
+                                          <span className="block font-normal">
+                                            {goalFailure}
+                                          </span>
+                                        )}
                                       </p>
                                     </button>
                                   );

@@ -186,6 +186,7 @@ const MEMBER = {
 
 async function evalTurn(overrides: Record<string, unknown> = {}) {
   const run = await preparedRunSkills();
+  const sourceType = overrides.sourceType ?? "eval";
   await runHarnessTurn(
     {
       messages: [ASK] as unknown as ModelMessage[],
@@ -198,9 +199,20 @@ async function evalTurn(overrides: Record<string, unknown> = {}) {
       selectedServers: ["srv_docs"],
       harnessMcpProxy: { plane: "local-mcp" as const },
       requireToolApproval: false,
-      sourceType: "eval",
+      sourceType,
       approvalMode: "auto-deny",
       harness: "codex",
+      ...(sourceType === "eval"
+        ? {
+            evalIterationId: "iteration-1",
+            evalExecutionAttemptId: "attempt-1",
+            evalHostConfigId: "host-config-1",
+            harnessSandboxBinding: {
+              sandboxRowId: "sandbox-row-1",
+              sandboxId: "sandbox-1",
+            },
+          }
+        : {}),
       skillPlan: resolveTurnSkills({
         source: run.pinnedSkillSource,
         runtime: { kind: "harness", harnessId: "codex" },

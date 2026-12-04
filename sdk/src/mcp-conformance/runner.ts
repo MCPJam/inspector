@@ -34,6 +34,7 @@ import { CORE_CHECKS } from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
 import {
   MODERN_CHECK_METADATA,
+  MODERN_WIRE_VERSION,
   probeServerDiscover,
   runModernChecks,
   subscriptionCloseAdvice,
@@ -42,6 +43,7 @@ import { runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
+import { withRecordedResultTypes } from "./checks/result-type.js";
 import { TOOL_CHECKS } from "./checks/tools.js";
 import { PROMPT_CHECKS } from "./checks/prompts.js";
 import {
@@ -814,7 +816,12 @@ export class MCPConformanceTest {
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,
-      ...modernChecks,
+      // Checks 23 and S041 also grade the results the other checks got.
+      ...withRecordedResultTypes(
+        modernChecks,
+        recorder.observations,
+        rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION
+      ),
       ...wireSchema.results,
     ].map((check) =>
       reclassifyUnauthorizedProbe(check, protocolCredentials(this.config)),

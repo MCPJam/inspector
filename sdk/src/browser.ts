@@ -705,6 +705,11 @@ export {
   type ToolSecuritySchemeSource,
   type UnauthorizedChallengeTrigger,
 } from "./mcp-client-manager/auth-challenge.js";
+export type { McpCallSpanFields } from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  McpCallFacts,
+  McpCallTarget,
+} from "./mcp-client-manager/mcp-call-target.js";
 // The unauthenticated probe's acceptance gate. Exported so the debugger UI
 // decides "is this exchange an expected challenge?" from the same rule the flow
 // advances on, rather than re-testing `status === 401` and painting an accepted
@@ -923,6 +928,7 @@ export {
 export type {
   MCPOAuthReadinessId,
   OAuthConformanceCheckId,
+  OAuthInsufficientScopeProbe,
 } from "./oauth-conformance/types.js";
 
 // The shared verdict vocabulary and the score built on it. Both are pure data

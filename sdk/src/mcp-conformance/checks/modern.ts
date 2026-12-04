@@ -40,6 +40,7 @@ import {
   isRequestTimeoutError,
 } from "../../conformance-timeout.js";
 import { READINESS_CATALOG } from "../../conformance-catalog.js";
+import { extractNodeErrno } from "../../error-describer/node-errno.js";
 import type {
   MCPReadinessOutcome,
   MCPCheckSkipReason,
@@ -94,6 +95,12 @@ import {
   checkToolArgs,
 } from "../../conformance-tool-args.js";
 import { scanXMcpHeaderDeclarations } from "../../mcp-client-manager/mcp-header-mirror.js";
+import { MCP_TASKS_EXTENSION_ID } from "../../mcp-client-manager/tasks-dispatch.js";
+import {
+  runResultTypeCheck,
+  runResultTypeKnownCheck,
+  seenResultTypeFailure,
+} from "./result-type.js";
 import {
   templateMayMatch,
   walkResourceTemplates,
@@ -114,7 +121,7 @@ import {
 } from "../raw-listen.js";
 
 /** Wire revision the modern checks frame their probes with when unpinned. */
-const MODERN_WIRE_VERSION = "2026-07-28";
+export const MODERN_WIRE_VERSION = "2026-07-28";
 
 /** A protocol version no server supports — for the unsupported-version probe. */
 const UNSUPPORTED_WIRE_VERSION = "1999-01-01";
@@ -227,7 +234,15 @@ const MODERN_CHECK_METADATA = {
     id: "modern-result-type-present",
     category: "protocol",
     title: "Modern Result Type",
-    description: "Every modern result carries the wire member resultType.",
+    description:
+      "Every modern result carries the wire member resultType. Tool results the run already got are read too.",
+  },
+  "modern-result-type-known": {
+    id: "modern-result-type-known",
+    category: "protocol",
+    title: "Known Result Types",
+    description:
+      "Every modern resultType is a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     id: "modern-cacheable-result-hints",
@@ -517,6 +532,14 @@ interface ModernRunState {
    * is not zero, `toolsWalk` is newer than the client's own snapshot.
    */
   toolsRelisted: number;
+  /**
+   * Whether the operator's tool fixtures were already sent with the tasks
+   * extension declared. Both resultType checks need those answers; one call
+   * per fixture is enough for both.
+   */
+  toolFixturesSentDeclaringTasks?: boolean;
+  /** The cacheable results got so far, kept when a later request fails. */
+  cacheableSeen?: Array<{ method: string; result: RawHttpResult }>;
 }
 
 /** One raw `tools/list` walk, recorded like every other probe. */
@@ -772,6 +795,7 @@ async function collectCacheableResults(
   const collected: Array<{ method: string; result: RawHttpResult }> = [
     { method: "server/discover", result: discover },
   ];
+  state.cacheableSeen = collected;
 
   // Check 23 still needs the raw discriminator when the discovery reply is invalid.
   // Its capabilities cannot be used to select follow-up requests.
@@ -788,44 +812,74 @@ async function collectCacheableResults(
   return collected;
 }
 
-function runResultTypeCheck(
-  probes: Array<{ method: string; result: RawHttpResult }>,
-  startedAt: number
-): MCPCheckResult {
-  const meta = MODERN_CHECK_METADATA["modern-result-type-present"];
-  const missing: string[] = [];
-  const observed: Record<string, unknown> = {};
-
-  for (const { method, result } of probes) {
-    const payload = jsonRpcResult(result);
-    if (!payload) {
-      continue;
-    }
-    const resultType = payload.resultType;
-    observed[method] = resultType;
-    if (method === "server/discover") requireCompleteDiscovery(payload);
-    if (typeof resultType !== "string" || resultType.length === 0) {
-      missing.push(method);
+/**
+ * In an explicit run, the resultType checks (23 and S041) send the operator's
+ * `toolCalls` fixtures with the tasks extension declared, the one request a
+ * server may answer with `resultType: "task"` (tasks.md:61), once per run.
+ * The answers are recorded, and both checks grade every recorded result
+ * once all families have run (`withRecordedResultTypes`), so a "task" from a
+ * server that does not advertise the extension fails S041. A call answered
+ * with a task gets one `tasks/get` and then a `tasks/cancel` for it
+ * (`readThenCancelTask`). A background run carries no fixtures and sends
+ * nothing.
+ */
+async function callToolFixturesDeclaringTasks(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<void> {
+  if (state.toolFixturesSentDeclaringTasks) return;
+  state.toolFixturesSentDeclaringTasks = true;
+  const clientCapabilities = { extensions: { [MCP_TASKS_EXTENSION_ID]: {} } };
+  for (const [index, fixture] of ctx.config.fixtures.toolCalls.entries()) {
+    try {
+      const call = jsonRpcResult(
+        await modernToolCall(ctx, state, {
+          id: 7700 + index,
+          method: "tools/call",
+          params: {
+            name: fixture.toolName,
+            arguments: fixture.arguments ?? {},
+          },
+          name: fixture.toolName,
+          clientCapabilities,
+        })
+      );
+      if (call?.resultType === "task" && typeof call.taskId === "string") {
+        await readThenCancelTask(ctx, call.taskId, 7800 + index * 2);
+      }
+    } catch {
+      // A call that gets no answer leaves nothing to grade; the run goes on.
+      ctx.config.signal?.throwIfAborted();
     }
   }
+}
 
-  if (Object.keys(observed).length === 0) {
-    return couldNotRunResult(
-      meta,
-      "No modern result could be obtained to inspect for resultType"
-    );
+/**
+ * One `tasks/get` for a task a fixture call started, then a `tasks/cancel`,
+ * so the run leaves nothing working on the server (as the tasks suite does).
+ * Both answers are results too, graded for `resultType` with the rest; the
+ * cancel is best effort. `Mcp-Name` carries the task id, as the client sends
+ * it (SEP-2663).
+ */
+async function readThenCancelTask(
+  ctx: RawHttpCheckContext,
+  taskId: string,
+  id: number
+): Promise<void> {
+  const request = {
+    params: { taskId },
+    name: taskId,
+    clientCapabilities: { extensions: { [MCP_TASKS_EXTENSION_ID]: {} } },
+  };
+  try {
+    await modernProbe(ctx, { ...request, id, method: "tasks/get" });
+  } finally {
+    await modernProbe(ctx, {
+      ...request,
+      id: id + 1,
+      method: "tasks/cancel",
+    }).catch(() => ctx.config.signal?.throwIfAborted());
   }
-
-  return missing.length > 0
-    ? failedResult(
-        meta,
-        Date.now() - startedAt,
-        `Modern results are missing the required wire member resultType: ${missing.join(
-          ", "
-        )}`,
-        { resultTypes: observed }
-      )
-    : passedResult(meta, Date.now() - startedAt, { resultTypes: observed });
 }
 
 function runCacheHintsCheck(
@@ -2305,7 +2359,6 @@ function unavailableLogProbe(
   return undefined;
 }
 
-
 async function runLogLevelCheck(
   ctx: RawHttpCheckContext,
   state: ModernRunState
@@ -2767,6 +2820,37 @@ export async function subscriptionCloseAdvice(
   };
 }
 
+/** The two checks that grade `resultType`, on every result the run got. */
+const RESULT_TYPE_CHECK_IDS = new Set<ModernCheckId>([
+  "modern-result-type-present",
+  "modern-result-type-known",
+]);
+
+/**
+ * A request the run's own timer ended. `rawRequest` aborts without a reason,
+ * so it surfaces as an `AbortError` once the run itself was not cancelled.
+ */
+function isUnansweredRequest(error: unknown): boolean {
+  return (
+    isRequestTimeoutError(error) ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+
+/**
+ * A request that never reached the server: fetch rejects it with a
+ * `TypeError`, "fetch failed" in Node (with the errno, like `ECONNREFUSED`, in
+ * its `cause`) and "Failed to fetch" in browsers. Any other `TypeError` is a
+ * bug on our side, and must not read as an unreachable server.
+ */
+function isUnreachable(error: unknown): boolean {
+  return (
+    error instanceof TypeError &&
+    (extractNodeErrno(error) !== undefined ||
+      /^(fetch failed|failed to fetch)$/i.test(error.message))
+  );
+}
+
 /**
  * A check that read nothing because the shared `server/discover` probe got no
  * result names that probe's check: it is where to look first. The status stays
@@ -2844,11 +2928,37 @@ async function runModernCheck(
   switch (id) {
     case "modern-server-discover":
       return await runServerDiscoverCheck(ctx, state);
-    case "modern-result-type-present":
-      return blamedOnDiscover(
-        runResultTypeCheck(await cacheableProbes(), startedAt),
+    case "modern-result-type-present": {
+      const result = blamedOnDiscover(
+        runResultTypeCheck(
+          MODERN_CHECK_METADATA["modern-result-type-present"],
+          await cacheableProbes(),
+          startedAt
+        ),
         state
       );
+      if (result.status === "passed" || result.status === "failed") {
+        await callToolFixturesDeclaringTasks(ctx, state);
+      }
+      return result;
+    }
+    case "modern-result-type-known": {
+      const result = blamedOnDiscover(
+        runResultTypeKnownCheck(
+          MODERN_CHECK_METADATA["modern-result-type-known"],
+          await cacheableProbes(),
+          startedAt
+        ),
+        state
+      );
+      if (
+        result.status !== "skipped" ||
+        result.skipReason !== "could-not-run"
+      ) {
+        await callToolFixturesDeclaringTasks(ctx, state);
+      }
+      return result;
+    }
     case "modern-cacheable-result-hints":
       return blamedOnDiscover(
         runCacheHintsCheck(await cacheableProbes(), startedAt),
@@ -3024,6 +3134,16 @@ async function runXMcpHeaderDeclarationsCheck(
     );
   }
 
+  // `x-mcp-header` is optional, so a listing with no declaration has nothing
+  // to grade: a pass would certify nothing (catalog 8.S2).
+  if (declaringTools === 0) {
+    return notApplicableResult(
+      meta,
+      `No tool declares x-mcp-header (${toolCount} tool(s) listed), so there is no declaration to check`,
+      { toolCount, declaringTools }
+    );
+  }
+
   return passedResult(meta, Date.now() - startedAt, {
     toolCount,
     declaringTools,
@@ -3074,11 +3194,12 @@ export async function runModernChecks(
     return results;
   }
 
-  let cacheable: Array<{ method: string; result: RawHttpResult }> | undefined;
-  const cacheableProbes = async () => {
-    cacheable ??= await collectCacheableResults(ctx, state);
-    return cacheable;
-  };
+  // One collection per run, failed or not: a check after a failed one grades
+  // the same results, not a second probe that may answer differently.
+  let cacheable:
+    Promise<Array<{ method: string; result: RawHttpResult }>> | undefined;
+  const cacheableProbes = () =>
+    (cacheable ??= collectCacheableResults(ctx, state));
   let cacheableOps:
     | Awaited<ReturnType<typeof collectCacheableOperations>>
     | undefined;
@@ -3102,8 +3223,38 @@ export async function runModernChecks(
       );
     } catch (error) {
       ctx.config.signal?.throwIfAborted();
-      if (error instanceof DiscoveryResultError && id !== "modern-result-type-present") {
-        results.push(couldNotRunResult(MODERN_CHECK_METADATA[id], error.message));
+      if (
+        error instanceof DiscoveryResultError &&
+        !RESULT_TYPE_CHECK_IDS.has(id)
+      ) {
+        results.push(
+          couldNotRunResult(MODERN_CHECK_METADATA[id], error.message)
+        );
+        continue;
+      }
+      // A request the run's timer ended, or one that never reached the
+      // server, leaves its resultType unseen; it does not show a wrong one.
+      // A wrong value in the results got before it still fails.
+      const unreachable = isUnreachable(error);
+      if (
+        RESULT_TYPE_CHECK_IDS.has(id) &&
+        (unreachable || isUnansweredRequest(error))
+      ) {
+        const meta = MODERN_CHECK_METADATA[id];
+        const timeout = ctx.config.checkTimeout;
+        results.push(
+          seenResultTypeFailure(id, meta, state.cacheableSeen, startedAt) ??
+            (unreachable
+              ? couldNotRunResult(
+                  meta,
+                  `The server could not be reached, so no result was seen: ${errorMessage(error)}`
+                )
+              : couldNotRunResult(
+                  meta,
+                  checkTimedOutMessage(timeout),
+                  checkTimedOutDetails(timeout)
+                ))
+        );
         continue;
       }
       results.push(

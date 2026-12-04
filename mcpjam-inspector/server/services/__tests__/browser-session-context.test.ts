@@ -16,8 +16,18 @@ const renderMcpAppToolResult = vi.fn();
 const isRenderableMcpAppTool = vi.fn();
 
 vi.mock("../../utils/mcp-app-render-observation", () => ({
-  renderMcpAppToolResult: (...args: unknown[]) =>
-    renderMcpAppToolResult(...args),
+  renderMcpAppToolResult: async (...args: unknown[]) => {
+    const result = await renderMcpAppToolResult(...args);
+    const params = args[0] as {
+      harness?: { onFollowUp?: (text: string) => Promise<void> | void };
+    };
+    if (result && typeof result === "object" && "followUps" in result && Array.isArray(result.followUps)) {
+      for (const text of result.followUps) {
+        if (typeof text === "string") await params.harness?.onFollowUp?.(text);
+      }
+    }
+    return result;
+  },
   isRenderableMcpAppTool: (...args: unknown[]) =>
     isRenderableMcpAppTool(...args),
 }));
@@ -42,6 +52,7 @@ const harnessInstances: Array<{
   dismissWidget: ReturnType<typeof vi.fn>;
   dispose: ReturnType<typeof vi.fn>;
   executeAction: ReturnType<typeof vi.fn>;
+  waitForFollowUpReceipts: ReturnType<typeof vi.fn>;
   // Delegates to the shared `runScriptedStepImpl` rather than being its own
   // mock, so a test can set a scripted verdict BEFORE the render that creates
   // this instance.
@@ -62,8 +73,11 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
   >("../../utils/mcp-app-browser-harness");
   return {
     ...actual,
-    McpAppBrowserHarness: vi.fn().mockImplementation(function () {
+    McpAppBrowserHarness: vi.fn().mockImplementation(function (options: {
+      onFollowUp?: (text: string) => Promise<void> | void;
+    }) {
       const instance = {
+        onFollowUp: options.onFollowUp,
         getMountedWidgetId: vi.fn().mockReturnValue(null),
         viewTools: {
           list: vi.fn().mockResolvedValue(null),
@@ -72,6 +86,7 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
         },
         dismissWidget: vi.fn().mockResolvedValue(undefined),
         dispose: vi.fn().mockResolvedValue(undefined),
+        waitForFollowUpReceipts: vi.fn().mockResolvedValue(undefined),
         showWorkspace: vi.fn().mockResolvedValue(undefined),
         hasRetainedAppCapacity: vi.fn().mockReturnValue(true),
         showMountedApp: vi.fn().mockResolvedValue(true),
@@ -79,7 +94,15 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
         executeAction: vi.fn(),
         captureSnapshot: vi.fn(),
         visibleHostAppControl: vi.fn().mockResolvedValue(undefined),
-        runScriptedStep: (...args: unknown[]) => runScriptedStepImpl(...args),
+        runScriptedStep: async (...args: unknown[]) => {
+          const result = await runScriptedStepImpl(...args);
+          if (result && typeof result === "object" && "followUps" in result && Array.isArray(result.followUps)) {
+            for (const text of result.followUps) {
+              if (typeof text === "string") await options.onFollowUp?.(text);
+            }
+          }
+          return result;
+        },
         // Recording-start origin for `videoOffsetMs`. Null (no recording) is
         // the default, matching a harness that never launched Chromium.
         getRecordingStartedAt: vi.fn().mockReturnValue(null),
@@ -1151,7 +1174,7 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     const outcome = await ctx.clickPersonaAppControl({ toolCallId: "tc-1", role: "button", name: "Hold" });
 
     expect(outcome.widgetToolCalls?.[0]?.args).toEqual({ pin: "{{secret:PIN}}" });
-    expect(ctx.drainFollowUps()).toEqual(["Signed in with {{secret:PIN}}"]);
+    expect(await ctx.drainFollowUps()).toEqual(["Signed in with {{secret:PIN}}"]);
     const recorded = ctx.browserInteractionSteps.slice(-2);
     expect(recorded.map((step) => step.screenshotBase64)).toEqual([undefined, undefined]);
     expect(JSON.stringify(ctx.browserInteractionSteps)).not.toContain(secret);
@@ -1367,7 +1390,7 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     ctx.setKeepWidgetsMountedForSteps(true);
     await ctx.renderPinnedToolResult(renderArgs);
 
-    expect(ctx.drainFollowUps()).toEqual(["auto-sent on render"]);
+    expect(await ctx.drainFollowUps()).toEqual(["auto-sent on render"]);
     // The trace observation stays a pure render record (no followUps leak).
     const obs = ctx.widgetRenderObservations.find(
       (o) => o.toolCallId === "tc-1",
@@ -1394,7 +1417,7 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     ctx.setKeepWidgetsMountedForSteps(true);
     await ctx.renderPinnedToolResult(renderArgs);
 
-    const drained = ctx.drainFollowUps();
+    const drained = await ctx.drainFollowUps();
     expect(drained).toHaveLength(1);
     expect(drained[0]!.length).toBeLessThan(huge.length);
   });
@@ -1615,6 +1638,34 @@ describe("view tool carry", () => {
     expect(harness.dismissWidget).not.toHaveBeenCalled();
     await ctx.dispose();
   });
+  it("routes a registered widget action into the shared follow-up queue once", async () => {
+    const followUp = "continue from the current view";
+    const ctx = await createBrowserSessionContext({
+      model: CLAUDE_MODEL,
+      enableComputerUse: true,
+      enableViewTools: true,
+      mcpClientManager: stubManager(),
+      hostCapabilities: { message: {} },
+    });
+    const harness = harnessInstances[0]!;
+    harness.viewTools.call.mockImplementationOnce(async () => {
+      await harness.onFollowUp?.(followUp);
+      return { viewId: "view-a", followUps: [followUp] };
+    });
+
+    await ctx.viewTools.widget_call_tool.execute!({
+      viewId: "view-a",
+      name: "continue",
+      arguments: {},
+    }, { toolCallId: "webmcp-action", messages: [], context: undefined });
+
+    const queued = await ctx.drainFollowUps();
+    expect(queued).toHaveLength(1);
+    expect(queued[0] === followUp).toBe(true);
+    expect(harness.viewTools.call).toHaveBeenCalledTimes(1);
+    await ctx.dispose();
+  });
+
   it("records a view tool call as it ended, with a protected secret scrubbed", async () => {
     const ctx = await createBrowserSessionContext({ model: CLAUDE_MODEL, enableComputerUse: true, enableViewTools: true, mcpClientManager: stubManager() });
     const secret = "pin-7d2f9c41";

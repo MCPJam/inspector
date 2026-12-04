@@ -11,6 +11,7 @@ export function ClientWorkspace({
   children,
   appPanel,
   appOpen = false,
+  forceAppTakeover = false,
   apps,
   panels,
   onOpenPanel,
@@ -18,6 +19,7 @@ export function ClientWorkspace({
   children: ReactNode;
   appPanel?: ReactNode;
   appOpen?: boolean;
+  forceAppTakeover?: boolean;
   apps?: ClientAppsView;
   panels?: readonly RailEntrypoint[];
   onOpenPanel?: (entry: RailEntrypoint) => void;
@@ -26,7 +28,11 @@ export function ClientWorkspace({
   const [showPanels, setShowPanels] = useState(false);
   const hasApps = apps?.enabled && (apps.apps.length > 0 || apps.failedServers.length > 0);
   if (!hasApps && !panels) {
-    return <HostWorkspace appPanel={appPanel} appOpen={appOpen}>{children}</HostWorkspace>;
+    return (
+      <HostWorkspace appPanel={appPanel} appOpen={appOpen} forceAppTakeover={forceAppTakeover}>
+        {children}
+      </HostWorkspace>
+    );
   }
   return (
     <div data-client-workspace className="relative flex h-full min-h-0 flex-1">
@@ -88,7 +94,7 @@ export function ClientWorkspace({
             )}
           </div>
         )}
-        <HostWorkspace appPanel={appPanel} appOpen={appOpen}>
+        <HostWorkspace appPanel={appPanel} appOpen={appOpen} forceAppTakeover={forceAppTakeover}>
           {children}
         </HostWorkspace>
       </div>

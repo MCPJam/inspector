@@ -33,11 +33,13 @@ import {
   type ConformanceProbe,
   type ConformanceProbeKey,
   type ConformanceProbes,
+  type InsufficientScopeProbe,
 } from "@/shared/conformance-settings";
 
 // Which checks call which tool, and what a run sends, are shared with the
 // hosted executor; this module adds the browser's own storage.
 export {
+  LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
   PROBE_CHECKS,
@@ -54,7 +56,12 @@ export {
   tasksProbeRuns,
   tasksRunOptions,
 } from "@/shared/conformance-settings";
-export type { ConformanceProbe, ConformanceProbeKey, ConformanceProbes };
+export type {
+  ConformanceProbe,
+  ConformanceProbeKey,
+  ConformanceProbes,
+  InsufficientScopeProbe,
+};
 
 const STORAGE_PREFIX = "mcpjam.conformance.probes.v1:";
 
@@ -84,7 +91,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 function withOwnExtras(
   probe: ConformanceProbe,
-  key: ConformanceProbeKey,
+  key: ConformanceProbeKey | "loggingCapabilityProbe",
 ): ConformanceProbe {
   const { level, inputResponses, ...rest } = probe;
   return {
@@ -114,6 +121,12 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
     const logLevelOverride = isProbe(parsed.logLevelOverride, true)
       ? withOwnExtras(parsed.logLevelOverride, "logProbe")
       : undefined;
+    const loggingCapabilityProbe = isProbe(
+      parsed.loggingCapabilityProbe,
+      true,
+    )
+      ? withOwnExtras(parsed.loggingCapabilityProbe, "loggingCapabilityProbe")
+      : undefined;
     return {
       ...Object.fromEntries(
         (["tasksProbe"] as const).flatMap((key) => {
@@ -123,6 +136,7 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
       ),
       ...(Object.keys(tasksOverrides).length ? { tasksOverrides } : {}),
       ...(logLevelOverride ? { logLevelOverride } : {}),
+      ...(loggingCapabilityProbe ? { loggingCapabilityProbe } : {}),
     } as ConformanceProbes;
   } catch {
     // Unreadable storage or a corrupt entry: as if nothing was chosen.
@@ -136,7 +150,8 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
     if (
       PROBE_KEYS.every((name) => !probes[name]) &&
       !Object.keys(probes.tasksOverrides ?? {}).length &&
-      !probes.logLevelOverride
+      !probes.logLevelOverride &&
+      !probes.loggingCapabilityProbe
     ) {
       window.localStorage.removeItem(key);
     } else {
@@ -146,6 +161,7 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
           tasksProbe: probes.tasksProbe,
           tasksOverrides: probes.tasksOverrides,
           logLevelOverride: probes.logLevelOverride,
+          loggingCapabilityProbe: probes.loggingCapabilityProbe,
         }),
       );
     }

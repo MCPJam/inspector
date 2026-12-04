@@ -154,6 +154,7 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 import { runHarnessTurn } from "../run-harness-turn";
 import { getHarnessAdapter } from "../registry.js";
 import { commitHarnessSessionState, releaseHarnessSessionState } from "../harness-session-state.js";
+import { HarnessTurnEvidenceCollector, harnessTurnHasUncommittedAction } from "../../turn-result.js";
 
 function options(overrides: Record<string, unknown> = {}) {
   const messages: ModelMessage[] = [
@@ -461,7 +462,17 @@ describe("runHarnessTurn background drain", () => {
     harnessState.script = [{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }];
     vi.mocked(commitHarnessSessionState).mockResolvedValueOnce(false);
     vi.mocked(destroySuspendedBridge).mockRejectedValueOnce(new Error("Connection dropped"));
+    const capture = vi.spyOn(HarnessTurnEvidenceCollector.prototype, "capture");
     await runHarnessTurn(options() as Parameters<typeof runHarnessTurn>[0], "none");
+    const evidence = capture.mock.results.at(-1)?.value;
+    expect(evidence).toMatchObject({
+      pendingApprovalBindings: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+      notDispatchedToolCallIds: ["call-1"],
+      pendingToolResultCount: 0,
+    });
+    expect(
+      harnessTurnHasUncommittedAction(evidence, evidence?.observedToolCallIds),
+    ).toBe(false);
     expect(forceDestroySessionBridge).toHaveBeenCalledTimes(1);
     expect(releaseHarnessSessionState).toHaveBeenCalled();
   });
@@ -510,6 +521,7 @@ describe("runHarnessTurn background drain", () => {
     expect(result.aborted).toBe(false);
     expect(result.turnTrace).toBeDefined();
     expect(result.backgroundDrainEnded).toBe(true);
+    expect(result.turnResult).toMatchObject({ state: "finished" });
     expect(assistantTexts(result.messageHistory)).toEqual([
       "I started the plan.",
     ]);
