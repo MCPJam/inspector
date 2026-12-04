@@ -64,40 +64,44 @@ export type CodeGradingConfig = {
 };
 
 /** The four slots, in the order they run, with the words the row shows. */
-export const SCRIPT_SLOTS: ReadonlyArray<{
-  key: ScriptSlot;
-  title: string;
-  note: string;
-  placeholder: string;
-}> = [
-  {
+export const SCRIPT_SLOTS = {
+  runSetup: {
     key: "runSetup",
     title: "Prepare the run",
-    note: "Runs once, before the first iteration.",
+    note: "Runs once before the first iteration. If it fails, the run stops.",
     placeholder: "# Create a test account for the run",
   },
-  {
+  iterationSetup: {
     key: "iterationSetup",
     title: "Prepare each iteration",
     note: "Runs before the agent starts. If it fails, the iteration is left out of the pass rate.",
     placeholder: "# Create a fresh test account",
   },
-  {
+  iterationCleanup: {
     key: "iterationCleanup",
     title: "Clean up each iteration",
     note: "Runs after grading. If it fails, the iteration shows a warning.",
     placeholder: "# Remove this iteration's test account",
   },
-  {
+  runCleanup: {
     key: "runCleanup",
     title: "Clean up after the run",
-    note: "Runs once, after the last iteration.",
+    note: "Runs once as the run ends. If it fails, the run shows a warning.",
     placeholder: "# Remove the run's test account",
   },
-];
+} satisfies {
+  [Slot in ScriptSlot]: {
+    key: Slot;
+    title: string;
+    note: string;
+    placeholder: string;
+  };
+};
+
+const SCRIPT_SLOTS_IN_RUN_ORDER = Object.values(SCRIPT_SLOTS);
 
 export function scriptSlotTitle(slot: ScriptSlot): string {
-  return SCRIPT_SLOTS.find((entry) => entry.key === slot)?.title ?? slot;
+  return SCRIPT_SLOTS[slot]?.title ?? slot;
 }
 
 /** Rebuilt in run order, so two equal values always compare equal. */
@@ -105,7 +109,7 @@ function inRunOrder(
   read: (slot: ScriptSlot) => string | undefined,
 ): SuiteScripts | undefined {
   const out: SuiteScripts = {};
-  for (const { key } of SCRIPT_SLOTS) {
+  for (const { key } of SCRIPT_SLOTS_IN_RUN_ORDER) {
     const text = read(key);
     if (text) out[key] = text;
   }
@@ -207,7 +211,7 @@ export function totalSizeHint(
   codeEvaluators: CodeGradingConfig["codeEvaluators"],
 ): string | undefined {
   const bodies = [
-    ...SCRIPT_SLOTS.map(({ key }) => scripts?.[key] ?? ""),
+    ...SCRIPT_SLOTS_IN_RUN_ORDER.map(({ key }) => scripts?.[key] ?? ""),
     ...(codeEvaluators ?? []).map((evaluator) => evaluator.script ?? ""),
   ];
   const total = bodies.reduce((sum, body) => sum + utf8Bytes(body), 0);
@@ -238,7 +242,7 @@ function describeScripts(
   value: SuiteScripts | undefined,
   previous?: SuiteScripts,
 ): string {
-  const slots = SCRIPT_SLOTS.filter(({ key }) => value?.[key]).map(
+  const slots = SCRIPT_SLOTS_IN_RUN_ORDER.filter(({ key }) => value?.[key]).map(
     ({ key, title }) =>
       previous?.[key] && previous[key] !== value?.[key]
         ? `${title} (edited)`

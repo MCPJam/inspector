@@ -1,6 +1,6 @@
 import { useReducer } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   initSuiteSettingsDraft,
@@ -83,7 +83,7 @@ describe("Setup and cleanup scripts, with its flag on", () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        "Give each test run a fresh starting point with Bash scripts that run in an MCPJam cloud sandbox, never on your machine. For example, create a test account before each iteration and remove it afterward, or set it up once for the whole run. Setup can run for up to 5 minutes and cleanup for up to 2.",
+        "Use Bash to prepare test data and clean it up. Scripts run in an MCPJam cloud sandbox. Setup scripts have a 5-minute limit. Cleanup scripts have a 2-minute limit.",
         { selector: "p" },
       ),
     ).toBeVisible();
@@ -104,6 +104,13 @@ describe("Setup and cleanup scripts, with its flag on", () => {
       field: screen.getByRole("textbox", { name }),
       script,
     }));
+    const iterationGroup = screen.getByRole("group", {
+      name: "For each iteration",
+    });
+    expect(within(iterationGroup).getAllByRole("textbox")).toEqual([
+      fields[1].field,
+      fields[2].field,
+    ]);
     for (const { field } of fields) {
       expect(field).toBeVisible();
       expect(field).toHaveValue("");
@@ -243,6 +250,19 @@ describe("Setup and cleanup scripts, with its flag off", () => {
     render(<Sheet suite={suiteWith()} scriptsGate={OFF} gradingGate={OFF} />);
     expect(document.querySelector('[data-setting-key="scripts"]')).toBeNull();
     expect(document.querySelector('[data-setting-key="grading"]')).toBeNull();
+  });
+
+  it("omits the iteration group when only a run script is stored", () => {
+    render(
+      <Sheet
+        suite={suiteWith({ scripts: { runSetup: "seed" } })}
+        scriptsGate={OFF}
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "Prepare the run" })).toBeVisible();
+    expect(
+      screen.queryByRole("group", { name: "For each iteration" }),
+    ).not.toBeInTheDocument();
   });
 
   it("explains a capability refusal to someone who has the flag", () => {
