@@ -12,7 +12,12 @@ const SECTIONS: {
   {
     title: "Failed, from each group",
     why: "MCPJam grouped the failed sessions by what went wrong. These are the most typical of each group.",
-    pick: (i) => i.reason.kind === "group" || i.reason.kind === "spread",
+    pick: (i) => i.reason.kind === "group",
+  },
+  {
+    title: "Failed, spread across cases",
+    why: "This run has no failure groups yet, so these are spread across cases and environments.",
+    pick: (i) => i.reason.kind === "spread",
   },
   {
     title: "Passed, same cases",

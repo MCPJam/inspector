@@ -76,6 +76,19 @@ describe("ReviewView", () => {
     expect(screen.getByTestId("how-it-works")).toBeTruthy();
   });
 
+  it("says why failed sessions are spread when the run has no groups", () => {
+    state.queue = {
+      total: 2,
+      items: [
+        item("s1", "failed", { kind: "spread" }),
+        item("s2", "passed", { kind: "random" }),
+      ],
+    };
+    render(<ReviewView runId="r1" />);
+    expect(screen.getByRole("region", { name: "Failed, spread across cases" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Failed, from each group" })).toBeNull();
+  });
+
   it("says when the run has no sessions", () => {
     state.queue = { total: 0, items: [] };
     render(<ReviewView runId="r1" />);
