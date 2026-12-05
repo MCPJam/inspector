@@ -108,11 +108,11 @@ review.post("/projects/:projectId/session-notes", async (c) => {
 
 // PATCH /v1/projects/:projectId/session-notes/:noteId
 review.patch("/projects/:projectId/session-notes/:noteId", async (c) => {
-  projectIdOf(c);
+  const projectId = projectIdOf(c);
   const body = parseWithSchema(noteEditBody, await readJsonObjectBody(c));
   const noteId = c.req.param("noteId") ?? "";
   try {
-    await editNote(c, { noteId, body: body.body, viaClient: resolveAgentSurface(c) });
+    await editNote(c, { noteId, body: body.body, viaClient: resolveAgentSurface(c), projectId });
     return v1Resource(c, { id: noteId, updated: true });
   } catch (error) {
     throw gatedWriteError(error, "Session note");
@@ -121,10 +121,10 @@ review.patch("/projects/:projectId/session-notes/:noteId", async (c) => {
 
 // DELETE /v1/projects/:projectId/session-notes/:noteId
 review.delete("/projects/:projectId/session-notes/:noteId", async (c) => {
-  projectIdOf(c);
+  const projectId = projectIdOf(c);
   const noteId = c.req.param("noteId") ?? "";
   try {
-    await deleteNote(c, { noteId, viaClient: resolveAgentSurface(c) });
+    await deleteNote(c, { noteId, viaClient: resolveAgentSurface(c), projectId });
     return v1Resource(c, { id: noteId, removed: true });
   } catch (error) {
     throw gatedWriteError(error, "Session note");

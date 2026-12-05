@@ -36,10 +36,13 @@ export const writeNote = async (
   args: { sessionId: string; kind?: string; anchor: unknown; body: string; viaClient: string }
 ) => (await client(c)).mutation(fn.addNote, args);
 
-export const editNote = async (c: Context, args: { noteId: string; body: string; viaClient: string }) =>
+export const editNote = async (
+  c: Context,
+  args: { noteId: string; body: string; viaClient: string; projectId: string }
+) =>
   (await client(c)).mutation(fn.updateNote, args);
 
-export const deleteNote = async (c: Context, args: { noteId: string; viaClient: string }) =>
+export const deleteNote = async (c: Context, args: { noteId: string; viaClient: string; projectId: string }) =>
   (await client(c)).mutation(fn.removeNote, args);
 
 export const writeFindings = async (

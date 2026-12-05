@@ -101,11 +101,11 @@ describe("review routes", () => {
     expect(edited.status).toBe(200);
     expect(await json(edited)).toEqual({ id: "note1", updated: true });
     expect(calls(mocks.mutation, "sessionNotes:update")).toEqual([
-      { noteId: "note1", body: "Repeats the same query.", viaClient: "rest" },
+      { noteId: "note1", body: "Repeats the same query.", viaClient: "rest", projectId: PROJECT },
     ]);
     const removed = await request("DELETE", `${BASE}/session-notes/note1`);
     expect(await json(removed)).toEqual({ id: "note1", removed: true });
-    expect(calls(mocks.mutation, "sessionNotes:remove")).toEqual([{ noteId: "note1", viaClient: "rest" }]);
+    expect(calls(mocks.mutation, "sessionNotes:remove")).toEqual([{ noteId: "note1", viaClient: "rest", projectId: PROJECT }]);
 
     const refusal = "This note was written in the app, so it can be removed only there. Add a note that corrects it instead.";
     mutations["sessionNotes:remove"] = () => {
