@@ -39,6 +39,7 @@ import {
   type HostedEventSubscriptionRow,
 } from "@/lib/apis/mcp-events-api";
 import { useSoftQuery } from "@/hooks/use-soft-query";
+import { useEventsAccess } from "@/hooks/use-events-access";
 import { logEventsFeedEntries } from "@/lib/events-traffic";
 import type {
   EventDescriptorView,
@@ -85,7 +86,29 @@ interface EventsTabProps {
   serverSignedIn?: boolean;
 }
 
-export function EventsTab({
+const SUBSCRIPTION_LOAD_ERROR =
+  "Couldn't load event subscriptions. Reload the page to try again.";
+
+export function EventsTab(props: EventsTabProps) {
+  const hosted = isHostedMode();
+  const { data: access, error } = useEventsAccess(hosted ? props.projectId : null);
+  if (hosted && error) {
+    return (
+      <div className="p-6 text-sm text-muted-foreground" role="status">
+        {SUBSCRIPTION_LOAD_ERROR}
+      </div>
+    );
+  }
+  if (hosted && !access) return null;
+  return (
+    <EventsTabContent
+      key={hosted ? `${props.projectId}:${access?.scope}` : undefined}
+      {...props}
+    />
+  );
+}
+
+function EventsTabContent({
   serverConfig,
   serverName,
   isActive = true,
@@ -97,8 +120,6 @@ export function EventsTab({
   serverSignedIn = false,
 }: EventsTabProps) {
   const hosted = isHostedMode();
-  // The local runtime scopes subscriptions and the feed by project, keyed
-  // like the Playground's: the Convex project, else the local one.
   const localScope = projectId ?? localProjectId;
   const hasServer = Boolean(serverConfig && serverName);
   const connected =
@@ -108,9 +129,6 @@ export function EventsTab({
     track("events_tab_viewed", { location: "events_tab" });
   }, []);
 
-  // The client subscriptions are made as: built-in when hosted, the active
-  // client when local. It decides the delivery modes on offer; the catalog
-  // stays visible whatever it accepts.
   const eventsHost = useEventsHost({
     hosted,
     projectId,
@@ -436,6 +454,7 @@ export function EventsTab({
               : {}),
             ...(value.ttlMs !== undefined ? { ttlMs: value.ttlMs } : {}),
           });
+          feed.refreshToken();
           setSelectedSubscriptionId(String(subscription._id));
         },
         local: async () => {
@@ -643,9 +662,7 @@ export function EventsTab({
       : hosted && !hostedServerId
         ? "Add this server to the project to subscribe to its events."
         : null;
-  const subscriptionLoadError = hostedRowsError
-    ? "Couldn't load event subscriptions. Reload the page to try again."
-    : null;
+  const subscriptionLoadError = hostedRowsError ? SUBSCRIPTION_LOAD_ERROR : null;
 
   const sidebarContent = (
     <EventsSidebar
