@@ -312,7 +312,7 @@ describe("StepReplayView — scorecard presentation", () => {
     );
     const header = screen.getByTestId("steps-verdict-header");
     expect(header.textContent).toContain("1 of 1 assertion passed");
-    expect(header.textContent).toContain("· 1 advisory");
+    expect(header.textContent).toContain("· 1 Report only");
     expect(header.textContent).not.toContain("failed");
   });
 
@@ -327,7 +327,7 @@ describe("StepReplayView — scorecard presentation", () => {
     const row = container.querySelector(
       '[data-step-id="a3"]',
     ) as HTMLElement;
-    expect(within(row).getByText("Advisory")).toBeTruthy();
+    expect(within(row).getByText("Report only")).toBeTruthy();
   });
 
   it("uses the page's verdict word rather than deriving a second one", () => {
@@ -386,7 +386,7 @@ it("reports advisory misses when the trial has no gating checks", () => {
     />,
   );
   expect(screen.getByTestId("steps-verdict-header")).toHaveTextContent(
-    "1 advisory",
+    "1 Report only",
   );
   expect(screen.getByTestId("steps-verdict-header")).not.toHaveTextContent(
     "check passed",

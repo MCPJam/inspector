@@ -39,6 +39,7 @@ import type {
 import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import { RenderObservationCard } from "./browser-artifacts-view";
 import { EVAL_WARN_BADGE_STRONG_CLASS } from "./constants";
+import { ROLE_LEGEND } from "./suite-scorer-table-model";
 import { ArtifactImage } from "@/components/ui/artifact-image";
 
 /** Settled (or in-flight) iteration verdict shown atop the step list. */
@@ -377,7 +378,7 @@ export function StepReplayView({
                     EVAL_WARN_BADGE_STRONG_CLASS,
                   )}
                 >
-                  Advisory
+                  {ROLE_LEGEND.advisory.label}
                 </span>
               </div>
             ) : null}
@@ -507,7 +508,7 @@ function StepsVerdictHeader({
       {warned > 0 ? (
         <span className={cn("text-xs", EVAL_WARN_BADGE_STRONG_CLASS)}>
           {checkTotal > 0 ? " · " : ""}
-          {warned} advisory
+          {warned} {ROLE_LEGEND.advisory.label}
         </span>
       ) : null}
     </div>

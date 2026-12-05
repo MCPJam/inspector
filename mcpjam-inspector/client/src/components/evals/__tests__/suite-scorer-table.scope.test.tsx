@@ -191,7 +191,7 @@ describe("case scope", () => {
       }),
     ).toHaveValue(3);
     expect(
-      within(own).getByRole("button", { name: "Advisory" }),
+      within(own).getByRole("button", { name: "Report only" }),
     ).toBeInTheDocument();
   });
 
@@ -274,7 +274,7 @@ describe("case scope", () => {
             (c) => c.id === "userValue.turns",
           )!.name,
         }).closest("li") as HTMLElement,
-      ).getByRole("button", { name: "Advisory" }),
+      ).getByRole("button", { name: "Report only" }),
     );
     expect(onDraftChange).toHaveBeenLastCalledWith({
       predicates: {

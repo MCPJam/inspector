@@ -73,12 +73,12 @@ export function TrialScorecardTabs({
   const additionalCounts = [
     { count: resultSummary.errors, label: "evaluator errors" },
     { count: resultSummary.pending, label: "evaluator results pending" },
-    { count: countRequired("notMeasured"), label: "required not measured" },
-    { count: countRequired("notApplicable"), label: "required not applicable" },
-    { count: countRequired("uncertain"), label: "required uncertain" },
-    { count: countRequired("skipped"), label: "required skipped" },
+    { count: countRequired("notMeasured"), label: "not measured (Must pass)" },
+    { count: countRequired("notApplicable"), label: "not applicable (Must pass)" },
+    { count: countRequired("uncertain"), label: "uncertain (Must pass)" },
+    { count: countRequired("skipped"), label: "skipped (Must pass)" },
     ...(resultSummary.advisory > 0
-      ? [{ count: resultSummary.advisory, label: "advisory misses" }]
+      ? [{ count: resultSummary.advisory, label: "missed (Report only)" }]
       : []),
   ].filter(({ count }) => count > 0);
   const hiddenRequired =
@@ -88,10 +88,10 @@ export function TrialScorecardTabs({
     );
   const requiredCountLabel =
     resultSummary.required.counted > 0
-      ? `${resultSummary.required.passed} / ${resultSummary.required.counted} ${hiddenRequired ? "visible " : ""}required evaluator results passed`
+      ? `${resultSummary.required.passed} / ${resultSummary.required.counted} ${hiddenRequired ? "visible " : ""}passed · ${ROLE_LEGEND.required.label}`
       : hiddenRequired
-        ? "Required evaluator results are hidden during blind review"
-        : "No measured required evaluator results";
+        ? "Must pass results are hidden during blind review"
+        : "No measured Must pass results";
   const verdictPassed = verdict.result === "passed";
   const verdictFailed = ["failed", "timed_out", "setup_failed"].includes(
     verdict.result,

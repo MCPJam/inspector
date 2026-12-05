@@ -125,12 +125,12 @@ export const ROLE_LEGEND: Record<
   { label: string; meaning: string }
 > = {
   required: {
-    label: "Required",
-    meaning: "If this assertion fails, the iteration fails.",
+    label: "Must pass",
+    meaning: "If this evaluator fails, the iteration fails.",
   },
   advisory: {
-    label: "Advisory",
-    meaning: "Shown on the result. Never fails the iteration.",
+    label: "Report only",
+    meaning: "The result is shown and the iteration verdict stays the same.",
   },
 };
 
@@ -365,7 +365,7 @@ export type ScorerTableView = {
 
 const STAGE_CONFIG_CHIP_LABEL: Record<StageConfigState["state"], string> = {
   runner: "Built-in runner check",
-  gated: "Required",
+  gated: ROLE_LEGEND.required.label,
   gap: "No evaluator",
   judgeOnRequest: "Judge on request",
   judgeAutomatic: "Judge automatic",
@@ -374,7 +374,7 @@ const STAGE_CONFIG_CHIP_LABEL: Record<StageConfigState["state"], string> = {
 };
 
 /**
- * "N required · M advisory", or "" when nothing is authored.
+ * Lists the counts by evaluator role, or returns "" when nothing is authored.
  *
  * Takes the counters structurally rather than a whole {@link StageConfigState}
  * so a case's `StageCoverage` can be passed directly — the suite card and the
@@ -385,8 +385,10 @@ export function formatStageConfigLine(state: {
   advisory: number;
 }): string {
   const parts: string[] = [];
-  if (state.required > 0) parts.push(`${state.required} required`);
-  if (state.advisory > 0) parts.push(`${state.advisory} advisory`);
+  if (state.required > 0)
+    parts.push(`${state.required} ${ROLE_LEGEND.required.label.toLowerCase()}`);
+  if (state.advisory > 0)
+    parts.push(`${state.advisory} ${ROLE_LEGEND.advisory.label.toLowerCase()}`);
   return parts.join(" · ");
 }
 
