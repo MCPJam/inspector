@@ -37,30 +37,61 @@ export type PromptListWithProvenance = MCPPrompt[] & {
   servedFromCache?: ServedFromCache;
 };
 
-export async function listPrompts(
-  serverId: string,
-  opts?: { forceHosted?: boolean; cursor?: string; refresh?: boolean },
-): Promise<PromptListWithProvenance> {
-  const { prompts, servedFromCache } = await listPromptsPage(serverId, opts);
-  const withProvenance = prompts as PromptListWithProvenance;
+function withPromptListProvenance(
+  prompts: MCPPrompt[],
+  servedFromCache?: ServedFromCache,
+): PromptListWithProvenance {
+  const result = prompts as PromptListWithProvenance;
   if (servedFromCache) {
-    // Non-enumerable so object-spread / for-in / Object.entries over the
-    // bare array stay unchanged (matches the documented contract above);
-    // provenance is still directly accessible as `.servedFromCache`.
-    Object.defineProperty(withProvenance, "servedFromCache", {
+    Object.defineProperty(result, "servedFromCache", {
       value: servedFromCache,
       enumerable: false,
       configurable: true,
       writable: true,
     });
   }
-  return withProvenance;
+  return result;
 }
 
-// Cursor-aware variant of `listPrompts`, additive alongside it: omitting
-// `cursor` still returns the full aggregate (unchanged default behavior);
-// passing one returns exactly one raw page plus `nextCursor` when the server
-// has more. This is the plumbing a future paginated Prompts UI would call.
+export async function listPrompts(
+  serverId: string,
+  opts?: { forceHosted?: boolean; cursor?: string; refresh?: boolean },
+): Promise<PromptListWithProvenance> {
+  const page = await listPromptsPage(serverId, opts);
+  return withPromptListProvenance(page.prompts, page.servedFromCache);
+}
+
+export async function listPromptsForConformancePicker(
+  serverId: string,
+  opts?: { forceHosted?: boolean; cursor?: string; refresh?: boolean },
+): Promise<PromptListWithProvenance> {
+  const prompts: MCPPrompt[] = [];
+  const requestedCursor = opts?.cursor;
+  const hasRequestedCursor = requestedCursor !== undefined;
+  const seenCursors = new Set<string>();
+  let cursor = requestedCursor;
+  let servedFromCache: ServedFromCache | undefined;
+
+  do {
+    const page = await listPromptsPage(serverId, {
+      forceHosted: opts?.forceHosted,
+      refresh: opts?.refresh,
+      ...(cursor !== undefined ? { cursor } : {}),
+    });
+    prompts.push(...page.prompts);
+    servedFromCache ??= page.servedFromCache;
+    if (hasRequestedCursor || page.nextCursor === undefined) break;
+    if (seenCursors.has(page.nextCursor)) {
+      throw new Error("Couldn't load more prompts. Try again.");
+    }
+    seenCursors.add(page.nextCursor);
+    cursor = page.nextCursor;
+  } while (true);
+
+  return withPromptListProvenance(prompts, servedFromCache);
+}
+
+// Cursor-aware variant used by the conformance picker to load every prompt.
 export async function listPromptsPage(
   serverId: string,
   opts?: { forceHosted?: boolean; cursor?: string; refresh?: boolean },

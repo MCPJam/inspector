@@ -22,10 +22,10 @@ import {
   storedSelection,
   type ConformanceProbes,
   type ConformanceSelection,
-  type StoredConformanceProbes,
   type StoredConformanceSettings,
   withoutTaskAnswersCheck,
 } from "../../shared/conformance-settings.js";
+import type { StoredConformanceProbes } from "../../shared/conformance-prompt-storage.js";
 
 /** What the caller asked for: the server's saved settings, or none. */
 export type ConformanceSettingsMode = "saved" | "none";

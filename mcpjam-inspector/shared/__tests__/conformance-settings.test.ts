@@ -11,7 +11,9 @@ import {
   isSelected,
   probesAfterRun,
   protocolProbeFields,
+  protocolRunOptions,
   protocolSdkFields,
+  promptSelectionInputStatus,
   storedSelection,
   tasksSdkFields,
   withoutTaskAnswersCheck,
@@ -21,6 +23,14 @@ import {
 
 const echo = { toolName: "echo", arguments: { text: "hi" } };
 const createTask = { toolName: "create_task", arguments: { n: 1 } };
+
+describe("prompt selection input status", () => {
+  it("marks setup only when prompts are advertised and no selection exists", () => {
+    expect(promptSelectionInputStatus(false, undefined)).toBeUndefined();
+    expect(promptSelectionInputStatus(false, {})).toBe("missing");
+    expect(promptSelectionInputStatus(true, {})).toBeUndefined();
+  });
+});
 
 /** Ids in the catalog's order, which is the order a runnable selection keeps. */
 function inCatalogOrder(ids: string[]): string[] {
@@ -150,6 +160,53 @@ describe("stored probes", () => {
       arguments: '{"count":1}',
     });
     expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
+  it("round-trips prompt overrides and sends only the selected check's entry", () => {
+    const promptOverrides: NonNullable<ConformanceProbes["promptOverrides"]> = {
+      "prompt-image-data-base64": {
+        promptName: "hello-prompt",
+        arguments: { name: "Ada" },
+      },
+      "future-prompt-check": { promptName: "preserved-sibling" },
+    };
+    const probes: ConformanceProbes = { promptOverrides };
+    expect(decodeStoredProbes(encodeStoredProbes(probes))).toEqual(probes);
+    expect(
+      protocolRunOptions(
+        probes,
+        { protocol: ["prompt-image-data-base64"] },
+        "auto",
+      ).promptOverrides,
+    ).toEqual({
+      "prompt-image-data-base64": promptOverrides["prompt-image-data-base64"],
+    });
+  });
+
+  it("updates only the selected prompt override and preserves saved siblings", () => {
+    const saved: ConformanceProbes = {
+      promptOverrides: {
+        "prompt-image-data-base64": { promptName: "saved-prompt" },
+        "future-prompt-check": { promptName: "saved-future-prompt" },
+      },
+    };
+    const draft: ConformanceProbes = {
+      promptOverrides: {
+        "prompt-image-data-base64": { promptName: "draft-prompt" },
+        "future-prompt-check": { promptName: "draft-future-prompt" },
+      },
+    };
+    const updated = probesAfterRun(
+      saved,
+      draft,
+      { protocol: ["prompt-image-data-base64"] },
+      "auto",
+    );
+
+    expect(updated.promptOverrides).toEqual({
+      "prompt-image-data-base64": { promptName: "draft-prompt" },
+      "future-prompt-check": { promptName: "saved-future-prompt" },
+    });
   });
 
   it("round-trips the OAuth insufficient-scope tool and scope", () => {
