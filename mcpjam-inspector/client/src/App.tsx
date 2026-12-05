@@ -3210,6 +3210,7 @@ export default function App() {
     isCaniuseSite ||
     barePathname === routePaths.embedHostCompare ||
     barePathname === routePaths.embedScore ||
+    barePathname === routePaths.upgrade ||
     barePathname === routePaths.embedBench ||
     // `/embed/bench/<runId>` is the same chrome-less screen resumed, so the
     // deep link has to clear the shell and the NUX redirect too — otherwise

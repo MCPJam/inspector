@@ -1,0 +1,381 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router";
+import { UpgradePage } from "../UpgradePage";
+import { saveUpgradeReturnTicket } from "../upgrade-storage";
+
+const mockTrack = vi.fn();
+vi.mock("@/lib/analytics", () => ({
+  track: (...args: unknown[]) => mockTrack(...args),
+}));
+
+vi.mock("@workos-inc/authkit-react", () => ({
+  useAuth: () => ({ user: { id: "user-1" } }),
+}));
+
+let routeContext: Record<string, unknown>;
+vi.mock("@/lib/app-route-context", () => ({
+  useAppRouteContext: () => routeContext,
+}));
+
+let organizations: {
+  sortedOrganizations: Array<{ _id: string }>;
+  isLoading: boolean;
+};
+vi.mock("@/hooks/useOrganizations", () => ({
+  useOrganizationQueries: () => organizations,
+}));
+
+const paidTicket = {
+  userId: "user-1",
+  organizationId: "org-1",
+  tier: "pro" as const,
+  fromPlan: "free",
+  paid: { total: "$288.00", tax: null, taxMinor: null },
+};
+
+vi.mock("../NewSubscriptionCheckout", () => ({
+  NewSubscriptionCheckout: (props: {
+    interval: string;
+    dueToday: string;
+    resumed?: boolean;
+    onPaid: (ticket: typeof paidTicket) => void;
+    onResumed?: (outcome: "complete" | "retry") => void;
+  }) => (
+    <div data-testid="new-subscription-checkout">
+      {props.interval} {props.dueToday}
+      {props.resumed ? "resumed" : ""}
+      <button onClick={() => props.onPaid(paidTicket)}>Paid in place</button>
+      <button onClick={() => props.onResumed?.("complete")}>
+        Session complete
+      </button>
+      <button onClick={() => props.onResumed?.("retry")}>Session open</button>
+    </div>
+  ),
+}));
+
+const proEntry = {
+  plan: "pro",
+  displayName: "Pro",
+  isSelfServe: true,
+  prices: { monthly: 2_900, annual: 28_800 },
+  checkout: { plan: "pro", supportedIntervals: ["monthly", "annual"] },
+  display: {
+    support: "email",
+    features: [
+      { key: "seats", label: "Up to 5 members", included: true },
+      {
+        key: "evals",
+        label: "Unlimited evals",
+        included: true,
+        detail: "Run on every PR",
+      },
+      { key: "sso", label: "SSO", included: false },
+    ],
+  },
+};
+
+let billing: {
+  billingStatus: Record<string, unknown> | undefined;
+  planCatalog: Record<string, unknown> | undefined;
+  queryError?: unknown;
+};
+
+vi.mock("@/hooks/useOrganizationBilling", () => ({
+  useOrganizationBilling: () => billing,
+}));
+
+function freeStatus(overrides: Record<string, unknown> = {}) {
+  return { plan: "free", source: "free", canManageBilling: true, ...overrides };
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="location">{location.search}</div>;
+}
+
+function renderPage(search: string) {
+  return render(
+    <MemoryRouter initialEntries={[`/upgrade${search}`]}>
+      <UpgradePage />
+      <LocationProbe />
+    </MemoryRouter>,
+  );
+}
+
+describe("UpgradePage", () => {
+  beforeEach(() => {
+    mockTrack.mockClear();
+    window.sessionStorage.clear();
+    organizations = {
+      sortedOrganizations: [{ _id: "org-1" }],
+      isLoading: false,
+    };
+    routeContext = { activeOrganizationId: "org-1", isAuthenticated: true };
+    billing = {
+      billingStatus: freeStatus(),
+      planCatalog: { currency: "usd", plans: { pro: proEntry } },
+    };
+  });
+
+  it("shows the included features, totals and payment form for a free owner", () => {
+    renderPage("?plan=pro&interval=annual&source=sidebar_cta");
+
+    expect(
+      screen.getByRole("heading", { name: "Upgrade to Pro" }),
+    ).toBeInTheDocument();
+    const checklist = screen.getByTestId("upgrade-checklist");
+    expect(checklist).toHaveTextContent("Up to 5 members");
+    expect(checklist).toHaveTextContent("Run on every PR");
+    expect(checklist).not.toHaveTextContent("SSO");
+    expect(screen.getByTestId("upgrade-due-today")).toHaveTextContent("$288");
+    expect(screen.getByText("Save 17%")).toBeInTheDocument();
+    expect(screen.getByTestId("new-subscription-checkout")).toHaveTextContent(
+      "annual $288",
+    );
+    expect(mockTrack).toHaveBeenCalledWith(
+      "upgrade_page_viewed",
+      expect.objectContaining({
+        plan: "pro",
+        interval: "annual",
+        org_state: "free",
+        source: "sidebar_cta",
+        organization_id: "org-1",
+      }),
+    );
+  });
+
+  it("switches interval in the URL and tracks it", async () => {
+    renderPage("?plan=pro&interval=annual&source=plans");
+
+    await userEvent.click(screen.getByRole("radio", { name: /Monthly/ }));
+
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "interval=monthly",
+    );
+    expect(screen.getByTestId("upgrade-due-today")).toHaveTextContent("$29");
+    expect(mockTrack).toHaveBeenCalledWith(
+      "upgrade_interval_changed",
+      expect.objectContaining({ to_interval: "monthly", interval: "annual" }),
+    );
+  });
+
+  it("tells a member that only owners can upgrade", () => {
+    billing.billingStatus = freeStatus({ canManageBilling: false });
+    renderPage("?plan=pro");
+
+    expect(screen.getByText("Only owners can upgrade")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("new-subscription-checkout"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("sends a paid organization to Plans", () => {
+    billing.billingStatus = freeStatus({
+      plan: "team",
+      source: "subscription",
+    });
+    renderPage("?plan=pro");
+
+    expect(
+      screen.getByRole("button", { name: "Open Plans" }),
+    ).toBeInTheDocument();
+  });
+
+  it("waits for the webhook after Stripe returns, then confirms the plan", async () => {
+    saveUpgradeReturnTicket({
+      userId: "user-1",
+      organizationId: "org-1",
+      tier: "pro",
+      fromPlan: "free",
+      paid: { total: "$288.00", tax: "$0.00", taxMinor: 0 },
+    });
+    const view = renderPage("?plan=pro&interval=annual&done=1");
+    expect(screen.getByTestId("new-subscription-checkout")).toHaveTextContent(
+      "resumed",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Session complete" }),
+    );
+    expect(screen.getByTestId("upgrade-processing")).toHaveTextContent(
+      "Processing payment…",
+    );
+    expect(
+      screen.getByRole("button", { name: "Back to MCPJam" }),
+    ).toBeInTheDocument();
+    expect(mockTrack).not.toHaveBeenCalledWith(
+      "upgrade_completed",
+      expect.anything(),
+    );
+
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    view.rerender(
+      <MemoryRouter
+        initialEntries={["/upgrade?plan=pro&interval=annual&done=1"]}
+      >
+        <UpgradePage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
+    const receipt = screen.getByTestId("upgrade-receipt");
+    expect(receipt).toHaveTextContent("Paid today$288.00");
+    expect(receipt).toHaveTextContent("Renews at $288.00 per year.");
+    expect(mockTrack).toHaveBeenCalledWith(
+      "upgrade_completed",
+      expect.anything(),
+    );
+  });
+
+  it("shows the form again when a redirected payment didn't finish", async () => {
+    saveUpgradeReturnTicket(paidTicket);
+    renderPage("?plan=pro&interval=annual&done=1");
+    await userEvent.click(screen.getByRole("button", { name: "Session open" }));
+
+    expect(screen.queryByTestId("upgrade-processing")).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("new-subscription-checkout"),
+    ).not.toHaveTextContent("resumed");
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("ignores a return ticket saved by another user in this tab", () => {
+    saveUpgradeReturnTicket({ ...paidTicket, userId: "user-2" });
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    renderPage("?plan=pro&interval=annual&done=1");
+    expect(screen.queryByText("Welcome to Pro")).not.toBeInTheDocument();
+  });
+
+  it("keeps the form busy after an in-place payment until the plan switches", async () => {
+    const view = renderPage("?plan=pro&interval=annual");
+    // The ticket comes from the submit, even when storage couldn't keep it.
+    await userEvent.click(
+      screen.getByRole("button", { name: "Paid in place" }),
+    );
+    expect(screen.getByTestId("new-subscription-checkout")).toBeInTheDocument();
+    expect(screen.queryByTestId("upgrade-processing")).not.toBeInTheDocument();
+
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    view.rerender(
+      <MemoryRouter initialEntries={["/upgrade?plan=pro&interval=annual"]}>
+        <UpgradePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
+  });
+
+  it("notes tax on the renewal when the purchase was taxed", () => {
+    saveUpgradeReturnTicket({
+      userId: "user-1",
+      organizationId: "org-1",
+      tier: "pro",
+      fromPlan: "free",
+      paid: { total: "$311.04", tax: "$23.04", taxMinor: 2_304 },
+    });
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    renderPage("?plan=pro&interval=annual&done=1");
+
+    const receipt = screen.getByTestId("upgrade-receipt");
+    expect(receipt).toHaveTextContent("Tax$23.04");
+    expect(receipt).toHaveTextContent("Renews at $288.00 per year plus tax.");
+  });
+
+  it("explains when the plan can't be bought self-serve", () => {
+    billing.planCatalog = {
+      currency: "usd",
+      plans: { pro: { ...proEntry, checkout: null } },
+    };
+    renderPage("?plan=pro");
+
+    expect(
+      screen.getByText("This plan isn't available to buy here"),
+    ).toBeInTheDocument();
+  });
+  it("offers only the intervals checkout sells", () => {
+    billing.planCatalog = {
+      currency: "usd",
+      plans: {
+        pro: {
+          ...proEntry,
+          isSelfServe: true,
+          checkout: { plan: "pro", supportedIntervals: ["monthly"] },
+        },
+      },
+    };
+    renderPage("?plan=pro&interval=annual");
+    expect(screen.queryByRole("radio", { name: /annual/i })).toBeNull();
+    expect(screen.getByTestId("new-subscription-checkout")).toHaveTextContent(
+      "monthly",
+    );
+  });
+  it("moves between intervals with arrow keys", async () => {
+    renderPage("?plan=pro&interval=annual");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /annual/i }));
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("radio", { name: /monthly/i })).toHaveFocus();
+    await user.keyboard(" ");
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "interval=monthly",
+    );
+  });
+  it("asks a signed-out visitor to sign in instead of loading forever", () => {
+    routeContext = { activeOrganizationId: null, isAuthenticated: false };
+    billing = { billingStatus: undefined, planCatalog: undefined };
+    renderPage("?plan=pro");
+    expect(screen.getByText("Sign in to upgrade")).toBeInTheDocument();
+  });
+  it("ignores done=1 when this tab didn't start a payment", () => {
+    billing.billingStatus = freeStatus({ plan: "pro", source: "subscription" });
+    renderPage("?plan=pro&interval=annual&done=1");
+    expect(screen.queryByText("Welcome to Pro")).toBeNull();
+    expect(mockTrack).not.toHaveBeenCalledWith(
+      "upgrade_completed",
+      expect.anything(),
+    );
+  });
+  it("shows an error instead of loading forever when billing fails to load", () => {
+    billing = {
+      billingStatus: undefined,
+      planCatalog: undefined,
+      queryError: new Error("boom"),
+    };
+    renderPage("?plan=pro");
+    expect(
+      screen.getByText("Couldn't load your billing details"),
+    ).toBeInTheDocument();
+  });
+  it("refuses an org the user isn't in", () => {
+    renderPage("?plan=pro&org=org-2");
+    expect(
+      screen.getByText("You aren't in this organization"),
+    ).toBeInTheDocument();
+  });
+  it("tells a staff-plan org to contact support", () => {
+    billing.billingStatus = freeStatus({ staffPlan: { expiresAt: null } });
+    renderPage("?plan=pro");
+    expect(screen.getByText("MCPJam manages your plan")).toBeInTheDocument();
+    expect(screen.queryByTestId("new-subscription-checkout")).toBeNull();
+  });
+  it("sends per-seat plans to support instead of quoting one seat", () => {
+    billing.planCatalog = {
+      currency: "usd",
+      plans: { pro: { ...proEntry, billingModel: "per_seat" } },
+    };
+    renderPage("?plan=pro");
+    expect(screen.getByText("Contact us for this plan")).toBeInTheDocument();
+  });
+});
