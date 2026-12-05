@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Delete Railway PR preview environments whose PR is no longer open.
+# Delete Railway PR preview environments whose PR is no longer open, or that
+# are older than MAX_AGE_DAYS whatever their PR's state.
 #
 # Why this exists: the `destroy-preview` and `destroy-backend-pr-preview`
 # jobs only run when GitHub delivers a close event or backend dispatch.
@@ -31,13 +32,18 @@
 #                           30) so the close-time destroy job goes first and a
 #                           quick reopen isn't raced.
 #
+#   MAX_AGE_DAYS            Reap previews created more than this many days
+#                           ago even while their PR is open (default 0: off).
+#                           Without it a preview of a long-open PR stays a
+#                           public deployment of whatever it last built.
+#
 #   TARGET_ENVIRONMENT      Optional exact preview name for close-time cleanup.
 #
 # Safety:
 #   - Only env names matching ^pr-[0-9]+$ or ^pr-be-[0-9]+$ are considered;
 #     production, staging and personal envs never match.
-#   - An env is deleted only after a direct GET of its PR says `closed`. Any
-#     lookup failure skips the env.
+#   - An env is deleted only after a direct GET of its PR says `closed`, or
+#     when it is past MAX_AGE_DAYS. Any PR lookup failure skips the env.
 #   - An env with a custom domain is never deleted; previews don't have one.
 #   - The preview URL is deregistered from WorkOS staging first, in strict
 #     mode. If that can't be confirmed the env is kept and retried next run —
@@ -60,6 +66,11 @@ BACKEND_GITHUB_TOKEN="${BACKEND_GITHUB_TOKEN:-}"
 DRY_RUN="${DRY_RUN:-1}"
 MAX_DELETIONS="${MAX_DELETIONS:-50}"
 GRACE_MINUTES="${GRACE_MINUTES:-30}"
+MAX_AGE_DAYS="${MAX_AGE_DAYS:-0}"
+if ! [[ "$MAX_AGE_DAYS" =~ ^[0-9]+$ ]]; then
+  echo "::error::MAX_AGE_DAYS must be a whole number of days" >&2
+  exit 2
+fi
 TARGET_ENVIRONMENT="${TARGET_ENVIRONMENT:-}"
 if [ -n "$TARGET_ENVIRONMENT" ] && ! [[ "$TARGET_ENVIRONMENT" =~ ^pr-(be-)?[0-9]+$ ]]; then
   echo "::error::TARGET_ENVIRONMENT must be pr-<number> or pr-be-<number>" >&2
@@ -116,7 +127,7 @@ pr_verdict() {
 }
 
 PAYLOAD=$(jq -nc \
-  --arg q 'query P($id: String!){ project(id: $id){ environments { edges { node { id name serviceInstances { edges { node { domains { serviceDomains { domain } customDomains { domain } } } } } } } } } }' \
+  --arg q 'query P($id: String!){ project(id: $id){ environments { edges { node { id name createdAt serviceInstances { edges { node { domains { serviceDomains { domain } customDomains { domain } } } } } } } } } }' \
   --arg id "$RAILWAY_PROJECT_ID" \
   '{query: $q, variables: {id: $id}}')
 ENVS_FILE="$TMP_DIR/envs.json"
@@ -131,7 +142,8 @@ if jq -e '.errors' "$ENVS_FILE" >/dev/null 2>&1; then
 fi
 
 # One line per preview env:
-#   <id> <name> <first service domain or -> <service domain count> <custom domain count>
+#   <id> <name> <first service domain or -> <service domain count> <custom domain count> <created epoch>
+# An env with no creation time counts as created now, so it never expires.
 PREVIEWS_FILE="$TMP_DIR/previews.tsv"
 jq -r --arg target "$TARGET_ENVIRONMENT" '
   .data.project.environments.edges[].node
@@ -141,7 +153,8 @@ jq -r --arg target "$TARGET_ENVIRONMENT" '
       .name,
       ([.serviceInstances.edges[].node.domains.serviceDomains[].domain] | first // "-"),
       ([.serviceInstances.edges[].node.domains.serviceDomains[]] | length),
-      ([.serviceInstances.edges[].node.domains.customDomains[]] | length)
+      ([.serviceInstances.edges[].node.domains.customDomains[]] | length),
+      ((if .createdAt then .createdAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601 else now end) | floor)
     ] | @tsv' "$ENVS_FILE" >"$PREVIEWS_FILE"
 
 if [ ! -s "$PREVIEWS_FILE" ]; then
@@ -186,7 +199,11 @@ fi
 
 is_open() { grep -qx "$2" <<<"$1"; }
 
-TOTAL=0 KEPT_OPEN=0 REAPED=0 DEFERRED=0 FAILED=0 SKIPPED=0
+TOTAL=0 KEPT_OPEN=0 REAPED=0 EXPIRED_COUNT=0 DEFERRED=0 FAILED=0 SKIPPED=0
+EXPIRES_BEFORE=0
+if [ "$MAX_AGE_DAYS" -gt 0 ]; then
+  EXPIRES_BEFORE=$(( $(date +%s) - MAX_AGE_DAYS * 86400 ))
+fi
 SKIPPED_LINES=""
 REAPED_LINES=""
 
@@ -201,8 +218,10 @@ fail() {
 }
 
 # Read from fd 3 so nothing inside the loop can consume the list via stdin.
-while IFS=$'\t' read -r ENV_ID ENV_NAME DOMAIN SERVICE_DOMAINS CUSTOM_DOMAINS <&3; do
+while IFS=$'\t' read -r ENV_ID ENV_NAME DOMAIN SERVICE_DOMAINS CUSTOM_DOMAINS CREATED_AT <&3; do
   TOTAL=$((TOTAL + 1))
+  EXPIRED=0
+  if [ "$CREATED_AT" -lt "$EXPIRES_BEFORE" ]; then EXPIRED=1; fi
   if [[ "$ENV_NAME" =~ ^pr-be-([0-9]+)$ ]]; then
     NUMBER="${BASH_REMATCH[1]}" REPO="$BACKEND_REPO" TOKEN="$BACKEND_GITHUB_TOKEN" OPEN="$OPEN_BACKEND"
     if [ "$BACKEND_OK" -eq 0 ]; then
@@ -213,7 +232,7 @@ while IFS=$'\t' read -r ENV_ID ENV_NAME DOMAIN SERVICE_DOMAINS CUSTOM_DOMAINS <&
     NUMBER="${ENV_NAME#pr-}" REPO="$INSPECTOR_REPO" TOKEN="$GITHUB_TOKEN" OPEN="$OPEN_INSPECTOR"
   fi
 
-  if is_open "$OPEN" "$NUMBER"; then
+  if [ "$EXPIRED" -eq 0 ] && is_open "$OPEN" "$NUMBER"; then
     KEPT_OPEN=$((KEPT_OPEN + 1))
     continue
   fi
@@ -237,18 +256,24 @@ while IFS=$'\t' read -r ENV_ID ENV_NAME DOMAIN SERVICE_DOMAINS CUSTOM_DOMAINS <&
     continue
   fi
 
-  VERDICT=$(pr_verdict "$REPO" "$TOKEN" "$NUMBER")
-  case "$VERDICT" in
-    closed) ;;
-    open) KEPT_OPEN=$((KEPT_OPEN + 1)); continue ;;
-    recent) skip "$ENV_NAME" "closed under ${GRACE_MINUTES}m ago"; continue ;;
-    *) fail "$ENV_NAME" "PR lookup failed (${VERDICT#error:})"; continue ;;
-  esac
+  WHY="${REPO}#${NUMBER}"
+  if [ "$EXPIRED" -eq 1 ]; then
+    WHY+=" (older than ${MAX_AGE_DAYS}d)"
+  else
+    VERDICT=$(pr_verdict "$REPO" "$TOKEN" "$NUMBER")
+    case "$VERDICT" in
+      closed) ;;
+      open) KEPT_OPEN=$((KEPT_OPEN + 1)); continue ;;
+      recent) skip "$ENV_NAME" "closed under ${GRACE_MINUTES}m ago"; continue ;;
+      *) fail "$ENV_NAME" "PR lookup failed (${VERDICT#error:})"; continue ;;
+    esac
+  fi
 
   if [ "$DRY_RUN" != "0" ]; then
-    echo "would reap ${ENV_NAME} (${REPO}#${NUMBER} closed, ${DOMAIN})"
+    echo "would reap ${ENV_NAME} (${WHY}, ${DOMAIN})"
     REAPED=$((REAPED + 1))
-    REAPED_LINES+="| \`$ENV_NAME\` | ${REPO}#${NUMBER} |"$'\n'
+    EXPIRED_COUNT=$((EXPIRED_COUNT + EXPIRED))
+    REAPED_LINES+="| \`$ENV_NAME\` | ${WHY} |"$'\n'
     continue
   fi
 
@@ -264,7 +289,8 @@ while IFS=$'\t' read -r ENV_ID ENV_NAME DOMAIN SERVICE_DOMAINS CUSTOM_DOMAINS <&
 
   if "$SCRIPT_DIR/railway-retry.sh" "$SCRIPT_DIR/railway-env.sh" delete "$ENV_ID"; then
     REAPED=$((REAPED + 1))
-    REAPED_LINES+="| \`$ENV_NAME\` | ${REPO}#${NUMBER} |"$'\n'
+    EXPIRED_COUNT=$((EXPIRED_COUNT + EXPIRED))
+    REAPED_LINES+="| \`$ENV_NAME\` | ${WHY} |"$'\n'
   else
     fail "$ENV_NAME" "Railway delete failed"
   fi
@@ -273,7 +299,7 @@ done 3<"$PREVIEWS_FILE"
 VERB="Reaped" verb="reaped"
 if [ "$DRY_RUN" != "0" ]; then VERB="Would reap" verb="would reap"; fi
 SUMMARY="### Preview reaper"$'\n\n'
-SUMMARY+="${TOTAL} preview environments: ${KEPT_OPEN} kept (PR open), ${verb} ${REAPED}, deferred ${DEFERRED} (cap ${MAX_DELETIONS}/run), skipped ${SKIPPED}, failed ${FAILED}."$'\n'
+SUMMARY+="${TOTAL} preview environments: ${KEPT_OPEN} kept (PR open), ${verb} ${REAPED} (${EXPIRED_COUNT} past max age), deferred ${DEFERRED} (cap ${MAX_DELETIONS}/run), skipped ${SKIPPED}, failed ${FAILED}."$'\n'
 SUMMARY+="WorkOS redirect URIs read: ${WORKOS_REDIRECTS}."$'\n'
 if [ -n "$REAPED_LINES" ]; then
   SUMMARY+=$'\n'"| ${VERB} | PR |"$'\n'"|---|---|"$'\n'"${REAPED_LINES}"

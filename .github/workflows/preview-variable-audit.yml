@@ -1,0 +1,39 @@
+name: Preview variable audit
+
+# Fails when a Railway PR preview holds a variable name outside the preview
+# allowlist in .github/scripts/preview-variable-names.mjs. A preview copied
+# from staging inherits every staging secret, and a public preview must hold
+# none of them. Reports names only.
+
+on:
+  schedule:
+    - cron: "47 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-variable-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.repository == 'MCPJam/inspector'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Compare preview variable names with the allowlist
+        env:
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+          RAILWAY_INSPECTOR_SERVICE: ${{ vars.RAILWAY_INSPECTOR_SERVICE }}
+        run: node .github/scripts/preview-variable-names.mjs
