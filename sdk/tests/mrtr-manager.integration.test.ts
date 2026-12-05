@@ -13,6 +13,7 @@ import {
   createMrtrFixtureHandler,
   MRTR_RESOURCE_URI,
 } from "./support/mrtr-fixture.js";
+import { createCapturingFetch, getWireField } from "./support/raw-capture.js";
 
 /**
  * End-to-end: the real `MCPClientManager` drives the manual multi-round-trip
@@ -95,6 +96,77 @@ describe("MCPClientManager × modern MRTR fixture over HTTP", () => {
     })) as { content: Array<{ text?: string }> };
     expect(result.content[0]?.text).toBe("answer:apples");
     expect(collect).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases a held collector on Stop with upstream cancellation disabled", async () => {
+    const stop = new AbortController();
+    const started = Promise.withResolvers<AbortSignal | undefined>();
+    const held = Promise.withResolvers<Awaited<ReturnType<MrtrInputCollector>>>();
+    const wire = createCapturingFetch(fetch);
+    const released = vi.fn();
+    const collect = vi.fn<MrtrInputCollector>(({ signal }) => {
+      started.resolve(signal);
+      return held.promise;
+    });
+    manager.setMrtrInputCollector("fixture", collect);
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      toolCallCancellation: { modern: false },
+      baseFetch: wire.fetch,
+    });
+    const result = manager
+      .executeTool("fixture", "confirm", { topic: "fruit" }, {
+        respectCancellationPolicy: true,
+        request: { signal: stop.signal },
+      })
+      .finally(released);
+    const stopped = result.catch((error: unknown) => error);
+    try {
+      const collectorSignal = await started.promise;
+      const requestsBeforeStop = wire.exchanges.length;
+      stop.abort();
+
+      await vi.waitFor(() => expect(released).toHaveBeenCalledOnce());
+      expect(await stopped).toBe(stop.signal.reason);
+      expect(collectorSignal).toBe(stop.signal);
+      expect(collectorSignal?.aborted).toBe(true);
+      expect(collect).toHaveBeenCalledOnce();
+      expect(wire.exchanges).toHaveLength(requestsBeforeStop);
+      const methods = wire.exchanges.map(({ request }) =>
+        getWireField(request.json, "method"),
+      );
+      expect(methods.filter((method) => method === "tools/call")).toHaveLength(1);
+      expect(methods).not.toContain("notifications/cancelled");
+    } finally {
+      held.resolve({ q: { action: "decline" } });
+      await stopped;
+    }
+  });
+
+  it("skips collection if Stop happens before an input_required reply is processed", async () => {
+    const stop = new AbortController();
+    const reason = new DOMException("Stopped", "AbortError");
+    const collect = vi.fn(acceptAllCollector());
+    manager.setMrtrInputCollector("fixture", collect, {
+      aroundLeg: async ({ send }) => {
+        const reply = await send();
+        stop.abort(reason);
+        return reply;
+      },
+    });
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      toolCallCancellation: { modern: false },
+    });
+    await expect(
+      manager.executeTool("fixture", "confirm", { topic: "fruit" }, {
+        respectCancellationPolicy: true,
+        request: { signal: stop.signal },
+      }),
+    ).rejects.toBe(reason);
+    expect(collect).not.toHaveBeenCalled();
   });
 
   it.each(["tool", "prompt", "resource"] as const)(
