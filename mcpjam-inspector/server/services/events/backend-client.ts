@@ -14,6 +14,7 @@
  */
 
 import { getInternalBackendConfig } from "../internal-backend.js";
+import type { JobCredentials } from "../../utils/run-bearer.js";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const SAFE_ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
@@ -128,6 +129,8 @@ export interface SubscriptionClaimItem {
   generation: number;
   ownerExternalId: string;
   organizationId: string;
+  /** The owner's job token for this step; absent from an older backend. */
+  credentials?: JobCredentials;
 }
 
 export interface SubscriptionCommitRequest {
@@ -253,6 +256,8 @@ export interface EventRunClaim {
   calls: EventRunCallRecord[];
   ownerExternalId: string;
   organizationId: string;
+  /** The owner's job token for this run; absent from an older backend. */
+  credentials?: JobCredentials;
 }
 
 // ---------------------------------------------------------------------------
@@ -398,16 +403,18 @@ export class EventsBackendClient {
     return (body?.claim as EventRunClaim | null) ?? null;
   }
 
+  /** The answer carries the run's renewed job token, from a backend that issues one. */
   async checkpointRun(args: {
     runId: string;
     token: string;
     messages: unknown[];
     step: number;
-  }): Promise<void> {
+  }): Promise<unknown> {
     const route = "runs/checkpoint";
     const { status, body } = await this.post(route, args);
     this.leaseFenced(route, status, body);
     if (status !== 200) this.fail(route, status, body);
+    return body;
   }
 
   async beginCall(args: {

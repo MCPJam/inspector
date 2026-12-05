@@ -4,7 +4,9 @@
  * Claims one scheduled trigger run at a time from the backend
  * (`runs/claim`), and runs it as ONE unattended assistant turn:
  *
- *   1. The owner's delegated bearer (`getConvexBearerForDelegation`); C7
+ *   1. The owner's job token from the claim, held to this run and renewed by
+ *      each checkpoint (`run-job-bearer.ts`); from a backend that sends none,
+ *      the owner's delegated bearer (`getConvexBearerForDelegation`). C7
  *      "Execute tools": `createAuthorizedManager` re-authorizes every server
  *      for that user — the subscription's own server with the OAuth
  *      connection it was created under (`input.subscription
@@ -88,6 +90,14 @@ import {
 } from "./run-turn.js";
 import { EVENTS_STOP_GRACE_MS, settleWithin } from "./stop-grace.js";
 import { EventRunHaltError, readOnlyToolNames, wrapToolsForEventRun } from "./tool-journal.js";
+import { checkpointRenewedBearer } from "./run-job-bearer.js";
+import {
+  bearerForCleanup,
+  bearerNow,
+  bearerTurnAuthorization,
+  readJobCredentials,
+  type RunBearer,
+} from "../../utils/run-bearer.js";
 
 export {
   DEFAULT_EVENT_RUN_MODEL_ID,
@@ -184,15 +194,21 @@ export async function executeClaimedEventRun(
 
   let connection: EventRunConnection | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  const credentials = readJobCredentials(claim);
+  const jobBearer = credentials
+    ? checkpointRenewedBearer(credentials)
+    : undefined;
   try {
-    const bearer = await (deps.getBearer ?? defaultGetBearer)(
-      claim.ownerExternalId,
-      claim.organizationId,
-    );
+    const bearer: RunBearer =
+      jobBearer ??
+      (await (deps.getBearer ?? defaultGetBearer)(
+        claim.ownerExternalId,
+        claim.organizationId,
+      ));
     const servers = await (deps.resolveServers ?? defaultResolveServers)({
       claim,
       input,
-      bearer,
+      bearer: bearerNow(bearer),
     });
     // The subscription's server with the connection it was created under
     // (C2), never the owner's current default. If that connection cannot be
@@ -230,7 +246,7 @@ export async function executeClaimedEventRun(
     const modelDefinition = await (deps.resolveModel ?? defaultResolveModel)({
       modelId,
       projectId,
-      bearer,
+      bearer: bearerNow(bearer),
     });
 
     const subscriptionServerIndex = servers.serverIds.indexOf(input.subscription.serverId);
@@ -271,13 +287,15 @@ export async function executeClaimedEventRun(
       messages,
       step: lastStep,
       stored: resumed,
-      write: (state) =>
-        deps.backend.checkpointRun({
+      write: async (state) => {
+        const answer = await deps.backend.checkpointRun({
           runId,
           token,
           messages: state.messages,
           step: state.step,
-        }),
+        });
+        jobBearer?.renewFrom(answer);
+      },
     });
     // A checkpoint the run depends on: if it cannot be saved, the turn stops
     // and no further tool runs (`halted` is set before the error surfaces).
@@ -339,7 +357,7 @@ export async function executeClaimedEventRun(
     const rt = await (deps.resolveRuntime ?? defaultResolveRuntime)({
       modelDefinition,
       projectId,
-      authHeader: `Bearer ${bearer}`,
+      authHeader: `Bearer ${bearerNow(bearer)}`,
       runId,
       chatSessionId,
       tools,
@@ -353,6 +371,7 @@ export async function executeClaimedEventRun(
     const runtime = rt.runtime;
     const hosted = runtime?.kind === "hosted";
     const runTurn = deps.runTurn ?? defaultRunTurn;
+    const turnAuthorization = bearerTurnAuthorization(bearer);
     const common = {
       streamSink: "none" as const,
       messages,
@@ -382,7 +401,12 @@ export async function executeClaimedEventRun(
             origin: "event",
             modelDefinition,
             mcpClientManager: manager,
-            authContext: { kind: "user_bearer", token: `Bearer ${bearer}` },
+            // A renewing token is read again on every model step.
+            authContext: {
+              kind: "user_bearer",
+              token: `Bearer ${bearerNow(bearer)}`,
+              ...(turnAuthorization ? { turnAuthorization } : {}),
+            },
             projectId,
             chatSessionId,
             // The handler awaits this before the next external effect (the
@@ -440,7 +464,7 @@ export async function executeClaimedEventRun(
         triggerId,
         runId,
         projectId,
-        bearer,
+        bearer: bearerForCleanup(bearer),
         modelId: String(modelDefinition.id),
         modelSource: rt.modelSource ?? "mcpjam",
         systemPrompt: prepared.enhancedSystemPrompt,
