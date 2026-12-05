@@ -845,7 +845,11 @@ describe("Overview — history and report", () => {
     expect(screen.getByRole("heading", { name: "Linear" })).toBeTruthy();
     const report = within(screen.getByTestId("swarm-overview-report"));
     expect(report.getByText("12/15 completed")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Open full swarm" }));
+    const openSwarm = report.getByRole("button", { name: "Open full swarm" });
+    expect(openSwarm.closest("header")).toContainElement(
+      report.getByRole("heading", { name: "Linear" }),
+    );
+    fireEvent.click(openSwarm);
     expect(window.location.pathname).toBe("/swarms/run-1");
   });
 
