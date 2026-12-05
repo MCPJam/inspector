@@ -64,6 +64,7 @@ function makeContext({
   promptOverrides,
   listingError,
   capabilities = { prompts: {} },
+  requiredPromptArguments,
 }: {
   promptGets?: Array<{
     promptName: string;
@@ -75,6 +76,7 @@ function makeContext({
   >;
   listingError?: unknown;
   capabilities?: Record<string, unknown>;
+  requiredPromptArguments?: Record<string, string[]>;
 } = {}) {
   const getPrompt = vi.fn();
   const listingErrors = listingError
@@ -94,6 +96,7 @@ function makeContext({
     listingErrors,
     availableTools: [],
     availablePrompts: ["hello-prompt"],
+    requiredPromptArguments,
     availableResources: [],
     availableResourceTemplates: [],
   } as unknown as MCPClientCheckContext;
@@ -384,6 +387,29 @@ describe("prompt-embedded-resource-uri-valid prompt pick", () => {
       { name: "picked-prompt", arguments: { name: "Ada" } },
       expect.anything(),
     );
+  });
+
+  it("is a setup gap, without calling the prompt, when the pick leaves out a required argument", async () => {
+    const { context, getPrompt } = makeContext({
+      promptOverrides: {
+        [CHECK_ID]: { promptName: "weather", arguments: { units: "" } },
+      },
+      requiredPromptArguments: { weather: ["city", "units"] },
+    });
+
+    const result = await getCheck().run(context);
+
+    expect(result).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: {
+        missingInput: "promptSelection",
+        missingInputMessage:
+          'Add the required arguments for "weather" (city), then run again.',
+        missingArguments: [{ promptName: "weather", argumentNames: ["city"] }],
+      },
+    });
+    expect(getPrompt).not.toHaveBeenCalled();
   });
 
   it("refuses a null pick with the usual validation error, not a TypeError", () => {

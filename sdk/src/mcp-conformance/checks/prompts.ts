@@ -30,6 +30,7 @@ addFormats(uriFormat);
 const isRfc3986Uri = uriFormat.compile({ type: "string", format: "uri" });
 
 type PromptRequestFailure = { promptName: string; message: string };
+type MissingPromptArguments = { promptName: string; argumentNames: string[] };
 type InvalidResourceUri = {
   promptName: string;
   messageIndex: number;
@@ -38,6 +39,30 @@ type InvalidResourceUri = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The required arguments a prompt pick leaves out. Every spec revision has the
+ * server refuse that call (`-32602`), so it is setup to fix, not a server
+ * fault. An empty string still counts as given.
+ */
+function missingRequiredArguments(
+  required: readonly string[] | undefined,
+  given: Readonly<Record<string, string>> | undefined,
+): string[] {
+  return (required ?? []).filter(
+    (name) => !given || !Object.hasOwn(given, name),
+  );
+}
+
+function missingArgumentsMessage(missing: MissingPromptArguments[]): string {
+  const prompts = missing
+    .map(
+      ({ promptName, argumentNames }) =>
+        `"${promptName}" (${argumentNames.join(", ")})`,
+    )
+    .join(", ");
+  return `Add the required arguments for ${prompts}, then run again.`;
 }
 
 /**
@@ -189,6 +214,7 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
 
       const invalidUris: InvalidResourceUri[] = [];
       const requestFailures: PromptRequestFailure[] = [];
+      const missingArguments: MissingPromptArguments[] = [];
       let authFailure: unknown;
       let validResourceCount = 0;
       const addInspection = (
@@ -200,6 +226,17 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
       };
 
       for (const fixture of fixtures) {
+        const argumentNames = missingRequiredArguments(
+          ctx.requiredPromptArguments?.[fixture.promptName],
+          fixture.arguments,
+        );
+        if (argumentNames.length > 0) {
+          missingArguments.push({
+            promptName: fixture.promptName,
+            argumentNames,
+          });
+          continue;
+        }
         const rawResponse = new RawPromptResultCapture();
         try {
           const result = await ctx.manager.getPrompt(
@@ -259,6 +296,15 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           "One or more requested prompts could not be evaluated.",
           { requestFailures },
         );
+      }
+      // Like a tool fixture with bad arguments: gray, no point lost, and not a
+      // pass even when another prompt was graded.
+      if (missingArguments.length > 0) {
+        const text = missingArgumentsMessage(missingArguments);
+        return couldNotRunResult(this, text, {
+          missingArguments,
+          ...needsSetupDetails("promptSelection", text),
+        });
       }
       if (validResourceCount > 0) {
         return passedResult(this, Date.now() - startedAt, {

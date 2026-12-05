@@ -49,6 +49,8 @@ interface FixtureServerOptions {
   regionResult?: Record<string, unknown>;
   /** What `prompts/get` returns for the prompt fixture. */
   promptResult?: Record<string, unknown>;
+  /** The arguments `prompts/list` declares for `welcome`. */
+  welcomeArguments?: Array<{ name: string; required?: boolean }>;
   /** Record the params of every `prompts/get`. */
   promptRequests?: Array<Record<string, unknown>>;
   /** Record every method the server was asked for. */
@@ -118,7 +120,16 @@ async function serveFixtureServer(options: FixtureServerOptions) {
             ...(options.repeatToolsCursor ? { nextCursor: "again" } : {}),
           });
         case "prompts/list":
-          return ok({ prompts: [{ name: "welcome" }] });
+          return ok({
+            prompts: [
+              {
+                name: "welcome",
+                ...(options.welcomeArguments
+                  ? { arguments: options.welcomeArguments }
+                  : {}),
+              },
+            ],
+          });
         case "prompts/get":
           options.promptRequests?.push(parsed.params ?? {});
           return ok(
@@ -257,6 +268,28 @@ describe("prompt embedded resource URI check reads the raw prompt reply", () => 
       });
     },
   );
+
+  it("is a setup gap, without calling the prompt, when a required argument is left out", async () => {
+    const calls: string[] = [];
+    const result = await run(
+      {
+        calls,
+        welcomeArguments: [{ name: "city", required: true }, { name: "units" }],
+      },
+      { promptGets: [{ promptName: "welcome" }] },
+      [CHECK],
+    );
+
+    expect(calls).not.toContain("prompts/get:welcome");
+    expect(byId(result.checks, CHECK)).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: {
+        missingInput: "promptSelection",
+        missingArguments: [{ promptName: "welcome", argumentNames: ["city"] }],
+      },
+    });
+  });
 
   it("keeps special prompt argument names through the driver, for a pick and a fixture", async () => {
     const promptArguments = JSON.parse(
