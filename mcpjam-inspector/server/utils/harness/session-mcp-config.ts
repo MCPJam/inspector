@@ -29,6 +29,7 @@ import {
   type HarnessSessionTurnServer,
 } from "./harness-session-state.js";
 import type { HarnessProxyServerInput } from "./mcp-config.js";
+import type { HarnessEvidenceDecision } from "./harness-proxy-token-client.js";
 import { toolCatalogFingerprint } from "./codex-appserver/shared/turn-fingerprint.js";
 import { logger } from "../logger.js";
 
@@ -98,18 +99,24 @@ export async function bindSessionTurnHandles(
   session: HarnessSessionTurn,
   servers: HarnessSessionTurnServer[],
   bearer: string,
-): Promise<Record<string, string>> {
+): Promise<{
+  handles: Record<string, string>;
+  harnessEvidence?: HarnessEvidenceDecision;
+}> {
   const bound = await bindHarnessSessionTurn({ ...session, servers, bearer });
   if (!bound.ok) {
     logger.warn("[harness] session turn binding failed", {
       status: bound.status,
       error: bound.error,
     });
-    throw new Error(
-      "Couldn't connect this turn to its chat session. Send your message again.",
-    );
+    throw new Error(session.owner.ownerType === "eval-case"
+      ? "The Eval session is unavailable. Send the run again."
+      : "Couldn't connect this turn to its chat session. Send your message again.");
   }
-  return bound.handles;
+  return {
+    handles: bound.handles,
+    ...(bound.harnessEvidence ? { harnessEvidence: bound.harnessEvidence } : {}),
+  };
 }
 
 /**
@@ -126,7 +133,10 @@ export async function sessionProxyInputs(args: {
   toolPolicy?: Record<string, ToolPolicySnapshot>;
   session: HarnessSessionTurn;
   fingerprinted?: boolean;
-}): Promise<HarnessProxyServerInput[]> {
+}): Promise<{
+  servers: HarnessProxyServerInput[];
+  harnessEvidence?: HarnessEvidenceDecision;
+}> {
   const servers = args.serverIds.map((serverId) => {
     const policy = forwardingToolPolicy(args.toolPolicy?.[serverId]);
     const profile = harnessConnectionProfile(args.manager, serverId);
@@ -137,12 +147,12 @@ export async function sessionProxyInputs(args: {
       policyDigest: sessionPolicyDigest(serverId, policy, profile),
     };
   });
-  const handles = await bindSessionTurnHandles(
+  const { handles, harnessEvidence } = await bindSessionTurnHandles(
     args.session,
     servers.map(({ serverId, policyDigest }) => ({ serverId, policyDigest })),
     args.authHeader,
   );
-  return Promise.all(
+  const proxyServers = await Promise.all(
     servers.map(async ({ serverId, policy, profile }) => {
       const proxyUrl = await resolveHarnessProxyUrl({
         strategy: args.strategy,
@@ -154,6 +164,7 @@ export async function sessionProxyInputs(args: {
         serverId,
         policy,
         profile,
+        ...(harnessEvidence ? { harnessEvidence } : {}),
       });
       if (args.fingerprinted)
         return { name: serverId, proxyUrl, sealedProxyToken };
@@ -168,4 +179,8 @@ export async function sessionProxyInputs(args: {
       };
     }),
   );
+  return {
+    servers: proxyServers,
+    ...(harnessEvidence ? { harnessEvidence } : {}),
+  };
 }

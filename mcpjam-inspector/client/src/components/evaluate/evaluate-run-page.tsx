@@ -6,11 +6,13 @@
  * other-run list. Compare is a picker ({@link EvaluateRunCompare}) that then
  * uses the existing `compareToRunId` route / RunDiffView.
  */
+import { EvalsRunInCi } from "@/components/ci-cd/evals-run-in-ci";
 import {
   createContext,
   useContext,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -31,6 +33,7 @@ import { cancellableRunIds, runClientIdentity } from "../evals/helpers";
 import {
   ArrowUpRight,
   Copy,
+  FileText,
   Loader2,
   Play,
   Square,
@@ -39,6 +42,8 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -126,9 +131,11 @@ export function EvaluateRunPage({
   onCancelRun,
   cancellingRunId = null,
   onExport,
+  onShareReport,
   iterations,
   launchReview,
   suiteName,
+  ciTarget,
   children,
 }: {
   run: EvalSuiteRun;
@@ -146,15 +153,20 @@ export function EvaluateRunPage({
   onCancelRun?: (runIds: readonly string[]) => void;
   cancellingRunId?: string | null;
   onExport?: () => void;
+  onShareReport?: (trigger: HTMLButtonElement | null) => void;
   /** Used to recover the model when the list projection omitted effectiveModelId. */
   iterations?: readonly EvalIteration[];
   launchReview?: Omit<SuiteRunReviewProps, "onClose">;
   /** Names the run in the heading. Omitted where the suite is not in scope. */
   suiteName?: string;
+  /** Offers Run in CI/CD for this suite. Absent outside a project. */
+  ciTarget?: { projectId: string; suiteId: string };
   children: ReactNode;
 }) {
   const [comparing, setComparing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  const runActionsTrigger = useRef<HTMLButtonElement>(null);
+  const openingShareReport = useRef(false);
   useEffect(() => {
     setReviewing(false);
   }, [run._id]);
@@ -246,7 +258,7 @@ export function EvaluateRunPage({
               )}
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 disabled={!canCompare}
                 title={
@@ -260,6 +272,31 @@ export function EvaluateRunPage({
                 <TrendingUp className="size-3.5" aria-hidden />
                 Compare runs
               </Button>
+              <ProjectLinkShareButton
+                target={{
+                  projectId: run.projectId ?? launchReview?.projectId,
+                  resourceName: [
+                    suiteName,
+                    run.runNumber
+                      ? `Run #${run.runNumber}`
+                      : `Run ${formatRunId(run._id)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                  path: buildEvaluatePath({
+                    type: "run-detail",
+                    suiteId: run.suiteId,
+                    runId: run._id,
+                  }),
+                }}
+              />
+              {ciTarget ? (
+                <EvalsRunInCi
+                  projectId={ciTarget.projectId}
+                  suiteId={ciTarget.suiteId}
+                  testId="evaluate-run-ci"
+                />
+              ) : null}
               {canCancel ? (
                 // The primary slot, not a button beside it: while the run is
                 // going, stopping it is the only action of that weight — and
@@ -294,11 +331,13 @@ export function EvaluateRunPage({
                   Run again
                 </Button>
               ) : null}
-              {(headerActions?.onImprove ||
+              {(onShareReport ||
+                headerActions?.onImprove ||
                 headerActions?.onOpenFailingTrace) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
+                      ref={runActionsTrigger}
                       variant="ghost"
                       size="icon"
                       className="size-8"
@@ -307,8 +346,25 @@ export function EvaluateRunPage({
                       <MoreHorizontal className="size-4" aria-hidden />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    {headerActions.onImprove && (
+                  <DropdownMenuContent
+                    align="end"
+                    onCloseAutoFocus={(event) => {
+                      if (!openingShareReport.current) return;
+                      openingShareReport.current = false;
+                      event.preventDefault();
+                      onShareReport?.(runActionsTrigger.current);
+                    }}
+                  >
+                    {onShareReport && (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          openingShareReport.current = true;
+                        }}
+                      >
+                        <FileText aria-hidden /> Share report
+                      </DropdownMenuItem>
+                    )}
+                    {headerActions?.onImprove && (
                       <DropdownMenuItem
                         onSelect={headerActions.onImprove}
                         data-testid="run-verdict-improve"
@@ -316,7 +372,7 @@ export function EvaluateRunPage({
                         <Copy aria-hidden /> Prompt to improve
                       </DropdownMenuItem>
                     )}
-                    {headerActions.onOpenFailingTrace && (
+                    {headerActions?.onOpenFailingTrace && (
                       <DropdownMenuItem
                         onSelect={headerActions.onOpenFailingTrace}
                         data-testid="run-verdict-open-trace"

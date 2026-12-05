@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { authFetch } from "@/lib/session-token";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import { HOSTED_MRTR_DATA_PART_TYPE } from "@/shared/mrtr-continuation";
  */
 
 const mockState = vi.hoisted(() => ({
+  actorId: undefined as string | undefined,
   policyBlocked: false,
   prepareAnswer: vi.fn(async (_value: unknown) => "blob-1"),
   uiFulfillment: null as (() => Promise<boolean>) | null,
@@ -203,7 +205,7 @@ vi.mock("@/lib/session-token", () => ({
 }));
 
 vi.mock("@workos-inc/authkit-react", () => ({
-  useAuth: () => ({ getAccessToken: mockState.getAccessToken }),
+  useAuth: () => ({ user: mockState.actorId ? { id: mockState.actorId } : null, getAccessToken: mockState.getAccessToken }),
 }));
 
 // Soft reads (billing, credits, quota, notifications) go through useQueries;
@@ -525,6 +527,57 @@ it("reports an approved browser tool as applied only when its call was taken", a
   } finally {
     mockState.uiFulfillment = null;
   }
+});
+
+it.each(["same", "different"])("shows a failed stopped save only in the %s chat", async (destination) => {
+  const notice = vi.spyOn(toast, "error").mockReturnValue("notice");
+  const rendered = renderHook(() => useChatSession({ selectedServers: [], hostedContext: { projectId: "project" } }));
+  const chatSessionId = rendered.result.current.chatSessionId;
+  const turnId = "interrupted-request";
+  const key = "mcpjam:stopped-turn-saves:" + JSON.stringify(["owner", "project", chatSessionId]);
+  try {
+    sessionStorage.setItem(key, JSON.stringify([{ turnId, expiresAt: Date.now() + 30_000 }]));
+    let settle!: (response: Response) => void;
+    vi.mocked(authFetch).mockImplementationOnce(() => new Promise((resolve) => { settle = resolve; }));
+    mockState.actorId = "owner";
+    rendered.rerender();
+    await waitFor(() => expect(settle).toBeTypeOf("function"));
+    if (destination === "different") {
+      act(() => rendered.result.current.resetChat());
+      expect(rendered.result.current.chatSessionId).not.toBe(chatSessionId);
+    }
+    await act(async () => { settle(Response.json({ outcome: "failed", failureKind: "http_error", chatSessionId, turnId })); });
+    if (destination === "same") expect(notice).toHaveBeenCalledWith(
+      "Couldn't confirm the stopped reply was saved. Check your chat history.",
+      { id: `stopped-save-${chatSessionId}-${turnId}` },
+    );
+    else expect(notice).not.toHaveBeenCalled();
+  } finally {
+    rendered.unmount();
+    mockState.actorId = undefined;
+    sessionStorage.removeItem(key);
+    notice.mockRestore();
+  }
+});
+
+it("accepts the interrupted startup ID for its own turn and refuses it on a later turn", async () => {
+  const rendered = renderHook(() => useChatSession({ selectedServers: [], hostedContext: { projectId: "project" } }));
+  await waitFor(() => expect(rendered.result.current.isSessionBootstrapComplete).toBe(true));
+  const chatSessionId = rendered.result.current.chatSessionId;
+  const start = (turnId: string) => {
+    const id = mockState.chatBody?.().harnessStartupRequestId;
+    act(() => mockState.chatOnData?.({type: "data-trace-event", data: {type: "turn_start", turnId, promptIndex: 0, startedAtMs: 10}}));
+    return id;
+  };
+  const requestId = start("vendor-start");
+  expect(requestId).toEqual(expect.any(String));
+  const saved = {outcome: "saved", chatSessionId, turnId: requestId, version: 2};
+  const receive = () => act(() => mockState.chatOnData?.({type: "data-persist-receipt", data: saved}));
+  receive();
+  expect(rendered.result.current.consumePersistReceipt()).toEqual(saved);
+  expect(start("next-turn")).not.toBe(requestId);
+  receive();
+  expect(rendered.result.current.consumePersistReceipt()).toBeNull();
 });
 
 it("recovers only persistence from a failed receipt, deduplicates chunks and preserves the chat turn", async () => {

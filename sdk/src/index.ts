@@ -1247,6 +1247,18 @@ export type {
   McpCallFactsReader,
   McpCallTarget,
 } from "./mcp-client-manager/mcp-call-target.js";
+// Request `_meta` a host attaches to one model tool call, and whether MCPJam's
+// engines send trace context on a host's tool calls. Root entry only.
+export {
+  withToolCallMetadata,
+  toolCallMetadataOf,
+} from "./mcp-client-manager/tool-call-metadata.js";
+export type { ToolCallMetadata } from "./mcp-client-manager/tool-call-metadata.js";
+export {
+  MCPJAM_TRACE_CONTEXT_EXTENSION_ID,
+  resolveHostTraceContext,
+} from "./host-config/trace-context-policy.js";
+export type { TraceContextHost } from "./host-config/trace-context-policy.js";
 
 export {
   finalizePassedForEval,
@@ -1673,6 +1685,7 @@ export type {
   OAuthConformanceSuiteDefaults,
   OAuthConformanceSuiteFlow,
   OAuthConformanceSuiteResult,
+  OAuthInsufficientScopeProbe,
   OAuthVerificationConfig,
   StepResult,
   VerificationResult,
