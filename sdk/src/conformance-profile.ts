@@ -123,10 +123,11 @@ export interface ConformanceProfile {
  * v2026-12-04.1 adds the S041 known result types check.
  * v2026-12-04.2 adds the embedded prompt resource URI check.
  * v2026-12-04.3 adds the embedded prompt resource MIME type check.
+ * v2026-12-04.4 adds the embedded prompt resource text-or-blob check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-04.3",
+  version: "2026-12-04.4",
   scored: [
     "server-initialize",
     "ping",
@@ -140,6 +141,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "prompts-list",
     "prompt-embedded-resource-uri-valid",
     "prompt-embedded-resource-mime-type",
+    "prompt-embedded-resource-text-or-blob",
     "resources-list",
     "protocol-invalid-method-error",
     "localhost-host-rebinding-rejected",

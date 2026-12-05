@@ -74,15 +74,18 @@ describe("conformance check sources", () => {
 });
 
 describe("conformanceCheckSourceUrl", () => {
-  it("links prompt embedded resource URI checks on every rubric revision", () => {
-    const versions = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
+  it.each(["prompt-embedded-resource-uri-valid", "prompt-embedded-resource-text-or-blob"])(
+    "links %s to embedded resources on every rubric revision",
+    (checkId) => {
+      const versions = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
 
-    for (const version of versions) {
-      expect(
-        conformanceCheckSourceUrl("prompt-embedded-resource-uri-valid", version)
-      ).toContain("/server/prompts#embedded-resources");
+      for (const version of versions) {
+        expect(conformanceCheckSourceUrl(checkId, version)).toContain(
+          "/server/prompts#embedded-resources"
+        );
+      }
     }
-  });
+  );
 
   it("picks the section of the negotiated revision", () => {
     expect(conformanceCheckSourceUrl("tools-list", "2025-06-18")).toBe(

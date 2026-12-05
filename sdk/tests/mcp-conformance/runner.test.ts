@@ -17,6 +17,7 @@ describe("MCPConformanceTest", () => {
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
   const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
   const PROMPT_MIME_CHECK = "prompt-embedded-resource-mime-type";
+  const PROMPT_CONTENT_CHECK = "prompt-embedded-resource-text-or-blob";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
 
@@ -41,7 +42,8 @@ describe("MCPConformanceTest", () => {
           applies &&
           check.id !== LOGGING_CAPABILITY_CHECK &&
           check.id !== PROMPT_RESOURCE_URI_CHECK &&
-          check.id !== PROMPT_MIME_CHECK
+          check.id !== PROMPT_MIME_CHECK &&
+          check.id !== PROMPT_CONTENT_CHECK
             ? "passed"
             : "skipped";
         expect([check.id, check.status]).toEqual([
@@ -66,13 +68,13 @@ describe("MCPConformanceTest", () => {
         skipReason: "could-not-run",
         details: { missingInput: "promptSelection" },
       });
-      expect(
-        result.checks.find((check) => check.id === PROMPT_MIME_CHECK),
-      ).toMatchObject({
-        status: "skipped",
-        skipReason: "could-not-run",
-        details: { missingInput: "promptSelection" },
-      });
+      for (const id of [PROMPT_MIME_CHECK, PROMPT_CONTENT_CHECK]) {
+        expect(result.checks.find((check) => check.id === id)).toMatchObject({
+          status: "skipped",
+          skipReason: "could-not-run",
+          details: { missingInput: "promptSelection" },
+        });
+      }
       // Readiness is advisory only: it never contributes to the verdict.
       expect(
         result.readiness.every((item) => item.severity === "warning"),
