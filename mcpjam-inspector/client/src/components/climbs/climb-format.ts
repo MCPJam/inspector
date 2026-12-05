@@ -105,7 +105,8 @@ const REASONS: Record<string, string> = {
 };
 
 export const reasonSentence = (code: string) =>
-  REASONS[code] ?? "The rule recorded a reason this screen does not describe.";
+  REASONS[code] ??
+  `The rule gave the reason ${code}. Reload the page to see it described.`;
 
 export const roundsLabel = (n: number) => plural(n, "round");
 
