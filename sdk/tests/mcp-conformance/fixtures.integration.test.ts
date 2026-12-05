@@ -440,9 +440,11 @@ describe("prompt embedded resource MIME presence", () => {
   it.each([
     ["P1", { mimeType: "text/plain" }, "passed", undefined],
     ["F1", {}, "failed", undefined],
+    // The client rejects a null mimeType, so this fails only from the raw reply.
+    ["F2 null", { mimeType: null }, "failed", undefined],
     ["S1", undefined, "skipped", "not-applicable"],
   ] as const)(
-    "grades %s from the normal prompts/get result",
+    "grades %s from the raw prompts/get reply",
     async (_case, resourceFields, status, skipReason) => {
       const calls: string[] = [];
       const promptRequests: Array<Record<string, unknown>> = [];

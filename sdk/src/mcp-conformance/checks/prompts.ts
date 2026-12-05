@@ -1,4 +1,3 @@
-import type { GetPromptResult } from "@modelcontextprotocol/client";
 import { Ajv, addFormats } from "@modelcontextprotocol/client/validators/ajv";
 import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
 import type {
@@ -26,10 +25,10 @@ import {
 
 const PROMPT_RESOURCE_URI_CHECK_ID =
   "prompt-embedded-resource-uri-valid" as const;
-const PROMPT_RESOURCE_CONTENT_CHECK_ID =
-  "prompt-embedded-resource-text-or-blob" as const;
 const PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID =
   "prompt-embedded-resource-mime-type" as const;
+const PROMPT_RESOURCE_CONTENT_CHECK_ID =
+  "prompt-embedded-resource-text-or-blob" as const;
 
 // The spec defines a resource URI by RFC 3986, and every schema revision marks
 // `uri` as `format: uri`. ajv-formats checks exactly that; `new URL()` follows
@@ -86,6 +85,14 @@ const gradeResourceUri: ResourceGrade = (resource) => {
   return isRfc3986Uri(resource.uri) ? undefined : "invalid";
 };
 
+// The spec asks for "the appropriate MIME type"; we check only that it is a
+// nonblank string, not which type it names.
+const gradeResourceMimeType: ResourceGrade = (resource) => {
+  const { mimeType } = resource;
+  if (typeof mimeType === "string" && mimeType.trim()) return undefined;
+  return "mimeType" in resource ? "invalid" : "missing";
+};
+
 // Either schema shape passes: a string `text`, or a Base64 `blob`.
 const gradeResourceContent: ResourceGrade = (resource) => {
   if (typeof resource.text === "string") return undefined;
@@ -121,7 +128,8 @@ function missingArgumentsMessage(missing: MissingPromptArguments[]): string {
 
 /**
  * Reads the raw `prompts/get` result, so a resource the SDK rejected (for
- * example one with no `uri`, or no text and no blob) is still graded.
+ * example one with no `uri`, a `null` `mimeType`, or no text and no blob) is
+ * still graded.
  * Anything malformed that the rule doesn't cover is a request failure: it
  * can't be graded, and it is not a Fail.
  */
@@ -181,7 +189,7 @@ function inspectPromptResources(
 interface EmbeddedResourceRule {
   gradeResource: ResourceGrade;
   /** The details key that lists the resources that broke the rule. */
-  detailsKey: "invalidUris" | "invalidResources";
+  detailsKey: "invalidUris" | "missingMimeType" | "invalidResources";
   failMessage: string;
   notApplicableMessage: string;
 }
@@ -393,141 +401,14 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
     category: "prompts",
     capability: "prompts",
     ...PROTOCOL_CHECK_CATALOG[PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID],
-    async run(ctx) {
-      const startedAt = Date.now();
-      const credentials = {
-        accessToken: ctx.config.accessToken,
-        headers: ctx.config.customHeaders,
-      };
-      const listError = ctx.listingErrors?.get("prompts");
-      if (listError && isAuthorizationRefusal(listError)) {
-        return couldNotRunResult(
-          this,
-          AUTHORIZATION_REQUIRED_MESSAGE,
-          loginRequiredDetails(listError, credentials),
-        );
-      }
-
-      const capabilityMissing = undeclaredCapabilityResult(
-        this,
-        ctx.initializationInfo?.serverCapabilities,
-        "prompts",
-      );
-      if (capabilityMissing) return capabilityMissing;
-
-      const selected =
-        ctx.config.promptOverrides?.[PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID];
-      const promptGets = selected ? [selected] : ctx.config.fixtures.promptGets;
-      if (promptGets.length === 0) {
-        return couldNotRunResult(
-          this,
-          "Select a prompt for this check, then run again.",
-          needsSetupDetails("promptSelection"),
-        );
-      }
-
-      const promptNames = promptGets.map(({ promptName }) => promptName);
-      let embeddedResourceCount = 0;
-      const missingMimeType: Array<{
-        promptName: string;
-        messageIndex: number;
-      }> = [];
-      const unreadPromptNames: string[] = [];
-      const missingArguments: MissingPromptArguments[] = [];
-      let authorizationRefusal: unknown;
-
-      for (const prompt of promptGets) {
-        const argumentNames = missingRequiredArguments(
-          ctx.requiredPromptArguments?.[prompt.promptName],
-          prompt.arguments,
-        );
-        if (argumentNames.length > 0) {
-          missingArguments.push({
-            promptName: prompt.promptName,
-            argumentNames,
-          });
-          continue;
-        }
-        let result: GetPromptResult;
-        try {
-          result = await ctx.manager.getPrompt(
-            ctx.serverId,
-            {
-              name: prompt.promptName,
-              ...(prompt.arguments ? { arguments: prompt.arguments } : {}),
-            },
-            { cacheMode: "bypass", signal: ctx.config.signal },
-          );
-        } catch (error) {
-          if (isAuthorizationRefusal(error)) {
-            authorizationRefusal ??= error;
-            continue;
-          }
-          // Any other failure, including a reply the client's schema rejects,
-          // leaves this prompt unread; schema errors are the wire check's job.
-          unreadPromptNames.push(prompt.promptName);
-          continue;
-        }
-        result.messages.forEach((message, messageIndex) => {
-          if (message.content.type !== "resource") return;
-          const mimeType = message.content.resource.mimeType;
-          embeddedResourceCount += 1;
-          if (typeof mimeType !== "string" || mimeType.trim().length === 0) {
-            missingMimeType.push({
-              promptName: prompt.promptName,
-              messageIndex,
-            });
-          }
-        });
-      }
-
-      // A violation seen in one prompt wins over a login wall on another,
-      // like Audit-105; login alone still makes this Not run.
-      if (missingMimeType.length > 0) {
-        return failedResult(
-          this,
-          Date.now() - startedAt,
+    run(ctx) {
+      return runEmbeddedResourceCheck(this, ctx, {
+        gradeResource: gradeResourceMimeType,
+        detailsKey: "missingMimeType",
+        failMessage:
           "Add a nonblank MIME type to each embedded resource listed below.",
-          { missingMimeType },
-        );
-      }
-
-      if (authorizationRefusal !== undefined) {
-        return couldNotRunResult(
-          this,
-          AUTHORIZATION_REQUIRED_MESSAGE,
-          loginRequiredDetails(authorizationRefusal, credentials),
-        );
-      }
-
-      if (unreadPromptNames.length > 0) {
-        return couldNotRunResult(
-          this,
-          "Could not read every selected prompt to check its embedded resources.",
-          { unreadPromptNames },
-        );
-      }
-
-      // Setup to fix, like Audit-105: gray, no point lost, never a pass.
-      if (missingArguments.length > 0) {
-        const text = missingArgumentsMessage(missingArguments);
-        return couldNotRunResult(this, text, {
-          missingArguments,
-          ...needsSetupDetails("promptSelection", text),
-        });
-      }
-
-      if (embeddedResourceCount === 0) {
-        return notApplicableResult(
-          this,
-          "Successful prompt results contained no embedded resource block.",
-          { promptNames },
-        );
-      }
-
-      return passedResult(this, Date.now() - startedAt, {
-        promptNames,
-        embeddedResourceCount,
+        notApplicableMessage:
+          "Select a prompt that returns an embedded resource to check its MIME type.",
       });
     },
   },
