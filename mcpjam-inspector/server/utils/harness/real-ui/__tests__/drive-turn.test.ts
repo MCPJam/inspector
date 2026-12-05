@@ -413,6 +413,12 @@ inChromium("driveRealUiTurn on the fixture vendor", { timeout: 90_000 }, () => {
     expect(vendor.sends).toEqual([]);
   });
 
+  it("finishes a turn whose tool result quotes a human check, which is the chat's text, not the site's", async () => {
+    const prompt = "Just a moment… verify you are human";
+    const result = await turn(await signedInDriver(), undefined, { prompt });
+    expect(result.conversation.replyText).toBe(`echo said: echo: ${prompt}`);
+  });
+
   it("returns needs_sign_in on a human check and never sends", async () => {
     const driver = await signedInDriver();
     vendor.challenge = true;
