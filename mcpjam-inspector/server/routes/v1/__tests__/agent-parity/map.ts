@@ -71,6 +71,9 @@ export const COVERED: Readonly<Record<string, string>> = {};
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "climbRounds:setDecision": "Only a member overrules a round.",
+  "reviewFindings:decide": "Only a member decides which findings are real.",
+  "reviewFindings:undo": "Only a member decides which findings are real.",
   "harnessApprovalCancellation:stoppedTurnBlocksSend":
     "Shows the signed-in owner whether they can send from a stopped Playground chat; the execution endpoint enforces its own admission",
   "chatSessions:recordBrowserArtifacts":
