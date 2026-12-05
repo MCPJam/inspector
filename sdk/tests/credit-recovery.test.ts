@@ -404,6 +404,49 @@ describe("the decision summary's next action on an account_limit trial", () => {
     ).toEqual([fixture!.expectedRecovery, fixture!.expectedRecovery]);
   });
 
+  it("gives a skipped trial the run's step on a page without the refused trial", () => {
+    const [fixture] = recoveryCases;
+    const run = { id: "run-1", status: "failed", result: "failed" };
+    const firstPage = assembleEvalRunDecisionSummary({
+      projectId: "project-1",
+      run,
+      iterations: [
+        {
+          id: "iteration-1",
+          iterationNumber: 1,
+          status: "failed",
+          result: "failed",
+          error: "refused",
+          infraError: {
+            class: "account_limit",
+            recovery: fixture!.body.recovery,
+          },
+        },
+      ],
+      page: { complete: false, nextCursor: "cursor-2" },
+    });
+    const secondPage = assembleEvalRunDecisionSummary({
+      projectId: "project-1",
+      run,
+      iterations: [
+        {
+          id: "iteration-2",
+          iterationNumber: 2,
+          status: "skipped",
+          result: "failed",
+          error: "Remaining iterations were skipped.",
+        },
+      ],
+      page: { complete: false },
+      creditRecovery: parseCreditRecovery(fixture!.body.recovery),
+    });
+    expect(
+      [...firstPage.diagnostics.items, ...secondPage.diagnostics.items].map(
+        (item) => item.nextAction
+      )
+    ).toEqual([fixture!.expectedRecovery, fixture!.expectedRecovery]);
+  });
+
   it("ignores a recovery on a class that is not a credit refusal", () => {
     expect(
       nextActionFor({
