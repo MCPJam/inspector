@@ -38,11 +38,11 @@ import { buildGuardedOrgModel } from "../utils/guarded-org-model.js";
 import { modelWorkloadFor } from "../utils/model-workload.js";
 import { listBaseServers } from "../utils/mcp-connections.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
-import { isCreditExhaustion } from "../../shared/credit-exhaustion.js";
 import {
-  creditRecoveryOfRefusal,
-  type CreditRecovery,
-} from "@mcpjam/sdk/contract";
+  isSpendLimitCode,
+  runStopRefusal,
+} from "../../shared/credit-exhaustion.js";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import { creditStopNote } from "./evals/credit-stop.js";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "../../shared/native-harness-trial.js";
 import { providerErrorDetails } from "./evals/provider-error-details.js";
@@ -6170,12 +6170,11 @@ const runLocalIteration = async ({
       message: acc.iterationError,
       details: acc.iterationErrorDetails,
     };
-    const creditsExhausted = isCreditExhaustion(creditRefusal);
-    // Only MCPJam's own credit refusal names a step. Another error's body
+    // Only MCPJam's own stop refusal names a step. Another error's body
     // is not ours to repeat as an instruction.
-    const creditRecovery = creditsExhausted
-      ? creditRecoveryOfRefusal(creditRefusal)
-      : undefined;
+    const stopRefusal = runStopRefusal(creditRefusal);
+    const creditsExhausted = stopRefusal !== undefined;
+    const creditRecovery = stopRefusal?.recovery;
     if (creditRecovery) iterationMetadataBase.creditRecovery = creditRecovery;
     const codeGrading = (await finishLocalIterationPhases(phases, {
       ...(acc.pinnedSetupFailure || localInfraError ? { notRun: "Not run: the iteration didn't finish." } : {}),
@@ -6514,12 +6513,12 @@ const runLocalIteration = async ({
     // credits" is their provider balance, not MCPJam's: it must not stop the
     // run as out of MCPJam credits.
     const creditRefusal = { message: errorMessage, details: errorDetails };
-    const creditsExhausted =
-      acc.stepErrorEvidence?.source !== "provider_call" &&
-      isCreditExhaustion(creditRefusal);
-    const creditRecovery = creditsExhausted
-      ? creditRecoveryOfRefusal(creditRefusal)
-      : undefined;
+    const stopRefusal =
+      acc.stepErrorEvidence?.source !== "provider_call"
+        ? runStopRefusal(creditRefusal)
+        : undefined;
+    const creditsExhausted = stopRefusal !== undefined;
+    const creditRecovery = stopRefusal?.recovery;
     if (creditRecovery) iterationMetadataBase.creditRecovery = creditRecovery;
     // PR (this change): the resolved system prompt now flows through
     // `appendEvalTurnTrace.systemPrompt`. Same threading as the
@@ -7528,9 +7527,15 @@ const runHostedIterationWithBrowser = async (
         false,
       );
     }
-    const setupCreditRecovery = isCreditExhaustion(error)
-      ? creditRecoveryOfRefusal(error)
-      : undefined;
+    // As on the hosted-turn path: a sandbox setup error keeps its code on
+    // `evidence`, which the refusal reader does not look under, so a spend
+    // limit's code joins it. Only a spend-limit code, never a retryable one.
+    const setupStop = runStopRefusal(
+      setupCode && isSpendLimitCode(setupCode)
+        ? { code: setupCode, details: error }
+        : error,
+    );
+    const setupCreditRecovery = setupStop?.recovery;
     if (setupCreditRecovery) {
       iterationMetadataBase.creditRecovery = setupCreditRecovery;
     }
@@ -7579,7 +7584,7 @@ const runHostedIterationWithBrowser = async (
     );
     failedEvaluation.passed = false;
     return {
-      creditsExhausted: isCreditExhaustion(error),
+      creditsExhausted: setupStop !== undefined,
       ...(setupCreditRecovery ? { creditRecovery: setupCreditRecovery } : {}),
       ...(trialRefused ? { nativeHarnessTrialRefusal: errorMessage } : {}),
       evaluation: failedEvaluation,
@@ -8126,17 +8131,25 @@ const runHostedIterationWithBrowser = async (
     uploadTarget: evalSnapshotUploadTarget(bearerForCleanup(convexAuthToken), iterationId),
   });
   // An external-account turn spends no MCPJam credits, so its errors (the
-  // vendor's own words) never stop the run as if MCPJam's had run out.
+  // vendor's own words) never stop the run as if MCPJam's had run out. The
+  // engine's spend-limit code goes in too: a harness broker's spend-cap
+  // sentence names no code, so without it a terminal cap let the remaining
+  // trials run. Only a spend-limit code: a gateway throttle's
+  // `mcpjam_rate_limit` is retryable and must not skip the rest.
   const creditRefusal = {
     message: iterationError,
     details: iterationErrorDetails,
+    ...(result.errorCode && isSpendLimitCode(result.errorCode)
+      ? { code: result.errorCode }
+      : {}),
   };
-  const creditsExhausted =
-    modelSource !== "external-account" && isCreditExhaustion(creditRefusal);
+  const stopRefusal =
+    modelSource !== "external-account"
+      ? runStopRefusal(creditRefusal)
+      : undefined;
+  const creditsExhausted = stopRefusal !== undefined;
   // On the row, where the v1 projection reads it back as `infraError.recovery`.
-  const creditRecovery = creditsExhausted
-    ? creditRecoveryOfRefusal(creditRefusal)
-    : undefined;
+  const creditRecovery = stopRefusal?.recovery;
   if (creditRecovery) iterationMetadataBase.creditRecovery = creditRecovery;
   // PR (this change): the resolved system prompt now flows through
   // `appendEvalTurnTrace.systemPrompt`. The `withSystemPrefix` closure

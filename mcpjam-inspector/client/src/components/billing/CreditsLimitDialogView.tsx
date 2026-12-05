@@ -10,14 +10,40 @@ import { JamIllustration } from "./JamIllustration";
 import {
   RequestUpgradeButton,
   type CreditEngagementContext,
+  type UpgradeRequestAction,
   type UpgradeRequestRecipient,
 } from "./RequestUpgradeButton";
+
+/**
+ * The one control a refusal's recovery calls for, chosen from its action and
+ * actor. `none`: the description already carries the step and its link, and
+ * no control here clears it.
+ */
+export type CreditRecoveryControl =
+  | { kind: "contact_support" }
+  | {
+      kind: "request_owner";
+      requestAction: UpgradeRequestAction;
+      /** The recovery's link and plan, carried into the request email. */
+      link?: string;
+      planName?: string;
+    }
+  | { kind: "explore_plans" }
+  | { kind: "buy_credits" }
+  | { kind: "raise_budget"; url: string }
+  | { kind: "none" };
 
 export interface CreditsLimitDialogViewProps {
   title?: string;
   description: string;
   isFreePlan?: boolean;
   isSwarm?: boolean;
+  /**
+   * Set when the refusal carried a recovery: its control replaces the ones
+   * guessed from client billing, and BYOK is not offered because it does not
+   * clear an MCPJam credit refusal.
+   */
+  recoveryControl?: CreditRecoveryControl;
   isKnownNonManager: boolean;
   showRequestUpgrade?: boolean;
   requestRecipients: UpgradeRequestRecipient[];
@@ -38,6 +64,7 @@ export function CreditsLimitDialogView({
   description,
   isFreePlan = false,
   isSwarm = false,
+  recoveryControl,
   isKnownNonManager,
   showRequestUpgrade = false,
   requestRecipients,
@@ -71,7 +98,18 @@ export function CreditsLimitDialogView({
             {description}
           </DialogDescription>
         </DialogHeader>
-        {isKnownNonManager || showRequestUpgrade ? (
+        {recoveryControl ? (
+          <RecoveryControl
+            control={recoveryControl}
+            requestRecipients={requestRecipients}
+            organizationId={organizationId}
+            organizationName={organizationName}
+            teamName={teamName}
+            engagementContext={engagementContext}
+            onBuyCredits={onBuyCredits}
+            onExplorePlans={onExplorePlans}
+          />
+        ) : isKnownNonManager || showRequestUpgrade ? (
           <>
             <RequestUpgradeButton
               recipients={requestRecipients}
@@ -105,4 +143,61 @@ export function CreditsLimitDialogView({
       </DialogContent>
     </Dialog>
   );
+}
+
+function RecoveryControl({
+  control,
+  requestRecipients,
+  organizationId,
+  organizationName,
+  teamName,
+  engagementContext,
+  onBuyCredits,
+  onExplorePlans,
+}: Pick<
+  CreditsLimitDialogViewProps,
+  | "requestRecipients"
+  | "organizationId"
+  | "organizationName"
+  | "teamName"
+  | "engagementContext"
+  | "onBuyCredits"
+  | "onExplorePlans"
+> & { control: CreditRecoveryControl }) {
+  switch (control.kind) {
+    case "contact_support":
+      return (
+        <Button asChild>
+          <a href="mailto:founders@mcpjam.com">Contact support</a>
+        </Button>
+      );
+    case "request_owner":
+      return (
+        <RequestUpgradeButton
+          recipients={requestRecipients}
+          organizationName={organizationName}
+          teamName={control.planName ?? teamName}
+          origin="credits"
+          limitKind="credits"
+          requestAction={control.requestAction}
+          link={control.link}
+          organizationId={organizationId}
+          engagementContext={engagementContext}
+        />
+      );
+    case "explore_plans":
+      return <Button onClick={onExplorePlans}>Compare plans</Button>;
+    case "buy_credits":
+      return <Button onClick={onBuyCredits}>Buy credits</Button>;
+    case "raise_budget":
+      return (
+        <Button asChild>
+          <a href={control.url} target="_blank" rel="noopener noreferrer">
+            Raise spend budget
+          </a>
+        </Button>
+      );
+    case "none":
+      return null;
+  }
 }
