@@ -3261,6 +3261,7 @@ export function SuiteIterationsView({
                 draft={draft}
                 dispatch={dispatchDraft}
                 gate={codeGradingGates.scripts}
+                locked={editingDisabled}
                 runRefusal={sandboxPhaseRefusal?.message}
                 accessory={
                   <LedgerRowChips
