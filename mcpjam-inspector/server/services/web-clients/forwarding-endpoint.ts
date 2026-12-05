@@ -73,6 +73,7 @@ import {
   type LedgerState,
   type ToolCallLedger,
 } from "./tool-call-ledger.js";
+import { publishTurnCall, turnCallOf, turnOutcomeOf } from "./turn-calls.js";
 import {
   webClientTurnWindows,
   type TurnWindow,
@@ -106,6 +107,8 @@ export type WebConnectorEndpointDeps = {
   /** Used when the upstream target brings no fetch of its own. */
   fetchUpstream?: typeof fetch;
   recorder?: WebClientRecorder;
+  /** Where a turn's own calls go, raw (`turn-calls.ts`). */
+  publishCall?: typeof publishTurnCall;
 };
 
 /** Implementation-defined JSON-RPC server error; the vendor shows its message on the failed call. */
@@ -289,6 +292,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
   const turns = deps.turns ?? webClientTurnWindows;
   const ledger = deps.ledger ?? webClientToolCallLedger;
   const recorder = deps.recorder ?? webClientRecorder;
+  const publishCall = deps.publishCall ?? publishTurnCall;
   const verifyBearer = deps.verifyBearer ?? verifyAuthKitBearer;
   const authorizationServers =
     deps.authorizationServers ?? authkitAuthorizationServers;
@@ -621,6 +625,14 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
       });
       return refuseCalls(COPY.notRecorded);
     }
+    // The turn's cards take each forwarded call raw; Logs keep the redacted frames.
+    const turnId = window?.turnId;
+    if (turnId)
+      for (const message of body.messages) {
+        const id = entryIds.get(message);
+        const event = id && turnCallOf(message, id, connector.serverId);
+        if (event) observe(() => publishCall(turnId, event));
+      }
 
     let response: Response;
     try {
@@ -695,6 +707,8 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
         const call = id === undefined ? undefined : pending.get(id);
         if (id === undefined || call === undefined || !isRecord(message))
           return;
+        const outcome = turnId && turnOutcomeOf(message, call.entryId);
+        if (outcome) observe(() => publishCall(turnId, outcome));
         const failed = "error" in message;
         call.seen ??= outcomeOf(
           failed ? "error" : "result",
