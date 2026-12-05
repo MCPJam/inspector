@@ -13,6 +13,7 @@ import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import type { MCPJamLimitSurface } from "@/stores/mcpjam-limit-dialog-store";
 import { useNativeHarnessLimitDialogStore } from "@/stores/native-harness-limit-dialog-store";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
+import { BILLING_BACKEND_CODES } from "@/shared/billing-error-event";
 
 /**
  * The organization's admin-set spend budget is exhausted for the current
@@ -363,10 +364,22 @@ export function notifyMCPJamLimitError(args: MCPJamLimitErrorInput): boolean {
     ...(args.surface ? { surface: args.surface } : {}),
     ...(period ? { period } : {}),
     ...(shortfall ? { shortfall } : {}),
-    ...(args.userInitiated ? { userInitiated: true } : {}),
+    ...(args.userInitiated
+      ? { userInitiated: true }
+      : { backendCode: refusalBackendCode(args) }),
   });
   return true;
 }
+
+/** The billing code the refusal names, or `other` when only its wording does. */
+const refusalBackendCode = (args: MCPJamLimitErrorInput): string => {
+  const codes = new Set<string>(args.code ? [args.code] : []);
+  collectCodes(args.details, codes);
+  collectCodes(args.message, codes);
+  return (
+    BILLING_BACKEND_CODES.find((code) => codes.has(code)) ?? "other"
+  );
+};
 
 const MCPJAM_LIMIT_SLUGS = new Set([
   "provider/mcpjam_limit_daily",

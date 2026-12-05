@@ -10,6 +10,16 @@ import {
   LOCAL_WEBHOOK_FAILURE_CATEGORIES,
   LOCAL_WEBHOOK_RECEIVER_KINDS,
 } from "./local-webhook-telemetry";
+import {
+  BILLING_BACKEND_CODES,
+  BILLING_ERROR_ACTIONS,
+  BILLING_ERROR_ACTIVITIES,
+  BILLING_ERROR_CODES,
+  BILLING_ERROR_DISPLAYS,
+  BILLING_ERROR_PLANS,
+  BILLING_ERROR_ROLES,
+  BILLING_LIMIT_KINDS,
+} from "./billing-error-event";
 
 export const TELEMETRY_POLICY_HEADER = "x-mcpjam-telemetry-policy";
 
@@ -124,6 +134,24 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   server_auto_oauth_prompt_resolved: {
     ...AUTO_OAUTH_PROMPT,
     decision: ["continue", "not_now", "dismiss", "superseded"],
+  },
+  // Desktop and shared-link sessions are strict; without these entries their
+  // billing refusals would be dropped. The organization group never leaves.
+  billing_error_shown: {
+    error_code: BILLING_ERROR_CODES,
+    backend_code: BILLING_BACKEND_CODES,
+    limit_kind: BILLING_LIMIT_KINDS,
+    surface: ["web"],
+    activity: BILLING_ERROR_ACTIVITIES,
+    display: BILLING_ERROR_DISPLAYS,
+    plan: BILLING_ERROR_PLANS,
+    role: BILLING_ERROR_ROLES,
+  },
+  billing_error_action: {
+    error_code: BILLING_ERROR_CODES,
+    action: BILLING_ERROR_ACTIONS,
+    surface: ["web"],
+    activity: BILLING_ERROR_ACTIVITIES,
   },
   $pageview: {},
   $pageleave: {},

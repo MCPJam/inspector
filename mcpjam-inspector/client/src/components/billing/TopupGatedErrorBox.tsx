@@ -46,6 +46,11 @@ function GatedInner({
       {...rest}
       canTopUp={showCta}
       creditActionLabel={label}
+      creditAction={
+        free
+          ? canManageBilling ? "upgrade" : "request_owner"
+          : canManageCredits ? "buy_credits" : "request_owner"
+      }
       onTopUp={
         showCta
           ? free || !canManageCredits
