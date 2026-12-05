@@ -2650,6 +2650,10 @@ describe("ConformanceTab", () => {
       expect(
         screen.getByRole("combobox", { name: "Tool that asks for input" }),
       ).toBeInTheDocument();
+      // Two checks call it, each again on every retry: not "once".
+      expect(
+        screen.getAllByText(/^Called once by each check that uses it/),
+      ).not.toHaveLength(0);
       // The log level shows only once a tool is picked.
       expect(
         screen.queryByRole("combobox", { name: "Log level to request" }),
