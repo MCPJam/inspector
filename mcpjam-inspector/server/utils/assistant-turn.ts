@@ -29,10 +29,7 @@ import type { MCPClientManager, Harness } from "@mcpjam/sdk";
 import type { ModelVisibleMcpToolResults } from "@mcpjam/sdk/host-config/internal";
 import type { ModelDefinition } from "@/shared/types";
 import type { LiveChatTraceUsage } from "@/shared/live-chat-trace";
-import type {
-  ProgressiveToolPlan,
-  ToolDiscoveryState,
-} from "@mcpjam/sdk";
+import type { ProgressiveToolPlan, ToolDiscoveryState } from "@mcpjam/sdk";
 import {
   runChatEngineLoop,
   type MCPJamHandlerOptions,
@@ -269,6 +266,7 @@ export interface RunAssistantTurnOptions
   harnessToolPolicy?: MCPJamHandlerOptions["harnessToolPolicy"];
   /** Reports back what the run FROZE about evidence, as the mint saw it. */
   onHarnessEvidenceDecision?: MCPJamHandlerOptions["onHarnessEvidenceDecision"];
+  onWebTurnEvidence?: MCPJamHandlerOptions["onWebTurnEvidence"];
   onHarnessPolicyBlocks?: MCPJamHandlerOptions["onHarnessPolicyBlocks"];
   onBoxSkillsWritten?: MCPJamHandlerOptions["onBoxSkillsWritten"];
 
@@ -531,6 +529,7 @@ function buildHandlerOptions(
     ...(opts.harnessMcpProxy ? { harnessMcpProxy: opts.harnessMcpProxy } : {}),
     ...evalHarnessTurnOptionsFrom(opts),
     toolTraceContext: opts.toolTraceContext,
+    ...(opts.onWebTurnEvidence ? { onWebTurnEvidence: opts.onWebTurnEvidence } : {}),
     ...(opts.onHarnessEvidenceDecision
       ? { onHarnessEvidenceDecision: opts.onHarnessEvidenceDecision }
       : {}),
