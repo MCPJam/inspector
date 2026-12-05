@@ -52,7 +52,7 @@ import {
 } from "./lib/guest-session";
 import { HomeTab } from "./components/HomeTab";
 import { ServersTab } from "./components/ServersTab";
-import { ToolsTab } from "./components/ToolsTab";
+import { ProjectScopedToolsTab } from "./components/tools/ProjectScopedToolsTab";
 import { ResourcesTab } from "./components/ResourcesTab";
 import { PromptsTab } from "./components/PromptsTab";
 import { SkillsTab } from "./components/SkillsTab";
@@ -1612,14 +1612,20 @@ export function RegistryRoute() {
 }
 
 export function ToolsRoute() {
-  const { selectedMCPConfig, selectedServerEntry, appState, activeHost } =
-    useAppRouteContext();
+  const {
+    convexProjectId,
+    selectedMCPConfig,
+    selectedServerEntry,
+    appState,
+    activeHost,
+  } = useAppRouteContext();
   const prefHostStyle = usePreferencesStore((state) => state.hostStyle);
   const hostStyle = activeHost?.hostStyle ?? prefHostStyle;
   return (
     <ActiveHostCapsResolverScope activeHost={activeHost} hostStyle={hostStyle}>
       <div className="h-full overflow-hidden">
-        <ToolsTab
+        <ProjectScopedToolsTab
+          projectId={convexProjectId ?? null}
           serverConfig={selectedMCPConfig}
           serverName={appState.selectedServer}
           server={selectedServerEntry ?? undefined}
