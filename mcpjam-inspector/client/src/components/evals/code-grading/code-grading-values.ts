@@ -68,37 +68,47 @@ export const SCRIPT_SLOTS = {
   runSetup: {
     key: "runSetup",
     title: "Prepare the run",
+    shortTitle: "Run setup",
     note: "Runs once before the first iteration. If it fails, the run stops.",
     placeholder: "# Create a test account for the run",
+    example: "echo 'suite:start'",
   },
   iterationSetup: {
     key: "iterationSetup",
     title: "Prepare each iteration",
+    shortTitle: "Iteration setup",
     note: "Runs before the agent starts. If it fails, the iteration is left out of the pass rate.",
     placeholder: "# Create a fresh test account",
+    example: "echo 'case:start'",
   },
   iterationCleanup: {
     key: "iterationCleanup",
     title: "Clean up each iteration",
+    shortTitle: "Iteration cleanup",
     note: "Runs after the agent and any code evaluators. If it fails, the iteration shows a warning.",
     placeholder: "# Remove this iteration's test account",
+    example: "echo 'case:end'",
   },
   runCleanup: {
     key: "runCleanup",
     title: "Clean up after the run",
+    shortTitle: "Run cleanup",
     note: "Runs once as the run ends. If it fails, the run shows a warning.",
     placeholder: "# Remove the run's test account",
+    example: "echo 'suite:end'",
   },
 } satisfies {
   [Slot in ScriptSlot]: {
     key: Slot;
     title: string;
+    shortTitle: string;
     note: string;
     placeholder: string;
+    example: string;
   };
 };
 
-const SCRIPT_SLOTS_IN_RUN_ORDER = Object.values(SCRIPT_SLOTS);
+export const SCRIPT_SLOTS_IN_RUN_ORDER = Object.values(SCRIPT_SLOTS);
 
 export function scriptSlotTitle(slot: ScriptSlot): string {
   return SCRIPT_SLOTS[slot]?.title ?? slot;

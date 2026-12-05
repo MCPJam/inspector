@@ -1,4 +1,4 @@
-import { useId, type Dispatch, type ReactNode } from "react";
+import { useId, useRef, type Dispatch, type ReactNode } from "react";
 import { Repeat2, Trash2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
@@ -17,6 +17,7 @@ import type {
 } from "../suite-settings-draft";
 import type { EvalSuite } from "../types";
 import { readOnlyNote, type CodeGradingGate } from "./code-grading-flags";
+import { GuidedScriptSetup } from "./guided-script-setup";
 import {
   SCRIPT_SLOTS,
   hasScripts,
@@ -48,6 +49,7 @@ export function SetupCleanupRow({
   draft,
   dispatch,
   gate,
+  locked = false,
   runRefusal,
   accessory,
 }: {
@@ -55,6 +57,7 @@ export function SetupCleanupRow({
   draft: SuiteSettingsDraft;
   dispatch: Dispatch<SuiteSettingsAction>;
   gate: CodeGradingGate;
+  locked?: boolean;
   /** Why Run is off for this suite on this Inspector, when it is. */
   runRefusal?: string | null;
   accessory?: ReactNode;
@@ -74,24 +77,27 @@ export function SetupCleanupRow({
     });
   };
   const note = readOnlyNote(gate, stored ? "scripts" : null);
+  const editable = gate.canEdit && !locked;
   // Code evaluators share the cap, as drafted beside these scripts.
   const totalHint = totalSizeHint(scripts, draft.current.codeEvaluators);
-  const renderSlot = (slot: ScriptSlotDetails) => {
+  const renderSlot = (key: ScriptSlot) => {
+    const slot = SCRIPT_SLOTS[key];
     const text = scripts?.[slot.key];
     const dirty = text !== saved?.[slot.key];
-    if (!gate.canEdit && text === undefined && !dirty) return null;
+    if (!editable && text === undefined && !dirty) return null;
     return (
       <ScriptSlotEditor
         slot={slot}
         text={text}
-        editable={gate.canEdit}
+        editable={editable}
+        canClear={!gate.canEdit && !locked}
         dirty={dirty}
         onChange={(next) => edit(slot.key, next)}
       />
     );
   };
-  const iterationSetup = renderSlot(SCRIPT_SLOTS.iterationSetup);
-  const iterationCleanup = renderSlot(SCRIPT_SLOTS.iterationCleanup);
+  const iterationSetup = !editable && renderSlot("iterationSetup");
+  const iterationCleanup = !editable && renderSlot("iterationCleanup");
 
   return (
     <SuiteSettingsRow
@@ -106,25 +112,35 @@ export function SetupCleanupRow({
     >
       <div className="min-w-0 space-y-5">
         {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
-        {renderSlot(SCRIPT_SLOTS.runSetup)}
-        {iterationSetup || iterationCleanup ? (
-          <div
-            role="group"
-            aria-labelledby={iterationGroupId}
-            className="space-y-4 border-l-2 border-border pl-3 sm:pl-4"
-          >
-            <p
-              id={iterationGroupId}
-              className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
-            >
-              <Repeat2 className="size-3.5 shrink-0" aria-hidden="true" />
-              For each iteration
-            </p>
-            {iterationSetup}
-            {iterationCleanup}
-          </div>
-        ) : null}
-        {renderSlot(SCRIPT_SLOTS.runCleanup)}
+        {editable ? (
+          <GuidedScriptSetup
+            scripts={scripts}
+            saved={saved}
+            renderSlot={renderSlot}
+          />
+        ) : (
+          <>
+            {renderSlot("runSetup")}
+            {iterationSetup || iterationCleanup ? (
+              <div
+                role="group"
+                aria-labelledby={iterationGroupId}
+                className="space-y-4 border-l-2 border-border pl-3 sm:pl-4"
+              >
+                <p
+                  id={iterationGroupId}
+                  className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                >
+                  <Repeat2 className="size-3.5 shrink-0" aria-hidden="true" />
+                  For each iteration
+                </p>
+                {iterationSetup}
+                {iterationCleanup}
+              </div>
+            ) : null}
+            {renderSlot("runCleanup")}
+          </>
+        )}
         <FieldError className="text-xs">{totalHint}</FieldError>
         {runRefusal && hasScripts(saved) ? (
           <CloudUnreachableNotice
@@ -154,16 +170,19 @@ function ScriptSlotEditor({
   slot,
   text,
   editable,
+  canClear,
   dirty,
   onChange,
 }: {
   slot: ScriptSlotDetails;
   text: string | undefined;
   editable: boolean;
+  canClear: boolean;
   dirty: boolean;
   onChange: (text: string | undefined) => void;
 }) {
   const fieldId = useId();
+  const editorRef = useRef<HTMLTextAreaElement>(null);
   const sizeHint = scriptSizeHint(text);
   const showField = editable || text !== undefined;
   const describedBy = [
@@ -200,7 +219,7 @@ function ScriptSlotEditor({
             </p>
           ) : null}
         </div>
-        {!editable && showField ? (
+        {canClear && showField ? (
           <Button
             type="button"
             variant="ghost"
@@ -216,6 +235,7 @@ function ScriptSlotEditor({
       {showField ? (
         <>
           <Textarea
+            ref={editorRef}
             id={fieldId}
             value={text ?? ""}
             placeholder={editable ? slot.placeholder : undefined}
@@ -230,6 +250,27 @@ function ScriptSlotEditor({
             {sizeHint}
           </FieldError>
         </>
+      ) : null}
+      {editable ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs text-muted-foreground">Bash example</p>
+            <code className={SCRIPT_TEXT_CLASS}>{slot.example}</code>
+          </div>
+          {!text ? (
+            <Button
+              size="sm"
+              type="button"
+              variant="outline"
+              onClick={() => {
+                editorRef.current?.focus();
+                onChange(slot.example);
+              }}
+            >
+              Insert example
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

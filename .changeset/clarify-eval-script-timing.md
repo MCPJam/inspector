@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Group per-iteration scripts in suite settings and explain when each setup and cleanup script runs.
+Guide suite authors through setup and cleanup scripts in execution order with Bash examples and a review step.
