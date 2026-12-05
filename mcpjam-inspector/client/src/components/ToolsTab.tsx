@@ -21,6 +21,8 @@ import { ThreePanelLayout } from "./ui/three-panel-layout";
 import { ResultsPanel } from "./tools/ResultsPanel";
 import { ToolsSidebar } from "./tools/ToolsSidebar";
 import SaveRequestDialog from "./tools/SaveRequestDialog";
+import { useToolPreselect } from "./tools/use-tool-preselect";
+import { trackToolCallCompleted } from "@/lib/tool-call-telemetry";
 import {
   applyParametersToFields as applyParamsToFields,
   buildParametersFromFields,
@@ -562,6 +564,8 @@ export function ToolsTab({
     }
   }, [selectedTool, tools]);
 
+  useToolPreselect({ tools, selectedTool, onSelectTool: setSelectedTool });
+
   useEffect(() => {
     track("tools_tab_viewed", {
       location: "tools_tab",
@@ -774,6 +778,10 @@ export function ToolsTab({
       setResponseDurationMs(durationMs);
       const callResult = response.result;
       setResult(callResult);
+      trackToolCallCompleted({
+        source: "tools_tab",
+        isError: callResult.isError === true,
+      });
 
       // A result carrying a sign-in challenge is a refusal, not a success:
       // resetting the budget on it would let a server that alternates
@@ -818,6 +826,7 @@ export function ToolsTab({
     // Handle task creation response (MCP Tasks spec 2025-11-25)
     if ("status" in response && response.status === "task_created") {
       const { task, modelImmediateResponse } = response;
+      trackToolCallCompleted({ source: "tools_tab", isError: false });
 
       // A task-augmented tool that succeeds lands here, not in the `completed`
       // branch — reset the step-up counter on this success path too so a stale
@@ -856,6 +865,7 @@ export function ToolsTab({
     }
 
     if ("error" in response && response.error) {
+      trackToolCallCompleted({ source: "tools_tab", isError: true });
       setResponseDurationMs(durationMs);
       setError(response.error as string);
       // Preserve the rich describer block when the response carried one
@@ -987,6 +997,8 @@ export function ToolsTab({
     restoreReplaySelection(descriptor);
     setToolCallRunning(true);
     setError("");
+    // A throw inside handleExecutionResponse comes after it reported the call.
+    let responded = false;
     void executeToolApi(
       descriptor.serverName,
       descriptor.toolName,
@@ -997,6 +1009,7 @@ export function ToolsTab({
       .then((response) => {
         if (selectionIdentityRef.current !== replayIdentity) return;
         // Carry the claimed generation so a further redirect can replace it safely.
+        responded = true;
         handleExecutionResponse(
           response,
           descriptor.toolName,
@@ -1007,6 +1020,9 @@ export function ToolsTab({
       })
       .catch((error) => {
         if (selectionIdentityRef.current !== replayIdentity) return;
+        if (!responded) {
+          trackToolCallCompleted({ source: "tools_tab", isError: true });
+        }
         setError(
           `Authorization finished, but the tool could not be replayed safely: ${
             error instanceof Error ? error.message : String(error)
@@ -1077,6 +1093,10 @@ export function ToolsTab({
     setStructuredContentValid(undefined);
     setResponseDurationMs(null);
 
+    // Once the server answers, handleExecutionResponse reports the call; a
+    // later throw in it (auth challenge, output validation) is not a second
+    // call.
+    let responded = false;
     try {
       const params = buildParameters();
       setLastToolName(selectedTool);
@@ -1110,6 +1130,7 @@ export function ToolsTab({
         taskOptions,
         allowTaskResult,
       );
+      responded = true;
       handleExecutionResponse(response, selectedTool, scopeAtCall, {
         kind: "tool",
         surface: "tools",
@@ -1132,6 +1153,9 @@ export function ToolsTab({
         source: "tools_tab_execute",
         extra: { toolName: selectedTool },
       });
+      if (!responded) {
+        trackToolCallCompleted({ source: "tools_tab", isError: true });
+      }
       setError(message);
     } finally {
       setToolCallRunning(false);
@@ -1183,6 +1207,8 @@ export function ToolsTab({
     }
 
     setElicitationLoading(true);
+    // As in executeTool: once handleExecutionResponse runs, the call is reported.
+    let responded = false;
     try {
       const content = normalizeElicitationContent(parameters);
       const payload: ElicitResult =
@@ -1196,6 +1222,7 @@ export function ToolsTab({
       );
       // The resume reads the scope from ITS OWN execution's record, not from
       // any shared state a later execution could have overwritten.
+      responded = true;
       handleExecutionResponse(
         response,
         activeElicitation.toolName,
@@ -1210,6 +1237,9 @@ export function ToolsTab({
         action,
         error: message,
       });
+      if (!responded) {
+        trackToolCallCompleted({ source: "tools_tab", isError: true });
+      }
       setError(message);
     } finally {
       setElicitationLoading(false);
