@@ -1,8 +1,10 @@
 ---
 title: "Run tests in CI/CD"
-description: "Copy a GitHub Actions workflow for your MCP server, MCP app, or eval suite."
+description: "Find a GitHub Actions workflow or GitLab CI job for your MCP server, MCP app, or eval suite."
 icon: "circle-check"
 ---
+
+Pick what you want to test, then copy the **GitHub Actions** workflow or **GitLab CI** job.
 
 <CardGroup cols={2}>
   <Card title="Check server health" icon="heart-pulse" href="/run-tests-in-ci-cd#check-server-health">
@@ -24,100 +26,183 @@ icon: "circle-check"
 
 ## Before you start
 
-- Enable GitHub Actions for your repository.
+- **GitHub Actions:** Enable Actions for your repository and save workflows under `.github/workflows/`.
+- **GitLab CI:** Make sure your project has a runner that supports container images. Add jobs to `.gitlab-ci.yml` at the repository root. If that file already exists, add the job without replacing the rest of your pipeline.
 
 For the server health, protocol, and MCP Apps checks, deploy an MCP server with an HTTPS endpoint that accepts unauthenticated requests.
 
 ## Check server health
 
-Save this as `.github/workflows/mcpjam-health.yml`. Replace `https://mcp.example.com/mcp` with your server’s HTTPS endpoint.
+Replace `https://mcp.example.com/mcp` with your server’s HTTPS endpoint.
 
-```yaml .github/workflows/mcpjam-health.yml
-name: MCPJam health check
-on: pull_request
-permissions: {}
+<Tabs>
+  <Tab title="GitHub Actions">
+    Save this workflow as `.github/workflows/mcpjam-health.yml`.
 
-jobs:
-  mcp-health:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Check the MCP server
-        env:
-          MCP_SERVER_URL: https://mcp.example.com/mcp
-        run: npx -y @mcpjam/cli@latest server doctor --url "$MCP_SERVER_URL" --format json
-```
+    ```yaml .github/workflows/mcpjam-health.yml
+    name: MCPJam health check
+    on: pull_request
+    permissions: {}
+
+    jobs:
+      mcp-health:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/setup-node@v4
+            with:
+              node-version: '24'
+          - name: Check the MCP server
+            env:
+              MCP_SERVER_URL: https://mcp.example.com/mcp
+            run: npx -y @mcpjam/cli@latest server doctor --url "$MCP_SERVER_URL" --format json
+    ```
+  </Tab>
+  <Tab title="GitLab CI">
+    Add this job to `.gitlab-ci.yml`.
+
+    ```yaml .gitlab-ci.yml
+    mcp-health:
+      image: node:22
+      variables:
+        MCP_SERVER_URL: "https://mcp.example.com/mcp"
+      script:
+        - npx -y @mcpjam/cli@latest server doctor --url "$MCP_SERVER_URL" --format json
+      rules:
+        - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+        - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    ```
+  </Tab>
+</Tabs>
 
 ## Check protocol conformance
 
-Save this as `.github/workflows/mcpjam-protocol.yml`. Replace `https://mcp.example.com/mcp` with your server’s HTTPS endpoint.
+Replace `https://mcp.example.com/mcp` with your server’s HTTPS endpoint.
 
-```yaml .github/workflows/mcpjam-protocol.yml
-name: MCPJam protocol conformance
-on: pull_request
-permissions: {}
+<Tabs>
+  <Tab title="GitHub Actions">
+    Save this workflow as `.github/workflows/mcpjam-protocol.yml`.
 
-jobs:
-  mcp-protocol:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Check protocol conformance
-        env:
-          MCP_SERVER_URL: https://mcp.example.com/mcp
-        run: npx -y @mcpjam/cli@latest protocol conformance --url "$MCP_SERVER_URL" --format human
-```
+    ```yaml .github/workflows/mcpjam-protocol.yml
+    name: MCPJam protocol conformance
+    on: pull_request
+    permissions: {}
+
+    jobs:
+      mcp-protocol:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/setup-node@v4
+            with:
+              node-version: '24'
+          - name: Check protocol conformance
+            env:
+              MCP_SERVER_URL: https://mcp.example.com/mcp
+            run: npx -y @mcpjam/cli@latest protocol conformance --url "$MCP_SERVER_URL" --format human
+    ```
+  </Tab>
+  <Tab title="GitLab CI">
+    Add this job to `.gitlab-ci.yml`.
+
+    ```yaml .gitlab-ci.yml
+    mcp-protocol:
+      image: node:22
+      variables:
+        MCP_SERVER_URL: "https://mcp.example.com/mcp"
+      script:
+        - npx -y @mcpjam/cli@latest protocol conformance --url "$MCP_SERVER_URL" --format human
+      rules:
+        - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+        - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    ```
+  </Tab>
+</Tabs>
 
 ## Check MCP Apps wiring
 
-Save this as `.github/workflows/mcpjam-apps.yml`. Replace `https://mcp.example.com/mcp` with your MCP app server’s HTTPS endpoint.
+Replace `https://mcp.example.com/mcp` with your MCP app server’s HTTPS endpoint.
 
-```yaml .github/workflows/mcpjam-apps.yml
-name: MCPJam Apps conformance
-on: pull_request
-permissions: {}
+<Tabs>
+  <Tab title="GitHub Actions">
+    Save this workflow as `.github/workflows/mcpjam-apps.yml`.
 
-jobs:
-  mcp-apps:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Check MCP Apps wiring
-        env:
-          MCP_SERVER_URL: https://mcp.example.com/mcp
-        run: npx -y @mcpjam/cli@latest apps conformance --url "$MCP_SERVER_URL" --format human
-```
+    ```yaml .github/workflows/mcpjam-apps.yml
+    name: MCPJam Apps conformance
+    on: pull_request
+    permissions: {}
+
+    jobs:
+      mcp-apps:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/setup-node@v4
+            with:
+              node-version: '24'
+          - name: Check MCP Apps wiring
+            env:
+              MCP_SERVER_URL: https://mcp.example.com/mcp
+            run: npx -y @mcpjam/cli@latest apps conformance --url "$MCP_SERVER_URL" --format human
+    ```
+  </Tab>
+  <Tab title="GitLab CI">
+    Add this job to `.gitlab-ci.yml`.
+
+    ```yaml .gitlab-ci.yml
+    mcp-apps:
+      image: node:22
+      variables:
+        MCP_SERVER_URL: "https://mcp.example.com/mcp"
+      script:
+        - npx -y @mcpjam/cli@latest apps conformance --url "$MCP_SERVER_URL" --format human
+      rules:
+        - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+        - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    ```
+  </Tab>
+</Tabs>
 
 ## Test MCP tool responses
 
 1. Install the MCPJam SDK and the reference server with `npm install --save-dev @mcpjam/sdk @modelcontextprotocol/server-everything`.
 2. [Create the tool test](#create-the-tool-test).
 3. Add the test script with `npm pkg set 'scripts.test:mcp=node --test test/mcp-tools.test.mjs'`.
-4. Save this as `.github/workflows/mcpjam-tests.yml`.
 
-```yaml .github/workflows/mcpjam-tests.yml
-name: MCPJam tool tests
-on: pull_request
-permissions:
-  contents: read
+<Tabs>
+  <Tab title="GitHub Actions">
+    Save this workflow as `.github/workflows/mcpjam-tests.yml`.
 
-jobs:
-  mcp-tool-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - run: npm ci
-      - run: npm run test:mcp
-```
+    ```yaml .github/workflows/mcpjam-tests.yml
+    name: MCPJam tool tests
+    on: pull_request
+    permissions:
+      contents: read
+
+    jobs:
+      mcp-tool-tests:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+          - uses: actions/setup-node@v4
+            with:
+              node-version: '24'
+          - run: npm ci
+          - run: npm run test:mcp
+    ```
+  </Tab>
+  <Tab title="GitLab CI">
+    Add this job to `.gitlab-ci.yml`.
+
+    ```yaml .gitlab-ci.yml
+    mcp-tool-tests:
+      image: node:24
+      script:
+        - npm ci
+        - npm run test:mcp
+      rules:
+        - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+        - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    ```
+  </Tab>
+</Tabs>
 
 ### Create the tool test
 
@@ -150,46 +235,74 @@ test("echo returns the input message", async () => {
 
 To test your own stdio server, replace the launch command and arguments, tool name, inputs, and expected response.
 
-Run `npm run test:mcp` locally, then commit the test file, `package.json`, and `package-lock.json` with the workflow.
+Run `npm run test:mcp` locally, then commit the test file, `package.json`, and `package-lock.json` with the CI configuration.
 
 ## Run a hosted eval suite
 
 1. Sign in to [MCPJam](https://app.mcpjam.com).
 2. [Create and run an eval suite](/evaluate/run-your-first-eval).
 3. Open [API Keys](https://app.mcpjam.com/settings/api-keys) in MCPJam and click **Create API key**. Name the key, select the organization that owns your suite, and create and copy the key.
-4. In your GitHub repository, open **Settings**, then **Secrets and variables** → **Actions**. Click **New repository secret** and save the key as `MCPJAM_API_KEY`.
-5. Save this as `.github/workflows/mcpjam-evals.yml`. Replace the project and suite names with yours.
+4. Replace the project and suite names in the template with yours.
 
-```yaml .github/workflows/mcpjam-evals.yml
-name: MCPJam hosted evals
-on: pull_request
-permissions:
-  contents: read
+<Tabs>
+  <Tab title="GitHub Actions">
+    In GitHub, open **Settings → Secrets and variables → Actions → New repository secret** and save the key as `MCPJAM_API_KEY`. Save this workflow as `.github/workflows/mcpjam-evals.yml`.
 
-jobs:
-  mcp-evals:
-    if: >-
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]' &&
-      github.event.pull_request.user.login != 'dependabot[bot]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: MCPJam/inspector/actions/evals@evals-v1
-        with:
-          api-key: ${{ secrets.MCPJAM_API_KEY }}
-          project: "My project"
-          suite: "My eval suite"
-```
+    ```yaml .github/workflows/mcpjam-evals.yml
+    name: MCPJam hosted evals
+    on: pull_request
+    permissions:
+      contents: read
 
-## Run the workflow
+    jobs:
+      mcp-evals:
+        if: >-
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]' &&
+          github.event.pull_request.user.login != 'dependabot[bot]'
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        steps:
+          - uses: MCPJam/inspector/actions/evals@evals-v1
+            with:
+              api-key: ${{ secrets.MCPJAM_API_KEY }}
+              project: "My project"
+              suite: "My eval suite"
+    ```
+  </Tab>
+  <Tab title="GitLab CI">
+    Add `MCPJAM_API_KEY` as a [protected GitLab project variable](/cli/ci#add-gitlab-ci-variables) and protect your default branch. Add this job to `.gitlab-ci.yml`. It runs on the protected default branch, not on merge requests, and saves the report as a job artifact.
 
-1. Commit the workflow and open a pull request from a branch in the repository.
-2. On the pull request, open **Checks** and select the job for the workflow you added.
-3. Open the job log to read the test results. For the health check, look for `"status": "ready"`. For hosted evals, open the workflow run’s **Summary** to review failed cases.
+    ```yaml .gitlab-ci.yml
+    mcpjam-hosted-eval:
+      image: node:22
+      script:
+        - |
+          npx -y @mcpjam/cli@latest cloud eval run \
+            --project "My project" \
+            --suite "My eval suite" \
+            --wait \
+            --idempotency-key "gitlab-${CI_PROJECT_ID}-${CI_PIPELINE_ID}-${CI_JOB_NAME}" \
+            --out eval-report.json
+      artifacts:
+        when: always
+        paths:
+          - eval-report.json
+      rules:
+        - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+    ```
+  </Tab>
+</Tabs>
+
+## Check the results
+
+- **GitHub Actions:** Commit the workflow and open a pull request. Open **Checks** to see the job log, or the workflow run’s **Summary** for hosted eval results.
+- **GitLab CI:** Commit the CI configuration and open a merge request. Open **Build → Pipelines** and select the job to see its log. The hosted eval runs on the protected default branch; open that branch’s pipeline and download its `eval-report.json` artifact after the run.
+
+For the health check, look for `"status": "ready"` in the job log.
 
 ## Good to know
 
 - For a server that requires credentials, follow the [CLI authentication examples](/cli/ci#authentication).
 - To test OAuth flows or save JUnit reports, use the [CLI CI/CD examples](/cli/ci).
-- To set an eval pass threshold, follow [Run evals in CI](/evaluate/run-evals-in-ci#choose-how-to-run).
+- To set an eval pass threshold or upload SDK eval results from GitLab, follow [Run evals in CI](/evaluate/run-evals-in-ci).
