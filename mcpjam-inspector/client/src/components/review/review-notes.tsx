@@ -127,6 +127,8 @@ const REASONS = {
 export function NotesPane({
   item,
   notes,
+  isMine,
+  authorOf,
   guess,
   turns,
   composing,
@@ -135,6 +137,10 @@ export function NotesPane({
 }: {
   item: QueueItem;
   notes: SessionNote[];
+  // The signed-in member's own notes, which unlock MCPJam's guess for them.
+  isMine: (note: SessionNote) => boolean;
+  // "You", a member's name, or null when it isn't known.
+  authorOf: (note: SessionNote) => string | null;
   guess: Suggestion | null;
   turns: number;
   composing: boolean;
@@ -142,8 +148,7 @@ export function NotesPane({
   onAdd: (kind: "note" | "nothing_to_note", anchor: NoteAnchor, body: string) => Promise<unknown>;
 }) {
   const [showEarly, setShowEarly] = useState(false);
-  const mine = notes.filter((n) => n.kind !== "suggested");
-  const unlocked = showEarly || mine.length > 0;
+  const unlocked = showEarly || notes.some(isMine);
   const reason = item.reason;
   return (
     <div className="space-y-5 p-4">
@@ -156,6 +161,11 @@ export function NotesPane({
                 <div className="mb-1.5 flex items-center gap-2">
                   <Badge variant="outline">{anchorLabel(n.anchor)}</Badge>
                   {n.kind === "suggested" ? <Badge variant="secondary">Agent</Badge> : null}
+                  {authorOf(n) ? (
+                    <span className="ml-auto truncate text-xs text-muted-foreground" data-testid="note-author">
+                      {authorOf(n)}
+                    </span>
+                  ) : null}
                 </div>
                 <p className="text-sm leading-snug">
                   {/* A note always has a body, so an empty one says nothing to note:

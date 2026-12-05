@@ -10,6 +10,7 @@ import {
   FIX_OPTIONS,
   addNote,
   decideFinding,
+  getCurrentUser,
   getQueue,
   listRunFindings,
   listRunNotes,
@@ -17,11 +18,13 @@ import {
   undoFinding,
   type FixIn,
   type NoteAnchor,
+  type SessionNote,
 } from "./review-api";
 import { buildCards, type SortCard } from "./review-cards";
 import { NotesPane } from "./review-notes";
 import { Kbd, KeyBar, reviewError } from "./review-parts";
 import { ReviewQueue, orderItems, type Mark } from "./review-queue";
+import { useProjectMembers } from "@/hooks/useProjects";
 import {
   ReviewOverview,
   SessionReader,
@@ -81,6 +84,11 @@ function ReviewBody({
   const run = useMemo(() => ({ runKind: "eval" as const, runId }), [runId]);
   const queue = useQuery(getQueue, { runId });
   const notes = useQuery(listRunNotes, run);
+  const me = useQuery(getCurrentUser, {})?._id;
+  const { members } = useProjectMembers({
+    isAuthenticated: true,
+    projectId: projectId ?? null,
+  });
   const found = useQuery(listRunFindings, run);
   const add = useMutation(addNote);
   const decide = useMutation(decideFinding);
@@ -132,10 +140,16 @@ function ReviewBody({
     [found],
   );
   const allNotes = notes ?? [];
+  // Members review a run together, but each reads it for themselves: another
+  // member's notes don't mark a session read for you.
+  const isMine = (n: SessionNote) =>
+    me !== undefined && n.authorUserId === me && n.kind !== "suggested";
+  const authorOf = (n: SessionNote) =>
+    n.authorUserId === me
+      ? "You"
+      : (members?.find((m) => m.userId === n.authorUserId)?.user?.name ?? null);
   const markOf = (sessionId: string): Mark => {
-    const mine = allNotes.filter(
-      (n) => n.sessionId === sessionId && n.kind !== "suggested",
-    );
+    const mine = allNotes.filter((n) => n.sessionId === sessionId && isMine(n));
     return mine.some((n) => n.kind === "note")
       ? "noted"
       : mine.length > 0
@@ -364,6 +378,8 @@ function ReviewBody({
               key={current.sessionId}
               item={current}
               notes={noteCountOf(current.sessionId)}
+              isMine={isMine}
+              authorOf={authorOf}
               guess={guess ?? null}
               turns={turnCountOf(traces[current.iterationId]?.trace)}
               composing={composing === current.sessionId}
