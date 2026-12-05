@@ -85,7 +85,7 @@ const gradeResourceUri: ResourceGrade = (resource) => {
   return isRfc3986Uri(resource.uri) ? undefined : "invalid";
 };
 
-// The schema accepts either shape: any string `text`, or a Base64 `blob`.
+// Either schema shape passes: a string `text`, or a Base64 `blob`.
 const gradeResourceContent: ResourceGrade = (resource) => {
   if (typeof resource.text === "string") return undefined;
   if (typeof resource.blob === "string" && isStandardBase64(resource.blob)) {
