@@ -47,9 +47,10 @@ const PANE = ".dframe-pane-primary";
 const COMPOSER = '[data-testid="chat-input"]';
 const SEND = '[data-testid="chat-input-send"]';
 const CHALLENGE = 'iframe[src*="challenges.cloudflare.com"]';
-const USER_MESSAGE = `${PANE} [data-testid="user-message"]`;
-const ASSISTANT = `${PANE} [data-is-streaming]`;
-const STREAMING = `${PANE} [data-is-streaming="true"]`;
+// The chat can render outside the primary pane, so its messages are found page-wide.
+const USER_MESSAGE = '[data-testid="user-message"]';
+const ASSISTANT = "[data-is-streaming]";
+const STREAMING = '[data-is-streaming="true"]';
 const STOP = 'button[aria-label="Stop response"], button[aria-label="Stop"]';
 const CHAT_PATH = /^\/chat\/([0-9a-f-]{36})$/;
 const CONNECTORS = `${ORIGIN}/customize/connectors/yours`;
@@ -140,12 +141,18 @@ async function openConnectorList(driver: PageDriver, ctx: StepContext): Promise<
   await driver.press("Escape");
 }
 
-/** Opens connector `name`'s page and waits for its details to render. */
+/**
+ * Opens connector `name`'s page and waits for its details to render: one
+ * that's connected, not connected, or can't reach its server ("Can't
+ * connect", which the turn treats as broken and replaces).
+ */
 async function openConnector(driver: PageDriver, name: string, ctx: StepContext): Promise<void> {
   await driver.click(`${PANE} >> ${role("button", `View ${name}`)}`);
   await driver.waitFor(
     async () =>
-      (await connectorConnected(driver)) || (await driver.readText(`${PANE} >> text="Not connected"`)) !== undefined,
+      (await connectorConnected(driver)) ||
+      (await driver.readText(`${PANE} >> text="Not connected"`)) !== undefined ||
+      (await driver.readText(`${PANE} >> text=/^Can.t connect$/`)) !== undefined,
     { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "the connector's page" },
   );
 }
@@ -366,9 +373,19 @@ export const claudeWebPageModule: RealUiPageModule = {
 
   async enableConnector(driver, name, ctx) {
     const toggle = `role=menuitemcheckbox[name="${cssString(name)}"]`;
+    // Plugins can hold the toggles itself, or a Connectors submenu that does.
+    const connectors = "role=menuitem[name=/^Connectors/]";
     await driver.click('[data-testid="chat-input-attach"]');
     // The submenu is "Plugins" since the /plugins redesign.
     await driver.press("ArrowRight", ':is([data-testid="add-menu-connectors"], [data-testid="add-menu-plugins"])');
+    const shown = async (selector: string) => (await driver.readText(selector)) !== undefined;
+    await driver.waitFor(async () => (await shown(toggle)) || (await shown(connectors)), {
+      timeoutMs: ctx.timeoutMs,
+      signal: ctx.signal,
+      what: "the connector in the chat menu",
+    });
+    const nested = !(await shown(toggle)) && (await shown(connectors));
+    if (nested) await driver.press("ArrowRight", connectors);
     await waitVisible(driver, toggle, ctx, "the connector in the chat menu", "enable_connector");
     if ((await driver.readText(`${toggle}[checked=true]`)) === undefined) {
       await driver.click(toggle);
@@ -376,8 +393,8 @@ export const claudeWebPageModule: RealUiPageModule = {
     if ((await driver.readText(`${toggle}[checked=true]`)) === undefined) {
       throw pageChanged("enable_connector", "The connector did not switch on for this chat.");
     }
-    await driver.press("Escape");
-    await driver.press("Escape");
+    // One Escape per menu level open.
+    for (let level = nested ? 3 : 2; level > 0; level -= 1) await driver.press("Escape");
   },
 
   async send(driver, prompt, ctx) {
