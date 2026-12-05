@@ -1226,6 +1226,10 @@ export function OrganizationBillingSection({
           }
           seatQuantity={billingStatus?.stripeSeatQuantity ?? null}
           isNewSubscription={currentPlan === "free"}
+          // The server applies a non-owner's change to an existing
+          // subscription directly; owners confirm it in Stripe's portal.
+          updatesInPlace={currentPlan !== "free" && !canManageBilling}
+          currentInterval={billingStatus?.billingInterval}
           isStarting={isStartingPlanChange}
           onConfirm={() => void handleConfirmPlanChange()}
         />

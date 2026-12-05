@@ -145,11 +145,12 @@ describe("NativeHarnessLimitDialog for an admin on a paid plan", () => {
       "$114 per month (3 seats)",
     );
     expect(dialog).toHaveTextContent(
-      "Confirming charges the organization's card on file.",
+      "Confirming upgrades the plan now, with no further step.",
     );
     expect(dialog).toHaveTextContent(
-      "Stripe prorates the change against your current subscription.",
+      "The prorated difference is added to your next invoice.",
     );
+    expect(dialog).not.toHaveTextContent("card on file");
   });
 
   it("sends the confirmation flag and shows success without leaving the app", async () => {

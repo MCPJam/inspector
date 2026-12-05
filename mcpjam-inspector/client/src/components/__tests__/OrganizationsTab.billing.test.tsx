@@ -957,6 +957,63 @@ describe("OrganizationsTab billing", () => {
     expect(screen.getByTestId("plan-confirm-cta")).toBeEnabled();
   });
 
+  it("tells an admin that confirming on Plans upgrades in place", async () => {
+    signInAsAdmin();
+    const startPlanChange = vi
+      .fn()
+      .mockResolvedValue({ kind: "updated", subscription: { plan: "team" } });
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          plan: "pro",
+          effectivePlan: "pro",
+          catalogPlanId: "pro",
+          priceModel: "flat",
+          billingInterval: "monthly",
+          hasCustomer: true,
+          canManageBilling: false,
+          canUpgradePlan: true,
+          isOwner: false,
+        }),
+        planCatalog: createV2PlanCatalog(),
+        startPlanChange,
+      }),
+    );
+
+    render(<OrganizationsTab organizationId="org-1" section="plans" />);
+
+    fireEvent.click(
+      within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Confirm your plan" });
+    expect(dialog).toHaveTextContent(
+      "Confirming upgrades the plan now, with no further step.",
+    );
+    expect(dialog).not.toHaveTextContent("Payment is completed on Stripe");
+    expect(dialog).toHaveTextContent(
+      "The prorated difference is added to your next invoice.",
+    );
+
+    fireEvent.click(screen.getByTestId("plan-confirm-interval-annual"));
+    expect(dialog).toHaveTextContent(
+      "Stripe invoices the new plan today, with credit for unused time on your current plan.",
+    );
+    fireEvent.click(screen.getByTestId("plan-confirm-interval-monthly"));
+
+    fireEvent.click(screen.getByTestId("plan-confirm-cta"));
+
+    await waitFor(() =>
+      expect(startPlanChange).toHaveBeenCalledWith(
+        expect.stringContaining("/organizations/org-1/billing"),
+        "team",
+        "monthly",
+        { confirmPaidPlanChange: true },
+      ),
+    );
+    expect(toast.success).toHaveBeenCalledWith("Plan updated to Team.");
+  });
+
   it("keeps an admin off checkout against a backend without canUpgradePlan", () => {
     signInAsAdmin();
     mockUseOrganizationBilling.mockReturnValue(

@@ -546,7 +546,8 @@ export function useUpgradeCheckout({
             formatPlanName(currentPlan),
           seatQuantity: billingStatus?.stripeSeatQuantity ?? null,
           isNewSubscription: false,
-          chargesCardOnFile: true,
+          updatesInPlace: true,
+          currentInterval: billingStatus?.billingInterval,
           isStarting: isStartingPlanChange,
         }
       : null;

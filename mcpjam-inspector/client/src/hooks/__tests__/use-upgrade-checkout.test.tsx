@@ -163,7 +163,7 @@ describe("useUpgradeCheckout", () => {
     expect(result.current.paidChangeConfirmation).toMatchObject({
       plan: "team",
       interval: "monthly",
-      chargesCardOnFile: true,
+      updatesInPlace: true,
     });
 
     await act(async () => {
