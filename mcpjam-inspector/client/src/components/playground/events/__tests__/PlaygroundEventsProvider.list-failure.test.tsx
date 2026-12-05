@@ -7,6 +7,7 @@ import {
 } from "../PlaygroundEventsProvider";
 
 const mocks = vi.hoisted(() => ({
+  access: undefined as unknown,
   list: undefined as unknown,
   requests: [] as { query: FunctionReference<"query">; args: unknown }[],
 }));
@@ -19,7 +20,11 @@ vi.mock("convex/react", () => ({
   useQueries: (queries: Record<string, (typeof mocks.requests)[number]>) => {
     if (!queries.result) return {};
     mocks.requests.push(queries.result);
-    return { result: mocks.list };
+    return {
+      result: getFunctionName(queries.result.query) === "eventSubscriptions:access"
+        ? mocks.access
+        : mocks.list,
+    };
   },
   useMutation: () => vi.fn(),
 }));
@@ -59,10 +64,30 @@ function renderPlayground() {
 beforeEach(() => {
   runtime = null;
   mocks.list = undefined;
+  mocks.access = { scope: "project" };
   mocks.requests = [];
 });
 
 describe("the hosted subscription list", () => {
+  it("hides Events and skips the list without an access grant", () => {
+    mocks.access = null;
+    renderPlayground();
+    expect(screen.getByText("Conversation")).toBeVisible();
+    expect(runtime).toBeNull();
+    expect(mocks.requests.map(({ query }) => getFunctionName(query)))
+      .not.toContain("eventSubscriptions:list");
+  });
+
+  it("keeps chat open when the access query is unavailable", () => {
+    mocks.access = new Error("Could not find public function");
+    renderPlayground();
+    expect(screen.getByText("Conversation")).toBeVisible();
+    expect(runtime?.subscriptionStatusUnavailable).toBe(true);
+    expect(runtime?.enabled).toBe(false);
+    expect(mocks.requests.map(({ query }) => getFunctionName(query)))
+      .not.toContain("eventSubscriptions:list");
+  });
+
   it("keeps the Playground open when the list read fails", () => {
     mocks.list = new Error(
       "[CONVEX Q(eventSubscriptions:list)] [Request ID: abc123] Server Error",

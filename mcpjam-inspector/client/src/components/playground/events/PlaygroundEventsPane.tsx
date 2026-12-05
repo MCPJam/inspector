@@ -20,6 +20,7 @@ import {
   type EventTriggerRow,
 } from "@/lib/apis/event-triggers-api";
 import { useSoftQuery } from "@/hooks/use-soft-query";
+import { useEventsAccess } from "@/hooks/use-events-access";
 import { useCurrentSearchParam } from "@/lib/app-navigation";
 import { EventDataView } from "@/components/events/EventsFeedPanel";
 import { simulationDataFromSchema } from "@/components/events/event-utils";
@@ -60,7 +61,7 @@ export function PlaygroundEventsPane() {
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {runtime.subscriptionStatusUnavailable ? (
           <p role="status" className="text-xs text-muted-foreground">
-            Could not load event subscriptions. Reload the page to try again.
+            Couldn't load event subscriptions. Reload the page to try again.
           </p>
         ) : null}
         {runtime.bindings.length === 0 &&
@@ -106,7 +107,9 @@ export function PlaygroundEventsPane() {
             {runtime.feed.error}
           </p>
         ) : null}
-        <BackgroundRules projectId={runtime.projectId} />
+        {(!runtime.hosted || runtime.accessScope === "project") && (
+          <BackgroundRules projectId={runtime.projectId} hosted={runtime.hosted} />
+        )}
       </div>
       {runtime.bindings.length > 0 ? (
         <p className="border-t p-3 text-[11px] text-muted-foreground">
@@ -114,13 +117,13 @@ export function PlaygroundEventsPane() {
           the agent is busy are skipped.
         </p>
       ) : null}
-      {adding ? (
+      {runtime.enabled && adding ? (
         <AddPlaygroundEvent
           runtime={runtime}
           onClose={() => setAdding(false)}
         />
       ) : null}
-      {selected ? (
+      {runtime.enabled && selected ? (
         <BindingDialog
           key={`${selected.binding.id}:${selected.mode}`}
           {...selected}
@@ -252,10 +255,18 @@ function BindingDialog({
   );
 }
 
-function BackgroundRules({ projectId }: { projectId: string | null }) {
+function BackgroundRules({
+  projectId,
+  hosted,
+}: {
+  projectId: string | null;
+  hosted: boolean;
+}) {
   const { isAuthenticated } = useConvexAuth();
   const { user } = useAuth();
-  const isMember = isAuthenticated && !!user;
+  const signedIn = isAuthenticated && !!user;
+  const { data: access } = useEventsAccess(!hosted && signedIn ? projectId : null);
+  const isMember = signedIn && (hosted || access?.scope === "project");
   const legacy = useCurrentSearchParam("background") === "1";
   const triggerId = useCurrentSearchParam("triggerId");
   const { data: rows, error } = useSoftQuery<EventTriggerRow[]>(
@@ -263,7 +274,7 @@ function BackgroundRules({ projectId }: { projectId: string | null }) {
     projectId && isMember ? { projectId } : "skip",
   );
   const [open, setOpen] = useState(legacy);
-  if (error || (!rows?.length && !legacy)) return null;
+  if (!isMember || error || (!rows?.length && !legacy)) return null;
   return (
     <>
       <Button

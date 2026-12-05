@@ -71,6 +71,8 @@ export const COVERED: Readonly<Record<string, string>> = {};
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "eventSubscriptions:access":
+    "Gates the signed-in Events UI and supplies the allowlist for its inbox token; Events operations enforce access independently",
   "harnessApprovalCancellation:stoppedTurnBlocksSend":
     "Shows the signed-in owner whether they can send from a stopped Playground chat; the execution endpoint enforces its own admission",
   "chatSessions:recordBrowserArtifacts":

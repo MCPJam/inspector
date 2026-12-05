@@ -14,6 +14,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import type { EventsAccess } from "@/shared/events-api";
 import { getFunctionName, type FunctionReference } from "convex/server";
 
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
@@ -22,6 +23,8 @@ const mockLoadEventsCatalog = vi.fn();
 const mockFetchViewerToken = vi.fn();
 const mockFetchSlotState = vi.fn();
 const mutations = new Map<unknown, ReturnType<typeof vi.fn>>();
+const queryNames = new Set<string>();
+let access: EventsAccess | Error | null;
 let hostedRows: unknown[] | Error | undefined = [];
 
 vi.mock("@/lib/apis/mcp-events-api", async (importOriginal) => ({
@@ -69,11 +72,14 @@ vi.mock("convex/react", () => ({
     if (hostedRows instanceof Error) throw hostedRows;
     return hostedRows;
   },
-  useQueries: (queries: { result?: { query: FunctionReference<"query"> } }) =>
-    queries.result &&
-    getFunctionName(queries.result.query) === "eventSubscriptions:list"
-      ? { result: hostedRows }
-      : {},
+  useQueries: (queries: { result?: { query: FunctionReference<"query"> } }) => {
+    if (!queries.result) return {};
+    const name = getFunctionName(queries.result.query);
+    queryNames.add(name);
+    if (name === "eventSubscriptions:access") return { result: access };
+    if (name === "eventSubscriptions:list") return { result: hostedRows };
+    return {};
+  },
   useMutation: (ref: unknown) => {
     if (!mutations.has(ref))
       mutations.set(ref, vi.fn().mockResolvedValue(hostedRow));
@@ -189,6 +195,8 @@ describe("EventsTab (hosted)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mutations.clear();
+    queryNames.clear();
+    access = { scope: "project" };
     FakeEventSource.instances = [];
     Object.assign(globalThis, { EventSource: FakeEventSource });
     hostedRows = [hostedRow];
@@ -207,6 +215,29 @@ describe("EventsTab (hosted)", () => {
       .mockReset()
       .mockResolvedValueOnce(viewerToken("tok_1"))
       .mockResolvedValueOnce(viewerToken("tok_2"));
+  });
+
+  it("does not load Events without a project grant", () => {
+    access = null;
+    const { container } = render(
+      <EventsTab
+        serverConfig={serverConfig()}
+        serverName="github"
+        projectId="proj_1"
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    expect(queryNames.has("eventSubscriptions:list")).toBe(false);
+    expect(mockLoadEventsCatalog).not.toHaveBeenCalled();
+    expect(mockFetchViewerToken).not.toHaveBeenCalled();
+  });
+
+  it("contains an access query failure without loading the registry", () => {
+    access = new Error("Could not find public function");
+    render(<EventsTab serverName="github" projectId="proj_1" />);
+    expect(screen.getByText(/couldn't load event subscriptions/i)).toBeVisible();
+    expect(queryNames.has("eventSubscriptions:list")).toBe(false);
+    expect(mockFetchViewerToken).not.toHaveBeenCalled();
   });
 
   it("keeps the catalog open when the subscription list is refused", async () => {
@@ -295,7 +326,8 @@ describe("EventsTab (hosted)", () => {
     );
   });
 
-  it("creates hosted subscriptions in the Convex registry", async () => {
+  it("creates a guest subscription and reopens its stream with a fresh token", async () => {
+    access = { scope: "own", logicalSubscriptionIds: [hostedRow.logicalId] };
     render(
       <EventsTab
         serverConfig={serverConfig()}
@@ -306,6 +338,7 @@ describe("EventsTab (hosted)", () => {
 
     // The registry row for this server renders, labelled with its client.
     await screen.findByTestId("events-activity");
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     await openWorkspaceView("Subscriptions");
     const card = await screen.findByTestId("subscription-sub_convex_1");
     expect(within(card).getByTestId("subscription-host")).toHaveTextContent(
@@ -342,6 +375,9 @@ describe("EventsTab (hosted)", () => {
       descriptor: { hash: "descriptor-hash", delivery: ["poll", "webhook"] },
       protocolVersion: "2026-07-28",
     });
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
+    expect(FakeEventSource.instances[1]?.url).toContain("token=tok_2");
+    expect(FakeEventSource.instances[0]?.closed).toBe(true);
   });
 
   it("subscribes as MCPJam (built-in) even when a client is active", async () => {

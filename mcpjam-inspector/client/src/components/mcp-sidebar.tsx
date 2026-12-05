@@ -34,6 +34,7 @@ import {
   EVENTS_FEATURE_FLAG,
   useEventsEnabledState,
 } from "@/hooks/useEventsEnabled";
+import { useEventsAccess } from "@/hooks/use-events-access";
 import { track } from "@/lib/analytics";
 
 import { NavMain } from "@/components/sidebar/nav-main";
@@ -525,7 +526,13 @@ export function MCPSidebar({
   const unifiedSessionsEnabled = useFeatureFlagEnabled(
     "unified-sessions-enabled",
   );
-  const eventsEnabled = useEventsEnabledState();
+  const eventsFlag = useEventsEnabledState();
+  const { data: eventsAccess, error: eventsAccessError } = useEventsAccess(
+    eventsFlag && HOSTED_MODE ? projects[activeProjectId]?.sharedProjectId : null,
+  );
+  const eventsEnabled =
+    eventsFlag === true &&
+    (!HOSTED_MODE || !!eventsAccess || !!eventsAccessError);
   const webmcpInspectorEnabled = useWebmcpInspectorEnabledState();
   const { isAuthenticated, isLoading: isConvexAuthLoading } = useConvexAuth();
   const projectEnvironmentsEnabled = useProjectEnvironmentsVisible(useIsMemberActor());
