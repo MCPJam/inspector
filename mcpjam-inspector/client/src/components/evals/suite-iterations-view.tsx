@@ -228,6 +228,7 @@ export interface SuiteNavigation {
       compareToRunId?: string;
       comparison?: boolean;
       testCaseId?: string;
+      view?: "review";
     },
   ) => void;
   toTestDetail: (suiteId: string, testId: string, iteration?: string) => void;
@@ -2544,6 +2545,10 @@ export function SuiteIterationsView({
                       (rerunningSuiteId ? "A run is already starting." : null),
                   }}
                   run={selectedRunDetails}
+                  view={route.type === "run-detail" ? route.view : undefined}
+                  onViewChange={(view) =>
+                    navigation.toRunDetail(suite._id, selectedRunDetails._id, undefined, { view })
+                  }
                   onCancelRun={onCancelRun}
                   cancellingRunId={cancellingRunId}
                   hostNamesById={hostNamesById}

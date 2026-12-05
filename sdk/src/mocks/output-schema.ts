@@ -1,5 +1,7 @@
+import type { Tool } from "@modelcontextprotocol/server";
 import { DialectAwareJsonSchemaValidator } from "../mcp-client-manager/dialect-aware-json-schema-validator.js";
 import type { MockDefinition } from "./definition-types.js";
+import { resolveMockTools } from "./resolve-tools.js";
 import type { MockIssue } from "./validate-definition.js";
 
 /**
@@ -127,19 +129,30 @@ function hasPlaceholder(value: unknown): boolean {
 /**
  * Output-schema problems in a definition: a schema that does not compile (an
  * MCP client refuses to call such a tool), and saved results that break the
- * output schema their own entry declares. A result whose `structuredContent`
- * holds `{{input.x}}` is skipped here: its values are known only when a call
- * fills them, and the runtime checks the filled result then. A schema this
- * validator cannot read still needs `structuredContent` to be present. An
- * error result is exempt. A tool that keeps the real server's schema is
- * checked at call time too, since that schema is not in the definition.
+ * tool's output schema. That is the schema the entry declares, or, given
+ * `realTools`, the real tool's schema as a client sees it, so a tool that
+ * keeps the real server's schema is checked at save too and not first at a
+ * call. A real schema that does not compile is the real server's to fix and is
+ * left to the call. A result whose `structuredContent` holds `{{input.x}}` is
+ * skipped here: its values are known only when a call fills them, and the
+ * runtime checks the filled result then. A schema this validator cannot read
+ * still needs `structuredContent` to be present. An error result is exempt.
  */
-export function checkSavedOutputs(definition: MockDefinition): MockIssue[] {
+export function checkSavedOutputs(
+  definition: MockDefinition,
+  realTools?: Tool[],
+): MockIssue[] {
   const issues: MockIssue[] = [];
+  const listed = realTools ? resolveMockTools(definition, realTools).tools : [];
   for (const [name, tool] of Object.entries(definition.tools ?? {})) {
-    if (!isSchemaObject(tool.outputSchema)) continue;
+    const declared = isSchemaObject(tool.outputSchema);
+    const outputSchema = declared
+      ? tool.outputSchema
+      : listed.find((t) => t.name === name)?.outputSchema;
+    if (!isSchemaObject(outputSchema)) continue;
     // One compile per tool, whatever its answer.
-    const compiled = compileOutputSchema(tool.outputSchema);
+    const compiled = compileOutputSchema(outputSchema);
+    if (compiled.status === "broken" && !declared) continue;
     if (compiled.status === "broken") {
       const path = `tools.${name}.outputSchema`;
       issues.push({
