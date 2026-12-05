@@ -17,6 +17,9 @@ import * as errorReporting from "@/lib/error-reporting";
 import userEvent from "@testing-library/user-event";
 import { executeInspectorCommand } from "@/lib/inspector-command-handlers";
 import { readSurfaceSnapshot } from "@/lib/webmcp/surface-snapshot-registry";
+import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
+import { DbUserReadyProvider } from "@/contexts/db-user-ready-context";
+import type { OrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
 import type {
   InspectorCommand,
   InspectorCommandResponse,
@@ -47,6 +50,9 @@ const mocks = vi.hoisted(() => ({
   isDirectGuest: false,
   isAuthenticated: true,
   useQuery: vi.fn(),
+  billingStatus: undefined as
+    | Pick<OrganizationBillingStatus, "pricingVersion" | "catalogPlanId">
+    | undefined,
   evalIterationQuota: undefined as
     | {
         used: number;
@@ -445,10 +451,13 @@ describe("EvaluateTab", () => {
     // value. Specs that care about the redesign flag opt in explicitly.
     mocks.evaluateFlag.enabled = undefined;
     mocks.evalIterationQuota = undefined;
+    mocks.billingStatus = { pricingVersion: "v1" };
     mocks.getEffectiveSuiteServers.mockImplementation(() => []);
     mocks.useQuery.mockImplementation((name: unknown) => {
       if (name === "billing:getEvalIterationQuota")
         return mocks.evalIterationQuota;
+      if (name === "billing:getOrganizationBillingStatus")
+        return mocks.billingStatus;
       return undefined;
     });
     mocks.route.current = { type: "suite-overview", suiteId: "suite-a" };
@@ -1280,7 +1289,7 @@ describe("EvaluateTab", () => {
     expect(mocks.handleRerun).not.toHaveBeenCalled();
   });
 
-  it("passes eval iteration limit disabled state into the suite view", () => {
+  it("offers upgrade options while the eval iteration limit blocks launches", async () => {
     mocks.evalIterationQuota = {
       used: 25,
       allowed: 25,
@@ -1288,15 +1297,70 @@ describe("EvaluateTab", () => {
       windowKind: "day",
     };
 
-    render(<EvaluateTab projectId="ws-1" />);
+    render(<EvaluateTab projectId="ws-1" />, {
+      wrapper: ({ children }) => (
+        <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>
+      ),
+    });
 
-    expect(screen.queryByText(/eval iterations/i)).not.toBeInTheDocument();
     expect(mocks.suiteIterationsView.mock.calls.at(-1)?.[0]).toMatchObject({
       evalRunsDisabledReason: expect.stringMatching(
         /^Eval iteration limit reached\. Resets /,
       ),
     });
+    await userEvent.click(
+      screen.getByRole("button", { name: "See upgrade options" }),
+    );
+    expect(usePlanLimitDialogStore.getState().limit).toMatchObject({
+      kind: "evalIterations",
+      organizationId: "org-1",
+      origin: "evals",
+      ...mocks.evalIterationQuota,
+    });
+    expect(mocks.handleRerun).not.toHaveBeenCalled();
+    usePlanLimitDialogStore.getState().close();
   });
+
+  it("hides upgrade options while eval iterations are available", () => {
+    mocks.evalIterationQuota = {
+      used: 24,
+      allowed: 25,
+      resetsAt: Date.UTC(2026, 5, 2),
+      windowKind: "day",
+    };
+    render(<EvaluateTab projectId="ws-1" />);
+
+    expect(screen.queryByRole("button", { name: "See upgrade options" })).toBeNull();
+  });
+
+  it.each([
+    { label: "V2 pricing", billingStatus: { pricingVersion: "v2" as const } },
+    { label: "a catalog ID alone", billingStatus: { catalogPlanId: "free_v2" } },
+    { label: "unknown pricing", billingStatus: {} },
+    { label: "missing billing status", billingStatus: undefined },
+  ])(
+    "keeps a reported quota blocker without offering the legacy dialog for $label",
+    ({ billingStatus }) => {
+      mocks.billingStatus = billingStatus;
+      mocks.evalIterationQuota = {
+        used: 25,
+        allowed: 25,
+        resetsAt: Date.UTC(2026, 5, 2),
+        windowKind: "day",
+      };
+
+      render(<EvaluateTab projectId="ws-1" />, {
+        wrapper: ({ children }) => (
+          <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>
+        ),
+      });
+
+      expect(mocks.suiteIterationsView.mock.calls.at(-1)?.[0]).toMatchObject({
+        evalRunsDisabledReason: expect.stringMatching(/^Eval iteration limit reached/),
+      });
+      expect(screen.queryByRole("button", { name: "See upgrade options" })).toBeNull();
+    },
+  );
 
   it("fetches eval iteration quota for guest org sessions", () => {
     mocks.isAuthenticated = false;
