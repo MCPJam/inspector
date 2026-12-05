@@ -97,11 +97,21 @@ export function createFakeResponsesServer({
       }
 
       const stepIndex = Math.min(turn, script.length - 1);
-      const step = script[stepIndex] ?? { text: "done" };
+      let step = script[stepIndex] ?? { text: "done" };
+      if (step.holdUnlessUserInput) {
+        const input = parsed?.input ?? [];
+        const received = input.filter((item) => item.role === "user")
+          .flatMap((item) => item.content ?? [])
+          .filter((part) => part.text === step.holdUnlessUserInput);
+        if (received.length !== 1) return;
+        step = { text: step.text };
+      }
       turn += 1;
       const declared = new Set(
         (parsed?.tools ?? [])
-          .map((tool) => tool?.name ?? tool?.function?.name ?? tool?.type)
+          .flatMap((tool) => tool.type === "namespace"
+            ? (tool.tools ?? []).map(({ name }) => tool.name + "." + name)
+            : [tool.name ?? tool.function?.name ?? tool.type])
           .filter(Boolean)
       );
       // BOTH call arrays. Validating only `functionCalls` let a scripted
@@ -111,7 +121,7 @@ export function createFakeResponsesServer({
         ...(step.functionCalls ?? []),
         ...(step.customToolCalls ?? []),
       ]
-        .map((call) => call.name)
+        .map((call) => call.namespace ? call.namespace + "." + call.name : call.name)
         .filter((name) => !declared.has(name));
       if (strictToolNames && missing.length) {
         res.writeHead(400, { "content-type": "application/json" });
@@ -150,6 +160,7 @@ export function createFakeResponsesServer({
       return `http://${host}:${address.port}`;
     },
     async close() {
+      server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     },
   };
@@ -310,6 +321,7 @@ function streamStep(res, step, turn) {
       type: "function_call",
       status: "in_progress",
       name: call.name,
+      ...(call.namespace ? { namespace: call.namespace } : {}),
       call_id: call.callId ?? `call_fake_${turn}_${callIndex}`,
       arguments: "",
     };

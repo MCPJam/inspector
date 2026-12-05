@@ -72,7 +72,7 @@ import { startLocalHarnessMcpPlane } from "./local/mcp-plane.js";
 import { endParkIfWaiting, type ParkedLocalSession } from "./local/approval-park.js";
 import { bridgeGenerationOf, keptLocalRuntimeTurn, type KeptRuntimeTurn } from "./local/kept-runtime.js";
 import { getManagerConnections } from "../mcp-connections.js";
-import { harnessToolOutputError, toToolResultOutput } from "./tool-result-output.js";
+import { claudeNativeMcpContentResult, harnessToolOutputError, toToolResultOutput } from "./tool-result-output.js";
 import { coerceToolInput } from "./tool-input.js";
 import { sessionProxyInputs, toolCatalogVersion, type HarnessSessionTurn } from "./session-mcp-config.js";
 import { startHarnessSessionGrant } from "./session-grant.js";
@@ -4438,11 +4438,16 @@ export async function runHarnessTurn(
             // `blockedByPolicy` outcome, never `failed`). It stays in the
             // transcript below, because the model did see the refusal.
             if (!policyBlock) {
+              const appResult = rawNativeResult === undefined && meta.serverId &&
+                !hasRawHostExecuted && !isError && nativeMcpDelivery &&
+                harnessAdapter.id === "claude-code"
+                ? claudeNativeMcpContentResult(output)
+                : rawNativeResult;
               await onToolResult?.({
                 toolCallId,
                 toolName: meta.toolName,
                 output,
-                ...(rawNativeResult !== undefined ? { rawResult: rawNativeResult } : {}),
+                ...(appResult !== undefined ? { rawResult: appResult } : {}),
                 isError,
                 stepIndex,
                 promptIndex,
@@ -5628,6 +5633,24 @@ export async function runHarnessTurn(
         ))
       ) {
         await releaseHarnessLease?.();
+      }
+    }
+    // Swarm owns transcript persistence for inline turns. Return observed
+    // evidence even if the turn ended before it could checkpoint a session.
+    if (
+      streamSink === "none" &&
+      sourceType === "swarm" &&
+      driver &&
+      (aborted || turnErrored) &&
+      !capturedTurnTrace
+    ) {
+      flushInterruptedSegment?.();
+      if (capturedSpans.length > 0 || messageHistory.length > messages.length) {
+        driver.usage ??= usage;
+        capturedTurnTrace = {
+          ...driver.buildPersistedTrace(),
+          finishReason: turnErrored ? "error" : "interrupted",
+        };
       }
     }
     // A kept runtime whose turn did not commit is not the one the lane names.
