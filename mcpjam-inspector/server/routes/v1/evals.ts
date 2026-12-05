@@ -13,6 +13,8 @@ import {
   mintCaseId,
   evalAuthoringDraftSchema,
   authoringDraftCheckReason,
+  parseCreditRecovery,
+  type CreditRecovery,
 } from "@mcpjam/sdk/contract";
 import {
   suiteJudgeSettingsSchema,
@@ -76,7 +78,10 @@ import {
   type RunCompareBaseline,
 } from "./eval-compare-projection.js";
 import { isRequiredRole } from "@mcpjam/sdk/predicates";
-import { type RequestedModelSelection } from "@mcpjam/sdk";
+import {
+  parseResumeSelection,
+  type RequestedModelSelection,
+} from "@mcpjam/sdk";
 import {
   ADVANCED_CONFIG_REASONING_EFFORT_MESSAGE,
   computedModelId,
@@ -172,6 +177,7 @@ import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-
 import { shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
 import { rerunPreviewRefusal } from "../../services/evals/rerun-refusal.js";
+import { resumeSourceNotFoundError } from "../../services/evals/resume-refusal.js";
 import {
   applyHostConformanceKnobs,
   applyHostParamMirroring,
@@ -1667,6 +1673,115 @@ export async function fetchSuiteRunServerSelection(
 type RunDoc = Record<string, any>;
 type IterationDoc = Record<string, any>;
 
+/** A run in the path's project, read with the caller's token. */
+async function readSourceRun(
+  convexAuthToken: string,
+  projectId: string,
+  runId: string,
+): Promise<RunDoc> {
+  let sourceRun: RunDoc | null;
+  try {
+    sourceRun = await createConvexClient(convexAuthToken).query(
+      "testSuites:getTestSuiteRun" as any,
+      { runId },
+    );
+  } catch (error) {
+    throw translateConvexReadError(
+      error,
+      scopedEvalReadOptions("Eval run not found"),
+    );
+  }
+  requireProjectMatch(sourceRun, projectId, "Eval run");
+  return sourceRun!;
+}
+
+/**
+ * The run a resume names, read like any source run but answered with the
+ * backend's non-disclosing `RESUME_SOURCE_NOT_FOUND` when it is missing, not
+ * the caller's, or from another suite.
+ */
+async function readResumeSourceRun(
+  convexAuthToken: string,
+  projectId: string,
+  suiteId: string,
+  runId: string,
+): Promise<RunDoc> {
+  const sourceRun = await readSourceRun(convexAuthToken, projectId, runId).catch(
+    (error: unknown) => {
+      throw error instanceof WebRouteError && error.status === 404
+        ? resumeSourceNotFoundError()
+        : error;
+    },
+  );
+  if (String(sourceRun.suiteId) !== suiteId) throw resumeSourceNotFoundError();
+  return sourceRun;
+}
+
+/**
+ * The target a resume that names none runs on, picked the way the backend's
+ * `resumeTargetOf` picks it: the source run's environment, launched like an
+ * ephemeral one when the suite no longer lists it, or the source run's host
+ * while it is one of several still attached or the source launch named it.
+ * A host run whose host the suite no longer runs on is refused. This route
+ * connects the run's servers before the backend sees the launch, so it has to
+ * agree.
+ */
+function resumeTargetFor(
+  suite: SuiteDoc,
+  sourceRun: RunDoc,
+): {
+  environmentId?: string;
+  ephemeralEnvironment?: true;
+  namedHostId?: string;
+} {
+  const environmentId = sourceRun.configSnapshot?.environmentRef?.environmentId;
+  if (environmentId) {
+    return suiteEnvironmentIds(suite).includes(String(environmentId))
+      ? { environmentId: String(environmentId) }
+      : { environmentId: String(environmentId), ephemeralEnvironment: true };
+  }
+  const hostId = sourceRun.namedHostId;
+  const environmentIds = suiteEnvironmentIds(suite);
+  if (!hostId) {
+    // A legacy or default-host run. Ordinary selection would pick an
+    // environment attached since the stop, the same move the host branch
+    // below refuses.
+    if (environmentIds.length > 0) {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        `Run ${sourceRun._id} ran on the suite's default host, and this suite now runs on its environments. Detach the suite's environments to resume there, or name environmentId or namedHostId to resume on another target.`,
+        { reason: "RESUME_HOST_UNAVAILABLE", environmentIds },
+      );
+    }
+    return {};
+  }
+  const hostIds: string[] = Array.isArray(suite.hostAttachments)
+    ? suite.hostAttachments.map((host: { namedHostId: unknown }) =>
+        String(host.namedHostId),
+      )
+    : [];
+  // With its host detached, or an environment attached since the stop, the
+  // fallback below would launch on another host's or environment's servers.
+  // Refuse before anything is prepared rather than continue the run elsewhere.
+  if (!hostIds.includes(String(hostId)) || environmentIds.length > 0) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      `Run ${sourceRun._id} ran on host ${hostId}, which this suite no longer runs on. Reattach that host (and detach the suite's environments) to resume there, or name environmentId or namedHostId to resume on another target.`,
+      {
+        reason: "RESUME_HOST_UNAVAILABLE",
+        namedHostId: String(hostId),
+        hostIds,
+        environmentIds,
+      },
+    );
+  }
+  return hostIds.length > 1 || sourceRun.namedHostRequested === true
+    ? { namedHostId: String(hostId) }
+    : {};
+}
+
 /**
  * Which project environment a run actually executed against, read from the
  * IMMUTABLE snapshot the run was stamped with — not from the suite's current
@@ -1826,6 +1941,12 @@ function toRunJudgesDto(run: RunDoc) {
   };
 }
 
+/** The validated `creditRecovery` field for a run DTO, or nothing. */
+function creditRecoveryProjection(value: unknown) {
+  const recovery = parseCreditRecovery(value);
+  return recovery ? { creditRecovery: recovery } : {};
+}
+
 /**
  * NO RUN-LEVEL `cost` BLOCK HERE, deliberately.
  *
@@ -1916,6 +2037,15 @@ function toRunDto(run: RunDoc) {
       : {}),
     ...(run.rerunScope === "failed_cases"
       ? { rerunScope: run.rerunScope as "failed_cases" }
+      : {}),
+    // The recovery a credit stop recorded on the run, so a reader gets the step
+    // without walking iterations. Re-parsed, not forwarded raw: a stored value
+    // that is malformed or carries an off-origin URL is dropped, never emitted.
+    ...creditRecoveryProjection(run.creditRecovery),
+    // The exact cases a resume of this terminal run would launch, so a
+    // preview of "what the resume reruns" is the backend's own selection.
+    ...(parseResumeSelection(run.resumeSelection)
+      ? { resumeSelection: parseResumeSelection(run.resumeSelection) }
       : {}),
     ...(typeof run.effectiveModelId === "string"
       ? { effectiveModelId: run.effectiveModelId }
@@ -4698,11 +4828,23 @@ function describeRunGroupTarget(target: {
 function describeLaunchFailure(error: unknown): {
   code: string;
   message: string;
+  recovery?: CreditRecovery;
+  idempotentReplay?: boolean;
 } {
   if (error instanceof WebRouteError) {
+    // A credit refusal's one next step rides on the entry, re-parsed so only a
+    // well-formed, on-origin recovery is echoed. Without it a fan-out target
+    // refused for credits reads like any other failure, and the caller cannot
+    // tell it apart from a fault.
+    const recovery = parseCreditRecovery(error.details?.recovery);
+    const idempotentReplay = error.details?.idempotentReplay;
     return {
       code: String(error.code ?? ErrorCode.INTERNAL_ERROR),
       message: error.message.slice(0, 500),
+      ...(recovery ? { recovery } : {}),
+      // Whether this target's key was already refused, so the caller can
+      // tell its own replay apart from a first refusal.
+      ...(typeof idempotentReplay === "boolean" ? { idempotentReplay } : {}),
     };
   }
   return {
@@ -4757,6 +4899,37 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
   // hit Convex's JWT-only surfaces, where an `sk_` API key is useless —
   // same swap `runEphemeralConnection` does for the synchronous routes.
   const convexAuthToken = await getConvexBearerForRequest(c);
+
+  // A resume that names no target runs where the stopped run ran. Picked from
+  // the source run so this route neither refuses a multi-environment suite nor
+  // connects, and sends, an attachment the stopped run never used.
+  if (
+    body.resumeFromRunId &&
+    body.suiteId &&
+    !body.environmentId &&
+    !body.namedHostId &&
+    !body.serverIds?.length &&
+    !body.hosts?.length &&
+    body.ephemeralEnvironment !== true
+  ) {
+    Object.assign(
+      body,
+      resumeTargetFor(
+        await readSuiteInProject(
+          convexAuthToken,
+          projectId,
+          body.suiteId,
+          "preflight",
+        ),
+        await readResumeSourceRun(
+          convexAuthToken,
+          projectId,
+          body.suiteId,
+          body.resumeFromRunId,
+        ),
+      ),
+    );
+  }
 
   const { suite, environmentId, environmentLaunch, serverIds, serverNames } =
     await resolveLaunchServers({
@@ -4995,14 +5168,10 @@ const createEvalRunGroupSchema = z
  * target that already started dedupes at the run level instead of launching a
  * second paid run — and the rebuilt receipt names the original run ids.
  *
- * An UNKEYED launch gets a random id, which is the honest answer: a request
- * with no replay identity has no replay semantics to offer.
+ * An unkeyed launch is given a random key first, which the receipt returns,
+ * so its refused targets can be replayed the same way.
  */
-function deriveRunGroupId(
-  suiteId: string,
-  idempotencyKey: string | undefined,
-): string {
-  if (!idempotencyKey) return randomUUID();
+function deriveRunGroupId(suiteId: string, idempotencyKey: string): string {
   return createHash("sha256")
     .update(`eval-run-group:${suiteId}:${idempotencyKey}`)
     .digest("hex")
@@ -5248,7 +5417,10 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     );
   }
 
-  const runGroupId = deriveRunGroupId(body.suiteId, body.idempotencyKey);
+  // Keyed even when the caller sent no key, so replaying the launch with the
+  // receipt's key starts only the targets that did not start the first time.
+  const groupKey = body.idempotencyKey ?? randomUUID();
+  const runGroupId = deriveRunGroupId(body.suiteId, groupKey);
   const callerContext = callerContextFromHono(c);
   const xaaIssuer = resolveXaaIssuer(c, HOSTED_MODE);
   // Read ONCE for the whole group: every sibling of a fan-out was launched by
@@ -5306,14 +5478,10 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
           // RUN level against the run the first attempt created, instead of
           // every sibling colliding on one key (which would return target 1's
           // run for every target) or sharing none (which would double-launch).
-          ...(body.idempotencyKey
-            ? {
-                idempotencyKey: deriveItemIdempotencyKey(
-                  `eval-run-group:${runGroupId}`,
-                  target.environmentId ?? target.namedHostId ?? "",
-                ),
-              }
-            : {}),
+          idempotencyKey: deriveItemIdempotencyKey(
+            `eval-run-group:${runGroupId}`,
+            target.environmentId ?? target.namedHostId ?? "",
+          ),
         },
         // A group launches persisted suites only — there are no inline tests to
         // upsert, so every target is a rerun.
@@ -5373,6 +5541,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     {
       runGroupId,
       suiteId: body.suiteId,
+      idempotencyKey: groupKey,
       // DISCRIMINATED, not an optional-field soup: a caller decides severity
       // from one field instead of comparing counts and guessing.
       outcome:
@@ -6112,19 +6281,8 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
   const refusal = rerunPreviewRefusal(preview);
   if (refusal) throw refusal;
 
-  let sourceRun: RunDoc | null;
-  try {
-    sourceRun = await readClient.query("testSuites:getTestSuiteRun" as any, {
-      runId,
-    });
-  } catch (error) {
-    throw translateConvexReadError(
-      error,
-      scopedEvalReadOptions("Eval run not found"),
-    );
-  }
-  requireProjectMatch(sourceRun, projectId, "Eval run");
-  const suiteId = String(sourceRun!.suiteId);
+  const sourceRun = await readSourceRun(token, projectId, runId);
+  const suiteId = String(sourceRun.suiteId);
 
   // The servers the SOURCE run executed against — the same derivation the
   // description-experiment arms use for their snapshot replays.
