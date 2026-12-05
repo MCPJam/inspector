@@ -139,4 +139,3 @@ describe("review operations", () => {
     expect(Object.keys(OPERATION_FEATURES).filter((name) => /accept|dismiss/.test(name) && OPERATION_FEATURES[name] === "session-review")).toEqual([]);
   });
 });
-

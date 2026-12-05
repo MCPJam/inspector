@@ -91,7 +91,7 @@ export function ClimbList({ projectId }: { projectId: string }) {
       <EmptyState
         icon={Mountain}
         title="No climbs yet"
-        description="Ask an agent to start one with the start_climb operation, or choose Climb from this run on a reviewed eval run."
+        description="Ask an agent to start one, or choose Climb from this run on a reviewed eval run."
       />
     );
   }

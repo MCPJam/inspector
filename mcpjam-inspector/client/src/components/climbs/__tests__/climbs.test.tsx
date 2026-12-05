@@ -111,7 +111,7 @@ describe("ClimbList", () => {
     data["climbs:listForProject"] = [];
     render(<ClimbList projectId="p1" />);
     expect(screen.getByText("No climbs yet")).toBeTruthy();
-    expect(screen.getByText(/start_climb/)).toBeTruthy();
+    expect(screen.getByText(/Ask an agent to start one/)).toBeTruthy();
   });
 
   it("lists climbs with server, rounds and best round", () => {
@@ -248,7 +248,7 @@ describe("ClimbPage", () => {
     old.unmount();
     data["climbs:get"] = { ...detail, rounds: [] };
     render(<ClimbPage climbId="c1" projectId="p1" />);
-    expect(screen.getByText(/submit_climb_round/)).toBeTruthy();
+    expect(screen.getByText(/submit this as the baseline round/)).toBeTruthy();
   });
 
   it("shows each move and the rule's reason for the selected round", () => {

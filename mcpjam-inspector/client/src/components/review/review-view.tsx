@@ -156,12 +156,12 @@ function ReviewBody({
     );
   const undoCard = (card: SortCard) =>
     card.decidedId
-      ? attempt("Couldn't undo the decision", "Try again.", () =>
+      ? attempt("Couldn't undo the decision", "Try undoing it again.", () =>
           undo({ findingId: card.decidedId ?? "" }),
         )
       : undefined;
   const createFinding = (title: string, noteIds: string[], fixIn: FixIn) =>
-    attempt("Couldn't add the finding", "Try again. Your notes are saved.", async () => {
+    attempt("Couldn't add the finding. Try adding it again.", "Your notes are saved.", async () => {
       const [findingId] = await propose({ ...run, findings: [{ title, noteIds }] });
       await decide({ findingId, decision: "accept", fixIn });
     });
@@ -211,7 +211,7 @@ function ReviewBody({
       <EmptyState
         icon={FileText}
         title="This run has no sessions to review"
-        description="Sessions appear here once the run has finished iterations with a recorded session. Open the Results tab to see what the run did."
+        description="Open the Results tab to see what the run did. Sessions appear here once the run has a recorded session."
         className="flex-1 py-16"
       />
     );

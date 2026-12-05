@@ -127,14 +127,14 @@ export function ClimbPage({
           icon={Mountain}
           className="py-8"
           title="Run the baseline on the mock first"
-          description="Run the suite once on a mock with no changes. From an agent, use submit_climb_round with kind baseline. Change rounds start after it."
+          description="Run the suite once on a mock with no changes. An agent can submit this as the baseline round. Change rounds start after it."
         />
       ) : changes.length === 0 ? (
         <EmptyState
           icon={Mountain}
           className="py-8"
           title="No rounds yet"
-          description="An agent adds a round with the submit_climb_round operation. It shows here once its run starts."
+          description="An agent adds a round. It shows here once its run starts."
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
