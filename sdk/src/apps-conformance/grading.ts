@@ -592,6 +592,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           // apps.mdx:269: a blob is base64-encoded. The MCP client checks it
           // with atob(), which lets missing padding and spaces through.
           if (
+            "blob" in content &&
             typeof content.blob === "string" &&
             !isStandardBase64(content.blob)
           ) {
