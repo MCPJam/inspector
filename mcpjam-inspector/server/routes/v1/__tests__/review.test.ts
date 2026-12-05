@@ -9,9 +9,15 @@ import { Hono } from "hono";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 
-const mocks = vi.hoisted(() => ({ guest: vi.fn(), query: vi.fn(), mutation: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  guest: vi.fn(),
+  query: vi.fn(),
+  mutation: vi.fn(),
+}));
 
-vi.mock("../../../services/guest-token.js", () => ({ validateGuestTokenDetailedAsync: mocks.guest }));
+vi.mock("../../../services/guest-token.js", () => ({
+  validateGuestTokenDetailedAsync: mocks.guest,
+}));
 vi.mock("convex/browser", () => ({
   ConvexHttpClient: vi.fn().mockImplementation(function () {
     return { setAuth: vi.fn(), query: mocks.query, mutation: mocks.mutation };
@@ -37,11 +43,15 @@ function request(method: string, path: string, body?: unknown) {
   app.route("/api/v1", v1Routes);
   return app.request(`https://inspector.test${path}`, {
     method,
-    headers: { "Content-Type": "application/json", Authorization: "Bearer tok" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer tok",
+    },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 }
-const json = async (response: Response | Promise<Response>) => (await (await response).json()) as Record<string, any>;
+const json = async (response: Response | Promise<Response>) =>
+  (await (await response).json()) as Record<string, any>;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -66,9 +76,14 @@ describe("review routes", () => {
   it("reads the review queue of a run", async () => {
     const queue = { total: 2, items: [{ sessionId: "s1" }] };
     queries["reviewQueue:getForRun"] = () => queue;
-    const response = await request("GET", `${BASE}/eval-runs/run1/review-queue`);
+    const response = await request(
+      "GET",
+      `${BASE}/eval-runs/run1/review-queue`,
+    );
     expect(await json(response)).toEqual(queue);
-    expect(calls(mocks.query, "reviewQueue:getForRun")).toEqual([{ runId: "run1" }]);
+    expect(calls(mocks.query, "reviewQueue:getForRun")).toEqual([
+      { runId: "run1", projectId: PROJECT },
+    ]);
   });
 
   it("lists notes by session or by run, and only this project's", async () => {
@@ -77,44 +92,74 @@ describe("review routes", () => {
       { _id: "n2", _creationTime: 1, projectId: OTHER, body: "b" },
     ];
     queries["sessionNotes:listForRun"] = () => [];
-    const bySession = await json(request("GET", `${BASE}/session-notes?session=s1`));
-    expect(bySession.notes).toEqual([{ id: "n1", projectId: PROJECT, body: "a" }]);
+    const bySession = await json(
+      request("GET", `${BASE}/session-notes?session=s1`),
+    );
+    expect(bySession.notes).toEqual([
+      { id: "n1", projectId: PROJECT, body: "a" },
+    ]);
     await request("GET", `${BASE}/session-notes?run=run1`);
-    expect(calls(mocks.query, "sessionNotes:listForRun")).toEqual([{ runKind: "eval", runId: "run1" }]);
+    expect(calls(mocks.query, "sessionNotes:listForRun")).toEqual([
+      { runKind: "eval", runId: "run1", projectId: PROJECT },
+    ]);
     expect((await request("GET", `${BASE}/session-notes`)).status).toBe(400);
-    expect((await request("GET", `${BASE}/session-notes?session=a&run=b`)).status).toBe(400);
+    expect(
+      (await request("GET", `${BASE}/session-notes?session=a&run=b`)).status,
+    ).toBe(400);
   });
 
   it("adds a note marked with the channel it came through", async () => {
     mutations["sessionNotes:add"] = () => "note1";
-    const body = { sessionId: "s1", anchor: { kind: "tool", toolName: "search" }, body: "Repeats the query." };
+    const body = {
+      sessionId: "s1",
+      anchor: { kind: "tool", toolName: "search" },
+      body: "Repeats the query.",
+    };
     const response = await request("POST", `${BASE}/session-notes`, body);
     expect(response.status).toBe(201);
     expect(await json(response)).toEqual({ id: "note1" });
-    expect(calls(mocks.mutation, "sessionNotes:add")).toEqual([{ ...body, viaClient: "rest" }]);
+    expect(calls(mocks.mutation, "sessionNotes:add")).toEqual([
+      { ...body, viaClient: "rest", projectId: PROJECT },
+    ]);
   });
 
   it("edits and removes a note as the channel it came through, and passes on a refusal", async () => {
     mutations["sessionNotes:update"] = () => null;
     mutations["sessionNotes:remove"] = () => null;
-    const edited = await request("PATCH", `${BASE}/session-notes/note1`, { body: "Repeats the same query." });
+    const edited = await request("PATCH", `${BASE}/session-notes/note1`, {
+      body: "Repeats the same query.",
+    });
     expect(edited.status).toBe(200);
     expect(await json(edited)).toEqual({ id: "note1", updated: true });
     expect(calls(mocks.mutation, "sessionNotes:update")).toEqual([
-      { noteId: "note1", body: "Repeats the same query.", viaClient: "rest", projectId: PROJECT },
+      {
+        noteId: "note1",
+        body: "Repeats the same query.",
+        viaClient: "rest",
+        projectId: PROJECT,
+      },
     ]);
     const removed = await request("DELETE", `${BASE}/session-notes/note1`);
     expect(await json(removed)).toEqual({ id: "note1", removed: true });
-    expect(calls(mocks.mutation, "sessionNotes:remove")).toEqual([{ noteId: "note1", viaClient: "rest", projectId: PROJECT }]);
+    expect(calls(mocks.mutation, "sessionNotes:remove")).toEqual([
+      { noteId: "note1", viaClient: "rest", projectId: PROJECT },
+    ]);
 
-    const refusal = "This note was written in the app, so it can be removed only there. Add a note that corrects it instead.";
+    const refusal =
+      "This note was written in the app, so it can be removed only there. Add a note that corrects it instead.";
     mutations["sessionNotes:remove"] = () => {
       throw new ConvexError(refusal);
     };
     const refused = await request("DELETE", `${BASE}/session-notes/note2`);
     expect(refused.status).toBeGreaterThanOrEqual(400);
     expect(JSON.stringify(await json(refused))).toContain("written in the app");
-    expect((await request("PATCH", `${BASE}/session-notes/note1`, { body: "x".repeat(2001) })).status).toBe(400);
+    expect(
+      (
+        await request("PATCH", `${BASE}/session-notes/note1`, {
+          body: "x".repeat(2001),
+        })
+      ).status,
+    ).toBe(400);
   });
 
   it("refuses a note with an unknown anchor or too long a body before calling the backend", async () => {
@@ -122,45 +167,82 @@ describe("review routes", () => {
       { sessionId: "s1", anchor: { kind: "line" }, body: "x" },
       { sessionId: "s1", anchor: { kind: "session" }, body: "x".repeat(2001) },
     ];
-    for (const body of bad) expect((await request("POST", `${BASE}/session-notes`, body)).status).toBe(400);
+    for (const body of bad)
+      expect(
+        (await request("POST", `${BASE}/session-notes`, body)).status,
+      ).toBe(400);
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
   it("proposes findings for the run as the channel they came through", async () => {
     mutations["reviewFindings:propose"] = () => ["f1"];
     const findings = [{ title: "Search ignores filters", sessionIds: ["s1"] }];
-    const response = await request("POST", `${BASE}/eval-runs/run1/review-findings`, { findings });
+    const response = await request(
+      "POST",
+      `${BASE}/eval-runs/run1/review-findings`,
+      { findings },
+    );
     expect(response.status).toBe(201);
     expect(await json(response)).toEqual({ findingIds: ["f1"] });
     expect(calls(mocks.mutation, "reviewFindings:propose")).toEqual([
-      { runKind: "eval", runId: "run1", findings, viaClient: "rest" },
+      {
+        runKind: "eval",
+        runId: "run1",
+        findings,
+        viaClient: "rest",
+        projectId: PROJECT,
+      },
     ]);
-    expect((await request("POST", `${BASE}/eval-runs/run1/review-findings`, { findings: [] })).status).toBe(400);
+    expect(
+      (
+        await request("POST", `${BASE}/eval-runs/run1/review-findings`, {
+          findings: [],
+        })
+      ).status,
+    ).toBe(400);
   });
 
   it("lists a run's findings and suggestions, or the project's accepted findings", async () => {
     queries["reviewFindings:listForRun"] = () => ({
       suggestions: [{ id: "sg1", title: "t" }],
-      findings: [{ _id: "f1", _creationTime: 1, projectId: PROJECT, title: "x" }],
+      findings: [
+        { _id: "f1", _creationTime: 1, projectId: PROJECT, title: "x" },
+      ],
     });
-    queries["reviewFindings:listAcceptedForProject"] = () => [{ _id: "f2", _creationTime: 1, title: "y", fixIn: "server" }];
-    expect(await json(request("GET", `${BASE}/review-findings?run=run1`))).toEqual({
+    queries["reviewFindings:listAcceptedForProject"] = () => [
+      { _id: "f2", _creationTime: 1, title: "y", fixIn: "server" },
+    ];
+    expect(
+      await json(request("GET", `${BASE}/review-findings?run=run1`)),
+    ).toEqual({
       suggestions: [{ id: "sg1", title: "t" }],
       findings: [{ id: "f1", projectId: PROJECT, title: "x" }],
     });
-    expect(await json(request("GET", `${BASE}/review-findings?status=accepted`))).toEqual({
+    expect(
+      await json(request("GET", `${BASE}/review-findings?status=accepted`)),
+    ).toEqual({
       findings: [{ id: "f2", title: "y", fixIn: "server" }],
     });
-    expect(calls(mocks.query, "reviewFindings:listAcceptedForProject")).toEqual([{ projectId: PROJECT }]);
+    expect(calls(mocks.query, "reviewFindings:listAcceptedForProject")).toEqual(
+      [{ projectId: PROJECT }],
+    );
     expect((await request("GET", `${BASE}/review-findings`)).status).toBe(400);
   });
 
   it("answers a turned-off flag with 403 and the backend's message", async () => {
     queries["reviewQueue:getForRun"] = () => {
-      throw new ConvexError({ code: "SESSION_REVIEW_FLAG_OFF", message: "Session review is off for this account." });
+      throw new ConvexError({
+        code: "SESSION_REVIEW_FLAG_OFF",
+        message: "Session review is off for this account.",
+      });
     };
-    const response = await request("GET", `${BASE}/eval-runs/run1/review-queue`);
+    const response = await request(
+      "GET",
+      `${BASE}/eval-runs/run1/review-queue`,
+    );
     expect(response.status).toBe(403);
-    expect(JSON.stringify(await json(response))).toContain("Session review is off for this account.");
+    expect(JSON.stringify(await json(response))).toContain(
+      "Session review is off for this account.",
+    );
   });
 });

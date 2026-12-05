@@ -11,7 +11,11 @@ import { resolveAgentSurface } from "../../utils/agent-attribution.js";
 import { readJsonObjectBody } from "./adapter.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
 import { v1Resource } from "./envelope.js";
-import { gatedReadError, gatedWriteError, publicDoc } from "./gated-feature-errors.js";
+import {
+  gatedReadError,
+  gatedWriteError,
+  publicDoc,
+} from "./gated-feature-errors.js";
 import {
   deleteNote,
   editNote,
@@ -32,9 +36,22 @@ const noteBody = z.strictObject({
   kind: z.enum(["note", "nothing_to_note"]).optional(),
   anchor: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("session") }),
-    z.strictObject({ kind: z.literal("turn"), turnId: text.optional(), promptIndex: index }),
-    z.strictObject({ kind: z.literal("tool"), toolCallId: text.optional(), toolName: text, promptIndex: index.optional() }),
-    z.strictObject({ kind: z.literal("missing"), promptIndex: index.optional(), expected: text }),
+    z.strictObject({
+      kind: z.literal("turn"),
+      turnId: text.optional(),
+      promptIndex: index,
+    }),
+    z.strictObject({
+      kind: z.literal("tool"),
+      toolCallId: text.optional(),
+      toolName: text,
+      promptIndex: index.optional(),
+    }),
+    z.strictObject({
+      kind: z.literal("missing"),
+      promptIndex: index.optional(),
+      expected: text,
+    }),
   ]),
   body: z.string().max(2000),
 });
@@ -47,13 +64,16 @@ const proposeBody = z.strictObject({
         definition: z.string().max(1000).optional(),
         noteIds: z.array(text).optional(),
         sessionIds: z.array(text).optional(),
-      })
+      }),
     )
     .min(1)
     .max(20),
 });
 const notesQuery = z.object({ session: text.optional(), run: text.optional() });
-const findingsQuery = z.object({ run: text.optional(), status: z.literal("accepted").optional() });
+const findingsQuery = z.object({
+  run: text.optional(),
+  status: z.literal("accepted").optional(),
+});
 
 function projectIdOf(c: Context): string {
   const projectId = c.req.param("projectId") ?? "";
@@ -73,9 +93,12 @@ const inProject = (projectId: string) => (row: Record<string, unknown>) =>
 
 // GET /v1/projects/:projectId/eval-runs/:runId/review-queue
 review.get("/projects/:projectId/eval-runs/:runId/review-queue", async (c) => {
-  projectIdOf(c);
+  const projectId = projectIdOf(c);
   try {
-    return v1Resource(c, await readQueue(c, c.req.param("runId") ?? ""));
+    return v1Resource(
+      c,
+      await readQueue(c, c.req.param("runId") ?? "", projectId),
+    );
   } catch (error) {
     throw gatedReadError(error, "Eval run", "v1.review");
   }
@@ -85,10 +108,22 @@ review.get("/projects/:projectId/eval-runs/:runId/review-queue", async (c) => {
 review.get("/projects/:projectId/session-notes", async (c) => {
   const projectId = projectIdOf(c);
   const query = parseWithSchema(notesQuery, c.req.query());
-  exactlyOne(query.session, query.run, "Give exactly one of `session` and `run`.");
+  exactlyOne(
+    query.session,
+    query.run,
+    "Give exactly one of `session` and `run`.",
+  );
   try {
-    const rows = await readNotes(c, query.session !== undefined ? { sessionId: query.session } : { runId: query.run! });
-    return v1Resource(c, { notes: rows.filter(inProject(projectId)).map(publicDoc) });
+    const rows = await readNotes(
+      c,
+      query.session !== undefined
+        ? { sessionId: query.session }
+        : { runId: query.run! },
+      projectId,
+    );
+    return v1Resource(c, {
+      notes: rows.filter(inProject(projectId)).map(publicDoc),
+    });
   } catch (error) {
     throw gatedReadError(error, "Session", "v1.review");
   }
@@ -96,10 +131,14 @@ review.get("/projects/:projectId/session-notes", async (c) => {
 
 // POST /v1/projects/:projectId/session-notes
 review.post("/projects/:projectId/session-notes", async (c) => {
-  projectIdOf(c);
+  const projectId = projectIdOf(c);
   const body = parseWithSchema(noteBody, await readJsonObjectBody(c));
   try {
-    const written = await writeNote(c, { ...body, viaClient: resolveAgentSurface(c) });
+    const written = await writeNote(c, {
+      ...body,
+      viaClient: resolveAgentSurface(c),
+      projectId,
+    });
     return v1Resource(c, { id: String(written) }, 201);
   } catch (error) {
     throw gatedWriteError(error, "Session note");
@@ -112,7 +151,12 @@ review.patch("/projects/:projectId/session-notes/:noteId", async (c) => {
   const body = parseWithSchema(noteEditBody, await readJsonObjectBody(c));
   const noteId = c.req.param("noteId") ?? "";
   try {
-    await editNote(c, { noteId, body: body.body, viaClient: resolveAgentSurface(c), projectId });
+    await editNote(c, {
+      noteId,
+      body: body.body,
+      viaClient: resolveAgentSurface(c),
+      projectId,
+    });
     return v1Resource(c, { id: noteId, updated: true });
   } catch (error) {
     throw gatedWriteError(error, "Session note");
@@ -124,7 +168,11 @@ review.delete("/projects/:projectId/session-notes/:noteId", async (c) => {
   const projectId = projectIdOf(c);
   const noteId = c.req.param("noteId") ?? "";
   try {
-    await deleteNote(c, { noteId, viaClient: resolveAgentSurface(c), projectId });
+    await deleteNote(c, {
+      noteId,
+      viaClient: resolveAgentSurface(c),
+      projectId,
+    });
     return v1Resource(c, { id: noteId, removed: true });
   } catch (error) {
     throw gatedWriteError(error, "Session note");
@@ -132,30 +180,45 @@ review.delete("/projects/:projectId/session-notes/:noteId", async (c) => {
 });
 
 // POST /v1/projects/:projectId/eval-runs/:runId/review-findings
-review.post("/projects/:projectId/eval-runs/:runId/review-findings", async (c) => {
-  projectIdOf(c);
-  const body = parseWithSchema(proposeBody, await readJsonObjectBody(c));
-  try {
-    const ids = await writeFindings(c, {
-      runId: c.req.param("runId") ?? "",
-      findings: body.findings,
-      viaClient: resolveAgentSurface(c),
-    });
-    return v1Resource(c, { findingIds: ids }, 201);
-  } catch (error) {
-    throw gatedWriteError(error, "Review finding");
-  }
-});
+review.post(
+  "/projects/:projectId/eval-runs/:runId/review-findings",
+  async (c) => {
+    const projectId = projectIdOf(c);
+    const body = parseWithSchema(proposeBody, await readJsonObjectBody(c));
+    try {
+      const ids = await writeFindings(c, {
+        runId: c.req.param("runId") ?? "",
+        findings: body.findings,
+        viaClient: resolveAgentSurface(c),
+        projectId,
+      });
+      return v1Resource(c, { findingIds: ids }, 201);
+    } catch (error) {
+      throw gatedWriteError(error, "Review finding");
+    }
+  },
+);
 
 // GET /v1/projects/:projectId/review-findings?run= or ?status=accepted
 review.get("/projects/:projectId/review-findings", async (c) => {
   const projectId = projectIdOf(c);
   const query = parseWithSchema(findingsQuery, c.req.query());
-  exactlyOne(query.run, query.status, "Give exactly one of `run` and `status=accepted`.");
+  exactlyOne(
+    query.run,
+    query.status,
+    "Give exactly one of `run` and `status=accepted`.",
+  );
   try {
     if (query.run !== undefined) {
-      const { suggestions, findings } = await readRunFindings(c, query.run);
-      return v1Resource(c, { suggestions, findings: findings.filter(inProject(projectId)).map(publicDoc) });
+      const { suggestions, findings } = await readRunFindings(
+        c,
+        query.run,
+        projectId,
+      );
+      return v1Resource(c, {
+        suggestions,
+        findings: findings.filter(inProject(projectId)).map(publicDoc),
+      });
     }
     const findings = await readAcceptedFindings(c, projectId);
     return v1Resource(c, { findings: findings.map(publicDoc) });

@@ -10,8 +10,18 @@ import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import { readJsonObjectBody } from "./adapter.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
 import { v1Resource } from "./envelope.js";
-import { gatedReadError, gatedWriteError, publicDoc } from "./gated-feature-errors.js";
-import { listClimbs, readClimb, startClimb, stopClimb, submitRound } from "./climb-io.js";
+import {
+  gatedReadError,
+  gatedWriteError,
+  publicDoc,
+} from "./gated-feature-errors.js";
+import {
+  listClimbs,
+  readClimb,
+  startClimb,
+  stopClimb,
+  submitRound,
+} from "./climb-io.js";
 
 const climbs = new Hono();
 
@@ -24,7 +34,7 @@ const startBody = z.strictObject({
       z.strictObject({
         kind: z.enum(["pass_rate", "goal", "finding", "tokens", "tool_calls"]),
         findingId: text.optional(),
-      })
+      }),
     )
     .optional(),
 });
@@ -51,16 +61,22 @@ async function climbOf(c: Context, projectId: string) {
   } catch (error) {
     throw gatedReadError(error, "Climb", "v1.climbs");
   }
-  if (read.climb.projectId !== projectId) throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Climb not found");
+  if (read.climb.projectId !== projectId)
+    throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Climb not found");
   return read;
 }
 
 // POST /v1/projects/:projectId/climbs
 climbs.post("/projects/:projectId/climbs", async (c) => {
-  projectIdOf(c);
+  const projectId = projectIdOf(c);
   const body = parseWithSchema(startBody, await readJsonObjectBody(c));
   try {
-    const id = await startClimb(c, { baselineRunId: body.runId, serverId: body.serverId, targets: body.targets });
+    const id = await startClimb(c, {
+      baselineRunId: body.runId,
+      projectId,
+      serverId: body.serverId,
+      targets: body.targets,
+    });
     return v1Resource(c, { id: String(id) }, 201);
   } catch (error) {
     throw gatedWriteError(error, "Climb");
@@ -71,7 +87,9 @@ climbs.post("/projects/:projectId/climbs", async (c) => {
 climbs.get("/projects/:projectId/climbs", async (c) => {
   const projectId = projectIdOf(c);
   try {
-    return v1Resource(c, { climbs: (await listClimbs(c, projectId)).map(publicDoc) });
+    return v1Resource(c, {
+      climbs: (await listClimbs(c, projectId)).map(publicDoc),
+    });
   } catch (error) {
     throw gatedReadError(error, "Climb", "v1.climbs");
   }
@@ -80,11 +98,18 @@ climbs.get("/projects/:projectId/climbs", async (c) => {
 // GET /v1/projects/:projectId/climbs/:climbId
 climbs.get("/projects/:projectId/climbs/:climbId", async (c) => {
   const read = await climbOf(c, projectIdOf(c));
-  return v1Resource(c, { ...read, climb: publicDoc(read.climb), rounds: read.rounds.map(publicRound) });
+  return v1Resource(c, {
+    ...read,
+    climb: publicDoc(read.climb),
+    rounds: read.rounds.map(publicRound),
+  });
 });
 
 // How often the backend polled a round's run is bookkeeping, not part of the round.
-const publicRound = ({ pollAttempts: _polls, ...round }: Record<string, unknown>) => publicDoc(round);
+const publicRound = ({
+  pollAttempts: _polls,
+  ...round
+}: Record<string, unknown>) => publicDoc(round);
 
 // POST /v1/projects/:projectId/climbs/:climbId/stop
 climbs.post("/projects/:projectId/climbs/:climbId/stop", async (c) => {
