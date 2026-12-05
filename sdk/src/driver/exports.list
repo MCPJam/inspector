@@ -3373,6 +3373,7 @@ platform:createProjectServerOperation	app-internal
 platform:createReviewerAttemptOperation	app-internal
 platform:createReviewerHandoffOperation	app-internal
 platform:createSecretOperation	app-internal
+platform:createSubmitClimbRoundOperation	app-internal
 platform:createSwarmOperation	app-internal
 platform:createTraceDestinationOperation	app-internal
 platform:createTunnelOperation	app-internal
