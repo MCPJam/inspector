@@ -14,8 +14,10 @@ import {
 } from "./eval-run-file-code-grading.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  creditRecoveryOfRefusal,
   declareEvalSuiteFileValidity,
   formatSuiteFileFindings,
+  isCreditBlock,
   loadEvalSuiteFile,
   type ResolvedEvalSuiteFileCase,
   type SuiteFileLoadFailure,
@@ -25,6 +27,7 @@ import {
   MAX_IMPORT_NOTE_CHARS,
 } from "@mcpjam/sdk/contract";
 import {
+  isPlatformApiError,
   projectResolutionError,
   resolveProject,
   runEvalSuiteOperation,
@@ -50,6 +53,7 @@ import {
   type EvalVocabulary,
 } from "./eval-vocabulary.js";
 import { CliError, cliError, normalizeCliError, usageError } from "./output.js";
+import { toCliError } from "./platform-client.js";
 
 /** Hosted runs refuse more than this many iterations — named, not clamped. */
 export const HOSTED_ITERATIONS_CAP = 10;
@@ -939,6 +943,8 @@ export type EvalRunFileKnobs = {
   minPassRate?: number;
   matchOptions?: RunEvalSuiteInput["matchOptions"];
   idempotencyKey?: string;
+  /** Resume a credit-stopped run: run only its unfinished cases. */
+  resumeFromRunId?: string;
   compose?: RunEvalSuiteInput["compose"];
   mode?: RunEvalSuiteInput["mode"];
   /**
@@ -1030,6 +1036,8 @@ export async function executeEvalRunFromFile(
     onDisclosure?: (disclosure: PlatformEvalRunDisclosure) => void;
     onDisclosureUnavailable?: (reason: string) => void;
     onIdempotencyKey?: (key: string) => void;
+    /** The case rows this launch runs: the file's enabled cases, or `--case`. */
+    onRunCases?: (caseIds: string[]) => void;
   },
   params: {
     source: { text: string; bytes: number; buffer: Uint8Array };
@@ -1247,6 +1255,7 @@ export async function executeEvalRunFromFile(
     outgoingCases,
     knobs.case
   );
+  context.onRunCases?.(runCases);
 
   const importApprovals = mapApprovalsToHostedCases({
     approvals: knobs.approvals,
@@ -1288,7 +1297,11 @@ export async function executeEvalRunFromFile(
         ...(knobs.iterations !== undefined || knobs.repetitions !== undefined
           ? { iterations: knobs.iterations ?? knobs.repetitions }
           : {}),
-        cases: runCases,
+        // A resume runs the source run's unfinished cases, and the backend
+        // refuses a case list beside it; only an explicit --case is sent.
+        ...(knobs.resumeFromRunId && !knobs.case?.length
+          ? {}
+          : { cases: runCases }),
         ...(knobs.excludeSkills ? { excludeSkills: true } : {}),
         ...(knobs.refreshSnapshot ? { refreshSnapshot: true } : {}),
         ...(knobs.notes !== undefined ? { notes: knobs.notes } : {}),
@@ -1296,6 +1309,9 @@ export async function executeEvalRunFromFile(
           ? { minPassRate: knobs.minPassRate }
           : {}),
         ...(knobs.matchOptions ? { matchOptions: knobs.matchOptions } : {}),
+        ...(knobs.resumeFromRunId
+          ? { resumeFromRunId: knobs.resumeFromRunId }
+          : {}),
         ...(knobs.compose ? { compose: knobs.compose } : {}),
         ...(knobs.mode ? { mode: knobs.mode } : {}),
         ...(importApprovals ? { importApprovals } : {}),
@@ -1308,21 +1324,33 @@ export async function executeEvalRunFromFile(
       }
     );
   } catch (error) {
-    const normalized = normalizeCliError(error);
+    // A platform refusal keeps its wire code and `details`, where a credit
+    // refusal carries its recovery.
+    const normalized = isPlatformApiError(error)
+      ? toCliError(error)
+      : normalizeCliError(error);
+    // The suite is already written, so a resume names it by id rather than
+    // reading the file (or consumed stdin) again.
+    const launch = { idempotencyKey, suiteId: synced.suite.id };
     const details =
       normalized.details &&
       typeof normalized.details === "object" &&
       !Array.isArray(normalized.details)
-        ? { ...normalized.details, idempotencyKey }
+        ? { ...normalized.details, ...launch }
         : {
-            idempotencyKey,
+            ...launch,
             ...(normalized.details !== undefined
               ? { cause: normalized.details }
               : {}),
           };
+    // A credit block prints its own one step and resume command; retry advice
+    // beside it would be a second action.
+    const retryAdvice = isCreditBlock(creditRecoveryOfRefusal(details))
+      ? ""
+      : `\nRetry this launch with --idempotency-key ${idempotencyKey}.`;
     throw new CliError(
       normalized.code,
-      `${normalized.message}\nRetry this launch with --idempotency-key ${idempotencyKey}.`,
+      `${normalized.message}${retryAdvice}`,
       normalized.exitCode,
       details
     );
