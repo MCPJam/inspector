@@ -92,7 +92,12 @@ function suiteDetail(
 interface Fixture {
   detail?: Record<string, unknown>;
   /** Target ids whose grouped launch should come back as a failed entry. */
-  groupFailures?: Record<string, { code: string; message: string }>;
+  groupFailures?: Record<
+    string,
+    { code: string; message: string; recovery?: unknown }
+  >;
+  /** Model a single launch credits refuse with this recovery. */
+  singleRefusal?: unknown;
   /** Model a server with no grouped-launch endpoint. */
   noRunGroupEndpoint?: boolean;
   /** Model the LIVE route answering 404 for a real reason (suite deleted). */
@@ -168,6 +173,18 @@ function makeClient(fixture: Fixture = {}) {
     if (/\/environments$/.test(path)) {
       return Response.json({ items: ENVIRONMENTS });
     }
+    if (/\/servers$/.test(path)) {
+      return Response.json({
+        items: [
+          {
+            id: "server-1",
+            name: "Search",
+            transportType: "http",
+            url: "https://search.test/mcp",
+          },
+        ],
+      });
+    }
     if (/\/environments\/[^/]+$/.test(path) && method === "GET") {
       const id = path.split("/").pop()!;
       const match = ENVIRONMENTS.find((item) => item.id === id);
@@ -208,6 +225,16 @@ function makeClient(fixture: Fixture = {}) {
     }
     if (/\/eval-runs$/.test(path) && method === "POST") {
       fixture.callOrder?.push("createEvalRun");
+      if (fixture.singleRefusal) {
+        return Response.json(
+          {
+            code: "FORBIDDEN",
+            message: "Out of credits.",
+            details: { recovery: fixture.singleRefusal },
+          },
+          { status: 403 },
+        );
+      }
       const body = JSON.parse(String(init?.body)) as {
         environmentId?: string;
       };
@@ -431,7 +458,9 @@ describe("run_eval_suite target selection", () => {
       { suite: "Smoke" },
       { client },
     );
-    expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([{ suiteId: "suite-1" }]);
+    expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
+      { suiteId: "suite-1" },
+    ]);
     expect(result.outcome).toBe("started");
     expect(result.runId).toBe("run-single");
     expect(result.targets).toHaveLength(1);
@@ -448,7 +477,10 @@ describe("run_eval_suite target selection", () => {
       { client },
     );
     expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
-      { suiteId: "suite-1", namedHostId: "host-claude" },
+      {
+        suiteId: "suite-1",
+        namedHostId: "host-claude",
+      },
     ]);
     expect(result.targets[0]).toMatchObject({
       status: "started",
@@ -514,6 +546,7 @@ describe("run_eval_suite target selection", () => {
           { namedHostId: "host-claude" },
           { namedHostId: "host-chatgpt" },
         ],
+        idempotencyKey: expect.any(String),
       },
     ]);
     // Never N single launches: those would each charge their own slot.
@@ -693,7 +726,10 @@ describe("run_eval_suite target selection", () => {
         { client },
       );
       expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
-        { suiteId: "suite-1", namedHostId: "host-claude" },
+        {
+          suiteId: "suite-1",
+          namedHostId: "host-claude",
+        },
       ]);
       expect(result.targets[0]).toMatchObject({
         status: "started",
@@ -999,6 +1035,423 @@ describe("run_eval_suite target selection", () => {
         message: "revision moved",
       },
     });
+  });
+
+  it("gives a credit-refused target its recovery and the call that replays the group", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
+      groupFailures: {
+        "env-prod": { code: "FORBIDDEN", message: "Out of credits.", recovery },
+      },
+    });
+    const result = await runEvalSuiteOperation.execute(
+      {
+        suite: "Smoke",
+        allAttached: true,
+        iterations: 2,
+        idempotencyKey: "group-key",
+      },
+      { client },
+    );
+    expect(result.targets[1]).toEqual({
+      status: "failed",
+      environment: { id: "env-prod", name: "Prod", revision: null },
+      error: { code: "FORBIDDEN", message: "Out of credits.", recovery },
+      resume: {
+        tool: "run_eval_suite",
+        arguments: {
+          project: "project-1",
+          suite: "suite-1",
+          environments: ["env-stg", "env-prod"],
+          iterations: 2,
+          idempotencyKey: "group-key",
+        },
+      },
+    });
+  });
+
+  it("pins an allAttached replay to the targets it launched, not later attachments", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({
+        hosts: [
+          { id: "host-claude", name: "Claude" },
+          { id: "host-chatgpt", name: "ChatGPT" },
+        ],
+      }),
+      groupFailures: {
+        "host-chatgpt": {
+          code: "FORBIDDEN",
+          message: "Out of credits.",
+          recovery,
+        },
+      },
+    });
+    const result = await runEvalSuiteOperation.execute(
+      { suite: "Smoke", allAttached: true, idempotencyKey: "group-key" },
+      { client },
+    );
+    const failed = result.targets.find((target) => target.status === "failed");
+    expect(failed && "resume" in failed ? failed.resume : undefined).toEqual({
+      tool: "run_eval_suite",
+      arguments: {
+        project: "project-1",
+        suite: "suite-1",
+        hosts: ["host-claude", "host-chatgpt"],
+        idempotencyKey: "group-key",
+      },
+    });
+  });
+
+  it("pins a named group's replay to the environment ids it launched", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
+      groupFailures: {
+        "env-prod": { code: "FORBIDDEN", message: "Out of credits.", recovery },
+      },
+    });
+    const result = await runEvalSuiteOperation.execute(
+      {
+        suite: "Smoke",
+        environments: ["Staging", "env-prod"],
+        idempotencyKey: "group-key",
+      },
+      { client },
+    );
+    const failed = result.targets.find((target) => target.status === "failed");
+    expect(failed && "resume" in failed ? failed.resume : undefined).toEqual({
+      tool: "run_eval_suite",
+      arguments: {
+        project: "project-1",
+        suite: "suite-1",
+        environments: ["env-stg", "env-prod"],
+        idempotencyKey: "group-key",
+      },
+    });
+  });
+
+  it("pins an implicit single target and named cases to the ids it launched", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg"] }),
+      singleRefusal: recovery,
+    });
+    const error = await runEvalSuiteOperation
+      .execute(
+        { suite: "Smoke", cases: ["echo works"], idempotencyKey: "k" },
+        { client },
+      )
+      .catch((caught: unknown) => caught);
+    expect((error as PlatformApiError).details?.resume).toEqual({
+      tool: "run_eval_suite",
+      arguments: {
+        project: "project-1",
+        suite: "suite-1",
+        environments: ["env-stg"],
+        cases: ["case-1"],
+        idempotencyKey: "k",
+      },
+    });
+  });
+
+  it("mints a group key for a keyless fan-out so its replay dedupes", async () => {
+    const { client, fetchMock } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
+    });
+    const result = await runEvalSuiteOperation.execute(
+      { suite: "Smoke", allAttached: true },
+      { client },
+    );
+    const [body] = bodiesTo(fetchMock, "/eval-run-groups") as Array<{
+      idempotencyKey?: string;
+    }>;
+    expect(body?.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+    expect(result.idempotencyKey).toBe(body?.idempotencyKey);
+  });
+
+  it("keys only the replay of a keyless single launch's refusal", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client, fetchMock } = makeClient({ singleRefusal: recovery });
+    const error = await runEvalSuiteOperation
+      .execute({ suite: "Smoke", iterations: 2 }, { client })
+      .catch((caught: unknown) => caught);
+    const [body] = bodiesTo(fetchMock, "/eval-runs") as Array<{
+      idempotencyKey?: string;
+    }>;
+    expect(body).not.toHaveProperty("idempotencyKey");
+    expect((error as PlatformApiError).details?.resume).toEqual({
+      tool: "run_eval_suite",
+      arguments: {
+        project: "project-1",
+        suite: "suite-1",
+        iterations: 2,
+        idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        requireNoAttachments: true,
+      },
+    });
+  });
+
+  it("launches a resume that names no target with no target, unplanned", async () => {
+    const { client, fetchMock } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
+    });
+    const unavailable: string[] = [];
+    const result = await runEvalSuiteOperation.execute(
+      { suite: "Smoke", resumeFromRunId: "run-stopped" },
+      {
+        client,
+        onDisclosureUnavailable: (reason) => unavailable.push(reason),
+      },
+    );
+    expect(result.outcome).toBe("started");
+    expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([
+      { suiteId: "suite-1", resumeFromRunId: "run-stopped" },
+    ]);
+    expect(bodiesTo(fetchMock, "/eval-run-groups")).toHaveLength(0);
+    // The suite's current attachments may not describe the stopped run's
+    // target, so nothing is disclosed in its place.
+    expect(result.disclosure).toBeUndefined();
+    expect(unavailable).toEqual([
+      expect.stringContaining("a resume that names no target"),
+    ]);
+  });
+
+  it("replays a refused client launch as a call run_eval_suite accepts", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const detail = suiteDetail({
+      hosts: [
+        { id: "host-claude", name: "Claude" },
+        { id: "host-chatgpt", name: "ChatGPT" },
+      ],
+    });
+    const refused = makeClient({ detail, singleRefusal: recovery });
+    const error = await runEvalSuiteOperation
+      .execute({ suite: "Smoke", client: "Claude" }, { client: refused.client })
+      .catch((caught: unknown) => caught);
+    const resume = (error as PlatformApiError).details?.resume as {
+      arguments: Record<string, unknown>;
+    };
+    expect(resume.arguments).toEqual({
+      project: "project-1",
+      suite: "suite-1",
+      hosts: ["host-claude"],
+      idempotencyKey: expect.any(String),
+    });
+
+    const retried = makeClient({ detail });
+    const result = await runEvalSuiteOperation.execute(
+      runEvalSuiteOperation.inputSchema.parse(resume.arguments),
+      { client: retried.client },
+    );
+    expect(result.outcome).toBe("started");
+    expect(bodiesTo(retried.fetchMock, "/eval-runs")).toEqual([
+      {
+        suiteId: "suite-1",
+        namedHostId: "host-claude",
+        idempotencyKey: resume.arguments.idempotencyKey,
+      },
+    ]);
+  });
+
+  it("replays a refused allAttached launch on a bare suite as a call run_eval_suite accepts", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const refused = makeClient({ singleRefusal: recovery });
+    const error = await runEvalSuiteOperation
+      .execute({ suite: "Smoke", allAttached: true }, { client: refused.client })
+      .catch((caught: unknown) => caught);
+    const resume = (error as PlatformApiError).details?.resume as {
+      arguments: Record<string, unknown>;
+    };
+    expect(resume.arguments).toEqual({
+      project: "project-1",
+      suite: "suite-1",
+      idempotencyKey: expect.any(String),
+      requireNoAttachments: true,
+    });
+
+    const retried = makeClient();
+    const result = await runEvalSuiteOperation.execute(
+      runEvalSuiteOperation.inputSchema.parse(resume.arguments),
+      { client: retried.client },
+    );
+    expect(result.outcome).toBe("started");
+    expect(bodiesTo(retried.fetchMock, "/eval-runs")).toEqual([
+      { suiteId: "suite-1", idempotencyKey: resume.arguments.idempotencyKey },
+    ]);
+  });
+
+  it.each([
+    ["an environment", { environmentIds: ["env-stg"] }],
+    ["a client", { hosts: [{ id: "host-claude", name: "Claude" }] }],
+  ])(
+    "refuses a bare suite's replay once %s is attached, before any launch",
+    async (_label, attached) => {
+      const recovery = {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "upgrade_plan",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      };
+      const refused = makeClient({ singleRefusal: recovery });
+      const error = await runEvalSuiteOperation
+        .execute(
+          { suite: "Smoke", allAttached: true },
+          { client: refused.client },
+        )
+        .catch((caught: unknown) => caught);
+      const resume = (error as PlatformApiError).details?.resume as {
+        arguments: Record<string, unknown>;
+      };
+
+      const retried = makeClient({ detail: suiteDetail(attached) });
+      await expect(
+        runEvalSuiteOperation.execute(
+          runEvalSuiteOperation.inputSchema.parse(resume.arguments),
+          { client: retried.client },
+        ),
+      ).rejects.toThrow(/has an environment or client attached now/);
+      expect(bodiesTo(retried.fetchMock, "/eval-runs")).toHaveLength(0);
+      expect(bodiesTo(retried.fetchMock, "/eval-run-groups")).toHaveLength(0);
+    },
+  );
+
+  it("refuses a server-override replay once the suite has an attachment", async () => {
+    const { client, fetchMock } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg"] }),
+    });
+    await expect(
+      runEvalSuiteOperation.execute(
+        { suite: "Smoke", servers: ["server-1"], requireNoAttachments: true },
+        { client },
+      ),
+    ).rejects.toThrow(/has an environment or client attached now/);
+    expect(bodiesTo(fetchMock, "/eval-runs")).toHaveLength(0);
+  });
+
+  it("keeps a refused resume's replay free of requireNoAttachments", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({ singleRefusal: recovery });
+    const error = await runEvalSuiteOperation
+      .execute({ suite: "Smoke", resumeFromRunId: "run-stopped" }, { client })
+      .catch((caught: unknown) => caught);
+    const resume = (error as PlatformApiError).details?.resume as {
+      arguments: Record<string, unknown>;
+    };
+    expect(resume.arguments).not.toHaveProperty("requireNoAttachments");
+  });
+
+  it("echoes the caller's key on a single launch's receipt", async () => {
+    const { client, fetchMock } = makeClient();
+    const result = await runEvalSuiteOperation.execute(
+      { suite: "Smoke", idempotencyKey: "caller-key" },
+      { client },
+    );
+    const [body] = bodiesTo(fetchMock, "/eval-runs") as Array<{
+      idempotencyKey?: string;
+    }>;
+    expect(body?.idempotencyKey).toBe("caller-key");
+    expect(result.idempotencyKey).toBe("caller-key");
+  });
+
+  it("sends an unkeyed single launch without a key", async () => {
+    const { client, fetchMock } = makeClient();
+    const result = await runEvalSuiteOperation.execute(
+      { suite: "Smoke" },
+      { client },
+    );
+    expect(bodiesTo(fetchMock, "/eval-runs")).toEqual([{ suiteId: "suite-1" }]);
+    expect(result).not.toHaveProperty("idempotencyKey");
+  });
+
+  it.each([
+    [{ allAttached: true }, /resumeFromRunId or allAttached, not both/],
+    [{ cases: ["echo works"] }, /resumeFromRunId or cases, not both/],
+    [
+      { environments: ["Staging", "Prod"] },
+      /resumeFromRunId or several environments, not both/,
+    ],
+    [
+      { clients: ["Claude", "ChatGPT"] },
+      /resumeFromRunId or several clients, not both/,
+    ],
+  ])(
+    "refuses a resume with %o before any request",
+    async (selector, expected) => {
+      const { client, fetchMock } = makeClient();
+      await expect(
+        runEvalSuiteOperation.execute(
+          { suite: "Smoke", resumeFromRunId: "run-stopped", ...selector },
+          { client },
+        ),
+      ).rejects.toThrow(expected);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a resume with compose before composing anything", async () => {
+    const { client, fetchMock } = makeClient();
+    await expect(
+      runEvalSuiteOperation.execute(
+        {
+          suite: "Smoke",
+          resumeFromRunId: "run-stopped",
+          compose: { host: "Claude", saveTargets: true },
+        },
+        { client },
+      ),
+    ).rejects.toThrow(/resumeFromRunId or compose, not both/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("RESOLVES with outcome failed when every target failed — it does not throw", async () => {

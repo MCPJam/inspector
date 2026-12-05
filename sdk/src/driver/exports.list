@@ -188,6 +188,7 @@
 .:ID_JAG_GRANT_PROFILE	not-applicable undocumented
 .:ID_JAG_TOKEN_TYPE	app-internal
 .:ID_TOKEN_TOKEN_TYPE	not-applicable undocumented
+.:INCOMPLETE_CASES_LIMIT	app-internal
 .:INODE_DIRECTORY_MIME_TYPE	not-applicable undocumented
 .:InvalidEventsPayloadError	not-applicable undocumented
 .:InvalidSkillsPayloadError	not-applicable undocumented
@@ -799,6 +800,8 @@
 .:holdToReviewerAccount	not-applicable undocumented
 .:hostedServerCardUrl	not-applicable undocumented
 .:hydrateDiscoveryStateFromHistory	app-internal
+.:incompleteCasesOfIterations	app-internal
+.:incompleteCasesOfRun	app-internal
 .:informational	not-applicable undocumented
 .:initInputRequiredState	app-internal
 .:initXAAIdpKeyPair	app-internal
@@ -818,6 +821,7 @@
 .:isConformanceSuiteKey	not-applicable undocumented
 .:isCoreRevision	not-applicable undocumented
 .:isCreateTaskExtResult	app-internal
+.:isCreditBlock	app-internal
 .:isDefaultSelection	not-applicable undocumented
 .:isDeprecatedAt	not-applicable undocumented
 .:isDirectoryFeatureClaim	not-applicable undocumented
@@ -996,6 +1000,7 @@
 .:parseOpenAIExperienceObservations	app-internal
 .:parseOpenAISubmissionProfile	not-applicable undocumented
 .:parseProgressiveToolsEnv	app-internal
+.:parseResumeSelection	app-internal
 .:parseRetryAfterMs	not-applicable undocumented
 .:parseToolResultAuthChallenge	app-internal
 .:partitionByProfile	not-applicable undocumented
@@ -1036,6 +1041,7 @@
 .:readDirectoryJsonPath	not-applicable undocumented
 .:readEvalRunCreditRecovery	app-internal
 .:readEvalRunDecisionSummary	app-internal
+.:readEvalRunIncompleteCases	app-internal
 .:readEventsHostSetting	not-applicable undocumented
 .:readExecutionRecord	app-internal
 .:readImageDimensions	not-applicable undocumented
@@ -1067,6 +1073,7 @@
 .:renderStructuredRunHtml	python
 .:renderStructuredRunJUnitXml	python
 .:renderStructuredRunJson	python
+.:replayLaunchResumeInstruction	app-internal
 .:reportConformanceRun	app-internal
 .:reportConformanceRunSafely	app-internal
 .:reportEvalResults	python
@@ -1207,6 +1214,7 @@
 .:startConformanceRun	not-applicable undocumented
 .:startEventsConformanceReceiver	deferred PS-1
 .:stepCountIs	python
+.:stoppedRunResumeInstruction	app-internal
 .:stripXMcpHeaderAnnotations	not-applicable undocumented
 .:structuredContentRuleOf	app-internal
 .:subscribableModes	app-internal

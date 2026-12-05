@@ -19195,6 +19195,10 @@
               "type": "string"
             }
           },
+          "resumeFromRunId": {
+            "type": "string",
+            "description": "Resume a run of this suite that stopped partway: the new run executes only that run's cases that did not finish (its `resumeSelection`), on that run's own target when no target is named. Refused with a `RESUME_*` code when the source run is not in this suite, is still running, or has nothing left to run, and beside `caseIds`."
+          },
           "matchOptionsOverride": {
             "description": "One-off tool-call match options for this run only, layered over suite defaults and per-case overrides. Does NOT mutate the suite or its cases.\n\nAccepts EITHER the public vocabulary (`toolCallOrder: any|in-order|exact`, `extraToolCalls`, `arguments`) or the internal one (`toolCallOrder: ignore|superset|strict`, `maxExtraToolCalls`, `argumentMatching`). The two are disjoint, so a body can only be one of them; public bodies are normalized server-side.",
             "type": "object",
@@ -19477,6 +19481,10 @@
           "suiteId": {
             "type": "string"
           },
+          "idempotencyKey": {
+            "type": "string",
+            "description": "The launch's key: the caller's, or one the server minted. Sending the same request again with this key returns the targets that started as their existing runs and launches only the ones that did not, such as a target MCPJam credits refused."
+          },
           "outcome": {
             "type": "string",
             "description": "`started`: every target launched; `partial`: some did and some did not; `failed`: none did (still a `202`: the group itself was valid, and the per-target reasons are in `targets`).",
@@ -19562,6 +19570,10 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "recovery": {
+                      "type": "object",
+                      "description": "When MCPJam credits refused this target: the one next step (`action`, `actor`, `url`), same shape as an iteration's `infraError.recovery`. No run was created for the target; once the step is done, send the same request again with the receipt's `idempotencyKey`."
                     }
                   }
                 }
@@ -19705,6 +19717,15 @@
         "type": "object",
         "required": ["id", "suiteId", "status", "source", "createdAt"],
         "properties": {
+          "resumeSelection": {
+            "type": "object",
+            "description": "On a terminal run, the exact cases a launch with `resumeFromRunId` set to this run would run. Absent on deployments that do not serve it.",
+            "required": ["caseIds", "totalCaseCount"],
+            "properties": {
+              "caseIds": { "type": "array", "items": { "type": "string" } },
+              "totalCaseCount": { "type": "integer" }
+            }
+          },
           "client": {
             "type": "object",
             "description": "Durable execution client, omitted on older runs without a descriptor. Separate from launcher identity.",
@@ -19825,6 +19846,10 @@
           },
           "notes": {
             "type": ["string", "null"]
+          },
+          "creditRecovery": {
+            "type": "object",
+            "description": "When MCPJam credits stopped this run: the one next step (`action`, `actor`, `url`), same shape as an iteration's `infraError.recovery`. Omitted on every other run and on deployments that do not record it; fall back to the iterations' `infraError.recovery`."
           },
           "createdAt": {
             "type": "number",
