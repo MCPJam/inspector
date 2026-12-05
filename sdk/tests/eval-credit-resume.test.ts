@@ -83,10 +83,19 @@ describe("resume instructions", () => {
     });
   });
 
-  it("pins an allAttached replay that resolved to no target to no target", () => {
+  it("pins an allAttached replay that resolved to no target to no attachments", () => {
     expect(
       pinnedReplayInput({ suite: "Smoke", allAttached: true }, { targets: [] })
-    ).toEqual({ suite: "Smoke" });
+    ).toEqual({ suite: "Smoke", requireNoAttachments: true });
+  });
+
+  it("leaves a targetless resume's replay on the source run's target", () => {
+    expect(
+      pinnedReplayInput(
+        { suite: "Smoke", resumeFromRunId: "run_1" },
+        { targets: [] }
+      )
+    ).toEqual({ suite: "Smoke", resumeFromRunId: "run_1" });
   });
 
   it("pins a server override and named cases to the ids they resolved to", () => {
@@ -95,7 +104,12 @@ describe("resume instructions", () => {
         { suite: "Smoke", servers: ["Search"], cases: ["Billing smoke"] },
         { targets: [], serverIds: ["srv_1"], caseIds: ["case_a"] }
       )
-    ).toEqual({ suite: "Smoke", servers: ["srv_1"], cases: ["case_a"] });
+    ).toEqual({
+      suite: "Smoke",
+      servers: ["srv_1"],
+      cases: ["case_a"],
+      requireNoAttachments: true,
+    });
   });
 
   it("keeps a compose recipe, whose targets the replay builds again", () => {
