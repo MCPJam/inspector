@@ -15,7 +15,7 @@
 import type { Dispatch } from "react";
 import type { AppAction } from "@/state/app-types";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
-import { track } from "@/lib/analytics";
+import { getAnalyticsOrganizationGroup, track } from "@/lib/analytics";
 import { HOSTED_MODE } from "@/lib/config";
 import { OAUTH_AUTHORIZATION_CANCELLED_MESSAGE } from "@/lib/hosted-oauth-resume";
 
@@ -26,6 +26,9 @@ type PendingAttempt = {
   flow: Exclude<ConnectFlow, "background">;
   startedAt: number;
   transport: "http" | "stdio";
+  // The member organization when the attempt began; the user can switch
+  // organizations before it ends.
+  organizationId: string | null;
 };
 
 const TIMEOUT_SLUGS = new Set([
@@ -72,6 +75,7 @@ export function createConnectOutcomeTracker(now: () => number = Date.now) {
           flow: action.type === "CONNECT_REQUEST" ? "connect" : "reconnect",
           startedAt: now(),
           transport: transportOf(action.config),
+          organizationId: getAnalyticsOrganizationGroup(),
         });
         return;
       case "CONNECT_SUCCESS":
@@ -80,19 +84,24 @@ export function createConnectOutcomeTracker(now: () => number = Date.now) {
         pending.delete(action.name);
         const isSuccess = action.type === "CONNECT_SUCCESS";
         const rawCode = isSuccess ? undefined : action.normalized?.rawCode;
-        track("server_connect_outcome", {
-          outcome: isSuccess ? "success" : classifyConnectFailure(action),
-          flow: attempt?.flow ?? "background",
-          hosted: HOSTED_MODE,
-          transport: isSuccess
-            ? transportOf(action.config)
-            : (attempt?.transport ?? null),
-          ...(!isSuccess && action.normalized?.slug
-            ? { error_slug: action.normalized.slug }
-            : {}),
-          ...(typeof rawCode === "number" ? { http_status: rawCode } : {}),
-          ...(attempt ? { duration_ms: now() - attempt.startedAt } : {}),
-        });
+        track(
+          "server_connect_outcome",
+          {
+            outcome: isSuccess ? "success" : classifyConnectFailure(action),
+            flow: attempt?.flow ?? "background",
+            hosted: HOSTED_MODE,
+            transport: isSuccess
+              ? transportOf(action.config)
+              : (attempt?.transport ?? null),
+            ...(!isSuccess && action.normalized?.slug
+              ? { error_slug: action.normalized.slug }
+              : {}),
+            ...(typeof rawCode === "number" ? { http_status: rawCode } : {}),
+            ...(attempt ? { duration_ms: now() - attempt.startedAt } : {}),
+          },
+          // A background outcome has no attempt, so it takes the current org.
+          attempt?.organizationId,
+        );
         return;
       }
       case "DISCONNECT": {
@@ -102,13 +111,17 @@ export function createConnectOutcomeTracker(now: () => number = Date.now) {
         const attempt = pending.get(action.name);
         if (!attempt) return;
         pending.delete(action.name);
-        track("server_connect_outcome", {
-          outcome: "cancelled",
-          flow: attempt.flow,
-          hosted: HOSTED_MODE,
-          transport: attempt.transport,
-          duration_ms: now() - attempt.startedAt,
-        });
+        track(
+          "server_connect_outcome",
+          {
+            outcome: "cancelled",
+            flow: attempt.flow,
+            hosted: HOSTED_MODE,
+            transport: attempt.transport,
+            duration_ms: now() - attempt.startedAt,
+          },
+          attempt.organizationId,
+        );
         return;
       }
       default:
