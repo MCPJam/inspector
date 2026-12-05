@@ -2011,6 +2011,7 @@ contract:EVAL_GRADING_VALIDITY_FIELD_HINTS	not-applicable undocumented
 contract:EVAL_GRADING_VALIDITY_FIELD_LABELS	app-internal
 contract:EVAL_GRADING_VALIDITY_HINTS	app-internal
 contract:EVAL_GRADING_VALIDITY_LABELS	app-internal
+contract:EVAL_ITERATION_NON_VERDICT_STATUSES	not-applicable undocumented
 contract:EVAL_ITERATION_RULE_HINTS	app-internal
 contract:EVAL_ITERATION_RULE_LABELS	app-internal
 contract:EVAL_ITERATION_TERMINAL_STATUSES	not-applicable undocumented
@@ -2032,6 +2033,7 @@ contract:EVAL_RUN_DECISION_VERDICT_SOURCE_LABELS	app-internal
 contract:EVAL_RUN_MEASUREMENT_UNITS	not-applicable undocumented
 contract:EVAL_RUN_MEASUREMENT_UNIT_LABELS	not-applicable undocumented
 contract:EVAL_RUN_MODES	app-internal
+contract:EVAL_RUN_NON_VERDICT_STATUSES	not-applicable undocumented
 contract:EVAL_RUN_REPORTING_PRODUCERS	not-applicable undocumented
 contract:EVAL_RUN_REPORTING_PRODUCER_LABELS	not-applicable undocumented
 contract:EVAL_RUN_ROUTE_FACTS_SCHEMA_ID	not-applicable undocumented
@@ -2484,9 +2486,11 @@ contract:isAssertStep	app-internal
 contract:isDescriptionExperimentArm	not-applicable undocumented
 contract:isDescriptionExperimentEvidenceLabel	not-applicable undocumented
 contract:isDescriptionExperimentExclusionReason	not-applicable undocumented
+contract:isEvalIterationNonVerdictStatus	app-internal
 contract:isEvalIterationTerminalStatus	app-internal
 contract:isEvalRouteCatalogState	not-applicable undocumented
 contract:isEvalRouteTag	not-applicable undocumented
+contract:isEvalRunNonVerdictStatus	app-internal
 contract:isEvalRunPastExecution	not-applicable undocumented
 contract:isEvalRunTerminalStatus	app-internal
 contract:isEvalRunVerdict	not-applicable undocumented
