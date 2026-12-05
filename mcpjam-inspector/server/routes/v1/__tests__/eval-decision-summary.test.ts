@@ -45,8 +45,10 @@ vi.mock("convex/browser", () => ({
 
 import {
   deriveStageResults,
+  formatCreditRecovery,
   NEXT_ACTION_BY_FAILURE_CATEGORY,
   NEXT_ACTION_BY_INFRA_CLASS,
+  parseCreditRecovery,
 } from "@mcpjam/sdk/contract";
 import v1Routes from "../index.js";
 
@@ -289,6 +291,75 @@ describe("GET …/eval-runs/:runId/decision-summary", () => {
     expect(body.diagnostics.items[0].nextAction).not.toBe(
       NEXT_ACTION_BY_FAILURE_CATEGORY.setup
     );
+  });
+
+  it("gives a skipped trial the refusal's step when the refusal is on another page", async () => {
+    // A credit stop records its step only on the refused trial. At `limit=1`
+    // the skipped trial's page does not hold it, and the trial, which never
+    // ran, was told to inspect a trace it does not have.
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      plan: "pro",
+      url: "https://app.mcpjam.com/organizations/org_free/plans",
+    };
+    const run = runDoc("p1", {
+      id: "run-1",
+      status: "failed",
+      result: "failed",
+    });
+    const refused = {
+      ...iterationDoc("run-1", {
+        id: "it-1",
+        iterationNumber: 1,
+        status: "failed",
+        result: "failed",
+        error: "Daily MCPJam model limit reached.",
+      }),
+      infraError: {
+        class: "account_limit",
+        layer: "platform",
+        retryable: false,
+        code: "user_rate_limit",
+      },
+      metadata: { creditRecovery: recovery },
+    };
+    const skipped = iterationDoc("run-1", {
+      id: "it-2",
+      iterationNumber: 2,
+      status: "skipped",
+      result: "failed",
+      error: "Remaining iterations were skipped.",
+    });
+    convexQueryMock.mockImplementation(
+      (name: string, args: { paginationOpts?: { cursor: string | null } }) => {
+        if (name === "testSuites:getTestSuiteRun") return Promise.resolve(run);
+        if (name === "testSuites:listTestSuiteRunIterations") {
+          return Promise.resolve(
+            args.paginationOpts?.cursor === "page-2"
+              ? { page: [skipped], isDone: true, continueCursor: "" }
+              : { page: [refused], isDone: false, continueCursor: "page-2" }
+          );
+        }
+        return Promise.resolve(null);
+      }
+    );
+
+    const nextActions: string[] = [];
+    for (const query of ["limit=1", "limit=1&cursor=page-2"]) {
+      const res = await request(
+        `/projects/p1/eval-runs/${REQUEST_RUN_ID}/decision-summary?${query}`
+      );
+      const body = (await res.json()) as any;
+      nextActions.push(
+        ...body.diagnostics.items.map((item: any) => item.nextAction)
+      );
+    }
+    const expected = formatCreditRecovery(parseCreditRecovery(recovery)!);
+    expect(expected).toContain(recovery.url);
+    expect(nextActions).toEqual([expected, expected]);
   });
 
   it("admits a guest the way the run and its iterations already do", async () => {

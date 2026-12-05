@@ -69,6 +69,12 @@ import {
   type FailureCategory,
   type UserValueStage,
 } from "./chain.js";
+import {
+  creditRecoveryOfIterations,
+  formatCreditRecovery,
+  parseCreditRecovery,
+  type CreditRecovery,
+} from "./credit-recovery.js";
 import { isEvalRunTerminalStatus } from "./eval-lifecycle.js";
 import { opaqueIdSchema } from "./identity.js";
 import {
@@ -632,7 +638,7 @@ export type EvalRunDecisionIterationInput = {
   stageAnalyzerVersion?: unknown;
   stageResultsUnverified?: unknown;
   /** Present when MCPJam's own infrastructure failed the trial. */
-  infraError?: { class?: unknown } | null;
+  infraError?: { class?: unknown; recovery?: unknown } | null;
 };
 
 export type EvalRunDecisionAssemblyInput = {
@@ -646,6 +652,11 @@ export type EvalRunDecisionAssemblyInput = {
     complete: boolean;
     nextCursor?: string;
   };
+  /**
+   * The step the run's credit refusal named, for a page that does not hold the
+   * refused trial. The page's own refusal wins when it has one.
+   */
+  creditRecovery?: CreditRecovery;
 };
 
 /**
@@ -774,9 +785,16 @@ function legacyTrialCounts(
 function assembleDiagnostics(
   input: EvalRunDecisionAssemblyInput
 ): EvalRunDecisionDiagnostics {
+  // Only a credit refusal's step, as `infraNextAction` reads it.
+  const runRecovery =
+    creditRecoveryOfIterations(
+      input.iterations.filter(
+        (iteration) => iteration.infraError?.class === "account_limit"
+      )
+    ) ?? input.creditRecovery;
   const items = input.iterations
     .filter((iteration) => iteration.result !== "passed")
-    .map((iteration) => assembleDiagnostic(input, iteration));
+    .map((iteration) => assembleDiagnostic(input, iteration, runRecovery));
   return {
     items,
     complete: input.page.complete,
@@ -787,7 +805,8 @@ function assembleDiagnostics(
 
 function assembleDiagnostic(
   input: EvalRunDecisionAssemblyInput,
-  iteration: EvalRunDecisionIterationInput
+  iteration: EvalRunDecisionIterationInput,
+  runRecovery: CreditRecovery | undefined
 ): EvalRunDecisionDiagnostic {
   const chain = assembleChain(iteration);
   const category =
@@ -823,10 +842,14 @@ function assembleDiagnostic(
       : {}),
     evidence: assembleEvidence(input, iteration, chain),
     // A journey that changed says to update the case before any stage's fix.
+    // A trial a credit stop skipped never ran and has no trace to inspect:
+    // the step the refused trial named is what lets it run.
     nextAction:
       iteration.status === "left_recording"
         ? DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION
-        : (infraNextAction(chain, iteration.infraError) ??
+        : iteration.status === "skipped" && runRecovery
+          ? formatCreditRecovery(runRecovery)
+          : (infraNextAction(chain, iteration.infraError) ??
           (category
             ? NEXT_ACTION_BY_FAILURE_CATEGORY[category]
             : uncategorisedNextAction(chain, iteration.result))),
@@ -839,12 +862,24 @@ function assembleDiagnostic(
  * Only for a `setup` category that no stage failed into: that is the shape a
  * model-call failure or a stopped trial takes, where nothing was measured
  * against the server. When a stage did fail, the chain measured the server
- * and its own category stays the better guide.
+ * and its own category stays the better guide. A credit refusal's step also
+ * stands for a trial with no recorded stages, which has nothing better to
+ * offer than "inspect the trace".
  */
 function infraNextAction(
   chain: EvalRunDecisionChain,
   infraError: EvalRunDecisionIterationInput["infraError"]
 ): string | undefined {
+  const infraClass = infraError?.class;
+  // A credit refusal that named its step: that step, link included, is the
+  // action; the class's generic sentence is for refusals that named none.
+  const recovery =
+    infraClass === "account_limit"
+      ? parseCreditRecovery(infraError?.recovery)
+      : undefined;
+  if (recovery && chain.status === "absent") {
+    return formatCreditRecovery(recovery);
+  }
   if (
     chain.status !== "verified" ||
     chain.failureCategory !== "setup" ||
@@ -852,7 +887,7 @@ function infraNextAction(
   ) {
     return undefined;
   }
-  const infraClass = infraError?.class;
+  if (recovery) return formatCreditRecovery(recovery);
   return typeof infraClass === "string" &&
     Object.hasOwn(NEXT_ACTION_BY_INFRA_CLASS, infraClass)
     ? NEXT_ACTION_BY_INFRA_CLASS[infraClass]
