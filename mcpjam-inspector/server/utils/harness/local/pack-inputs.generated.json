@@ -91,7 +91,7 @@
       }
     },
     "opencode": {
-      "fingerprint": "sha256:b7464c42d6d22ac5509c38fef1a2beb3a4c2c4faf0771822bd281fdace0c4f88",
+      "fingerprint": "sha256:f7effc28f9f9029f26e99a63f9c65b9aed02aaefbddc7bef49b5f8264c702b1e",
       "inputs": {
         "pack-dependency-closure": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
         ".github/workflows/local-harness-pack.yml": "sha256:0f3afb13d8d01806fcd36bd2a84528d1916f08612b2f73947ffbb31b8a791d97",
@@ -99,8 +99,8 @@
         "mcpjam-inspector/scripts/check-local-harness-inputs.mjs": "sha256:d5dd9ebd218430eb0cca6c705b9c94f28d03f94ea3f5b04ef158e15803e06213",
         "mcpjam-inspector/scripts/local-harness-pack-harnesses.mjs": "sha256:89eda8f785d769cca750a58ddad4d5e954368a824e7e8916cc3c558c2b0bbeeb",
         "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode-vendor-checksums.json": "sha256:0addc6d4ba93819cfbdd6915da84f00d937e05a0eccfc9f79082dd4ea35c1ad3",
-        "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode-vendor/package.json": "sha256:b992b2b6624b0bf162db5d8303d74bfcc5bfe9348cab2a3dd982a0fbd01a0fe0",
-        "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode-vendor/pnpm-lock.yaml": "sha256:b97a0cd90ff92cde5edbd70c60f74162cc65c4cb0413915926fb2eaedf5c7bd6",
+        "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode-vendor/package.json": "sha256:ccc308496a59716fa6dbf730db9321c7c30653506f7a7f4b96b328364d1436df",
+        "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode-vendor/pnpm-lock.yaml": "sha256:c37d5ffbcfd981f306e50edc1fa7fb1c8b93ce8be1921c3064210216e20f77b0",
         "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode.mjs": "sha256:583b6884c4bb01984f805a2993522fadea15ced5969b62a4fa674e14e2964e73",
         "mcpjam-inspector/scripts/local-harness-toolchain.json": "sha256:082b07969a7f74b1546e12c52761865bfb96e77ca882506c31755086a51a6a23",
         "mcpjam-inspector/scripts/read-local-harness-toolchain.mjs": "sha256:c15e4c3799e32e5c0daf26bde9ae58bf836e7d323788d75e5d0a788c74e59e96",
@@ -109,8 +109,8 @@
         "mcpjam-inspector/tools/mcpjam-job-launcher/go.sum": "sha256:8636998393adc6606e3d7fcff44b7be8b73925f3ef8d2cd17339dd02adbbcc17",
         "mcpjam-inspector/tools/mcpjam-job-launcher/main.go": "sha256:c3c5a24c16ff609cb7660845b8460d32134c4d4073928cb45b94e5cb6b93a57d",
         "mcpjam-inspector/tools/mcpjam-job-launcher/main_test.go": "sha256:a132f51debb45404e804cf7e06b2a5ab2aedea8f5b9c20cdecb2fea7ad3d1735",
-        "recipe/package.json": "sha256:b992b2b6624b0bf162db5d8303d74bfcc5bfe9348cab2a3dd982a0fbd01a0fe0",
-        "recipe/pnpm-lock.yaml": "sha256:b97a0cd90ff92cde5edbd70c60f74162cc65c4cb0413915926fb2eaedf5c7bd6"
+        "recipe/package.json": "sha256:ccc308496a59716fa6dbf730db9321c7c30653506f7a7f4b96b328364d1436df",
+        "recipe/pnpm-lock.yaml": "sha256:c37d5ffbcfd981f306e50edc1fa7fb1c8b93ce8be1921c3064210216e20f77b0"
       }
     }
   }
