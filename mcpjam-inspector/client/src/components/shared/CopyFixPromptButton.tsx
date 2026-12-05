@@ -7,10 +7,12 @@ import { toast } from "@/lib/toast";
 export function CopyFixPromptButton({
   getPrompt,
   title,
+  label = "Copy fix prompt",
   serverFix,
 }: {
   getPrompt: () => string;
   title: string;
+  label?: string;
   serverFix?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
@@ -34,7 +36,7 @@ export function CopyFixPromptButton({
       }}
     >
       {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-      {copied ? "Copied" : "Copy fix prompt"}
+      {copied ? "Copied" : label}
     </Button>
   );
 }
