@@ -61,9 +61,11 @@ function rejectsAfter(raw: unknown) {
 function makeContext({
   promptGets = [],
   listingError,
+  requiredPromptArguments,
 }: {
   promptGets?: Array<{ promptName: string }>;
   listingError?: unknown;
+  requiredPromptArguments?: Record<string, string[]>;
 } = {}) {
   const getPrompt = vi.fn();
   const listingErrors = listingError
@@ -82,6 +84,7 @@ function makeContext({
     listingErrors,
     availableTools: [],
     availablePrompts: ["hello-prompt"],
+    requiredPromptArguments,
     availableResources: [],
     availableResourceTemplates: [],
   } as unknown as MCPClientCheckContext;
@@ -132,6 +135,27 @@ describe("prompt-embedded-resource-text-or-blob", () => {
       status: "skipped",
       skipReason: "could-not-run",
       details: { missingInput: "promptSelection" },
+    });
+    expect(getPrompt).not.toHaveBeenCalled();
+  });
+
+  it("is a setup gap, without calling the prompt, when a required argument is left out", async () => {
+    const { context, getPrompt } = makeContext({
+      promptGets: ONE_PROMPT,
+      requiredPromptArguments: { "hello-prompt": ["name"] },
+    });
+
+    const result = await getCheck().run(context);
+
+    expect(result).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: {
+        missingInput: "promptSelection",
+        missingArguments: [
+          { promptName: "hello-prompt", argumentNames: ["name"] },
+        ],
+      },
     });
     expect(getPrompt).not.toHaveBeenCalled();
   });
