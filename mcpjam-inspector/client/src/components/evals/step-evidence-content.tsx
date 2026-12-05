@@ -16,7 +16,14 @@ function EvidenceLine({ label, value }: { label: string; value: unknown }) {
 function EvidenceValue({ label, value, kind = "json" }: { label: string; value: unknown; kind?: "json" | "text" }) {
   if (value === undefined) return <span>Unavailable</span>;
   if (kind === "text" && typeof value === "string") {
-    return <FormattedValue kind="text" value={value} copyLabel={`Copy ${label.toLowerCase()}`} />;
+    return (
+      <FormattedValue
+        kind="text"
+        value={value}
+        copyLabel={`Copy ${label.toLowerCase()}`}
+        preClassName="whitespace-pre-wrap break-words"
+      />
+    );
   }
   return <FormattedValue kind="json" value={value} />;
 }

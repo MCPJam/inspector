@@ -228,6 +228,10 @@ describe("StepReplayView inline inspector", () => {
     expect(within(panel).getByText("Observed")).toBeInTheDocument();
     expect(within(panel).getByText("echo: owl-orbit-ready")).toBeInTheDocument();
     expect(within(panel).queryByText("Unavailable")).toBeNull();
+    const copyExpected = within(panel).getByRole("button", { name: "Copy expected value" });
+    expect(copyExpected).toHaveClass("shrink-0");
+    expect(copyExpected).not.toHaveClass("absolute");
+    expect(copyExpected.previousElementSibling).toHaveClass("whitespace-pre-wrap", "break-words", "flex-1");
   });
 
   it("keeps a persisted pending assertion unavailable instead of falling back to an artifact pass", () => {
