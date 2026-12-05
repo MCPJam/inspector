@@ -28,23 +28,27 @@ function NoteComposer({
   onCancel,
 }: {
   turns: number;
-  onSave: (anchor: NoteAnchor, body: string) => void;
+  /** Settles when the save does. The composer closes once the note is saved. */
+  onSave: (anchor: NoteAnchor, body: string) => Promise<unknown>;
   onCancel: () => void;
 }) {
   const [kind, setKind] = useState<Kind>("session");
   const [turn, setTurn] = useState(0);
   const [expected, setExpected] = useState("");
   const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
   const ready = text.trim().length > 0 && (kind !== "missing" || expected.trim().length > 0);
-  const save = () => {
-    if (!ready) return;
+  const save = async () => {
+    if (!ready || saving) return;
     const anchor: NoteAnchor =
       kind === "turn"
         ? { kind, promptIndex: turn }
         : kind === "missing"
           ? { kind, expected: expected.trim() }
           : { kind: "session" };
-    onSave(anchor, text.trim());
+    setSaving(true);
+    await onSave(anchor, text.trim());
+    setSaving(false);
   };
   return (
     <div className="rounded-md border border-primary/50 bg-card p-3" data-testid="composer">
@@ -96,12 +100,12 @@ function NoteComposer({
           if (e.key === "Escape") return onCancel();
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            save();
+            void save();
           }
         }}
       />
       <div className="mt-2 flex items-center gap-2">
-        <Button size="sm" disabled={!ready} onClick={save} data-testid="save-note">
+        <Button size="sm" disabled={!ready || saving} onClick={() => void save()} data-testid="save-note">
           Save note <Kbd>Enter</Kbd>
         </Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>
@@ -135,7 +139,7 @@ export function NotesPane({
   turns: number;
   composing: boolean;
   onCompose: (open: boolean) => void;
-  onAdd: (kind: "note" | "nothing_to_note", anchor: NoteAnchor, body: string) => void;
+  onAdd: (kind: "note" | "nothing_to_note", anchor: NoteAnchor, body: string) => Promise<unknown>;
 }) {
   const [showEarly, setShowEarly] = useState(false);
   const mine = notes.filter((n) => n.kind !== "suggested");
@@ -168,10 +172,7 @@ export function NotesPane({
           <NoteComposer
             key={item.sessionId}
             turns={turns}
-            onSave={(anchor, body) => {
-              onAdd("note", anchor, body);
-              onCompose(false);
-            }}
+            onSave={(anchor, body) => onAdd("note", anchor, body)}
             onCancel={() => onCompose(false)}
           />
         ) : (
@@ -182,7 +183,7 @@ export function NotesPane({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => onAdd("nothing_to_note", { kind: "session" }, "")}
+              onClick={() => void onAdd("nothing_to_note", { kind: "session" }, "")}
               data-testid="nothing"
             >
               Nothing to note <Kbd>X</Kbd>

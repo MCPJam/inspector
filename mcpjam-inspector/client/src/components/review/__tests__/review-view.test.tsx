@@ -8,7 +8,11 @@ const state = vi.hoisted(() => ({
   notes: [] as unknown[],
   found: { suggestions: [], findings: [] } as unknown,
 }));
-const mutations = vi.hoisted(() => ({ calls: [] as [string, unknown][] }));
+const mutations = vi.hoisted(() => ({
+  calls: [] as [string, unknown][],
+  fail: new Set<string>(),
+  hold: null as Promise<void> | null,
+}));
 
 vi.mock("convex/react", () => ({
   useQuery: (ref: never) => {
@@ -21,6 +25,8 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(ref);
     return async (args: unknown) => {
       mutations.calls.push([name, args]);
+      if (mutations.hold) await mutations.hold;
+      if (mutations.fail.has(name)) throw new Error("offline");
       return name === "reviewFindings:propose" ? ["f1"] : null;
     };
   },
@@ -54,6 +60,8 @@ const suggestion = {
 beforeEach(() => {
   cleanup();
   mutations.calls = [];
+  mutations.fail.clear();
+  mutations.hold = null;
   state.queue = {
     total: 3,
     items: [
@@ -120,6 +128,42 @@ describe("ReviewView", () => {
     ];
     rerender(<ReviewView runId="r1" />);
     expect(screen.getByTestId("guess").textContent).toContain("Accept both spellings.");
+  });
+
+  it("keeps the draft when the note doesn't save, and closes it once it does", async () => {
+    const user = userEvent.setup();
+    mutations.fail.add("sessionNotes:add");
+    render(<ReviewView runId="r1" />);
+    await user.click(screen.getByTestId("queue-row-s1"));
+    await user.click(screen.getByTestId("add-note"));
+    await user.type(screen.getByLabelText("Note"), "Wrong date");
+    await user.click(screen.getByTestId("save-note"));
+    expect(await screen.findByText("Couldn't save the note")).toBeTruthy();
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Wrong date");
+    mutations.fail.clear();
+    await user.click(screen.getByTestId("save-note"));
+    await waitFor(() => expect(screen.queryByTestId("composer")).toBeNull());
+    expect(mutations.calls.filter(([name]) => name === "sessionNotes:add")).toHaveLength(2);
+  });
+
+  it("leaves another session's draft open when an earlier save ends late", async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    mutations.hold = new Promise<void>((resolve) => (release = resolve));
+    render(<ReviewView runId="r1" />);
+    await user.click(screen.getByTestId("queue-row-s1"));
+    await user.click(screen.getByTestId("add-note"));
+    await user.type(screen.getByLabelText("Note"), "Wrong date");
+    await user.click(screen.getByTestId("save-note"));
+    await user.click(screen.getByTestId("queue-row-s2"));
+    await user.click(screen.getByTestId("add-note"));
+    await user.type(screen.getByLabelText("Note"), "Second");
+    release();
+    await waitFor(() =>
+      expect(mutations.calls.filter(([name]) => name === "sessionNotes:add")).toHaveLength(1),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Second");
   });
 
   it("shows an agent's empty note as nothing to note, apart from the member's own", async () => {

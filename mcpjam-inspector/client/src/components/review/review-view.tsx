@@ -89,7 +89,9 @@ function ReviewBody({
 
   const [step, setStepState] = useState<Step>("queue");
   const [currentId, setCurrentId] = useState<string | null>(null);
-  const [composing, setComposing] = useState(false);
+  // The session whose note composer is open, so a save that ends after the
+  // member moved on closes only its own session's composer.
+  const [composing, setComposing] = useState<string | null>(null);
   const { traces, load } = useTraces();
   const [fixes, setFixes] = useState<Record<string, FixIn>>({});
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -146,7 +148,7 @@ function ReviewBody({
   const withNotes = items.filter((i) => markOf(i.sessionId) === "noted").length;
 
   const select = (id: string | null, force = false) => {
-    setComposing(false);
+    setComposing(null);
     setCurrentId(id);
     const iterationId = items.find((i) => i.sessionId === id)?.iterationId;
     if (iterationId && (force || !traces[iterationId])) load(iterationId);
@@ -158,19 +160,24 @@ function ReviewBody({
     );
     select(items[next]?.sessionId ?? null);
   };
-  const noteOn = (
+  const noteOn = async (
     kind: "note" | "nothing_to_note",
     anchor: NoteAnchor,
     body: string,
     advance = false,
   ) => {
     if (!current) return;
-    void attempt(
+    const { sessionId } = current;
+    const saving = attempt(
       "Couldn't save the note",
       "Try again. Nothing was lost on this page.",
-      () => add({ sessionId: current.sessionId, kind, anchor, body }),
+      () => add({ sessionId, kind, anchor, body }),
     );
     if (advance) go(1);
+    // The draft stays open until the note is saved, so a failed save keeps it.
+    if (await saving) {
+      setComposing((open) => (open === sessionId ? null : open));
+    }
   };
   const decideCard = (card: SortCard, decision: "accept" | "dismiss") =>
     attempt(
@@ -220,9 +227,10 @@ function ReviewBody({
       if (k === "k") return go(-1);
       if (k === "s") return setStep("sort");
       if (!current) return;
-      if (k === "n") return (e.preventDefault(), setComposing(true));
+      if (k === "n")
+        return (e.preventDefault(), setComposing(current.sessionId));
       if (k === "x")
-        return noteOn("nothing_to_note", { kind: "session" }, "", true);
+        return void noteOn("nothing_to_note", { kind: "session" }, "", true);
     } else if (step === "sort") {
       // The first card shows as focused before any key moves it, so keys act on it too.
       const at = cards.findIndex((c) => c.id === (focusId ?? cards[0]?.id));
@@ -358,8 +366,10 @@ function ReviewBody({
               notes={noteCountOf(current.sessionId)}
               guess={guess ?? null}
               turns={turnCountOf(traces[current.iterationId]?.trace)}
-              composing={composing}
-              onCompose={setComposing}
+              composing={composing === current.sessionId}
+              onCompose={(open) =>
+                setComposing(open ? current.sessionId : null)
+              }
               onAdd={(kind, anchor, text) =>
                 noteOn(kind, anchor, text, kind === "nothing_to_note")
               }
