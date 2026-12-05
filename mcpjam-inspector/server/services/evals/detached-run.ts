@@ -61,6 +61,7 @@ function formatBackgroundFailureNote(error: unknown): string {
 
 export function detachPreparedEvalRun(args: {
   prepared: DetachableEvalRun;
+  /** Read when the run fails, so a renewing bearer's last token is used. */
   convexAuthToken: RunBearer;
   logPrefix: string;
   logContext: Record<string, unknown>;
@@ -90,7 +91,12 @@ export function detachPreparedEvalRun(args: {
         runId: prepared.runId,
       });
 
-      if (await isRunAlreadyTerminal(convexAuthToken, prepared.runId)) {
+      if (
+        await isRunAlreadyTerminal(
+          bearerForCleanup(convexAuthToken),
+          prepared.runId,
+        )
+      ) {
         return;
       }
 
