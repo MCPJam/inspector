@@ -145,7 +145,7 @@ describe("shared settings access", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Review Team upgrade" }),
-    ).toHaveAttribute("href", "/organizations/org/plans");
+    ).toHaveAttribute("href", "/organizations/org/plans?billing_from=shared_settings_gate");
     expect(
       screen.getByRole("button", { name: "Save settings" }),
     ).toBeDisabled();
@@ -266,7 +266,7 @@ describe("shared settings access", () => {
     );
     expect(
       screen.getByRole("link", { name: "Review Team upgrade" }),
-    ).toHaveAttribute("href", "/organizations/org%2Fwith%20spaces/plans");
+    ).toHaveAttribute("href", "/organizations/org%2Fwith%20spaces/plans?billing_from=shared_settings_gate");
   });
   it("does not show an upsell while access is unresolved", () => {
     expect(sharedSettingsAccess(undefined, "owner", undefined)).toBe("loading");

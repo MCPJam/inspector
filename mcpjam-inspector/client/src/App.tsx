@@ -278,6 +278,7 @@ import { useRegisterUiTools } from "./lib/webmcp/use-register-ui-tools";
 import { usePublishNativeUiTools } from "./lib/webmcp/use-publish-native-ui-tools";
 import { waitForUiCommit } from "./lib/wait-for-ui-commit";
 import { subscribeToOAuthDebuggerRequests } from "./lib/oauth/oauth-debugger-navigation";
+import { buildPlansEntryPath } from "./lib/billing-entry-point";
 import {
   clearBillingSignInReturnPath,
   clearCheckoutIntentFromUrl,
@@ -407,7 +408,6 @@ import type { HostFocusTabId } from "./components/hosts/redesigned/types";
 import {
   buildConformanceRunPath,
   buildHostsPath,
-  buildOrganizationPath,
   buildOrganizationSwitchTarget,
   buildProjectSettingsTarget,
   buildProjectSwitchTarget,
@@ -5838,7 +5838,7 @@ export default function App() {
     // The current route is the retry guard. If another redirect wins after
     // this navigation, the changed route reruns the effect and resumes the
     // handoff instead of leaving a lifetime ref latched until reload.
-    navigate(buildOrganizationPath(orgId, "plans"), { replace: true });
+    navigate(buildPlansEntryPath(orgId, "pricing_deep_link"), { replace: true });
   }, [
     activeOrganizationId,
     activeProject?.organizationId,

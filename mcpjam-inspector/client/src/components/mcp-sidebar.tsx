@@ -78,6 +78,7 @@ import {
   normalizeHostedHashTab,
 } from "@/lib/hosted-tab-policy";
 import { buildOrganizationPath, useAppNavigate } from "@/lib/app-navigation";
+import { buildPlansEntryPath } from "@/lib/billing-entry-point";
 import { useLearnMore } from "@/hooks/use-learn-more";
 import {
   WEBMCP_INSPECTOR_FEATURE_FLAG,
@@ -905,7 +906,7 @@ export function MCPSidebar({
               }
               onExplorePlans={() =>
                 appNavigate(
-                  buildOrganizationPath(activeOrganizationId, "plans"),
+                  buildPlansEntryPath(activeOrganizationId, "sidebar_credits"),
                 )
               }
               onBuyCredits={() =>
