@@ -110,6 +110,33 @@ describe("OnboardAgentButton", () => {
     },
   );
 
+  it("opens Claude's connector listing separately from the Claude Code setup", async () => {
+    const user = userEvent.setup();
+    render(<OnboardAgentButton />);
+    await user.click(
+      screen.getByRole("button", { name: "Onboard your agent to MCPJam" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Agent: ChatGPT & Codex" }),
+    );
+    expect(screen.getByRole("menuitem", { name: "Claude Code" })).toBeVisible();
+    await user.click(
+      screen.getByRole("menuitem", { name: "Claude", exact: true }),
+    );
+
+    expect(screen.getByRole("region", { name: "Claude setup" })).toBeVisible();
+    const connector = screen.getByRole("link", { name: "Open the connector" });
+    expect(connector).toHaveAttribute(
+      "href",
+      "https://claude.ai/directory/12c9a22d-7565-4fb6-994b-f41a42167e47",
+    );
+    expect(connector).toHaveAttribute("target", "_blank");
+    expect(connector).toHaveAttribute("rel", "noreferrer");
+    expect(
+      screen.queryByRole("button", { name: "Copy" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("copies the selected agent setup and tracks the result", async () => {
     copyMock.mockResolvedValue(true);
     const user = userEvent.setup();

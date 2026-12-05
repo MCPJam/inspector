@@ -265,16 +265,13 @@ function ClientSetup({
           </Section>
         </>
       );
-    case "plugin":
+    case "listing":
       return (
-        <Section
-          title="Add the MCPJam plugin"
-          description="Works in ChatGPT and the Codex app, and signs in with your MCPJam account."
-        >
+        <Section title={client.title} description={client.description}>
           <Button asChild size="sm" variant="outline" className="gap-2">
             <a href={client.url} target="_blank" rel="noreferrer">
               <ClientIcon client={client} />
-              Open the plugin
+              {client.actionLabel}
               <ArrowUpRight
                 className="size-3.5 text-muted-foreground"
                 aria-hidden
