@@ -65,6 +65,7 @@ function isStandardBase64(data: string): boolean {
 }
 
 type PromptRequestFailure = { promptName: string; message: string };
+type MissingPromptArguments = { promptName: string; argumentNames: string[] };
 type ResourceProblem = "missing" | "invalid";
 type InvalidEmbeddedResource = {
   promptName: string;
@@ -93,6 +94,30 @@ const gradeResourceContent: ResourceGrade = (resource) => {
   }
   return "text" in resource || "blob" in resource ? "invalid" : "missing";
 };
+
+/**
+ * The required arguments a prompt pick leaves out. Every spec revision has the
+ * server refuse that call (`-32602`), so it is setup to fix, not a server
+ * fault. An empty string still counts as given.
+ */
+function missingRequiredArguments(
+  required: readonly string[] | undefined,
+  given: Readonly<Record<string, string>> | undefined,
+): string[] {
+  return (required ?? []).filter(
+    (name) => !given || !Object.hasOwn(given, name),
+  );
+}
+
+function missingArgumentsMessage(missing: MissingPromptArguments[]): string {
+  const prompts = missing
+    .map(
+      ({ promptName, argumentNames }) =>
+        `"${promptName}" (${argumentNames.join(", ")})`,
+    )
+    .join(", ");
+  return `Add the required arguments for ${prompts}, then run again.`;
+}
 
 /**
  * Reads the raw `prompts/get` result, so a resource the SDK rejected (for
@@ -205,6 +230,7 @@ async function runEmbeddedResourceCheck(
 
   const invalidResources: InvalidEmbeddedResource[] = [];
   const requestFailures: PromptRequestFailure[] = [];
+  const missingArguments: MissingPromptArguments[] = [];
   let authFailure: unknown;
   let validResourceCount = 0;
   const addInspection = (raw: unknown, promptName: string) => {
@@ -219,6 +245,14 @@ async function runEmbeddedResourceCheck(
   };
 
   for (const fixture of fixtures) {
+    const argumentNames = missingRequiredArguments(
+      ctx.requiredPromptArguments?.[fixture.promptName],
+      fixture.arguments,
+    );
+    if (argumentNames.length > 0) {
+      missingArguments.push({ promptName: fixture.promptName, argumentNames });
+      continue;
+    }
     const rawResponse = new RawPromptResultCapture();
     try {
       const result = await ctx.manager.getPrompt(
@@ -271,6 +305,15 @@ async function runEmbeddedResourceCheck(
       "One or more requested prompts could not be evaluated.",
       { requestFailures },
     );
+  }
+  // Like a tool fixture with bad arguments: gray, no point lost, and not a
+  // pass even when another prompt was graded.
+  if (missingArguments.length > 0) {
+    const text = missingArgumentsMessage(missingArguments);
+    return couldNotRunResult(check, text, {
+      missingArguments,
+      ...needsSetupDetails("promptSelection", text),
+    });
   }
   if (validResourceCount > 0) {
     return passedResult(check, Date.now() - startedAt, {
@@ -406,9 +449,21 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
         messageIndex: number;
       }> = [];
       const unreadPromptNames: string[] = [];
+      const missingArguments: MissingPromptArguments[] = [];
       let authorizationRefusal: unknown;
 
       for (const prompt of promptGets) {
+        const argumentNames = missingRequiredArguments(
+          ctx.requiredPromptArguments?.[prompt.promptName],
+          prompt.arguments,
+        );
+        if (argumentNames.length > 0) {
+          missingArguments.push({
+            promptName: prompt.promptName,
+            argumentNames,
+          });
+          continue;
+        }
         let result: GetPromptResult;
         try {
           result = await ctx.manager.getPrompt(
@@ -467,6 +522,15 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           "Could not read every selected prompt to check its embedded resources.",
           { unreadPromptNames },
         );
+      }
+
+      // Setup to fix, like Audit-105: gray, no point lost, never a pass.
+      if (missingArguments.length > 0) {
+        const text = missingArgumentsMessage(missingArguments);
+        return couldNotRunResult(this, text, {
+          missingArguments,
+          ...needsSetupDetails("promptSelection", text),
+        });
       }
 
       if (embeddedResourceCount === 0) {

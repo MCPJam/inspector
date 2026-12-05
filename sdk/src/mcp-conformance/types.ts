@@ -748,6 +748,8 @@ export interface MCPClientCheckContext {
   availablePrompts: string[];
   /** Argument names each listed prompt declares, keyed by prompt name. */
   promptArguments?: Readonly<Record<string, string[]>>;
+  /** The argument names each listed prompt marks `required`, keyed by prompt name. */
+  requiredPromptArguments?: Readonly<Record<string, string[]>>;
   availableResources: string[];
   availableResourceTemplates: string[];
   /** Listings that failed, so their emptiness proves nothing. */

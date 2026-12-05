@@ -51,4 +51,39 @@ describe("prompt-embedded-resource-mime-type", () => {
       details: { missingMimeType: [{ promptName: "open", messageIndex: 0 }] },
     });
   });
+
+  it("is a setup gap, without calling the prompt, when the pick leaves out a required argument", async () => {
+    const check = PROMPT_CHECKS.find(({ id }) => String(id) === CHECK_ID);
+    if (!check) throw new Error(`Missing ${CHECK_ID} definition`);
+    const getPrompt = vi.fn();
+    const context = {
+      manager: { getPrompt },
+      client: {},
+      serverId: "server-1",
+      config: {
+        era: "legacy",
+        checkTimeout: 1000,
+        fixtures: { toolCalls: [], promptGets: [] },
+        promptOverrides: { [CHECK_ID]: { promptName: "weather" } },
+      },
+      initializationInfo: { serverCapabilities: { prompts: {} } },
+      availableTools: [],
+      availablePrompts: ["weather"],
+      requiredPromptArguments: { weather: ["city"] },
+      availableResources: [],
+      availableResourceTemplates: [],
+    } as unknown as MCPClientCheckContext;
+
+    const result = await check.run(context);
+
+    expect(result).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: {
+        missingInput: "promptSelection",
+        missingArguments: [{ promptName: "weather", argumentNames: ["city"] }],
+      },
+    });
+    expect(getPrompt).not.toHaveBeenCalled();
+  });
 });
