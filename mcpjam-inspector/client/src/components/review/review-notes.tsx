@@ -46,9 +46,14 @@ function NoteComposer({
         : kind === "missing"
           ? { kind, expected: expected.trim() }
           : { kind: "session" };
+    // The note saves as it was when Save was pressed, so nothing in the form
+    // can change until the save settles. A failed save leaves it editable.
     setSaving(true);
-    await onSave(anchor, text.trim());
-    setSaving(false);
+    try {
+      await onSave(anchor, text.trim());
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <div className="rounded-md border border-primary/50 bg-card p-3" data-testid="composer">
@@ -59,7 +64,7 @@ function NoteComposer({
             type="button"
             size="sm"
             variant={kind === k.kind ? "default" : "outline"}
-            disabled={k.kind === "turn" && turns === 0}
+            disabled={saving || (k.kind === "turn" && turns === 0)}
             onClick={() => setKind(k.kind)}
           >
             {k.label}
@@ -67,7 +72,7 @@ function NoteComposer({
         ))}
       </div>
       {kind === "turn" ? (
-        <Select value={String(turn)} onValueChange={(v) => setTurn(Number(v))}>
+        <Select value={String(turn)} onValueChange={(v) => setTurn(Number(v))} disabled={saving}>
           <SelectTrigger className="mb-2 w-full" aria-label="Turn">
             <SelectValue />
           </SelectTrigger>
@@ -86,6 +91,7 @@ function NoteComposer({
           placeholder="What should have happened, for example: called list_projects"
           value={expected}
           onChange={(e) => setExpected(e.target.value)}
+          readOnly={saving}
           aria-label="What should have happened"
         />
       ) : null}
@@ -95,6 +101,7 @@ function NoteComposer({
         value={text}
         placeholder="What is wrong here?"
         onChange={(e) => setText(e.target.value)}
+        readOnly={saving}
         aria-label="Note"
         onKeyDown={(e) => {
           if (e.key === "Escape") return onCancel();

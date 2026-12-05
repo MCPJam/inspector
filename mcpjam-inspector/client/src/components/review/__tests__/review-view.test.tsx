@@ -155,6 +155,25 @@ describe("ReviewView", () => {
     expect(mutations.calls.filter(([name]) => name === "sessionNotes:add")).toHaveLength(2);
   });
 
+  it("takes no edits while a note saves, and takes them again if it fails", async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    mutations.hold = new Promise<void>((resolve) => (release = resolve));
+    mutations.fail.add("sessionNotes:add");
+    render(<ReviewView runId="r1" />);
+    await user.click(screen.getByTestId("queue-row-s1"));
+    await user.click(screen.getByTestId("add-note"));
+    const note = screen.getByLabelText("Note") as HTMLTextAreaElement;
+    await user.type(note, "Wrong date{Enter}");
+    await user.type(note, " in turn 2");
+    expect(note.value).toBe("Wrong date");
+    expect(screen.getByRole("button", { name: "Missing step" })).toHaveProperty("disabled", true);
+    release();
+    expect(await screen.findByText("Couldn't save the note")).toBeTruthy();
+    await user.type(note, " in turn 2");
+    expect(note.value).toBe("Wrong date in turn 2");
+  });
+
   it("leaves another session's draft open when an earlier save ends late", async () => {
     const user = userEvent.setup();
     let release = () => {};
