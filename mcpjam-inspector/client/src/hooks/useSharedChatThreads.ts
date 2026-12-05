@@ -1,4 +1,5 @@
 import type { RequestedModelSelection } from "@mcpjam/sdk/browser";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import { useQuery } from "convex/react";
 import { useArtifactQuery } from "@/lib/artifact-urls";
@@ -224,6 +225,12 @@ export interface SharedChatThread {
    */
   runAttemptErrorCode?: string | null;
   runAttemptErrorMessage?: string | null;
+  /**
+   * A credit refusal's structured step, stored on the same row (detail query
+   * only). The message above has its URLs scrubbed, so the step's link comes
+   * from here. Absent when the attempt stored none or the backend predates it.
+   */
+  runAttemptRecovery?: CreditRecovery;
   /**
    * Swarm list rows only: the session's attempt ended without recording a
    * single message, so it never ran (`swarmSessionNeverRan`). Resolved from the
