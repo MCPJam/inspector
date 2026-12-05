@@ -378,4 +378,17 @@ describe("a web client turn's own tools", () => {
       "read_me",
     ]);
   });
+
+  test("leave out a call read back cut short, whose arguments the server never got as shown", () => {
+    const messages = [
+      {
+        role: "assistant",
+        content: [
+          { type: "tool-call", toolCallId: "e1", toolName: "draw", input: { _truncated: true }, providerOptions: { mcpjam: { webClientMatch: "wire-only", truncated: true } } },
+          { type: "tool-call", toolCallId: "e2", toolName: "draw", input: { scene: "cat" }, providerOptions: { mcpjam: { webClientMatch: "wire-only" } } },
+        ],
+      },
+    ];
+    expect(extractToolCallsFromConversation({ messages }).map((call) => call.toolCallId)).toEqual(["e2"]);
+  });
 });
