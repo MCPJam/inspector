@@ -65,9 +65,12 @@ import {
   HandoffCallError,
   isTransientCallFailure,
   isUsedLinkError,
+  readRegistrationRefusal,
   type HandoffState,
+  type RegistrationRefusalDetails,
 } from "./handoff-api";
 import { Shell, Spinner } from "./HandoffShell";
+import { RegistrationRefused } from "./RegistrationRefused";
 
 /** Slow enough to be polite to a shared backend, fast enough that a discovery
  * finishing feels immediate. Only ever runs while a step belongs to someone
@@ -96,6 +99,10 @@ export function ServerConnectionHandoff() {
   const [usedLink, setUsedLink] = useState(false);
   const [refusal, setRefusal] = useState<ClaimRefusalDetails | null>(null);
   const [busy, setBusy] = useState(false);
+  // Set when the target refused client registration: permanent, so it
+  // replaces the Continue button rather than sitting above it.
+  const [registrationRefusal, setRegistrationRefusal] =
+    useState<RegistrationRefusalDetails | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedProjectName, setSelectedProjectName] = useState<string | null>(
     null,
@@ -147,7 +154,11 @@ export function ServerConnectionHandoff() {
     } catch (cause) {
       continuation.current = null;
       setBusy(false);
-      setError(cause instanceof Error ? cause.message : String(cause));
+      const refusal = readRegistrationRefusal(cause);
+      if (refusal) {
+        setError(null);
+        setRegistrationRefusal(refusal);
+      } else setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, []);
 
@@ -414,7 +425,9 @@ export function ServerConnectionHandoff() {
     try {
       if (state) await openAuthorization(state.requestId);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      const refusal = readRegistrationRefusal(cause);
+      if (refusal) setRegistrationRefusal(refusal);
+      else setError(cause instanceof Error ? cause.message : String(cause));
       setBusy(false);
     }
   }, [state]);
@@ -687,42 +700,48 @@ export function ServerConnectionHandoff() {
         </div>
       )}
 
-      {state.status === "awaiting_authorization" && !continuing && (
-        <div className="space-y-4">
-          {selectedProjectName && (
-            <div className="flex items-start gap-2 text-sm">
-              <Folder
-                className="mt-0.5 shrink-0"
-                size={16}
-                aria-hidden="true"
-              />
-              <p className="min-w-0 break-words">
-                Save to{" "}
-                <span className="font-medium">{selectedProjectName}</span>
-              </p>
-            </div>
-          )}
-          <p className="text-sm text-foreground/80">
-            Review and approve access on the server’s authorization page. You’ll
-            return to MCPJam when you finish.
-          </p>
-          <HandoffPrimaryButton
-            type="button"
-            disabled={busy}
-            className="break-words"
-            onClick={() => void authorize()}
-          >
-            <span className="min-w-0 break-words">
-              {busy
-                ? "Preparing…"
-                : state.requestedName || state.serverName
-                  ? `Continue to ${state.requestedName ?? state.serverName}`
-                  : "Continue to authorization"}
-            </span>
-            <ArrowUpRight className="shrink-0" aria-hidden="true" />
-          </HandoffPrimaryButton>
-        </div>
+      {state.status === "awaiting_authorization" && registrationRefusal && (
+        <RegistrationRefused refusal={registrationRefusal} />
       )}
+
+      {state.status === "awaiting_authorization" &&
+        !continuing &&
+        !registrationRefusal && (
+          <div className="space-y-4">
+            {selectedProjectName && (
+              <div className="flex items-start gap-2 text-sm">
+                <Folder
+                  className="mt-0.5 shrink-0"
+                  size={16}
+                  aria-hidden="true"
+                />
+                <p className="min-w-0 break-words">
+                  Save to{" "}
+                  <span className="font-medium">{selectedProjectName}</span>
+                </p>
+              </div>
+            )}
+            <p className="text-sm text-foreground/80">
+              Review and approve access on the server’s authorization page.
+              You’ll return to MCPJam when you finish.
+            </p>
+            <HandoffPrimaryButton
+              type="button"
+              disabled={busy}
+              className="break-words"
+              onClick={() => void authorize()}
+            >
+              <span className="min-w-0 break-words">
+                {busy
+                  ? "Preparing…"
+                  : state.requestedName || state.serverName
+                    ? `Continue to ${state.requestedName ?? state.serverName}`
+                    : "Continue to authorization"}
+              </span>
+              <ArrowUpRight className="shrink-0" aria-hidden="true" />
+            </HandoffPrimaryButton>
+          </div>
+        )}
 
       {state.status === "ready" && (
         <p className="text-sm">
