@@ -22,6 +22,7 @@ import {
   pinnedTargetsOfErrorDetails,
   projectIdOfErrorDetails,
   quoteResumeArgv,
+  requiresNoAttachmentsOfErrorDetails,
   resumeReadsStdin,
   suiteIdOfErrorDetails,
   type EvalRunLaunchOptions,
@@ -129,6 +130,8 @@ export function refusedTargetCreditBlocks(
  * The block of a single launch credits refused before it created a run: the
  * same launch replayed with the key, the suite and project, and the targets
  * the thrown error's `details` recorded, unless the launch composed its own.
+ * A launch that resolved to no target replays with `--require-no-attachments`
+ * in place of `--all-targets`, so it runs the saved selection or nothing.
  */
 export function refusedLaunchCreditBlock(
   details: unknown,
@@ -141,7 +144,9 @@ export function refusedLaunchCreditBlock(
     : pinnedTargetsOfErrorDetails(details);
   const replay: EvalRunLaunchOptions = pinned
     ? { ...options, allTargets: false, host: undefined, ...pinned }
-    : options;
+    : requiresNoAttachmentsOfErrorDetails(details)
+      ? { ...options, allTargets: false, requireNoAttachments: true }
+      : options;
   return {
     target: "",
     recovery,
@@ -198,6 +203,9 @@ export function stoppedRunCreditBlock(
       sourceRunId: run.id,
       ...(run.suiteId ? { suiteId: run.suiteId } : {}),
     }),
+    ...(resumeReadsStdin(options, run.suiteId)
+      ? { pipeAgain: true as const }
+      : {}),
     ...(stop.incompleteCases ? { incompleteCases: stop.incompleteCases } : {}),
   };
 }
@@ -258,8 +266,9 @@ function incompleteCasesLine(cases: IncompleteEvalCases): string | undefined {
  * fan-out refused for one reason says it once), then each distinct `Resume:`
  * command once, named by the targets it resumes when there are several, and
  * what each stopped run left unfinished. Under `--resume` the user already
- * said they took the step, so it prints `Still blocked:` and no command: the
- * CLI never retries on its own.
+ * said they took the step, so a refused launch prints `Still blocked:` and no
+ * command: the CLI never retries on its own. A run this resume started that
+ * later stopped is new work, and keeps its recovery and resume command.
  */
 export function writeCreditBlocks(
   format: string,
@@ -268,14 +277,13 @@ export function writeCreditBlocks(
   destination: Pick<NodeJS.WriteStream, "write"> = process.stdout,
 ): void {
   if (format !== "human" || blocks.length === 0) return;
-  const sentences = new Set(
-    blocks.map((block) => formatCreditRecovery(block.recovery)),
+  const lines = new Set(
+    blocks.map(
+      (block) =>
+        `${stillBlocked(block, resumed) ? "Still blocked" : "Recovery"}: ${formatCreditRecovery(block.recovery)}`,
+    ),
   );
-  for (const sentence of sentences) {
-    destination.write(
-      `${resumed ? "Still blocked" : "Recovery"}: ${sentence}\n`,
-    );
-  }
+  for (const line of lines) destination.write(`${line}\n`);
   const targetsByCommand = new Map<string, string[]>();
   for (const block of blocks) {
     const targets = targetsByCommand.get(block.resumeCommand) ?? [];
@@ -283,7 +291,7 @@ export function writeCreditBlocks(
   }
   const printed = new Set<string>();
   for (const block of blocks) {
-    if (!resumed && !printed.has(block.resumeCommand)) {
+    if (!stillBlocked(block, resumed) && !printed.has(block.resumeCommand)) {
       printed.add(block.resumeCommand);
       const targets = targetsByCommand.get(block.resumeCommand)!;
       const label = targetsByCommand.size > 1 ? ` ${targets.join(", ")}` : "";
@@ -301,13 +309,19 @@ export function writeCreditBlocks(
   }
 }
 
+/** True for a launch refused again under `--resume`, which gets no command. */
+function stillBlocked(block: CreditBlock, resumed: boolean): boolean {
+  return resumed && block.runId === undefined;
+}
+
 /** One block's JSON: the same fields for a solo launch and a fan-out target. */
 function creditBlockJson(block: CreditBlock, resumed: boolean) {
+  const repeat = stillBlocked(block, resumed);
   return {
-    ...(resumed
+    ...(repeat
       ? { stillBlocked: true as const }
       : { resumeCommand: block.resumeCommand, resumeArgv: block.resumeArgv }),
-    ...(block.pipeAgain && !resumed ? { resumeReadsStdin: true as const } : {}),
+    ...(block.pipeAgain && !repeat ? { resumeReadsStdin: true as const } : {}),
     ...(block.incompleteCases
       ? { incompleteCases: block.incompleteCases }
       : {}),

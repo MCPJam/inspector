@@ -140,6 +140,8 @@ export type FixtureOptions = {
     pages: string[][];
     cursors: Array<string | undefined>;
   };
+  /** The hosted case ids a resume of `run-stopped` would rerun. */
+  stoppedRunResumeCaseIds?: string[];
 };
 
 export type Fixture = {
@@ -562,6 +564,26 @@ export async function startFixture(
         },
         202
       );
+      return;
+    }
+
+    if (
+      url.pathname === "/api/v1/projects/proj-alpha/eval-runs/run-stopped" &&
+      method === "GET" &&
+      options.stoppedRunResumeCaseIds
+    ) {
+      json({
+        id: "run-stopped",
+        suiteId: "suite-file-1",
+        status: "failed",
+        result: null,
+        summary: null,
+        source: "api",
+        resumeSelection: {
+          caseIds: options.stoppedRunResumeCaseIds,
+          totalCaseCount: options.stoppedRunResumeCaseIds.length,
+        },
+      });
       return;
     }
 

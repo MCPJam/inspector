@@ -3636,6 +3636,10 @@ export function registerEvalCommands(program: Command): void {
       "Run EVERY attached environment (or, if none, every attached host) — one PAID RUN per target"
     )
     .option(
+      "--require-no-attachments",
+      "Run the suite's saved server selection, and refuse if any environment or client is attached. Resume commands set it for a launch that ran with nothing attached."
+    )
+    .option(
       "--iterations <n>",
       "Run each case this many times under verdict policy 2 (1-10)",
       (v) => parseIntOption(v, "--iterations")
@@ -3771,6 +3775,7 @@ export function registerEvalCommands(program: Command): void {
           client?: string[];
           host?: string[];
           allTargets?: boolean;
+          requireNoAttachments?: boolean;
           repetitions?: number;
           iterations?: number;
           case?: string[];
@@ -3845,6 +3850,13 @@ export function registerEvalCommands(program: Command): void {
         ) {
           throw usageError(
             "--resume-from cannot be combined with --all-targets or several --environment/--client targets; a resume reruns the stopped run's own unfinished cases on one target."
+          );
+        }
+        // Refused before a `--file` launch writes the suite: the server picks
+        // a resume's cases and refuses a case list beside it.
+        if (options.resumeFrom !== undefined && options.case?.length) {
+          throw usageError(
+            "--resume-from cannot be combined with --case; a resume reruns the stopped run's own unfinished cases."
           );
         }
         const reporter = parseReporterFormat(options.reporter);
@@ -3955,6 +3967,9 @@ export function registerEvalCommands(program: Command): void {
                         : {}),
                       ...(clientSelectors ? { host: clientSelectors } : {}),
                       ...(options.allTargets ? { allTargets: true } : {}),
+                      ...(options.requireNoAttachments
+                        ? { requireNoAttachments: true }
+                        : {}),
                       ...(options.iterations !== undefined ||
                       options.repetitions !== undefined
                         ? {
@@ -4010,6 +4025,9 @@ export function registerEvalCommands(program: Command): void {
                     ),
                     ...selectorField("client", "clients", clientSelectors),
                     ...(options.allTargets ? { allAttached: true } : {}),
+                    ...(options.requireNoAttachments
+                      ? { requireNoAttachments: true }
+                      : {}),
                     // One canonical key on the wire whichever flag was typed;
                     // the op accepts `iterations` and folds it to the run's
                     // `iterationOverride`.
@@ -4528,8 +4546,8 @@ export function registerEvalCommands(program: Command): void {
           );
           // A person-must-act block prints the one step and a command per
           // blocked target to resume once the user tops up; `Still blocked`
-          // instead when this run was already a resume. Any other recovery (a
-          // `wait`) keeps the plain `Recovery:` line.
+          // instead for a launch a resume saw refused again. Any other
+          // recovery (a `wait`) keeps the plain `Recovery:` line.
           if (creditBlocks.length > 0) {
             writeCreditBlocks(globalOptions.format, creditBlocks, resumed);
           } else {

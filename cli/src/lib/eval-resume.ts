@@ -34,6 +34,7 @@ export interface EvalRunLaunchOptions {
   client?: string[];
   host?: string[];
   allTargets?: boolean;
+  requireNoAttachments?: boolean;
   iterations?: number;
   repetitions?: number;
   case?: string[];
@@ -122,6 +123,20 @@ export function pinnedTargetsOfErrorDetails(
 }
 
 /**
+ * True when the SDK's replay call requires the suite to still have nothing
+ * attached: the refused launch ran its saved selection, and a replay after an
+ * attachment would otherwise start on that new target.
+ */
+export function requiresNoAttachmentsOfErrorDetails(details: unknown): boolean {
+  const args = resumeArguments(details);
+  return (
+    !!args &&
+    typeof args === "object" &&
+    (args as { requireNoAttachments?: unknown }).requireNoAttachments === true
+  );
+}
+
+/**
  * The suite a refused launch resolved before credits refused it, from the
  * error's `details`: the suite a `--file` launch had already written, or the
  * one the replay call names. Its resume names the suite by id instead of
@@ -138,22 +153,27 @@ export function projectIdOfErrorDetails(details: unknown): string | undefined {
 
 /**
  * True when the resume command still reads the suite from stdin, which must be
- * piped again because the first launch consumed it: a refused `--file -`
- * launch whose suite id is unknown, or one that approved approximated cases.
- * Approvals name the file's authored cases, so only a file run accepts them.
+ * piped again because the first launch consumed it: a `--file -` launch
+ * whose suite id is unknown, or one that approved approximated cases.
  */
 export function resumeReadsStdin(
-  options: Pick<
-    EvalRunLaunchOptions,
-    "file" | "allowApproximated" | "resumeFrom"
-  >,
+  options: Pick<EvalRunLaunchOptions, "file" | "allowApproximated">,
   suiteId: string | undefined,
 ): boolean {
   if (options.file !== "-") return false;
-  if (suiteId === undefined) return true;
+  return suiteId === undefined || approvesFileCases(options);
+}
+
+/**
+ * True when the launch approved approximated cases. Approvals name the file's
+ * authored cases, so only a file run accepts them, and its resume, of a
+ * refused launch or a stopped run, reads the file again to keep them.
+ */
+function approvesFileCases(
+  options: Pick<EvalRunLaunchOptions, "file" | "allowApproximated">,
+): boolean {
   return (
-    options.resumeFrom === undefined &&
-    (options.allowApproximated?.length ?? 0) > 0
+    options.file !== undefined && (options.allowApproximated?.length ?? 0) > 0
   );
 }
 
@@ -245,12 +265,12 @@ export function buildResumeArgv(
   // by id: re-sending `--file` would re-upsert the cases first, and `--file -`
   // would wait on stdin that was consumed by the first launch. A `--suite`
   // launch names the suite and project it resolved, so funding the account
-  // cannot switch which suite a name resolves to.
+  // cannot switch which suite a name resolves to. A launch that approved
+  // approximated cases keeps its file, the only route its approvals take.
   const bySuiteId =
     resume.suiteId !== undefined &&
-    (resumesSource ||
-      options.file === undefined ||
-      (options.file === "-" && !resumeReadsStdin(options, resume.suiteId)));
+    !approvesFileCases(options) &&
+    (resumesSource || options.file === undefined || options.file === "-");
   if (bySuiteId) push("--suite", resume.suiteId!);
   else if (options.file) push("--file", options.file);
   else if (options.suite) push("--suite", options.suite);
@@ -265,6 +285,7 @@ export function buildResumeArgv(
     // `--host` is the deprecated alias of `--client`; emit one canonical flag.
     pushEach("--client", [...(options.client ?? []), ...(options.host ?? [])]);
     if (options.allTargets) push("--all-targets");
+    if (options.requireNoAttachments) push("--require-no-attachments");
     pushEach("--case", options.case);
   }
 
@@ -295,6 +316,9 @@ export function buildResumeArgv(
       push("--compose-server-group", options.composeServerGroup);
     pushEach("--compose-skill", options.composeSkill);
     pushEach("--compose-secret", options.composeSecret);
+  }
+  // A file resume sends only the approvals of the cases it reruns.
+  if (approvesFileCases(options)) {
     pushEach("--allow-approximated", options.allowApproximated);
     if (options.approvalReason !== undefined)
       push("--approval-reason", options.approvalReason);

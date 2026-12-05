@@ -331,6 +331,47 @@ test("a refused solo launch replays the key and targets the SDK pinned", () => {
   ]);
 });
 
+test("a refused launch that ran with nothing attached replays requiring none", () => {
+  // `--all-targets` on a bare suite resolved to no target. Replayed as typed,
+  // it would launch every environment attached since under the replay key.
+  const block = refusedLaunchCreditBlock(
+    {
+      resume: {
+        tool: "run_eval_suite",
+        arguments: {
+          project: "proj_1",
+          suite: "suite_1",
+          idempotencyKey: "minted-1",
+          requireNoAttachments: true,
+        },
+      },
+    },
+    RECOVERY,
+    { suite: "Smoke", allTargets: true },
+  );
+  assert.equal(
+    block.resumeCommand,
+    "mcpjam cloud eval run --suite suite_1 --project proj_1 --require-no-attachments --idempotency-key minted-1 --resume",
+  );
+});
+
+test("a stopped approved --file - run resumes from the file with its approvals", () => {
+  const block = stoppedRunCreditBlock(
+    { run: stoppedRun("run_1", "env_1"), recovery: RECOVERY },
+    {
+      file: "-",
+      project: "p1",
+      allowApproximated: ["refund"],
+      approvalReason: "Known gap",
+    },
+  );
+  assert.equal(
+    block.resumeCommand,
+    "mcpjam cloud eval run --file - --project p1 --allow-approximated refund --approval-reason 'Known gap' --idempotency-key resume:run_1 --resume --resume-from run_1",
+  );
+  assert.equal(block.pipeAgain, true);
+});
+
 test("a refused solo launch of a named or default target replays its pinned id", () => {
   const details = {
     resume: {
@@ -430,6 +471,24 @@ test("under --resume it says still blocked and prints no command", () => {
     out.text(),
     "Still blocked: Upgrade to Pro to keep going: https://app.mcpjam.com/billing\n",
   );
+});
+
+test("under --resume a run that started and then stopped keeps its command", () => {
+  const stopped = stoppedRunCreditBlock(
+    { run: stoppedRun("run_2", "env_1"), recovery: RECOVERY },
+    { suite: "Smoke", project: "p1" },
+  );
+  const out = capture();
+  writeCreditBlocks("human", [stopped], true, out);
+  assert.equal(
+    out.text(),
+    "Recovery: Upgrade to Pro to keep going: https://app.mcpjam.com/billing\n" +
+      `Resume: ${stopped.resumeCommand}\n`,
+  );
+  assert.deepEqual(creditBlocksJsonFields([stopped], true, true), {
+    resumeCommand: stopped.resumeCommand,
+    resumeArgv: stopped.resumeArgv,
+  });
 });
 
 test("JSON: a solo block stays top-level, a fan-out lists every target", () => {

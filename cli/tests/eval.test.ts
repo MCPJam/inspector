@@ -6979,6 +6979,102 @@ test("eval run --suite refused for credits prints the key the SDK minted", async
   }
 });
 
+test("eval run --all-targets refused on a bare suite does not replay onto later attachments", async () => {
+  const refusal = {
+    code: "FORBIDDEN",
+    message: "Out of credits.",
+    status: 403,
+    details: {
+      recovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "upgrade_plan",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      },
+    },
+  };
+  const bare = await startEvalFixture({ singleRunLaunchError: refusal });
+  let resumeArgv: string[];
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          bare.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--all-targets",
+          "--format",
+          "json"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.equal(run.result.exitCode, 6, run.stderr);
+    resumeArgv = (JSON.parse(run.stdout) as { resumeArgv: string[] })
+      .resumeArgv;
+    assert.ok(
+      resumeArgv.includes("--require-no-attachments"),
+      resumeArgv.join(" ")
+    );
+    assert.ok(!resumeArgv.includes("--all-targets"), resumeArgv.join(" "));
+  } finally {
+    process.exitCode = 0;
+    await bare.close();
+  }
+
+  // Two environments attached before the user runs the printed command.
+  const attached = await startEvalFixture({
+    suiteDetail: { environmentIds: ["env-stg", "env-prod"] },
+  });
+  try {
+    const replay = await captureProcessOutput(() =>
+      main(evalArgv(attached.baseUrl, ...resumeArgv.slice(3)), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.notEqual(replay.result.exitCode, 0);
+    assert.match(replay.stderr, /has an environment or client attached now/);
+    assert.equal(attached.runBodies.length, 0);
+    assert.equal(attached.groupBodies.length, 0);
+  } finally {
+    process.exitCode = 0;
+    await attached.close();
+  }
+});
+
+test("eval run --resume-from refuses --case before any request", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--case",
+          "case-1",
+          "--resume-from",
+          "run-original"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.equal(run.result.exitCode, 2);
+    assert.match(run.stderr, /--resume-from cannot be combined with --case/);
+    assert.equal(fixture.runBodies.length, 0);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
 test("eval run --resume-from refuses several targets before any request", async () => {
   const fixture = await startEvalFixture();
   try {

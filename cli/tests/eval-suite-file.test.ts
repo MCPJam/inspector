@@ -3101,7 +3101,7 @@ describe("eval run --file", () => {
         .idempotencyKey;
       assert.equal(
         JSON.parse(run.stdout).resumeCommand,
-        `mcpjam cloud eval run --suite suite-file-1 --project proj-alpha --case row_c_refund --idempotency-key ${key} --resume`
+        `mcpjam cloud eval run --suite suite-file-1 --project proj-alpha --require-no-attachments --case row_c_refund --idempotency-key ${key} --resume`
       );
     } finally {
       await fixture.close();
@@ -3169,6 +3169,77 @@ describe("eval run --file", () => {
         const launched = fixture.runBodies[0] as Record<string, unknown>;
         assert.equal(launched.resumeFromRunId, "run-stopped");
         assert.equal(launched.caseIds, undefined);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a resume from a file runs on the source target, not the file's host", async () => {
+    const fixture = await startFileRunFixture({
+      existingHosts: [{ id: "h-file", name: "File Host" }],
+    });
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(
+          file,
+          VALID_SUITE_FILE.replace(
+            "target:\n  servers:\n    - name: billing\n",
+            "target:\n  servers:\n    - name: billing\n  hosts:\n    - id: h-file\n      name: File Host\n"
+          ),
+          "utf8"
+        );
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(
+              fixture.baseUrl,
+              "--file",
+              file,
+              "--project",
+              "Alpha",
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        assert.deepEqual(fixture.suitePatches, []);
+        const launched = fixture.runBodies[0] as Record<string, unknown>;
+        assert.equal(launched.resumeFromRunId, "run-stopped");
+        assert.equal(launched.namedHostId, undefined);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("--case with --resume-from is refused before the suite is written", async () => {
+    const fixture = await startFileRunFixture();
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(file, VALID_SUITE_FILE, "utf8");
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(
+              fixture.baseUrl,
+              "--file",
+              file,
+              "--project",
+              "Alpha",
+              "--case",
+              "c_refund",
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 2, run.stderr);
+        assert.deepEqual(fixture.fromFileBodies, []);
+        assert.deepEqual(fixture.runBodies, []);
       });
     } finally {
       await fixture.close();

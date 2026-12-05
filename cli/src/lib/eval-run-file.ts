@@ -19,6 +19,7 @@ import {
   formatSuiteFileFindings,
   isCreditBlock,
   loadEvalSuiteFile,
+  parseResumeSelection,
   type ResolvedEvalSuiteFileCase,
   type SuiteFileLoadFailure,
 } from "@mcpjam/sdk";
@@ -932,6 +933,7 @@ export type EvalRunFileKnobs = {
   environment?: string[];
   host?: string[];
   allTargets?: boolean;
+  requireNoAttachments?: boolean;
   /** The configured count for this run only. */
   iterations?: number;
   /** Legacy spelling of `iterations`. */
@@ -1206,12 +1208,16 @@ export async function executeEvalRunFromFile(
     signal: context.signal,
   });
 
+  // A resume runs on the source run's own target, so the file's target is
+  // neither written to the suite nor sent beside it.
   const hasExplicitTarget = Boolean(
     knobs.environment?.length ||
       knobs.host?.length ||
       knobs.allTargets ||
+      knobs.requireNoAttachments ||
       knobs.server?.length ||
-      knobs.compose
+      knobs.compose ||
+      knobs.resumeFromRunId
   );
   const fileEnvironment =
     !hasExplicitTarget && authored.target.environment
@@ -1257,10 +1263,28 @@ export async function executeEvalRunFromFile(
   );
   context.onRunCases?.(runCases);
 
-  const importApprovals = mapApprovalsToHostedCases({
+  const mappedApprovals = mapApprovalsToHostedCases({
     approvals: knobs.approvals,
     enabledCases: syncedCases.enabledCases,
   });
+  // A resume reruns only the source run's unfinished cases, and the backend
+  // refuses an approval for a case the run will not execute.
+  const resumeCaseIds =
+    mappedApprovals && knobs.resumeFromRunId
+      ? parseResumeSelection(
+          (
+            await negotiated.client.getEvalRun(
+              { projectId: project.id, runId: knobs.resumeFromRunId },
+              { signal: context.signal }
+            )
+          ).resumeSelection
+        )?.caseIds
+      : undefined;
+  const importApprovals = resumeCaseIds
+    ? mappedApprovals?.filter((approval) =>
+        resumeCaseIds.includes(approval.testCaseId)
+      )
+    : mappedApprovals;
 
   const idempotencyKey = resolveFileRunIdempotencyKey(knobs.idempotencyKey);
 
@@ -1294,14 +1318,13 @@ export async function executeEvalRunFromFile(
           ? { hosts: fileHosts }
           : {}),
         ...(knobs.allTargets ? { allAttached: true } : {}),
+        ...(knobs.requireNoAttachments ? { requireNoAttachments: true } : {}),
         ...(knobs.iterations !== undefined || knobs.repetitions !== undefined
           ? { iterations: knobs.iterations ?? knobs.repetitions }
           : {}),
         // A resume runs the source run's unfinished cases, and the backend
-        // refuses a case list beside it; only an explicit --case is sent.
-        ...(knobs.resumeFromRunId && !knobs.case?.length
-          ? {}
-          : { cases: runCases }),
+        // refuses a case list beside it.
+        ...(knobs.resumeFromRunId ? {} : { cases: runCases }),
         ...(knobs.excludeSkills ? { excludeSkills: true } : {}),
         ...(knobs.refreshSnapshot ? { refreshSnapshot: true } : {}),
         ...(knobs.notes !== undefined ? { notes: knobs.notes } : {}),
@@ -1314,7 +1337,7 @@ export async function executeEvalRunFromFile(
           : {}),
         ...(knobs.compose ? { compose: knobs.compose } : {}),
         ...(knobs.mode ? { mode: knobs.mode } : {}),
-        ...(importApprovals ? { importApprovals } : {}),
+        ...(importApprovals?.length ? { importApprovals } : {}),
       },
       {
         client: negotiated.client,
