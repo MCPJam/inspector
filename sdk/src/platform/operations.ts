@@ -165,6 +165,8 @@ import {
   listReviewFindingsOperation,
   listSessionNotesOperation,
   proposeFindingsOperation,
+  removeSessionNoteOperation,
+  updateSessionNoteOperation,
 } from "./review-operations.js";
 import {
   createSubmitClimbRoundOperation,
@@ -19645,6 +19647,8 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   getReviewQueueOperation,
   listSessionNotesOperation,
   addSessionNoteOperation,
+  updateSessionNoteOperation,
+  removeSessionNoteOperation,
   proposeFindingsOperation,
   listReviewFindingsOperation,
   // Climbs: try changes on a mock of the server, one round at a time.

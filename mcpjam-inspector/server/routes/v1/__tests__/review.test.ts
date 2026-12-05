@@ -94,6 +94,29 @@ describe("review routes", () => {
     expect(calls(mocks.mutation, "sessionNotes:add")).toEqual([{ ...body, viaClient: "rest" }]);
   });
 
+  it("edits and removes a note as the channel it came through, and passes on a refusal", async () => {
+    mutations["sessionNotes:update"] = () => null;
+    mutations["sessionNotes:remove"] = () => null;
+    const edited = await request("PATCH", `${BASE}/session-notes/note1`, { body: "Repeats the same query." });
+    expect(edited.status).toBe(200);
+    expect(await json(edited)).toEqual({ id: "note1", updated: true });
+    expect(calls(mocks.mutation, "sessionNotes:update")).toEqual([
+      { noteId: "note1", body: "Repeats the same query.", viaClient: "rest" },
+    ]);
+    const removed = await request("DELETE", `${BASE}/session-notes/note1`);
+    expect(await json(removed)).toEqual({ id: "note1", removed: true });
+    expect(calls(mocks.mutation, "sessionNotes:remove")).toEqual([{ noteId: "note1", viaClient: "rest" }]);
+
+    const refusal = "This note was written in the app, so it can be removed only there. Add a note that corrects it instead.";
+    mutations["sessionNotes:remove"] = () => {
+      throw new ConvexError(refusal);
+    };
+    const refused = await request("DELETE", `${BASE}/session-notes/note2`);
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(await json(refused))).toContain("written in the app");
+    expect((await request("PATCH", `${BASE}/session-notes/note1`, { body: "x".repeat(2001) })).status).toBe(400);
+  });
+
   it("refuses a note with an unknown anchor or too long a body before calling the backend", async () => {
     const bad = [
       { sessionId: "s1", anchor: { kind: "line" }, body: "x" },

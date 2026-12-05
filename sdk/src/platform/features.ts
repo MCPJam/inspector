@@ -234,6 +234,8 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   get_review_queue: "session-review",
   list_session_notes: "session-review",
   add_session_note: "session-review",
+  update_session_note: "session-review",
+  remove_session_note: "session-review",
   propose_findings: "session-review",
   list_review_findings: "session-review",
   start_climb: "climbs",

@@ -149,6 +149,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/eval-runs/{runId}/review-queue": "getReviewQueue",
   "get /projects/{projectId}/session-notes": "listSessionNotes",
   "post /projects/{projectId}/session-notes": "addSessionNote",
+  "patch /projects/{projectId}/session-notes/{noteId}": "updateSessionNote",
+  "delete /projects/{projectId}/session-notes/{noteId}": "removeSessionNote",
   "post /projects/{projectId}/eval-runs/{runId}/review-findings": "proposeReviewFindings",
   "get /projects/{projectId}/review-findings": "listReviewFindings",
   "post /projects/{projectId}/climbs": "startClimb",

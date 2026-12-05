@@ -55,6 +55,21 @@ export abstract class ReviewClient extends MockServerClient {
     return this.request("POST", `${project(projectId)}/session-notes`, { body }, options);
   }
 
+  /** Changes the body of a note the caller wrote through an agent. */
+  updateSessionNote(
+    params: { projectId: string; noteId: string; body: string },
+    options?: Options
+  ): Promise<{ id: string; updated: true }> {
+    const path = `${project(params.projectId)}/session-notes/${encodeURIComponent(params.noteId)}`;
+    return this.request("PATCH", path, { body: { body: params.body } }, options);
+  }
+
+  /** Removes a note the caller wrote through an agent. */
+  removeSessionNote(params: { projectId: string; noteId: string }, options?: Options): Promise<{ id: string; removed: true }> {
+    const path = `${project(params.projectId)}/session-notes/${encodeURIComponent(params.noteId)}`;
+    return this.request("DELETE", path, {}, options);
+  }
+
   proposeReviewFindings(
     params: { projectId: string; runId: string; findings: PlatformReviewFindingInput[] },
     options?: Options

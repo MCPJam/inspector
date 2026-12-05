@@ -13,6 +13,8 @@ import { requireProjectIdArg } from "./convex-id-param.js";
 import { v1Resource } from "./envelope.js";
 import { gatedReadError, gatedWriteError, publicDoc } from "./gated-feature-errors.js";
 import {
+  deleteNote,
+  editNote,
   readAcceptedFindings,
   readNotes,
   readQueue,
@@ -36,6 +38,7 @@ const noteBody = z.strictObject({
   ]),
   body: z.string().max(2000),
 });
+const noteEditBody = z.strictObject({ body: z.string().max(2000) });
 const proposeBody = z.strictObject({
   findings: z
     .array(
@@ -98,6 +101,31 @@ review.post("/projects/:projectId/session-notes", async (c) => {
   try {
     const written = await writeNote(c, { ...body, viaClient: resolveAgentSurface(c) });
     return v1Resource(c, { id: String(written) }, 201);
+  } catch (error) {
+    throw gatedWriteError(error, "Session note");
+  }
+});
+
+// PATCH /v1/projects/:projectId/session-notes/:noteId
+review.patch("/projects/:projectId/session-notes/:noteId", async (c) => {
+  projectIdOf(c);
+  const body = parseWithSchema(noteEditBody, await readJsonObjectBody(c));
+  const noteId = c.req.param("noteId") ?? "";
+  try {
+    await editNote(c, { noteId, body: body.body, viaClient: resolveAgentSurface(c) });
+    return v1Resource(c, { id: noteId, updated: true });
+  } catch (error) {
+    throw gatedWriteError(error, "Session note");
+  }
+});
+
+// DELETE /v1/projects/:projectId/session-notes/:noteId
+review.delete("/projects/:projectId/session-notes/:noteId", async (c) => {
+  projectIdOf(c);
+  const noteId = c.req.param("noteId") ?? "";
+  try {
+    await deleteNote(c, { noteId, viaClient: resolveAgentSurface(c) });
+    return v1Resource(c, { id: noteId, removed: true });
   } catch (error) {
     throw gatedWriteError(error, "Session note");
   }

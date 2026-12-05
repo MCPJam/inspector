@@ -30,6 +30,8 @@
   "get_review_queue",
   "list_session_notes",
   "add_session_note",
+  "update_session_note",
+  "remove_session_note",
   "propose_findings",
   "list_review_findings",
   "start_climb",

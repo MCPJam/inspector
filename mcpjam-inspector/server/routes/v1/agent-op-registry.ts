@@ -175,6 +175,7 @@ import {
   getReviewQueueOperation,
   listSessionNotesOperation,
   addSessionNoteOperation,
+  updateSessionNoteOperation,
   proposeFindingsOperation,
   listReviewFindingsOperation,
   startClimbOperation,
@@ -1844,6 +1845,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   { operation: getReviewQueueOperation, tier: "direct" },
   { operation: listSessionNotesOperation, tier: "direct" },
   { operation: addSessionNoteOperation, tier: "direct" },
+  { operation: updateSessionNoteOperation, tier: "direct" },
   { operation: proposeFindingsOperation, tier: "direct" },
   { operation: listReviewFindingsOperation, tier: "direct" },
   { operation: startClimbOperation, tier: "direct" },
@@ -2970,6 +2972,8 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   // deliberate, it does not make a removal recoverable.
   delete_persona:
     "Removes a persona from the roster; the agent proposes authoring, never destruction.",
+  remove_session_note:
+    "Deletes a note, and nothing restores it; the agent can correct its own note with update_session_note instead.",
   delete_directory_submission:
     "Deletes a submission and every answer in it, and nothing here can restore them; the agent proposes authoring, never destruction.",
   // PROJECT SECRET WRITES. The first two are excluded for a reason that is not

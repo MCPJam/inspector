@@ -81,14 +81,28 @@ const listFindingsInput = z.object({
 });
 
 export type GetReviewQueueInput = z.infer<typeof queueInput>;
+const updateNoteInput = z.object({
+  project,
+  note: text.describe("The note's ID, from `add_session_note` or `list_session_notes`."),
+  body: z.string().max(2000).describe("The note's new text, in 2,000 characters or fewer."),
+});
+const removeNoteInput = z.object({
+  project,
+  note: text.describe("The note's ID, from `add_session_note` or `list_session_notes`."),
+});
+
 export type ListSessionNotesInput = z.infer<typeof listNotesInput>;
 export type AddSessionNoteInput = z.infer<typeof addNoteInput>;
+export type UpdateSessionNoteInput = z.infer<typeof updateNoteInput>;
+export type RemoveSessionNoteInput = z.infer<typeof removeNoteInput>;
 export type ProposeFindingsInput = z.infer<typeof proposeInput>;
 export type ListReviewFindingsInput = z.infer<typeof listFindingsInput>;
 type Scoped<T> = T & { project: SelectedProjectInfo };
 export type GetReviewQueueResult = Scoped<PlatformReviewQueue & { summary: string }>;
 export type ListSessionNotesResult = Scoped<{ notes: PlatformSessionNote[] }>;
 export type AddSessionNoteResult = Scoped<{ id: string }>;
+export type UpdateSessionNoteResult = Scoped<{ id: string; updated: true }>;
+export type RemoveSessionNoteResult = Scoped<{ id: string; removed: true }>;
 export type ProposeFindingsResult = Scoped<{ findingIds: string[] }>;
 export type ListReviewFindingsResult = Scoped<{
   findings: PlatformReviewFinding[];
@@ -157,6 +171,44 @@ export const addSessionNoteOperation: PlatformOperation<AddSessionNoteInput, Add
       { signal: context.signal }
     );
     return { ...note, project: toSelectedProjectInfo(project) };
+  },
+};
+
+export const updateSessionNoteOperation: PlatformOperation<UpdateSessionNoteInput, UpdateSessionNoteResult> = {
+  name: "update_session_note",
+  title: "Edit a note on a session",
+  description:
+    "Replace the text of a note you wrote through an agent (the API, CLI or MCP). A note written in the app can be changed only there: add a note that corrects it instead. A `nothing_to_note` note keeps its kind; any other note needs a body.",
+  readOnly: false,
+  risk: "none",
+  permalink: noPermalink("mutation-only"),
+  inputSchema: updateNoteInput,
+  async execute(input, context) {
+    const { project } = await resolveProjectOrThrow(context, input.project);
+    const updated = await context.client.updateSessionNote(
+      { projectId: project.id, noteId: input.note, body: input.body },
+      { signal: context.signal }
+    );
+    return { ...updated, project: toSelectedProjectInfo(project) };
+  },
+};
+
+export const removeSessionNoteOperation: PlatformOperation<RemoveSessionNoteInput, RemoveSessionNoteResult> = {
+  name: "remove_session_note",
+  title: "Remove a note from a session",
+  description:
+    "Delete a note you wrote through an agent (the API, CLI or MCP). A note written in the app can be removed only there. A finding that cited the note keeps its other evidence.",
+  readOnly: false,
+  risk: "destructive",
+  permalink: noPermalink("mutation-only"),
+  inputSchema: removeNoteInput,
+  async execute(input, context) {
+    const { project } = await resolveProjectOrThrow(context, input.project);
+    const removed = await context.client.removeSessionNote(
+      { projectId: project.id, noteId: input.note },
+      { signal: context.signal }
+    );
+    return { ...removed, project: toSelectedProjectInfo(project) };
   },
 };
 

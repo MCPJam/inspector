@@ -3,6 +3,8 @@ import {
   OPERATION_FEATURES,
   PlatformApiClient,
   addSessionNoteOperation,
+  removeSessionNoteOperation,
+  updateSessionNoteOperation,
   getReviewQueueOperation,
   listReviewFindingsOperation,
   listSessionNotesOperation,
@@ -91,6 +93,19 @@ describe("review operations", () => {
     expect(requests.at(-1)?.body).toMatchObject({ kind: "nothing_to_note", body: "" });
   });
 
+  it("update_session_note and remove_session_note address the note by id", async () => {
+    const { client, bodyOf, requests } = clientWith({
+      [`PATCH ${BASE}/session-notes/n1`]: { id: "n1", updated: true },
+      [`DELETE ${BASE}/session-notes/n1`]: { id: "n1", removed: true },
+    });
+    const updated = await run(updateSessionNoteOperation, { note: "n1", body: "Repeats the same query." }, client);
+    expect(bodyOf(`PATCH ${BASE}/session-notes/n1`)).toEqual({ body: "Repeats the same query." });
+    expect(updated).toMatchObject({ id: "n1", updated: true });
+    const removed = await run(removeSessionNoteOperation, { note: "n1" }, client);
+    expect(requests.at(-1)?.key).toBe(`DELETE ${BASE}/session-notes/n1`);
+    expect(removed).toMatchObject({ id: "n1", removed: true });
+  });
+
   it("propose_findings posts the findings to the run", async () => {
     const { client, bodyOf } = clientWith({ [`POST ${BASE}/eval-runs/r1/review-findings`]: { findingIds: ["f1"] } });
     const findings = [{ title: "Search ignores filters", sessionIds: ["s1"] }];
@@ -112,7 +127,13 @@ describe("review operations", () => {
   });
 
   it("states no decision operation and names no other tool", () => {
-    for (const operation of [getReviewQueueOperation, proposeFindingsOperation, addSessionNoteOperation]) {
+    for (const operation of [
+      getReviewQueueOperation,
+      proposeFindingsOperation,
+      addSessionNoteOperation,
+      updateSessionNoteOperation,
+      removeSessionNoteOperation,
+    ]) {
       expect(operation.description).not.toMatch(/\b[a-z]+_[a-z_]+\b(?<!nothing_to_note)/);
     }
     expect(Object.keys(OPERATION_FEATURES).filter((name) => /accept|dismiss/.test(name) && OPERATION_FEATURES[name] === "session-review")).toEqual([]);

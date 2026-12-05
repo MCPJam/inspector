@@ -754,6 +754,8 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
   get_review_queue: "The Review tab shows the queue with the session beside it; agents read it on the API, CLI and MCP.",
   list_session_notes: "The Review tab lists notes next to their sessions; agents read them on the API, CLI and MCP.",
   add_session_note: "Notes are written in the Review tab; an agent's notes arrive as suggestions through the API, CLI and MCP.",
+  update_session_note: "Notes are edited in the Review tab; an agent edits its own notes through the API, CLI and MCP.",
+  remove_session_note: "Notes are removed in the Review tab; an agent removes its own notes through the API, CLI and MCP.",
   propose_findings: "Findings are proposed in the Review tab or by a coding agent; a member decides on them in the app.",
   list_review_findings: "The Review tab lists findings and the project's accepted ones; agents read them on the API, CLI and MCP.",
   start_climb: "A climb is started from the Climbs page; agents start one on the API, CLI and MCP.",

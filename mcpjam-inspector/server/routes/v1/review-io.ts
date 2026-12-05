@@ -10,6 +10,8 @@ import { createConvexClient } from "./convex-client.js";
 const fn = {
   queue: makeFunctionReference<"query">("reviewQueue:getForRun"),
   addNote: makeFunctionReference<"mutation">("sessionNotes:add"),
+  updateNote: makeFunctionReference<"mutation">("sessionNotes:update"),
+  removeNote: makeFunctionReference<"mutation">("sessionNotes:remove"),
   notesForSession: makeFunctionReference<"query">("sessionNotes:listForSession"),
   notesForRun: makeFunctionReference<"query">("sessionNotes:listForRun"),
   propose: makeFunctionReference<"mutation">("reviewFindings:propose"),
@@ -33,6 +35,12 @@ export const writeNote = async (
   c: Context,
   args: { sessionId: string; kind?: string; anchor: unknown; body: string; viaClient: string }
 ) => (await client(c)).mutation(fn.addNote, args);
+
+export const editNote = async (c: Context, args: { noteId: string; body: string; viaClient: string }) =>
+  (await client(c)).mutation(fn.updateNote, args);
+
+export const deleteNote = async (c: Context, args: { noteId: string; viaClient: string }) =>
+  (await client(c)).mutation(fn.removeNote, args);
 
 export const writeFindings = async (
   c: Context,

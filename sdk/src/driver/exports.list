@@ -3598,6 +3598,7 @@ platform:rebindUserTestingScenarioOperation	not-applicable undocumented
 platform:recordDirectorySubmissionSnapshotOperation	app-internal
 platform:recordDirectorySubmissionStatusOperation	app-internal
 platform:refreshMockServerOperation	app-internal
+platform:removeSessionNoteOperation	app-internal
 platform:removeStudyMemberOperation	app-internal
 platform:removeUserTestingMemberOperation	not-applicable undocumented
 platform:renderServerWidgetOperation	app-internal
@@ -3678,6 +3679,7 @@ platform:updateProjectServerOperation	app-internal
 platform:updatePublishingPackOperation	app-internal
 platform:updateSecretOperation	app-internal
 platform:updateServerAccountOperation	app-internal
+platform:updateSessionNoteOperation	app-internal
 platform:updateStudyOperation	app-internal
 platform:updateSwarmOperation	app-internal
 platform:updateTraceDestinationOperation	app-internal

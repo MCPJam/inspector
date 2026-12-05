@@ -157,6 +157,8 @@ import {
   getReviewQueueOperation,
   listSessionNotesOperation,
   addSessionNoteOperation,
+  updateSessionNoteOperation,
+  removeSessionNoteOperation,
   proposeFindingsOperation,
   listReviewFindingsOperation,
   startClimbOperation,
@@ -348,6 +350,8 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   getReviewQueueOperation,
   listSessionNotesOperation,
   addSessionNoteOperation,
+  updateSessionNoteOperation,
+  removeSessionNoteOperation,
   proposeFindingsOperation,
   listReviewFindingsOperation,
   // CLIMBS. A round starts a paid eval run.

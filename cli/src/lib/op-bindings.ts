@@ -69,6 +69,8 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   get_review_queue: { command: "cloud review queue" },
   list_session_notes: { command: "cloud review notes" },
   add_session_note: { command: "cloud review note" },
+  update_session_note: { command: "cloud review edit-note" },
+  remove_session_note: { command: "cloud review remove-note" },
   propose_findings: { command: "cloud review propose" },
   list_review_findings: { command: "cloud review findings" },
   start_climb: { command: "cloud climbs start" },

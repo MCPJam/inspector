@@ -2486,6 +2486,8 @@ describe("operation catalog consistency", () => {
     get_review_queue: { run: "r" },
     list_session_notes: { session: "s" },
     add_session_note: { session: "s", anchor: { kind: "session" }, body: "b" },
+    update_session_note: { note: "n", body: "b" },
+    remove_session_note: { note: "n" },
     propose_findings: { run: "r", findings: [{ title: "t" }] },
     list_review_findings: { run: "r" },
     start_climb: { run: "r", server: "s" },
@@ -3108,6 +3110,8 @@ describe("operation catalog consistency", () => {
       "set_mock_forwarding_policy",
       // Session review notes and findings, and a climb's start, stop and rounds.
       "add_session_note",
+      "update_session_note",
+      "remove_session_note",
       "propose_findings",
       "start_climb",
       "submit_climb_round",

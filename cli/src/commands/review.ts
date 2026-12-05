@@ -7,6 +7,8 @@
  *   mcpjam cloud review queue --run <id>
  *   mcpjam cloud review notes --run <id>
  *   mcpjam cloud review note --session <id> --body "Called search twice with the same query."
+ *   mcpjam cloud review edit-note --note <id> --body "Called search twice."
+ *   mcpjam cloud review remove-note --note <id>
  *   mcpjam cloud review propose --run <id> --findings-file findings.json
  *   mcpjam cloud review findings --accepted
  */
@@ -17,6 +19,8 @@ import {
   listReviewFindingsOperation,
   listSessionNotesOperation,
   proposeFindingsOperation,
+  removeSessionNoteOperation,
+  updateSessionNoteOperation,
 } from "@mcpjam/sdk/platform";
 import { readJsonFlag } from "../lib/json-flag.js";
 import { usageError } from "../lib/output.js";
@@ -81,6 +85,29 @@ export function registerReviewCommands(cloud: Command): void {
         anchor: anchor as { kind: "session" },
       };
     }
+  );
+
+  bindOperation(
+    addProjectOption(
+      review
+        .command("edit-note")
+        .description("Replace the text of a note you wrote through the API, CLI or MCP")
+        .requiredOption("--note <id>", "The note's ID")
+        .requiredOption("--body <text>", "The new text, up to 2,000 characters")
+    ),
+    updateSessionNoteOperation,
+    (options: Options & { note: string; body: string }) => ({ project: options.project, note: options.note, body: options.body })
+  );
+
+  bindOperation(
+    addProjectOption(
+      review
+        .command("remove-note")
+        .description("Remove a note you wrote through the API, CLI or MCP")
+        .requiredOption("--note <id>", "The note's ID")
+    ),
+    removeSessionNoteOperation,
+    (options: Options & { note: string }) => ({ project: options.project, note: options.note })
   );
 
   bindOperation(
