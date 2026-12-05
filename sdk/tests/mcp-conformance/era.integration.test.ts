@@ -127,6 +127,7 @@ const MODERN_MUST_PASSING: MCPCheckId[] = [
   "modern-client-handshake",
   "modern-server-discover",
   "modern-result-type-present",
+  "modern-result-type-known",
   "modern-cacheable-result-hints",
   "modern-protocol-version-header-mismatch",
   "modern-method-header-mismatch",
@@ -601,7 +602,7 @@ describe.each(["raw", "mixed"] as const)("invalid discovery in a %s run", mode =
     const methods: string[] = [];
     const checkIds: MCPCheckId[] = [
       "modern-server-discover", "modern-result-type-present",
-      "modern-cacheable-result-hints", "modern-cache-hint-coverage",
+      "modern-result-type-known", "modern-cacheable-result-hints", "modern-cache-hint-coverage",
       "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages",
     ];
     if (mode === "mixed") checkIds.push("capabilities-consistent", "modern-client-handshake");
@@ -623,11 +624,26 @@ describe.each(["raw", "mixed"] as const)("invalid discovery in a %s run", mode =
     }).run();
     for (const id of checkIds) {
       const check = byId(result.checks, id);
-      if (id === "modern-client-handshake" || id === "modern-result-type-present") {
+      if (id === "modern-client-handshake") {
         expect(check.status).toBe("failed");
         if (resultType === "input_required") {
           expect(check.error?.message).toBe(
             'server/discover returned "input_required", which the MCP spec forbids for this request',
+          );
+        }
+      } else if (id === "modern-result-type-present") {
+        // Check 23 grades presence only; the value is S041's.
+        expect(check.status, id).toBe(resultType === null ? "failed" : "passed");
+      } else if (id === "modern-result-type-known") {
+        if (resultType === null) expect(check.skipReason, id).toBe("not-applicable");
+        else if (resultType === "input_required") {
+          // A core value, so it is in the supported set. That discovery must
+          // not send it is the handshake's failure above (and S147's rule).
+          expect(check.status, id).toBe("passed");
+        } else {
+          expect(check.status, id).toBe("failed");
+          expect(check.error?.message).toContain(
+            'server/discover: "partial" is not a value the server supports',
           );
         }
       } else expect(check.skipReason, id).toBe("could-not-run");

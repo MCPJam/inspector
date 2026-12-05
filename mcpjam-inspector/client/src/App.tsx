@@ -1828,8 +1828,12 @@ export function ConformanceRoute() {
 }
 
 export function ConformanceRunDetailRoute() {
-  const { convexProjectId, isAuthenticated, appState, ensureServersReady } =
-    useAppRouteContext();
+  const {
+    convexProjectId,
+    isAuthenticated,
+    projectServers,
+    ensureServersReady,
+  } = useAppRouteContext();
   const { serversById, serversByName, isLoading, isBootstrapping } =
     useProjectServers({
       isAuthenticated,
@@ -1866,7 +1870,8 @@ export function ConformanceRunDetailRoute() {
               loaded: true,
               inputs: inputsByServer,
               load: loadDefaults,
-              servers: appState.servers,
+              // Runtime entries drop saved auth flags, which CI export needs.
+              servers: projectServers,
               connect: async (name, options) => {
                 const result = await ensureServersReady(
                   [name],
