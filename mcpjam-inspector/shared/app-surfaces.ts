@@ -386,6 +386,28 @@ export const APP_SURFACES = [
     showInAtlas: false,
   },
   {
+    id: "climbs",
+    scope: "project",
+    canonicalPath: "/climbs",
+    routePatterns: ["climbs", "climbs/:climbId"],
+    navSegments: ["climbs"],
+    title: "Climbs",
+    purpose:
+      "Improve a server one change at a time: each round reruns an eval suite against a mock of the server, and a rule keeps or reverts the change.",
+    userActivities: [
+      "Browse the project's climbs and their best round",
+      "Review each round's change and how every target moved",
+      "Keep or revert a round, or stop a climb",
+    ],
+    agentTools: {
+      kind: "none",
+      reason:
+        "Behind a rollout flag; agents use the climb operations (start_climb, get_climb) instead of this screen.",
+    },
+    // Static Atlas cannot read `climbs-enabled` (same rationale as sessions).
+    showInAtlas: false,
+  },
+  {
     id: "evals",
     scope: "project",
     canonicalPath: "/evals",
