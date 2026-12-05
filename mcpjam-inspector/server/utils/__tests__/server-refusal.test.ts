@@ -27,7 +27,7 @@ describe("server refusal descriptions", () => {
       "UNAUTHORIZED",
       undefined,
       "needs_sign_in",
-      "Sign in from the Servers page",
+      "Sign in from the Connect tab",
     ],
     [
       503,

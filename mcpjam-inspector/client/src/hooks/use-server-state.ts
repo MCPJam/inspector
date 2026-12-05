@@ -1032,6 +1032,7 @@ export function useServerState({
     previewedHostIdForToast,
     checkWasConnectedRef,
     dispatch,
+    appStateServersRef,
   );
   // The op token each project's server was removed at. A connect holding that
   // token deletes the row its in-flight save creates, which the removal missed.
