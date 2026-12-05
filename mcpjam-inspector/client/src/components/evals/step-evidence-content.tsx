@@ -16,14 +16,7 @@ function EvidenceLine({ label, value }: { label: string; value: unknown }) {
 function EvidenceValue({ label, value, kind = "json" }: { label: string; value: unknown; kind?: "json" | "text" }) {
   if (value === undefined) return <span>Unavailable</span>;
   if (kind === "text" && typeof value === "string") {
-    return (
-      <FormattedValue
-        kind="text"
-        value={value}
-        copyLabel={`Copy ${label.toLowerCase()}`}
-        preClassName="whitespace-pre-wrap break-words"
-      />
-    );
+    return <FormattedValue kind="text" value={value} copyLabel={`Copy ${label.toLowerCase()}`} preClassName="whitespace-pre-wrap break-words" />;
   }
   return <FormattedValue kind="json" value={value} />;
 }
@@ -76,23 +69,9 @@ function observedToolCalls(evidence: StepRunEvidence | undefined): unknown[] {
   return evidence?.actualToolCalls.length ? evidence.actualToolCalls : (requests ?? []);
 }
 
-const RESPONSE_ASSERTION_TYPES = new Set([
-  "responseContains",
-  "responseCloseTo",
-  "responseMatches",
-  "finalAssistantMessageNonEmpty",
-  "noEndingQuestion",
-]);
+const RESPONSE_ASSERTION_TYPES = new Set(["responseContains", "responseCloseTo", "responseMatches", "finalAssistantMessageNonEmpty", "noEndingQuestion"]);
 
-export function StepAssertionEvidence({
-  step,
-  evidence,
-  result,
-}: {
-  step: AssertStep;
-  evidence?: StepRunEvidence;
-  result?: EvalStepReplay;
-}) {
+export function StepAssertionEvidence({ step, evidence, result }: { step: AssertStep; evidence?: StepRunEvidence; result?: EvalStepReplay }) {
   const assertion = step.assertion;
   const toolCalledWith = !isWidgetAssertion(assertion) && assertion.type === "toolCalledWith";
   const isResponseAssertion = !isWidgetAssertion(assertion) && RESPONSE_ASSERTION_TYPES.has(assertion.type);
