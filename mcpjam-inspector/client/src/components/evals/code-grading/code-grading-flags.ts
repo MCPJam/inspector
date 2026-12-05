@@ -70,13 +70,15 @@ export function useCodeGradingGates(
   };
 }
 
-/** The line a read-only row shows: why, and that removing still works. */
+/** Explain why the row is read-only and what authors can still do. */
 export function readOnlyNote(
   gate: CodeGradingGate,
   stored: "scripts" | "settings" | null,
+  { canRemove = true }: { canRemove?: boolean } = {},
 ): string | undefined {
   if (gate.canEdit || !gate.reason) return undefined;
   if (!stored) return `${gate.reason}.`;
   const verb = stored === "scripts" ? "still run" : "still apply";
-  return `${gate.reason}. These ${stored} ${verb}, and you can remove them.`;
+  const removal = canRemove ? ", and you can remove them" : "";
+  return `${gate.reason}. These ${stored} ${verb}${removal}.`;
 }

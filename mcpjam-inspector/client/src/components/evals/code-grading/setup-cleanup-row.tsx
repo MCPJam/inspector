@@ -76,8 +76,11 @@ export function SetupCleanupRow({
         withScript(previous, slot, text),
     });
   };
-  const note = readOnlyNote(gate, stored ? "scripts" : null);
   const editable = gate.canEdit && !locked;
+  const canClear = !gate.canEdit && !locked;
+  const note = readOnlyNote(gate, stored ? "scripts" : null, {
+    canRemove: canClear,
+  });
   // Code evaluators share the cap, as drafted beside these scripts.
   const totalHint = totalSizeHint(scripts, draft.current.codeEvaluators);
   const renderSlot = (key: ScriptSlot) => {
@@ -90,7 +93,7 @@ export function SetupCleanupRow({
         slot={slot}
         text={text}
         editable={editable}
-        canClear={!gate.canEdit && !locked}
+        canClear={canClear}
         dirty={dirty}
         onChange={(next) => edit(slot.key, next)}
       />

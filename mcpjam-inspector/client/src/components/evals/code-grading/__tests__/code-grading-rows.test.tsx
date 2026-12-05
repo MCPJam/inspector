@@ -266,6 +266,21 @@ describe("Setup and cleanup scripts, with its flag on", () => {
     expect(screen.queryByRole("button", { name: /^Clear script/ })).toBeNull();
   });
 
+  it("describes stored scripts in a locked suite without offering removal", () => {
+    render(
+      <Sheet
+        suite={suiteWith({ scripts: { runSetup: "echo seed" } })}
+        scriptsGate={OFF}
+        locked
+      />,
+    );
+    expect(
+      screen.getByText("Not enabled for this organization. These scripts still run."),
+    ).toBeVisible();
+    expect(screen.queryByText(/you can remove them/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Clear script/ })).toBeNull();
+  });
+
   it("says why Run is off and links to MCPJam when this inspector can't run them", () => {
     render(
       <Sheet
