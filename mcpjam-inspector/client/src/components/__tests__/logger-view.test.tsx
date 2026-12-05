@@ -28,6 +28,12 @@ vi.mock("@/stores/traffic-log-store", async () => {
   };
 });
 
+// A local web client turn's frames arrive under the project server's id.
+vi.mock("@/lib/apis/web/context", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/apis/web/context")>("@/lib/apis/web/context")),
+  localServerNameForId: (serverId: string) => (serverId === "wd71project" ? "excalidraw" : undefined),
+}));
+
 // Real dropdown menu is a Radix popover; swap it for plain markup so the
 // source-filter radio items are directly clickable in jsdom.
 vi.mock("@mcpjam/design-system/dropdown-menu", () => ({
@@ -131,6 +137,33 @@ describe("LoggerView hosted rpc logs", () => {
 
     expect(screen.getByText("Notion")).toBeInTheDocument();
     expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
+  });
+
+  it("names a local web client turn's rows by the server's name and filters them by it", () => {
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "wd71project",
+      direction: "SEND",
+      method: "tools/call",
+      timestamp: "2026-12-02T12:00:00.000Z",
+      payload: {},
+    });
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "unknown-id",
+      direction: "SEND",
+      method: "tools/list",
+      timestamp: "2026-12-02T12:00:01.000Z",
+      payload: {},
+    });
+
+    const { unmount } = render(<LoggerView />);
+    expect(screen.getByText("excalidraw")).toBeInTheDocument();
+    expect(screen.queryByText("wd71project")).not.toBeInTheDocument();
+    expect(screen.getByText("unknown-id")).toBeInTheDocument();
+    unmount();
+
+    render(<LoggerView serverIds={["excalidraw"]} />);
+    expect(screen.getByText("tools/call")).toBeInTheDocument();
+    expect(screen.queryByText("tools/list")).not.toBeInTheDocument();
   });
 
   it("searches by hosted server name and copies both server name and id", async () => {
