@@ -173,6 +173,18 @@ function makeClient(fixture: Fixture = {}) {
     if (/\/environments$/.test(path)) {
       return Response.json({ items: ENVIRONMENTS });
     }
+    if (/\/servers$/.test(path)) {
+      return Response.json({
+        items: [
+          {
+            id: "server-1",
+            name: "Search",
+            transportType: "http",
+            url: "https://search.test/mcp",
+          },
+        ],
+      });
+    }
     if (/\/environments\/[^/]+$/.test(path) && method === "GET") {
       const id = path.split("/").pop()!;
       const match = ENVIRONMENTS.find((item) => item.id === id);
@@ -1206,6 +1218,7 @@ describe("run_eval_suite target selection", () => {
         suite: "suite-1",
         iterations: 2,
         idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        requireNoAttachments: true,
       },
     });
   });
@@ -1297,6 +1310,7 @@ describe("run_eval_suite target selection", () => {
       project: "project-1",
       suite: "suite-1",
       idempotencyKey: expect.any(String),
+      requireNoAttachments: true,
     });
 
     const retried = makeClient();
@@ -1308,6 +1322,73 @@ describe("run_eval_suite target selection", () => {
     expect(bodiesTo(retried.fetchMock, "/eval-runs")).toEqual([
       { suiteId: "suite-1", idempotencyKey: resume.arguments.idempotencyKey },
     ]);
+  });
+
+  it.each([
+    ["an environment", { environmentIds: ["env-stg"] }],
+    ["a client", { hosts: [{ id: "host-claude", name: "Claude" }] }],
+  ])(
+    "refuses a bare suite's replay once %s is attached, before any launch",
+    async (_label, attached) => {
+      const recovery = {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "upgrade_plan",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      };
+      const refused = makeClient({ singleRefusal: recovery });
+      const error = await runEvalSuiteOperation
+        .execute(
+          { suite: "Smoke", allAttached: true },
+          { client: refused.client },
+        )
+        .catch((caught: unknown) => caught);
+      const resume = (error as PlatformApiError).details?.resume as {
+        arguments: Record<string, unknown>;
+      };
+
+      const retried = makeClient({ detail: suiteDetail(attached) });
+      await expect(
+        runEvalSuiteOperation.execute(
+          runEvalSuiteOperation.inputSchema.parse(resume.arguments),
+          { client: retried.client },
+        ),
+      ).rejects.toThrow(/has an environment or client attached now/);
+      expect(bodiesTo(retried.fetchMock, "/eval-runs")).toHaveLength(0);
+      expect(bodiesTo(retried.fetchMock, "/eval-run-groups")).toHaveLength(0);
+    },
+  );
+
+  it("refuses a server-override replay once the suite has an attachment", async () => {
+    const { client, fetchMock } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg"] }),
+    });
+    await expect(
+      runEvalSuiteOperation.execute(
+        { suite: "Smoke", servers: ["server-1"], requireNoAttachments: true },
+        { client },
+      ),
+    ).rejects.toThrow(/has an environment or client attached now/);
+    expect(bodiesTo(fetchMock, "/eval-runs")).toHaveLength(0);
+  });
+
+  it("keeps a refused resume's replay free of requireNoAttachments", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({ singleRefusal: recovery });
+    const error = await runEvalSuiteOperation
+      .execute({ suite: "Smoke", resumeFromRunId: "run-stopped" }, { client })
+      .catch((caught: unknown) => caught);
+    const resume = (error as PlatformApiError).details?.resume as {
+      arguments: Record<string, unknown>;
+    };
+    expect(resume.arguments).not.toHaveProperty("requireNoAttachments");
   });
 
   it("echoes the caller's key on a single launch's receipt", async () => {

@@ -4284,6 +4284,12 @@ const runEvalSuiteInput = z
       .describe(
         "Run EVERY attached environment (or, when the suite has none, every attached host), one run per target, grouped under a single launch. THIS LAUNCHES MULTIPLE PAID RUNS — one per target, each consuming credits. Cannot be combined with naming targets explicitly: 'all of them' and 'these ones' cannot both be meant."
       ),
+    requireNoAttachments: z
+      .boolean()
+      .optional()
+      .describe(
+        "Run the suite's saved server selection, and refuse if any environment or client is attached to the suite. A credit refusal's resume sets it when the refused launch ran with nothing attached, so the replay cannot start on a target attached since. Cannot be combined with a target selector, allAttached, compose or resumeFromRunId."
+      ),
     cases: z
       .array(z.string().trim().min(1))
       .min(1)
@@ -4475,6 +4481,20 @@ export const runEvalSuiteOperation: PlatformOperation<
         "Pass resumeFromRunId or compose, not both — a resume runs on the stopped run's own target, so composing a new one would create environments for a launch that cannot use them."
       );
     }
+    if (
+      input.requireNoAttachments &&
+      (input.environment ||
+        input.environments ||
+        input.host ||
+        input.hosts ||
+        input.allAttached ||
+        input.compose ||
+        input.resumeFromRunId !== undefined)
+    ) {
+      throw operationInputError(
+        "Pass requireNoAttachments or a target, not both — it runs the suite's saved server selection, so naming an environment, client, allAttached, compose or resumeFromRunId beside it describes a different run."
+      );
+    }
     // The backend refuses these beside a resume too, but only after the
     // disclosure has gone out. A resume is one run of the cases it picks.
     if (input.resumeFromRunId !== undefined) {
@@ -4571,12 +4591,25 @@ export const runEvalSuiteOperation: PlatformOperation<
     // them would be a round trip spent on an answer nobody reads.
     const inheritTarget = resumesOnSourceTarget(input);
     const detail =
-      overrideServers || composed || inheritTarget
+      (overrideServers && !input.requireNoAttachments) ||
+      composed ||
+      inheritTarget
         ? undefined
         : await client.getEvalSuite(
             { projectId: project.id, suiteId: suite.id },
             { signal }
           );
+    // The backend runs a sole attachment in place of the saved selection, so
+    // launching anyway would start on a target the refused launch never had.
+    if (
+      input.requireNoAttachments &&
+      ((detail?.environmentIds?.length ?? 0) > 0 ||
+        (detail?.hosts?.length ?? 0) > 0)
+    ) {
+      throw operationInputError(
+        "This suite has an environment or client attached now, and the launch this replays ran its saved server selection with nothing attached. Nothing was started. To run on what is attached, launch again without requireNoAttachments."
+      );
+    }
 
     const selectedEnvironments = await resolveSuiteEnvironmentTargets(
       client,
