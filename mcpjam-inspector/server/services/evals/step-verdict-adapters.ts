@@ -12,6 +12,7 @@ import {
   type TestStep,
 } from "@/shared/steps";
 import { checkRole, type PredicateResult, type ToolCall } from "@/shared/eval-matching";
+import { sanitizePredicate } from "@mcpjam/sdk/predicates";
 import type { EvalStepResultRecord } from "@/shared/eval-step-replay";
 import type { StepExecutionState } from "./step-executor";
 import { offRecordingMarksByStep } from "./client-decisions";
@@ -178,6 +179,9 @@ export function buildStepCheckResults(
   // After a failed check or interaction the trial has failed, so the skipped
   // check does not apply. After an error nothing was measured, so it is an
   // error, which the verdict counts as an evaluator error.
+  // Its predicate is sanitized as an evaluated one is: the scorer identity
+  // hashes it, and a `toolCalledWith` check's sensitive argument values must
+  // not reach the stored rows.
   const failedFirst =
     (state.interactionFailures?.length ?? 0) > 0 ||
     state.assertionResults.some(
@@ -190,7 +194,7 @@ export function buildStepCheckResults(
     skipped.has(step.id)
       ? [
           {
-            predicate: step.assertion,
+            predicate: sanitizePredicate(step.assertion),
             passed: false,
             ...(failedFirst
               ? {
