@@ -350,3 +350,32 @@ describe("refused calls are listed for the reader, not graded", () => {
     ).toEqual(["refused", "retry"]);
   });
 });
+
+describe("a web client turn's own tools", () => {
+  test("are left out of the graded calls, and MCPJam's calls stay in", () => {
+    const messages = [
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "toolu_01",
+            toolName: "ToolSearch",
+            input: {},
+            providerOptions: { mcpjam: { webClientMatch: "client-tool" } },
+          },
+          {
+            type: "tool-call",
+            toolCallId: "toolu_02",
+            toolName: "read_me",
+            input: {},
+            providerOptions: { mcpjam: { webClientMatch: "tool-use-id" } },
+          },
+        ],
+      },
+    ];
+    expect(extractToolCallsFromConversation({ messages }).map((call) => call.toolName)).toEqual([
+      "read_me",
+    ]);
+  });
+});
