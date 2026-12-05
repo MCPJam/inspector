@@ -205,15 +205,17 @@ export function PlanChangeConfirmDialog({
               {interval === "annual"
                 ? "Renews every year until canceled."
                 : "Renews every month until canceled."}{" "}
-              Taxes are calculated at checkout.
+              {updatesInPlace
+                ? "Taxes are added to the invoice."
+                : "Taxes are calculated at checkout."}
             </p>
             {!isNewSubscription ? (
               <p className="text-xs text-muted-foreground">
                 {!updatesInPlace
                   ? "Stripe prorates the change against your current subscription."
                   : interval === currentInterval
-                  ? "The prorated difference is added to your next invoice."
-                  : "Stripe invoices the new plan today, with credit for unused time on your current plan."}
+                    ? "The prorated difference is added to your next invoice."
+                    : "Stripe invoices the new plan today, with credit for unused time on your current plan."}
               </p>
             ) : null}
           </div>
