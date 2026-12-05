@@ -733,6 +733,32 @@ describe("ShareProjectDialog", () => {
     expect(screen.getByRole("button", { name: "Invite" })).toBeEnabled();
   });
 
+  it("offers an admin the upgrade from the member limit upsell", () => {
+    mockUseOrganizationBilling.mockReturnValue({
+      billingStatus: { canManageBilling: false, canUpgradePlan: true },
+      organizationPremiumness: null,
+      planCatalog: null,
+      isLoadingBilling: false,
+      isLoadingOrganizationPremiumness: false,
+    });
+    mockResolveBillingGateState.mockReturnValue({
+      isDenied: true,
+      isLoading: false,
+      denialMessage: "Member limit reached",
+      upgradePlan: "team",
+      organizationId: "org-1",
+    });
+
+    renderDialog();
+    fireEvent.change(screen.getByPlaceholderText("Add people, emails..."), {
+      target: { value: "invitee@example.com" },
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Upgrade to Team" }),
+    ).toBeInTheDocument();
+  });
+
   it("calls the project-scoped removal mutation via role dropdown", async () => {
     mockUseProjectMembers.mockReturnValue({
       members: [

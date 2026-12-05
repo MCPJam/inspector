@@ -106,60 +106,81 @@ describe("resolveBillingGateState", () => {
     expect(gate.denialMessage).toBeNull();
   });
 
-  it("formats limit gates through the shared resolver", () => {
-    const gate = resolveBillingGateState({
-      organizationId: "org-1",
-      billingStatus: {
-        organizationId: "org-1",
-        organizationName: "Org One",
-        plan: "free",
-        effectivePlan: "free",
-        source: "free",
-        billingInterval: null,
-        billingConfigured: true,
-        subscriptionStatus: null,
-        canManageBilling: true,
-        isOwner: true,
-        hasCustomer: false,
-        stripeCurrentPeriodEnd: null,
-        stripePriceId: null,
-        trialStatus: "none",
-        trialPlan: null,
-        trialStartedAt: null,
-        trialEndsAt: null,
-        trialDaysRemaining: null,
-        decisionRequired: false,
-        trialDecision: null,
-      },
-      premiumness: {
-        plan: "free",
-        effectivePlan: "free",
-        billingInterval: null,
-        source: "free",
-        enforcementState: "active",
-        decisionRequired: false,
-        gates: [
-          {
-            gateKey: "maxProjects",
-            kind: "limit",
-            scope: "organization",
-            canAccess: false,
-            shouldShowUpsell: true,
-            upgradePlan: "team",
-            reason: "limit_reached",
-            currentValue: 1,
-            allowedValue: 1,
-          },
-        ],
-      },
-      gate: BILLING_GATES.projectCreation,
-    });
-
-    expect(gate.isDenied).toBe(true);
-    expect(gate.denialMessage).toBe(
+  it.each([
+    [
+      "an owner",
+      true,
+      undefined,
       "This organization has reached its project limit (1). Upgrade to create more projects.",
-    );
-  });
+    ],
+    [
+      "an admin",
+      false,
+      true,
+      "This organization has reached its project limit (1). Upgrade to create more projects.",
+    ],
+    [
+      "an admin on an older backend",
+      false,
+      undefined,
+      "This organization has reached its project limit (1). Ask an organization owner to upgrade.",
+    ],
+  ])(
+    "formats limit gates through the shared resolver for %s",
+    (_label, canManageBilling, canUpgradePlan, message) => {
+      const gate = resolveBillingGateState({
+        organizationId: "org-1",
+        billingStatus: {
+          organizationId: "org-1",
+          organizationName: "Org One",
+          plan: "free",
+          effectivePlan: "free",
+          source: "free",
+          billingInterval: null,
+          billingConfigured: true,
+          subscriptionStatus: null,
+          canManageBilling,
+          canUpgradePlan,
+          isOwner: canManageBilling,
+          hasCustomer: false,
+          stripeCurrentPeriodEnd: null,
+          stripePriceId: null,
+          trialStatus: "none",
+          trialPlan: null,
+          trialStartedAt: null,
+          trialEndsAt: null,
+          trialDaysRemaining: null,
+          decisionRequired: false,
+          trialDecision: null,
+        },
+        premiumness: {
+          plan: "free",
+          effectivePlan: "free",
+          billingInterval: null,
+          source: "free",
+          enforcementState: "active",
+          decisionRequired: false,
+          gates: [
+            {
+              gateKey: "maxProjects",
+              kind: "limit",
+              scope: "organization",
+              canAccess: false,
+              shouldShowUpsell: true,
+              upgradePlan: "team",
+              reason: "limit_reached",
+              currentValue: 1,
+              allowedValue: 1,
+            },
+          ],
+        },
+        gate: BILLING_GATES.projectCreation,
+      });
+
+      expect(gate.isDenied).toBe(true);
+      expect(gate.denialMessage).toBe(message);
+    },
+  );
 
   it("ignores denied decisions when enforcement is disabled", () => {
     const gate = resolveBillingGateState({

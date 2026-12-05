@@ -29,6 +29,9 @@ interface PlanChangeConfirmDialogProps {
   currency: string;
   interval: BillingInterval;
   onIntervalChange: (interval: BillingInterval) => void;
+  /** Hides intervals the viewer may not buy, such as annual to monthly for an
+   * admin. Every interval the plan sells is allowed when omitted. */
+  isIntervalAllowed?: (interval: BillingInterval) => boolean;
   annualDiscountPct: number | null;
   currentPlanName: string;
   /** Seats Stripe will bill on a per-seat plan. Null when the organization has
@@ -37,6 +40,12 @@ interface PlanChangeConfirmDialogProps {
   /** No paid subscription yet, so confirming opens Stripe checkout rather than
    * changing an existing subscription. */
   isNewSubscription: boolean;
+  /** Confirming updates the subscription in place, with no Stripe page after
+   * this dialog. This is how an admin who is not an owner upgrades. */
+  updatesInPlace?: boolean;
+  /** The subscription's interval today. Stripe invoices an interval change at
+   * once and adds a same-interval change to the next invoice. */
+  currentInterval?: BillingInterval | null;
   isStarting: boolean;
   onConfirm: () => void;
 }
@@ -89,15 +98,20 @@ export function PlanChangeConfirmDialog({
   currency,
   interval,
   onIntervalChange,
+  isIntervalAllowed = () => true,
   annualDiscountPct,
   currentPlanName,
   seatQuantity,
   isNewSubscription,
+  updatesInPlace = false,
+  currentInterval,
   isStarting,
   onConfirm,
 }: PlanChangeConfirmDialogProps) {
-  const options = (["annual", "monthly"] as const).filter((candidate) =>
-    canCheckoutPlanEntry(entry, plan, candidate),
+  const options = (["annual", "monthly"] as const).filter(
+    (candidate) =>
+      canCheckoutPlanEntry(entry, plan, candidate) &&
+      isIntervalAllowed(candidate),
   );
   const chargeLine = formatChargeLine(entry, interval, currency, seatQuantity);
 
@@ -107,7 +121,9 @@ export function PlanChangeConfirmDialog({
         <DialogHeader>
           <DialogTitle>Confirm your plan</DialogTitle>
           <DialogDescription>
-            Review the plan and billing cycle. Payment is completed on Stripe.
+            {updatesInPlace
+              ? "Review the plan and billing cycle. Confirming upgrades the plan now, with no further step."
+              : "Review the plan and billing cycle. Payment is completed on Stripe."}
           </DialogDescription>
         </DialogHeader>
 
@@ -189,11 +205,17 @@ export function PlanChangeConfirmDialog({
               {interval === "annual"
                 ? "Renews every year until canceled."
                 : "Renews every month until canceled."}{" "}
-              Taxes are calculated at checkout.
+              {updatesInPlace
+                ? "Taxes are added to the invoice."
+                : "Taxes are calculated at checkout."}
             </p>
             {!isNewSubscription ? (
               <p className="text-xs text-muted-foreground">
-                Stripe prorates the change against your current subscription.
+                {!updatesInPlace
+                  ? "Stripe prorates the change against your current subscription."
+                  : interval === currentInterval
+                    ? "The prorated difference is added to your next invoice."
+                    : "Stripe invoices the new plan today, with credit for unused time on your current plan."}
               </p>
             ) : null}
           </div>
@@ -211,11 +233,17 @@ export function PlanChangeConfirmDialog({
           <Button
             type="button"
             onClick={onConfirm}
-            disabled={isStarting || entry.prices[interval] == null}
+            disabled={
+              isStarting ||
+              entry.prices[interval] == null ||
+              !isIntervalAllowed(interval)
+            }
             data-testid="plan-confirm-cta"
           >
             {isStarting
-              ? "Redirecting…"
+              ? updatesInPlace
+                ? "Upgrading…"
+                : "Redirecting…"
               : isNewSubscription
               ? "Continue to checkout"
               : `Confirm ${entry.displayName}`}

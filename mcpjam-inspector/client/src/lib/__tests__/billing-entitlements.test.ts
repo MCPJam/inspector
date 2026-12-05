@@ -73,6 +73,19 @@ describe("getBillingErrorMessage", () => {
     );
   });
 
+  it("asks for the in-app confirmation when an admin's upgrade arrives without it", () => {
+    expect(
+      getBillingErrorMessage(
+        new ConvexError({
+          code: "billing_plan_change_confirmation_required",
+          message: "Confirm the new plan and price before upgrading.",
+        }),
+        "fallback",
+        false,
+      ),
+    ).toBe("Review the new plan and price, then confirm the upgrade.");
+  });
+
   // Anything that is not a billing rejection goes through `convexErrMessage`,
   // so a write-boundary validator's own message reaches the toast instead of
   // the redacted "[Request ID: …] Server Error" string.
