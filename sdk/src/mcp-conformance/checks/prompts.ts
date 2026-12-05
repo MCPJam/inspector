@@ -358,20 +358,22 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
         });
       }
 
-      if (authorizationRefusal !== undefined) {
-        return couldNotRunResult(
-          this,
-          AUTHORIZATION_REQUIRED_MESSAGE,
-          loginRequiredDetails(authorizationRefusal, credentials),
-        );
-      }
-
+      // A violation seen in one prompt wins over a login wall on another,
+      // like Audit-105; login alone still makes this Not run.
       if (missingMimeType.length > 0) {
         return failedResult(
           this,
           Date.now() - startedAt,
           "Add a nonblank MIME type to each embedded resource listed below.",
           { missingMimeType },
+        );
+      }
+
+      if (authorizationRefusal !== undefined) {
+        return couldNotRunResult(
+          this,
+          AUTHORIZATION_REQUIRED_MESSAGE,
+          loginRequiredDetails(authorizationRefusal, credentials),
         );
       }
 
