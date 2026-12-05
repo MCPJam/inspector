@@ -50,6 +50,7 @@ export type BaseOmitted =
   | "eventsWireProfile"
   | "capabilities"
   | "clientCapabilities"
+  | "modernClientCapabilities"
   | "eraCapabilities"
   | "onError"
   | "rpcLogger"
