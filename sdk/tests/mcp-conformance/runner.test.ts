@@ -15,6 +15,7 @@ describe("MCPConformanceTest", () => {
   // tools declare no outputSchema, so it has nothing to grade here.
   const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
+  const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
 
@@ -36,7 +37,9 @@ describe("MCPConformanceTest", () => {
       for (const check of result.checks) {
         const applies = appliesToThisServer(check.id);
         const expectedStatus =
-          applies && check.id !== LOGGING_CAPABILITY_CHECK
+          applies &&
+          check.id !== LOGGING_CAPABILITY_CHECK &&
+          check.id !== PROMPT_RESOURCE_URI_CHECK
             ? "passed"
             : "skipped";
         expect([check.id, check.status]).toEqual([
@@ -52,6 +55,15 @@ describe("MCPConformanceTest", () => {
       expect(
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      // No prompt is selected, so the embedded resource URI check is a setup
+      // gap: it could not run, but it does not hold the verdict back.
+      expect(
+        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK),
+      ).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { missingInput: "promptSelection" },
+      });
       // Readiness is advisory only: it never contributes to the verdict.
       expect(
         result.readiness.every((item) => item.severity === "warning"),

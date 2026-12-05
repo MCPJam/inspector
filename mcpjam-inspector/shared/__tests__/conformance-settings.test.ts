@@ -6,21 +6,33 @@ import {
 } from "@mcpjam/sdk/browser";
 import {
   conformanceSuiteConfigs,
-  decodeStoredProbes,
-  encodeStoredProbes,
   isSelected,
   probesAfterRun,
   protocolProbeFields,
+  protocolRunOptions,
   protocolSdkFields,
+  promptSelectionInputStatus,
   storedSelection,
   tasksSdkFields,
   withoutTaskAnswersCheck,
   type ConformanceProbes,
   type ConformanceSelection,
 } from "../conformance-settings";
+import {
+  decodeStoredProbes,
+  encodeStoredProbes,
+} from "../conformance-stored-probes";
 
 const echo = { toolName: "echo", arguments: { text: "hi" } };
 const createTask = { toolName: "create_task", arguments: { n: 1 } };
+
+describe("prompt selection input status", () => {
+  it("marks setup only when prompts are advertised and no selection exists", () => {
+    expect(promptSelectionInputStatus(false, undefined)).toBeUndefined();
+    expect(promptSelectionInputStatus(false, {})).toBe("missing");
+    expect(promptSelectionInputStatus(true, {})).toBeUndefined();
+  });
+});
 
 /** Ids in the catalog's order, which is the order a runnable selection keeps. */
 function inCatalogOrder(ids: string[]): string[] {
@@ -127,6 +139,8 @@ describe("storedSelection", () => {
 });
 
 describe("stored probes", () => {
+  const URI_CHECK = "prompt-embedded-resource-uri-valid";
+
   it("round-trips tool arguments and answers through their stored JSON text", () => {
     const probes: ConformanceProbes = {
       toolCallProbe: echo,
@@ -152,6 +166,92 @@ describe("stored probes", () => {
     expect(decodeStoredProbes(stored)).toEqual(probes);
   });
 
+  it("stores prompt picks with JSON text arguments, keeping any argument name", () => {
+    const args = Object.fromEntries([
+      ["__proto__", "x"],
+      ["$locale", "es"],
+      ["año", "2026"],
+    ]);
+    const probes: ConformanceProbes = {
+      promptOverrides: {
+        [URI_CHECK]: { promptName: "hello-prompt", arguments: args },
+      },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.promptOverrides).toEqual({
+      [URI_CHECK]: {
+        promptName: "hello-prompt",
+        arguments: JSON.stringify(args),
+      },
+    });
+    const decoded = decodeStoredProbes(stored) as ConformanceProbes;
+    const decodedArgs = decoded.promptOverrides?.[URI_CHECK]?.arguments ?? {};
+    expect(Object.keys(decodedArgs)).toEqual(["__proto__", "$locale", "año"]);
+    expect(Object.hasOwn(decodedArgs, "__proto__")).toBe(true);
+    expect(decodedArgs["$locale"]).toBe("es");
+  });
+
+  it("always saves the prompt picks, so saving none clears them", () => {
+    expect(encodeStoredProbes({}).promptOverrides).toEqual({});
+  });
+
+  it("never saves or sends a pick with a blank prompt name", () => {
+    const probes: ConformanceProbes = {
+      promptOverrides: { [URI_CHECK]: { promptName: "  " } },
+    };
+    expect(encodeStoredProbes(probes).promptOverrides).toEqual({});
+    expect(
+      protocolRunOptions(probes, { protocol: [URI_CHECK] }, "auto")
+        .promptOverrides,
+    ).toBeUndefined();
+  });
+
+  it("sends a pick only when its check is in the run", () => {
+    const promptOverrides = { [URI_CHECK]: { promptName: "hello-prompt" } };
+    expect(
+      protocolRunOptions({ promptOverrides }, { protocol: [URI_CHECK] }, "auto")
+        .promptOverrides,
+    ).toEqual(promptOverrides);
+    expect(
+      protocolRunOptions(
+        { promptOverrides },
+        { protocol: ["prompts-list"] },
+        "auto",
+      ).promptOverrides,
+    ).toBeUndefined();
+  });
+
+  it("keeps the saved pick when its check did not run", () => {
+    const saved: ConformanceProbes = {
+      promptOverrides: { [URI_CHECK]: { promptName: "saved-prompt" } },
+    };
+    const draft: ConformanceProbes = {
+      promptOverrides: { [URI_CHECK]: { promptName: "draft-prompt" } },
+    };
+    expect(
+      probesAfterRun(saved, draft, { protocol: ["prompts-list"] }, "auto")
+        .promptOverrides,
+    ).toEqual(saved.promptOverrides);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [URI_CHECK] }, "auto")
+        .promptOverrides,
+    ).toEqual(draft.promptOverrides);
+    expect(
+      probesAfterRun(saved, {}, { protocol: [URI_CHECK] }, "auto")
+        .promptOverrides,
+    ).toBeUndefined();
+  });
+
+  it("refuses a stored pick whose arguments are not all strings", () => {
+    expect(
+      decodeStoredProbes({
+        promptOverrides: {
+          [URI_CHECK]: { promptName: "hello-prompt", arguments: '{"n":1}' },
+        },
+      }),
+    ).toBeInstanceOf(Error);
+  });
+
   it("round-trips the OAuth insufficient-scope tool and scope", () => {
     const probes: ConformanceProbes = {
       insufficientScopeProbe: {
@@ -174,7 +274,7 @@ describe("stored probes", () => {
       encodeStoredProbes({
         insufficientScopeProbe: { toolName: " ", scope: "orders:write" },
       }),
-    ).toEqual({});
+    ).toEqual({ promptOverrides: {} });
   });
 
   it("keeps the OAuth choice from a run only when the OAuth suite ran", () => {

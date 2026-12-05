@@ -74,6 +74,16 @@ describe("conformance check sources", () => {
 });
 
 describe("conformanceCheckSourceUrl", () => {
+  it("links prompt embedded resource URI checks on every rubric revision", () => {
+    const versions = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
+
+    for (const version of versions) {
+      expect(
+        conformanceCheckSourceUrl("prompt-embedded-resource-uri-valid", version)
+      ).toContain("/server/prompts#embedded-resources");
+    }
+  });
+
   it("picks the section of the negotiated revision", () => {
     expect(conformanceCheckSourceUrl("tools-list", "2025-06-18")).toBe(
       "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#listing-tools"

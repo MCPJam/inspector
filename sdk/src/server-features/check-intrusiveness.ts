@@ -79,6 +79,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "tools-input-schemas-valid": "read-only",
   "tools-x-mcp-header-declarations-valid": "passive",
   "prompts-list": "read-only",
+  // prompts/get on the operator-selected prompt can answer input_required.
+  "prompt-embedded-resource-uri-valid": "side-effecting",
   "resources-list": "read-only",
   // On the legacy era it sends its own initialize first, which opens a session
   // it never closes.
