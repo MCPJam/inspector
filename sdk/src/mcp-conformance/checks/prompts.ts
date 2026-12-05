@@ -368,9 +368,21 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
         messageIndex: number;
       }> = [];
       const unreadPromptNames: string[] = [];
+      const missingArguments: MissingPromptArguments[] = [];
       let authorizationRefusal: unknown;
 
       for (const prompt of promptGets) {
+        const argumentNames = missingRequiredArguments(
+          ctx.requiredPromptArguments?.[prompt.promptName],
+          prompt.arguments,
+        );
+        if (argumentNames.length > 0) {
+          missingArguments.push({
+            promptName: prompt.promptName,
+            argumentNames,
+          });
+          continue;
+        }
         let result: GetPromptResult;
         try {
           result = await ctx.manager.getPrompt(
@@ -429,6 +441,15 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           "Could not read every selected prompt to check its embedded resources.",
           { unreadPromptNames },
         );
+      }
+
+      // Setup to fix, like Audit-105: gray, no point lost, never a pass.
+      if (missingArguments.length > 0) {
+        const text = missingArgumentsMessage(missingArguments);
+        return couldNotRunResult(this, text, {
+          missingArguments,
+          ...needsSetupDetails("promptSelection", text),
+        });
       }
 
       if (embeddedResourceCount === 0) {
