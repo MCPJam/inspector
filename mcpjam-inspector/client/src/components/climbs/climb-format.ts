@@ -1,7 +1,14 @@
 import { buildEvaluatePath } from "@/lib/app-navigation";
-import type { ClimbDoc, ClimbTarget, Move, Round, TargetNumber } from "./climb-api";
+import type {
+  ClimbDoc,
+  ClimbTarget,
+  Move,
+  Round,
+  TargetNumber,
+} from "./climb-api";
 
-export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, word: string) =>
+  `${n} ${word}${n === 1 ? "" : "s"}`;
 const mean = (n: number) => (Math.round(n * 10) / 10).toLocaleString();
 
 /** One number of a target, in the words the target's kind calls for. */
@@ -42,7 +49,10 @@ export function bestSoFar(
   );
   if (!round) return undefined;
   return {
-    label: round.kind === "baseline" ? "baseline on the mock" : `round ${round.number}`,
+    label:
+      round.kind === "baseline"
+        ? "baseline on the mock"
+        : `round ${round.number}`,
     numbers: Object.fromEntries(
       round.moves.map((m) => [m.key, { value: m.after, total: m.afterTotal }]),
     ),
@@ -66,8 +76,16 @@ export function targetNoise(
   );
 }
 
-export const formatMove = (target: ClimbTarget, m: Move, side: "before" | "after") =>
-  formatNumber(target.kind, m[side], side === "before" ? m.beforeTotal : m.afterTotal);
+export const formatMove = (
+  target: ClimbTarget,
+  m: Move,
+  side: "before" | "after",
+) =>
+  formatNumber(
+    target.kind,
+    m[side],
+    side === "before" ? m.beforeTotal : m.afterTotal,
+  );
 
 export const CHANGE_WORD: Record<Move["change"], string> = {
   better: "Better",
@@ -104,9 +122,10 @@ const REASONS: Record<string, string> = {
     "The unchanged mock's run was recorded as the starting point, with its noise.",
 };
 
+// A reason newer than this page has no sentence yet; a reload fetches one.
 export const reasonSentence = (code: string) =>
   REASONS[code] ??
-  `The rule gave the reason ${code}. Reload the page to see it described.`;
+  "This page can't describe why the round was judged this way. Reload the page to see the reason.";
 
 export const roundsLabel = (n: number) => plural(n, "round");
 
