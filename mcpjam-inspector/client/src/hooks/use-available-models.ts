@@ -11,6 +11,7 @@ import { useDetectedOllamaModels } from "@/hooks/use-detected-ollama-models";
 import { composeAvailableModels } from "@/components/chat-v2/shared/available-models";
 import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import {
+  useCreditOrganizationId,
   useFreeTierOnly,
   useOutOfCreditsReason,
 } from "@/hooks/useCreditBalance";
@@ -78,6 +79,7 @@ export function useAvailableModels(options?: {
   /** Why the MCPJam rows are locked ("Out of MCPJam credits · resets in
    * 3h"), or null while the org can spend. */
   outOfCreditsReason: string | null;
+  creditOrganizationId?: string;
   /**
    * The organization's key policy has not answered yet, or it is on and the
    * selections capability has not. `requireOrgKeys` reads false until then,
@@ -109,7 +111,8 @@ export function useAvailableModels(options?: {
   const { isOllamaRunning, ollamaModels } =
     useDetectedOllamaModels(getOllamaBaseUrl);
   // Why the MCPJam rows are locked ("… · resets in 3h"), or null.
-  const outOfCreditsReason = useOutOfCreditsReason(organizationId);
+  const creditOrganizationId = useCreditOrganizationId(organizationId);
+  const outOfCreditsReason = useOutOfCreditsReason(creditOrganizationId);
   const outOfCredits = outOfCreditsReason !== null;
   const freeTierOnly = useFreeTierOnly(organizationId);
   const { hostedCatalog } = useHostedModelCatalog();
@@ -166,6 +169,7 @@ export function useAvailableModels(options?: {
     availableModels: [...baseModels, ...cursor.models],
     modelSelectionsSupported,
     outOfCreditsReason,
+    creditOrganizationId,
     requireOrgKeys,
     pending: pending || cursor.pending,
     ...(requireOrgKeys && manageOrgProviders
