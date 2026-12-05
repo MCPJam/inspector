@@ -79,7 +79,7 @@ function openLibrary(code: SuiteCodeEvaluators, onAdd = vi.fn()) {
       onAdd={onAdd}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "From library" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
   return onAdd;
 }
 

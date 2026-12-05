@@ -282,6 +282,14 @@ export function SuiteScorerTable({
       scope.onDraftChange(addCaseRule(scope.draft, predicate));
     }
   };
+  const addAssertion = (
+    <SuiteScorerLibraryMenu
+      primary
+      authorableKinds={authorableKinds}
+      triggerLabel="Add assertion"
+      onAdd={(kind) => addPredicate(blankPredicate(kind))}
+    />
+  );
 
   /**
    * The On column, per row kind.
@@ -441,14 +449,9 @@ export function SuiteScorerTable({
                 capabilities={capabilities}
                 codeEvaluators={codeEvaluators}
                 onAdd={library.add}
+                fallback={addAssertion}
               />
-            ) : null}
-            <SuiteScorerLibraryMenu
-              primary
-              authorableKinds={authorableKinds}
-              triggerLabel="Add assertion"
-              onAdd={(kind) => addPredicate(blankPredicate(kind))}
-            />
+            ) : addAssertion}
           </div>
         </div>
         {headerDescription ? (
