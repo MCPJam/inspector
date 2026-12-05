@@ -22,7 +22,12 @@ import { buildCards, type SortCard } from "./review-cards";
 import { NotesPane } from "./review-notes";
 import { Kbd, KeyBar, reviewError } from "./review-parts";
 import { ReviewQueue, orderItems, type Mark } from "./review-queue";
-import { ReviewOverview, SessionReader, turnCountOf, useTraces } from "./review-reader";
+import {
+  ReviewOverview,
+  SessionReader,
+  turnCountOf,
+  useTraces,
+} from "./review-reader";
 import { ResultStep } from "./review-result";
 import { SortStep } from "./review-sort";
 
@@ -55,7 +60,11 @@ export function ReviewView({
         </div>
       )}
     >
-      <ReviewBody runId={runId} projectId={projectId} serverNames={serverNames} />
+      <ReviewBody
+        runId={runId}
+        projectId={projectId}
+        serverNames={serverNames}
+      />
     </ErrorBoundary>
   );
 }
@@ -84,7 +93,11 @@ function ReviewBody({
   const { traces, load } = useTraces();
   const [fixes, setFixes] = useState<Record<string, FixIn>>({});
   const [focusId, setFocusId] = useState<string | null>(null);
-  const [failure, setFailure] = useState<{ what: string; next: string; cause: unknown } | null>(null);
+  const [failure, setFailure] = useState<{
+    what: string;
+    next: string;
+    cause: unknown;
+  } | null>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   // The button that changes the step unmounts with it, and focus would fall to the
   // page, where the keys do nothing. Keep focus on the view.
@@ -94,12 +107,18 @@ function ReviewBody({
   };
 
   const attempt = useCallback(
-    async (what: string, next: string, fn: () => Promise<unknown>) => {
+    async (
+      what: string,
+      next: string,
+      fn: () => Promise<unknown>,
+    ): Promise<boolean> => {
       try {
         setFailure(null);
         await fn();
+        return true;
       } catch (cause) {
         setFailure({ what, next, cause });
+        return false;
       }
     },
     [],
@@ -112,7 +131,9 @@ function ReviewBody({
   );
   const allNotes = notes ?? [];
   const markOf = (sessionId: string): Mark => {
-    const mine = allNotes.filter((n) => n.sessionId === sessionId && n.kind !== "suggested");
+    const mine = allNotes.filter(
+      (n) => n.sessionId === sessionId && n.kind !== "suggested",
+    );
     return mine.some((n) => n.kind === "note")
       ? "noted"
       : mine.length > 0
@@ -131,19 +152,31 @@ function ReviewBody({
     if (iterationId && (force || !traces[iterationId])) load(iterationId);
   };
   const go = (delta: number) => {
-    const next = Math.min(items.length - 1, Math.max(0, (index < 0 ? -1 : index) + delta));
+    const next = Math.min(
+      items.length - 1,
+      Math.max(0, (index < 0 ? -1 : index) + delta),
+    );
     select(items[next]?.sessionId ?? null);
   };
-  const noteOn = (kind: "note" | "nothing_to_note", anchor: NoteAnchor, body: string, advance = false) => {
+  const noteOn = (
+    kind: "note" | "nothing_to_note",
+    anchor: NoteAnchor,
+    body: string,
+    advance = false,
+  ) => {
     if (!current) return;
-    void attempt("Couldn't save the note", "Try again. Nothing was lost on this page.", () =>
-      add({ sessionId: current.sessionId, kind, anchor, body }),
+    void attempt(
+      "Couldn't save the note",
+      "Try again. Nothing was lost on this page.",
+      () => add({ sessionId: current.sessionId, kind, anchor, body }),
     );
     if (advance) go(1);
   };
   const decideCard = (card: SortCard, decision: "accept" | "dismiss") =>
     attempt(
-      decision === "accept" ? "Couldn't accept the finding" : "Couldn't dismiss the finding",
+      decision === "accept"
+        ? "Couldn't accept the finding"
+        : "Couldn't dismiss the finding",
       "Try again. If it keeps failing, reload the page.",
       () =>
         decide({
@@ -151,7 +184,9 @@ function ReviewBody({
             ? { findingId: card.findingId }
             : { suggestion: { ...run, id: card.suggestionId ?? "" } }),
           decision,
-          ...(decision === "accept" ? { fixIn: fixes[card.id] ?? "unknown" } : {}),
+          ...(decision === "accept"
+            ? { fixIn: fixes[card.id] ?? "unknown" }
+            : {}),
         }),
     );
   const undoCard = (card: SortCard) =>
@@ -161,14 +196,22 @@ function ReviewBody({
         )
       : undefined;
   const createFinding = (title: string, noteIds: string[], fixIn: FixIn) =>
-    attempt("Couldn't add the finding. Try adding it again.", "Your notes are saved.", async () => {
-      const [findingId] = await propose({ ...run, findings: [{ title, noteIds }] });
-      await decide({ findingId, decision: "accept", fixIn });
-    });
+    attempt(
+      "Couldn't add the finding. Try adding it again.",
+      "Your notes are saved.",
+      async () => {
+        const [findingId] = await propose({
+          ...run,
+          findings: [{ title, noteIds }],
+        });
+        await decide({ findingId, decision: "accept", fixIn });
+      },
+    );
 
   const onKey = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement;
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)
+      return;
     if (t.closest?.('[role="listbox"], [role="menu"]')) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
@@ -177,21 +220,30 @@ function ReviewBody({
       if (k === "k") return go(-1);
       if (k === "s") return setStep("sort");
       if (!current) return;
-      if (k === "n") return e.preventDefault(), setComposing(true);
-      if (k === "x") return noteOn("nothing_to_note", { kind: "session" }, "", true);
+      if (k === "n") return (e.preventDefault(), setComposing(true));
+      if (k === "x")
+        return noteOn("nothing_to_note", { kind: "session" }, "", true);
     } else if (step === "sort") {
       // The first card shows as focused before any key moves it, so keys act on it too.
       const at = cards.findIndex((c) => c.id === (focusId ?? cards[0]?.id));
       const card = cards[at];
-      if (k === "j") return setFocusId(cards[Math.min(cards.length - 1, at + 1)]?.id ?? null);
+      if (k === "j")
+        return setFocusId(
+          cards[Math.min(cards.length - 1, at + 1)]?.id ?? null,
+        );
       if (k === "k") return setFocusId(cards[Math.max(0, at - 1)]?.id ?? null);
       if (!card) return;
-      if (k === "a" && card.status === "open") return void decideCard(card, "accept");
-      if (k === "d" && card.status === "open") return void decideCard(card, "dismiss");
+      if (k === "a" && card.status === "open")
+        return void decideCard(card, "accept");
+      if (k === "d" && card.status === "open")
+        return void decideCard(card, "dismiss");
       if (k === "u") return void undoCard(card);
       if (k === "w" && card.status === "open") {
         const order = FIX_OPTIONS.map((o) => o.id);
-        const next = order[(order.indexOf(fixes[card.id] ?? "unknown") + 1) % order.length];
+        const next =
+          order[
+            (order.indexOf(fixes[card.id] ?? "unknown") + 1) % order.length
+          ];
         setFixes((f) => ({ ...f, [card.id]: next }));
       }
     }
@@ -202,7 +254,8 @@ function ReviewBody({
         className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
         data-testid="review-loading"
       >
-        <Loader2 className="size-4 animate-spin" aria-hidden /> Loading the review...
+        <Loader2 className="size-4 animate-spin" aria-hidden /> Loading the
+        review...
       </div>
     );
   }
@@ -217,9 +270,13 @@ function ReviewBody({
     );
   }
 
-  const noteCountOf = (id: string) => allNotes.filter((n) => n.sessionId === id);
+  const noteCountOf = (id: string) =>
+    allNotes.filter((n) => n.sessionId === id);
   const guess =
-    current && found.suggestions.find((s) => s.affected.some((a) => a.sessionId === current.sessionId));
+    current &&
+    found.suggestions.find((s) =>
+      s.affected.some((a) => a.sessionId === current.sessionId),
+    );
   const body =
     step === "sort" ? (
       <SortStep
@@ -252,8 +309,16 @@ function ReviewBody({
             <p className="text-sm font-medium" data-testid="progress">
               {read} of {items.length} read, {withNotes} with notes
             </p>
-            <Progress value={(read / items.length) * 100} className="mt-2 h-1.5" />
-            <Button size="sm" variant="outline" className="mt-2" onClick={() => setStep("sort")}>
+            <Progress
+              value={(read / items.length) * 100}
+              className="mt-2 h-1.5"
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-2"
+              onClick={() => setStep("sort")}
+            >
               Sort your notes <Kbd>S</Kbd>
             </Button>
           </div>
@@ -277,7 +342,11 @@ function ReviewBody({
             />
           ) : (
             <div className="min-h-0 flex-1 overflow-auto">
-              <ReviewOverview items={items} suggestions={found.suggestions} onStart={() => go(1)} />
+              <ReviewOverview
+                items={items}
+                suggestions={found.suggestions}
+                onStart={() => go(1)}
+              />
             </div>
           )}
         </main>
@@ -291,7 +360,9 @@ function ReviewBody({
               turns={turnCountOf(traces[current.iterationId]?.trace)}
               composing={composing}
               onCompose={setComposing}
-              onAdd={(kind, anchor, text) => noteOn(kind, anchor, text, kind === "nothing_to_note")}
+              onAdd={(kind, anchor, text) =>
+                noteOn(kind, anchor, text, kind === "nothing_to_note")
+              }
             />
           </aside>
         ) : null}

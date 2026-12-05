@@ -28,7 +28,13 @@ export const STATE_WORD: Record<ClimbDoc["state"], string> = {
   stopped: "Stopped",
 };
 
-function ClimbRow({ climb, server }: { climb: ClimbListItem; server?: string }) {
+function ClimbRow({
+  climb,
+  server,
+}: {
+  climb: ClimbListItem;
+  server?: string;
+}) {
   const navigate = useAppNavigate();
   // The list counts the rounds; only an older backend leaves it to the climb itself.
   const detail = useQuery(
@@ -36,16 +42,21 @@ function ClimbRow({ climb, server }: { climb: ClimbListItem; server?: string }) 
     climb.changeRounds === undefined ? { climbId: climb._id } : "skip",
   );
   const changes =
-    climb.changeRounds ?? detail?.rounds.filter((r) => r.kind === "change").length;
+    climb.changeRounds ??
+    detail?.rounds.filter((r) => r.kind === "change").length;
   const open = () => navigate(`/climbs/${climb._id}`);
   return (
     <TableRow
       className="cursor-pointer"
       tabIndex={0}
       onClick={open}
-      onKeyDown={(e) => e.key === "Enter" && open()}
+      onKeyDown={(e) =>
+        e.target === e.currentTarget && e.key === "Enter" && open()
+      }
     >
-      <TableCell className="font-medium">{server ?? "Unknown server"}</TableCell>
+      <TableCell className="font-medium">
+        {server ?? "Unknown server"}
+      </TableCell>
       <TableCell>
         <a
           href={runPath(climb.suiteId, climb.baselineRunId)}
@@ -61,13 +72,19 @@ function ClimbRow({ climb, server }: { climb: ClimbListItem; server?: string }) 
             : `Run #${climb.baselineRunNumber}`}
         </a>
       </TableCell>
-      <TableCell>{formatDate(new Date(climb.createdAt), "MMM d, HH:mm")}</TableCell>
+      <TableCell>
+        {formatDate(new Date(climb.createdAt), "MMM d, HH:mm")}
+      </TableCell>
       <TableCell>
         <Badge variant="outline">{STATE_WORD[climb.state]}</Badge>
       </TableCell>
-      <TableCell>{changes === undefined ? "..." : roundsLabel(changes)}</TableCell>
       <TableCell>
-        {climb.bestRound === undefined ? "None yet" : `Round ${climb.bestRound}`}
+        {changes === undefined ? "..." : roundsLabel(changes)}
+      </TableCell>
+      <TableCell>
+        {climb.bestRound === undefined
+          ? "None yet"
+          : `Round ${climb.bestRound}`}
       </TableCell>
     </TableRow>
   );
@@ -80,7 +97,11 @@ export function ClimbList({ projectId }: { projectId: string }) {
 
   if (climbs === undefined) {
     return (
-      <div className="flex flex-col gap-2 p-6" role="status" aria-label="Loading climbs">
+      <div
+        className="flex flex-col gap-2 p-6"
+        role="status"
+        aria-label="Loading climbs"
+      >
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-24 w-full" />
       </div>

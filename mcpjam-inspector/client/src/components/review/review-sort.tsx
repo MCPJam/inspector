@@ -90,23 +90,31 @@ function NewFinding({
   onCreate,
 }: {
   notes: SessionNote[];
-  onCreate: (title: string, noteIds: string[], fix: FixIn) => void;
+  onCreate: (title: string, noteIds: string[], fix: FixIn) => Promise<boolean>;
 }) {
   const [ticked, setTicked] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [fix, setFix] = useState<FixIn>("unknown");
   const ready = ticked.length > 0 && title.trim().length > 0;
   return (
-    <div className="space-y-3 rounded-md border border-border bg-card p-4" data-testid="new-finding">
+    <div
+      className="space-y-3 rounded-md border border-border bg-card p-4"
+      data-testid="new-finding"
+    >
       <ul className="space-y-1.5">
         {notes.map((n) => (
-          <li key={n._id} className="flex items-start gap-2 rounded-md bg-muted/50 px-2.5 py-2 text-sm">
+          <li
+            key={n._id}
+            className="flex items-start gap-2 rounded-md bg-muted/50 px-2.5 py-2 text-sm"
+          >
             <Checkbox
               className="mt-0.5"
               checked={ticked.includes(n._id)}
               aria-label={`Include note: ${n.body}`}
               onCheckedChange={(on) =>
-                setTicked((t) => (on ? [...t, n._id] : t.filter((id) => id !== n._id)))
+                setTicked((t) =>
+                  on ? [...t, n._id] : t.filter((id) => id !== n._id),
+                )
               }
             />
             <span>
@@ -130,8 +138,9 @@ function NewFinding({
         <Button
           size="sm"
           disabled={!ready}
-          onClick={() => {
-            onCreate(title.trim(), ticked, fix);
+          onClick={async () => {
+            // Keep the draft when adding fails, so the retry has it.
+            if (!(await onCreate(title.trim(), ticked, fix))) return;
             setTicked([]);
             setTitle("");
           }}
@@ -166,7 +175,7 @@ export function SortStep({
   onAccept: (card: SortCard) => void;
   onDismiss: (card: SortCard) => void;
   onUndo: (card: SortCard) => void;
-  onCreate: (title: string, noteIds: string[], fix: FixIn) => void;
+  onCreate: (title: string, noteIds: string[], fix: FixIn) => Promise<boolean>;
   onBack: () => void;
   onFinish: () => void;
 }) {
@@ -177,8 +186,12 @@ export function SortStep({
       <div className="flex items-center gap-4 border-b border-border px-6 py-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-semibold">Sort your notes</h2>
-          <p className="text-sm text-muted-foreground" data-testid="sort-progress">
-            {written.length} {written.length === 1 ? "note" : "notes"}. {sorted} of {cards.length} sorted.
+          <p
+            className="text-sm text-muted-foreground"
+            data-testid="sort-progress"
+          >
+            {written.length} {written.length === 1 ? "note" : "notes"}. {sorted}{" "}
+            of {cards.length} sorted.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={onBack}>
@@ -192,23 +205,32 @@ export function SortStep({
         <section className="min-h-0 overflow-auto p-6" aria-label="Your notes">
           <h3 className="text-sm font-semibold">Your notes</h3>
           <p className="mb-3 text-xs text-muted-foreground">
-            Tick the notes that describe one problem, name it, and say where its fix belongs.
+            Tick the notes that describe one problem, name it, and say where its
+            fix belongs.
           </p>
           {written.length > 0 ? (
             <NewFinding notes={written} onCreate={onCreate} />
           ) : (
             <p className="text-sm text-muted-foreground">
-              You wrote no notes, so there is nothing to group. Accept or dismiss the suggestions, or go back and read more sessions.
+              You wrote no notes, so there is nothing to group. Accept or
+              dismiss the suggestions, or go back and read more sessions.
             </p>
           )}
         </section>
-        <section className="min-h-0 overflow-auto p-6" aria-label="Suggestions and proposals">
+        <section
+          className="min-h-0 overflow-auto p-6"
+          aria-label="Suggestions and proposals"
+        >
           <h3 className="text-sm font-semibold">Suggested</h3>
           <p className="mb-3 text-xs text-muted-foreground">
-            Guesses from MCPJam and proposals from agents. Accept the ones your reading supports and dismiss the rest. When you accept, say where the fix belongs.
+            Guesses from MCPJam and proposals from agents. Accept the ones your
+            reading supports and dismiss the rest. When you accept, say where
+            the fix belongs.
           </p>
           {cards.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nothing has been suggested for this run.</p>
+            <p className="text-sm text-muted-foreground">
+              Nothing has been suggested for this run.
+            </p>
           ) : (
             <ul className="space-y-4">
               {cards.map((c) => (

@@ -132,19 +132,30 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "get /projects/{projectId}/mock-servers/{mockId}/forwarding-policy",
       "get /projects/{projectId}/mock-forwarding-policy",
       "put /projects/{projectId}/mock-forwarding-policy",
-  // Review and climb routes answer to feature flags the backend checks on every call: document them when the flags come off.
-  "get /projects/{projectId}/eval-runs/{runId}/review-queue",
-  "get /projects/{projectId}/session-notes",
-  "post /projects/{projectId}/session-notes",
-  "patch /projects/{projectId}/session-notes/{noteId}",
-  "delete /projects/{projectId}/session-notes/{noteId}",
-  "post /projects/{projectId}/eval-runs/{runId}/review-findings",
-  "get /projects/{projectId}/review-findings",
-  "post /projects/{projectId}/climbs",
-  "get /projects/{projectId}/climbs",
-  "get /projects/{projectId}/climbs/{climbId}",
-  "post /projects/{projectId}/climbs/{climbId}/stop",
-  "post /projects/{projectId}/climbs/{climbId}/rounds",
+    ],
+  },
+  // Review and climb routes answer to feature flags the backend checks on
+  // every call: document each group when its flag comes off.
+  {
+    features: ["session-review"],
+    routes: [
+      "get /projects/{projectId}/eval-runs/{runId}/review-queue",
+      "get /projects/{projectId}/session-notes",
+      "post /projects/{projectId}/session-notes",
+      "patch /projects/{projectId}/session-notes/{noteId}",
+      "delete /projects/{projectId}/session-notes/{noteId}",
+      "post /projects/{projectId}/eval-runs/{runId}/review-findings",
+      "get /projects/{projectId}/review-findings",
+    ],
+  },
+  {
+    features: ["climbs"],
+    routes: [
+      "post /projects/{projectId}/climbs",
+      "get /projects/{projectId}/climbs",
+      "get /projects/{projectId}/climbs/{climbId}",
+      "post /projects/{projectId}/climbs/{climbId}/stop",
+      "post /projects/{projectId}/climbs/{climbId}/rounds",
     ],
   },
   // Deliberately internal: executing an action a human approved in Slack. The
@@ -803,7 +814,7 @@ describe("openapi.json ↔ /api/v1 route parity", () => {
     // asks the caller for an id the route will never read.
     const shared = spec.components?.parameters ?? {};
     const resolve = (p: { $ref?: string; name?: string; in?: string }) =>
-      p.$ref ? shared[p.$ref.split("/").pop() ?? ""] ?? {} : p;
+      p.$ref ? (shared[p.$ref.split("/").pop() ?? ""] ?? {}) : p;
 
     const problems: string[] = [];
     for (const [path, item] of Object.entries(spec.paths)) {
