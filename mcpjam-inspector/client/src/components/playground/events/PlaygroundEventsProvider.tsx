@@ -6,10 +6,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { getFunctionName } from "convex/server";
 import type { EventsSupportHost } from "@mcpjam/sdk/browser";
 import { usePlaygroundStateContext } from "@/components/ui-playground/hooks/use-playground-state";
 import { useEventsEnabledState } from "@/hooks/useEventsEnabled";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import {
   EVENT_SUBSCRIPTIONS_API,
@@ -17,6 +19,7 @@ import {
   createLocalEventSubscription,
   hostedSubscriptionRowToView,
   loadEventsCatalog,
+  type HostedEventSubscriptionRow,
   resolveHostedEventsServerId,
   fetchLocalEventsFeed,
   fetchEventsViewerToken,
@@ -115,8 +118,12 @@ function useRuntime(
   }, [agentScope]);
   const [catalogs, setCatalogs] = useState<ServerEventCatalog[]>([]);
   const [loading, setLoading] = useState(false);
-  const rows = useQuery(
-    EVENT_SUBSCRIPTIONS_API.list,
+  // A soft read: this list only refreshes the status of hosted connections.
+  // When it fails, the Playground must stay open.
+  const { data: rows, error: rowsError } = useSoftQuery<
+    HostedEventSubscriptionRow[]
+  >(
+    getFunctionName(EVENT_SUBSCRIPTIONS_API.list),
     enabled && hosted && projectId ? { projectId } : "skip",
   );
   const createHosted = useMutation(EVENT_SUBSCRIPTIONS_API.create);
@@ -656,6 +663,7 @@ function useRuntime(
     remove,
     trigger,
     feed,
+    subscriptionStatusUnavailable: !!rowsError,
     servers: state.servers,
     agentBlockedReason:
       agent?.blockedReason ??

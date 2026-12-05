@@ -6,7 +6,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { getFunctionName } from "convex/server";
 import { toast } from "sonner";
 import {
   describeNoSubscribableMode,
@@ -35,7 +36,9 @@ import {
   resolveHostedEventsServerId,
   rotateLocalEventSubscriptionSecret,
   setLocalEventSubscriptionState,
+  type HostedEventSubscriptionRow,
 } from "@/lib/apis/mcp-events-api";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { logEventsFeedEntries } from "@/lib/events-traffic";
 import type {
   EventDescriptorView,
@@ -179,8 +182,10 @@ export function EventsTab({
   );
   const hostedServerId =
     hosted && serverName ? resolveHostedEventsServerId(serverName) : null;
-  const hostedRows = useQuery(
-    EVENT_SUBSCRIPTIONS_API.list,
+  const { data: hostedRows, error: hostedRowsError } = useSoftQuery<
+    HostedEventSubscriptionRow[]
+  >(
+    getFunctionName(EVENT_SUBSCRIPTIONS_API.list),
     hosted && projectId && declared ? { projectId } : "skip",
   );
   const createHostedSubscription = useMutation(EVENT_SUBSCRIPTIONS_API.create);
@@ -638,6 +643,9 @@ export function EventsTab({
       : hosted && !hostedServerId
         ? "Add this server to the project to subscribe to its events."
         : null;
+  const subscriptionLoadError = hostedRowsError
+    ? "Couldn't load event subscriptions. Reload the page to try again."
+    : null;
 
   const sidebarContent = (
     <EventsSidebar
@@ -657,6 +665,7 @@ export function EventsTab({
         setWorkspaceSelected(true);
       }}
       subscriptions={serverSubscriptions}
+      subscriptionLoadError={subscriptionLoadError}
       selectedSubscriptionId={selectedSubscriptionId}
       onSelectSubscription={(id) => {
         setSelectedSubscriptionId(id);
@@ -680,7 +689,12 @@ export function EventsTab({
       subscribeAction={
         <Button
           size="sm"
-          disabled={!workspaceEvent || subscribing || !form.canSubmit}
+          disabled={
+            !!hostedRowsError ||
+            !workspaceEvent ||
+            subscribing ||
+            !form.canSubmit
+          }
           onClick={() => void form.submit()}
         >
           {subscribing ? (
@@ -692,7 +706,7 @@ export function EventsTab({
         </Button>
       }
       subscribeContent={
-        workspaceEvent ? (
+        workspaceEvent && !hostedRowsError ? (
           <EventSubscribePanel
             event={workspaceEvent}
             form={form}
@@ -712,9 +726,10 @@ export function EventsTab({
       }
       hosted={hosted}
       notice={hostedRegistryNotice}
-      registryError={registryError}
+      registryError={subscriptionLoadError ?? registryError}
+      subscriptionsUnavailable={Boolean(hostedRowsError)}
       subscriptionsLoading={Boolean(
-        hosted && projectId && hostedRows === undefined,
+        hosted && projectId && hostedRows === undefined && !hostedRowsError,
       )}
       busySubscriptionId={busySubscriptionId}
       slotStates={slotStates}

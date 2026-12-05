@@ -21,7 +21,7 @@ vi.mock("@/hooks/useEventsEnabled", () => ({
   useEventsEnabledState: () => mocks.flag,
 }));
 vi.mock("convex/react", () => ({
-  useQuery: () => undefined,
+  useQueries: () => ({}),
   useMutation: () => mocks.mutation,
 }));
 vi.mock("@/components/ui-playground/hooks/use-playground-state", () => ({
