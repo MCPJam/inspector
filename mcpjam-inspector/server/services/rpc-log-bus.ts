@@ -6,6 +6,7 @@ import { nextRpcLogEventId } from "./rpc-log-event-id";
 import { scrubDeliveredSecretsDeep } from "../../shared/delivered-secret-registry";
 import {
   probeSerializedSize,
+  keepRpcEnvelope,
   truncateRpcPayload,
 } from "../../shared/rpc-log-truncation";
 
@@ -205,7 +206,11 @@ class RpcLogBus {
       probed.exceeded && isRpcMessageLogEvent(event)
         ? {
             ...event,
-            message: truncateRpcPayload(event.message, MAX_MESSAGE_BYTES),
+            message: keepRpcEnvelope(
+              event.message,
+              truncateRpcPayload(event.message, MAX_MESSAGE_BYTES),
+              MAX_MESSAGE_BYTES,
+            ),
           }
         : event;
 
