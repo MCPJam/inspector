@@ -16,6 +16,7 @@ import {
   WEB_CLIENT_SITES,
   WEB_CONNECTOR_PATH_PREFIX,
 } from "@/shared/web-clients";
+import { nodeWords, type A11yNode } from "./a11y-tree.js";
 import type { PageDriver } from "./page-driver.js";
 import {
   RealUiError,
@@ -30,6 +31,7 @@ import {
   waitVisibleUnlessBlocked,
   type ConversationToolCall,
   type RealUiPageModule,
+  type VendorApp,
   type RealUiStep,
   type SiteChecks,
   type StepContext,
@@ -252,6 +254,35 @@ async function pointsAt(driver: PageDriver, url: string): Promise<boolean> {
   return pane.split(/\s+/).some((word) => word === url);
 }
 
+/** The tool a card names in its header: "MCPJam … · create_view". */
+const APP_TOOL = /^·\s*(\S+)$/;
+
+/**
+ * claude.ai draws an App as a proxy frame on claudemcpcontent.com holding the
+ * App's own frame, under a card whose header names the tool. Each App is the
+ * inner frame's tree, so a step's locator can never reach claude.ai's own
+ * controls: its "Edit" button edits the user's message, not the App.
+ */
+export function claudeAppFrames(tree: readonly A11yNode[]): VendorApp[] {
+  const apps: VendorApp[] = [];
+  let toolName: string | undefined;
+  const visit = (nodes: readonly A11yNode[]) => {
+    for (const node of nodes) {
+      const tool = APP_TOOL.exec(nodeWords(node).trim())?.[1];
+      if (tool) toolName = tool;
+      const inner = node.children[0];
+      if (node.role === "iframe" && node.children.length === 1 && inner?.role === "iframe") {
+        apps.push({ ...(toolName ? { toolName } : {}), root: inner });
+        toolName = undefined;
+        continue;
+      }
+      visit(node.children);
+    }
+  };
+  visit(tree);
+  return apps;
+}
+
 export const claudeWebPageModule: RealUiPageModule = {
   id: "claude-web",
   version: WEB_CLIENT_PAGE_MODULE_VERSIONS.claude,
@@ -465,6 +496,8 @@ export const claudeWebPageModule: RealUiPageModule = {
       blocker: (page) => this.blocker(page),
     });
   },
+
+  appFrames: claudeAppFrames,
 
   async readConversation(driver, conversationUrl) {
     const id = CHAT_PATH.exec(new URL(conversationUrl).pathname)?.[1];
