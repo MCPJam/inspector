@@ -643,6 +643,9 @@ export function EventsTab({
       : hosted && !hostedServerId
         ? "Add this server to the project to subscribe to its events."
         : null;
+  const subscriptionLoadError = hostedRowsError
+    ? "Couldn't load event subscriptions. Reload the page to try again."
+    : null;
 
   const sidebarContent = (
     <EventsSidebar
@@ -662,7 +665,7 @@ export function EventsTab({
         setWorkspaceSelected(true);
       }}
       subscriptions={serverSubscriptions}
-      subscriptionsUnavailable={Boolean(hostedRowsError)}
+      subscriptionLoadError={subscriptionLoadError}
       selectedSubscriptionId={selectedSubscriptionId}
       onSelectSubscription={(id) => {
         setSelectedSubscriptionId(id);
@@ -723,11 +726,7 @@ export function EventsTab({
       }
       hosted={hosted}
       notice={hostedRegistryNotice}
-      registryError={
-        hostedRowsError
-          ? "Could not load event subscriptions. Reload the page to try again."
-          : registryError
-      }
+      registryError={subscriptionLoadError ?? registryError}
       subscriptionsUnavailable={Boolean(hostedRowsError)}
       subscriptionsLoading={Boolean(
         hosted && projectId && hostedRows === undefined && !hostedRowsError,

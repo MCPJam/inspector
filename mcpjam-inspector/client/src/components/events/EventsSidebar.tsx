@@ -31,7 +31,7 @@ export function EventsSidebar({
   selectedEventName,
   onSelectEvent,
   subscriptions,
-  subscriptionsUnavailable,
+  subscriptionLoadError,
   selectedSubscriptionId,
   onSelectSubscription,
   entries,
@@ -48,7 +48,7 @@ export function EventsSidebar({
   selectedEventName: string | null;
   onSelectEvent: (eventName: string) => void;
   subscriptions: EventsSubscriptionView[];
-  subscriptionsUnavailable: boolean;
+  subscriptionLoadError: string | null;
   selectedSubscriptionId: string | null;
   onSelectSubscription: (id: string) => void;
   entries: EventsFeedEntryView[];
@@ -82,8 +82,8 @@ export function EventsSidebar({
         ? visibleSubscriptions.length
         : visibleEntries.length;
   const emptyText =
-    activeTab === "subscriptions" && subscriptionsUnavailable
-      ? "Subscriptions unavailable"
+    activeTab === "subscriptions" && subscriptionLoadError
+      ? subscriptionLoadError
       : needle
         ? `No ${activeTab === "events" ? "event types" : activeTab} match your search.`
         : activeTab === "events"

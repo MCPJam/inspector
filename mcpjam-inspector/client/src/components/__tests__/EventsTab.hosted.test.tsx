@@ -220,13 +220,15 @@ describe("EventsTab (hosted)", () => {
     );
 
     fireEvent.click(await screen.findByRole("button", { name: /issue.created/ }));
-    expect(
-      await screen.findByText(/could not load event subscriptions/i),
-    ).toBeVisible();
+    const recovery =
+      "Couldn't load event subscriptions. Reload the page to try again.";
+    expect(await screen.findByText(recovery)).toBeVisible();
     expect(subscribeButton()).toBeDisabled();
 
     fireEvent.click(screen.getByRole("tab", { name: /^Subscriptions/ }));
-    expect(screen.getByText("Subscriptions unavailable")).toBeVisible();
+    const notices = screen.getAllByText(recovery);
+    expect(notices).toHaveLength(2);
+    notices.forEach((notice) => expect(notice).toBeVisible());
     expect(screen.queryByText(/no subscriptions yet/i)).not.toBeInTheDocument();
   });
 
