@@ -1,0 +1,5 @@
+---
+"@mcpjam/sdk": patch
+---
+
+`submit_climb_round` refuses, before it starts a paid run, a mock that is not of the climb's server, a baseline case the suite no longer has (compared by id, not by count), a baseline whose iterations it cannot read in full, and a round while another is running. A round repeats the one-off accounts the baseline chose for the servers it keeps.

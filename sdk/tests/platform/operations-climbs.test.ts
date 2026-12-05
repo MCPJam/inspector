@@ -52,7 +52,7 @@ const SETTLED_BASELINE = { number: 0, kind: "baseline", status: "settled" };
 const ITERATIONS = {
   items: ["case-a", "case-b"].flatMap((testCaseId) => [1, 2].map((iterationNumber) => ({ testCaseId, iterationNumber }))),
 };
-const CASES = (count: number) => ({ items: Array.from({ length: count }, (_, i) => ({ id: `case-${i}` })) });
+const CASES = (...ids: string[]) => ({ items: ids.map((id) => ({ id })) });
 const ENVIRONMENT = {
   id: "env-1",
   projectId: PROJECT.id,
@@ -68,7 +68,7 @@ const ENVIRONMENT = {
   createdAt: 1,
   updatedAt: 1,
 };
-const MOCK_READ = { id: "mock-1", headVersion: 4, version: 4 };
+const MOCK_READ = { view: "summary", id: "mock-1", name: "markets (mock)", baseServerId: "real", headVersion: 4, version: 4 };
 
 type Routes = Record<string, unknown | ((body: unknown) => unknown)>;
 
@@ -135,7 +135,7 @@ describe("submit_climb_round", () => {
     [`GET ${BASE}/servers`]: { items: SERVERS },
     [`GET ${BASE}/climbs/climb-1`]: { climb: { ...CLIMB, ...over }, baseline: {}, rounds },
     [`GET ${BASE}/eval-runs/run-0/iterations`]: ITERATIONS,
-    [`GET ${BASE}/eval-suites/suite-1/cases`]: CASES(2),
+    [`GET ${BASE}/eval-suites/suite-1/cases`]: CASES("case-a", "case-b"),
     [`GET ${BASE}/eval-runs/run-0/server-facts`]: FACTS,
     [`GET ${BASE}/mock-servers/mock-1`]: MOCK_READ,
     [`POST ${BASE}/climbs/climb-1/rounds`]: { number: 3 },
@@ -186,7 +186,7 @@ describe("submit_climb_round", () => {
   };
   const envRoutes = (environment: object = ENVIRONMENT, caps: object = { ephemeralEnvironmentLaunch: true }): Routes => ({
     ...baseRoutes(),
-    [`GET ${BASE}/eval-suites/suite-1/cases`]: CASES(3),
+    [`GET ${BASE}/eval-suites/suite-1/cases`]: CASES("case-a", "case-b", "case-c"),
     [`GET ${BASE}/eval-runs/run-0`]: envBaseline,
     [`GET ${BASE}/environments/env-1`]: environment,
     [`GET ${BASE}/environments/capabilities`]: caps,
@@ -263,6 +263,93 @@ describe("submit_climb_round", () => {
     });
     expect(await fail(run(operation, input, attached.client))).toContain("cannot name a client");
     expect(launched).not.toHaveBeenCalled();
+  });
+
+  const noEnvBaseline = { id: "run-0", suiteId: "suite-1", status: "completed", environment: null };
+  const launcher = () => {
+    const launched: Array<Record<string, unknown>> = [];
+    const operation = createSubmitClimbRoundOperation({
+      async execute(request) {
+        launched.push(request as Record<string, unknown>);
+        return { runId: "run-8" } as never;
+      },
+    });
+    return { launched, operation };
+  };
+
+  it("refuses a mock of another server, or of none, before starting any run", async () => {
+    const { launched, operation } = launcher();
+    const withMock = (mock: object) =>
+      clientWith({ ...baseRoutes(), [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline, [`GET ${BASE}/mock-servers/mock-1`]: mock }).client;
+    expect(await fail(run(operation, input, withMock({ ...MOCK_READ, baseServerId: "other" })))).toContain(
+      '"markets (mock)" is not a mock of this climb\'s server'
+    );
+    expect(await fail(run(operation, input, withMock({ ...MOCK_READ, baseServerId: null })))).toContain(
+      "is not a mock of this climb's server"
+    );
+    expect(launched).toEqual([]);
+  });
+
+  it("repeats the baseline's one-off account on each server it keeps, and leaves case and suite choices to the run", async () => {
+    const { launched, operation } = launcher();
+    const accounts = [
+      // A one-off account on a server the round keeps: repeated.
+      { serverId: "other", accountId: "acct-staging", name: "staging", kind: "project", cases: [{ testCaseId: "case-a", source: "run" }, { testCaseId: "case-b", source: "run" }] },
+      // The climb's own server is the mock in the round: not repeated.
+      { serverId: "real", accountId: "acct-real", name: "real", kind: "project", cases: [{ testCaseId: "case-a", source: "run" }] },
+      // Chosen by the case and by the suite: the round's run chooses them again.
+      { serverId: "other", accountId: "acct-case", name: "case pick", kind: "project", cases: [{ testCaseId: "case-c", source: "case" }] },
+    ];
+    const { client } = clientWith({ ...baseRoutes(), [`GET ${BASE}/eval-runs/run-0`]: { ...noEnvBaseline, accounts } });
+    await run(operation, input, client);
+    expect(launched[0]).toMatchObject({ accounts: [{ serverId: "other", accountId: "acct-staging" }], servers: ["other", "mock-1"] });
+
+    const { launched: plain, operation: second } = launcher();
+    const suiteOnly = [{ serverId: "other", accountId: "acct-suite", name: "suite", kind: "project", cases: [{ testCaseId: "case-a", source: "suite" }] }];
+    await run(second, input, clientWith({ ...baseRoutes(), [`GET ${BASE}/eval-runs/run-0`]: { ...noEnvBaseline, accounts: suiteOnly } }).client);
+    expect(plain[0]).not.toHaveProperty("accounts");
+  });
+
+  it("refuses a one-off account it cannot repeat, before starting any run", async () => {
+    const { launched, operation } = launcher();
+    const accounts = [{ serverId: "other", name: "staging", kind: "project", cases: [{ testCaseId: "case-a", source: "run" }] }];
+    const { client } = clientWith({ ...baseRoutes(), [`GET ${BASE}/eval-runs/run-0`]: { ...noEnvBaseline, accounts } });
+    expect(await fail(run(operation, input, client))).toContain('one-off account "staging"');
+    expect(launched).toEqual([]);
+  });
+
+  it("runs the baseline's cases by id: refuses a replaced case even when the count is the same, and names them when the suite has more", async () => {
+    const { launched, operation } = launcher();
+    const suiteWith = (...ids: string[]) =>
+      clientWith({ ...baseRoutes(), [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline, [`GET ${BASE}/eval-suites/suite-1/cases`]: CASES(...ids) }).client;
+    // The author replaced case-b with case-c: still two cases.
+    expect(await fail(run(operation, input, suiteWith("case-a", "case-c")))).toContain("case case-b is no longer in the suite");
+    expect(launched).toEqual([]);
+    await run(operation, input, suiteWith("case-c", "case-a", "case-b"));
+    expect(launched[0]).toMatchObject({ cases: ["case-a", "case-b"], iterations: 2 });
+    await run(operation, input, suiteWith("case-b", "case-a"));
+    expect(launched[1]).not.toHaveProperty("cases");
+  });
+
+  it("refuses when it cannot read all of the baseline's iterations", async () => {
+    const { launched, operation } = launcher();
+    const { client } = clientWith({
+      ...baseRoutes(),
+      [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
+      [`GET ${BASE}/eval-runs/run-0/iterations`]: { ...ITERATIONS, nextCursor: "more" },
+    });
+    expect(await fail(run(operation, input, client))).toContain("more iterations than a round can read");
+    expect(launched).toEqual([]);
+  });
+
+  it("refuses a baseline round while another round is running", async () => {
+    const { launched, operation } = launcher();
+    const busy = clientWith({
+      ...baseRoutes({}, [{ number: 0, kind: "baseline", status: "running" }]),
+      [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
+    });
+    expect(await fail(run(operation, { ...input, kind: "baseline", aim: undefined }, busy.client))).toContain("still running");
+    expect(launched).toEqual([]);
   });
 
   it("runs a baseline round without an aim", async () => {

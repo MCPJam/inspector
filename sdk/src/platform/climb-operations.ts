@@ -200,8 +200,9 @@ async function composeOfEnvironment(
 
 /**
  * The cases and iterations the baseline ran, read from its iterations: the case
- * ids when it ran a subset of the suite, and the iterations of each case when
- * every case ran the same number. The same knobs keep the numbers comparable.
+ * ids unless they are exactly the suite's cases now, and the iterations of each
+ * case when every case ran the same number. The same knobs keep the numbers
+ * comparable, so a round is refused when it cannot run the baseline's cases.
  */
 async function baselineKnobs(
   context: Pick<PlatformOperationContext, "client" | "signal">,
@@ -220,14 +221,45 @@ async function baselineKnobs(
     cursor = listed.nextCursor ?? undefined;
     if (!cursor) break;
   }
+  if (cursor) {
+    throw operationInputError("The baseline run has more iterations than a round can read, so a round could not run the same cases. Start a climb from a smaller run.");
+  }
   if (counts.size === 0) return {};
-  const suiteCases = (await client.listEvalCases({ projectId, suiteId }, { signal })).items.length;
+  const suiteCases = new Set((await client.listEvalCases({ projectId, suiteId }, { signal })).items.map((item) => item.id));
+  const gone = [...counts.keys()].filter((id) => !suiteCases.has(id));
+  if (gone.length > 0) {
+    throw operationInputError(
+      `The baseline run's case ${gone[0]} is no longer in the suite, so a round cannot rerun the baseline's cases. Start a new climb from a run of the suite as it is now.`
+    );
+  }
   const perCase = new Set(counts.values());
   const iterations = perCase.size === 1 ? [...perCase][0]! : undefined;
   return {
-    ...(counts.size < suiteCases ? { cases: [...counts.keys()] } : {}),
+    ...(counts.size < suiteCases.size ? { cases: [...counts.keys()] } : {}),
     ...(iterations !== undefined && iterations <= 10 ? { iterations } : {}),
   };
+}
+
+/**
+ * The one-off accounts the baseline chose for the servers a round keeps. A
+ * round without them would run those servers on their configured accounts and
+ * measure more than the mock's change. A case's own account still applies over
+ * a one-off one, so only the run's own choices are repeated.
+ */
+function baselineRunAccounts(baseline: PlatformEvalRun, kept: readonly string[]): RunEvalSuiteInput["accounts"] {
+  const chosen = new Map<string, string | undefined>();
+  for (const account of baseline.accounts ?? []) {
+    if (!kept.includes(account.serverId) || !account.cases?.some((entry) => entry.source === "run")) continue;
+    const previous = chosen.get(account.serverId);
+    if (!account.accountId || (chosen.has(account.serverId) && previous !== account.accountId)) {
+      throw operationInputError(
+        `The baseline run used the one-off account "${account.name}" on a server the round keeps, and a round cannot repeat it, so the round would not compare like with like. Start a climb from a run that used each server's configured account.`
+      );
+    }
+    chosen.set(account.serverId, account.accountId);
+  }
+  if (chosen.size === 0) return undefined;
+  return [...chosen].map(([serverId, accountId]) => ({ serverId, accountId: accountId! }));
 }
 
 type RunEvalSuite = Pick<PlatformOperation<RunEvalSuiteInput, RunEvalSuiteResult>, "execute">;
@@ -267,13 +299,12 @@ export function createSubmitClimbRoundOperation(
         throw operationInputError(`"${input.aim}" is not a target of this climb. Its targets are: ${keys}.`);
       }
 
-      if (kind === "change") {
-        if (!read.rounds.some((round) => round.kind === "baseline" && round.status === "settled")) {
-          throw operationInputError("A change round needs a settled baseline round first. Run a round with kind `baseline` and wait for it to settle.");
-        }
-        if (read.rounds.some((round) => round.status === "running")) {
-          throw operationInputError("Another round of this climb is still running. Wait for it to settle, then submit the next.");
-        }
+      // The backend registers one running round at a time, so a second one's paid run would go unrecorded.
+      if (read.rounds.some((round) => round.status === "running")) {
+        throw operationInputError("Another round of this climb is still running. Wait for it to settle, then submit the next.");
+      }
+      if (kind === "change" && !read.rounds.some((round) => round.kind === "baseline" && round.status === "settled")) {
+        throw operationInputError("A change round needs a settled baseline round first. Run a round with kind `baseline` and wait for it to settle.");
       }
 
       const baseline = await client.getEvalRun({ projectId: project.id, runId: climb.baselineRunId }, { signal });
@@ -284,15 +315,22 @@ export function createSubmitClimbRoundOperation(
         throw operationInputError("The baseline run's servers could not be read, so the mock cannot take the climb's server's place. Start a new climb from a run that connected to the server.");
       }
       const servers = executed.map((id) => (id === climb.serverId ? mock.id : id));
+      const summary = await client.getMockServer({ projectId: project.id, mockId: mock.id }, { signal });
+      if (summary.view !== "summary" || summary.baseServerId !== climb.serverId) {
+        throw operationInputError(
+          `"${mock.name}" is not a mock of this climb's server, so a round on it would not test a change to that server. Name a mock made from server ${climb.serverId}, or make one with create_mock_server.`
+        );
+      }
       // The run reads the mock as it is when each call happens, so a round can
       // only run, and record, the mock's current version.
-      const version = (await client.getMockServer({ projectId: project.id, mockId: mock.id }, { signal })).headVersion;
+      const version = summary.headVersion;
       if (input.version !== undefined && input.version !== version) {
         throw operationInputError(
           `The mock is at version ${version}, and a round runs the mock as it is now. Submit without a version to run version ${version}, or save version ${input.version}'s definition as the mock's next version first.`
         );
       }
       const knobs = await baselineKnobs(context, project.id, climb.suiteId, climb.baselineRunId);
+      const accounts = baselineRunAccounts(baseline, executed.filter((id) => id !== climb.serverId));
 
       let target: Pick<RunEvalSuiteInput, "servers" | "compose">;
       if (baseline.environment) {
@@ -304,7 +342,10 @@ export function createSubmitClimbRoundOperation(
         }
         target = { servers };
       }
-      const started = await runEvalSuite.execute({ project: project.id, suite: climb.suiteId, ...knobs, ...target }, context);
+      const started = await runEvalSuite.execute(
+        { project: project.id, suite: climb.suiteId, ...knobs, ...(accounts ? { accounts } : {}), ...target },
+        context
+      );
       if (!started.runId) {
         throw operationInputError("The suite's run did not start, so no round was registered. Try again.");
       }
