@@ -1,12 +1,15 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import {
   describeLaunchFailures,
   NeverRanTag,
+  SwarmSessionAttemptFailure,
   SwarmSessionNotRun,
   threadNeverRan,
 } from "../swarm-session-not-run";
 import type { RunLaunchFailures } from "@/lib/swarm-api";
+import { humanizeSwarmAttemptError } from "@/shared/swarm-attempt-error";
 
 /**
  * #5188: a swarm session whose attempt ended without recording a message
@@ -113,6 +116,82 @@ describe("SwarmSessionNotRun", () => {
     expect(screen.getByTestId("swarm-session-not-run-reason").textContent).toBe(
       "Its attempt failed before the conversation started. No reason was recorded.",
     );
+  });
+});
+
+// A saved spend-budget refusal as the attempt row keeps it: the runner's
+// humanized sentence, which drops the link, and the structured recovery the
+// session detail now carries beside it.
+describe("Sessions detail cards with a stored credit recovery", () => {
+  const budgetUrl = "https://app.mcpjam.com/organizations/org_paid/budget";
+  const recovery: CreditRecovery = {
+    version: 1,
+    reason: "budget_reached",
+    action: "raise_budget",
+    actor: "owner_or_admin",
+    url: budgetUrl,
+  };
+  const errorCode = "spend_budget_reached";
+  const errorMessage = humanizeSwarmAttemptError(
+    `swarm-agent https://x.convex.site/turn failed (429): ${JSON.stringify({
+      ok: false,
+      code: errorCode,
+      error: "This organization's spend budget is reached.",
+      refusalReason: "budget_reached",
+      recovery,
+    })}`,
+  ).message;
+
+  it("the not-run card links the step", () => {
+    render(
+      <SwarmSessionNotRun
+        status="rate_limited"
+        errorCode={errorCode}
+        errorMessage={errorMessage}
+        recovery={recovery}
+      />,
+    );
+    expect(
+      screen.getByTestId("swarm-session-not-run-reason"),
+    ).toHaveTextContent(budgetUrl);
+  });
+
+  it("the not-run card keeps the message without a stored recovery", () => {
+    render(
+      <SwarmSessionNotRun
+        status="rate_limited"
+        errorCode={errorCode}
+        errorMessage={errorMessage}
+      />,
+    );
+    const reason = screen.getByTestId("swarm-session-not-run-reason");
+    expect(reason).toHaveTextContent(/spend budget/i);
+    expect(reason).not.toHaveTextContent(budgetUrl);
+  });
+
+  it("the attempt-failure card links the step", () => {
+    render(
+      <SwarmSessionAttemptFailure
+        errorCode={errorCode}
+        errorMessage={errorMessage}
+        recovery={recovery}
+      />,
+    );
+    expect(
+      screen.getByTestId("swarm-session-attempt-failure"),
+    ).toHaveTextContent(budgetUrl);
+  });
+
+  it("the attempt-failure card keeps the message without a stored recovery", () => {
+    render(
+      <SwarmSessionAttemptFailure
+        errorCode={errorCode}
+        errorMessage={errorMessage}
+      />,
+    );
+    const card = screen.getByTestId("swarm-session-attempt-failure");
+    expect(card).toHaveTextContent(/spend budget/i);
+    expect(card).not.toHaveTextContent(budgetUrl);
   });
 });
 

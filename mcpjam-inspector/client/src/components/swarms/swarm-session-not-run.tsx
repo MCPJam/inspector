@@ -11,6 +11,7 @@
 import {
   swarmAttemptLifecycle,
   swarmSessionNeverRan,
+  type CreditRecovery,
 } from "@mcpjam/sdk/contract";
 import { ErrorCard } from "@/components/ui/error-card";
 import {
@@ -88,11 +89,13 @@ export function SwarmSessionNotRun({
   status,
   errorCode,
   errorMessage,
+  recovery,
   modelId,
 }: {
   status: AttemptStatus;
   errorCode?: string | null;
   errorMessage?: string | null;
+  recovery?: CreditRecovery;
   modelId?: string;
 }) {
   return (
@@ -120,6 +123,7 @@ export function SwarmSessionNotRun({
               errorMessage,
               errorCode,
               providerLabelForModelId(modelId),
+              recovery,
             )}
           />
         </div>
@@ -138,10 +142,12 @@ export function SwarmSessionNotRun({
 export function SwarmSessionAttemptFailure({
   errorCode,
   errorMessage,
+  recovery,
   modelId,
 }: {
   errorCode?: string | null;
   errorMessage?: string | null;
+  recovery?: CreditRecovery;
   modelId?: string;
 }) {
   return (
@@ -154,6 +160,7 @@ export function SwarmSessionAttemptFailure({
           errorMessage,
           errorCode,
           providerLabelForModelId(modelId),
+          recovery,
         )}
       />
     </div>

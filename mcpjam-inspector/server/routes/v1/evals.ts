@@ -13,6 +13,8 @@ import {
   mintCaseId,
   evalAuthoringDraftSchema,
   authoringDraftCheckReason,
+  creditRecoveryOfIterations,
+  type CreditRecovery,
 } from "@mcpjam/sdk/contract";
 import {
   suiteJudgeSettingsSchema,
@@ -64,6 +66,7 @@ import {
 } from "./eval-run-accounts.js";
 import {
   buildEvalRunDecisionSummaryResponse,
+  DECISION_SUMMARY_MAX_LIMIT,
   decisionSummaryPageIsComplete,
   parseDecisionSummaryLimit,
 } from "./eval-decision-summary-projection.js";
@@ -6528,18 +6531,39 @@ evals.get(
 
     let run: RunDoc | null;
     let page: { page: IterationDoc[]; isDone: boolean; continueCursor: string };
+    let creditRecovery: CreditRecovery | undefined;
     let scopeVerified = false;
     try {
       run = await convex.query("testSuites:getTestSuiteRun" as any, { runId });
       requireProjectMatch(run, projectId, "Eval run");
       scopeVerified = true;
-      page = await convex.query(
-        "testSuites:listTestSuiteRunIterations" as any,
-        {
+      const readPage = (numItems: number, pageCursor: string | null) =>
+        convex.query("testSuites:listTestSuiteRunIterations" as any, {
           runId,
-          paginationOpts: { numItems: limit, cursor },
-        },
-      );
+          paginationOpts: { numItems, cursor: pageCursor },
+        });
+      page = await readPage(limit, cursor);
+      // A credit stop records its step only on the refused trial, and the run
+      // record has no recovery field. A page of skipped trials without that
+      // trial reads the run's first page for it, as `readEvalRunCreditRecovery`
+      // does, so its next action does not depend on where the page split.
+      const recoveryOf = (docs: IterationDoc[]) =>
+        creditRecoveryOfIterations(
+          docs.map((doc) =>
+            toInfraErrorProjection(doc.infraError, doc.metadata),
+          ),
+        );
+      const pageDocs = page.page ?? [];
+      if (
+        pageDocs.some((doc) => doc.status === "skipped") &&
+        !recoveryOf(pageDocs)
+      ) {
+        const firstPage: { page: IterationDoc[] } = await readPage(
+          DECISION_SUMMARY_MAX_LIMIT,
+          null,
+        );
+        creditRecovery = recoveryOf(firstPage.page ?? []);
+      }
     } catch (error) {
       throw translateConvexReadError(error, {
         ...scopedEvalReadOptions("Eval run not found"),
@@ -6569,6 +6593,7 @@ evals.get(
           complete,
           ...(page.isDone ? {} : { nextCursor: page.continueCursor }),
         },
+        ...(creditRecovery ? { creditRecovery } : {}),
       }),
     );
   },
