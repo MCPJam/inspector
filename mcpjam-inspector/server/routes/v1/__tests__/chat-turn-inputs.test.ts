@@ -131,7 +131,10 @@ describe("API turn form inputs", () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
-  it.each([1, "invalid-output"] as const)("awaits a cold connection and validates resumed output %s", async (written) => {
+  it.each([
+    { written: 1, publicOffset: 0 },
+    { written: "invalid-output", publicOffset: 2 },
+  ])("awaits a cold connection and validates output $written at offset $publicOffset", async ({ written, publicOffset }) => {
     const resume = {
       turnId: "turn", sessionId: "session", hostConfigId: "config",
       executionOwnerToken: "worker", resumeRequestJson: "{}",
@@ -153,7 +156,7 @@ describe("API turn form inputs", () => {
       },
     };
     const resultPayload = { content: [], structuredContent: { written } };
-    const nextForm = { ...state, round: 2 };
+    const nextForm = { ...state, round: 2 + publicOffset };
     let savedOperation = operation;
     const wire = vi.fn<typeof fetch>(async (_url, init) => {
       if (typeof init?.body !== "string") return new Response(null, { status: 405 });
@@ -276,9 +279,9 @@ describe("API turn form inputs", () => {
       });
       return { manager };
     });
-    query.mockResolvedValueOnce(target).mockResolvedValueOnce(nextForm)
+    query.mockResolvedValueOnce({ ...target, operationRound: 1 }).mockResolvedValueOnce(nextForm)
       .mockResolvedValueOnce(null).mockResolvedValueOnce(nextForm)
-      .mockResolvedValueOnce(target).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...target, operationRound: 2 }).mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ turnId: "turn", status: "completed" });
     mutation
       .mockResolvedValueOnce({ outcome: "invalid" })
@@ -292,7 +295,7 @@ describe("API turn form inputs", () => {
       .mockResolvedValueOnce({ outcome: "duplicate" })
       .mockResolvedValueOnce(null);
     const app = fixture(resumeTurn);
-    const invalid = await answer(app, false);
+    const invalid = await answer(app, false, 1 + publicOffset);
     expect(invalid.status).toBe(409);
     expect(await invalid.json()).toMatchObject({
       code: "CONFLICT",
@@ -300,7 +303,7 @@ describe("API turn form inputs", () => {
     });
     expect(getManager).not.toHaveBeenCalled();
     expect(drive).not.toHaveBeenCalled();
-    const corrected = answer(app, "Ada");
+    const corrected = answer(app, "Ada", 1 + publicOffset);
     try {
       await discoveryStarted.promise;
       expect(drive).not.toHaveBeenCalled();
@@ -310,9 +313,9 @@ describe("API turn form inputs", () => {
     const pending = await corrected;
     expect(pending.status).toBe(202);
     expect(await pending.json()).toEqual(nextForm);
-    expect(await (await answer(app, "Ada")).json()).toEqual(nextForm);
-    expect((await answer(app, "Grace", 2)).status).toBe(200);
-    expect(await (await answer(app, "Grace", 2)).json()).toEqual({
+    expect(await (await answer(app, "Ada", 1 + publicOffset)).json()).toEqual(nextForm);
+    expect((await answer(app, "Grace", 2 + publicOffset)).status).toBe(200);
+    expect(await (await answer(app, "Grace", 2 + publicOffset)).json()).toEqual({
       turnId: "turn", status: "completed",
     });
     expect(replacementInfo).toEqual(originalInfo);
@@ -372,6 +375,32 @@ describe("API turn form inputs", () => {
     expect(mutation.mock.calls.map(([ref]) => getFunctionName(ref))).toContain(
       "apiTurnInputs:abandonResult",
     );
+  });
+
+  it.each([false, true])("returns only the earlier receipt after a second tool pauses (racing: %s)", async (racing) => {
+    const receipt = {
+      turnId: "turn", round: 1, status: "completed",
+      continuationId: "opaque-operation", toolCallId: "native-call",
+    };
+    const resumeTurn = vi.fn();
+    if (racing) {
+      mutation.mockResolvedValueOnce({ outcome: "duplicate", supportsSequentialForms: true })
+        .mockResolvedValueOnce(null);
+      query.mockResolvedValueOnce(null).mockResolvedValueOnce(receipt);
+    } else {
+      mutation.mockResolvedValueOnce({ outcome: "replayed", receipt });
+    }
+    const response = await answer(fixture(resumeTurn), "Ada");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(receipt);
+    expect(getManager).not.toHaveBeenCalled();
+    expect(resumeTurn).not.toHaveBeenCalled();
+    if (racing) {
+      expect(query.mock.lastCall?.[1]).toEqual({ turnId: "turn", responseRound: 1 });
+    } else {
+      expect(query).not.toHaveBeenCalled();
+      expect(mutation).toHaveBeenCalledOnce();
+    }
   });
 
   it("refuses a ready legacy connection before claiming the July continuation", async () => {

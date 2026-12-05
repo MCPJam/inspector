@@ -42,6 +42,7 @@ export type ApiInputResume = {
   turnId: string;
   sessionId: string;
   executionOwnerToken: string;
+  supportsSequentialForms?: true;
   hostConfigId: string;
   resumeRequestJson: string;
   toolCallId: string;
@@ -72,7 +73,7 @@ export function apiTurnFormOptions(
 
 const getInput = makeFunctionReference<
   "query",
-  { turnId: string },
+  { turnId: string; responseRound?: number },
   ApiInputView | null
 >("apiTurnInputs:get");
 const responseSchema = z.strictObject({
@@ -80,16 +81,26 @@ const responseSchema = z.strictObject({
   responseKey: z.string().trim().min(1).max(200),
   responses: z.record(z.string(), z.record(z.string(), z.unknown())),
 });
+type ResponseReceipt = {
+  turnId: string;
+  round: number;
+  status: "completed";
+  continuationId: string;
+  toolCallId: string;
+};
 const respond = makeFunctionReference<
   "mutation",
   z.infer<typeof responseSchema> & { turnId: string },
-  { outcome: "accepted" | "duplicate" | "conflict" | "invalid" | "not_found" | "expired" | "indeterminate" }
+  | { outcome: "accepted" | "duplicate"; supportsSequentialForms?: true }
+  | { outcome: "conflict" | "invalid" | "not_found" | "expired" | "indeterminate" }
+  | { outcome: "replayed"; receipt: ResponseReceipt }
 >("apiTurnInputs:respond");
 type ResumeTarget = {
   projectId: string;
   serverId: string;
   continuationId: string;
   negotiatedEra: string;
+  operationRound?: number;
 };
 type Round = { turnId: string; round: number };
 const resumeTarget = makeFunctionReference<"query", Round, ResumeTarget | null>(
@@ -133,7 +144,7 @@ async function driveFormRound(c: Context, target: ResumeTarget, input: z.infer<t
       apiForm: true,
       submission: {
         continuationId: target.continuationId,
-        round: input.round,
+        round: target.operationRound ?? input.round,
         responses: Object.fromEntries(Object.entries(input.responses).map(([key, content]) => [
           key, { action: "accept" as const, content },
         ])),
@@ -213,6 +224,7 @@ export function registerApiTurnInputs(
     const input = parseWithSchema(responseSchema, await readJsonObjectBody(c));
     const client = await chatSessionClient(c);
     const result = await client.mutation(respond, { ...input, turnId });
+    if (result.outcome === "replayed") return v1Resource(c, result.receipt);
     if (result.outcome === "not_found")
       return v1Error(c, "NOT_FOUND", "No form input is available for this turn.");
     if (result.outcome === "invalid")
@@ -254,7 +266,14 @@ export function registerApiTurnInputs(
         }
       }
     }
-    const state = await client.query(getInput, { turnId });
+    // A concurrent submit can finish this operation and park a new one
+    // between respond and claimResult. Read the submitted operation's receipt.
+    const readReceipt = (result.outcome === "accepted" || result.outcome === "duplicate") &&
+      result.supportsSequentialForms;
+    const state = await client.query(getInput, {
+      turnId,
+      ...(readReceipt ? { responseRound: input.round } : {}),
+    });
     if (!state)
       return v1Error(c, "NOT_FOUND", "No form input is available for this turn.");
     return v1Resource(c, state, state.status === "pending" ? 202 : 200);
