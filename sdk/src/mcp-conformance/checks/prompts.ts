@@ -389,22 +389,6 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
     },
   },
   {
-    id: PROMPT_RESOURCE_CONTENT_CHECK_ID,
-    category: "prompts",
-    capability: "prompts",
-    ...PROTOCOL_CHECK_CATALOG[PROMPT_RESOURCE_CONTENT_CHECK_ID],
-    run(ctx) {
-      return runEmbeddedResourceCheck(this, ctx, {
-        gradeResource: gradeResourceContent,
-        detailsKey: "invalidResources",
-        failMessage:
-          "Add text or valid Base64 blob data to each embedded resource listed below.",
-        notApplicableMessage:
-          "Select a prompt that returns an embedded resource to check its text or blob.",
-      });
-    },
-  },
-  {
     id: PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID,
     category: "prompts",
     capability: "prompts",
@@ -544,6 +528,22 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
       return passedResult(this, Date.now() - startedAt, {
         promptNames,
         embeddedResourceCount,
+      });
+    },
+  },
+  {
+    id: PROMPT_RESOURCE_CONTENT_CHECK_ID,
+    category: "prompts",
+    capability: "prompts",
+    ...PROTOCOL_CHECK_CATALOG[PROMPT_RESOURCE_CONTENT_CHECK_ID],
+    run(ctx) {
+      return runEmbeddedResourceCheck(this, ctx, {
+        gradeResource: gradeResourceContent,
+        detailsKey: "invalidResources",
+        failMessage:
+          "Add text or valid Base64 blob data to each embedded resource listed below.",
+        notApplicableMessage:
+          "Select a prompt that returns an embedded resource to check its text or blob.",
       });
     },
   },
