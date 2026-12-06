@@ -5254,7 +5254,9 @@ const stepInputSchema = z
       .object({
         id: z.string().min(1),
         kind: z.literal("assert"),
-        assertion: z.record(z.string(), z.any()),
+        assertion: z.record(z.string(), z.any()).describe(
+          'The check to apply after the preceding step. Example for a tool call: {"type":"toolCalledWith","toolName":"search","args":{"args":{"query":"books"}}}.'
+        ),
       })
       .passthrough(),
   ])
