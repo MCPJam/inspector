@@ -26,6 +26,7 @@
 import { useQuery } from "convex/react";
 import { useEffect, useCallback } from "react";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 import { notAnalyzedLine } from "@/lib/org-keys-refusal";
 import type { ChatSessionStageFunnel } from "@/components/shared/user-value-chain/user-value-chain-types";
 import type {
@@ -59,7 +60,10 @@ import {
 } from "./findings-headline";
 import type { JourneyStageId } from "./journey-stages";
 import { SectionLabel } from "@/components/shared/section-label";
-import { FindingsSummaryCard } from "./findings-summary-card";
+import {
+  FindingsLaunchReason,
+  FindingsSummaryCard,
+} from "./findings-summary-card";
 import { FindingsPersonaTabs } from "./findings-persona-tabs";
 import { FindingsPersonaCard } from "./findings-persona-card";
 import { SentimentPill } from "./findings-sentiment-pill";
@@ -245,10 +249,34 @@ export function SwarmFindingsTab({
       </p>
     );
 
+  const summaryCard = SHOW_RUN_REPORT_FINDINGS ? (
+    <FindingsSummaryCard
+      sessionCount={model.sessionCount}
+      summary={summary.lines}
+      recommendation={recommendation}
+      narration={waveProse}
+      launchReason={launchReason}
+      footnotes={journeyFindings ? wireFindingsFootnotes(journeyFindings) : []}
+    />
+  ) : null;
+
+  // Launch diagnostics come from recorded attempts and still help readers
+  // understand why the run has no evidence while the summary card is hidden.
+  const launchNotice =
+    summary.kind === "not_launched"
+      ? journeyFindings
+        ? "No sessions launched."
+        : summary.lines.join(" ")
+      : null;
+  const launchStatus =
+    !SHOW_RUN_REPORT_FINDINGS && (launchNotice || launchReason) ? (
+      <div className="mb-4 space-y-2 text-sm text-muted-foreground">
+        {launchNotice && <p>{launchNotice}</p>}
+        <FindingsLaunchReason reason={launchReason} />
+      </div>
+    ) : null;
+
   if (!persona) {
-    // No persona to show. With a wire payload the summary card still has
-    // something true to say (e.g. "No sessions launched."); without one there
-    // is genuinely nothing here, and an empty card would read as a finding.
     if (!journeyFindings) {
       return (
         <div
@@ -264,14 +292,11 @@ export function SwarmFindingsTab({
       <div data-testid="swarm-findings-tab">
         {launchFailuresRead}
         {jobStatus}
-        <FindingsSummaryCard
-          sessionCount={model.sessionCount}
-          summary={summary.lines}
-          recommendation={recommendation}
-          narration={waveProse}
-          launchReason={launchReason}
-          footnotes={wireFindingsFootnotes(journeyFindings)}
-        />
+        {summaryCard ?? launchStatus ?? (
+          <p className="text-sm text-muted-foreground">
+            No session evidence available.
+          </p>
+        )}
       </div>
     );
   }
@@ -290,16 +315,7 @@ export function SwarmFindingsTab({
       </ErrorBoundary>
       {launchFailuresRead}
       {jobStatus}
-      <FindingsSummaryCard
-        sessionCount={model.sessionCount}
-        summary={summary.lines}
-        recommendation={recommendation}
-        narration={waveProse}
-        launchReason={launchReason}
-        footnotes={
-          journeyFindings ? wireFindingsFootnotes(journeyFindings) : []
-        }
-      />
+      {summaryCard ?? launchStatus}
       {overview ? (
         <ul aria-label="Persona sentiment" className="mt-3 grid gap-2 @lg:grid-cols-2 @3xl:grid-cols-3">
           {model.personas.map((persona) => (
@@ -322,7 +338,11 @@ export function SwarmFindingsTab({
         </ul>
       ) : (
         <>
-          <SectionLabel className="mb-2.5 mt-7">Choose a persona</SectionLabel>
+          <SectionLabel
+            className={SHOW_RUN_REPORT_FINDINGS ? "mb-2.5 mt-7" : "mb-2.5"}
+          >
+            Choose a persona
+          </SectionLabel>
           <div className="mb-3">
             <FindingsPersonaTabs
               personas={model.personas}

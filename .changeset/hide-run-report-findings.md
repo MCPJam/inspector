@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Hide the findings summaries in Swarm Overview and Evaluate run reports.
+Hide the summary cards in Swarm Overview, the Swarm Findings tab, and Evaluate run reports.
