@@ -775,7 +775,8 @@ describe("Overview — history and report", () => {
     expect(report.getByRole("heading", { name: "Asana" })).toBeTruthy();
     expect(report.getByText("20/20 completed")).toBeTruthy();
     expect(report.getByText("7/10 passed")).toBeTruthy();
-    expect(report.getByRole("heading", { name: "Findings" })).toBeTruthy();
+    expect(report.queryByRole("heading", { name: "Findings" })).toBeNull();
+    expect(report.queryByTestId("swarm-overview-findings")).toBeNull();
     expect(report.getByRole("heading", { name: "Session flow" })).toBeTruthy();
     expect(report.queryByText("Choose a persona")).toBeNull();
     expect(report.queryByText("Server account")).toBeNull();

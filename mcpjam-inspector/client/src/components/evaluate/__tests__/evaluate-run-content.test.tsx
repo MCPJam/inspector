@@ -26,6 +26,19 @@ vi.mock("../../evals/use-selected-run", () => ({
   useSelectedRun: () => ({ run: null, isLoading: false, isUnavailable: false }),
 }));
 
+const findingsVisibility = vi.hoisted(() => ({ show: false }));
+vi.mock(
+  import("@/components/shared/actionable-insights/run-report-findings-visibility"),
+  async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+      get SHOW_RUN_REPORT_FINDINGS() {
+        return findingsVisibility.show || actual.SHOW_RUN_REPORT_FINDINGS;
+      },
+    };
+  },
+);
+
 vi.mock("../unified-findings-section", () => ({
   // The block now occupies the hero's explanation slot, so the mock renders
   // its fallback: a run with no findings built still says what broke.
@@ -228,6 +241,7 @@ afterEach(() => {
     error: null,
   };
   flagEnabled.current = false;
+  findingsVisibility.show = false;
   descriptionExperimentFlag.current = false;
   serverQuality.current = { result: null };
   descriptionExperiment.calls = [];
@@ -249,15 +263,22 @@ afterEach(() => {
 });
 
 describe("EvaluateRunContent", () => {
-  it("mounts findings by default for the displayed run", () => {
+  it("hides findings and the fallback explanation on the run report", () => {
+    detailState.current = {
+      ...detailState.current,
+      summary: summary(),
+      diagnostics: [DIAGNOSTIC],
+    };
     renderContent();
-    expect(screen.getByTestId("unified-findings-section")).toHaveAttribute(
-      "data-run-id",
-      "run_1",
-    );
+    expect(screen.queryByTestId("unified-findings-section")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "What broke" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "How to fix" })).toBeNull();
+    expect(screen.getByTestId("run-verdict-pairings")).toBeVisible();
+    expect(screen.getByRole("table")).toBeVisible();
   });
 
   it("leads with the verdict and the failing case in one sentence", () => {
+    findingsVisibility.show = true;
     detailState.current = {
       ...detailState.current,
       status: "ready",
@@ -405,6 +426,7 @@ describe("EvaluateRunContent", () => {
   });
 
   it("says nothing about a verdict when the read failed", () => {
+    findingsVisibility.show = true;
     detailState.current = {
       ...detailState.current,
       status: "error",
