@@ -298,6 +298,10 @@ import {
 } from "@/shared/live-chat-trace";
 import { readEventAtTurn, type EventAtTurn } from "@/shared/event-at-turn";
 import {
+  readAppMessageAtTurn,
+  type AppMessageAtTurn,
+} from "@/shared/app-message-at-turn";
+import {
   applyPreviewSpansUserMessageIndices,
   buildLiveChatPreviewSpans,
   pickTranscriptForLiveTracePreview,
@@ -850,6 +854,8 @@ export interface UseChatSessionReturn {
      * turn, its continuations included, until the next send in this session.
      */
     eventAtTurn?: EventAtTurn;
+    /** The MCP App whose `ui/message` this send is; carried like `eventAtTurn`. */
+    appMessageAtTurn?: AppMessageAtTurn;
     /**
      * Resolves `true` once the message was actually dispatched, `false` on
      * every fail-closed preflight path (server-id resolution failed, or the
@@ -914,6 +920,7 @@ export interface UseChatSessionReturn {
         | "extraParts"
         | "widgetModelContext"
         | "eventAtTurn"
+        | "appMessageAtTurn"
         | "isCurrent"
       > & {
         /** Attached prompt and skill messages, copied in after the transcript. */
@@ -4108,6 +4115,8 @@ export function useChatSession(
   // restored session's latest turn records (`loadChatSession`). Unlike widget
   // context it is not drained: a continuation of that turn carries it too.
   const turnEventAtTurnRef = useRef<{ chatSessionId: string; event: EventAtTurn } | null>(null);
+  // The App whose `ui/message` the last admitted send was, kept the same way.
+  const turnAppMessageRef = useRef<{ chatSessionId: string; app: AppMessageAtTurn } | null>(null);
   // Convex server ids resolved by the hosted preflight (`hostedEnsureServerIds`)
   // in `sendMessage`, consumed once by the (synchronous) transport body so the
   // hosted send carries real ids for ad-hoc/App servers, not display names.
@@ -4574,6 +4583,10 @@ export function useChatSession(
           ...(turnEventAtTurnRef.current?.chatSessionId ===
           chatSessionIdRef.current
             ? { eventAtTurn: turnEventAtTurnRef.current.event }
+            : {}),
+          ...(turnAppMessageRef.current?.chatSessionId ===
+          chatSessionIdRef.current
+            ? { appMessageAtTurn: turnAppMessageRef.current.app }
             : {}),
           // MCPJam UI tools are agent-surface-only; the only uiTools sender
           // is agent-chat-instances.ts (/api/web/mcpjam-agent).
@@ -5870,6 +5883,7 @@ export function useChatSession(
       extraParts?: UIMessage["parts"];
       widgetModelContext?: WidgetModelContextEntry[];
       eventAtTurn?: EventAtTurn;
+      appMessageAtTurn?: AppMessageAtTurn;
     }) => {
       if (stoppedTurnBlockRef.current) {
         toast.error(stoppedTurnBlockRef.current);
@@ -5887,6 +5901,7 @@ export function useChatSession(
         pluginMentions,
         extraParts,
         eventAtTurn,
+        appMessageAtTurn,
       } = options;
 
       // SEP-2350 turn boundary: a new user turn spins up a fresh per-turn MCP
@@ -6097,6 +6112,12 @@ export function useChatSession(
           appMessageTurnRef.current = pluginMessage !== undefined;
           turnEventAtTurnRef.current = eventAtTurn
             ? { chatSessionId: sessionAtSend, event: eventAtTurn }
+            : null;
+          // A value the backend would refuse is left out, never sent: the
+          // record is for export, and the chat must not fail on it.
+          const app = readAppMessageAtTurn(appMessageAtTurn);
+          turnAppMessageRef.current = app
+            ? { chatSessionId: sessionAtSend, app }
             : null;
           activeSendSessions.current.add(sessionAtSend);
           admitted = true;
@@ -6519,6 +6540,7 @@ export function useChatSession(
           extraParts: options.extraParts,
           widgetModelContext: options.widgetModelContext,
           eventAtTurn: options.eventAtTurn,
+          appMessageAtTurn: options.appMessageAtTurn,
           isCurrent: options.isCurrent,
         });
       } catch {

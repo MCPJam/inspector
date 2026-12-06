@@ -1,5 +1,6 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
 import type { EventAtTurn } from "@/shared/event-at-turn";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
 import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
@@ -5238,7 +5239,13 @@ export function PlaygroundMain({
 
   const handleSendFollowUp = useCallback(
     // `eventAtTurn`: an MCP event turn's record of the event that started it.
-    (text: string, isCallerCurrent: () => boolean = () => true, eventAtTurn?: EventAtTurn) => {
+    // `appMessageAtTurn`: the App whose `ui/message` this text is.
+    (
+      text: string,
+      isCallerCurrent: () => boolean = () => true,
+      eventAtTurn?: EventAtTurn,
+      appMessageAtTurn?: AppMessageAtTurn,
+    ) => {
       return (async () => {
         // Same gate as the composer, and for the same reason: a widget-driven
         // follow-up on a reopened conversation would otherwise be the FIRST
@@ -5287,6 +5294,7 @@ export function PlaygroundMain({
           metadata: outgoingSenderMetadata,
           widgetModelContext: sentContext,
           ...(eventAtTurn ? { eventAtTurn } : {}),
+          ...(appMessageAtTurn ? { appMessageAtTurn } : {}),
           left: () => left() || !isCallerCurrent(),
           // The gates above can finish and this call can still await server
           // preparation. The thread and study block are read again at dispatch.
@@ -5323,6 +5331,13 @@ export function PlaygroundMain({
       sendOrBranch,
       outgoingSenderMetadata,
     ],
+  );
+  // What the transcript sends: typed text, or an App's `ui/message`, which
+  // names its App so the turn's trace can.
+  const handleThreadFollowUp = useCallback(
+    (text: string, app?: AppMessageAtTurn) =>
+      handleSendFollowUp(text, undefined, undefined, app),
+    [handleSendFollowUp],
   );
 
   usePublishEventAgent({
@@ -7248,7 +7263,7 @@ export function PlaygroundMain({
                     harnessStartupPhase={harnessStartupPhase}
                     chatSessionId={chatSessionId}
                     messages={messages}
-                    sendFollowUpMessage={handleSendFollowUp}
+                    sendFollowUpMessage={handleThreadFollowUp}
                     model={selectedModel}
                     isLoading={isStreaming}
                     toolsMetadata={toolsMetadata}
@@ -8173,7 +8188,7 @@ export function PlaygroundMain({
                           onRevealNavigateToChat={() =>
                             setTraceViewMode("chat")
                           }
-                          sendFollowUpMessage={handleSendFollowUp}
+                          sendFollowUpMessage={handleThreadFollowUp}
                           displayMode={displayMode}
                           onDisplayModeChange={handleDisplayModeChange}
                           onFullscreenChange={setIsWidgetFullscreen}
