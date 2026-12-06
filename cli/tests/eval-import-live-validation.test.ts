@@ -888,6 +888,42 @@ describe("eval run --file --allow-approximated", () => {
     }
   });
 
+  test("a resume sends only the approvals of the cases it reruns", async () => {
+    const fixture = await startFixture({
+      stoppedRunResumeCaseIds: ["row_c_approx_two"],
+    });
+    try {
+      await withSuiteFile(APPROVAL_SUITE, async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(
+            runArgv(
+              fixture.baseUrl,
+              file,
+              "--allow-approximated",
+              "c_approx",
+              "c_approx_two",
+              "--approval-reason",
+              REASON,
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        // `c_approx` finished in the stopped run, and the backend refuses an
+        // approval for a case the resume does not execute.
+        assert.deepEqual(
+          (fixture.runBodies[0] as { importApprovals?: unknown })
+            .importApprovals,
+          [{ testCaseId: "row_c_approx_two", reason: REASON }]
+        );
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("a selected approximation with no approval is left for the backend to refuse", async () => {
     const fixture = await startFixture();
     try {
