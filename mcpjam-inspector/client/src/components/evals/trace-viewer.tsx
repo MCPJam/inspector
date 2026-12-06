@@ -158,7 +158,7 @@ interface TraceViewerProps {
   expectedToolCalls?: TraceViewerEvalToolCall[];
   /** Tool calls observed for this iteration; enables the Tools tab. */
   actualToolCalls?: TraceViewerEvalToolCall[];
-  /** Existing expected-vs-actual argument check result for this iteration. */
+  /** Tool-call matching options. Null disables comparison; omission uses defaults. */
   toolCallComparisonOptions?: ToolCallComparisonOptions | null;
   /** Authored step list (the run's testCaseSnapshot). When present, enables the
    *  step-aligned "Steps" tab — one row per step, mirroring the left pane. */

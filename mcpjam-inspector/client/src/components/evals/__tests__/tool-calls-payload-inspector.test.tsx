@@ -358,6 +358,24 @@ describe("ToolCallsPayloadInspector", () => {
     expect(screen.getByRole("region", { name: "Observed arguments" })).toHaveTextContent('{"message":"late"}');
   });
 
+  it.each([
+    { kind: "string", args: "recorded input" },
+    { kind: "array", args: ["recorded input"] },
+  ])("shows a recorded $kind argument on a compared row", ({ args }) => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: { message: "expected" } }]}
+        actual={[{ toolName: "echo", arguments: args }]}
+        traceMessages={[]}
+      />,
+    );
+
+    expect(screen.getByText("Arguments didn’t match the expectation.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Observed arguments" })).toHaveTextContent(
+      JSON.stringify(args),
+    );
+  });
+
   it("shows extra actual calls without an expectation", () => {
     render(
       <ToolCallsPayloadInspector

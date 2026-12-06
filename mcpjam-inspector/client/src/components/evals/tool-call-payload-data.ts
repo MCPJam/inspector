@@ -325,7 +325,7 @@ export function resolveToolCallPayloads({
       hasCall: Boolean(traceCall || actualCall),
       hasRequest: comparedArguments || hasTraceRequest || hasActualRequest,
       request: comparedArguments
-        ? asRecord(actualCall?.arguments) ?? {}
+        ? actualCall?.arguments ?? {}
         : hasTraceRequest
           ? traceCall.input
           : actualCall?.arguments,
