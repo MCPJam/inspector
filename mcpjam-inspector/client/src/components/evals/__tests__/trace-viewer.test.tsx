@@ -768,8 +768,7 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Waiting for the recorded request…")).toBeInTheDocument();
-    expect(screen.getByText("Waiting for recorded output…")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for recorded tool calls…")).toBeInTheDocument();
     expect(screen.queryByText("Expected call was not recorded.")).toBeNull();
   });
 
