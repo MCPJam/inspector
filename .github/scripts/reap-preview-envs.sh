@@ -71,6 +71,8 @@ if ! [[ "$MAX_AGE_DAYS" =~ ^[0-9]+$ ]]; then
   echo "::error::MAX_AGE_DAYS must be a whole number of days" >&2
   exit 2
 fi
+# Bash arithmetic reads a leading zero as octal: 010 would mean 8, 08 aborts.
+MAX_AGE_DAYS=$((10#$MAX_AGE_DAYS))
 TARGET_ENVIRONMENT="${TARGET_ENVIRONMENT:-}"
 if [ -n "$TARGET_ENVIRONMENT" ] && ! [[ "$TARGET_ENVIRONMENT" =~ ^pr-(be-)?[0-9]+$ ]]; then
   echo "::error::TARGET_ENVIRONMENT must be pr-<number> or pr-be-<number>" >&2

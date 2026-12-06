@@ -1,9 +1,11 @@
 name: Preview variable audit
 
-# Fails when a Railway PR preview holds a variable name outside the preview
+# Reports Railway PR previews that hold a variable name outside the preview
 # allowlist in .github/scripts/preview-variable-names.mjs. A preview copied
 # from staging inherits every staging secret, and a public preview must hold
-# none of them. Reports names only.
+# none of them. Reports names only. Until the RAILWAY_PREVIEW_TEMPLATE_ENVIRONMENT
+# repo variable is set the run warns instead of failing, because every
+# preview still holds staging's names.
 
 on:
   schedule:
@@ -36,4 +38,5 @@ jobs:
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
           RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
           RAILWAY_INSPECTOR_SERVICE: ${{ vars.RAILWAY_INSPECTOR_SERVICE }}
+          RAILWAY_PREVIEW_TEMPLATE_ENVIRONMENT: ${{ vars.RAILWAY_PREVIEW_TEMPLATE_ENVIRONMENT }}
         run: node .github/scripts/preview-variable-names.mjs

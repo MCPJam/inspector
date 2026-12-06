@@ -28,7 +28,7 @@ if (args.includes('--data')) {
   process.stdout.write(url.includes('state=open') && url.includes('test/inspector/') ? (process.env.INSPECTOR_LIST_HTTP || process.env.PR_HTTP || '200') : (process.env.PR_HTTP || '200'));
 }
 `);
-  executable('workos-cleanup.sh','#!/bin/bash\nif [ "$1" = --count ]; then echo 10; exit "${WORKOS_COUNT_FAIL:-0}"; fi\nexit "${WORKOS_FAIL:-0}"\n');
+  executable('workos-cleanup.sh', '#!/bin/bash\nif [ "$1" = --count ]; then echo 10; exit "${WORKOS_COUNT_FAIL:-0}"; fi\nexit "${WORKOS_FAIL:-0}"\n');
   executable('railway-retry.sh', '#!/bin/bash\nprintf "%s\\n" "$*" >> "$DELETE_LOG"\n"$@"\n');
   const log = join(dir, 'deletes');
   try {
@@ -139,6 +139,15 @@ test('without an age limit an old preview of an open PR is kept', () => {
   });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.deletes, '');
+});
+test('an age limit with a leading zero is read as decimal', () => {
+  const r = run('reap-preview-envs.sh', [], {
+    MAX_AGE_DAYS:'08',CREATED_AT:'2026-01-01T00:00:00.123Z',PR_STATE:'open',
+    OPEN_PRS:JSON.stringify([{number:1},{number:2},{number:3}]),
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /older than 8d/);
+  assert.match(r.stdout, /reaped 3 \(3 past max age\)/);
 });
 test('a non-numeric age limit is rejected', () => {
   const r = run('reap-preview-envs.sh', [], {MAX_AGE_DAYS:'7d'});
