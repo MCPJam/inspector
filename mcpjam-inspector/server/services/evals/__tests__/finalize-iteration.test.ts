@@ -22,6 +22,7 @@ vi.mock("../../../utils/mcp-app-widget-capture.js", () => ({
 }));
 
 import {
+  buildIterationFinishParams,
   finalizeEvalIteration as finalizeEvalIterationWithStatus,
   type FinalizeEvalIterationParams,
 } from "../finalize-iteration.js";
@@ -101,6 +102,74 @@ afterEach(() => {
 });
 
 describe("finalizeEvalIteration", () => {
+  test("preserves authored associations through finish-param span copying and fanout", async () => {
+    const { client, calls } = makeClient({});
+    const authoredPrompt: ModelMessage = {
+      role: "user",
+      content: "authored prompt",
+    };
+    const secondPrompt: ModelMessage = {
+      role: "user",
+      content: "second authored prompt",
+    };
+    const span: EvalTraceSpan = {
+      id: "follow-up-span",
+      name: "follow-up",
+      category: "step",
+      startMs: 1,
+      endMs: 2,
+      promptIndex: 2,
+    };
+    const traceMessagePromptIndices = new Map<ModelMessage, number>([
+      [authoredPrompt, 0],
+      [secondPrompt, 1],
+    ]);
+    const capturedSpanPromptIndices = new Map([[span, 0]]);
+    const finishParams = buildIterationFinishParams({
+      iterationId: "iter1",
+      passed: true,
+      evaluation: {
+        toolsCalled: [],
+        missing: [],
+        unexpected: [],
+        argumentMismatches: [],
+        promptSummaries: [],
+      },
+      usage: usageZero,
+      messages: [authoredPrompt, secondPrompt],
+      traceMessagePromptIndices,
+      spans: [span],
+      capturedSpanPromptIndices,
+      status: "completed",
+      startedAt: 1,
+      iterationMetadataBase: {},
+    });
+
+    expect(finishParams.spans?.[0]).toBe(span);
+    expect(finishParams.capturedSpanPromptIndices?.get(finishParams.spans![0]!))
+      .toBe(0);
+    await finalizeEvalIteration({ convexClient: client, ...finishParams });
+
+    const turns = calls
+      .filter((call) => call.ref === "testSuites:appendEvalTurnTrace")
+      .map((call) => call.args.turn);
+    expect(turns).toEqual([
+      expect.objectContaining({
+        promptIndex: 0,
+        spans: [expect.objectContaining({ id: "follow-up-span", promptIndex: 0 })],
+        sessionMessages: [expect.objectContaining({ content: "authored prompt" })],
+      }),
+      expect.objectContaining({
+        promptIndex: 1,
+        spans: [],
+        sessionMessages: [
+          expect.objectContaining({ content: "authored prompt" }),
+          expect.objectContaining({ content: "second authored prompt" }),
+        ],
+      }),
+    ]);
+  });
+
   test("early-returns when iterationId is absent", async () => {
     const { client, calls } = makeClient({});
     await finalizeEvalIteration({
@@ -838,6 +907,38 @@ describe("finalizeEvalIteration — infra errors", () => {
     expect(calls).toHaveLength(2);
     expect(calls[1]).toMatchObject({ status: "failed", result: "failed" });
     expect(calls[1]).not.toHaveProperty("infraError");
+  });
+
+  test("sends effort and left_recording, and writes them as before to a backend that predates them", async () => {
+    const effort = { questions: 1, approvals: 2, clicks: 3, decisionMs: 450 };
+    const sent: Array<Record<string, unknown>> = [];
+    const client = {
+      query: vi.fn(async () => ({ status: "running" })),
+      action: vi.fn(async (ref: string, args: Record<string, unknown>) => {
+        if (ref !== "testSuites:updateTestIteration") return undefined;
+        sent.push(args);
+        if ("effort" in args || args.status === "left_recording") {
+          throw new Error(
+            'ArgumentValidationError: Object contains extra field `effort`; Value does not match validator. Path: .status Value: "left_recording"',
+          );
+        }
+        return undefined;
+      }),
+    } as unknown as ConvexHttpClient;
+    await finalizeEvalIteration({
+      convexClient: client,
+      iterationId: "iter1",
+      passed: false,
+      toolsCalled: [],
+      usage: usageZero,
+      messages,
+      status: "left_recording",
+      effort,
+    });
+    expect(sent[0]).toMatchObject({ status: "left_recording", result: "failed", effort });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ status: "completed", result: "failed" });
+    expect(sent[1]).not.toHaveProperty("effort");
   });
 
   test("any other write failure is not retried", async () => {

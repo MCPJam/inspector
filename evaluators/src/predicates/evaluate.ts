@@ -26,6 +26,7 @@ import {
  */
 
 import { argMatch } from "./argMatcher.js";
+import { judgeClientDecisions } from "./client-decisions.js";
 import { checkRole } from "./policy.js";
 import { isTurnScopablePredicateKind } from "./types.js";
 import { validateAgainstSchema } from "./schema-validation.js";
@@ -284,8 +285,11 @@ function resolveTotalTokens(
  * predicate shapes are either pure scalars (`tokens`, `caseSensitive`),
  * author-chosen literals where redaction would destroy the predicate's meaning
  * (`needle`, `pattern`), or carry no payload at all.
+ *
+ * Exported for a check that never ran: its row must carry the same predicate
+ * as an evaluated one, or the two hash to different scorers.
  */
-function sanitizePredicate(predicate: Predicate): Predicate {
+export function sanitizePredicate(predicate: Predicate): Predicate {
   if (predicate.type === "toolCalledWith") {
     return {
       ...predicate,
@@ -1203,6 +1207,14 @@ export function evaluatePredicate(
             predicate,
             `${turns} user turn(s) is not fewer than ${predicate.turns}`
           );
+    }
+
+    case "serverAsked":
+    case "approvalDecided": {
+      const verdict = judgeClientDecisions(predicate, transcript);
+      return verdict.passed
+        ? pass(predicate, verdict.reason)
+        : fail(predicate, verdict.reason);
     }
 
     case "widgetRendered": {

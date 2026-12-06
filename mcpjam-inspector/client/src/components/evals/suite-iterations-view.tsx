@@ -6,8 +6,6 @@ import { SharedSettingsGate } from "@/components/billing/SharedSettingsGate";
 import { ImportDatasetDialog } from "../evaluate/import-dataset-dialog";
 import { SuiteClientsSettings } from "./suite-clients-settings";
 import { SuiteAccountsRow } from "./suite-accounts-row";
-import type { ReactNode } from "react";
-import { Input } from "@mcpjam/design-system/input";
 import {
   useMemo,
   useState,
@@ -135,11 +133,8 @@ import { EvalExportModal } from "./eval-export-modal";
 import { ExportTracesModal } from "./export-traces-modal";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { ResourceSharePanel } from "@/components/sharing/ResourceSharePanel";
-import { buildEvalSharePath } from "@/lib/app-navigation";
-// SuiteExecutionConfigEditor was previously rendered on the suite settings
-// page; hidden there in the judge-config rework (see comment at the
-// removed render site). Import kept dropped to avoid an unused-symbol
-// lint and to make the removal obvious if someone reaches for it later.
+import { buildEvalSharePath, buildEvaluatePath } from "@/lib/app-navigation";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import {
   useSuiteData,
   useSuiteDataFromMetrics,
@@ -180,10 +175,14 @@ import {
   suiteImageSetting,
   suiteSettingsReducer,
   EXECUTION_BUDGET_DRAFT_BOUNDS,
-  type ExecutionBudgetBounds,
+  outOfRangeBudgetKeys,
   type SuiteSettingsKey,
 } from "./suite-settings-draft";
-import { SuiteSettingsRow } from "./suite-settings-row";
+import { BudgetSettingRow } from "./budget-setting-row";
+import {
+  SuiteSettingsRow,
+  SuiteSettingsUnsavedBadge,
+} from "./suite-settings-row";
 import {
   VISIBLE_SUITE_SETTINGS_GROUPS,
   NESTED_SETTING_KEYS,
@@ -229,6 +228,7 @@ export interface SuiteNavigation {
       compareToRunId?: string;
       comparison?: boolean;
       testCaseId?: string;
+      view?: "review";
     },
   ) => void;
   toTestDetail: (suiteId: string, testId: string, iteration?: string) => void;
@@ -241,6 +241,7 @@ export interface SuiteNavigation {
       replace?: boolean;
       iteration?: string;
       fromEvalServer?: string;
+      state?: unknown;
     },
   ) => void;
   toSuiteEdit: (
@@ -284,96 +285,10 @@ const ROW_DRAFT_KEYS: Partial<Record<EvalSuiteSettingKey, SuiteSettingsKey[]>> =
     iterationTimeoutMs: ["iterationTimeoutMs"],
     runTimeoutMs: ["runTimeoutMs"],
     turnRetries: ["turnRetries"],
+    maxConcurrentCases: ["maxConcurrentCases"],
     scripts: ["scripts"],
     grading: ["grading"],
   };
-
-/**
- * One authored execution-budget clock.
- *
- * Authored in the unit a person thinks in and stored in milliseconds, because
- * "6" is what someone types and `360000` is what the runner spends. An EMPTY
- * input is not zero — it is un-authored, and the placeholder shows the platform
- * default the run will inherit instead, so "no value" reads as inheritance
- * rather than as something missing.
- *
- * `max` is the PLATFORM ceiling. An organization that lowered its own ceiling
- * is enforced by the server, which refuses the save with
- * EXECUTION_BUDGET_EXCEEDS_CEILING naming the field and the bound — the same
- * refuse-don't-clamp rule the resolver follows. Pre-empting it here would need
- * the effective ceiling, which suite capabilities do not carry yet.
- */
-function BudgetSettingRow({
-  settingKey,
-  label,
-  hint,
-  unit,
-  unitMs,
-  bounds,
-  defaultMs,
-  value,
-  onChange,
-  accessory,
-}: {
-  settingKey: EvalSuiteSettingKey;
-  label: string;
-  hint: string;
-  unit: string;
-  /** Milliseconds in one unit; 1 for a plain count like retries. */
-  unitMs: number;
-  /** Both platform bounds, so the control cannot offer what the save refuses. */
-  bounds: ExecutionBudgetBounds;
-  defaultMs: number;
-  value: number | undefined;
-  onChange: (next: number | undefined) => void;
-  accessory?: ReactNode;
-}) {
-  const toUnit = (ms: number) => ms / unitMs;
-  return (
-    <SuiteSettingsRow
-      settingKey={settingKey}
-      chained={false}
-      data-subsection-id={settingKey}
-      accessory={accessory}
-      hint={hint}
-    >
-      <div className="flex items-center gap-2">
-        <Input
-          type="number"
-          className="w-28"
-          aria-label={label}
-          min={toUnit(bounds.min)}
-          max={toUnit(bounds.max)}
-          // The stored unit is milliseconds; minutes and seconds are only how
-          // the number is shown. Without this the browser steps by 1 FROM the
-          // floor, so a 10s floor on a minutes field makes every whole minute
-          // a step mismatch — and a legal 45s could never be typed anyway.
-          step="any"
-          placeholder={`${toUnit(defaultMs)}`}
-          value={value === undefined ? "" : String(toUnit(value))}
-          onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-            const raw = event.target.value.trim();
-            if (raw === "") {
-              onChange(undefined);
-              return;
-            }
-            const parsed = Number(raw);
-            // Refuse to turn a half-typed or nonsense entry into a stored
-            // number: leave the previous value alone rather than writing NaN.
-            if (!Number.isFinite(parsed)) return;
-            onChange(Math.round(parsed * unitMs));
-          }}
-        />
-        <span className="text-muted-foreground text-xs">{unit}</span>
-        {value === undefined ? (
-          <span className="text-muted-foreground text-xs">
-            inheriting the platform default
-          </span>
-        ) : null}
-      </div>
-    </SuiteSettingsRow>
-  );
-}
 
 function LedgerRowChips({
   dirty,
@@ -385,11 +300,7 @@ function LedgerRowChips({
   if (!dirty && !conflict) return null;
   return (
     <>
-      {dirty ? (
-        <span className="rounded-md border border-border px-1.5 py-px text-[11px] text-muted-foreground">
-          Unsaved
-        </span>
-      ) : null}
+      {dirty ? <SuiteSettingsUnsavedBadge /> : null}
       {conflict ? (
         <span className="rounded-md border border-warning/40 px-1.5 py-px text-[11px] text-warning-foreground">
           Changed elsewhere
@@ -1218,9 +1129,20 @@ export function SuiteIterationsView({
     cases: EvalExportCaseInput[];
   } | null>(null);
   const [tracesExportOpen, setTracesExportOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
+  const [shareRunId, setShareRunId] = useState<string | null>(null);
+  const shareReportTrigger = useRef<HTMLButtonElement | null>(null);
   const unifiedShareEvals =
     useFeatureFlagEnabled("unified-share-evals") === true;
+  const onShareReport =
+    unifiedShareEvals &&
+    (selectedRunDetails?.status === "completed" ||
+      selectedRunDetails?.status === "failed" ||
+      selectedRunDetails?.status === "timed_out")
+      ? (trigger: HTMLButtonElement | null = null) => {
+          shareReportTrigger.current = trigger;
+          setShareRunId(selectedRunDetails._id);
+        }
+      : undefined;
 
   const convex = useConvex();
   const replaySummaryRun = useCallback(
@@ -1750,7 +1672,7 @@ export function SuiteIterationsView({
   const handleBackToOverview = () => {
     navigation.toSuiteOverview(suite._id);
   };
-  // A failed setup or cleanup script's card leads to Setup and cleanup.
+  // A failed script's card leads back to its settings.
   const editScripts = editingDisabled
     ? undefined
     : () => navigation.toSuiteEdit(suite._id);
@@ -2058,14 +1980,27 @@ export function SuiteIterationsView({
       onCancelRun={foldRunDetail ? onCancelRun : undefined}
       cancellingRunId={cancellingRunId}
       onExportTraces={projectId ? () => setTracesExportOpen(true) : undefined}
+      projectShare={
+        !showEvaluateRunPage && (
+          <ProjectLinkShareButton
+            target={{
+              projectId: selectedRunDetails.projectId ?? projectId,
+              resourceName: `${suite.name} · Run #${selectedRunDetails.runNumber}`,
+              path: buildEvaluatePath({
+                type: "run-detail",
+                suiteId: suite._id,
+                runId: selectedRunDetails._id,
+                testCaseId: selectedRunTestCaseId ?? undefined,
+                iteration: selectedRunTestCaseId
+                  ? (selectedIterationId ?? undefined)
+                  : undefined,
+              }),
+            }}
+          />
+        )
+      }
       onShare={
-        unifiedShareEvals &&
-        selectedRunDetails &&
-        (selectedRunDetails.status === "completed" ||
-          selectedRunDetails.status === "failed" ||
-          selectedRunDetails.status === "timed_out")
-          ? () => setShareOpen(true)
-          : undefined
+        !showEvaluateRunPage && onShareReport ? () => onShareReport() : undefined
       }
       currentSuiteJudgeConfig={suite.judgeConfig ?? null}
       source={getRunMetricSource(selectedRunDetails, suite.source)}
@@ -2244,6 +2179,18 @@ export function SuiteIterationsView({
               </div>
             }
             suite={suite}
+            suiteShare={
+              <ProjectLinkShareButton
+                target={{
+                  projectId,
+                  resourceName: suite.name,
+                  path: buildEvaluatePath({
+                    type: "suite-overview",
+                    suiteId: suite._id,
+                  }),
+                }}
+              />
+            }
             viewMode={headerViewMode}
             selectedRunDetails={selectedRunDetails}
             isEditMode={isEditMode}
@@ -2317,6 +2264,7 @@ export function SuiteIterationsView({
                   projectId={projectId}
                   readOnly={editingDisabled}
                   projectServers={projectServers}
+                  ensureServersReady={ensureServersReady}
                   launchReview={{
                     projectId,
                     suite,
@@ -2567,6 +2515,12 @@ export function SuiteIterationsView({
               >
                 <EvaluateRunPage
                   suiteName={suite.name}
+                  ciTarget={
+                    projectId
+                      ? { projectId, suiteId: suite._id }
+                      : undefined
+                  }
+                  onShareReport={onShareReport}
                   onOpenComparison={() =>
                     navigation.toRunDetail(
                       suite._id,
@@ -2591,6 +2545,10 @@ export function SuiteIterationsView({
                       (rerunningSuiteId ? "A run is already starting." : null),
                   }}
                   run={selectedRunDetails}
+                  view={route.type === "run-detail" ? route.view : undefined}
+                  onViewChange={(view) =>
+                    navigation.toRunDetail(suite._id, selectedRunDetails._id, undefined, { view })
+                  }
                   onCancelRun={onCancelRun}
                   cancellingRunId={cancellingRunId}
                   hostNamesById={hostNamesById}
@@ -3311,7 +3269,7 @@ export function SuiteIterationsView({
                 runRefusal={sandboxPhaseRefusal?.message}
                 accessory={
                   <LedgerRowChips
-                    dirty={rowIsDirty("scripts")}
+                    dirty={false}
                     conflict={rowIsConflict("scripts")}
                   />
                 }
@@ -3428,6 +3386,37 @@ export function SuiteIterationsView({
                   <LedgerRowChips
                     dirty={rowIsDirty("turnRetries")}
                     conflict={rowIsConflict("turnRetries")}
+                  />
+                }
+              />
+              <BudgetSettingRow
+                settingKey="maxConcurrentCases"
+                label="Max concurrent cases"
+                hint="How many cases run at once, shared by every client and model in one Run all. A suite that runs one case at a time may need a longer Whole-run timeout."
+                unitMs={1}
+                step="1"
+                bounds={EXECUTION_BUDGET_DRAFT_BOUNDS.maxConcurrentCases}
+                placeholder="No limit"
+                blankNote={null}
+                value={draft.current.maxConcurrentCases}
+                error={
+                  outOfRangeBudgetKeys(draft.current).includes(
+                    "maxConcurrentCases",
+                  )
+                    ? `Enter a whole number from ${EXECUTION_BUDGET_DRAFT_BOUNDS.maxConcurrentCases.min} to ${EXECUTION_BUDGET_DRAFT_BOUNDS.maxConcurrentCases.max}, or leave it blank for no limit.`
+                    : undefined
+                }
+                onChange={(next) =>
+                  dispatchDraft({
+                    type: "edit",
+                    key: "maxConcurrentCases",
+                    value: next,
+                  })
+                }
+                accessory={
+                  <LedgerRowChips
+                    dirty={rowIsDirty("maxConcurrentCases")}
+                    conflict={rowIsConflict("maxConcurrentCases")}
                   />
                 }
               />
@@ -3563,10 +3552,19 @@ export function SuiteIterationsView({
           runChatSessionIds={runChatSessionIds}
         />
       ) : null}
-      {unifiedShareEvals && selectedRunDetails ? (
+      {onShareReport && selectedRunDetails ? (
         <ShareDialog
-          open={shareOpen}
-          onOpenChange={setShareOpen}
+          open={shareRunId === selectedRunDetails._id}
+          onOpenChange={(open) => {
+            if (!open) setShareRunId(null);
+          }}
+          onCloseAutoFocus={(event) => {
+            const trigger = shareReportTrigger.current;
+            shareReportTrigger.current = null;
+            if (!trigger?.isConnected) return;
+            event.preventDefault();
+            trigger.focus();
+          }}
           title="Share eval run"
           description="A frozen redacted snapshot. Guests who redeem the link are auditable browser sessions, not verified individuals."
         >

@@ -134,6 +134,30 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "put /projects/{projectId}/mock-forwarding-policy",
     ],
   },
+  // Review and climb routes answer to feature flags the backend checks on
+  // every call: document each group when its flag comes off.
+  {
+    features: ["session-review"],
+    routes: [
+      "get /projects/{projectId}/eval-runs/{runId}/review-queue",
+      "get /projects/{projectId}/session-notes",
+      "post /projects/{projectId}/session-notes",
+      "patch /projects/{projectId}/session-notes/{noteId}",
+      "delete /projects/{projectId}/session-notes/{noteId}",
+      "post /projects/{projectId}/eval-runs/{runId}/review-findings",
+      "get /projects/{projectId}/review-findings",
+    ],
+  },
+  {
+    features: ["climbs"],
+    routes: [
+      "post /projects/{projectId}/climbs",
+      "get /projects/{projectId}/climbs",
+      "get /projects/{projectId}/climbs/{climbId}",
+      "post /projects/{projectId}/climbs/{climbId}/stop",
+      "post /projects/{projectId}/climbs/{climbId}/rounds",
+    ],
+  },
   // Deliberately internal: executing an action a human approved in Slack. The
   // route is reachable ONLY with the bot's `slk_` service credential (see
   // SLACK_ALLOWED_PATHS), its `actionId` is minted server-side per proposal,
@@ -414,6 +438,14 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "patch /projects/{projectId}/directory-submissions/{submissionId}/evals",
       "post /projects/{projectId}/directory-submissions/{submissionId}/evals/import",
       "get /projects/{projectId}/directory-submissions/{submissionId}/evals/export",
+      "get /projects/{projectId}/directory-submissions/{submissionId}/packs",
+      "post /projects/{projectId}/directory-submissions/{submissionId}/packs/generate",
+      "patch /projects/{projectId}/directory-submissions/{submissionId}/packs",
+      "post /projects/{projectId}/directory-submissions/{submissionId}/packs/verify-video",
+      "post /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions",
+      "get /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions",
+      "get /projects/{projectId}/directory-submissions/{submissionId}/packs/compare",
+      "get /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions/{number}/download",
     ],
   },
   // Features that are not yet on for everyone. docs/README.md keeps a feature
@@ -782,7 +814,7 @@ describe("openapi.json ↔ /api/v1 route parity", () => {
     // asks the caller for an id the route will never read.
     const shared = spec.components?.parameters ?? {};
     const resolve = (p: { $ref?: string; name?: string; in?: string }) =>
-      p.$ref ? shared[p.$ref.split("/").pop() ?? ""] ?? {} : p;
+      p.$ref ? (shared[p.$ref.split("/").pop() ?? ""] ?? {}) : p;
 
     const problems: string[] = [];
     for (const [path, item] of Object.entries(spec.paths)) {

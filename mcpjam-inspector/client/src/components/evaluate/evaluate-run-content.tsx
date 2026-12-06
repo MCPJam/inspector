@@ -19,6 +19,7 @@ import { Copy } from "lucide-react";
 import { runClientIdentity } from "../evals/helpers";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
+import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 
 import { compactModelIdTail } from "@/lib/environment-label";
 import { runTargetKey, targetKeySuffix } from "@/lib/eval-target-key";
@@ -399,25 +400,27 @@ export function SingleRunContent({
       <RunVerdictHero
         view={view}
         explanation={
-          <UnifiedFindingsSection
-            suiteRunId={String(run._id)}
-            iterations={iterations}
-            chains={chains.chains}
-            diagnostics={detail.diagnostics}
-            clientLabel={view.pairings?.[0]?.client ?? null}
-            fallback={<HeroExplanation view={view} />}
-            generation={{
-              pending: serverQuality.pending,
-              failedGeneration: serverQuality.failedGeneration,
-              error: serverQuality.error,
-              unavailable: serverQuality.unavailable,
-              canRequest: serverQuality.canRequest,
-              requestInsight: serverQuality.requestServerQuality,
-            }}
-            {...(onOpenIteration
-              ? { onOpenIteration: openEvidenceIteration }
-              : {})}
-          />
+          SHOW_RUN_REPORT_FINDINGS ? (
+            <UnifiedFindingsSection
+              suiteRunId={String(run._id)}
+              iterations={iterations}
+              chains={chains.chains}
+              diagnostics={detail.diagnostics}
+              clientLabel={view.pairings?.[0]?.client ?? null}
+              fallback={<HeroExplanation view={view} />}
+              generation={{
+                pending: serverQuality.pending,
+                failedGeneration: serverQuality.failedGeneration,
+                error: serverQuality.error,
+                unavailable: serverQuality.unavailable,
+                canRequest: serverQuality.canRequest,
+                requestInsight: serverQuality.requestServerQuality,
+              }}
+              {...(onOpenIteration
+                ? { onOpenIteration: openEvidenceIteration }
+                : {})}
+            />
+          ) : null
         }
         {...(!inRunPageHeader && canOpenFailingTrace
           ? { onOpenFailingTrace: openFailingTrace }

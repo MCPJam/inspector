@@ -6,10 +6,22 @@ import { authorizeLocalHarness, readLocalHarnessAuthorization, revokeLocalHarnes
 import { LOCAL_HARNESS_POLICY_VERSION } from "../targets.js";
 import { localHarnessStateRoot } from "../grants.js";
 
+const onAuthorizationPrepared = vi.hoisted(() => vi.fn());
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  const chmod: typeof fs.chmod = async (path, mode) => {
+    await fs.chmod(path, mode);
+    if (typeof path === "string" && path.endsWith("authorizations.json.tmp")) {
+      onAuthorizationPrepared();
+    }
+  };
+  return { ...fs, chmod };
+});
+
 let root: string;
 const binding = { userId: "user", machineId: "machine", projectId: "project", workspaceGrantId: "workspace" };
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "local-authorize-")); vi.stubEnv("HOME", root); });
-afterEach(async () => { vi.useRealTimers(); vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { onAuthorizationPrepared.mockReset(); vi.useRealTimers(); vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
 describe("durable local authorization", () => {
   it("survives execution credential expiry and is bound to member, project and machine", async () => {
     await authorizeLocalHarness(binding);
@@ -24,6 +36,15 @@ describe("durable local authorization", () => {
     await revokeLocalHarnessAuthorization("user", "project");
     expect(await readLocalHarnessAuthorization("user", "machine", "project")).toBeNull();
     expect(await readLocalHarnessAuthorization("user", "machine", "second")).not.toBeNull();
+  });
+  it("preserves the saved folder if replacement setup is cancelled before the atomic rename", async () => {
+    await authorizeLocalHarness(binding);
+    const controller = new AbortController();
+    onAuthorizationPrepared.mockImplementationOnce(() => controller.abort());
+    await expect(authorizeLocalHarness({ ...binding, workspaceGrantId: "replacement" }, controller.signal))
+      .rejects.toMatchObject({ name: "AbortError" });
+    expect(await readLocalHarnessAuthorization("user", "machine", "project")).toMatchObject({ workspaceGrantId: "workspace" });
+    await expect(readFile(join(localHarnessStateRoot(), "authorizations.json.tmp"))).rejects.toMatchObject({ code: "ENOENT" });
   });
   it("fails closed on a damaged store", async () => {
     await authorizeLocalHarness(binding);

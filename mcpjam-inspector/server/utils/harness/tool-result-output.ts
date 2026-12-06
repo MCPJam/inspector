@@ -1,4 +1,12 @@
+import { mcpAppToolResultSchema } from "@mcpjam/sdk/widget-runtime";
 import { toModelMessageToolOutput } from "../normalize-model-messages-for-convex.js";
+
+/** Claude Code's native MCP stream can report only the content blocks. */
+export function claudeNativeMcpContentResult(output: unknown) {
+  if (!Array.isArray(output)) return;
+  const result = { content: output };
+  if (mcpAppToolResultSchema.safeParse(result).success) return result;
+}
 
 /** Build the persisted `tool-result` `output` for a harness tool result, matching
  *  the emulated engine's canonical single-wrap shape (shared/http-tool-calls.ts).

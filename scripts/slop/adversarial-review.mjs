@@ -8,6 +8,7 @@ import { callClaude, MODELS, rubric } from "./copy-review.mjs";
 
 const MAX_CONTEXT_BYTES = 500_000;
 const PROMPT = fileURLToPath(new URL("./adversarial-review.md", import.meta.url));
+const ERROR_GUIDE = "mcpjam-inspector/stories/error-patterns/ErrorPatterns.mdx";
 const text = { type: "string" };
 const FORMAT = {
   type: "object",
@@ -88,10 +89,18 @@ export async function runReview({ base, head, runGit, call = callClaude }) {
     return { verdict: "SKIPPED", summary: error.message, notes: [], findings: [], files: [] };
   }
   const diffOnly = files.filter((file) => file.diffOnly).map((file) => file.path);
+  // Load the reference beside the trusted reviewer, outside the PR checkout.
+  const guide = rubric(new URL(`../../${ERROR_GUIDE}`, import.meta.url));
+  const surfaceGuide = guide.match(/(?:^|\n)## Pick the surface\r?\n([\s\S]*?)(?=\n## |$)/)?.[1];
+  if (!surfaceGuide?.trim()) throw new Error("Storybook has no error surface guide.");
   const { result } = await call({
     model: MODELS.rewrite,
     effort: "high",
-    system: rubric(PROMPT),
+    system: [
+      rubric(PROMPT),
+      `Storybook guide: https://github.com/MCPJam/inspector/blob/main/${ERROR_GUIDE}#pick-the-surface`,
+      surfaceGuide.trim(),
+    ].join("\n\n"),
     user: JSON.stringify({
       files,
       limitations: "Only changed files are supplied; binary and non-regular blobs are marked as omitted. " +

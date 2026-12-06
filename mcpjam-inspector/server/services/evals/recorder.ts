@@ -8,7 +8,7 @@ import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import type { ModelMessage } from "ai";
-import { inputAnswersSchema, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
+import { inputAnswersSchema, type EvalRunMode, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ConvexHttpClient } from "convex/browser";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
@@ -33,10 +33,14 @@ import { rerunRefusalError } from "./rerun-refusal.js";
 import { platformFeeRefusalError } from "./platform-fee-refusal.js";
 import { localHarnessCapabilities, runnerCapabilities } from "./runner-capabilities.js";
 import type { RunCiMetadata, RunLauncher } from "../../utils/launch-context.js";
-import type { IterationStatus as ContractIterationStatus } from "@mcpjam/sdk/contract";
+import type {
+  IterationEffort,
+  IterationStatus as ContractIterationStatus,
+} from "@mcpjam/sdk/contract";
 import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { ConvexError } from "convex/values";
+import { makeFunctionReference } from "convex/server";
 import { asAiRefusalRouteError } from "../../utils/ai-refusal-route-error.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -60,6 +64,9 @@ type IterationStatus = ContractIterationStatus;
 // suite-run finalize so the dashboard can show why a run stopped.
 type RunStopReason = "user_cancelled" | "run_timeout" | "iteration_timeout";
 type ExecutionType = "model" | "model_free" | "harness";
+const failNativeStart = makeFunctionReference<
+  "mutation", { iterationId: string; attemptId: string; error: string }, boolean
+>("testSuites:failNativeIterationStart");
 const RUNTIME_TELEMETRY_TIMEOUT_MS = 2_000;
 
 /**
@@ -117,6 +124,9 @@ export type SuiteRunRecorder = {
     renderConcurrencyLimit: number;
     modelIdentifiers: Array<{ provider: string; model: string }>;
   }): Promise<void>;
+  executionAttemptIdFor?(iterationId: string): string | undefined;
+  hostConfigIdFor?(iterationId: string): string | undefined;
+  nativeStartRefusalFor?(iterationId: string): Error | undefined;
   startIteration(args: {
     testCaseId?: string;
     testCaseSnapshot?: {
@@ -138,6 +148,7 @@ export type SuiteRunRecorder = {
     iterationNumber: number;
     startedAt: number;
     executionType?: ExecutionType;
+    requireRuntimeStartAck?: boolean;
   }): Promise<string | undefined>;
   finishIteration(args: {
     iterationId?: string;
@@ -189,6 +200,8 @@ export type SuiteRunRecorder = {
     convexAuthToken?: string;
     /** Explicit harness lifecycle status; never infer it from the verdict. */
     status: IterationStatus;
+    /** What the person's side took. Pure pass-through to `finalizeEvalIteration`. */
+    effort?: IterationEffort;
     startedAt?: number;
     error?: string;
     errorDetails?: string;
@@ -250,8 +263,14 @@ export const createSuiteRunRecorder = ({
     {
       executionType: ExecutionType;
       startOffsetMs: number;
+      attemptId: string;
+      nativeAdmitted: boolean;
     }
   >();
+  const iterationHostConfigIds = new Map<string, string>();
+  let runtimeAttemptFailure: unknown;
+  let requestedAttemptId: string | undefined;
+  const nativeStartRefusals = new Map<string, Error>();
   const pendingRuntimeWrites = new Set<Promise<void>>();
 
   const warnRuntimeFailure = (message: string, error: unknown) => {
@@ -264,7 +283,7 @@ export const createSuiteRunRecorder = ({
   const runRuntimeTelemetry = async <T>(
     operation: () => Promise<T>,
     failureMessage: string,
-  ): Promise<{ ok: true; value: T } | { ok: false }> => {
+  ): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const settled = Promise.resolve()
       .then(operation)
@@ -283,15 +302,14 @@ export const createSuiteRunRecorder = ({
     if (result.kind === "success") {
       return { ok: true, value: result.value };
     }
-    warnRuntimeFailure(
-      failureMessage,
+    const error =
       result.kind === "timeout"
         ? new Error(
             `runtime telemetry timed out after ${RUNTIME_TELEMETRY_TIMEOUT_MS}ms`,
           )
-        : result.error,
-    );
-    return { ok: false };
+        : result.error;
+    warnRuntimeFailure(failureMessage, error);
+    return { ok: false, error };
   };
 
   const trackRuntimeWrite = (write: Promise<unknown>) => {
@@ -304,17 +322,31 @@ export const createSuiteRunRecorder = ({
     runId,
     suiteId,
     isRunDeleted: () => runDeleted,
+    executionAttemptIdFor(iterationId) {
+      return iterationRuntime.get(iterationId)?.attemptId;
+    },
+    hostConfigIdFor(iterationId) {
+      return iterationHostConfigIds.get(iterationId);
+    },
+    nativeStartRefusalFor: (iterationId) => nativeStartRefusals.get(iterationId),
     async beginExecutionAttempt(metadata) {
       runtimeAttempt = undefined;
+      runtimeAttemptFailure = undefined;
       iterationRuntime.clear();
+      iterationHostConfigIds.clear();
+      nativeStartRefusals.clear();
       const attemptId = randomUUID();
+      requestedAttemptId = attemptId;
       try {
         const currentRunResult = await runRuntimeTelemetry(
           () =>
             convexClient.query("testSuites:getTestSuiteRun" as any, { runId }),
           "[evals] Failed to read current runtime attempt",
         );
-        if (!currentRunResult.ok) return;
+        if (!currentRunResult.ok) {
+          runtimeAttemptFailure = currentRunResult.error;
+          return;
+        }
         const currentRun = currentRunResult.value;
         const beginResult = await runRuntimeTelemetry(
           () =>
@@ -328,9 +360,13 @@ export const createSuiteRunRecorder = ({
             }),
           "[evals] Failed to begin runtime telemetry",
         );
-        if (!beginResult.ok) return;
+        if (!beginResult.ok) {
+          runtimeAttemptFailure = beginResult.error;
+          return;
+        }
         runtimeAttempt = { attemptId, monotonicStartedAt: performance.now() };
       } catch (error) {
+        runtimeAttemptFailure = error;
         warnRuntimeFailure("[evals] Failed to begin runtime telemetry", error);
       }
     },
@@ -339,12 +375,14 @@ export const createSuiteRunRecorder = ({
       testCaseSnapshot,
       iterationNumber,
       executionType = "model",
+      requireRuntimeStartAck = false,
     }) {
       if (runDeleted) {
         // Silently skip if run was deleted
         return undefined;
       }
 
+      let nativeIterationId: string | undefined;
       try {
         // In the new data model, iterations are pre-created by precreateIterationsForRun
         // We need to find the correct iteration and mark it as running
@@ -378,10 +416,20 @@ export const createSuiteRunRecorder = ({
           return undefined;
         }
 
-        // Mark it as running
-        await convexClient.mutation("testSuites:startTestIteration" as any, {
-          iterationId: matchingIteration._id,
-        });
+        if (requireRuntimeStartAck) nativeIterationId = matchingIteration._id;
+        if (requireRuntimeStartAck && !runtimeAttempt) {
+          throw (
+          runtimeAttemptFailure ??
+            new Error("The Eval could not start. Try the run again.")
+          );
+        }
+
+        // Native admission records the epoch and running status atomically below.
+        if (!requireRuntimeStartAck) {
+          await convexClient.mutation("testSuites:startTestIteration" as any, {
+            iterationId: matchingIteration._id,
+          });
+        }
 
         if (runtimeAttempt) {
           const attempt = runtimeAttempt;
@@ -390,31 +438,55 @@ export const createSuiteRunRecorder = ({
             0,
             performance.now() - attempt.monotonicStartedAt,
           );
-          trackRuntimeWrite(
-            runRuntimeTelemetry(
-              () =>
-                convexClient.mutation(
-                  "testSuites:recordEvalIterationRuntimeStart" as any,
-                  {
-                    iterationId,
-                    attemptId: attempt.attemptId,
-                    executionType,
-                    startOffsetMs,
-                  },
-                ),
-              "[evals] Failed to record iteration runtime start",
-            ),
+          const runtimeStartWrite = runRuntimeTelemetry(
+            () =>
+              convexClient.mutation(
+                "testSuites:recordEvalIterationRuntimeStart" as any,
+                {
+                  iterationId,
+                  attemptId: attempt.attemptId,
+                  ...(requireRuntimeStartAck ? { admitNativeHarness: true } : {}),
+                  executionType,
+                  startOffsetMs,
+                },
+              ),
+            "[evals] Failed to record iteration runtime start",
           );
+          if (requireRuntimeStartAck) {
+            const acknowledgement = await runtimeStartWrite;
+            if (!acknowledgement.ok) throw acknowledgement.error;
+          } else {
+            trackRuntimeWrite(runtimeStartWrite);
+          }
           iterationRuntime.set(iterationId, {
             executionType,
             startOffsetMs,
+            attemptId: attempt.attemptId,
+            nativeAdmitted: requireRuntimeStartAck,
           });
+        }
+
+        if (typeof matchingIteration.hostConfigId === "string") {
+          iterationHostConfigIds.set(
+            matchingIteration._id as string,
+            matchingIteration.hostConfigId,
+          );
         }
 
         return matchingIteration._id as string;
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : String(error);
+
+        if (nativeIterationId && requestedAttemptId) {
+          await convexClient.mutation(failNativeStart, {
+            iterationId: nativeIterationId,
+            attemptId: requestedAttemptId,
+            error: errorMessage,
+          });
+          nativeStartRefusals.set(nativeIterationId, new Error(errorMessage));
+          return nativeIterationId;
+        }
 
         // Check if run was deleted/not found
         if (
@@ -428,8 +500,9 @@ export const createSuiteRunRecorder = ({
 
         logger.error(
           "[evals] Failed to record iteration start:",
-          new Error(errorMessage),
+          error,
         );
+        if (requireRuntimeStartAck) throw error;
         return undefined;
       }
     },
@@ -437,11 +510,14 @@ export const createSuiteRunRecorder = ({
       if (runDeleted) {
         return;
       }
+      const runtime = params.iterationId
+        ? iterationRuntime.get(params.iterationId)
+        : undefined;
+      const attemptId = runtime?.nativeAdmitted ? runtime.attemptId : undefined;
       if (params.iterationId && runtimeAttempt) {
-        const timing = iterationRuntime.get(params.iterationId);
-        if (timing) {
+        if (runtime) {
           const endOffsetMs = Math.max(
-            timing.startOffsetMs,
+            runtime.startOffsetMs,
             performance.now() - runtimeAttempt.monotonicStartedAt,
           );
           trackRuntimeWrite(
@@ -452,9 +528,9 @@ export const createSuiteRunRecorder = ({
                   {
                     iterationId: params.iterationId,
                     attemptId: runtimeAttempt.attemptId,
-                    executionType: timing.executionType,
+                    executionType: runtime.executionType,
                     executionOutcome: params.status,
-                    startOffsetMs: timing.startOffsetMs,
+                    startOffsetMs: runtime.startOffsetMs,
                     endOffsetMs,
                   },
                 ),
@@ -467,6 +543,7 @@ export const createSuiteRunRecorder = ({
       await finalizeEvalIteration({
         convexClient,
         ...params,
+        ...(attemptId ? { attemptId } : {}),
         // Suite-run-scoped short-circuit: flip the recorder's
         // `runDeleted` flag when the shared finalize step sees a
         // "not found" / "unauthorized" / "cancelled" update error so
@@ -600,6 +677,7 @@ export const startSuiteRunWithRecorder = async ({
   useCurrentSuiteConfig,
   rerunOfRunId,
   rerunScope,
+  mode,
   environmentOverride,
   githubCheckServerOverride,
   toolSnapshot,
@@ -646,6 +724,8 @@ export const startSuiteRunWithRecorder = async ({
    */
   rerunOfRunId?: string;
   rerunScope?: "failed_cases";
+  /** Stored on the run; absent is live. Sent only when set, like `rerunScope`. */
+  mode?: EvalRunMode;
   environmentOverride?: {
     servers: string[];
     serverBindings?: Array<{
@@ -819,6 +899,7 @@ export const startSuiteRunWithRecorder = async ({
       useCurrentSuiteConfig,
       ...(rerunOfRunId ? { rerunOfRunId } : {}),
       ...(rerunScope ? { rerunScope } : {}),
+      ...(mode ? { mode } : {}),
       ...(environmentOverride ? { environmentOverride } : {}),
       ...(githubCheckServerOverride ? { githubCheckServerOverride } : {}),
       toolSnapshot: sanitizeForConvexTransport(toolSnapshot),
@@ -1102,9 +1183,14 @@ export const startSuiteRunWithRecorder = async ({
   // Build config from test cases for backward compatibility
   const config = {
     tests: testCases.flatMap((tc: any) => {
-      const inputAnswers = tc.inputAnswers === undefined
-        ? {}
-        : { inputAnswers: inputAnswersSchema.parse(tc.inputAnswers) };
+      const savedDecisions = {
+        ...(tc.inputAnswers !== undefined && {
+          inputAnswers: inputAnswersSchema.parse(tc.inputAnswers),
+        }),
+        // Validated by the approval driver, so a bad rule fails only its
+        // case's iterations rather than the whole run.
+        ...(tc.toolApprovals !== undefined && { toolApprovals: tc.toolApprovals }),
+      };
       const successPredicates = resolvePredicatesForCase(tc);
       // Model-free step cases have no persisted models. Emit one sentinel row so
       // the runner executes and pairs the pre-created iteration by testCaseId.
@@ -1120,7 +1206,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1152,7 +1238,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1174,7 +1260,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1229,6 +1315,16 @@ export const startSuiteRunWithRecorder = async ({
      * new refusal.
      */
     deduped: response?.deduped as boolean | undefined,
+    /**
+     * The mode the run row records. A replay that names no mode keeps its
+     * source run's, so this can differ from the request, and the runner must
+     * execute this one: a live execution of a run stored as frozen would join
+     * the frozen baseline chain. An older backend returns none and stored the
+     * requested mode.
+     */
+    mode: (response?.mode === "frozen" || response?.mode === "live"
+      ? response.mode
+      : mode) as EvalRunMode | undefined,
     /** The run's status as the platform holds it — `completed` on a replay of
      *  a finished run, not the `running` a launch would report. */
     status: response?.status as string | undefined,
