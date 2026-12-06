@@ -4,6 +4,7 @@ import {
   respondToTaskElicitation,
 } from "@/lib/apis/mcp-tasks-api";
 import { addTokenToUrl } from "@/lib/session-token";
+import { WebApiError } from "@/lib/apis/web/base";
 
 type ElicitationExpiredEvent = {
   executionId: string;
@@ -21,9 +22,8 @@ export function useTaskElicitation(
   onConnected?: (signal: AbortSignal) => void,
   onExecutionFinished?: (executionId: string, signal: AbortSignal) => void,
 ) {
-  const [elicitation, setElicitation] = useState<TaskElicitationRequest | null>(
-    null,
-  );
+  const [requests, setRequests] = useState<TaskElicitationRequest[]>([]);
+  const elicitation = requests[0] ?? null;
   const [isResponding, setIsResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -35,14 +35,13 @@ export function useTaskElicitation(
     onExpiredRef.current = onExpired;
     onConnectedRef.current = onConnected;
     onExecutionFinishedRef.current = onExecutionFinished;
-    if (!enabled) {
+    if (!enabled || typeof EventSource === "undefined") {
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
         eventSourceRef.current = null;
       }
       return;
     }
-    if (typeof EventSource === "undefined") return;
 
     const controller = new AbortController();
     const es = new EventSource(addTokenToUrl("/api/mcp/elicitation/stream"));
@@ -53,20 +52,30 @@ export function useTaskElicitation(
       try {
         const data = JSON.parse(ev.data);
 
-        if (data?.type === "elicitation_request" && data.relatedTaskId) {
-          setElicitation({
+        if (
+          data?.type === "elicitation_request" &&
+          data.relatedTaskId
+        ) {
+          const request = {
             requestId: data.requestId,
             message: data.message,
             schema: data.schema,
             timestamp: data.timestamp || new Date().toISOString(),
             relatedTaskId: data.relatedTaskId,
+            owner: data.owner,
+          };
+          setRequests([request]);
+        } else if (
+          data?.type === "elicitation_complete" ||
+          data?.type === "elicitation_aborted"
+        ) {
+          setRequests((current) => {
+            if (!data.requestId) return current.slice(1);
+            if (typeof data.requestId !== "string") return current;
+            return current.filter(
+              (pending) => pending.requestId !== data.requestId,
+            );
           });
-        } else if (data?.type === "elicitation_complete") {
-          setElicitation((current) =>
-            current && (!data.requestId || data.requestId === current.requestId)
-              ? null
-              : current,
-          );
         } else if (
           data?.type === "elicitation_expired" &&
           typeof data.executionId === "string" &&
@@ -103,17 +112,32 @@ export function useTaskElicitation(
       action: "accept" | "decline" | "cancel",
       content?: Record<string, unknown>,
     ) => {
-      if (!elicitation) return;
+      const request = elicitation;
+      if (!request) return;
 
       setIsResponding(true);
       setError(null);
 
       try {
-        await respondToTaskElicitation(elicitation.requestId, action, content);
-        setElicitation(null);
+        await respondToTaskElicitation(
+          request.requestId,
+          action,
+          content,
+          request.owner,
+        );
+        setRequests((current) =>
+          current.filter((pending) => pending.requestId !== request.requestId),
+        );
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Failed to respond";
+        const expired = err instanceof WebApiError && err.status === 404;
+        const message = expired
+          ? "This form expired. Send your message again to open a new form."
+          : err instanceof Error ? err.message : "Failed to respond";
+        if (expired) {
+          setRequests((current) =>
+            current.filter((pending) => pending.requestId !== request.requestId),
+          );
+        }
         setError(message);
         throw err;
       } finally {
@@ -124,7 +148,7 @@ export function useTaskElicitation(
   );
 
   const clear = useCallback(() => {
-    setElicitation(null);
+    setRequests([]);
     setError(null);
   }, []);
 

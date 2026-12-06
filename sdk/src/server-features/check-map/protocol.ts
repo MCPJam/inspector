@@ -17,6 +17,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // Sends ref/prompt when the server has prompts, else ref/resource, and only
   // grades the values array, so a pass says nothing about which reference.
   "completion-complete": ["completion.result-shape"],
+  "completions-capability-declared": ["completion.capability"],
   // Grades the advertised capability set against the lists; the handshake
   // that carries the capabilities is the row it reflects on.
   "capabilities-consistent": [
@@ -51,6 +52,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // reflects on the discovery that carries the declaration.
   "modern-declared-list-answered": ["lifecycle.server-discover"],
   "modern-result-type-present": ["tool-results.result-type"],
+  "modern-result-type-known": ["tool-results.result-type"],
   "modern-cacheable-result-hints": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-coverage": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-values-valid": ["caching.ttl-ms", "caching.cache-scope"],

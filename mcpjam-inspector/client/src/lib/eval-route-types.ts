@@ -60,6 +60,8 @@ export type EvalRoute =
       compareToRunId?: string;
       comparison?: boolean;
       resultPage?: RunResultPageRoute;
+      /** The run page tab; absent means Results. */
+      view?: "review";
     }
   | { type: "test-detail"; suiteId: string; testId: string; iteration?: string }
   | {

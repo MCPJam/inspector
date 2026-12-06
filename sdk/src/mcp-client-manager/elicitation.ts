@@ -337,7 +337,7 @@ export class ElicitationManager {
     }
 
     if (this.globalCallback) {
-      client.setRequestHandler(ElicitRequestMethod, async (request) => {
+      client.setRequestHandler(ElicitRequestMethod, async (request, extra) => {
         const params = (request as { params?: unknown }).params as
           | Record<string, any>
           | undefined;
@@ -371,7 +371,7 @@ export class ElicitationManager {
                 ? params.elicitationId
                 : undefined,
             relatedTaskId,
-          });
+          }, extra?.mcpReq?.signal ?? extra?.signal);
         } finally {
           this.endPending(pendingToken);
         }

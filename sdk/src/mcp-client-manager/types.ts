@@ -243,6 +243,12 @@ export type BaseServerConfig = {
    */
   clientCapabilities?: ClientCapabilityOptions;
   /**
+   * Exact client capability set for a connection after it negotiates modern.
+   * The connect-time `clientCapabilities` remains the legacy-safe set; this
+   * override is used only when a registered MRTR collector can fulfill it.
+   */
+  modernClientCapabilities?: ClientCapabilityOptions;
+  /**
    * Era-conditional capability overlays, applied once the connection's era is
    * actually KNOWN — the post-negotiation re-resolution seam.
    *
@@ -852,6 +858,8 @@ export interface ExecuteToolRequest {
   metadata?: Record<string, unknown>;
   /** Request options for the tool call */
   request?: ClientRequestOptions;
+  /** Honor the connection's saved tool cancellation policy and await the wire result. */
+  respectCancellationPolicy?: boolean;
   /** Task options for task-augmented tool calls (2025-11-25 legacy wire only) */
   task?: TaskOptions;
   /**
@@ -916,7 +924,8 @@ export type ElicitationCallbackRequest = {
  * Global callback for handling elicitation requests
  */
 export type ElicitationCallback = (
-  request: ElicitationCallbackRequest
+  request: ElicitationCallbackRequest,
+  signal?: AbortSignal
 ) => Promise<ElicitResult> | ElicitResult;
 
 // ============================================================================

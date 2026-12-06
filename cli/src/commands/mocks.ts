@@ -177,7 +177,7 @@ export function registerMocksCommands(cloud: Command): void {
           "Read a mock in bounded pages: with no selector its summary and a page of changes; --family lists names (--search narrows); --name reads one entry; --path reads one field, a long string in chunks. Continue with --cursor",
         )
         .requiredOption("--mock <id-or-name>", "Mock server ID or name")
-        .option("--version <n>", "The version to read (default: the head)")
+        .option("--mock-version <n>", "The version to read (default: the head)")
         .option("--family <family>", `The kind of entry: ${FAMILIES.join(", ")}`)
         .option("--name <name>", "Read exactly this entry (with --family)")
         .option("--path <path>", 'A path inside the entry, dotted ("inputSchema.properties") or a JSON list of keys')
@@ -188,7 +188,7 @@ export function registerMocksCommands(cloud: Command): void {
     getMockServerOperation,
     (
       options: MockOptions & {
-        version?: string;
+        mockVersion?: string;
         family?: string;
         name?: string;
         path?: string;
@@ -199,7 +199,7 @@ export function registerMocksCommands(cloud: Command): void {
     ) => ({
       project: options.project,
       mock: options.mock,
-      version: parseIntegerOption(options.version, "--version", { min: 1 }),
+      version: parseIntegerOption(options.mockVersion, "--mock-version", { min: 1 }),
       family: familyOf(options.family),
       name: options.name,
       path: pathOf(options.path),
@@ -293,14 +293,14 @@ export function registerMocksCommands(cloud: Command): void {
         .command("open")
         .description("Open a test run of a mock and print its URL, epoch and expiry. A run lasts 24 hours")
         .requiredOption("--mock <id-or-name>", "Mock server ID or name")
-        .option("--version <n>", "The version to pin (default: the head)")
+        .option("--mock-version <n>", "The version to pin (default: the head)")
         .option("--platform-run-id <id>", "The test or evaluation run this belongs to"),
     ),
     openMockRunOperation,
-    (options: MockOptions & { version?: string; platformRunId?: string }) => ({
+    (options: MockOptions & { mockVersion?: string; platformRunId?: string }) => ({
       project: options.project,
       mock: options.mock,
-      version: parseIntegerOption(options.version, "--version", { min: 1 }),
+      version: parseIntegerOption(options.mockVersion, "--mock-version", { min: 1 }),
       platformRunId: options.platformRunId,
     }),
   );

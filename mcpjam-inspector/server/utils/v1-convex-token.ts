@@ -39,6 +39,7 @@ import {
   assertSessionServable,
   SESSION_CHECK_UNAVAILABLE_REASON,
 } from "../middleware/session-revocation.js";
+import { usableExchangedBearer } from "./org-bound-credential.js";
 import {
   requireServiceCredential,
   WORKOS_API_KEY_FEATURE,
@@ -251,6 +252,14 @@ export async function getConvexBearerForRequest(c: Context): Promise<string> {
   if (!usesDelegatedToken(c)) {
     return assertBearerToken(c);
   }
+  // Reuse the exchanged token while it is valid. A durable continuation
+  // that outlives it mints a token for the same user and organization.
+  const exchanged = getRequestLocal(c, "exchangedConvexBearer");
+  const exchangedBearer = usableExchangedBearer({
+    exchangedBearer: exchanged?.token,
+    exchangedBearerExpiresAt: exchanged?.expiresAt,
+  });
+  if (exchangedBearer) return exchangedBearer;
   const { workosUserId, organizationId } = delegationContext(c);
   return getConvexBearerForDelegation(
     workosUserId,

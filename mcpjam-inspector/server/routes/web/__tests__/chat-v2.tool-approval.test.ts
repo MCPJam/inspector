@@ -69,6 +69,7 @@ vi.mock("@mcpjam/sdk", async () => {
             : {},
       );
       return {
+        setElicitationCallback: vi.fn(),
         disconnectAllServers: vi.fn(),
         hasServer: (id: string) => id === "server-1",
         getInitializationInfo: vi.fn(() => undefined),

@@ -37,6 +37,8 @@ def _load(name: str, path: Path) -> ModuleType:
     return module
 
 
+# build_wheels.py imports its sibling third_party.py, as it does when run as a script.
+sys.path.insert(0, str(PYTHON / "scripts"))
 build_wheels = _load("build_wheels", PYTHON / "scripts" / "build_wheels.py")
 
 # build_wheels.py runs on the Linux build job. On Windows, `gpg` is usually
@@ -154,13 +156,14 @@ def test_build_hook_refuses_a_platform_wheel_without_the_bundle(
     monkeypatch.setenv("MCPJAM_WHEEL_PLATFORM", "win_amd64")
     with pytest.raises(RuntimeError, match="Stage the bundle") as raised:
         _hook(tmp_path).initialize("1.0.0", {"force_include": {}})
-    assert "driver.mjs" in str(raised.value) and "node.exe" in str(raised.value)
+    message = str(raised.value)
+    assert "driver.mjs" in message and "node.exe" in message and "THIRD_PARTY_NOTICES" in message
 
 
 def test_build_hook_tags_a_staged_platform_wheel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bundled = tmp_path / "src" / "mcpjam" / "_driver"
     (bundled / "node" / "bin").mkdir(parents=True)
-    for name in ("driver.mjs", "NODE_VERSION", "ENGINE_VERSION", "node/bin/node"):
+    for name in ("driver.mjs", "NODE_VERSION", "ENGINE_VERSION", "THIRD_PARTY_NOTICES", "node/bin/node"):
         (bundled / name).write_text("x")
     monkeypatch.setenv("MCPJAM_WHEEL_PLATFORM", "manylinux_2_28_x86_64")
     build_data: dict[str, Any] = {"force_include": {}}
@@ -218,3 +221,15 @@ def test_bundled_node_on_a_supported_system_keeps_its_error(monkeypatch: pytest.
     monkeypatch.setattr(driver_module, "node_floor", lambda: None)
     with pytest.raises(mcpjam.DriverExitedError, match="exited with code 1"):
         driver_module.Driver.start_sync()
+
+
+def test_notices_round_trip_as_utf8_on_any_platform(tmp_path: Path) -> None:
+    # "\u201d" is UTF-8 e2 80 9d; Windows' default cp1252 can't decode 0x9d.
+    smoke_wheel = _load("smoke_wheel", PYTHON / "scripts" / "smoke_wheel.py")
+    root = tmp_path / "quoted"
+    root.mkdir()
+    (root / "LICENSE").write_bytes("Use it \u201cas is\u201d.\n".encode())
+    package = build_wheels.Package("quoted", "1.0.0", "MIT", root)
+    build_wheels.write_notices(tmp_path, [package], "24.22.3", "Node\u2019s license\n")
+    assert "\u201cas is\u201d" in (tmp_path / "THIRD_PARTY_NOTICES").read_bytes().decode("utf-8")
+    assert smoke_wheel.notices_credit_node(tmp_path, "24.22.3")

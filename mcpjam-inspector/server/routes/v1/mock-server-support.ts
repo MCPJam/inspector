@@ -85,13 +85,16 @@ export function validatedDefinition(input: unknown): MockDefinition {
  * - a tool whose input or output schema is not valid JSON Schema (named by its
  *   field path), which no client could read;
  * - a tool whose declared record result breaks its output schema (checked with
- *   the seed), so a mistake is named at save and not at the first call.
+ *   the seed), so a mistake is named at save and not at the first call;
+ * - a saved result that breaks the real tool's output schema, for a tool that
+ *   keeps it (one the definition declares was checked in validatedDefinition).
  */
 export function assertCallable(definition: MockDefinition, tools: Tool[] | undefined): void {
   const issues = [
     ...findInvalidSchemas(definition),
     ...(tools ? findUncallableInputs(definition, tools) : []),
     ...checkStateOutputs(definition, tools),
+    ...(tools ? checkSavedOutputs(definition, tools) : []),
   ];
   if (issues.length > 0) throw invalidDefinition(issues);
 }
