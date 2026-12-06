@@ -1,14 +1,25 @@
 import { useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { Card } from "@mcpjam/design-system/card";
+import { cn } from "@mcpjam/design-system/cn";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@mcpjam/design-system/collapsible";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/lib/toast";
 import { Mountain } from "lucide-react";
-import { getClimb, getProjectServers, stopClimb } from "./climb-api";
+import {
+  getClimb,
+  getProjectServers,
+  stopClimb,
+  type LeftOutFinding,
+} from "./climb-api";
 import {
   bestSoFar,
   clientAndModelLine,
@@ -128,6 +139,9 @@ export function ClimbPage({
             );
           })}
         </div>
+        {climb.leftOutFindings?.length ? (
+          <LeftOutFindings findings={climb.leftOutFindings} />
+        ) : null}
       </section>
 
       {!baselineRound && climb.state === "stopped" ? (
@@ -180,5 +194,33 @@ export function ClimbPage({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The accepted findings the climb did not take as targets, each with why, so
+ * one a member accepted does not go missing without a word.
+ */
+function LeftOutFindings({ findings }: { findings: LeftOutFinding[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger asChild>
+        <Button variant="ghost" size="sm" className="-ml-2 w-fit text-muted-foreground">
+          {plural(findings.length, "accepted finding")} left out
+          <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul className="flex flex-col gap-2 pt-1" aria-label="Findings left out">
+          {findings.map((f) => (
+            <li key={f.findingId} className="flex flex-col text-sm">
+              <span className="font-medium">{f.title}</span>
+              <span className="text-muted-foreground">{f.reason}</span>
+            </li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

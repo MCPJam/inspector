@@ -13,6 +13,13 @@ export interface PlatformClimbTarget {
   caseKeys?: string[];
 }
 
+/** An accepted finding a climb started with no named targets did not take, and why. */
+export interface PlatformClimbLeftOutFinding {
+  findingId: string;
+  title: string;
+  reason: string;
+}
+
 export interface PlatformClimbTargetRequest {
   kind: PlatformClimbTargetKind;
   findingId?: string;
@@ -39,6 +46,12 @@ export interface PlatformClimb {
   /** Absent on climbs started before the platform recorded it. */
   runContext?: PlatformClimbRunContext;
   targets: PlatformClimbTarget[];
+  /**
+   * With no targets named, the accepted findings the climb did not take, each
+   * with why. Absent when targets were named, and on climbs started before
+   * the platform recorded them. `climbs list` leaves it out.
+   */
+  leftOutFindings?: PlatformClimbLeftOutFinding[];
   state: "ready" | "running" | "stopped";
   bestRunId: string;
   bestRound?: number;

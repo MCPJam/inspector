@@ -17,6 +17,9 @@ export type ClimbTarget = {
   caseKeys?: string[];
 };
 
+/** An accepted finding a climb started with no named targets did not take. */
+export type LeftOutFinding = { findingId: string; title: string; reason: string };
+
 /** The client and models of the baseline run. Every round runs with them. */
 export type RunContext = {
   hostConfigId?: string;
@@ -33,6 +36,9 @@ export type ClimbDoc = {
   // Climbs started before the backend recorded it have none.
   runContext?: RunContext;
   targets: ClimbTarget[];
+  // Only on the climb itself, and only when it was started with no targets
+  // named; the list leaves it out.
+  leftOutFindings?: LeftOutFinding[];
   state: "ready" | "running" | "stopped";
   bestRunId: string;
   bestRound?: number;

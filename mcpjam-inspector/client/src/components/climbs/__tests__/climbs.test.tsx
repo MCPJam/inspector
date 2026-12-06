@@ -381,6 +381,29 @@ describe("ClimbPage", () => {
     expect(screen.getByText("Client and model not recorded")).toBeTruthy();
   });
 
+  it("lists the accepted findings the climb left out, with why, behind a toggle", () => {
+    const reason =
+      "It has its fix in the client, so no change to the server can fix it.";
+    data["climbs:get"] = {
+      ...detail,
+      climb: {
+        ...climb,
+        leftOutFindings: [{ findingId: "f2", title: "Wrong time zone", reason }],
+      },
+    };
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    expect(screen.queryByText(reason)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /1 accepted finding left out/ }));
+    const list = screen.getByRole("list", { name: "Findings left out" });
+    expect(within(list).getByText("Wrong time zone")).toBeTruthy();
+    expect(within(list).getByText(reason)).toBeTruthy();
+    // A climb with none left out, or with its targets named, shows no toggle.
+    cleanup();
+    data["climbs:get"] = { ...detail, climb: { ...climb, leftOutFindings: [] } };
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    expect(screen.queryByText(/left out/)).toBeNull();
+  });
+
   it("describes every reason the keep rule can give", () => {
     const unknown = reasonSentence("not_a_reason");
     for (const code of [
