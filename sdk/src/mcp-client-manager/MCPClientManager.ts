@@ -514,7 +514,9 @@ export class MCPClientManager {
   private readonly notificationManager = new NotificationManager();
   private readonly elicitationManager = new ElicitationManager();
   /** Which tool call a 2025 question waited on (`tool-call-summary.ts`). */
-  private readonly openToolRequests = new OpenToolRequests();
+  private readonly openToolRequests = this.elicitationManager.observeWaits(
+    new OpenToolRequests()
+  );
 
   /**
    * Per-server collectors for the modern multi-round-trip (`input_required`)
@@ -1001,8 +1003,7 @@ export class MCPClientManager {
       target: this.describeMcpCallTarget(serverId),
       outputSchemaDeclared: tool.outputSchema !== undefined,
       wire: this.toolCallAnswers.since(serverId, tool.name, startedAt),
-      summary:
-        toolCallId === undefined ? undefined : this.toolCallLedger.read(toolCallId),
+      summary: this.toolCallLedger.read(toolCallId),
     });
   }
 

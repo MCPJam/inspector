@@ -222,8 +222,9 @@ export class ToolCallLedger {
   }
 
   /** Read while the call runs, a span gets the requests and waits so far. */
-  read(toolCallId: string): ToolCallSummary | undefined {
-    const entry = this.entries.get(toolCallId);
+  read(toolCallId: string | undefined): ToolCallSummary | undefined {
+    const entry =
+      toolCallId === undefined ? undefined : this.entries.get(toolCallId);
     if (!entry) return undefined;
     return {
       ...entry.meter.summary(),

@@ -49,7 +49,13 @@ export type McpCallSpanFields = {
   /** First 16 hex of SHA-256 of the task id; the id itself is never stored. */
   taskIdHash?: string;
   /** The task's status when the span ended, from the Tasks extension's list. */
-  taskStatus?: "working" | "input_required" | "completed" | "failed" | "cancelled" | "expired";
+  taskStatus?:
+    | "working"
+    | "input_required"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | "expired";
 };
 
 export type EvalTraceSpanInput = {

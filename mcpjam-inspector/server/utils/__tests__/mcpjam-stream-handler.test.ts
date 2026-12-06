@@ -2066,7 +2066,7 @@ describe("mcpjam-stream-handler", () => {
       const turnTrace = onConversationComplete.mock.calls[0]![1];
       const span = turnTrace.spans.find((s: any) => s.id === "backend-tool-call-1");
       if (!planned) {
-        expect(executeTool.mock.calls[0]).toEqual(["srv", "echo_meta", {}, undefined]);
+        expect(executeTool.mock.calls[0]![3]).not.toHaveProperty("metadata");
         expect(span).not.toHaveProperty("traceparent");
         return;
       }

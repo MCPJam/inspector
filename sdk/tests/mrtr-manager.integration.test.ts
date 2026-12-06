@@ -20,6 +20,8 @@ import {
   toolCallSpanFields,
 } from "../src/mcp-client-manager/tool-call-summary.js";
 import { buildMrtrFixtureServer } from "./support/mrtr-fixture.js";
+import { HostRunner } from "../src/HostRunner.js";
+import { scriptedModel } from "./support/scripted-model.js";
 
 /**
  * End-to-end: the real `MCPClientManager` drives the manual multi-round-trip
@@ -681,11 +683,14 @@ function buildSummaryServer() {
 async function serveSummaryServer(): Promise<ServedFixture> {
   const handler = createMcpHandler(buildSummaryServer);
   const httpServer = http.createServer(toNodeHandler(handler));
-  await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) =>
+    httpServer.listen(0, "127.0.0.1", resolve)
+  );
   const address = httpServer.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${address.port}/mcp`,
-    close: () => new Promise<void>((resolve) => httpServer.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => httpServer.close(() => resolve())),
   };
 }
 
@@ -693,7 +698,11 @@ async function serveSummaryServer(): Promise<ServedFixture> {
 function busyOnce(): typeof fetch {
   let busy = true;
   return async (input, init) => {
-    if (busy && typeof init?.body === "string" && init.body.includes('"tools/call"')) {
+    if (
+      busy &&
+      typeof init?.body === "string" &&
+      init.body.includes('"tools/call"')
+    ) {
       busy = false;
       return new Response("busy", { status: 503 });
     }
@@ -828,12 +837,45 @@ describe("tool call summary on the 2026-07-28 wire", () => {
     expect(meter.summary().requestCount).toBe(3);
   });
 
+  it("HostRunner's tool span carries the wait and the count", async () => {
+    const tools = await setUp(slowAnswer(120));
+    const model = scriptedModel("scripted", (context) =>
+      context.afterToolResult
+        ? { text: "done" }
+        : { toolCalls: [{ toolName: "confirm", input: { topic: "fruit" } }] }
+    );
+    const runner = new HostRunner({
+      tools,
+      model: "openai/gpt-4o",
+      apiKey: "test-key",
+      createLanguageModel: () => model,
+    });
+    const spans = (await runner.run("go")).getSpans();
+    const span = spans.find(
+      (s) => s.category === "tool" && s.name === "confirm"
+    );
+    expect(span?.mcpRequestCount).toBe(2);
+    expect(span?.userWaitMs).toBeGreaterThanOrEqual(110);
+    expect(span!.userWaitMs!).toBeLessThanOrEqual(
+      span!.endMs - span!.startMs + 1
+    );
+  });
+
   it("a second read finds the same summary, and an unmetered id none", async () => {
     const tools = await setUp(slowAnswer(30));
-    const first = await call(tools, "confirm", { topic: "a" }, { toolCallId: "c-1" });
+    const first = await call(
+      tools,
+      "confirm",
+      { topic: "a" },
+      { toolCallId: "c-1" }
+    );
     const again = toolCallSpanFields(tools.confirm, "c-1", Date.now() - 60_000);
     expect(again).toEqual(first.fields);
-    expect(toolCallSpanFields(tools.confirm, "never-called", Date.now())).toEqual({});
-    expect(toolCallSpanFields(tools.confirm, undefined, Date.now())).toEqual({});
+    expect(
+      toolCallSpanFields(tools.confirm, "never-called", Date.now())
+    ).toEqual({});
+    expect(toolCallSpanFields(tools.confirm, undefined, Date.now())).toEqual(
+      {}
+    );
   });
 });
