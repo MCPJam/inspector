@@ -1797,4 +1797,37 @@ describe("ShareUsageThreadDetail — a swarm session that never ran", () => {
       screen.queryByRole("button", { name: /continue/i }),
     ).not.toBeInTheDocument();
   });
+
+  it.each([false, true])(
+    "shows a saved cancellation (with transcript: %s)",
+    async (hasTranscript) => {
+      mockThreadState.runAttemptErrorCode = "canceled";
+      mockThreadState.runAttemptErrorMessage = "Run canceled.";
+      mockThreadState.messageCount = hasTranscript ? 1 : 0;
+      if (hasTranscript) {
+        mockAdaptTraceToUiMessages.mockReturnValue({
+          messages: [
+            {
+              id: "prompt-1",
+              role: "user",
+              parts: [{ type: "text", text: "Saved prompt" }],
+            },
+          ],
+          toolRenderOverrides: {},
+        });
+      }
+      render(<ShareUsageThreadDetail threadId="thread-1" />);
+
+      expect(await screen.findByText("Canceled · Not graded")).toBeVisible();
+      expect(screen.queryByTestId("swarm-session-attempt-failure")).toBeNull();
+      expect(screen.queryByTestId("swarm-session-not-run-reason")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Grade" })).toBeNull();
+      if (hasTranscript) {
+        fireEvent.click(screen.getByRole("button", { name: "Raw" }));
+        expect(mockTraceViewer).toHaveBeenCalledWith(
+          expect.objectContaining({ forcedViewMode: "raw" }),
+        );
+      }
+    },
+  );
 });
