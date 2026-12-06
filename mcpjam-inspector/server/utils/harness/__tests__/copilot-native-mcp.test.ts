@@ -5,6 +5,11 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import type { PermissionRequest, SessionEvent } from "@github/copilot-sdk";
+import { toCopilotHostToolResult } from "../copilot-cli/bridge/tool-result.js";
+import {
+  NATIVE_APP_HANDOFF,
+  createNativeAppHandoff,
+} from "../shared/app-handoff.js";
 import {
   COPILOT_CORRELATION_KEY,
   createNativeMcpCalls,
@@ -12,6 +17,28 @@ import {
   parseNativeMcpServers,
   stampNativeMcpCall,
 } from "../copilot-cli/bridge/native-mcp.js";
+
+it("returns the computer screenshot and blocks the next Copilot tool request for a queued App message", async () => {
+  const handoff = createNativeAppHandoff(new AbortController().signal, vi.fn());
+  const result = {
+    type: "content",
+    value: [{ type: "image-data", data: "aW1hZ2U=", mediaType: "image/png" }],
+  };
+  const first = await handoff.runTool("computer", "click", async (unwrap) =>
+    unwrap({ [NATIVE_APP_HANDOFF]: { queued: true, result } }),
+  );
+  expect(handoff.pending).toBe(true);
+  expect(toCopilotHostToolResult(first)).toEqual({
+    textResultForLlm: "",
+    resultType: "success",
+    binaryResultsForLlm: [{ type: "image", data: "aW1hZ2U=", mimeType: "image/png" }],
+  });
+
+  const nextDispatch = vi.fn();
+  await expect(handoff.runTool("widget_call_tool", "next-call", nextDispatch))
+    .rejects.toThrow("App follow-up is queued.");
+  expect(nextDispatch).not.toHaveBeenCalled();
+});
 
 const SERVERS = parseNativeMcpServers({
   weather: {
@@ -112,6 +139,20 @@ describe("the CLI's own permission prompt", () => {
     await expect(withReason.permission(mcp())).resolves.toEqual({ kind: "reject", feedback: "Not this order." });
   });
 
+  it("blocks new and pending dispatches once the active prompt is yielding to an App message", async () => {
+    let queued = false;
+    const ask = vi.fn(async () => {
+      queued = true;
+      return { approved: true };
+    });
+    const { calls: native } = calls(ask);
+
+    await expect(native.permission(mcp(), () => queued)).resolves.toEqual({ kind: "reject" });
+    await expect(native.permission(mcp({ toolCallId: "call_2" }), () => queued)).resolves.toEqual({ kind: "reject" });
+    expect(ask).toHaveBeenCalledOnce();
+    await expect(calls().calls.permission(mcp(), () => queued)).resolves.toEqual({ kind: "reject" });
+  });
+
   it("names the call once, whichever of the prompt and the execution start comes first", async () => {
     const { parts, calls: native } = calls(async () => ({ approved: true }));
     await native.permission(mcp());
@@ -170,6 +211,22 @@ describe("correlation stamp", () => {
 });
 
 describe("tool parts", () => {
+  it("closes interrupted work with an uncertain outcome only once", () => {
+    const emit = vi.fn();
+    const calls = createNativeMcpCalls({ servers: SERVERS, emit });
+    calls.translate(start());
+    calls.finishInterrupted();
+    calls.finishInterrupted();
+    expect(emit).toHaveBeenCalledTimes(2);
+    expect(emit).toHaveBeenLastCalledWith({
+      type: "tool-result",
+      toolCallId: "call_1",
+      toolName: "mcp__weather__record_write",
+      result: { status: "inProgress", note: "still running when the turn ended" },
+      isError: true,
+    });
+  });
+
   const translate = () => {
     const parts: Record<string, unknown>[] = [];
     const createdCalls = createNativeMcpCalls({ servers: SERVERS, emit: (p) => parts.push(p) });

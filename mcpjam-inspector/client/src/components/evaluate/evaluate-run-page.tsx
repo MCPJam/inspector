@@ -6,6 +6,7 @@
  * other-run list. Compare is a picker ({@link EvaluateRunCompare}) that then
  * uses the existing `compareToRunId` route / RunDiffView.
  */
+import { EvalsRunInCi } from "@/components/ci-cd/evals-run-in-ci";
 import {
   createContext,
   useContext,
@@ -57,6 +58,9 @@ import type {
   EvalSuiteRunListItem,
 } from "../evals/types";
 import { EvaluateRunCompare } from "./evaluate-run-compare";
+import { ReviewView } from "../review/review-view";
+import { RunPageTabs } from "../review/run-page-tabs";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { resolveHostLogo } from "@/lib/host-logo";
 import { modelsFromRun } from "./run-launch-context";
@@ -134,6 +138,9 @@ export function EvaluateRunPage({
   iterations,
   launchReview,
   suiteName,
+  view,
+  onViewChange,
+  ciTarget,
   children,
 }: {
   run: EvalSuiteRun;
@@ -157,8 +164,16 @@ export function EvaluateRunPage({
   launchReview?: Omit<SuiteRunReviewProps, "onClose">;
   /** Names the run in the heading. Omitted where the suite is not in scope. */
   suiteName?: string;
+  /** The selected tab, from the URL. Absent means Results. */
+  view?: "review";
+  /** Switches the tab by changing the URL. Without it the tab row is hidden. */
+  onViewChange?: (view: "review" | undefined) => void;
+  /** Offers Run in CI/CD for this suite. Absent outside a project. */
+  ciTarget?: { projectId: string; suiteId: string };
   children: ReactNode;
 }) {
+  const reviewTab =
+    useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
   const [comparing, setComparing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const runActionsTrigger = useRef<HTMLButtonElement>(null);
@@ -254,7 +269,7 @@ export function EvaluateRunPage({
               )}
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 disabled={!canCompare}
                 title={
@@ -286,6 +301,13 @@ export function EvaluateRunPage({
                   }),
                 }}
               />
+              {ciTarget ? (
+                <EvalsRunInCi
+                  projectId={ciTarget.projectId}
+                  suiteId={ciTarget.suiteId}
+                  testId="evaluate-run-ci"
+                />
+              ) : null}
               {canCancel ? (
                 // The primary slot, not a button beside it: while the run is
                 // going, stopping it is the only action of that weight — and
@@ -389,7 +411,25 @@ export function EvaluateRunPage({
                 onCancel={() => setComparing(false)}
               />
             ) : (
-              children
+              <>
+                {reviewTab ? (
+                  <RunPageTabs
+                    value={view === "review" ? "review" : "results"}
+                    onChange={(tab) =>
+                      onViewChange?.(tab === "review" ? "review" : undefined)
+                    }
+                  />
+                ) : null}
+                {reviewTab && view === "review" ? (
+                  <ReviewView
+                    runId={run._id}
+                    projectId={run.projectId}
+                    serverNames={run.configSnapshot?.environment?.servers}
+                  />
+                ) : (
+                  children
+                )}
+              </>
             )}
           </div>
           {reviewing && launchReview && (
