@@ -45,7 +45,11 @@ export function registerClimbsCommands(cloud: Command): void {
         .description("Start a climb from a finished eval run on one of its real servers. Prints the climb's ID")
         .requiredOption("--run <id>", "The finished eval run to climb from")
         .requiredOption("--server <id-or-name>", "The real server to improve")
-        .option("--target <kind>", `What to watch (repeatable): ${KINDS.join(", ")}, or finding:<id>`, (v: string, all: string[] = []) => [...all, v])
+        .option(
+          "--target <kind>",
+          `More to watch (repeatable): ${KINDS.join(", ")}, or finding:<id>. The pass rate, and the goal when the run has goal grades, are always watched`,
+          (v: string, all: string[] = []) => [...all, v]
+        )
     ),
     startClimbOperation,
     (options: Options & { run: string; server: string; target?: string[] }) => ({
@@ -58,7 +62,10 @@ export function registerClimbsCommands(cloud: Command): void {
 
   bindOperation(
     addProjectOption(
-      climbs.command("get").description("Read a climb: targets, baseline numbers and rounds").requiredOption("--climb <id>", "The climb's ID")
+      climbs
+        .command("get")
+        .description("Read a climb: the client and models its rounds run with, targets, baseline numbers, and rounds with a member's reason for each keep or revert")
+        .requiredOption("--climb <id>", "The climb's ID")
     ),
     getClimbOperation,
     (options: Options & { climb: string }) => ({ project: options.project, climb: options.climb })
@@ -82,7 +89,9 @@ export function registerClimbsCommands(cloud: Command): void {
     addProjectOption(
       climbs
         .command("round")
-        .description("Run one round: rerun the climb's suite with the mock in place of its server. Starts an eval run and returns at once")
+        .description(
+          "Run one round: rerun the climb's suite with the mock in place of its server. Starts an eval run and returns at once. A climb takes at most 10 kept or reverted change rounds"
+        )
         .requiredOption("--climb <id>", "The climb's ID")
         .requiredOption("--mock <id-or-name>", "The mock server holding the change")
         .requiredOption("--summary <text>", "What changed in the mock (up to 500 characters)")

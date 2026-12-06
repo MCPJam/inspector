@@ -18,6 +18,17 @@ export interface PlatformClimbTargetRequest {
   findingId?: string;
 }
 
+/**
+ * The client and models the baseline run ran on, as the run recorded them.
+ * Every round runs with them, so a kept change holds for them alone. A part
+ * the run did not record is left out.
+ */
+export interface PlatformClimbRunContext {
+  hostConfigId?: string;
+  clientName?: string;
+  models?: string[];
+}
+
 export interface PlatformClimb {
   id: string;
   projectId: string;
@@ -25,6 +36,8 @@ export interface PlatformClimb {
   baselineRunId: string;
   /** The real server being improved. */
   serverId: string;
+  /** Absent on climbs started before the platform recorded it. */
+  runContext?: PlatformClimbRunContext;
   targets: PlatformClimbTarget[];
   state: "ready" | "running" | "stopped";
   bestRunId: string;
@@ -69,7 +82,12 @@ export interface PlatformClimbRound {
   verdict?: "kept" | "reverted" | "not_decided";
   reasons: string[];
   moves: PlatformClimbMove[];
+  /** Who set the verdict: the rule when the run ended, or a member who overruled it. */
   decidedBy?: "rule" | "member";
+  /** A member's reason for their keep or revert. A member's keep needs one. */
+  decisionReason?: string;
+  /** When the verdict was set, in milliseconds since the epoch. */
+  decidedAt?: number;
   createdAt: number;
   settledAt?: number;
 }

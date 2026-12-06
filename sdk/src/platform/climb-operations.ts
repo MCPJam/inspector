@@ -24,6 +24,8 @@ import type { PlatformClimb, PlatformClimbRead } from "./climb-types.js";
 const text = z.string().trim().min(1);
 const project = text.optional().describe(PROJECT_SELECTOR_DESCRIPTION);
 const climb = text.describe("The climb's ID.");
+/** The most change rounds the platform keeps or reverts in one climb; rounds left not decided are retries. */
+const DECIDED_CHANGE_ROUND_LIMIT = 10;
 
 const startInput = z.object({
   project,
@@ -33,12 +35,12 @@ const startInput = z.object({
     .array(
       z.object({
         kind: z.enum(["pass_rate", "goal", "finding", "tokens", "tool_calls"]),
-        findingId: text.optional().describe("For `finding`: an accepted finding whose fix is in the server or not yet placed."),
+        findingId: text.optional().describe("For `finding`: an accepted finding whose fix is in the server or not yet placed, and that failed more than 2 iterations in the run."),
       })
     )
     .optional()
     .describe(
-      "What the climb watches besides the pass rate and goal completion, which it always watches (goal completion when the run has it). Add findings, tokens or tool calls here."
+      "What the climb watches besides the pass rate and goal completion, which it always watches (goal completion whenever the run has goal grades, even when you pass targets). Add findings, tokens or tool calls here."
     ),
 });
 const getInput = z.object({ project, climb });
@@ -81,7 +83,7 @@ export const startClimbOperation: PlatformOperation<StartClimbInput, StartClimbR
   name: "start_climb",
   title: "Start a climb",
   description:
-    "Start a climb from a finished eval run on one of the real servers that run connected to. A climb tries one change a round on a mock of that server, reruns the run's eval suite against the mock, and compares the result with the best run so far. Targets say what to watch: the pass rate always, goal completion when the run has it, an accepted finding whose fix is in the server or not yet placed, mean tokens or mean tool calls of passed sessions. Returns the climb's id.",
+    "Start a climb from a finished eval run on one of the real servers that run connected to. A climb tries one change a round on a mock of that server, reruns the run's eval suite against the mock with the run's client and models, and compares the result with the best run so far. It always watches the pass rate, and goal completion whenever the run has goal grades, even when you pass targets. Targets add an accepted finding whose fix is in the server or not yet placed, mean tokens or mean tool calls of passed sessions. A finding with 2 or fewer failed iterations in the run is refused (CLIMB_FINDING_NOT_USABLE): the rule keeps a change only when the finding's failures fall by more than 2 iterations, so no change aimed at it could be kept. Returns the climb's id.",
   readOnly: false,
   risk: "none",
   permalink: noLink,
@@ -102,7 +104,7 @@ export const getClimbOperation: PlatformOperation<GetClimbInput, GetClimbResult>
   name: "get_climb",
   title: "Get a climb",
   description:
-    "Read a climb: its server, its targets, the baseline run's numbers for each target, which run is best so far, and its rounds in order. Each round says what changed, the mock version it ran, the target it aimed at, whether its run is still going, and once settled each target's move (better, worse, same or not compared), the verdict (kept, reverted or not decided) and the reasons. A round's verdict is set by a rule when its run ends, and a member can overrule it.",
+    "Read a climb: its server, the client and models its rounds run with (`runContext`, the baseline run's; absent on older climbs), its targets, the baseline run's numbers for each target, which run is best so far, and its rounds in order. Each round says what changed, the mock version it ran, the target it aimed at, whether its run is still going, and once settled each target's move (better, worse, same or not compared), the verdict (kept, reverted or not decided) and the reasons. A round's verdict is set by a rule when its run ends, and a member can overrule it: `decidedBy` says which, `decidedAt` when, and `decisionReason` gives a member's reason. A kept round is kept on a mock: the change held for that client and models on this suite's cases. Build it into the server and rerun the suite on the built server before calling it an improvement.",
   readOnly: true,
   permalink: noLink,
   inputSchema: getInput,
@@ -277,7 +279,7 @@ export function createSubmitClimbRoundOperation(
     name: "submit_climb_round",
     title: "Submit a climb round",
     description:
-      "Run one round of a climb. Reruns the climb's eval suite the way the baseline run ran, with the climb's server replaced by the mock you name, then registers the round with the new run. It returns at once with the round number and the run's ID; the run takes as long as the suite does, and get_climb shows the verdict once the backend has compared it. THIS STARTS AN EVAL RUN and consumes credits or provider keys. A change round needs `aim`, the key of the target the change should move; a `baseline` round runs the mock unchanged to measure noise. Refused for a stopped climb, for a change round before a baseline round has settled, and while another round is running.",
+      "Run one round of a climb. Reruns the climb's eval suite the way the baseline run ran, with the climb's server replaced by the mock you name, then registers the round with the new run. It returns at once with the round number and the run's ID; the run takes as long as the suite does, and get_climb shows the verdict once the backend has compared it. THIS STARTS AN EVAL RUN and consumes credits or provider keys. A change round needs `aim`, the key of the target the change should move; a `baseline` round runs the mock unchanged to measure noise. An iteration counts as failed unless MCPJam's own infrastructure lost it (a provider outage, a rate limit, running out of credits) or it was cancelled or skipped; a server error, a timeout and a model that ran out of context all count as failed. Refused for a stopped climb, for a change round before a baseline round has settled, while another round is running, and for a change round once 10 change rounds are kept or reverted (CLIMB_ROUND_LIMIT), since every extra round is another chance for noise to be kept.",
     readOnly: false,
     risk: "spend",
     permalink: noLink,
@@ -306,6 +308,15 @@ export function createSubmitClimbRoundOperation(
       }
       if (kind === "change" && !read.rounds.some((round) => round.kind === "baseline" && round.status === "settled")) {
         throw operationInputError("A change round needs a settled baseline round first. Run a round with kind `baseline` and wait for it to settle.");
+      }
+      // The platform refuses a change round past its limit, so its paid run would be cancelled unrecorded.
+      const decided = read.rounds.filter(
+        (round) => round.kind === "change" && (round.verdict === "kept" || round.verdict === "reverted")
+      ).length;
+      if (kind === "change" && decided >= DECIDED_CHANGE_ROUND_LIMIT) {
+        throw operationInputError(
+          `This climb has kept or reverted ${decided} change rounds, the most one climb takes: every extra round is another chance for noise to be kept. Stop it and hand over what it kept. To go on, build those changes into the server, rerun the suite, and start a new climb from that run.`
+        );
       }
 
       const baseline = await client.getEvalRun({ projectId: project.id, runId: climb.baselineRunId }, { signal });

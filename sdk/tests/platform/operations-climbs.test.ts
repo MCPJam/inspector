@@ -129,6 +129,41 @@ describe("climb operations", () => {
       `POST ${BASE}/climbs/climb-1/stop`,
     ]);
   });
+
+  it("get_climb carries the run's client and models, and a member's reason and time, as the platform answers them", async () => {
+    const runContext = { hostConfigId: "host-1", clientName: "Cursor", models: ["model-a"] };
+    const decided = {
+      climbId: "climb-1",
+      number: 1,
+      kind: "change",
+      mockServerId: "mock-1",
+      mockVersion: 2,
+      summary: "Clearer search description",
+      aimKey: "pass_rate",
+      runId: "run-1",
+      againstRunId: "run-0",
+      status: "settled",
+      verdict: "kept",
+      reasons: ["aim_did_not_move"],
+      moves: [],
+      decidedBy: "member",
+      decisionReason: "The finding cleared; the pass rate fell on the real tool's timeouts.",
+      decidedAt: 1_765_000_000_000,
+      createdAt: 1,
+      settledAt: 2,
+    };
+    const older = { ...CLIMB, id: "climb-0" };
+    const { client } = clientWith({
+      [`GET ${BASE}/climbs/climb-1`]: { climb: { ...CLIMB, runContext }, baseline: {}, rounds: [SETTLED_BASELINE, decided] },
+      [`GET ${BASE}/climbs`]: { climbs: [{ ...CLIMB, runContext }, older] },
+    });
+    const read = await run(getClimbOperation, { climb: "climb-1" }, client);
+    expect(read.climb.runContext).toEqual(runContext);
+    expect(read.rounds[1]).toEqual(decided);
+    // A climb from before the platform recorded them reads without them.
+    const listed = await run(listClimbsOperation, {}, client);
+    expect(listed.climbs.map((c) => c.runContext)).toEqual([runContext, undefined]);
+  });
 });
 
 describe("submit_climb_round", () => {
@@ -341,6 +376,26 @@ describe("submit_climb_round", () => {
     });
     expect(await fail(run(operation, input, client))).toContain("more iterations than a round can read");
     expect(launched).toEqual([]);
+  });
+
+  it("refuses a change round once 10 change rounds are kept or reverted, before starting any run", async () => {
+    const changes = (verdicts: string[]) =>
+      verdicts.map((verdict, i) => ({ number: i + 1, kind: "change", status: "settled", verdict }));
+    const nineDecided = Array.from({ length: 9 }, (_, i) => (i < 5 ? "reverted" : "kept"));
+    const { launched, operation } = launcher();
+    const full = clientWith({
+      ...baseRoutes({}, [SETTLED_BASELINE, ...changes([...nineDecided, "kept"])]),
+      [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
+    });
+    expect(await fail(run(operation, input, full.client))).toContain("kept or reverted 10 change rounds, the most one climb takes");
+    expect(launched).toEqual([]);
+    // A round left not decided is a retry, not one of the ten.
+    const retried = clientWith({
+      ...baseRoutes({}, [SETTLED_BASELINE, ...changes([...nineDecided, "not_decided"])]),
+      [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
+    });
+    await run(operation, input, retried.client);
+    expect(launched).toHaveLength(1);
   });
 
   it("refuses a baseline round while another round is running", async () => {
