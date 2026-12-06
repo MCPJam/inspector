@@ -110,7 +110,7 @@ type BackendStepToolPhase = {
 };
 
 /** Human-readable stored name for LLM spans (Raw JSON / exporters). */
-function formatRecordedLlmSpanName(modelId?: string): string {
+export function formatRecordedLlmSpanName(modelId?: string): string {
   const id = typeof modelId === "string" ? modelId.trim() : "";
   return id.length > 0 ? `${id} · response` : "LLM";
 }
@@ -122,7 +122,7 @@ function formatAiSdkStepSpanId(
   return `prompt-${promptIndex}-step-${stepNumber}`;
 }
 
-function formatBackendStepSpanId(
+export function formatBackendStepSpanId(
   promptIndex: number,
   stepIndex: number,
 ): string {

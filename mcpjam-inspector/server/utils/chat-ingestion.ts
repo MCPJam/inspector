@@ -355,6 +355,8 @@ export interface PersistedTurnTrace {
   eventAtTurn?: EventAtTurn;
   /** The App whose `ui/message` started this turn, carried the same way. */
   appMessageAtTurn?: AppMessageAtTurn;
+  /** How the turn ended, set only by the chat screen's engines (`mcpjam.turn.outcome`). */
+  outcome?: "completed" | "failed";
 }
 
 // Its own import-free module so `log-events.ts`, which the client typecheck
