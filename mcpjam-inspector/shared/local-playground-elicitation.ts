@@ -1,5 +1,6 @@
 export const LOCAL_PLAYGROUND_ELICITATION_DATA_PART_TYPE =
   "data-local-elicitation" as const;
+export const LOCAL_PLAYGROUND_MRTR_VERSION = 1;
 
 export type LocalPlaygroundElicitationOwner = {
   chatSessionId: string;
@@ -15,6 +16,7 @@ export type LocalPlaygroundElicitationEvent =
       serverId?: string;
       message: string;
       schema?: unknown;
+      origin?: "mrtr";
       timestamp: string;
     }
   | {

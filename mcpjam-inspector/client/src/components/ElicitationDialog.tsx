@@ -13,6 +13,7 @@ import {
 } from "@/shared/plugin-extensions/form-plan";
 import { PluginDescribedError } from "@/shared/plugin-operation";
 import { SchemaFormFieldControl } from "./schema-form/SchemaFormFieldControl";
+import { localDateTime, rfc3339, validLocalDateTime } from "./schema-form/date-time";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
 import { Badge } from "@mcpjam/design-system/badge";
@@ -42,6 +43,7 @@ interface ElicitationDialogProps {
     parameters?: Record<string, any>,
   ) => Promise<void>;
   loading?: boolean;
+  standardMrtr?: boolean;
   focusWorkspaceId?: string;
   canRestoreFocus?: () => boolean;
   /** Explicit trusted extension composition. Ordinary MCP forms retain their controller. */
@@ -72,6 +74,7 @@ export function ElicitationDialog({
   elicitationRequest,
   onResponse,
   loading = false,
+  standardMrtr = false,
   focusWorkspaceId,
   canRestoreFocus,
   pluginForm,
@@ -200,8 +203,20 @@ export function ElicitationDialog({
     // prototype, leaving Object.keys empty — the error would vanish and the
     // submit would go through unvalidated.
     const nextErrors: Record<string, string> = emptyFieldMap();
+    const submittedValues = Object.assign(emptyFieldMap(), values);
     for (const field of fields) {
-      const error = validateField(field, values[field.name]);
+      if (standardMrtr && field.format === "date-time") {
+        const value = values[field.name];
+        if (!validLocalDateTime(value)) {
+          nextErrors[field.name] = `${fieldLabel(field)} must be a valid date and time`;
+          continue;
+        }
+        submittedValues[field.name] =
+          typeof value === "string" && /([Zz]|[+-]\d{2}:\d{2})$/.test(value)
+            ? value
+            : rfc3339(value);
+      }
+      const error = validateField(field, submittedValues[field.name]);
       if (error) nextErrors[field.name] = error;
     }
 
@@ -212,7 +227,7 @@ export function ElicitationDialog({
     }
 
     setErrors(emptyFieldMap());
-    await onResponse(action, buildElicitationContent(fields, values));
+    await onResponse(action, buildElicitationContent(fields, submittedValues));
   };
 
   const actionsDisabled = loading || pluginPending || pluginAnswered;
@@ -267,6 +282,7 @@ export function ElicitationDialog({
                 field.title && field.title !== field.name,
               );
               const error = errors[field.name];
+              const dateTime = standardMrtr && field.format === "date-time";
               return (
                 <div key={field.name}>
                   <div className="flex items-start justify-between mb-2">
@@ -311,7 +327,9 @@ export function ElicitationDialog({
                     <SchemaFormFieldControl
                       field={field}
                       id={`elicitation-field-${field.name}`}
-                      value={values[field.name]}
+                      value={
+                        dateTime ? localDateTime(values[field.name]) : values[field.name]
+                      }
                       error={error}
                       disabled={loading}
                       onChange={(value) => updateFieldValue(field.name, value)}
