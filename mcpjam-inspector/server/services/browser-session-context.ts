@@ -128,7 +128,7 @@ export function boundFollowUpsForArtifact(
  *  existing `browserInteractionStep.action` enum (no closed-union change). An
  *  `assert` step has no verb — it captures/inspects state, so → `"screenshot"`,
  *  disambiguated by the `assertion` field on the recorded step. */
-function scriptedKindToAction(step: ScriptedStep): EvalTraceBrowserAction {
+export function scriptedKindToAction(step: ScriptedStep): EvalTraceBrowserAction {
   switch (step.kind) {
     case "click":
       return step.clickType === "double"
@@ -182,7 +182,7 @@ function appCallNote(step: ScriptedStep, res: ScriptedStepResult): string | unde
   return `${action} made no app tool call${wait}`;
 }
 
-function describeScriptedStep(step: ScriptedStep): string | undefined {
+export function describeScriptedStep(step: ScriptedStep): string | undefined {
   if (step.kind === "click" || step.kind === "type")
     return describeLocator(step.target);
   if (step.kind === "key") return `key=${step.key}`;
