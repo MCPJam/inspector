@@ -8,6 +8,7 @@ import {
 } from "@/shared/types";
 import type { CustomProvider, ModelSelection } from "@mcpjam/sdk/browser";
 import { HOSTED_MODE } from "@/lib/config";
+import { OUT_OF_CREDITS_LABEL } from "@/lib/credit-usage";
 import {
   ORG_KEYS_MODEL_REASON,
   ORG_POLICY_LOADING_REASON,
@@ -59,7 +60,7 @@ export function applyGuestModelLocks(
 }
 
 export const OUT_OF_CREDITS_MODEL_REASON =
-  "Out of MCPJam credits. View your organization's credit options or wait for your allowance to renew.";
+  `${OUT_OF_CREDITS_LABEL}. View your organization's credit options or wait for your allowance to renew.`;
 
 /**
  * Once the org/guest is out of MCPJam credits, MCPJam-provided ("free")
