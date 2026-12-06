@@ -400,6 +400,7 @@ export type RequestEventMap = {
    * nothing recorded it — which is how hosted turns went missing for months.
    * Its own event so the silent-drop class is measurable rather than inferred.
    */
+  "chat.partial_turn.persist": import("./log-events/partial-turn-persist.js").ChatPartialTurnPersistEvent;
   "chat.session.persist.skipped": {
     sourceType?: "scenario" | "direct" | "eval" | "swarm" | "event";
     // Kept through the inline union on `.failed`: catalog rules are per field name.

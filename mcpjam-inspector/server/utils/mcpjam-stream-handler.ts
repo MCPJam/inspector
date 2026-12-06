@@ -380,6 +380,9 @@ import {
 } from "./model-request-payload";
 import { guestIpForwardHeaders, hashGuestSpendIp } from "./guest-spend-ip.js";
 import { isAbortError } from "@/shared/abort-errors";
+import type { OpenStep } from "../services/chat-turn/partial-turn-spans.js";
+import { partialTurnTrace, type OnPartialTurn } from "../services/chat-turn/partial-turn-save.js";
+import { stampFailedSpans } from "../services/chat-turn/partial-turn-spans.js";
 import { serviceCredentialHeaders } from "../services/service-credential.js";
 
 const DEFAULT_MAX_STEPS = DEFAULT_TURN_MAX_STEPS;
@@ -1409,6 +1412,8 @@ export interface MCPJamHandlerOptions
     interruptedLease?: InterruptedTurnLease,
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
   onInterruptedSaveSkipped?: (requestId: string) => Promise<void> | void;
+  /** Chat screen only: saves a stopped or failed turn's trace alone, and labels a saved turn's outcome. */
+  onPartialTurn?: OnPartialTurn;
   onStreamComplete?: (turnResult?: TurnResult) => Promise<void> | void;
   /** Starts log delivery only after the harness's MCP route and owner scopes are fixed. */
   onHarnessMcpReady?: (scopeIds?: Record<string, string>) => void;
@@ -1692,6 +1697,10 @@ interface LiveTraceTurnContext {
   turnStartedAt: number;
   turnSpans: EvalTraceSpan[];
   turnUsage?: LiveChatTraceUsage;
+  /** The step in flight; its spans are pushed only once it ends. */
+  openStep?: OpenStep;
+  /** When a failure path closed its spans (turn-relative ms), and the cause. */
+  failure?: { atMs: number; errorType?: string };
 }
 
 interface StreamResult {
@@ -4058,6 +4067,10 @@ async function processOneStep(ctx: StepContext): Promise<{
   const beforeStepLength = messageHistory.length;
   const stepStartAbs = Date.now();
   let llmStartAbs = stepStartAbs;
+  const turnMs = (abs: number) => abs - traceTurn.turnStartedAt;
+  const openStep: OpenStep = { spanId: `eval-backend-prompt-${traceTurn.promptIndex}-step-${stepIndex}`,
+    promptIndex: traceTurn.promptIndex, stepIndex, startMs: turnMs(stepStartAbs), modelId, provider };
+  traceTurn.openStep = openStep;
   const prepared = await hostedContextCompaction.prepareHostedContextCompactionStep(ctx);
   const { result: preparedCompaction, messages: requestMessages, startIndex } = prepared;
   const providerSystemPrompt = normalizeSystemPromptForProvider(prepared.systemPrompt);
@@ -4375,6 +4388,7 @@ async function processOneStep(ctx: StepContext): Promise<{
     // 429 reason on its SSE error event instead of the generic
     // "Backend stream failed during iteration" fallback.
     const parsed = parseEngineErrorBody(res.status, errorText);
+    traceTurn.failure = { atMs: turnMs(failAbs), errorType: (parsed.code ?? String(res.status)).slice(0, 64) };
     // Site (1): no Error object exists here, so classify from the response
     // itself. A 5xx from our own backend is the hosted-502 class — capture it,
     // because nothing downstream of this point ever will. `parsed.code` is
@@ -4618,6 +4632,8 @@ async function processOneStep(ctx: StepContext): Promise<{
         ? Math.max(0, firstChunkAt - llmStartAbs)
         : undefined,
   };
+  openStep.llmStartMs = turnMs(llmStartAbs);
+  openStep.llm = { ...stepUsage, endMs: turnMs(llmEndAbs), finishReason: harnessSpanMeta.finishReason, cost: harnessSpanMeta.cost };
 
   // The tool map this step EXECUTES from: trace-wrapped, then gated to what the
   // step actually advertised. Shared by the pre-pause drain and the normal
@@ -5480,6 +5496,7 @@ export async function runChatEngineLoop(
     mrtrResume,
     scopeStepUpResume,
     onConversationComplete,
+    onPartialTurn,
     onStreamComplete,
     onStreamWriterReady,
     endpointPath,
@@ -5631,6 +5648,7 @@ export async function runChatEngineLoop(
   let steps = 0;
   let loopSettled = false;
   let aborted = false;
+  let stopAt: number | undefined;
   let stepFailed = false;
   let initialScopeToolCallId: string | undefined;
   let approvalToolCallIds: string[] = [];
@@ -5743,6 +5761,7 @@ export async function runChatEngineLoop(
       } else {
         abortListener = () => {
           aborted = true;
+          stopAt = Date.now();
         };
         abortSignal.addEventListener("abort", abortListener, { once: true });
       }
@@ -6217,6 +6236,7 @@ export async function runChatEngineLoop(
         const failAbs = Date.now();
         const errorText =
           error instanceof Error ? error.message : String(error);
+        traceTurn.failure = { atMs: failAbs - traceTurn.turnStartedAt, errorType: attachedFailureCode(error)?.slice(0, 64) };
         // A thrower that classified with the structured body in hand wins:
         // a mid-stream error chunk reaches here as an Error whose message is
         // a sentence, and re-describing it would throw away the guardrail
@@ -6337,15 +6357,24 @@ export async function runChatEngineLoop(
         hasToolResult: currentTurnHasToolResult,
         hasUncertainToolResult: currentTurnHasUncertainToolResult,
       });
-      // A handled failure has a settled trace and a failed disposition. An
-      // aborted stream has partial history and follows its cancellation path.
+      // The conversation is saved only for a run that ended normally, a failed
+      // step included. A stopped or thrown run is saved as a trace only, which
+      // writes no transcript, posts no usage and cannot resume or bill a turn,
+      // so Stop still ends upstream spending (inspector#2217).
       if (loopSettled && !aborted) {
+        const built = driver.buildPersistedTrace();
+        const failure = stepFailed && onPartialTurn ? traceTurn.failure : undefined;
         const trace: PersistedTurnTrace = {
-          ...driver.buildPersistedTrace(),
+          ...built,
           ...inspectorDiscoveryRunMetadata(progressivePlan?.runUnloadedToolCalls),
           requestPayloads: capRequestPayloadsForPersist(
             traceTurn.recordedRequestPayloads,
           ),
+          // Labels go only through the chat screen's hook: headless callers
+          // copy this trace into their own saves, which state no outcome.
+          ...(onPartialTurn ? { outcome: stepFailed ? "failed" : "completed" } : {}),
+          ...(failure ? { spans: stampFailedSpans({ spans: built.spans, failMs: failure.atMs,
+            errorType: failure.errorType ?? "_OTHER", stripMessageRanges: false }) } : {}),
         };
         capturedTurnTrace = trace;
         try {
@@ -6385,6 +6414,11 @@ export async function runChatEngineLoop(
             );
           }
         }
+      } else if (onPartialTurn && (aborted || stepFailed)) {
+        const partial = partialTurnTrace({ trace: driver.buildPersistedTrace(),
+          signalFired: abortSignal?.aborted === true, abortShaped: aborted, stopAt,
+          failure: traceTurn.failure, openSteps: traceTurn.openStep ? [traceTurn.openStep] : [] });
+        if (partial) await onPartialTurn(partial);
       }
     } finally {
       try {

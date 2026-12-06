@@ -1,3 +1,4 @@
+import type { OnPartialTurn } from "../services/chat-turn/partial-turn-save.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import { streamDirectChatWithLiveTrace } from "../services/chat-turn/direct-stream.js";
 import { buildLocalExecutionRecord, type LocalExecutionAttempt } from "./local-execution-record.js";
@@ -162,6 +163,8 @@ export interface OrgModelHandlerOptions {
     fullHistory: ModelMessage[],
     turnTrace: PersistedTurnTrace
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
+  /** Forwarded; see `MCPJamHandlerOptions.onPartialTurn`. */
+  onPartialTurn?: OnPartialTurn;
   onStreamComplete?: () => Promise<void> | void;
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
@@ -1019,6 +1022,7 @@ export async function handleHostedOrgChatModel(
       ? { historyPresentation: options.historyPresentation }
       : {}),
     onConversationComplete: options.onConversationComplete,
+    onPartialTurn: options.onPartialTurn,
     onStreamComplete: options.onStreamComplete,
     onStreamWriterReady: options.onStreamWriterReady,
     ...(options.eventAtTurn ? { eventAtTurn: options.eventAtTurn } : {}),
