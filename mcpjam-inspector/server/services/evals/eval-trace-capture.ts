@@ -8,6 +8,7 @@ import type { MockCallMark } from "../../../shared/mock-answer-span.js";
 import { withToolCallScope } from "./input-answers.js";
 import { exchangeSpan } from "../../../shared/eval-input-exchange.js";
 import { toolOrigin } from "@/shared/tool-origin";
+import { toolSkillSpanField } from "@/shared/tool-skill";
 import { toolConnectionAttribution } from "@/shared/mcp-tool-origin-metadata";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import { isCallToolResultError } from "@mcpjam/sdk";
@@ -86,6 +87,7 @@ export type AiSdkEvalTraceContext = {
       serverId?: string;
       toolOrigin?: EvalTraceSpan["toolOrigin"];
       promptIndex: number;
+      skill?: EvalTraceSpan["skill"];
       /** Sent to the server; a failed turn's span still carries it. */
       traceparent?: string;
     }
@@ -302,6 +304,8 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           serverId,
           toolOrigin: origin,
           promptIndex: resolvedPromptIndex,
+          // A turn that fails mid-call still names the skill it was loading.
+          ...toolSkillSpanField(raw, input),
           ...(sent.traceparent ? { traceparent: sent.traceparent } : {}),
         });
         let success = true;
@@ -648,6 +652,7 @@ export function finalizeAiSdkTraceOnFailure(
       toolName: t.toolName,
       serverId: t.serverId,
       toolOrigin: t.toolOrigin,
+      skill: t.skill,
       status: "error",
       ...(t.traceparent ? { traceparent: t.traceparent } : {}),
       ...createOffsetInterval(runStartedAt, t.startAt, failAt),
