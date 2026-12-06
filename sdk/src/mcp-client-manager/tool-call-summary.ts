@@ -1,13 +1,18 @@
 /**
  * What one tool call cost: how long a server's question waited on a person,
- * how many `tools/call` requests it took and, when the server answered with a
- * task, which task and its status. The manager meters each call it makes
+ * how many `tools/call` requests it took, the access-token refreshes it
+ * waited on and, when the server answered with a task, which task and its
+ * status. The manager meters each call it makes
  * through a tool closure, keeps the totals by tool call id, and a tool span
  * reads them through the tool's `_mcpCallFacts` ({@link toolCallSpanFields}).
  */
 
-import type { McpCallSpanFields } from "@mcpjam/evaluators/internal/eval-reporting-types";
+import type {
+  AuthRefreshSpanField,
+  McpCallSpanFields,
+} from "@mcpjam/evaluators/internal/eval-reporting-types";
 import type { CallToolResult } from "@modelcontextprotocol/client";
+import { isDeclinedRefresh } from "./auth-provider-recovery.js";
 import { mcpSessionHash } from "./mcp-call-target.js";
 import {
   readToolTaskSeamMeta,
@@ -20,11 +25,13 @@ export interface ToolCallSummary {
   userWaitMs?: number;
   /** The raw id never leaves the process: spans get its hash. */
   task?: { id: string; status?: string };
+  /** Absent when the call waited on no access-token refresh. */
+  authRefresh?: AuthRefreshSpanField;
 }
 
 export type ToolCallSummarySpanFields = Pick<
   McpCallSpanFields,
-  "userWaitMs" | "mcpRequestCount" | "taskIdHash" | "taskStatus"
+  "userWaitMs" | "mcpRequestCount" | "taskIdHash" | "taskStatus" | "authRefresh"
 >;
 
 type TaskStatus = NonNullable<McpCallSpanFields["taskStatus"]>;
@@ -50,6 +57,7 @@ const LEDGER_CAP = 500;
 export class ToolCallMeter {
   private requestCount = 0;
   private readonly waits: Array<[number, number]> = [];
+  private refreshes?: AuthRefreshSpanField;
   /** Closers for open waits and open requests, run by `end()`. */
   private readonly open = new Set<() => void>();
   private ended = false;
@@ -80,6 +88,43 @@ export class ToolCallMeter {
       signal?.removeEventListener("abort", close);
       close();
     }
+  }
+
+  /**
+   * Times one access-token refresh the call waited on and passes its outcome
+   * through. `false` (no refresh ran) and a declined refresh record nothing.
+   * A rejection records `failed`, unless `signal` aborted: a refresh pending
+   * when the call stopped, or when `end()` runs, records its time so far.
+   */
+  async timeAuthRefresh(
+    refresh: Promise<boolean>,
+    signal: AbortSignal
+  ): Promise<boolean> {
+    const started = Date.now();
+    let outcome: "pending" | "failed" | "none" = "pending";
+    const close = this.whileOpen((at) => {
+      if (outcome !== "none") this.addRefresh(at - started, outcome);
+    });
+    try {
+      const refreshed = await refresh;
+      if (!refreshed) outcome = "none";
+      return refreshed;
+    } catch (error) {
+      if (isDeclinedRefresh(error)) outcome = "none";
+      else if (!signal.aborted) outcome = "failed";
+      throw error;
+    } finally {
+      close();
+    }
+  }
+
+  private addRefresh(ms: number, outcome: "pending" | "failed"): void {
+    const { count = 0, ms: total = 0, failed } = this.refreshes ?? {};
+    this.refreshes = {
+      count: count + 1,
+      ms: total + Math.max(0, ms),
+      ...(failed || outcome === "failed" ? { failed: true as const } : {}),
+    };
   }
 
   /**
@@ -114,7 +159,11 @@ export class ToolCallMeter {
   }
 
   summary(): Omit<ToolCallSummary, "task"> {
-    if (this.waits.length === 0) return { requestCount: this.requestCount };
+    const refreshes = this.refreshes
+      ? { authRefresh: { ...this.refreshes } }
+      : {};
+    if (this.waits.length === 0)
+      return { requestCount: this.requestCount, ...refreshes };
     const sorted = [...this.waits].sort((a, b) => a[0] - b[0]);
     let total = 0;
     let [start, end] = sorted[0]!;
@@ -127,7 +176,7 @@ export class ToolCallMeter {
       }
     }
     total += end - start;
-    return { requestCount: this.requestCount, userWaitMs: total };
+    return { requestCount: this.requestCount, userWaitMs: total, ...refreshes };
   }
 }
 
@@ -319,6 +368,7 @@ export function toolCallSpanFields(
       Math.max(0, Date.now() - startedAt)
     );
   }
+  if (summary.authRefresh) fields.authRefresh = { ...summary.authRefresh };
   if (summary.task) {
     fields.taskIdHash = mcpSessionHash(summary.task.id);
     if (isTaskStatus(summary.task.status))

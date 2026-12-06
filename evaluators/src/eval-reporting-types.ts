@@ -18,6 +18,16 @@ export type EvalTraceSpanStatus = "ok" | "error";
  * `convex/lib/mcpCallSpanFields.ts`, and a mirror pin keeps the names equal.
  * A field for MCP calls is added here, one member, and nowhere else.
  */
+/** The access-token refreshes one tool call waited on. */
+export type AuthRefreshSpanField = {
+  /** Refreshes the call waited on, 1 or more. */
+  count: number;
+  /** Their total time in ms: the wait for the token, not the call sent again. */
+  ms: number;
+  /** At least one refresh produced no token. Never written `false`. */
+  failed?: true;
+};
+
 export type McpCallSpanFields = {
   /** The failure cause: a JSON-RPC code, an HTTP status or a named value. */
   errorType?: string;
@@ -56,6 +66,11 @@ export type McpCallSpanFields = {
     | "failed"
     | "cancelled"
     | "expired";
+  /**
+   * The token refreshes this call waited on. Absent does not mean no refresh
+   * happened: some are never tied to a call (the backend's conventions doc).
+   */
+  authRefresh?: AuthRefreshSpanField;
 };
 
 export type EvalTraceSpanInput = {

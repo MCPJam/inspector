@@ -2,7 +2,10 @@ import { requireCompleteDiscovery } from "../discovery-result.js";
 import { validBetaHttpEventTypes, withEventsBetaRouting } from "./events-beta-routing.js";
 import { readServerEventTypes } from "../server-list-reads.js";
 import { guardToolResponseStreams } from "./tool-response-stream.js";
-import { runOperationWithAuthRecovery } from "./auth-provider-recovery.js";
+import {
+  declineIfGiven,
+  runOperationWithAuthRecovery,
+} from "./auth-provider-recovery.js";
 import {
   isolateAuthChallenge,
   matchingRecordedChallenge,
@@ -1887,7 +1890,7 @@ export class MCPClientManager {
       request.request,
       retryPolicy,
       operation,
-      { authChallengeOperation: toolOperation }
+      { authChallengeOperation: toolOperation, meter: request.meter }
     );
   }
 
@@ -5302,6 +5305,8 @@ export class MCPClientManager {
             "tools/call",
             callParams.name
           ),
+          // Each leg retries on its own, so a later leg's refresh counts too.
+          meter: request.meter,
         }
       );
 
@@ -5943,6 +5948,8 @@ export class MCPClientManager {
       authChallengeIsolated?: boolean;
       resetConnectionOnRetry?: boolean;
       authChallengeOperation?: string;
+      /** The tool call this operation belongs to: its refreshes are timed. */
+      meter?: ToolCallMeter;
     } = {}
   ): Promise<T> {
     const serverConfig = this.registeredServers.get(serverId)?.config;
@@ -6012,8 +6019,16 @@ export class MCPClientManager {
           ),
         reset: () =>
           this.destroyLiveState(serverId, { abortRetryOperations: false }),
-        refresh: (error) =>
-          this.refreshAccessTokenAfterUnauthorized(serverId, error, signal),
+        refresh: (error) => {
+          const refreshed = this.refreshAccessTokenAfterUnauthorized(
+            serverId,
+            error,
+            signal
+          );
+          return config.meter
+            ? config.meter.timeAuthRefresh(refreshed, signal)
+            : refreshed;
+        },
       });
     } finally {
       cleanup();
@@ -6047,7 +6062,10 @@ export class MCPClientManager {
     let refreshPromise = this.unauthorizedRefreshInFlight.get(serverId);
     if (!refreshPromise) {
       refreshPromise = (async () => {
-        const result = await onUnauthorized({ serverId, error });
+        // Marked here, once, so calls that joined this refresh see it too.
+        const result = await Promise.resolve(
+          onUnauthorized({ serverId, error })
+        ).catch(declineIfGiven(error));
         onReplacement?.(result?.onRetryRejected);
         const accessToken = result?.accessToken?.trim();
         if (!accessToken) {
