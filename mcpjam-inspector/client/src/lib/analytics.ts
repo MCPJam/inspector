@@ -17,6 +17,24 @@ function usesOrganizationGroupOnly(event: ClientAnalyticsEventName): boolean {
   );
 }
 
+let signedInOrganizationId: string | null = null;
+
+/**
+ * The organization a signed-in member is working in, attached to every
+ * event as PostHog's `organization` group. Guests get none: the hook feeding
+ * this passes null until Convex confirms a member, so a guest bearer never
+ * groups into an organization.
+ */
+export function setAnalyticsOrganizationGroup(
+  organizationId: string | null,
+): void {
+  signedInOrganizationId = organizationId || null;
+}
+
+export function getAnalyticsOrganizationGroup(): string | null {
+  return signedInOrganizationId;
+}
+
 function isForbiddenBillingProperty(name: string): boolean {
   const normalized = name.toLowerCase();
   return (
@@ -56,10 +74,17 @@ function isForbiddenBillingProperty(name: string): boolean {
  * of copying it onto every event payload.
  * The client also honors VITE_DISABLE_POSTHOG_LOCAL via
  * opt_out_capturing_by_default — no disabled-state branching needed here.
+ *
+ * `organizationId` defaults to the organization in view when the event is
+ * sent. An event that reports on something begun earlier passes the
+ * organization captured then, so a switch in between doesn't regroup it.
+ * That organization also replaces the registered `organization_id`
+ * super-property, so the event's group and property agree.
  */
 export function track(
   event: ClientAnalyticsEventName,
   props: Record<string, unknown> & { location?: string } = {},
+  organizationId?: string | null,
 ): void {
   // Drop platform/environment from the caller's props rather than relying
   // on spread order alone: standardEventProps() OMITS `environment` when
@@ -84,6 +109,13 @@ export function track(
       suppliedOrganizationId.length > 0
         ? suppliedOrganizationId
         : undefined;
+    // Billing events name the organization they are about, which can differ
+    // from the one in view; they never fall back to it.
+    const groupOrganizationId = organizationGroupOnlyEvent
+      ? billingOrganizationId
+      : ((organizationId === undefined
+          ? signedInOrganizationId
+          : organizationId) ?? undefined);
     const eventProperties = organizationGroupOnlyEvent
       ? Object.fromEntries(
           Object.entries(rest).filter(
@@ -97,17 +129,12 @@ export function track(
       // Keep the raw id in PostHog's native organization group only. An
       // explicit null prevents the registered super-property from duplicating
       // it into every billing event's ordinary property bag.
-      ...(organizationGroupOnlyEvent
-        ? {
-            organization_id: null,
-            ...(billingOrganizationId
-              ? {
-                  $groups: {
-                    organization: billingOrganizationId,
-                  },
-                }
-              : {}),
-          }
+      ...(organizationGroupOnlyEvent ? { organization_id: null } : {}),
+      ...(!organizationGroupOnlyEvent && organizationId !== undefined
+        ? { organization_id: organizationId }
+        : {}),
+      ...(groupOrganizationId
+        ? { $groups: { organization: groupOrganizationId } }
         : {}),
     });
   } catch (error) {
