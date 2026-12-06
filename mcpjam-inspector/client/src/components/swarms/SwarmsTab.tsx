@@ -1286,6 +1286,7 @@ function RunSessionsView({
         targets={runSessions.targets}
         sessionsPerTarget={runSessions.sessionsPerTarget}
         sessions={runSessions.sessions}
+        attempts={run.attempts}
         hostSummaries={runSessions.hostSummaries}
         stream={stream}
         runStatus={String(runStatus)}

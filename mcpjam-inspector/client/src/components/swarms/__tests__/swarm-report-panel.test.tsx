@@ -11,7 +11,7 @@ import {
   deriveSwarmSessionVerdict,
 } from "@mcpjam/sdk/contract";
 import { SwarmReportPanel, SwarmSessionReport } from "../swarm-report-panel";
-import { lifecycleChip, verdictBadge } from "../swarm-verdict-presentation";
+import { lifecycleChip, sessionStatusPresentation, verdictBadge } from "../swarm-verdict-presentation";
 const verdict = (passed: boolean) =>
   deriveSwarmSessionVerdict({
     attempt: { status: "failed" },
@@ -30,7 +30,7 @@ describe("swarm reporting presentation", () => {
 
   it("renders a passed goal independently from interrupted execution", () => {
     const v = verdict(true);
-    expect(lifecycleChip(v.lifecycle).label).toBe("Broke");
+    expect(lifecycleChip(v.lifecycle).label).toBe("Execution failed");
     expect(verdictBadge(v).label).toBe("Passed");
   });
   it("shows execution coverage without claiming an ungraded run never ran", () => {
@@ -115,9 +115,7 @@ it("keeps completed ungraded and broken passed create-flow cells distinct", () =
     });
     expect(view.outcome).toBe(v.lifecycle === "broke" ? "failed" : "succeeded");
     expect(view.verdict).toBe(v);
-    expect(view.headline).toMatch(
-      v.lifecycle === "broke" ? /^Broke:/ : /^Run completed:/,
-    );
+    expect(view.headline).toBe("Find it");
   }
   expect(verdictBadge().label).toBe("Unknown");
 });
@@ -130,20 +128,24 @@ it("does not print goal result or the value chain on the session report", () => 
   );
   expect(screen.queryByText(/Goal result/)).not.toBeInTheDocument();
   expect(screen.queryByText(/User value chain/)).not.toBeInTheDocument();
-  expect(screen.getByText("Execution: Broke")).toBeInTheDocument();
+  expect(screen.getByText("Execution failed")).toBeInTheDocument();
 });
 
-it("colors a session chip by goal result, not execution", () => {
+it("shows terminal attempt status alongside any recorded goal result", () => {
   const passedBroke = verdict(true);
   expect(
     sessionChipTone({ outcome: "failed", verdict: passedBroke }),
-  ).toContain("border-success");
+  ).toContain("border-destructive");
   expect(
     sessionChipTone({
       outcome: "succeeded",
       verdict: { ...verdict(false), lifecycle: "ran", verdict: "failed" },
     }),
-  ).toContain("border-destructive");
+  ).toContain("border-success");
+  expect(sessionStatusPresentation("failed", passedBroke).label)
+    .toBe("Execution failed · Goal met");
+  expect(sessionStatusPresentation("rate_limited").label)
+    .toBe("Rate limited · Not graded");
   expect(sessionChipTone({ outcome: "running" })).toContain("border-primary");
   expect(sessionGoalResultAttr(passedBroke)).toBe("passed");
   expect(sessionGoalResultAttr()).toBe("unknown");

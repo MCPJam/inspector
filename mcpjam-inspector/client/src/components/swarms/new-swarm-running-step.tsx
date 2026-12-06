@@ -5,9 +5,8 @@ import { SWARM_INSUFFICIENT_CREDITS_COPY } from "@/lib/credit-limit-copy";
  * Running step of the New swarm create flow.
  *
  * One row per launched goal, one column per client. Each cell is the persona
- * avatar plus a status line (`Running: {goal}` / `Run completed: …`). Cell
- * state prefers the live SSE stream so the grid updates before Convex session
- * rows land.
+ * avatar, goal, and attempt status. The live stream supplies updates until
+ * Convex records the terminal attempt.
  *
  * Click a session chip to watch its live stream in the right pane
  * (`SwarmLiveStreamPane` — same Trace / Chat / Raw surface as Personas).
@@ -20,6 +19,11 @@ import { SWARM_INSUFFICIENT_CREDITS_COPY } from "@/lib/credit-limit-copy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
+import { Clock3 } from "lucide-react";
+import {
+  isCanceledSwarmAttempt,
+  sessionStatusPresentation,
+} from "./swarm-verdict-presentation";
 import { toast } from "@/lib/toast";
 import { isCreditExhaustion } from "@/shared/credit-exhaustion";
 import {
@@ -88,7 +92,7 @@ export type SwarmLaunchedRun = {
   avatarShape?: number;
   avatarPalette?: number;
   label: string;
-  /** Goal name shown on each cell (`Running: {goal}`). Falls back to `label`. */
+  /** Goal name shown on each cell. Falls back to `label`. */
   goalLabel?: string;
 };
 
@@ -132,6 +136,7 @@ type CellView = {
   outcome: SwarmMatrixCellOutcome | "queued";
   headline: string;
   verdict?: JourneySessionRow["verdict"];
+  errorCode?: string | null;
 };
 
 type SessionSlot = {
@@ -167,50 +172,14 @@ export function swarmRunningTitle(args: {
   allTerminal: boolean;
   succeeded: number;
   rateLimited: number;
-  done: number;
-  total: number;
   /** This viewer pressed Stop run and the wave has settled. */
   stopped?: boolean;
 }): string {
-  // Progress count while anything ran; succeeded-count when the wave produced
-  // no session — "failed 15 of 15" would count refusals as sessions.
-  const shown =
-    !args.allTerminal || args.succeeded > 0 ? args.done : args.succeeded;
-  const count = args.total > 0 ? ` ${shown} of ${args.total} sessions` : "";
-  if (!args.allTerminal) return `Swarm running${count}`;
-  if (args.stopped) return `Swarm stopped${count}`;
-  if (args.succeeded > 0) return `Swarm finished${count}`;
-  if (args.rateLimited > 0) return `Swarm could not run${count}`;
-  return `Swarm failed${count}`;
-}
-
-export function swarmCellHeadline(args: {
-  outcome: CellView["outcome"];
-  primary: string;
-  goal: string;
-}): string {
-  const goal = args.goal.trim() || "session";
-  if (args.outcome === "queued" || args.outcome === "pending") {
-    return `Pending: ${goal}`;
-  }
-  if (args.outcome === "running") {
-    return `Running: ${goal}`;
-  }
-  if (args.outcome === "succeeded") {
-    const checks = args.primary.match(/^(\d+)\/(\d+) pass$/);
-    return checks && Number(checks[1]) > 0 && checks[1] === checks[2]
-      ? "Run completed: All evaluators passed"
-      : `Run completed: ${goal}`;
-  }
-  if (args.outcome === "rate_limited") {
-    return /\d+\/\d+ pass/.test(args.primary)
-      ? "Run completed: Goal completion had mixed results"
-      : "Execution limited";
-  }
-  if (args.outcome === "failed") {
-    return `Broke: ${goal}`;
-  }
-  return goal;
+  if (!args.allTerminal) return "Swarm running";
+  if (args.stopped) return "Swarm stopped";
+  if (args.succeeded > 0) return "Swarm finished";
+  if (args.rateLimited > 0) return "Swarm could not run";
+  return "Swarm failed";
 }
 
 function avatarState(
@@ -458,23 +427,12 @@ function executionFingerprint(execution: unknown): string {
   return execution === undefined ? "" : JSON.stringify(execution);
 }
 
-/**
- * Goal result owns the chip fill; the headline describes execution.
- */
 export function sessionChipTone(args: {
   outcome: CellView["outcome"];
   verdict?: JourneySessionRow["verdict"];
 }): string {
-  const goal = args.verdict?.verdict;
-  if (goal === "passed") return "border-success/40 bg-success/10";
-  if (goal === "failed") return "border-destructive/40 bg-destructive/10";
-  if (goal === "inconclusive") return "border-warning/40 bg-warning/10";
-  if (
-    args.verdict &&
-    (args.verdict.grading.state === "queued" ||
-      args.verdict.grading.state === "running")
-  ) {
-    return "border-pending/40 bg-pending/10";
+  if (args.verdict?.lifecycle === "withdrawn") {
+    return "border-border/50 bg-muted/15";
   }
   switch (args.outcome) {
     case "running":
@@ -484,6 +442,8 @@ export function sessionChipTone(args: {
       return "border-warning/40 bg-warning/10";
     case "failed":
       return "border-destructive/40 bg-destructive/10";
+    case "succeeded":
+      return "border-success/40 bg-success/10";
     default:
       return "border-border/50 bg-muted/15";
   }
@@ -499,109 +459,23 @@ export function slotView(args: {
   liveStatus?: SwarmCellLiveStatus;
   session: JourneySessionRow | null;
   attempt?: SwarmAttemptOutcome | null;
+  liveErrorCode?: string;
   runStatus: string;
   goal: string;
 }): CellView {
-  const { liveStatus, session, attempt, runStatus, goal } = args;
+  const { liveStatus, session, attempt, liveErrorCode, runStatus, goal } = args;
   const outcome = resolveSwarmCellOutcome({
     liveStatus,
     session,
     attempt,
     runStatus,
   });
-
-  if (session?.verdict) {
-    const verdict = session.verdict;
-    const execution = {
-      pending: "pending",
-      running: "running",
-      ran: "succeeded",
-      broke: "failed",
-      limited: "rate_limited",
-      withdrawn: "failed",
-    } as const;
-    const mapped = execution[verdict.lifecycle];
-    return {
-      outcome: mapped,
-      headline: swarmCellHeadline({
-        outcome: mapped,
-        primary: mapped,
-        goal,
-      }),
-      verdict,
-    };
-  }
-
-  if (outcome === "running") {
-    return {
-      outcome: "running",
-      headline: swarmCellHeadline({
-        outcome: "running",
-        primary: "running",
-        goal,
-      }),
-    };
-  }
-  if (outcome === "pending" && runStatus === "running") {
-    return {
-      outcome: "queued",
-      headline: swarmCellHeadline({
-        outcome: "queued",
-        primary: "queued",
-        goal,
-      }),
-    };
-  }
-  if (outcome === "pending") {
-    return {
-      outcome: "pending",
-      headline: swarmCellHeadline({
-        outcome: "pending",
-        primary: "…",
-        goal,
-      }),
-    };
-  }
-
-  // Execution refusal remains distinct from a measured goal result.
-  if (outcome === "rate_limited") {
-    return {
-      outcome: "rate_limited",
-      headline: swarmCellHeadline({
-        outcome: "rate_limited",
-        primary: "limited",
-        goal,
-      }),
-    };
-  }
-  if (outcome === "failed" && (session?.messageCount ?? 0) === 0) {
-    return {
-      outcome: "failed",
-      headline: swarmCellHeadline({
-        outcome: "failed",
-        primary: "failed",
-        goal,
-      }),
-    };
-  }
-
-  if (outcome === "failed") {
-    return {
-      outcome: "failed",
-      headline: swarmCellHeadline({
-        outcome: "failed",
-        primary: "failed",
-        goal,
-      }),
-    };
-  }
   return {
-    outcome: "succeeded",
-    headline: swarmCellHeadline({
-      outcome: "succeeded",
-      primary: "done",
-      goal,
-    }),
+    outcome:
+      outcome === "pending" && runStatus === "running" ? "queued" : outcome,
+    headline: goal.trim() || "session",
+    verdict: session?.verdict,
+    errorCode: attempt?.errorCode ?? liveErrorCode,
   };
 }
 
@@ -682,6 +556,7 @@ function collectSessionSlots(args: {
         liveStatus: live,
         session,
         attempt,
+        liveErrorCode: fromEnvelope?.errorCode,
         runStatus: snap.status,
         goal,
       }),
@@ -1010,6 +885,13 @@ export function NewSwarmRunningStep({
   const cancellationRequested =
     runs.some((run) => stoppedRunIds.includes(run.runId)) ||
     Object.values(snapshots).some((run) => run?.cancelRequested);
+  const canceledAttempts = Object.values(snapshots).reduce(
+    (count, run) =>
+      count +
+      run.attempts.filter((attempt) => isCanceledSwarmAttempt(attempt.errorCode))
+        .length,
+    0,
+  );
   const uncanceledSnapshots = Object.entries(snapshots).filter(
     ([runId, run]) => !run.cancelRequested && !stoppedRunIds.includes(runId),
   );
@@ -1384,7 +1266,7 @@ export function NewSwarmRunningStep({
       >
         {showIntro ? (
           <div className="flex flex-wrap items-start gap-3">
-            <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
               {chrome === "wizard" ? (
                 <div className="flex items-start gap-2">
                   <h2
@@ -1399,8 +1281,6 @@ export function NewSwarmRunningStep({
                           allTerminal,
                           succeeded,
                           rateLimited,
-                          done,
-                          total,
                           stopped: cancellationRequested && !uncanceledIssues,
                         })}
                   </h2>
@@ -1475,9 +1355,16 @@ export function NewSwarmRunningStep({
                   launch the swarm again to include it.
                 </p>
               ) : null}
+              {canceledAttempts > 0 && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {canceledAttempts === 1
+                    ? "1 attempt canceled."
+                    : `${canceledAttempts} attempts canceled.`}
+                </p>
+              )}
               {providerRateLimit ? (
                 <div
-                  className="rounded-md border border-warning bg-warning/20 px-3 py-2 text-sm text-warning-foreground"
+                  className="mb-2 rounded-md border border-warning bg-warning/20 px-3 py-2 text-sm text-warning-foreground"
                   data-testid="new-swarm-running-rate-limit"
                   role="status"
                 >
@@ -1488,9 +1375,9 @@ export function NewSwarmRunningStep({
                   </p>
                   <p className="mt-0.5">
                     {providerRateLimit.count === 1
-                      ? "1 session stopped."
-                      : `${providerRateLimit.count} sessions stopped.`}{" "}
-                    Retry again later or switch models.
+                      ? "1 attempt stopped."
+                      : `${providerRateLimit.count} attempts stopped.`}{" "}
+                    Retry later or switch models.
                   </p>
                 </div>
               ) : null}
@@ -1668,6 +1555,7 @@ export function NewSwarmRunningStep({
                           aria-valuenow={Math.round(progress * 100)}
                           aria-valuemin={0}
                           aria-valuemax={100}
+                          aria-valuetext={`${done} of ${total} attempts finished`}
                           data-testid="new-swarm-running-progress"
                         >
                           <div
@@ -1676,6 +1564,7 @@ export function NewSwarmRunningStep({
                           />
                         </div>
                         <span className="shrink-0 text-xs text-foreground">
+                          {total > 0 && `${done} of ${total} attempts finished · `}
                           {`${Math.round(progress * 100)}%`}
                         </span>
                       </>
@@ -1774,11 +1663,11 @@ export function NewSwarmRunningStep({
                                   state="running"
                                 />
                                 <p className="min-w-0 flex-1 text-xs font-semibold leading-tight text-foreground">
-                                  {swarmCellHeadline({
-                                    outcome: "queued",
-                                    primary: "queued",
-                                    goal,
-                                  })}
+                                  {goal}
+                                  <span className="flex items-center gap-1 font-normal text-muted-foreground">
+                                    <Clock3 className="size-3" aria-hidden />
+                                    Pending
+                                  </span>
                                 </p>
                               </div>
                             ) : (
@@ -1787,10 +1676,12 @@ export function NewSwarmRunningStep({
                                   const selected =
                                     selection?.chatSessionId ===
                                     slot.chatSessionId;
-                                  const goalFailure =
-                                    slot.view.verdict?.verdict === "failed"
-                                      ? "Goal failed"
-                                      : null;
+                                  const { label: status, Icon } =
+                                    sessionStatusPresentation(
+                                      slot.view.outcome,
+                                      slot.view.verdict,
+                                      slot.view.errorCode,
+                                    );
                                   return (
                                     <button
                                       key={slot.chatSessionId}
@@ -1805,7 +1696,7 @@ export function NewSwarmRunningStep({
                                         run.personaName
                                       } on ${column.label} session ${
                                         slot.sessionIndex + 1
-                                      }${goalFailure ? `. ${goalFailure}` : ""}`}
+                                      }. ${status}`}
                                       onClick={() =>
                                         setSelection({
                                           runId: slot.runId,
@@ -1836,11 +1727,10 @@ export function NewSwarmRunningStep({
                                       />
                                       <p className="min-w-0 flex-1 text-xs font-semibold leading-tight text-foreground">
                                         {slot.view.headline}
-                                        {goalFailure && (
-                                          <span className="block font-normal">
-                                            {goalFailure}
-                                          </span>
-                                        )}
+                                        <span className="mt-0.5 flex items-center gap-1 font-normal text-muted-foreground">
+                                          <Icon className="size-3 shrink-0" aria-hidden />
+                                          {status}
+                                        </span>
                                       </p>
                                     </button>
                                   );

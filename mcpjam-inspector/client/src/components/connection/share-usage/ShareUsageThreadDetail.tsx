@@ -75,6 +75,10 @@ import {
   SwarmSessionNotRun,
   threadNeverRan,
 } from "@/components/swarms/swarm-session-not-run";
+import {
+  isCanceledSwarmAttempt,
+  sessionStatusPresentation,
+} from "@/components/swarms/swarm-verdict-presentation";
 import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
 import {
   ProjectLinkRowActions,
@@ -856,6 +860,24 @@ export function ShareUsageThreadDetail({
       </Button>
     );
 
+  const canceled =
+    thread.sourceType === "swarm" &&
+    isCanceledSwarmAttempt(thread.runAttemptErrorCode);
+  const { label: canceledLabel, Icon: CanceledIcon } = sessionStatusPresentation(
+    "failed",
+    undefined,
+    thread.runAttemptErrorCode,
+  );
+  const canceledStatus = canceled && (
+    <p
+      role="status"
+      className="flex shrink-0 items-center gap-1.5 px-4 pt-2 text-xs text-muted-foreground"
+    >
+      <CanceledIcon className="size-3.5" aria-hidden />
+      {canceledLabel}
+    </p>
+  );
+
   if (!adaptedTrace || adaptedTrace.messages.length === 0) {
     // A swarm session with no persisted transcript (a failed or empty attempt)
     // must still expose the on-demand judge entry point — the verdict grades
@@ -871,7 +893,7 @@ export function ShareUsageThreadDetail({
       // then there is nothing to judge or promote, and "may not have run" is a
       // guess about something the attempt row already knows. Say it never
       // ran, and why.
-      if (thread.runAttemptStatus && threadNeverRan(thread)) {
+      if (!canceled && thread.runAttemptStatus && threadNeverRan(thread)) {
         return (
           <div className="flex h-full flex-col">
             {actionMenuPortal}
@@ -891,13 +913,17 @@ export function ShareUsageThreadDetail({
         <div className="flex h-full flex-col">
           {actionMenuPortal}
           {header}
-          <SwarmJudgeSection
-            threadId={threadId}
-            goalScore={thread.goalScore}
-            automatic={automaticJudge}
-          />
+          {canceledStatus || (
+            <SwarmJudgeSection
+              threadId={threadId}
+              goalScore={thread.goalScore}
+              automatic={automaticJudge}
+            />
+          )}
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
-            <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
+            {!canceled && (
+              <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
+            )}
             {/* This branch omits the disabled promote button and its hover
                 reason — and an empty transcript is
                 USUALLY a run that died before it said anything, which is the
@@ -1002,7 +1028,9 @@ export function ShareUsageThreadDetail({
         </SessionDetailHeader>
       )}
 
-      {thread.sourceType === "swarm" &&
+      {canceledStatus}
+      {!canceled &&
+      thread.sourceType === "swarm" &&
       thread.runAttemptStatus === "failed" &&
       !threadNeverRan(thread) ? (
         <SwarmSessionAttemptFailure
@@ -1013,7 +1041,7 @@ export function ShareUsageThreadDetail({
       ) : null}
       {/* Swarm-only: render before the first score exists so deployments with
           automatic judging disabled still expose the on-demand entry point. */}
-      {thread.sourceType === "swarm" ? (
+      {!canceled && thread.sourceType === "swarm" ? (
         <SwarmJudgeSection
           threadId={threadId}
           goalScore={thread.goalScore}

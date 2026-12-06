@@ -834,7 +834,7 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
 
     const summary = await screen.findByTestId("new-swarm-running-rate-limit");
     expect(summary).toHaveTextContent("Anthropic rate-limited this key.");
-    expect(summary).toHaveTextContent("1 session stopped.");
+    expect(summary).toHaveTextContent("1 attempt stopped.");
     expect(summary.className).toContain("warning");
   });
 
@@ -926,7 +926,7 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     expect(summary).toHaveTextContent(
       "Your providers rate-limited these keys.",
     );
-    expect(summary).toHaveTextContent("2 sessions stopped.");
+    expect(summary).toHaveTextContent("2 attempts stopped.");
     expect(summary).not.toHaveTextContent(/Anthropic|OpenAI/);
   });
 

@@ -1,4 +1,3 @@
-import { swarmVerdictLabel } from "@mcpjam/sdk/contract";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import type { SwarmSessionVerdict } from "@mcpjam/sdk/contract";
 import { useEffect, useMemo, useState } from "react";
@@ -12,10 +11,14 @@ import { AlertTriangle, Info, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   swarmAttemptChatSessionId,
+  type JourneyRunAttempt,
   type JourneySessionRow,
-  type SessionGoalScore,
 } from "@/lib/swarm-api";
 import { TraceViewer } from "@/components/evals/trace-viewer";
+import {
+  isCanceledSwarmAttempt,
+  sessionStatusPresentation,
+} from "./swarm-verdict-presentation";
 import {
   TraceViewModeTabs,
   type TraceViewMode,
@@ -24,12 +27,15 @@ import type { TraceEnvelope } from "@/components/evals/trace-viewer-adapter";
 import { hasReplayArtifacts } from "@/components/evals/browser-step-replay";
 import { SPAN_LOAD_FAILURE_CONSEQUENCE } from "@/components/evals/turn-trace-spans";
 import {
-  liveSessionTrace,
   swarmCellKey,
   type JourneyRunStreamState,
   type SwarmCellLiveStatus,
 } from "./use-journey-run-stream";
-import { summaryTargetKey, type SwarmTargetColumn } from "./swarm-targets";
+import {
+  findAttemptForSelection,
+  summaryTargetKey,
+  type SwarmTargetColumn,
+} from "./swarm-targets";
 import { usePersistedSessionTrace } from "./use-persisted-session-trace";
 import { shortBundleHash } from "@/components/plugins/plugin-presentation";
 import { ErrorCard } from "@/components/ui/error-card";
@@ -46,37 +52,6 @@ import {
 
 export type SwarmMatrixCellOutcome =
   "pending" | "running" | "succeeded" | "failed" | "rate_limited";
-
-const CELL_META: Record<
-  SwarmMatrixCellOutcome,
-  { label: string; dot: string; text: string }
-> = {
-  pending: {
-    label: "Pending",
-    dot: "bg-muted-foreground/40",
-    text: "text-muted-foreground",
-  },
-  running: {
-    label: "Running",
-    dot: "bg-muted-foreground animate-pulse",
-    text: "text-muted-foreground",
-  },
-  succeeded: {
-    label: "Ran",
-    dot: "bg-success",
-    text: "text-success",
-  },
-  failed: {
-    label: "Broke",
-    dot: "bg-destructive",
-    text: "text-destructive",
-  },
-  rate_limited: {
-    label: "Limited",
-    dot: "bg-amber-500",
-    text: "text-amber-600 dark:text-amber-400",
-  },
-};
 
 /** The execution plane's own record of one attempt (`journeyRunAttempts`). */
 export type SwarmAttemptOutcome = {
@@ -109,6 +84,25 @@ export function resolveSwarmCellOutcome(args: {
   // while every one of them had been refused by the provider.
   if (attempt && TERMINAL_ATTEMPT_STATUSES.has(attempt.status)) {
     return attempt.status as SwarmMatrixCellOutcome;
+  }
+  if (
+    liveStatus === "succeeded" ||
+    liveStatus === "failed" ||
+    liveStatus === "rate_limited"
+  ) {
+    return liveStatus;
+  }
+  // A historical row may have a settled session but no execution-plane row.
+  // Prefer its recorded lifecycle to stale "running" stream updates.
+  if (!attempt && session?.verdict) {
+    if (session.verdict.lifecycle === "ran") return "succeeded";
+    if (session.verdict.lifecycle === "limited") return "rate_limited";
+    if (
+      session.verdict.lifecycle === "broke" ||
+      session.verdict.lifecycle === "withdrawn"
+    ) {
+      return "failed";
+    }
   }
 
   if (liveStatus && liveStatus !== "pending") {
@@ -147,70 +141,6 @@ export function resolveSwarmCellOutcome(args: {
   return "pending";
 }
 
-type SessionResultMeta = { label: string; dot: string; text: string };
-
-const SESSION_RESULT_META = {
-  goalPassed: { label: "Goal passed", dot: "bg-success", text: "text-success" },
-  goalFailed: {
-    label: "Goal failed",
-    dot: "bg-destructive",
-    text: "text-destructive",
-  },
-  didNotRun: {
-    label: "Did not run",
-    dot: "bg-warning",
-    // Light `text-warning` is a mid-yellow at ~2:1 on the page background, too
-    // faint for a small label; amber-700 clears AA there.
-    text: "text-amber-700 dark:text-warning",
-  },
-} satisfies Record<string, SessionResultMeta>;
-
-/**
- * One status per session chip. Execution and goal grading used to render as
- * two statuses side by side ("Broke" next to "Goal result: Failed"), which read
- * as two verdicts on one session. A goal verdict outranks the execution that
- * produced it. "Did not run" is reserved for sessions that never produced a
- * conversation: a session that broke partway through still ran, and while the
- * judge grades its transcript it can still end up passed or failed. Everything
- * without a goal verdict keeps a neutral label.
- */
-function sessionResultMeta(
-  outcome: SwarmMatrixCellOutcome,
-  verdict: SwarmSessionVerdict | undefined,
-  hasTranscript: boolean,
-): SessionResultMeta {
-  if (!verdict) {
-    // A failed attempt lands before its verdict does. With a transcript the
-    // judge may still grade it, so it reads "Broke" in gray, not "Did not run".
-    // A rate-limited attempt with a transcript is `broke` in the SDK too.
-    if ((outcome === "failed" || outcome === "rate_limited") && hasTranscript) {
-      return { ...CELL_META.pending, label: CELL_META.failed.label };
-    }
-    if (outcome === "failed" || outcome === "rate_limited") {
-      return SESSION_RESULT_META.didNotRun;
-    }
-    return outcome === "succeeded"
-      ? { ...CELL_META.pending, label: CELL_META.succeeded.label }
-      : CELL_META[outcome];
-  }
-  if (verdict.verdict === "passed") return SESSION_RESULT_META.goalPassed;
-  if (verdict.verdict === "failed") return SESSION_RESULT_META.goalFailed;
-  if (verdict.lifecycle === "pending" || verdict.lifecycle === "running") {
-    return CELL_META[verdict.lifecycle];
-  }
-  // `limited` and `executionFailed` already mean no transcript; `withdrawn`
-  // comes from the cancel error code alone, so a session canceled mid-
-  // conversation needs the transcript check.
-  if (
-    verdict.lifecycle === "limited" ||
-    (verdict.lifecycle === "withdrawn" && !hasTranscript) ||
-    verdict.reason === "executionFailed"
-  ) {
-    return SESSION_RESULT_META.didNotRun;
-  }
-  return { ...CELL_META.pending, label: swarmVerdictLabel(verdict) };
-}
-
 /**
  * One session chip: `<host> #<n> · <result>`. Kept `data-testid`
  * "swarm-host-cell" from the old grid so outcome assertions carry over.
@@ -221,7 +151,7 @@ export function SwarmHostCell({
   sessionIndex,
   outcome,
   verdict,
-  hasTranscript = false,
+  errorCode,
   selected,
   onSelect,
 }: {
@@ -234,14 +164,12 @@ export function SwarmHostCell({
   showHostLabel?: boolean;
   sessionIndex: number;
   outcome: SwarmMatrixCellOutcome;
-  goalScore?: SessionGoalScore;
   verdict?: SwarmSessionVerdict;
-  /** The session has messages, saved or still streaming. */
-  hasTranscript?: boolean;
+  errorCode?: string | null;
   selected: boolean;
   onSelect: () => void;
 }) {
-  const meta = sessionResultMeta(outcome, verdict, hasTranscript);
+  const { label, Icon } = sessionStatusPresentation(outcome, verdict, errorCode);
   return (
     <button
       type="button"
@@ -250,7 +178,7 @@ export function SwarmHostCell({
       data-outcome={outcome}
       aria-label={`Open session ${
         sessionIndex + 1
-      } on ${hostLabel} (${meta.label})`}
+      } on ${hostLabel} (${label})`}
       className={cn(
         // These chips sit in a narrow target column and their parts can exceed
         // it: an execution target's name is free text, and a generated
@@ -274,12 +202,8 @@ export function SwarmHostCell({
       <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
         #{sessionIndex + 1}
       </span>
-      <span className={cn("size-1.5 shrink-0 rounded-full", meta.dot)} />
-      <span
-        className={cn("shrink-0 whitespace-nowrap font-semibold", meta.text)}
-      >
-        {meta.label}
-      </span>
+      <Icon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="font-semibold text-muted-foreground">{label}</span>
     </button>
   );
 }
@@ -297,6 +221,7 @@ export function SwarmSessionsMatrix({
   targets,
   sessionsPerTarget,
   sessions,
+  attempts,
   hostSummaries,
   stream,
   runStatus,
@@ -309,6 +234,7 @@ export function SwarmSessionsMatrix({
   targets: SwarmTargetColumn[];
   sessionsPerTarget: number;
   sessions: JourneySessionRow[];
+  attempts?: JourneyRunAttempt[];
   hostSummaries: Array<{
     hostId: string;
     targetId?: string;
@@ -350,20 +276,26 @@ export function SwarmSessionsMatrix({
             swarmAttemptChatSessionId(runId, target.identity, sessionIndex),
           );
           const listed = cellIds.filter((id) => sessionByChatId.has(id)).length;
-          return cellIds.map((chatSessionId, sessionIndex) => {
+          return cellIds.map((mintedId, sessionIndex) => {
+            const attempt = findAttemptForSelection(attempts, {
+              targetKey: target.key,
+              sessionIndex,
+              chatSessionId: mintedId,
+            });
+            const chatSessionId = attempt?.chatSessionId ?? mintedId;
             const convexSession = sessionByChatId.get(chatSessionId);
             const liveStatus =
               stream.cellStatus[swarmCellKey(target.key, sessionIndex)];
             let outcome = resolveSwarmCellOutcome({
               liveStatus,
               session: convexSession,
+              attempt,
               runStatus,
             });
-            // Unpersisted failures never appear in listSessionsByJourneyRun.
-            // When the target rollup reports failures and this slot has no
-            // Convex row (and isn't live-running), mark Fail so the chips
-            // match the run summary.
+            // Legacy runs without attempt rows can only place unlisted
+            // failures using the target summary.
             if (
+              !attempts?.length &&
               !convexSession &&
               (!liveStatus || liveStatus === "pending") &&
               runStatus !== "running"
@@ -393,14 +325,9 @@ export function SwarmSessionsMatrix({
                 showHostLabel={!targetKeyFilter}
                 sessionIndex={sessionIndex}
                 outcome={outcome}
-                goalScore={convexSession?.goalScore}
                 verdict={convexSession?.verdict}
-                hasTranscript={
-                  (convexSession?.messageCount ?? 0) > 0 ||
-                  // The stream can report the cell failed before Convex
-                  // counts the messages it already carried.
-                  (liveSessionTrace(stream.sessions[chatSessionId])?.messages
-                    ?.length ?? 0) > 0
+                errorCode={
+                  attempt?.errorCode ?? stream.sessions[chatSessionId]?.errorCode
                 }
                 selected={selected}
                 onSelect={() =>
@@ -583,8 +510,15 @@ export function SwarmLiveStreamPane({
     outcome === "succeeded" ||
     outcome === "failed" ||
     outcome === "rate_limited";
-  const meta = CELL_META[outcome];
-  const isStreaming = outcome === "running" || outcome === "pending";
+  const errorCode = attempt?.errorCode ?? live?.errorCode;
+  const isCanceled = isCanceledSwarmAttempt(errorCode);
+  const { label: statusLabel, Icon: StatusIcon } = sessionStatusPresentation(
+    outcome,
+    convexSession?.verdict,
+    errorCode,
+  );
+  const isStreaming =
+    !isCanceled && (outcome === "running" || outcome === "pending");
   // A rate-limited session is either MCPJam's account limit or the user's own
   // provider throttling their key. Only the second gets the card — the first is
   // lifted by credit or BYOK, and this copy would point at the wrong fix. The
@@ -595,7 +529,6 @@ export function SwarmLiveStreamPane({
   // beside the humanized sentence, and by the sentence when it did not. Every
   // reading of the failure below goes by that one code, so a pane that is ahead
   // of its row words the session the way the row will.
-  const errorCode = attempt?.errorCode ?? live?.errorCode;
   const rateLimitInfo =
     outcome === "rate_limited"
       ? humanizeSwarmAttemptError(
@@ -650,27 +583,17 @@ export function SwarmLiveStreamPane({
               Following
             </span>
           ) : null}
-          {!convexSession?.verdict &&
-            (isStreaming || persisted.loading ? (
-              <Loader2 className="size-3 animate-spin text-muted-foreground" />
-            ) : (
-              <span
-                className={cn(
-                  "size-1.5 rounded-full",
-                  emptyCompletedTrace ? "bg-warning" : meta.dot,
-                )}
-              />
-            ))}
-          {!convexSession?.verdict && (
-            <span
-              className={cn(
-                "text-[11px] font-semibold",
-                emptyCompletedTrace ? "text-warning-foreground" : meta.text,
-              )}
-            >
-              {emptyCompletedTrace ? "No conversation" : meta.label}
-            </span>
+          {isStreaming || persisted.loading ? (
+            <Loader2
+              className="size-3 animate-spin text-muted-foreground"
+              aria-hidden
+            />
+          ) : (
+            <StatusIcon className="size-3 text-muted-foreground" aria-hidden />
           )}
+          <span className="text-[11px] font-semibold text-muted-foreground">
+            {statusLabel}
+          </span>
         </span>
       </div>
 
@@ -678,7 +601,7 @@ export function SwarmLiveStreamPane({
         <div data-testid="swarm-live-pane-rate-limit">
           <ErrorCard error={providerRateLimit} />
         </div>
-      ) : failureInfo || live?.errorMessage ? (
+      ) : !isCanceled && (failureInfo || live?.errorMessage) ? (
         <div data-testid="swarm-live-pane-failure">
           <ErrorCard
             error={describeSwarmAttemptFailure(
@@ -781,7 +704,7 @@ export function SwarmLiveStreamPane({
           flex-1 / min-h-0 inside TraceTimeline collapse and paint empty. */}
       <div
         className={cn(
-          "flex min-h-[14rem] flex-1 flex-col overflow-hidden rounded-md border border-border/40",
+          "flex min-h-[14rem] flex-1 flex-col overflow-hidden rounded-md border border-border/40 p-3",
           !fillHeight && "max-h-[min(70vh,36rem)]",
         )}
       >
@@ -815,7 +738,7 @@ export function SwarmLiveStreamPane({
             traceEndedAtMs={displayTrace.traceEndedAtMs ?? null}
           />
         ) : (
-          <div className="flex h-full min-h-[14rem] items-center justify-center px-4 text-center text-[12px] text-muted-foreground">
+          <div className="flex flex-1 items-center justify-center text-center text-xs text-muted-foreground">
             {displayTrace && resolvedHost.status === "unavailable" ? (
               <span role="alert">
                 Could not load this session's host configuration.

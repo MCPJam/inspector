@@ -53,6 +53,8 @@ import {
 const GENERIC_PROVIDER_LABEL = "Your provider";
 const APP_VIEW_REPLACED =
   /^(?:page\.evaluate:\s*)?(?:Error:\s*)?View replaced; list view tools again\b/i;
+const APP_VIEW_UNAVAILABLE =
+  /^(?:page\.evaluate:\s*)?(?:Error:\s*)?View is unavailable\b/i;
 
 /**
  * Display name of the provider behind a model id, or {@link
@@ -327,6 +329,18 @@ export function describeSwarmAttemptFailure(
   if (APP_VIEW_REPLACED.test(info.message)) {
     return {
       ...describeAsSlug("swarm/app_view_replaced"),
+      ...diagnostics,
+    };
+  }
+  if (APP_VIEW_UNAVAILABLE.test(info.message)) {
+    return {
+      ...fallback,
+      title: "App view unavailable",
+      oneLine: "The session could no longer access the MCP App view.",
+      likelyCauses: [],
+      nextSteps: [
+        "Open Replay when available to see the recorded app interactions.",
+      ],
       ...diagnostics,
     };
   }
