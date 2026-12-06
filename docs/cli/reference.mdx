@@ -952,7 +952,7 @@ Launch a goal run. **Spends model credits**: fans out into `targets × iteration
 
 | Flag | Required | Description |
 |------|----------|-------------|
-| `--goal <id-or-name>` | Yes | Goal name or ID (`--journey` is a deprecated alias) |
+| `--goal-id <id>` | Yes | Goal ID from `goals list` (`--journey` is a deprecated alias). `--goal` is the goal's task text on `goals create`, not a selector |
 | `--project <id-or-name>` | No | Project name or ID (defaults to the most recently updated project) |
 | `--idempotency-key <key>` | No | Replay guard: a retry with the same key returns the run already started and starts no second runner |
 | `--expected-sponsored <n>` | No | How many of this launch's conversations you expect to be sponsored (paid from MCPJam's per-user allowance instead of your organization's credits). If the actual split differs, the launch is refused with a `409` and nothing is created. Omit to accept whatever split applies. |
@@ -1177,9 +1177,11 @@ With `--format json`, a single machine-readable startup object (public URL, serv
 
 Grade a server locally, from your machine, against the URL you supply. No account required. Results are printed to stdout and never uploaded.
 
+The server URL is a positional argument, not `--url`: `mcpjam readiness check claude https://your-server.com/mcp`. Of the shared connection flags, these commands take only `--access-token`, `--credentials-file`, `--header` (repeatable) and `--timeout <ms>`.
+
 ### `readiness check claude`
 
-Grade a server against Anthropic's connector-directory rules. Uses shared connection flags (see [`server` commands](#server-commands)) plus:
+Grade a server against Anthropic's connector-directory rules. Takes the server URL as `<url>` plus:
 
 | Flag | Description |
 |------|-------------|
@@ -1187,14 +1189,12 @@ Grade a server against Anthropic's connector-directory rules. Uses shared connec
 
 ### `readiness check openai`
 
-Grade a server against OpenAI's app-directory rules. `--submission-mode` is required and never inferred.
+Grade a server against OpenAI's app-directory rules. Takes the server URL as `[url]`; omit it for a package-only submission mode and pass `--package <path>` instead. `--submission-mode` is required and never inferred.
 
 | Flag | Description |
 |------|-------------|
 | `--submission-mode <mode>` | Declared submission shape: `mcp-only`, `mcp-imported-skills`, `mcp-package`, or `mcp-imported-skills-package` |
 | `--reporter <reporter>` | `json-summary` or `junit-xml` CI report output |
-
-Uses shared connection flags.
 
 ### `readiness check muse`
 
@@ -1205,7 +1205,7 @@ Grade a server against Meta's Muse connector guidelines. Free; no AI observation
 | `--submission-profile <path>` | JSON submission profile (overview, contacts, docs, credentials, tool classes). Without it the submission verdict stays `incomplete`. |
 | `--reporter <reporter>` | `json-summary` or `junit-xml` CI report output |
 
-Uses shared connection flags (see [`server` commands](#server-commands)).
+Takes the server URL as `<url>`.
 
 ---
 
