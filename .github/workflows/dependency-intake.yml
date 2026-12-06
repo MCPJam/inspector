@@ -1,0 +1,81 @@
+name: Dependency Intake
+
+# A PR that adds a package to any package.json gets the `new-dependency` label
+# and fails this check until its description has a "Dependency intake:" block
+# naming each new package and someone other than the author approves the
+# current head (.github/scripts/dependency-intake.mjs, STI-292). Dependabot
+# bumps add no names, so they pass. `edited` re-runs it when the description is
+# filled in; review events re-run it when someone approves or dismisses.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-intake-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  intake:
+    name: Dependency intake
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # list reviews
+    outputs:
+      count: ${{ steps.check.outputs.count }}
+    steps:
+      # HEAD is the PR's merge commit, so HEAD^1 is its base branch.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: mcpjam-inspector/.nvmrc
+
+      - name: Check new dependencies
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/dependency-intake.mjs
+
+  # Separate job so the write token never sits next to the PR's checked-out
+  # code. A fork PR's token is read-only, so it is skipped there; the check
+  # above still gates the merge.
+  label:
+    name: Label new dependencies
+    needs: intake
+    if: >-
+      !cancelled() &&
+      needs.intake.outputs.count != '' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Add the label
+        if: >-
+          needs.intake.outputs.count != '0' &&
+          !contains(github.event.pull_request.labels.*.name, 'new-dependency')
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" -f "labels[]=new-dependency"
+
+      - name: Remove the label
+        if: >-
+          needs.intake.outputs.count == '0' &&
+          contains(github.event.pull_request.labels.*.name, 'new-dependency')
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/new-dependency"
