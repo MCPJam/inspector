@@ -21,6 +21,8 @@ export interface InputExchange {
   content?: Record<string, unknown>;
   /** Position of the reply in the case's `inputAnswers`; absent when none fit. */
   replyIndex?: number;
+  /** Set when no reply fit and the running agent step answered instead. */
+  byAgent?: true;
   /** Why the exchange was declined without a reply, in words. */
   note?: string;
 }

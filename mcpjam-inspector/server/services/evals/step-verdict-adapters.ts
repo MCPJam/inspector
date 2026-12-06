@@ -5,10 +5,16 @@
 // facts — they do NOT evaluate (no matcher, no predicate eval, no gating). The
 // verdict boundary still owns all of that.
 
-import { stepTurnIndices, type TestStep } from "@/shared/steps";
-import type { PredicateResult, ToolCall } from "@/shared/eval-matching";
+import {
+  isAssertStep,
+  isWidgetAssertion,
+  stepTurnIndices,
+  type TestStep,
+} from "@/shared/steps";
+import { checkRole, type PredicateResult, type ToolCall } from "@/shared/eval-matching";
 import type { EvalStepResultRecord } from "@/shared/eval-step-replay";
 import type { StepExecutionState } from "./step-executor";
+import { offRecordingMarksByStep } from "./client-decisions";
 
 /**
  * Failed `interact` steps + failed widget-DOM `assert` steps, shaped as the
@@ -65,7 +71,10 @@ export function bucketStepToolCallsByPrompt(
  * ran — avoids duplicate rows and fixes hosted parity (hosted used `[]`).
  */
 export function resolveTurnCheckResultsFromStepExecution(
-  state: Pick<StepExecutionState, "assertionResults">,
+  state: Pick<
+    StepExecutionState,
+    "assertionResults" | "skippedSteps" | "interactionFailures"
+  >,
   steps: TestStep[],
 ): PredicateResult[] {
   return buildStepCheckResults(state, steps);
@@ -84,8 +93,25 @@ export function resolveTurnCheckResultsFromStepExecution(
  *   - `assert`                              → from the recorded predicate verdict or DOM result
  *   - `interact`                            → "fail" if in `interactionFailures`, else "ok"
  *   - `prompt` / `toolCall`                 → "ok" (executed; cycle errors are iteration-level)
+ *
+ * A step where the run left its recording (a question no saved reply fit, a
+ * call no approval rule covered) carries those marks as `offRecording`.
  */
 export function buildStepResultRecords(
+  state: Pick<
+    StepExecutionState,
+    "assertionResults" | "interactionFailures" | "skippedSteps" | "clientDecisionLog"
+  >,
+  steps: TestStep[],
+): EvalStepResultRecord[] {
+  const marks = offRecordingMarksByStep(state.clientDecisionLog);
+  return buildStepVerdicts(state, steps).map((record) => {
+    const offRecording = marks.get(record.stepId);
+    return offRecording ? { ...record, offRecording } : record;
+  });
+}
+
+function buildStepVerdicts(
   state: Pick<
     StepExecutionState,
     "assertionResults" | "interactionFailures" | "skippedSteps"
@@ -116,7 +142,7 @@ export function buildStepResultRecords(
       // surface it as pending rather than a false pass.
       return { ...base, status: "pending" };
     }
-    if (step.kind === "interact") {
+    if (step.kind === "interact" || step.kind === "agent") {
       const f = interactFails.get(step.id);
       return f
         ? { ...base, status: "fail", reason: f.reason }
@@ -130,18 +156,57 @@ export function buildStepResultRecords(
 }
 
 export function buildStepCheckResults(
-  state: Pick<StepExecutionState, "assertionResults">,
+  state: Pick<StepExecutionState, "assertionResults"> &
+    Partial<Pick<StepExecutionState, "skippedSteps" | "interactionFailures">>,
   steps: TestStep[],
 ): PredicateResult[] {
   const turnByStep = stepTurnIndices(steps);
-  return state.assertionResults
+  const scopeOf = (stepIndex: number) => ({
+    kind: "turn" as const,
+    promptIndex: turnByStep[stepIndex] ?? 0,
+  });
+  const ran = state.assertionResults
     .filter((r) => r.predicateResult !== undefined)
     .map((r) => ({
       ...(r.predicateResult as PredicateResult),
-      scope: {
-        kind: "turn" as const,
-        promptIndex: turnByStep[r.stepIndex] ?? 0,
-      },
-    }))
-    .sort((a, b) => (a.scope?.promptIndex ?? 0) - (b.scope?.promptIndex ?? 0));
+      scope: scopeOf(r.stepIndex),
+    }));
+  // A transcript check that fail-fast skipped is still one of the case's
+  // checks. Without a row for it, this iteration declares fewer checks, and so
+  // a different evaluation config, than the case's finished iterations, and
+  // the backend refuses the write (EVAL_RUN_CONFIG_CONFLICT).
+  // After a failed check or interaction the trial has failed, so the skipped
+  // check does not apply. After an error nothing was measured, so it is an
+  // error, which the verdict counts as an evaluator error.
+  const failedFirst =
+    (state.interactionFailures?.length ?? 0) > 0 ||
+    state.assertionResults.some(
+      (r) => !r.passed && checkRole(r.predicateResult?.predicate) !== "advisory",
+    );
+  const skipped = new Set((state.skippedSteps ?? []).map((s) => s.stepId));
+  const notRun = steps.flatMap((step, stepIndex): PredicateResult[] =>
+    isAssertStep(step) &&
+    !isWidgetAssertion(step.assertion) &&
+    skipped.has(step.id)
+      ? [
+          {
+            predicate: step.assertion,
+            passed: false,
+            ...(failedFirst
+              ? {
+                  status: "not_applicable" as const,
+                  reason: "an earlier check failed, so this check did not run",
+                }
+              : {
+                  status: "error" as const,
+                  reason: "the iteration failed before this check ran",
+                }),
+            scope: scopeOf(stepIndex),
+          },
+        ]
+      : [],
+  );
+  return [...ran, ...notRun].sort(
+    (a, b) => (a.scope?.promptIndex ?? 0) - (b.scope?.promptIndex ?? 0),
+  );
 }

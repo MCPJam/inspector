@@ -37,6 +37,14 @@ import {
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -115,7 +123,7 @@ import {
   getExportDestinationOperation,
   deleteExportDestinationOperation,
   testExportDestinationOperation,
-  compileRecordedAppCaseOperation,
+  proposeEvalCaseOperation,
   summarizeRecordedAppActionsOperation,
   listEvalCasesOperation,
   listEvalRunIterationsOperation,
@@ -146,6 +154,18 @@ import {
   closeMockRunOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  getReviewQueueOperation,
+  listSessionNotesOperation,
+  addSessionNoteOperation,
+  updateSessionNoteOperation,
+  removeSessionNoteOperation,
+  proposeFindingsOperation,
+  listReviewFindingsOperation,
+  startClimbOperation,
+  getClimbOperation,
+  listClimbsOperation,
+  submitClimbRoundOperation,
+  stopClimbOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
   deleteServerAccountOperation,
@@ -326,6 +346,20 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   closeMockRunOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  // SESSION REVIEW. Notes and findings are proposals a member decides on in the app.
+  getReviewQueueOperation,
+  listSessionNotesOperation,
+  addSessionNoteOperation,
+  updateSessionNoteOperation,
+  removeSessionNoteOperation,
+  proposeFindingsOperation,
+  listReviewFindingsOperation,
+  // CLIMBS. A round starts a paid eval run.
+  startClimbOperation,
+  getClimbOperation,
+  listClimbsOperation,
+  submitClimbRoundOperation,
+  stopClimbOperation,
   // SERVER ACCOUNTS — the reads plus the delete. The upload and the update
   // are in EXCLUDED_FROM_CATALOG; deleting the default while other accounts
   // exist is refused, so the delete never moves runs onto another account.
@@ -374,6 +408,14 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -515,8 +557,8 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   getExportDestinationOperation,
   deleteExportDestinationOperation,
   testExportDestinationOperation,
-  compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
+  proposeEvalCaseOperation,
 
   // ── Swarms and user testing ─────────────────────────────────────────────
   //
@@ -625,6 +667,8 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
 
 /** Every SDK operation not exposed by the generic MCP catalog, with policy. */
 export const EXCLUDED_FROM_CATALOG: Readonly<Record<string, string>> = {
+  get_chat_turn_approvals:
+    "Only the project API credential that started a durable turn can read its approvals.",
   show_servers: "Registered by the dedicated show_servers MCP Apps tool.",
   create_reviewer_handoff:
     "Returns a single-use browser sign-in link that should stay with the requester. Generate it in Readiness or through a direct API or CLI call so it stays out of the MCP host transcript.",

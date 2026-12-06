@@ -168,6 +168,10 @@ describe("agent op registry", () => {
     expect([...WRITE_OPERATION_NAMES].sort()).toEqual(
       [
         "backtest_eval_run",
+        "generate_publishing_pack",
+        "update_publishing_pack",
+        "save_publishing_pack_revision",
+        "verify_publishing_pack_video",
         // Stops a run. Reversible in the only sense that matters — it destroys
         // no record and spends nothing — so it needs no approval. Cancelling a
         // connection request reads the same way, and frees the slot it holds.
@@ -209,6 +213,12 @@ describe("agent op registry", () => {
         "open_mock_run",
         "reset_mock_run",
         "close_mock_run",
+        // Review notes and findings, and a climb's start and stop: saved, free and reversible.
+        "add_session_note",
+        "update_session_note",
+        "propose_findings",
+        "start_climb",
+        "stop_climb",
         "create_persona",
         "update_persona",
         "create_goal",

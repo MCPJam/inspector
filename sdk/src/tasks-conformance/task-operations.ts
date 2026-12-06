@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { TaskRequestHeaders } from "./request-headers.js";
+import { TaskResponseStatuses } from "./response-statuses.js";
 import { readRequiredCapabilities } from "./metadata.js";
 import type { MCPClientManager } from "../mcp-client-manager/MCPClientManager.js";
 
@@ -36,6 +37,7 @@ import {
 } from "./evidence.js";
 export class TaskOperations {
   readonly requestHeaders = new TaskRequestHeaders();
+  readonly responseStatuses = new TaskResponseStatuses();
   constructor(readonly config: NormalizedMCPTasksConformanceConfig) {}
   extractTaskId(wire: TasksWire, result: unknown): string | undefined {
     if (!isRecord(result)) return undefined;
@@ -44,6 +46,70 @@ export class TaskOperations {
     }
     const task = isRecord(result.task) ? result.task : undefined;
     return typeof task?.taskId === "string" ? task.taskId : undefined;
+  }
+
+  /**
+   * Whether the probe tool makes a task when the tasks extension IS declared.
+   * `knownTask` is set when the run's own declared creation call already got
+   * one; otherwise one declared call is sent and its answer is read on the
+   * wire, so a task the client cannot decode (a bad status or TTL) still
+   * counts as a task.
+   */
+  async toolMakesTaskWhenDeclared(
+    manager: MCPClientManager,
+    serverId: string,
+    toolName: string,
+    knownTask: boolean,
+    sent: unknown[],
+    received: unknown[]
+  ): Promise<
+    | { outcome: "task" }
+    | { outcome: "no-task" }
+    | { outcome: "errored"; message: string }
+  > {
+    if (knownTask) return { outcome: "task" };
+    this.config.signal?.throwIfAborted();
+    const sentBefore = sent.length;
+    const receivedBefore = received.length;
+    let decoded: unknown;
+    let failure: unknown;
+    try {
+      decoded = await manager.executeTool(
+        serverId,
+        toolName,
+        this.config.toolArguments ?? {},
+        { allowTaskResult: true }
+      );
+    } catch (error) {
+      // Decoding may refuse a malformed task; the wire below still shows it.
+      this.config.signal?.throwIfAborted();
+      failure = error;
+    }
+    const raw = findToolCallResult(
+      sent.slice(sentBefore),
+      received.slice(receivedBefore)
+    );
+    // A standard result ("complete") is not a task, whatever members it
+    // carries, the same rule the creation path applies.
+    const taskId =
+      raw && isDeclaredNonTaskResult(raw)
+        ? undefined
+        : (this.extractTaskId("extension", decoded) ??
+          readRawTaskResponse(raw)?.taskId ??
+          (raw?.resultType === "task" ? "" : undefined));
+    if (taskId !== undefined) {
+      // The probe made a real task only to learn the tool makes one; cancel
+      // it so the run leaves nothing working on the server. Best effort.
+      if (taskId) {
+        await manager.cancelTaskExt(serverId, taskId).catch(() => {
+          this.config.signal?.throwIfAborted();
+        });
+      }
+      return { outcome: "task" };
+    }
+    return failure !== undefined && raw === undefined
+      ? { outcome: "errored", message: errorMessage(failure) }
+      : { outcome: "no-task" };
   }
 
   /**
@@ -88,6 +154,8 @@ export class TaskOperations {
         code: number;
         message: string;
         requiredCapabilities: unknown;
+        /** The refusal's HTTP status; absent off HTTP. */
+        httpStatus?: number;
       }
     | { outcome: "errored"; message: string }
   > {
@@ -96,12 +164,12 @@ export class TaskOperations {
     const receivedBefore = received.length;
     const finalResult = () =>
       findToolCallResult(sent.slice(sentBefore), received.slice(receivedBefore));
+    const observed = await this.responseStatuses.capture("tools/call", () =>
+      manager.executeTool(serverId, toolName, this.config.toolArguments ?? {})
+    );
     try {
-      const result = await manager.executeTool(
-        serverId,
-        toolName,
-        this.config.toolArguments ?? {}
-      );
+      if ("error" in observed) throw observed.error;
+      const result = observed.result;
       const rawResult = finalResult();
       const raw = readRawTaskResponse(rawResult);
       // The wire's resultType decides: a "complete" answer that carries a
@@ -136,6 +204,9 @@ export class TaskOperations {
             code,
             message,
             requiredCapabilities: readRequiredCapabilities(error),
+            ...(observed.httpStatus !== undefined
+              ? { httpStatus: observed.httpStatus }
+              : {}),
           };
     }
   }
@@ -190,30 +261,36 @@ export class TaskOperations {
       );
     };
 
+    // Each probe keeps the HTTP status of its answer: a -32021 must come on
+    // 400 (2026-07-28 basic/index.mdx:393), which the decoded error cannot say.
+    const probe = async (
+      method: string,
+      params: Record<string, unknown>,
+      options?: Parameters<typeof runUndeclaredProbe>[4]
+    ): Promise<UndeclaredProbe> => {
+      const observed = await this.responseStatuses.capture(method, () =>
+        runUndeclaredProbe(request, sent, method, params, options)
+      );
+      // runUndeclaredProbe turns every failure into an outcome; it never throws.
+      if ("error" in observed) throw observed.error;
+      const { result, httpStatus } = observed;
+      return result.outcome === "rejected" && httpStatus !== undefined
+        ? { ...result, httpStatus }
+        : result;
+    };
     const probes: UndeclaredProbe[] = [];
-    probes.push(
-      await runUndeclaredProbe(request, sent, "tasks/get", { taskId })
-    );
+    probes.push(await probe("tasks/get", { taskId }));
     // An EMPTY `inputResponses` map submits nothing, so even a server that
     // wrongly accepts this update cannot advance the task with it.
+    probes.push(await probe("tasks/update", { taskId, inputResponses: {} }));
     probes.push(
-      await runUndeclaredProbe(request, sent, "tasks/update", {
-        taskId,
-        inputResponses: {},
-      })
-    );
-    probes.push(
-      await runUndeclaredProbe(
-        request,
-        sent,
+      await probe(
         "subscriptions/listen",
         { notifications: { taskIds: [taskId] } },
         { timeout: LISTEN_PROBE_TIMEOUT_MS, listenProbe: true }
       )
     );
-    probes.push(
-      await runUndeclaredProbe(request, sent, "tasks/cancel", { taskId })
-    );
+    probes.push(await probe("tasks/cancel", { taskId }));
     return probes;
   }
 

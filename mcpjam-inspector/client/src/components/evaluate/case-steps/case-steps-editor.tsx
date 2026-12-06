@@ -36,7 +36,9 @@ import { RemoveStepDialog } from "./remove-step-dialog";
 import { removeStepById } from "../simple-case/simple-case-model";
 import { assertionSummary } from "./assertion-summary";
 import { CaseAfterRun } from "./case-after-run";
+import { RepliesSection } from "./replies-section";
 import { ActionCard, AssertionEditor, PromptBox } from "./case-step-body";
+import { AgentStepCard } from "./agent-step-card";
 import {
   addAnything,
   addAssertionAt,
@@ -49,6 +51,8 @@ import {
   ADD_SMALL,
   ADD_WIDE,
   NonBlockingChip,
+  ProposedChips,
+  RemoveProposed,
   StepMenu,
   StepRail,
   StepRow,
@@ -91,14 +95,18 @@ export interface CaseStepsEditorProps {
    * error policy, so their switches are hidden.
    */
   caseOverrides?: boolean;
+  /** Assert steps proposed from a recording, shown as Proposed with a one-click remove. */
+  proposed?: ReadonlySet<string>;
 }
 
 /** `steps` is what the plan was counted on; a reload under the dialog drops it. */
 type PendingRemove = DeleteActionPlan & { stepId: string; steps: TestStep[] };
 
-/** A widget check added after an Interact step checks its view; else pick one. */
+/** A widget check added after an Interact or Agent step checks its view; else pick one. */
 const viewOf = (step: TestStep | undefined) =>
-  step?.kind === "interact" ? step.toolName : "";
+  step?.kind === "interact" || step?.kind === "agent"
+    ? (step.toolName ?? "")
+    : "";
 
 export function CaseStepsEditor({
   draft,
@@ -113,6 +121,7 @@ export function CaseStepsEditor({
   onOpenSuiteSettings,
   onDraftValidityChange,
   caseOverrides = true,
+  proposed,
 }: CaseStepsEditorProps) {
   const groups = useMemo(() => groupCaseSteps(draft.steps), [draft.steps]);
   const section = useMemo(() => afterRunSection(card), [card]);
@@ -145,6 +154,8 @@ export function CaseStepsEditor({
     const advisory =
       !isWidgetAssertion(step.assertion) &&
       checkRole(step.assertion) === "advisory";
+    const isProposed = proposed?.has(step.id) === true;
+    const remove = () => setSteps((steps) => removeStepById(steps, step.id));
     return (
       <StepRow
         key={step.id}
@@ -157,18 +168,19 @@ export function CaseStepsEditor({
         value={s.value}
         extra={s.extra}
         missing={s.missing}
-        chips={advisory ? <NonBlockingChip /> : null}
+        chips={
+          <>
+            {isProposed ? <ProposedChips /> : null}
+            {advisory ? <NonBlockingChip /> : null}
+          </>
+        }
         menu={
-          readOnly ? null : (
+          readOnly ? null : isProposed ? (
+            <RemoveProposed label={s.label} onRemove={remove} />
+          ) : (
             <StepMenu
               label={s.label}
-              items={[
-                {
-                  label: "Remove",
-                  onSelect: () =>
-                    setSteps((steps) => removeStepById(steps, step.id)),
-                },
-              ]}
+              items={[{ label: "Remove", onSelect: remove }]}
             />
           )
         }
@@ -275,6 +287,15 @@ export function CaseStepsEditor({
                       edit((current) => updateStep(current, next))
                     }
                   />
+                ) : step.kind === "agent" ? (
+                  <AgentStepCard
+                    step={step}
+                    availableTools={availableTools}
+                    readOnly={readOnly}
+                    onChange={(next) =>
+                      edit((current) => updateStep(current, next))
+                    }
+                  />
                 ) : (
                   <ActionCard
                     step={step}
@@ -345,6 +366,7 @@ export function CaseStepsEditor({
               <EvalAddDrawer
                 triggerLabel="Add actions or assertions"
                 allowRouteChecks
+                agentSteps
                 className={ADD_WIDE}
                 authorableKinds={suite.authorableKinds}
                 onSelect={(choice) => {
@@ -362,6 +384,13 @@ export function CaseStepsEditor({
               />
             </StepRail>
           )}
+          <RepliesSection
+            draft={draft}
+            readOnly={readOnly}
+            openKey={openKey}
+            onToggle={toggle}
+            onEdit={edit}
+          />
           <CaseOutcome
             ordinal={groups.outcomeOrdinal}
             draft={draft}
