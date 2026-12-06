@@ -128,15 +128,15 @@ const REASONS: Record<string, string> = {
 };
 
 // The reasons are the rule's, and a member can overrule it, so who decided is
-// said apart from them, with when a member did.
-export function decisionSentence(round: Round): string | null {
+// said apart from them: the member by name when the page knows it, and when.
+export function decisionSentence(round: Round, decider?: string): string | null {
   if (round.verdict !== "kept" && round.verdict !== "reverted") return null;
   if (round.decidedBy !== "member") return `The rule ${round.verdict} this round.`;
   const when =
     round.decidedAt === undefined
       ? ""
       : ` on ${formatDate(new Date(round.decidedAt), "MMM d, HH:mm")}`;
-  return `A member ${round.verdict} this round${when}.`;
+  return `${decider?.trim() || "A member"} ${round.verdict} this round${when}.`;
 }
 
 /** "a", "a and b", "a, b and c". */

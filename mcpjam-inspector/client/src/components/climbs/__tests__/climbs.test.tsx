@@ -285,15 +285,21 @@ describe("ClimbPage", () => {
     expect(screen.queryByText(/reverted/)).toBeNull();
   });
 
-  it("shows when a member decided and the reason they gave", () => {
+  it("shows who decided, when, and the reason they gave", () => {
     const at = new Date(2026, 11, 4, 14, 57).getTime();
-    const decided = (verdict: "kept" | "reverted", decisionReason?: string) => {
+    data["projects:getProjectMembers"] = {
+      members: [
+        { userId: "u1", isPending: false, user: { name: "Ada Lovelace", email: "ada@example.com", imageUrl: "" } },
+      ],
+      canManageMembers: false,
+    };
+    const decided = (verdict: "kept" | "reverted", decisionReason?: string, decidedByUserId = "u1") => {
       cleanup();
       data["climbs:get"] = {
         ...detail,
         rounds: detail.rounds.map((r) =>
           r.number === 1
-            ? { ...r, verdict, decidedBy: "member", decidedAt: at, decisionReason }
+            ? { ...r, verdict, decidedBy: "member", decidedByUserId, decidedAt: at, decisionReason }
             : r,
         ),
       };
@@ -302,15 +308,17 @@ describe("ClimbPage", () => {
       return within(screen.getByRole("region", { name: "Round 1" }));
     };
     let round = decided("kept", "The finding cleared, and the pass rate fell on the real tool's timeouts.");
-    expect(round.getByText("A member kept this round on Dec 4, 14:57.")).toBeTruthy();
+    expect(round.getByText("Ada Lovelace kept this round on Dec 4, 14:57.")).toBeTruthy();
     expect(round.getByLabelText("Their reason").textContent).toBe(
       "The finding cleared, and the pass rate fell on the real tool's timeouts.",
     );
     round = decided("reverted", "The change only helped one case.");
-    expect(round.getByText("A member reverted this round on Dec 4, 14:57.")).toBeTruthy();
+    expect(round.getByText("Ada Lovelace reverted this round on Dec 4, 14:57.")).toBeTruthy();
     expect(round.getByLabelText("Their reason").textContent).toBe("The change only helped one case.");
-    // A revert can come without a reason.
-    round = decided("reverted");
+    // A revert can come without a reason, and someone no longer in the
+    // project is named as a member.
+    round = decided("reverted", undefined, "u2");
+    expect(round.getByText("A member reverted this round on Dec 4, 14:57.")).toBeTruthy();
     expect(round.queryByLabelText("Their reason")).toBeNull();
   });
 
@@ -522,12 +530,35 @@ describe("Keeping or reverting a round", () => {
     data["climbs:get"] = detail;
   });
 
+  // Round 1 is reverted, so Revert is offered once it is kept.
+  const withRound1 = (verdict: "kept" | "reverted" | "not_decided") => {
+    data["climbs:get"] = {
+      ...detail,
+      rounds: detail.rounds.map((r) => (r.number === 1 ? { ...r, verdict } : r)),
+    };
+  };
+
   const open = async (label: "Keep" | "Revert") => {
+    if (label === "Revert") withRound1("kept");
     render(<ClimbPage climbId="c1" projectId="p1" />);
     fireEvent.click(screen.getByText("Clearer date descriptions"));
     fireEvent.click(screen.getByRole("button", { name: label }));
     return within(await screen.findByRole("dialog"));
   };
+
+  it("offers Keep or Revert only where it changes the verdict", () => {
+    const offered = (verdict: "kept" | "reverted" | "not_decided") => {
+      cleanup();
+      withRound1(verdict);
+      render(<ClimbPage climbId="c1" projectId="p1" />);
+      fireEvent.click(screen.getByText("Clearer date descriptions"));
+      const round = within(screen.getByRole("region", { name: "Round 1" }));
+      return ["Keep", "Revert"].filter((name) => round.queryByRole("button", { name }));
+    };
+    expect(offered("reverted")).toEqual(["Keep"]);
+    expect(offered("kept")).toEqual(["Revert"]);
+    expect(offered("not_decided")).toEqual(["Keep", "Revert"]);
+  });
 
   it("asks for a reason to keep, and sends it", async () => {
     const dialog = await open("Keep");

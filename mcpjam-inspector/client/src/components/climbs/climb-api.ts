@@ -74,6 +74,8 @@ export type Round = {
   reasons: string[];
   moves: Move[];
   decidedBy?: "rule" | "member";
+  // Set by a member's decision, so the page can name them.
+  decidedByUserId?: string;
   // A member's reason for their keep or revert, and when the verdict was set.
   decisionReason?: string;
   decidedAt?: number;

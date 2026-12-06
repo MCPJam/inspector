@@ -71,12 +71,12 @@ export function ClimbStart({
       <CopyableCodeBlock
         code={makeMock}
         copyLabel="Copy the command that makes the mock"
-        preClassName="whitespace-pre-wrap break-all"
+        preClassName="whitespace-pre-wrap break-words"
       />
       <CopyableCodeBlock
         code={runBaseline}
         copyLabel="Copy the command that runs the baseline round"
-        preClassName="whitespace-pre-wrap break-all"
+        preClassName="whitespace-pre-wrap break-words"
       />
       <p className="text-xs text-muted-foreground">
         The baseline round shows here once its run starts. Change rounds start

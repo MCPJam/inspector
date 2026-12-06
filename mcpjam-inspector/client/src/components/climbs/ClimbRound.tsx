@@ -10,6 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@mcpjam/design-system/table";
+import { useProjectMembers } from "@/hooks/useProjects";
 import { useAppNavigate } from "@/lib/app-navigation";
 import type { ClimbDoc, Round } from "./climb-api";
 import {
@@ -49,7 +50,8 @@ export function RoundVerdict({ round }: { round: Round }) {
 
 /**
  * The selected round: who decided and why, what a keep leaves to do, each
- * target's move, the rule's reasons, Keep and Revert.
+ * target's move, the rule's reasons, and Keep or Revert where either would
+ * change the verdict.
  */
 export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round }) {
   const navigate = useAppNavigate();
@@ -63,7 +65,15 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
     setDialog((d) => ({ decision, open: true, key: d.key + 1 }));
   const decidable = round.status === "settled" && round.kind === "change";
   const run = runPath(climb.suiteId, round.runId);
-  const decision = decisionSentence(round);
+  // Reading the climb needs a signed-in member, so the members query can run.
+  const { members } = useProjectMembers({
+    isAuthenticated: true,
+    projectId: climb.projectId,
+  });
+  const decider = round.decidedByUserId
+    ? members.find((m) => m.userId === round.decidedByUserId)?.user?.name
+    : undefined;
+  const decision = decisionSentence(round, decider);
   const memberReason =
     round.decidedBy === "member" ? round.decisionReason?.trim() : undefined;
   const handOver = handOverSentence(round, climb.runContext);
@@ -86,15 +96,15 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
           >
             Open the run
           </a>
-          {decidable ? (
-            <>
-              <Button size="sm" variant="outline" onClick={() => openDialog("kept")}>
-                Keep
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => openDialog("reverted")}>
-                Revert
-              </Button>
-            </>
+          {decidable && round.verdict !== "kept" ? (
+            <Button size="sm" variant="outline" onClick={() => openDialog("kept")}>
+              Keep
+            </Button>
+          ) : null}
+          {decidable && round.verdict !== "reverted" ? (
+            <Button size="sm" variant="outline" onClick={() => openDialog("reverted")}>
+              Revert
+            </Button>
           ) : null}
         </div>
       </div>
