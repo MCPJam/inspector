@@ -124,17 +124,22 @@ describe("/api/web/harness-mcp", () => {
     });
     expect(vi.mocked(createAuthorizedManager).mock.lastCall?.[7]).toHaveProperty("inputAnswers");
   });
-  it("rebuilds the paced connection with the swarm run and account from the sealed token", async () => {
+  it("rebuilds the paced connection with the swarm scope from the sealed token", async () => {
+    const swarmMcpTraffic = {
+      swarmRunId: "sr_fixture",
+      swarmGeneration: 3,
+      connectionId: "account-a",
+    };
     const token = sealHarnessProxyToken({
       token: webToken("srv-a"),
       serverId: "srv-a",
       expiresAtMs: Date.now() + 60_000,
       policy: { mode: "default", denied: {}, known: [], unknownTool: "allow" },
-      swarmMcpTraffic: { swarmRunId: "sr_fixture", connectionId: "account-a" },
+      swarmMcpTraffic,
     });
     expect((await post("srv-a", { "X-MCPJam-Proxy-Token": token })).status).toBe(200);
     expect(vi.mocked(createAuthorizedManager).mock.lastCall?.[7]).toMatchObject({
-      mcpTrafficSwarmRunId: "sr_fixture",
+      swarmMcpTraffic,
       connectionIds: { "srv-a": "account-a" },
     });
   });

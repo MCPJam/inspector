@@ -50,7 +50,7 @@ afterEach(() => {
 
 describe("harness proxy policy seal", () => {
   it("binds swarm admission to both hosted proxy modes", () => {
-    const swarmMcpTraffic = { swarmRunId: "sr_fixture", connectionId: "account" };
+    const swarmMcpTraffic = { swarmRunId: "sr_fixture", swarmGeneration: 3, connectionId: "account" };
     const turn = { laneId: "lane", leaseId: "lease" };
     const token = seal({ swarmMcpTraffic, turn });
     expect(isSealedHarnessProxyToken(token)).toBe(true);

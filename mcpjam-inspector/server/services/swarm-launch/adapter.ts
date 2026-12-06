@@ -111,7 +111,7 @@ export function swarmLaunchAdapter(args: {
       items.some((item) => (item.params.expectedSponsored ?? 0) > 0))
         ? 1
         : PARALLEL_GOALS,
-    launchItem: (item, { bearer, runGroupId, mcpTraffic }) =>
+    launchItem: (item, { bearer, runGroupId, generation, mcpTraffic }) =>
       ports.launchGoal(
         {
           bearerToken: bearer,
@@ -123,7 +123,9 @@ export function swarmLaunchAdapter(args: {
         },
         {
           ...launchInput(projectId, item, runGroupId),
-          ...(mcpTraffic ? { enforceMcpTraffic: true } : {}),
+          ...(mcpTraffic
+            ? { swarmMcpTraffic: { swarmRunId: runGroupId, swarmGeneration: generation } }
+            : {}),
         },
       ),
     classifyError: classifySwarmLaunchError,

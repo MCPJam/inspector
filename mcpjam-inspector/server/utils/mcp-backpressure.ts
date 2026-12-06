@@ -42,6 +42,7 @@ const MIN_CALL_WINDOW_MS = 5_000;
 
 export type SwarmMcpTrafficScope = {
   swarmRunId: string;
+  swarmGeneration?: number;
   connectionId?: string;
 };
 
@@ -288,6 +289,7 @@ export function hostedMcpBackpressureFetch(options: {
   userId?: string | null;
   connectionId?: string;
   swarmRunId?: string;
+  swarmGeneration?: number;
   requestTimeoutMs?: number;
 }): typeof fetch {
   const pilotEnabled = () =>
@@ -307,7 +309,9 @@ export function hostedMcpBackpressureFetch(options: {
     serverId: options.serverId,
     userId: options.userId,
     ...(options.connectionId ? { connectionId: options.connectionId } : {}),
-    ...(options.swarmRunId ? { swarmRunId: options.swarmRunId } : {}),
+    ...(options.swarmRunId
+      ? { swarmRunId: options.swarmRunId, swarmGeneration: options.swarmGeneration }
+      : {}),
   };
   const request = async (
     action: "admit" | "report",

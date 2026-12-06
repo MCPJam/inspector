@@ -75,6 +75,7 @@ export interface LaunchItemContext {
   bearer: string;
   phase: "request" | "background";
   runGroupId: string;
+  generation: number;
   mcpTraffic?: SwarmMcpTraffic;
 }
 

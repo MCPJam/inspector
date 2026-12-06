@@ -411,7 +411,14 @@ describe("replays and resuming", () => {
   });
 
   it("resumes the caller's own launch by its swarm run id", async () => {
-    const fakes = createSwarmFakes({ backend: { resume: () => reclaimed } });
+    const fakes = createSwarmFakes({
+      backend: {
+        resume: () => ({
+          ...reclaimed,
+          record: { ...reclaimed.record, mcpTraffic: { backoff: true } },
+        }),
+      },
+    });
     const result = await resumeSwarmRun(
       { projectId: "project-1", swarmRunId: "sr_new" },
       fakes.deps,
@@ -423,6 +430,10 @@ describe("replays and resuming", () => {
       runGroupId: "sr_new",
     });
     expect(fakes.launcher.keys()).toEqual(["g2", "g3"]);
+    expect(fakes.inputs().map((input) => input.swarmMcpTraffic)).toEqual([
+      { swarmRunId: "sr_new", swarmGeneration: 2 },
+      { swarmRunId: "sr_new", swarmGeneration: 2 },
+    ]);
     expect(result).toMatchObject({
       status: 202,
       body: {

@@ -331,6 +331,8 @@ export function unsealHarnessProxyToken(
   if (envelope.v >= 7 && (
     !swarmMcpTraffic || typeof swarmMcpTraffic.swarmRunId !== "string" ||
     !swarmMcpTraffic.swarmRunId ||
+    (swarmMcpTraffic.swarmGeneration !== undefined &&
+      (!Number.isSafeInteger(swarmMcpTraffic.swarmGeneration) || swarmMcpTraffic.swarmGeneration < 1)) ||
     (swarmMcpTraffic.connectionId !== undefined && typeof swarmMcpTraffic.connectionId !== "string")
   )) return null;
   const session = (envelope.v >= 4 && envelope.v <= 6) || envelope.v === 8;

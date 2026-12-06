@@ -1618,7 +1618,7 @@ export async function createAuthorizedManager(
     pluginComputerRuntime?: boolean;
     multiConnection?: boolean;
     connectionIds?: Record<string, string>;
-    mcpTrafficSwarmRunId?: string;
+    swarmMcpTraffic?: Omit<SwarmMcpTrafficScope, "connectionId">;
     /** Run each listed server with exactly these accounts, refusing otherwise. */
     connectionIdSets?: ConnectionIdSets;
     /** One message for every account-set refusal, for callers with their own copy. */
@@ -2540,7 +2540,7 @@ export async function createAuthorizedManager(
         // whose account is unknown gets no refresh at all.
         const refreshConnectionId =
           options?.connectionIds?.[serverId] ??
-          (HOSTED_MODE && !options?.mcpTrafficSwarmRunId
+          (HOSTED_MODE && !options?.swarmMcpTraffic
             ? undefined
             : (auth.oauthCredentialId ?? recoveredCredentialIds[serverId]));
         const onUnauthorized =
@@ -2944,7 +2944,7 @@ export async function createAuthorizedManager(
       .map((connection) => [connection.key, connection]),
   );
   const swarmTraffic = new Map<string, SwarmMcpTrafficScope>();
-  const swarmRunId = options?.mcpTrafficSwarmRunId;
+  const swarmScope = options?.swarmMcpTraffic;
   const observedConfigs = Object.fromEntries(
     connectionEntries.flatMap(([id, config]) => {
       const connection = connectionsByKey.get(id);
@@ -2952,7 +2952,7 @@ export async function createAuthorizedManager(
       const authorization = batch.results[serverId];
       let baseFetch = config.baseFetch ?? hostedMcpBaseFetch();
       try {
-        if (swarmRunId && config.preferSSE) {
+        if (swarmScope && config.preferSSE) {
           throw new WebRouteError(
             400,
             ErrorCode.VALIDATION_ERROR,
@@ -2967,22 +2967,22 @@ export async function createAuthorizedManager(
           const connectionId =
             connection?.connectionId ??
             options?.connectionIds?.[serverId] ??
-            (swarmRunId
+            (swarmScope
               ? authorization.oauthCredentialId ?? recoveredCredentialIds[serverId]
               : undefined);
-          if (swarmRunId) {
-            swarmTraffic.set(id, { swarmRunId, connectionId });
+          if (swarmScope) {
+            swarmTraffic.set(id, { ...swarmScope, connectionId });
           }
           baseFetch = hostedMcpBackpressureFetch({
             fetch: baseFetch,
             projectId,
             serverId,
             userId: authorizedUserId,
-            swarmRunId,
+            ...swarmScope,
             connectionId,
             requestTimeoutMs: config.timeout,
           });
-        } else if (options?.mcpTrafficSwarmRunId) {
+        } else if (swarmScope) {
           throw new WebRouteError(
             400,
             ErrorCode.VALIDATION_ERROR,
@@ -3032,7 +3032,7 @@ export async function createAuthorizedManager(
         };
       }
       // A fallback to legacy SSE would connect with an unpaced GET.
-      if (swarmRunId && connectionConfig.url !== undefined) {
+      if (swarmScope && connectionConfig.url !== undefined) {
         connectionConfig = {
           ...connectionConfig,
           preferSSE: false,
@@ -3212,7 +3212,7 @@ export async function createAuthorizedManager(
     resourceSnapshots.set(key, {serverUpdatedAt: auth.serverConfig.updatedAt, credentialAuthorizedAt: credentialAuthorizedAt ?? null, credentialId: connection?.connectionId ?? auth.oauthCredentialId ?? undefined, headersReconstructible: !!connection || reconstructibleHeaderServers.has(serverId)});
   }
   setManagerResourceSnapshots(manager, resourceSnapshots);
-  if (swarmRunId) {
+  if (swarmScope) {
     swarmMcpTrafficByManager.set(manager, swarmTraffic);
   }
   setManagerOrganization(manager, batch.organizationId);

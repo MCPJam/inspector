@@ -421,7 +421,7 @@ async function handle(c: any) {
         {
           ...(sealed?.profile ? { initializePins: sealed.profile } : {}),
           ...(sealed?.swarmMcpTraffic ? {
-            mcpTrafficSwarmRunId: sealed.swarmMcpTraffic.swarmRunId,
+            swarmMcpTraffic: sealed.swarmMcpTraffic,
             ...(sealed.swarmMcpTraffic.connectionId
               ? { connectionIds: { [serverId]: sealed.swarmMcpTraffic.connectionId } }
               : {}),

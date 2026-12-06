@@ -85,14 +85,14 @@ describe("hosted MCP admission adapter", () => {
     }));
     const wrapped = hostedMcpBackpressureFetch({
       fetch: upstream, projectId: "p", serverId: "s", userId: "u",
-      swarmRunId: "sr_fixture", connectionId: "account",
+      swarmRunId: "sr_fixture", swarmGeneration: 3, connectionId: "account",
     });
     const response = await wrapped("https://upstream.example/mcp", { method: "POST" });
     expect(response.status).toBe(402);
     expect(upstream).toHaveBeenCalledTimes(1);
     const scope = {
       projectId: "p", serverId: "s", userId: "u",
-      swarmRunId: "sr_fixture", connectionId: "account", includePilot: false,
+      swarmRunId: "sr_fixture", swarmGeneration: 3, connectionId: "account", includePilot: false,
     };
     expect(control.mock.calls.map(([, request]) => JSON.parse(request.body))).toEqual([
       scope, { ...scope, status: 402 },
