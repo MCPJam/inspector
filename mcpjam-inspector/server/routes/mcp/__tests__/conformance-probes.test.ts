@@ -58,6 +58,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
         arguments: { count: 2 },
         level: "info",
       },
+      loggingCapabilityProbe: { toolName: "capability-logs" },
       inputRequiredProbe: { toolName: "ask-user" },
       toolCallProbe: { toolName: "weather" },
     });
@@ -71,6 +72,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
           arguments: { count: 2 },
           level: "info",
         },
+        loggingCapabilityProbe: { toolName: "capability-logs" },
         inputRequiredProbe: { toolName: "ask-user" },
         toolCallProbe: { toolName: "weather" },
       }),
@@ -104,6 +106,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
     await postProtocol({});
     const input = runProtocolConformanceMock.mock.calls[0]![0];
     expect(input.logProbe).toBeUndefined();
+    expect(input.loggingCapabilityProbe).toBeUndefined();
     expect(input.logLevelFilteringProbe).toBeUndefined();
     expect(input.inputRequiredProbe).toBeUndefined();
     expect(input.toolCallProbe).toBeUndefined();
@@ -190,6 +193,30 @@ describe("POST /api/mcp/conformance tasks and oauth advice picks", () => {
     );
   });
 
+  it("forwards the insufficient-scope tool and scope to the OAuth run", async () => {
+    const insufficientScopeProbe = {
+      toolName: "cancel_order",
+      scope: "orders:write",
+      arguments: { order_id: "ord_1" },
+    };
+    await post("oauth/start", {
+      callbackOrigin: "http://localhost:5173",
+      insufficientScopeProbe,
+    });
+    expect(
+      startOAuthConformanceMock.mock.calls[0]![0].insufficientScopeProbe,
+    ).toEqual(insufficientScopeProbe);
+  });
+
+  it("rejects an unknown field on the insufficient-scope probe", async () => {
+    const res = await post("oauth/start", {
+      callbackOrigin: "http://localhost:5173",
+      insufficientScopeProbe: { toolName: "cancel_order", extra: true },
+    });
+    expect(res.status).toBe(400);
+    expect(startOAuthConformanceMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["tasks", { readinessIds: ["readiness-log-level-filtering"] }],
     [
@@ -237,7 +264,7 @@ describe("POST /api/mcp/conformance/tasks task tool", () => {
   });
   it.each([
     { unknown: { toolName: "job" } },
-    { "tasks-wire-resolvable": { toolName: "job" } },
+    { "tasks-invalid-task-id-rejected": { toolName: "job" } },
     { "tasks-inline-result": { toolName: "job", toolArguments: [] } },
   ])("rejects malformed task overrides", async (checkOverrides) => {
     expect((await postTasks({ checkOverrides })).status).toBe(400);

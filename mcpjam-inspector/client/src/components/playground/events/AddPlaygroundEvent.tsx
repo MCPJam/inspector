@@ -22,6 +22,7 @@ import {
 import { useSubscribeForm } from "@/components/events/use-subscribe-form";
 import { EventDataView } from "@/components/events/EventsFeedPanel";
 import type { EventDescriptorView } from "@/shared/events-api";
+import { serverHasSignIn } from "@/components/connection/server-auth";
 import {
   usePlaygroundEvents,
   type ServerEventCatalog,
@@ -174,7 +175,11 @@ function ConfigureEvent({
     : runtime.host.missing
       ? "Select an available client to connect an event."
       : availability
-        ? describeNoSubscribableMode(availability, runtime.host.name)
+        ? describeNoSubscribableMode(
+            availability,
+            runtime.host.name,
+            runtime.host.harnessName,
+          )
         : null;
   const testOnly =
     !!runtime.host && !runtime.host.missing && availability?.modes.length === 0;
@@ -183,6 +188,7 @@ function ConfigureEvent({
     modes: availability?.modes ?? [],
     blockedReason: blocked,
     hosted: runtime.hosted,
+    serverSignedIn: serverHasSignIn(runtime.servers[server.serverName]),
     projectId: runtime.projectId,
     serverId: server.serverName,
     busy,
@@ -228,7 +234,7 @@ function ConfigureEvent({
         className="text-xs"
       >
         <summary className="cursor-pointer py-2 text-muted-foreground">
-          Delivery · {form.mode ?? "Unavailable"}
+          Delivery · {form.mode ?? (runtime.host ? "Unavailable" : "Loading…")}
         </summary>
         <SubscribeDelivery
           form={form}

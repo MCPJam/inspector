@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { StickToBottom } from "use-stick-to-bottom";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
 import type { UIMessage } from "ai";
@@ -74,7 +75,6 @@ interface MultiModelChatCardProps {
   effort?: CompareCardEffortProps;
   comparisonSummaries: MultiModelCardSummary[];
   selectedServers: string[];
-  selectedServerInstructions: Record<string, string>;
   broadcastRequest: BroadcastChatTurnRequest | null;
   stopRequestId: number;
   placeholder: string;
@@ -107,7 +107,6 @@ export function MultiModelChatCard({
   effort,
   comparisonSummaries,
   selectedServers,
-  selectedServerInstructions,
   broadcastRequest,
   stopRequestId,
   placeholder,
@@ -337,35 +336,6 @@ export function MultiModelChatCard({
     setRevealedInChat(false);
   }, [chatSessionId]);
 
-  useEffect(() => {
-    setMessages((previous) => {
-      const filtered = previous.filter(
-        (message) =>
-          !(
-            message.role === "system" &&
-            (message as { metadata?: { source?: string } })?.metadata
-              ?.source === "server-instruction"
-          )
-      );
-
-      const instructionMessages = Object.entries(selectedServerInstructions)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([serverName, instruction]) => ({
-          id: `server-instruction-${serverName}`,
-          role: "system" as const,
-          parts: [
-            {
-              type: "text" as const,
-              text: `Server ${serverName} instructions: ${instruction}`,
-            },
-          ],
-          metadata: { source: "server-instruction", serverName },
-        }));
-
-      return [...instructionMessages, ...filtered];
-    });
-  }, [selectedServerInstructions, setMessages]);
-
   const handleWidgetStateChange = useCallback(
     (toolCallId: string, state: unknown) => {
       if (status === "ready") {
@@ -431,12 +401,13 @@ export function MultiModelChatCard({
   useCompareStopRequest(stopRequestId, stop);
 
   const handleSendFollowUp = useCallback(
-    (text: string) => {
+    (text: string, app?: AppMessageAtTurn) => {
       setBroadcastId(undefined);
       setAwaitingBroadcastStream(false);
       sendMessage({
         text,
         metadata: outgoingSenderMetadata,
+        ...(app ? { appMessageAtTurn: app } : {}),
         widgetModelContext: modelContextQueue,
       });
       setModelContextQueue([]);
@@ -491,6 +462,7 @@ export function MultiModelChatCard({
     >
       <ModelCompareCardHeader
         model={model}
+        metricsAreLatestTurn
         compareLabel={compareLabel}
         summary={summary}
         allSummaries={comparisonSummaries}

@@ -7,8 +7,14 @@ import {
   type AppToolDescriptor,
 } from "@mcpjam/sdk/widget-runtime";
 import { validateDeclaredArgs } from "../../shared/declared-tools.js";
-import { ViewActionQueue } from "./webmcp-view/action-queue.js";
-import type { ViewToolsPageApi } from "./webmcp-view/view-tools-page.js";
+import {
+  ViewActionQueue,
+  ViewReplacedError,
+} from "./webmcp-view/action-queue.js";
+import type {
+  ViewToolsPageApi,
+  ViewToolsPageResult,
+} from "./webmcp-view/view-tools-page.js";
 import type { WidgetToolCall } from "./mcp-app-browser-harness.js";
 
 export interface ViewToolCallRecord {
@@ -41,8 +47,8 @@ export class McpAppViewTools {
       page: () => Page | null;
       mount: () => ViewMount | null;
       dismiss: (viewId: string) => Promise<void>;
-      beginAction: () => void;
-      drain: () => Promise<{
+      beginAction: (viewId: string) => void;
+      drain: (followUpSignal?: AbortSignal) => Promise<{
         widgetToolCalls: WidgetToolCall[];
         followUps: string[];
       }>;
@@ -52,10 +58,14 @@ export class McpAppViewTools {
   get available(): boolean {
     return this.tools.length > 0 && this.listedView === this.io.mount()?.viewId;
   }
-  invalidate(): void {
+  invalidate(reason: "replaced" | "closed" = "closed"): void {
     this.listedView = null;
     this.tools = [];
-    this.queue.invalidate();
+    this.queue.invalidate(
+      reason === "replaced"
+        ? new ViewReplacedError()
+        : new Error("View closed or replaced"),
+    );
   }
   drainRecords(): ViewToolCallRecord[] {
     return this.records.splice(0);
@@ -65,14 +75,20 @@ export class McpAppViewTools {
     viewId: string,
     operation: () => Promise<T>,
     signal?: AbortSignal,
+    select?: () => Promise<void>,
   ): Promise<T> {
-    if (!this.io.enabled) return operation();
+    if (!this.io.enabled && !select) return operation();
     return this.queue.run(
       async () => {
+        await select?.();
         this.requireMount(viewId);
         return operation();
       },
-      { signal, onUncertainStop: () => this.dismissCurrent(viewId) },
+      {
+        signal,
+        onUncertainStop: (reason) =>
+          this.dismissUnlessReplaced(viewId, reason),
+      },
     );
   }
 
@@ -90,7 +106,11 @@ export class McpAppViewTools {
         this.listedView = mount.viewId;
         return { viewId: mount.viewId, tools };
       },
-      { signal, onUncertainStop: () => this.dismissCurrent(mount.viewId) },
+      {
+        signal,
+        onUncertainStop: (reason) =>
+          this.dismissUnlessReplaced(mount.viewId, reason),
+      },
     );
   }
 
@@ -99,6 +119,7 @@ export class McpAppViewTools {
     name: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
+    onFollowUpQueued?: () => void,
   ) {
     if (!this.io.enabled) throw new Error("View tools are unavailable");
     if (new TextEncoder().encode(JSON.stringify(args)).length > 256 * 1024)
@@ -113,7 +134,7 @@ export class McpAppViewTools {
         const validation = validateDeclaredArgs(descriptor.inputSchema, args);
         if (!validation.ok) throw new Error("Invalid view tool arguments");
         this.requireMount(viewId);
-        this.io.beginAction();
+        this.io.beginAction(viewId);
         const record: ViewToolCallRecord = {
           ...mount,
           rawName: name,
@@ -139,20 +160,27 @@ export class McpAppViewTools {
           return result;
         } finally {
           completeRecording?.(record.ok);
-          Object.assign(record, await this.io.drain());
+          Object.assign(record, await this.io.drain(onFollowUpQueued ? innerSignal : undefined));
+          if (!innerSignal.aborted && record.followUps.length) onFollowUpQueued?.();
         }
       },
-      { signal, onUncertainStop: () => this.dismissCurrent(viewId) },
+      {
+        signal,
+        onUncertainStop: (reason) =>
+          this.dismissUnlessReplaced(viewId, reason),
+      },
     );
   }
 
   private requireMount(viewId: string): ViewMount {
     const mount = this.io.mount();
-    if (!mount || mount.viewId !== viewId)
-      throw Object.assign(new Error("View replaced; list view tools again"), {
-        code: -32603,
-      });
+    if (!mount) throw new Error("View is unavailable");
+    if (mount.viewId !== viewId) throw new ViewReplacedError();
     return mount;
+  }
+  private dismissUnlessReplaced(viewId: string, reason: unknown) {
+    if (reason instanceof ViewReplacedError) return Promise.resolve();
+    return this.dismissCurrent(viewId);
   }
   private async dismissCurrent(viewId: string) {
     if (this.io.mount()?.viewId === viewId) await this.io.dismiss(viewId);
@@ -200,7 +228,7 @@ export class McpAppViewTools {
     signal.throwIfAborted();
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      return await page.evaluate(
+      const result: ViewToolsPageResult = await page.evaluate(
         ({ viewId, requestId, method, name, args }) => {
           const api: ViewToolsPageApi = window.__mcpjamViewTools;
           return method === "list"
@@ -209,6 +237,17 @@ export class McpAppViewTools {
         },
         { viewId, requestId, method, name, args },
       );
+      if (result.kind === "replaced") {
+        const currentMount = this.io.mount();
+        if (
+          method === "list" &&
+          currentMount &&
+          currentMount.viewId !== viewId
+        )
+          throw new ViewReplacedError();
+        throw new Error("View is unavailable");
+      }
+      return result.result;
     } finally {
       signal.removeEventListener("abort", cancel);
     }

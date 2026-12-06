@@ -1,4 +1,8 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
+import type { EventAtTurn } from "@/shared/event-at-turn";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
+import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
+import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import {
   hasComparisonAuthRecoveryRequest,
@@ -6,9 +10,12 @@ import {
   readComparisonAuthRecovery,
   registerComparisonLayout,
   clearComparisonAuthRecovery,
+  type ComparisonAuthRecovery,
 } from "@/lib/comparison-auth-recovery";
+import { useMultiModelSessions } from "@/hooks/use-multi-model-sessions";
+import { useRecoveryColumnReads } from "@/hooks/use-recovery-column-reads";
 import { useRetainedCompareClients } from "@/hooks/use-retained-compare-clients";
-import { useHistoryTarget } from "@/hooks/use-history-target";
+import { useThreadSend } from "@/hooks/use-history-target";
 import { useLocalAutoApproveConsent } from "@/hooks/useLocalAutoApproveConsent";
 import { PluginOnboardingHandoff } from "@/components/host-workspace/plugin-onboarding-handoff";
 import { WorkspaceFileActionsProvider } from "@/components/host-workspace/file-actions";
@@ -69,7 +76,7 @@ import {
   OwnedModelAppPortsProvider,
   useOwnedModelAppWorkspace,
 } from "@/components/host-workspace/OwnedModelApp";
-import { HostWorkspace } from "@/components/host-workspace/HostWorkspace";
+import { ClientWorkspace } from "@/components/client-workspace/ClientWorkspace";
 import { useThreadAppWorkspace } from "@/components/host-workspace/ThreadAppPanel";
 import {
   dismissRail,
@@ -96,15 +103,18 @@ import {
 } from "@/components/host-workspace/extension-owners";
 import { openChatDeepLink } from "@/components/host-workspace/chat-deep-links";
 import { ChatDeepLinkProvider } from "@/components/chat-v2/thread/chat-links";
-import { useFeatureFlagEnabled } from "posthog-js/react";
-import { ensureLocalHarnessReady } from "@/lib/local-harness-consent";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
+import { ensureLocalHarnessReady, type LocalHarnessConsentExpectations } from "@/lib/local-harness-consent";
 import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
 import { resolveRestoredModel } from "@/lib/model-selection";
 import {
   findModelForStoredChoice,
   modelRowKey,
 } from "@/components/chat-v2/shared/model-selection";
-import type { ModelReasoningEffort } from "@mcpjam/sdk/browser";
+import {
+  comparisonKey,
+  type ModelReasoningEffort,
+} from "@mcpjam/sdk/browser";
 import { useCompareSelections } from "@/hooks/use-compare-selections";
 import { useModelPickerEfforts } from "@/hooks/use-model-picker-efforts";
 import {
@@ -136,6 +146,8 @@ import { useBrowserToolIds } from "@/hooks/useBrowserToolIds";
  * which manages PiP/fullscreen at the widget level.
  */
 import { useConversationTargetRestoration } from "@/hooks/use-conversation-target-restoration";
+import { playgroundSelection, usePlaygroundClientSession } from "@/hooks/use-playground-client-session";
+import { useAppStepRecording, useDecisionRecording } from "@/hooks/use-decision-recording";
 
 import {
   FormEvent,
@@ -152,6 +164,7 @@ import {
   ElicitationRequestDialog,
   UrlElicitationRequiredDialog,
 } from "@/components/elicitation/ElicitationRequestDialog";
+import { PlaygroundLocalElicitation } from "./PlaygroundLocalElicitation";
 import { HostedMrtrHost } from "@/components/elicitation/HostedMrtrHost";
 import { MrtrElicitationHost } from "@/components/elicitation/MrtrElicitationHost";
 import {
@@ -165,11 +178,12 @@ import {
   AlertDialogTitle,
 } from "@mcpjam/design-system/alert-dialog";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
 import { ModelDefinition } from "@/shared/types";
 import { cn } from "@/lib/utils";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { getProviderLogo } from "@/lib/provider-registry";
 import { Thread } from "@/components/chat-v2/thread";
 import { ChatInput } from "@/components/chat-v2/chat-input";
 import { collectInputHistory } from "@/components/chat-v2/chat-input/input-history";
@@ -206,12 +220,17 @@ import {
   useResumedThreadPersistence,
 } from "@/hooks/use-resumed-thread-persistence";
 import { Button } from "@mcpjam/design-system/button";
+import { UNKNOWN_TURN_NOTICE } from "@/hooks/use-harness-approval-stop";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
 import { createDeterministicToolMessages } from "./playground-helpers";
+import {
+  clientCompareLane,
+  PlaygroundCompareLayout,
+} from "./playground-compare-layout";
 import type { MCPPromptResult } from "@/components/chat-v2/chat-input/prompts/mcp-prompts-popover";
 import type { SkillResult } from "@/components/chat-v2/chat-input/skills/skill-types";
 import {
@@ -219,6 +238,7 @@ import {
   attachmentsToFileUIParts,
   revokeFileAttachmentUrls,
 } from "@/components/chat-v2/chat-input/attachments/file-utils";
+import { keepUnsent, keepUnsentText } from "@/components/chat-v2/composer-sent";
 import {
   useUIPlaygroundStore,
   type DeviceType,
@@ -273,6 +293,7 @@ import {
 } from "@/lib/local-harness-scope";
 import { HOSTED_MODE } from "@/lib/config";
 import { usePlaygroundEnvironment } from "@/hooks/use-playground-environment";
+import { usePlaygroundLocalElicitationQueue } from "@/hooks/use-playground-local-elicitation";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { useProjectEnvironmentsVisible } from "@/hooks/useProjectEnvironmentsEnabled";
 import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
@@ -312,11 +333,13 @@ import {
   chipClientLimit,
   paneHostId,
   promoteLeadPane,
+  singleChatPanes,
   type ComparePaneTarget,
 } from "@/lib/compare-panes";
 import { useComparePaneSkillsSection } from "./compare-pane-skills";
 import { useComparePaneControls } from "./use-compare-pane-controls";
 import { useComparePaneDisplayStore } from "@/stores/compare-pane-display-store";
+import { resolveComparePaneTheme } from "@/lib/compare-pane-theme";
 import { usePlaygroundClientInitialization } from "./use-playground-client-initialization";
 import { useMissingLeadFallback } from "./use-missing-lead-fallback";
 import { playgroundClientInitNotice } from "./playground-client-init-notice";
@@ -331,6 +354,7 @@ import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import { isOrgKeysDisallowedRow } from "@/components/chat-v2/shared/available-models";
 import { resolvePlaygroundClientColumn } from "@/lib/playground-client-columns";
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
+import { harnessDisplayName } from "@/shared/harness-model-support";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import { useHostContextStore } from "@/stores/client-context-store";
 import {
@@ -396,6 +420,7 @@ import {
 import { resolveRestorableServerNames } from "@/components/chat-v2/history/session-restore";
 import {
   getCachedChatHistoryDetail,
+  getLinkedChatHistoryDetail,
   prefetchChatHistorySession,
 } from "@/components/chat-v2/history/chat-history-prefetch";
 import {
@@ -411,7 +436,7 @@ import { WebApiError } from "@/lib/apis/web/base";
 import { useDirectChatSessionSubscription } from "@/hooks/use-direct-chat-session-subscription";
 import { WidgetSurfaceProvider } from "@/contexts/widget-surface-context";
 import { ChatAppDisplayBehaviorProvider } from "@/contexts/chat-app-display-behavior-context";
-import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
+import { combineRecorders, type RecorderProps } from "@/components/chat-v2/thread/recorder-types";
 import {
   isToolPart,
   isDynamicTool,
@@ -636,7 +661,7 @@ interface PlaygroundMainProps {
    * capture the conversation (prompts + observed tool calls) back into the case
    * spec. Pass a STABLE callback (useCallback) — it's an effect dependency.
    */
-  onMessagesChange?: (messages: UIMessage[]) => void;
+  onMessagesChange?: (messages: UIMessage[], chatSessionId: string) => void;
   /**
    * Fires when the live chat's streaming state changes. The eval preview uses
    * the true→false edge to detect that a Quick Run finished. Pass a STABLE
@@ -668,6 +693,11 @@ interface PlaygroundMainProps {
    * Playground itself and on the eval preview.
    */
   tester?: TesterChatRules;
+  /**
+   * One chat even when the project saved a comparison lineup. Record in the
+   * steps editor reads one transcript, and only this chat carries its recorder.
+   */
+  singleChat?: boolean;
 }
 
 type PlaygroundTraceViewMode = "chat" | "timeline" | "raw";
@@ -750,6 +780,7 @@ export function PlaygroundMain({
   recorder,
   syncConversationToUrl = false,
   tester,
+  singleChat = false,
 }: PlaygroundMainProps) {
   const { signUp, user: compareAuthUser } = useInspectorAuth();
   const clearLogs = useTrafficLogStore((s) => s.clear);
@@ -849,8 +880,12 @@ export function PlaygroundMain({
   );
   const [fileAttachments, setFileAttachments] = useState<FileAttachment[]>([]);
   const [skillResults, setSkillResults] = useState<SkillResult[]>([]);
-  const [modelContextQueue, setModelContextQueue, handleModelContextUpdate] =
-    useWidgetModelContextQueue();
+  const [
+    modelContextQueue,
+    setModelContextQueue,
+    handleModelContextUpdate,
+    restoreModelContext,
+  ] = useWidgetModelContextQueue();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [traceViewMode, setTraceViewMode] =
     useState<PlaygroundTraceViewMode>("chat");
@@ -956,7 +991,11 @@ export function PlaygroundMain({
   );
   const [comparisonServersRestored, setComparisonServersRestored] =
     useState(false);
-  const { isAuthenticated: isConvexAuthenticated } = useConvexAuth();
+  const playgroundLocalElicitation = usePlaygroundLocalElicitationQueue();
+  const {
+    isAuthenticated: isConvexAuthenticated,
+    isLoading: isConvexAuthLoading,
+  } = useConvexAuth();
   // Multi-server: `playgroundServerSelectorProps.selectedMultipleServers` is
   // the source of truth for which servers the chat session sees in the
   // Playground tab. Views and other read-only surfaces don't pass this and
@@ -1073,8 +1112,15 @@ export function PlaygroundMain({
       }),
     [manageOrgProviders, tester?.hostedContext.scenarioId],
   );
-  const { serversById, serversByName } = useProjectServers({
+  const {
+    serversById,
+    serversByName,
+    isLoading: serversLoading,
+    isBootstrapping: serversBootstrapping,
+  } = useProjectServers({
     isAuthenticated: isConvexAuthenticated,
+    // While sign-in loads, the skipped query would otherwise look settled.
+    authLoading: isConvexAuthLoading,
     projectId: convexProjectId,
   });
   // Optional: present app-wide, absent in isolated embeds. Drives the hosted
@@ -1147,9 +1193,10 @@ export function PlaygroundMain({
   const playgroundEnvironment = usePlaygroundEnvironment(multiHostProjectId, environmentsEnabled);
   // Each Compare pane says what it runs, so while Compare shows, the page's
   // environment rests; single chat and a reopened conversation still run it.
+  // A `singleChat` page never shows Compare, whatever panes are saved.
   const isEnvironmentMode =
     playgroundEnvironment.isEnvironmentMode &&
-    (isSharedSession || viewingHistoryReplay || comparePanes.length < 2);
+    (singleChat || isSharedSession || viewingHistoryReplay || comparePanes.length < 2);
   // Whether this turn may use the tools of the page open in the WebMCP tab.
   // Derived from session liveness: a closed status leaves the last tool
   // snapshot in place, and advertising a dead browser's tools to a model is
@@ -1225,7 +1272,11 @@ export function PlaygroundMain({
   const currentUserForSender = useQuery(
     "users:getCurrentUser" as any,
     isConvexAuthenticated ? ({} as any) : "skip",
-  ) as { _id?: string } | undefined;
+  ) as { _id?: string; isAnonymous?: boolean } | null | undefined;
+  // Guests hold a Convex identity too, so only a loaded, non-anonymous user
+  // counts as a signed-in member.
+  const isSignedInMember =
+    isConvexAuthenticated && currentUserForSender != null && currentUserForSender.isAnonymous !== true;
 
   // ── Local Claude Code execution ──────────────────────────────────────────
   //
@@ -1285,6 +1336,9 @@ export function PlaygroundMain({
   });
   const localHarnessRequested =
     localHarnessInScope && localHarness.requestedTarget === "local-native";
+  const initialLocalHarnessSetup =
+    localHarness.availability?.setupAvailable === true &&
+    localHarness.availability.preferredVenue !== "local";
   const localHarnessResolveSendTarget = localHarness.resolveSendTarget;
   const localHarnessExecutionOption = useMemo(
     () => ({
@@ -1313,7 +1367,7 @@ export function PlaygroundMain({
   // would be six dialogs racing one approval, and a compare view would open
   // several at once.
   const [localHarnessDialog, setLocalHarnessDialog] = useState<{
-    trigger: "first_send" | "chip";
+    trigger: "first_send" | "chip" | "setup";
   } | null>(null);
   // Set after a COLD install finishes, so the composer can say what to do next
   // rather than leaving the user to guess whether anything happened.
@@ -1396,6 +1450,17 @@ export function PlaygroundMain({
     [hostStyle, previewedHost?.config?.agentLoop, previewedHost?.config?.harness, previewedHost?.config?.mcpProfile],
   );
   const pluginExtensionsEnabled = pluginExtensions.enabled;
+  // The agent subscribes to MCP Events from the conversation when the chat's
+  // client receives events by a mode it can use here (ChatGPT's behaviour).
+  const eventAgentToolExecutor = usePlaygroundEventAgentTools();
+  const eventAgentTools = chatOffersEventAgentTools({
+    config: previewedHost?.config ?? null,
+    configUnresolved: previewedHostConfigUnresolved,
+    study: !!tester,
+    hosted: HOSTED_MODE,
+  })
+    ? (eventAgentToolExecutor ?? undefined)
+    : undefined;
   // ChatGPT's or Claude's rules for this client's Apps: how they choose a
   // display mode, and where an entry App that can't go fullscreen opens.
   const pluginExtensionHost = {
@@ -1513,13 +1578,16 @@ export function PlaygroundMain({
     traceViewsSupported,
     isStreaming,
     disableForAuthentication,
+    stoppedTurnSendBlock,
     submitBlocked: baseSubmitBlocked,
     requireToolApproval,
     setRequireToolApproval,
     addToolApprovalResponse,
     isSessionBootstrapComplete,
+    recoverStoppedChat,
     loadChatSession,
     rewindToMessage,
+    branchFromThread,
     syncResumedVersion,
     resumedVersion,
     restoredToolRenderOverrides,
@@ -1535,6 +1603,10 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
+    // Read when called: the adapter is created further down this component.
+    onMrtrRoundAnswered: (round, responses, origin) =>
+      playgroundSession.recordQuestionRound(round, responses, origin),
     pluginWorkspace: extensionWorkspaceForSession,
     pluginContextReferences: currentExtensionContext,
     pluginGlobalContext: currentGlobalExtensionContext,
@@ -1546,6 +1618,7 @@ export function PlaygroundMain({
     // Opt-in from the Tools panel's Page tools section. Off unless the user
     // ticked it for the page they currently have open in the WebMCP tab.
     usePageTools: webmcpPageToolsEnabled,
+    ...(eventAgentTools ? { eventAgentTools } : {}),
     directVisibility: pendingDirectVisibility,
     hostedOrgModelConfig,
     inheritedEnvironmentModel: isEnvironmentMode ? playgroundEnvironment.preview?.host : undefined,
@@ -1594,6 +1667,7 @@ export function PlaygroundMain({
     // DTO so flipping it in the host's Agent → Behavior tab takes
     // effect on the very next send without remounting the playground.
     progressiveToolDiscovery: previewedHost?.config?.progressiveToolDiscovery,
+    runUnloadedToolCalls: previewedHost?.config?.runUnloadedToolCalls,
     respectToolVisibility: previewedHost?.config?.respectToolVisibility,
     // The hook prefers this option over executionConfig. A study's policy is
     // on its execution config, so the visitor's saved host must not replace it.
@@ -2424,9 +2498,24 @@ export function PlaygroundMain({
   // whether its project is still open. A layout effect, so the ref is current
   // before any in-flight response's continuation can observe it.
   const activeMultiHostProjectIdRef = useRef(multiHostProjectId);
+  const playgroundSession = usePlaygroundClientSession();
+  const decisionRecording = useDecisionRecording(isSignedInMember);
+  // An eval preview brings its own recorder, unless it asks for the person's
+  // steps to be saved too; a study's tester doesn't own the chat.
+  const appStepRecording = useAppStepRecording(
+    isSignedInMember && (!recorder || recorder.savePersonSteps === true) && !tester,
+  );
+  const decisionSelection = playgroundSelection(chatSessionId, multiHostProjectId, previewedHostId);
   useLayoutEffect(() => {
     activeMultiHostProjectIdRef.current = multiHostProjectId;
-  }, [multiHostProjectId]);
+    playgroundSession.update({
+      sessionId: chatSessionId, projectId: multiHostProjectId, profileId: previewedHostId,
+      profile: previewedHost?.config, messages, status, pendingElicitations,
+      respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
+      appStepRecorder: appStepRecording,
+    });
+  }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
+    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, toolServerMap]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
       const mcpjamHost = hosts.find((host) => host.name === "MCPJam");
@@ -2499,7 +2588,7 @@ export function PlaygroundMain({
   // A study is one chat. Saved Playground panes would otherwise render a
   // comparison whose panes do not carry the study's session.
   const isComparingHosts =
-    !tester && !isSharedSession && comparePanes.length > 1;
+    !tester && !singleChat && !isSharedSession && comparePanes.length > 1;
   // Whether this page load came back from a comparison's sign-in. Read once:
   // a Connect click on this page adds the request before it redirects.
   const [comparisonRecoveryRequested, setComparisonRecoveryRequested] =
@@ -2788,20 +2877,13 @@ export function PlaygroundMain({
     }
   }, [isMultiModelMode, modelCompareCards]);
 
-  // On a phone the compare columns stack into slivers too thin to read, so
-  // one client shows at a time behind a switcher. The others stay mounted
-  // (hidden): each card owns its own stream and transcript.
-  const isMobile = useIsMobile();
-  // Prefixed: a host id can equal a model key, and the selection survives
-  // a switch between the two modes.
+  // Send recipients are independent of which lane is visible.
   const compareLanes = isMultiHostMode
     ? multiHostColumns.map((column) => ({
         id: `host:${column.compareId}`,
-        label: column.compareLabel,
       }))
     : modelCompareCards.map((entry) => ({
         id: `model:${entry.key}`,
-        label: entry.label,
       }));
   const compareReadiness = useRef(
     new Map<string, { ready: boolean; error?: string }>(),
@@ -2839,15 +2921,9 @@ export function PlaygroundMain({
     return false;
   };
 
-  const [mobileCompareLaneId, setMobileCompareLaneId] = useState<
+  const [selectedCompareLaneId, setSelectedCompareLaneId] = useState<
     string | null
   >(null);
-  const singleCompareLane = isMobile && compareLanes.length > 1;
-  const activeCompareLaneId =
-    compareLanes.find((lane) => lane.id === mobileCompareLaneId)?.id ??
-    compareLanes[0]?.id;
-  const compareLaneHidden = (laneId: string) =>
-    singleCompareLane && laneId !== activeCompareLaneId ? "hidden" : undefined;
 
   // What each column's host actually attaches, resolved by the SAME hook the
   // single pane uses (`effectiveBuiltInToolIds` above). The grid used to
@@ -3131,7 +3207,8 @@ export function PlaygroundMain({
    */
   const localHarnessBlocksSend =
     localHarnessRequested &&
-    (localHarness.phase === "installing" ||
+    (localHarness.availability?.status === "ownership-unprovable" ||
+      localHarness.phase === "installing" ||
       localHarness.phase === "authorizing" ||
       localHarness.phase === "unavailable");
   // Out of credits, a send on a locked MCPJam model could only be refused, so
@@ -3439,18 +3516,51 @@ export function PlaygroundMain({
     appMessageDraft.clear();
   }, [composer, fileAttachments, appMessageDraft.clear]);
 
-  const cancelPendingHistorySelection = useCallback(() => {
-    historySelectionRequestIdRef.current += 1;
-    invalidatePendingReactiveHistoryLoad();
-    setLoadingHistorySessionId(null);
-    setActiveHistorySessionId(null);
-    setLoadedThreadOwnerUserId(null);
-    setViewingHistoryReplay(false);
-    // No persisted conversation is open any more, so there is nothing left to
-    // disclose about one — and leaving the flag set would gate sends on a
-    // fresh chat the user just started.
-    setRestoredConversation(null);
-  }, [invalidatePendingReactiveHistoryLoad]);
+  const composerSend = useSingleFlight();
+  const {
+    isCurrentTarget: isCurrentHistoryTarget,
+    begin: beginThreadSend,
+    leave: leaveThreadSend,
+  } = useThreadSend(
+    chatSessionId,
+    convexProjectId,
+    historySelectionRequestIdRef,
+    composerSend.cancel,
+  );
+  // A chat change the user did not choose (`stay`) keeps a dropped prompt.
+  const cancelPendingHistorySelection = useCallback(
+    ({ stay = false } = {}) => {
+      if (!stay) leaveThreadSend();
+      historySelectionRequestIdRef.current += 1;
+      invalidatePendingReactiveHistoryLoad();
+      setLoadingHistorySessionId(null);
+      setActiveHistorySessionId(null);
+      setLoadedThreadOwnerUserId(null);
+      setViewingHistoryReplay(false);
+      // No persisted conversation is open any more, so there is nothing left to
+      // disclose about one — and leaving the flag set would gate sends on a
+      // fresh chat the user just started.
+      setRestoredConversation(null);
+    },
+    [invalidatePendingReactiveHistoryLoad, leaveThreadSend],
+  );
+
+  // Reopens a multi-model session through the sign-in recovery path: the
+  // layout effect applies the lineup and each remounted column loads its chat.
+  const restoreMultiModelSession = useCallback(
+    (record: ComparisonAuthRecovery) => {
+      cancelPendingHistorySelection();
+      clearMultiModelUiState();
+      compareTranscriptsRef.current = {};
+      comparisonLayoutRestoredRef.current = false;
+      comparisonServersRestoredRef.current = false;
+      comparisonSelectionShownRef.current = false;
+      setComparisonServersRestored(false);
+      setComparisonRecovery(record);
+      setMultiModelSessionGeneration((previous) => previous + 1);
+    },
+    [cancelPendingHistorySelection, clearMultiModelUiState],
+  );
 
   const markHistorySessionRead = useCallback(async (sessionId: string) => {
     try {
@@ -3819,7 +3929,12 @@ export function PlaygroundMain({
   const detachHistorySession = useCallback(
     (toastMessage: string, opts?: { silent?: boolean }) => {
       resumedThreadSendBaselineRef.current = null;
-      cancelPendingHistorySelection();
+      cancelPendingHistorySelection({ stay: true });
+      // The fork re-mints the session id with an empty transcript, so with no
+      // active thread the URL restore effect would reopen
+      // `?conversation=<old id>` over it. Clear the param first, as
+      // `onBeforeBranch` does.
+      clearConversationUrlRef.current();
       setPendingDirectVisibility("private");
       setLoadedThreadOwnerUserId(null);
 
@@ -3951,10 +4066,8 @@ export function PlaygroundMain({
     resumedVersion,
   ]);
 
-  const isCurrentHistoryTarget = useHistoryTarget(chatSessionId, convexProjectId);
-
   const refreshCurrentHistorySession = useCallback(
-    async ({ retries = 0, markRead = false } = {}) => {
+    async ({ retries = 0, markRead = false, isCurrent = () => true } = {}) => {
       if (!activeHistorySessionId && !chatSessionId) return null;
       for (let attempt = 0; attempt <= retries; attempt += 1) {
         try {
@@ -3965,6 +4078,7 @@ export function PlaygroundMain({
           // A previous thread's request (or its still-rendered row id) must
           // never attach its persistence cursor to the newly opened chat.
           if (
+            !isCurrent() ||
             !isCurrentHistoryTarget({ chatSessionId, projectId: convexProjectId }) ||
             detail.session.chatSessionId !== chatSessionId
           )
@@ -4029,7 +4143,7 @@ export function PlaygroundMain({
    * told, and a blind send could clobber another writer), or the thread is gone
    * and the surface has detached from it.
    */
-  const ensureThreadReadyForSend = useCallback(async () => {
+  const ensureThreadReadyForSend = useCallback(async (live?: () => boolean) => {
     if (!activeHistorySessionId) return true;
     if (
       presendStateIsCurrent({
@@ -4043,11 +4157,15 @@ export function PlaygroundMain({
       return true;
     }
 
-    const target = { chatSessionId, projectId: convexProjectId };
+    // Every sender but plugin messages checked its thread just before this.
+    const isCurrent = live ?? beginThreadSend().isCurrent;
     let detail: Awaited<ReturnType<typeof refreshCurrentHistorySession>> = null;
     try {
-      detail = await withPresendSyncTimeout(refreshCurrentHistorySession());
+      detail = await withPresendSyncTimeout(
+        refreshCurrentHistorySession({ isCurrent }),
+      );
     } catch (error) {
+      if (!isCurrent()) return false;
       console.error(
         "[PlaygroundMain] Failed to sync chat history before send",
         error,
@@ -4058,7 +4176,7 @@ export function PlaygroundMain({
     if (detail) return true;
     // Another thread opened while the read was in flight: this send belonged
     // to the one that closed, so drop it rather than detach the open thread.
-    if (!isCurrentHistoryTarget(target)) return false;
+    if (!isCurrent()) return false;
 
     detachHistorySession(
       "This chat is no longer available. Your draft stayed local, and the next send will start a new thread.",
@@ -4066,26 +4184,122 @@ export function PlaygroundMain({
     return false;
   }, [
     activeHistorySessionId,
+    beginThreadSend,
     chatSessionId,
-    convexProjectId,
     detachHistorySession,
-    isCurrentHistoryTarget,
     pendingDirectVisibility,
     reactiveHistorySession,
     refreshCurrentHistorySession,
     resumedVersion,
   ]);
 
+  const multiModelSessions = useMultiModelSessions({
+    groupId: comparisonRecoveryGroupId,
+    projectId: convexProjectId ?? "local",
+    selectedServers,
+    serverCatalog: {
+      serversById,
+      serversByName,
+      loaded: !serversLoading && !serversBootstrapping,
+      signedIn: isConvexAuthenticated,
+    },
+    compareActive: isCompareMode,
+    generation: multiModelSessionGeneration,
+    liveColumnKeys: compareLanes.map((lane) => lane.id),
+    configuredColumnKeys: isMultiHostMode
+      ? clientResolutions.map(
+          (client) =>
+            `host:${client.status === "ready" ? client.column.compareId : client.compareId}`,
+        )
+      : // The saved lineup, not the cards: a card drops out while its model
+        // is unavailable, and that is not a removal.
+        compareSelections
+        ? compareSelections.map((selection) => `model:${comparisonKey(selection)}`)
+        : compareLanes.map((lane) => lane.id),
+    applyRestore: restoreMultiModelSession,
+    branchFromThread,
+    detachForBranch: () => {
+      resumedThreadSendBaselineRef.current = null;
+      cancelPendingHistorySelection({ stay: true });
+      syncResumedVersion(null);
+      pendingRestoredModelRef.current = null;
+      clearConversationUrlRef.current();
+    },
+    showSingleChat: (column) => {
+      setMultiModelEnabled(false);
+      // One pane, so no client or environment grid covers the branch.
+      restorePanes(singleChatPanes(comparePanes, column.hostId));
+    },
+    unavailableHostIds: unavailableClients.map((client) => client.compareId),
+    modelsReady: availableModels.length > 0,
+    openColumnAlone: (column) => void handleSelectThread(column),
+    branchBlockedBy: previewedHarnessId
+      ? harnessDisplayName(previewedHarnessId)
+      : null,
+  });
+  const {
+    sendInColumn,
+    clearOpenedColumn,
+    trackStarted: trackMultiModelStarted,
+    openFromHistory: openMultiModelSessionFromHistory,
+  } = multiModelSessions;
+  // While a column is open alone, every send starts a new chat from it, so
+  // the saved column keeps the turns its session ran.
+  const sendOrBranch = useCallback(
+    // A branch copies `prependMessages` in after the transcript; an ordinary
+    // send writes them itself after its admission check.
+    (input: Parameters<typeof sendMessage>[0] & { left: () => boolean }) => {
+      const { left, ...message } = input;
+      if (!sendInColumn) return sendMessage(message);
+      const context = message.widgetModelContext ?? [];
+      // The branch leaves the thread on purpose, so it reads only whether the
+      // caller left or cancelled.
+      const thread = beginThreadSend(() => restoreModelContext(context));
+      return sendInColumn({
+        ...message,
+        isCurrent: () => !left() && !conversationSendBlockedRef.current,
+        onDispatchRefused: thread.refuse,
+      });
+    },
+    [sendInColumn, restoreModelContext, sendMessage, beginThreadSend],
+  );
+  const recoveryReads = useRecoveryColumnReads(comparisonRecovery);
+  // What a compare column needs to restore its chat and to save its place.
+  const multiModelColumnProps = (columnKey: string) => ({
+    comparisonRecovery: recoveryReads.recoveryFor(columnKey),
+    onRecoveryColumnRead: recoveryReads.markRead,
+    multiModelPosition: multiModelSessions.positionFor(columnKey),
+  });
   const handleSelectThread = useCallback(
-    async (session: ChatHistorySession) => {
+    async (
+      session: ChatHistorySession,
+      siblings?: readonly ChatHistorySession[],
+    ) => {
       if (isStreaming) return;
+      if (session._id !== activeHistorySessionId) leaveThreadSend();
       if (!(await ensureDiscardDraftConfirmed())) return;
       if (hasUnsavedDraftRef.current) {
         clearComposerDraft();
       }
-
       const selectionRequestId = historySelectionRequestIdRef.current + 1;
       historySelectionRequestIdRef.current = selectionRequestId;
+      const isCurrentSelection = () =>
+        historySelectionRequestIdRef.current === selectionRequestId;
+      // Holds sends while a session may be reopening; a restore clears it.
+      setLoadingHistorySessionId(session._id);
+      const opened = await openMultiModelSessionFromHistory(
+        session,
+        siblings,
+        isCurrentSelection,
+      );
+      if (opened === "restored") {
+        setPendingDirectVisibility(session.directVisibility);
+      }
+      // A project switch or sign-in change leaves no newer selection to clear it.
+      if (opened === "stale" && isCurrentSelection()) {
+        setLoadingHistorySessionId(null);
+      }
+      if (opened) return;
       setActiveHistorySessionId(session._id);
       setViewingHistoryReplay(true);
       setLoadingHistorySessionId(session._id);
@@ -4128,6 +4342,7 @@ export function PlaygroundMain({
         if (historySelectionRequestIdRef.current === selectionRequestId) {
           setActiveHistorySessionId(null);
           setViewingHistoryReplay(false);
+          clearOpenedColumn();
         }
         console.error("[PlaygroundMain] Failed to load chat session", err);
         toast.error("Failed to load chat history.");
@@ -4138,13 +4353,17 @@ export function PlaygroundMain({
       }
     },
     [
+      activeHistorySessionId,
+      clearOpenedColumn,
       adoptRestoredConversationTarget,
       clearComposerDraft,
       convexProjectId,
       ensureDiscardDraftConfirmed,
       isStreaming,
+      leaveThreadSend,
       loadHistorySession,
       restoreHistoryServerSelection,
+      openMultiModelSessionFromHistory,
     ],
   );
 
@@ -4155,6 +4374,7 @@ export function PlaygroundMain({
     async (conversationId: string): Promise<ConversationRestoreOutcome> => {
       const selectionRequestId = historySelectionRequestIdRef.current + 1;
       historySelectionRequestIdRef.current = selectionRequestId;
+      leaveThreadSend();
       // Same as picking the thread from the rail: the restored transcript
       // lives on the single chat session, so the compare grid must stand down
       // rather than render over it.
@@ -4163,10 +4383,10 @@ export function PlaygroundMain({
       let restored = false;
 
       try {
-        const detail = await getCachedChatHistoryDetail({
-          chatSessionId: conversationId,
-          projectId: convexProjectId ?? undefined,
-        });
+        const detail = await getLinkedChatHistoryDetail(
+          { chatSessionId: conversationId, projectId: convexProjectId ?? undefined },
+          recoverStoppedChat,
+        );
 
         if (historySelectionRequestIdRef.current !== selectionRequestId) {
           return "failed";
@@ -4192,6 +4412,8 @@ export function PlaygroundMain({
         restoreHistoryServerSelection(
           detail.session.resumeConfig?.selectedServers,
         );
+        // A saved column reopened by its link branches on send, as from Sessions.
+        void openMultiModelSessionFromHistory(detail.session, undefined, () => true);
         adoptRestoredConversationTarget(detail.session);
         // `loadHistorySession` skips the model when the catalog hasn't loaded
         // yet; remember it so the effect below can apply it on arrival.
@@ -4249,7 +4471,10 @@ export function PlaygroundMain({
     [
       adoptRestoredConversationTarget,
       convexProjectId,
+      leaveThreadSend,
       loadHistorySession,
+      openMultiModelSessionFromHistory,
+      recoverStoppedChat,
       restoreHistoryServerSelection,
     ],
   );
@@ -4302,6 +4527,7 @@ export function PlaygroundMain({
   const handleNewChat = useCallback(
     async (options?: { shared?: boolean; isCurrent?: () => boolean }) => {
       if (isStreaming) return false;
+      leaveThreadSend();
       if (!(await ensureDiscardDraftConfirmed())) return false;
       // An App's new-chat action can lapse while the person decides; a reset
       // for it then would discard their draft for nothing.
@@ -4320,15 +4546,18 @@ export function PlaygroundMain({
       // root single-model session alone leaves the visible lane transcripts
       // intact and the user sees nothing happen.
       resetMultiModelSessions();
+      clearOpenedColumn();
       setLoadedThreadOwnerUserId(null);
       setPendingDirectVisibility(options?.shared ? "project" : "private");
       return true;
     },
     [
+      clearOpenedColumn,
       cancelPendingHistorySelection,
       clearComposerDraft,
       ensureDiscardDraftConfirmed,
       isStreaming,
+      leaveThreadSend,
       resetChat,
       resetMultiModelSessions,
       syncResumedVersion,
@@ -4375,10 +4604,12 @@ export function PlaygroundMain({
       syncResumedVersion(null);
       resetChat();
       resetMultiModelSessions();
+      clearOpenedColumn();
       setLoadedThreadOwnerUserId(null);
       setPendingDirectVisibility("private");
     },
     [
+      clearOpenedColumn,
       cancelPendingHistorySelection,
       clearComposerDraft,
       resetChat,
@@ -4868,15 +5099,10 @@ export function PlaygroundMain({
   }, [error, localHarnessRequested, localAutoApprove.request]);
 
   // Handle follow-up messages from widgets
-  // Refresh launch credentials without changing durable user authorization.
   const ensureLocalHarnessReadyForSend =
-    useCallback(async (setup = false): Promise<boolean> => {
-      // A send only needs readiness when this machine is the requested target.
-      // An explicit Set up does regardless: "requested" means a durable
-      // authorization already exists (`preferredVenue === "local"`), and setup
-      // is what creates it — so on a machine that never set this harness up,
-      // returning here made the button do nothing at all.
-      if (!setup && !localHarnessRequested) {
+    useCallback(async (action: "send" | "repair" | "setup" = "send", setupApproval?: { workspaceGrantId: string; expect: LocalHarnessConsentExpectations }): Promise<boolean> => {
+      if (action === "send" && localHarnessBlocksSend) return false;
+      if (action === "send" && !localHarnessRequested) {
         return !localHarnessSetupBlocksSend({
           inScope: localHarnessInScope,
           phase: localHarness.phase,
@@ -4884,7 +5110,7 @@ export function PlaygroundMain({
       }
       // A ready target sends without a readiness round trip (the turn's own
       // route re-checks it); only Off still confirms consent first.
-      if (!setup && localHarness.phase === "ready") {
+      if (action === "send" && localHarness.phase === "ready") {
         try {
           return await localAutoApprove.ensure();
         } catch (error) {
@@ -4897,6 +5123,8 @@ export function PlaygroundMain({
         }
       }
       if (!convexProjectId || localHarnessPreparingRef.current) return false;
+      const signal = action === "setup" ? localHarness.beginSetup() : undefined;
+      if (signal?.aborted) return false;
       localHarnessPreparingRef.current = true;
       setLocalHarnessPreparing(true);
       try {
@@ -4904,13 +5132,17 @@ export function PlaygroundMain({
         // has its own runtime, authorization and stored consent.
         await ensureLocalHarnessReady(
           convexProjectId,
-          setup,
-          undefined,
+          action === "setup",
+          signal,
           undefined,
           localHarness.harnessId ?? "claude-code",
+          setupApproval?.workspaceGrantId,
+          setupApproval?.expect,
         );
-        return await localAutoApprove.ensure();
+        if (signal?.aborted) return false;
+        return action !== "send" || await localAutoApprove.ensure();
       } catch (error) {
+        if (signal?.aborted) return false;
         toast.error(
           error instanceof Error
             ? error.message
@@ -4924,11 +5156,13 @@ export function PlaygroundMain({
     },
     [
       localHarnessRequested,
+      localHarnessBlocksSend,
       localHarnessInScope,
       convexProjectId,
       localHarness.phase,
       localHarness.harnessId,
       localHarness.harnessName,
+      localHarness.beginSetup,
       localAutoApprove.ensure,
     ],
   );
@@ -4985,28 +5219,44 @@ export function PlaygroundMain({
     // Leaves the new chat time to publish and send before the server's
     // preparation lapses.
     preparedForMs: PLUGIN_MESSAGE_PREPARATION_MS - 15_000,
-    send: (intent, isCurrent) =>
-      sendMessage({
+    send: async (intent, isCurrent) => {
+      if (sendInColumn) {
+        toast.error(
+          "Apps can't send into a saved column. Open the multi-model session, or send a message to start a new chat.",
+        );
+        return false;
+      }
+      return sendMessage({
         text: "",
         pluginMessage: intent,
         isCurrent,
         metadata: outgoingSenderMetadata,
-      }),
+      });
+    },
     onSent: onFirstMessageSent,
   });
   pluginMessageDispatchRef.current = pluginMessage.send;
 
   const handleSendFollowUp = useCallback(
-    (text: string, isCurrent: () => boolean = () => true) => {
+    // `eventAtTurn`: an MCP event turn's record of the event that started it.
+    // `appMessageAtTurn`: the App whose `ui/message` this text is.
+    (
+      text: string,
+      isCallerCurrent: () => boolean = () => true,
+      eventAtTurn?: EventAtTurn,
+      appMessageAtTurn?: AppMessageAtTurn,
+    ) => {
       return (async () => {
         // Same gate as the composer, and for the same reason: a widget-driven
         // follow-up on a reopened conversation would otherwise be the FIRST
         // thing that runs on a target the transcript never used, with no user
         // action in between to make that a choice.
+        const { isCurrent: isThreadCurrent, left } = beginThreadSend();
+        const isCurrent = () => isCallerCurrent() && isThreadCurrent();
         if (!isCurrent() || conversationSendBlockedRef.current) {
           return false;
         }
-        if (!(await ensureSelectedServerReadyForChat())) {
+        if (!(await ensureSelectedServerReadyForChat()) || !isCurrent()) {
           return false;
         }
         // Every send entry point takes the same thread preflight, not just the
@@ -5014,7 +5264,7 @@ export function PlaygroundMain({
         // would otherwise send with a stale `expectedVersion`, and now that the
         // hosted route honors it, the turn runs in full and only THEN takes a
         // 409 and a conflict detach. A no-op when no history thread is open.
-        if (!(await ensureThreadReadyForSend())) {
+        if (!(await ensureThreadReadyForSend(isCurrent)) || !isCurrent()) {
           return false;
         }
         // The local-execution gate runs at EVERY send entry point, exactly as
@@ -5029,7 +5279,7 @@ export function PlaygroundMain({
           // saying "press Send to continue" over an empty composer, with the
           // prompt it was talking about gone. Putting it there is what makes
           // that instruction true.
-          composer.setInput(text);
+          if (isCurrent()) composer.setInput(text);
           return false;
         }
         // The first check is stale once the gates above have yielded. A study
@@ -5039,42 +5289,55 @@ export function PlaygroundMain({
           return false;
         }
         const sentContext = modelContextQueue;
-        const sent = await sendMessage({
+        const sent = await sendOrBranch({
           text,
           metadata: outgoingSenderMetadata,
           widgetModelContext: sentContext,
+          ...(eventAtTurn ? { eventAtTurn } : {}),
+          ...(appMessageAtTurn ? { appMessageAtTurn } : {}),
+          left: () => left() || !isCallerCurrent(),
           // The gates above can finish and this call can still await server
-          // preparation. The study block has to be read again at dispatch.
+          // preparation. The thread and study block are read again at dispatch.
           isCurrent: () => isCurrent() && !conversationSendBlockedRef.current,
         });
-        // A refusal keeps the queue. A success drops only the objects this
-        // request carried: a widget can replace or add entries during the
-        // preparation above, and those were not sent.
-        if (sent) {
-          setModelContextQueue((current) =>
-            current.filter(
-              (entry) =>
-                !sentContext.some(
-                  (sentEntry) =>
-                    sentEntry.toolCallId === entry.toolCallId &&
-                    sentEntry === entry,
-                ),
-            ),
-          );
+        // A refused send runs no turn: keep the text, and the queue as it is.
+        if (!sent) {
+          if (!left() && isCallerCurrent()) composer.setInput(text);
+          return false;
         }
-        // `sendMessage` resolves false when it refuses the send.
-        return sent !== false;
+        // A success drops only the objects this request carried: a widget can
+        // replace or add entries during the preparation above, and those were
+        // not sent.
+        setModelContextQueue((current) =>
+          current.filter(
+            (entry) =>
+              !sentContext.some(
+                (sentEntry) =>
+                  sentEntry.toolCallId === entry.toolCallId &&
+                  sentEntry === entry,
+              ),
+          ),
+        );
+        return true;
       })();
     },
     [
+      beginThreadSend,
       composer,
       ensureSelectedServerReadyForChat,
       ensureThreadReadyForSend,
       ensureLocalHarnessReadyForSend,
       modelContextQueue,
-      sendMessage,
+      sendOrBranch,
       outgoingSenderMetadata,
     ],
+  );
+  // What the transcript sends: typed text, or an App's `ui/message`, which
+  // names its App so the turn's trace can.
+  const handleThreadFollowUp = useCallback(
+    (text: string, app?: AppMessageAtTurn) =>
+      handleSendFollowUp(text, undefined, undefined, app),
+    [handleSendFollowUp],
   );
 
   usePublishEventAgent({
@@ -5084,6 +5347,8 @@ export function PlaygroundMain({
       ? "Wait for the agent conversation to finish loading."
       : isCompareMode
       ? "Choose one agent to run events."
+      : sendInColumn
+      ? "Events can't run in a saved column. Open the multi-model session, then trigger the event again."
       : isStreamingActive || isPreparingServerForSend
         ? "Event skipped while the agent is busy. Trigger it again when the turn finishes."
         : composerDisabled || sendBlocked || conversationSendBlockedRef.current
@@ -5110,6 +5375,7 @@ export function PlaygroundMain({
     ensureThreadReadyForSend,
     ensureLocalHarnessReadyForSend,
     handleSendFollowUp,
+    beginThreadSend,
     broadcastSequence,
     onAutoRunStarted,
     onAutoRunSent,
@@ -5118,8 +5384,8 @@ export function PlaygroundMain({
   // Surface the live conversation to embedders (eval preview captures it back
   // into the case spec). Effect-driven so it tracks streaming updates too.
   useEffect(() => {
-    onMessagesChange?.(messages);
-  }, [messages, onMessagesChange]);
+    onMessagesChange?.(messages, chatSessionId);
+  }, [messages, chatSessionId, onMessagesChange]);
 
   // Surface "is the run busy" to embedders. The eval preview uses the
   // true→false edge to know a Quick Run finished and grade/replay the result.
@@ -5151,11 +5417,13 @@ export function PlaygroundMain({
     setInjectedToolRenderOverrides({});
     setPreludeTraceExecutions([]);
     resetMultiModelSessions();
+    clearOpenedColumn();
     setViewingHistoryReplay(false);
   }, [
     cancelPendingHistorySelection,
     clearLogs,
     composer,
+    clearOpenedColumn,
     resetChat,
     resetMultiModelSessions,
     syncResumedVersion,
@@ -5296,9 +5564,9 @@ export function PlaygroundMain({
         compareId: cardKey,
       });
       setCompareSelections(next.selections);
-      // A new effort is a new comparison key; the phone switcher follows
+      // A new effort is a new comparison key; the selected tab follows
       // the card rather than falling back to the first one.
-      setMobileCompareLaneId((current) =>
+      setSelectedCompareLaneId((current) =>
         current === `model:${cardKey}` ? `model:${next.key}` : current,
       );
     },
@@ -5478,6 +5746,7 @@ export function PlaygroundMain({
   ) => {
     if (!isCompareMode || !ensureCompareReady()) return false;
     trackSendMessage(captureProps);
+    trackMultiModelStarted(request.text ?? "");
     const kind = isMultiHostMode ? "host" : "model";
     const recipients = compareLanes.map(({ id }) =>
       broadcastRecipient(kind, id.slice(kind.length + 1)),
@@ -5639,7 +5908,8 @@ export function PlaygroundMain({
   // Submit handler — the docked composer and the fullscreen overlays reach it
   // through `performComposerSubmit`, one submit at a time.
 
-  const submitComposer = useCallback(async (): Promise<boolean> => {
+  const submitComposer = useCallback(async (signal?: AbortSignal) => {
+    const { isCurrent, left } = beginThreadSend(undefined, signal);
     if (isCompareMode && !ensureCompareReady()) return false;
     if (!composerHasContent || sendBlocked) {
       return false;
@@ -5659,16 +5929,16 @@ export function PlaygroundMain({
     if (conversationSendBlockedRef.current) {
       return false;
     }
-    if (!(await ensureSelectedServerReadyForChat())) {
+    if (!(await ensureSelectedServerReadyForChat()) || !isCurrent()) {
       return false;
     }
-    if (!(await ensureThreadReadyForSend())) {
+    if (!(await ensureThreadReadyForSend(isCurrent)) || !isCurrent()) {
       return false;
     }
     // AFTER the other gates and before anything is consumed: a dialog that
     // opened and was cancelled must leave the draft, the attachments and the
     // prompt/skill results exactly as they were.
-    if (!(await ensureLocalHarnessReadyForSend())) {
+    if (!(await ensureLocalHarnessReadyForSend()) || !isCurrent()) {
       return false;
     }
 
@@ -5683,7 +5953,8 @@ export function PlaygroundMain({
     // composer state intact — an honest error beats a message whose files
     // silently never reached the box. Inline file parts are unchanged (vision
     // et al. keep working).
-    let composerText = composer.input;
+    const sentText = composer.input;
+    let composerText = sentText;
     if (fileAttachments.length > 0 && computerAttachmentsActive) {
       try {
         const entries = await computerAttachmentUpload.uploadAttachments(
@@ -5700,6 +5971,7 @@ export function PlaygroundMain({
           file_count: entries.length,
         });
       } catch (err) {
+        if (!isCurrent()) return false;
         if (isComputerStartLimitError(err)) {
           track("computer_start_limit_hit", {
             location: "playground_attachments",
@@ -5721,6 +5993,7 @@ export function PlaygroundMain({
       fileAttachments.length > 0
         ? await attachmentsToFileUIParts(fileAttachments)
         : undefined;
+    if (!isCurrent()) return false;
 
     // Re-read after server prep, thread sync, and attachment work. Those
     // awaits can outlive the check at the top, and a study that blocked in
@@ -5753,13 +6026,13 @@ export function PlaygroundMain({
       if (composerText.trim()) {
         setCompareSentPrompts((prev) => [...prev, composerText]);
       }
-      setModelContextQueue([]);
+      setModelContextQueue(keepUnsent(modelContextQueue));
     } else {
       trackSendMessage({ single_model_send: true });
       // `sendMessage` writes the prompt and skill turns after its own
       // admission check, so a study block during server preparation neither
       // sends nor leaves those turns in the thread.
-      const sent = await sendMessage({
+      const sent = await sendOrBranch({
         text: composerText,
         files,
         metadata: outgoingSenderMetadata,
@@ -5768,26 +6041,28 @@ export function PlaygroundMain({
         extraParts: draftItems.map((item) => item.part),
         prependMessages:
           prependMessages.length > 0 ? prependMessages : undefined,
-        isCurrent: () => !conversationSendBlockedRef.current,
+        isCurrent: () => isCurrent() && !conversationSendBlockedRef.current,
+        left,
       });
       if (!sent) return false;
-      composerMentions.clear();
+      composerMentions.discard(composerMentions.selections);
       appMessageDraft.discard(draftItems);
-      setModelContextQueue([]);
+      setModelContextQueue(keepUnsent(modelContextQueue));
     }
 
-    composer.setInput("");
-    setMcpPromptResults([]);
-    setSkillResults([]);
+    // The box stayed editable during the send: keep what was added meanwhile.
+    composer.setInput(keepUnsentText(sentText));
+    setMcpPromptResults(keepUnsent(mcpPromptResults));
+    setSkillResults(keepUnsent(skillResults));
     revokeFileAttachmentUrls(fileAttachments);
-    setFileAttachments([]);
+    setFileAttachments(keepUnsent(fileAttachments));
     onFirstMessageSent?.();
     return true;
   }, [
     composer,
     composerHasContent,
     composerMentions.selections,
-    composerMentions.clear,
+    composerMentions.discard,
     appMessageDraft.snapshot,
     appMessageDraft.discard,
     mcpPromptResults,
@@ -5803,24 +6078,27 @@ export function PlaygroundMain({
     queueBroadcastRequest,
     trackSendMessage,
     modelContextQueue,
-    sendMessage,
+    sendOrBranch,
+    trackMultiModelStarted,
+    compareSentPrompts.length,
     outgoingSenderMetadata,
     onFirstMessageSent,
     computerAttachmentsActive,
     computerAttachmentUpload,
+    beginThreadSend,
   ]);
   // An App draft is refused for the whole submit, which captures the composer
   // first and clears it last. One submit at a time: the gates above await the
   // network with the draft still in the box, where a second Enter would send
   // it again. The lock is released after the draft is cleared; until that
   // render lands, the committed `isSubmitting` keeps Enter and Send refused.
-  const composerSend = useSingleFlight();
   const performComposerSubmit = useCallback(
     async (): Promise<boolean> =>
-      (await composerSend.run(async () => {
+      (await composerSend.run(async (signal) => {
         const release = appMessageDraft.hold();
+        signal.addEventListener("abort", release, { once: true });
         try {
-          return await submitComposer();
+          return await submitComposer(signal);
         } finally {
           release();
         }
@@ -5930,6 +6208,9 @@ export function PlaygroundMain({
           // id — so a branch says so here, the way New Chat does through
           // `onReset("reset")`.
           onBeforeBranch: () => {
+            // The edit is a new chat, so a column opened alone is left behind;
+            // otherwise the next send would branch it again.
+            clearOpenedColumn();
             resumedThreadSendBaselineRef.current = null;
             cancelPendingHistorySelection();
             syncResumedVersion(null);
@@ -5961,6 +6242,7 @@ export function PlaygroundMain({
       sendBlocked,
       ensureSelectedServerReadyForChat,
       cancelPendingHistorySelection,
+      clearOpenedColumn,
       syncResumedVersion,
       rewindToMessage,
       outgoingSenderMetadata,
@@ -6054,9 +6336,9 @@ export function PlaygroundMain({
       return;
     }
     // A resend of the same text: one at a time, like the composer.
-    void composerSend.run(async () => {
+    void composerSend.run(async (signal) => {
       trackSendMessage({ single_model_send: true });
-      await handleSendFollowUp(lastUserMessageText);
+      await handleSendFollowUp(lastUserMessageText, () => !signal.aborted);
     });
   }, [
     lastUserMessageText,
@@ -6106,54 +6388,68 @@ export function PlaygroundMain({
       // Shares the composer's lock: the chip clears the composer, so one
       // clicked while a submit is being prepared would wipe that submit's
       // attachments and the submit would still send its draft.
-      void composerSend.run(async () => {
-        if (!(await ensureSelectedServerReadyForChat())) {
-          composer.setInput(prompt);
+      const inputAtClick = composer.input;
+      void composerSend.run(async (signal) => {
+        const { isCurrent, refuse, left } = beginThreadSend(
+          () => composer.setInput(prompt),
+          signal,
+        );
+        if (!(await ensureSelectedServerReadyForChat()) || !isCurrent()) {
+          refuse();
           return;
         }
-        if (!(await ensureThreadReadyForSend())) {
-          composer.setInput(prompt);
+        if (!(await ensureThreadReadyForSend(isCurrent)) || !isCurrent()) {
+          refuse();
           return;
         }
         // Same gate as the composer's, and the same restore on refusal: a
         // cancelled dialog must leave the prompt where the user can see it.
-        if (!(await ensureLocalHarnessReadyForSend())) {
-          composer.setInput(prompt);
+        if (!(await ensureLocalHarnessReadyForSend()) || !isCurrent()) {
+          refuse();
           return;
         }
         if (isCompareMode) {
-          if (!queueBroadcastRequest({
-            text: prompt,
-            prependMessages: [],
-            widgetModelContext: modelContextQueue,
-          })) { composer.setInput(prompt); return; }
+          if (
+            !queueBroadcastRequest({
+              text: prompt,
+              prependMessages: [],
+              widgetModelContext: modelContextQueue,
+            })
+          ) {
+            refuse();
+            return;
+          }
         } else {
           trackSendMessage({ single_model_send: true });
           // Held until dispatch: the chips stay on screen through the hosted
           // preflight inside sendMessage, and a second click there would send.
-          const sent = await sendMessage({
+          // A refused send runs no turn: keep the draft, context and attachments.
+          const sent = await sendOrBranch({
             text: prompt,
             metadata: outgoingSenderMetadata,
             widgetModelContext: modelContextQueue,
+            isCurrent,
+            left,
           });
           if (!sent) {
-            composer.setInput(prompt);
+            refuse();
             return;
           }
         }
-        setModelContextQueue([]);
-        composer.setInput("");
-        // Starter sends are text-only: staged prompt/skill results are
-        // discarded like the typed draft and file attachments, so they don't
-        // silently ride along on the next composer submit.
-        setMcpPromptResults([]);
-        setSkillResults([]);
+        setModelContextQueue(keepUnsent(modelContextQueue));
+        // Starter sends are text-only: what the composer held at the click is
+        // discarded, so it doesn't ride along on the next composer submit.
+        // What was added during the send stays.
+        composer.setInput(keepUnsentText(inputAtClick));
+        setMcpPromptResults(keepUnsent(mcpPromptResults));
+        setSkillResults(keepUnsent(skillResults));
         revokeFileAttachmentUrls(fileAttachments);
-        setFileAttachments([]);
+        setFileAttachments(keepUnsent(fileAttachments));
         onFirstMessageSent?.();
       });
     },
     [
+      beginThreadSend,
       composer,
       composerSend.run,
       composerDisabled,
@@ -6162,12 +6458,14 @@ export function PlaygroundMain({
       ensureLocalHarnessReadyForSend,
       fileAttachments,
       isCompareMode,
+      mcpPromptResults,
       modelContextQueue,
       onFirstMessageSent,
       outgoingSenderMetadata,
       queueBroadcastRequest,
       sendBlocked,
-      sendMessage,
+      sendOrBranch,
+      skillResults,
       trackSendMessage,
     ],
   );
@@ -6190,16 +6488,19 @@ export function PlaygroundMain({
         composer.setInput(text);
         return;
       }
-      if (!(await ensureSelectedServerReadyForChat())) {
-        composer.setInput(text);
+      const { isCurrent, refuse, left } = beginThreadSend(() =>
+        composer.setInput(text),
+      );
+      if (!(await ensureSelectedServerReadyForChat()) || !isCurrent()) {
+        refuse();
         return;
       }
-      if (!(await ensureThreadReadyForSend())) {
-        composer.setInput(text);
+      if (!(await ensureThreadReadyForSend()) || !isCurrent()) {
+        refuse();
         return;
       }
-      if (!(await ensureLocalHarnessReadyForSend())) {
-        composer.setInput(text);
+      if (!(await ensureLocalHarnessReadyForSend()) || !isCurrent()) {
+        refuse();
         return;
       }
       if (isCompareMode) {
@@ -6208,22 +6509,29 @@ export function PlaygroundMain({
           prependMessages: [],
           widgetModelContext: modelContextQueue,
         })) {
-          composer.setInput(text);
+          refuse();
           return;
         }
-        setModelContextQueue([]);
+        setModelContextQueue(keepUnsent(modelContextQueue));
       } else {
         trackSendMessage({ single_model_send: true });
-        sendMessage({
+        const sent = await sendOrBranch({
           text,
           metadata: outgoingSenderMetadata,
           widgetModelContext: modelContextQueue,
+          isCurrent,
+          left,
         });
-        setModelContextQueue([]);
+        if (!sent) {
+          refuse();
+          return;
+        }
+        setModelContextQueue(keepUnsent(modelContextQueue));
       }
       onFirstMessageSent?.();
     },
     [
+      beginThreadSend,
       composer,
       composerDisabled,
       sendBlocked,
@@ -6233,7 +6541,7 @@ export function PlaygroundMain({
       isCompareMode,
       queueBroadcastRequest,
       trackSendMessage,
-      sendMessage,
+      sendOrBranch,
       outgoingSenderMetadata,
       modelContextQueue,
       onFirstMessageSent,
@@ -6301,6 +6609,13 @@ export function PlaygroundMain({
    * it rather than replacing it. Overwriting it would disable the visible Send
    * and hide the control that re-enables it.
    */
+  const openLocalHarnessSetup = () => {
+    if (initialLocalHarnessSetup) {
+      setLocalHarnessDialog({ trigger: "setup" });
+      return;
+    }
+    void ensureLocalHarnessReadyForSend("repair").then(() => localHarness.refresh());
+  };
   const localHarnessNotice =
     localHarnessInScope &&
     (localHarness.phase !== "unavailable" || localHarnessRequested) ? (
@@ -6310,16 +6625,8 @@ export function PlaygroundMain({
             ? { ...localHarness, phase: "authorizing" }
             : localHarness
         }
-        onRetry={() => {
-          void ensureLocalHarnessReadyForSend().then(() =>
-            localHarness.refresh(),
-          );
-        }}
-        onSetup={() => {
-          void ensureLocalHarnessReadyForSend(true).then(() =>
-            localHarness.refresh(),
-          );
-        }}
+        onRetry={openLocalHarnessSetup}
+        onSetup={openLocalHarnessSetup}
       />
     ) : null;
   const localHarnessReadyNotice =
@@ -6328,6 +6635,14 @@ export function PlaygroundMain({
         onDismiss={() => setLocalHarnessJustReady(false)}
       />
     ) : null;
+  const stoppedTurnNotice = stoppedTurnSendBlock ? (
+    <div role="status" className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm text-foreground">
+      <span>{stoppedTurnSendBlock}</span>
+      {stoppedTurnSendBlock === UNKNOWN_TURN_NOTICE && (
+        <Button variant="outline" size="sm" onClick={() => void handleNewChat()}>Start a new chat</Button>
+      )}
+    </div>
+  ) : null;
   const apiSessionNotice = apiSessionViewOnly ? (
     <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
       This conversation is driven by an agent. Continue it through the session
@@ -6351,6 +6666,8 @@ export function PlaygroundMain({
       : { model: selectedModel },
   );
   const composerNotice =
+    stoppedTurnNotice ||
+    multiModelSessions.notice ||
     apiSessionNotice ||
     conversationTargetNotice ||
     localHarnessNotice ||
@@ -6358,6 +6675,8 @@ export function PlaygroundMain({
     clientInitNotice ||
     signInNotice ? (
       <div className="flex flex-col gap-2">
+        {stoppedTurnNotice}
+        {multiModelSessions.notice}
         {apiSessionNotice}
         {conversationTargetNotice}
         {localHarnessNotice}
@@ -6376,7 +6695,7 @@ export function PlaygroundMain({
     localHarnessInScope && localHarness.phase !== "unavailable"
       ? {
           target: localHarness.requestedTarget,
-          phase: localHarness.phase,
+          phase: localHarnessPreparing ? "authorizing" : localHarness.phase,
           ...(localHarness.harnessName
             ? { harnessName: localHarness.harnessName }
             : {}),
@@ -6391,7 +6710,9 @@ export function PlaygroundMain({
             localHarness.select(target);
             track("local_harness_target_selected", { target });
           },
-          onOpenDetails: () => setLocalHarnessDialog({ trigger: "chip" }),
+          onOpenDetails: () => setLocalHarnessDialog({
+            trigger: initialLocalHarnessSetup ? "setup" : "chip",
+          }),
         }
       : undefined;
 
@@ -6436,7 +6757,8 @@ export function PlaygroundMain({
   // Compare lanes run the same prompt, so any lane that called tools stands for all.
   const compareTipTurns = isCompareMode ? Object.values(settledCompareTurns) : [];
   const compareTipSource = pickCompareTipSource(compareTipTurns);
-  const repeatPromptTip = isCompareMode && !compareTipSource ? null : (
+  // Record in the steps editor is already turning this chat into a case.
+  const repeatPromptTip = (isCompareMode && !compareTipSource) || recorder?.savePersonSteps ? null : (
     <RepeatPromptTip
       projectId={convexProjectId}
       chatSessionId={compareTipSource?.chatSessionId ?? chatSessionId}
@@ -6467,6 +6789,7 @@ export function PlaygroundMain({
     disabled: composerDisabled,
     isLoading: isStreamingActive,
     isSubmitting: composerSend.pending,
+    onCancelSubmit: composerSend.cancel,
     canStop: !isCompareMode && canStopApproval,
     placeholder,
     currentModel: selectedModel,
@@ -6496,9 +6819,12 @@ export function PlaygroundMain({
           selectedHostIds,
           onHostChange: (hostId: string) => setPreviewedHostId(hostId),
           ...compareHandoff,
+          // The saved lineup stays as it is for the Playground; this chip
+          // shows only the one client this chat runs.
+          ...(singleChat ? { environmentPanes: [], environmentLeads: false } : {}),
           onMultiHostEnabledChange: handleMultiHostEnabledChange,
           onPromoteLead: handlePromoteLead,
-          enableMultiHost: canEnableMultiHost,
+          enableMultiHost: canEnableMultiHost && !singleChat,
           maxSelectedHosts: chipClientLimit(comparePanes),
         },
     systemPrompt,
@@ -6709,7 +7035,7 @@ export function PlaygroundMain({
   // docked footer as a conversation.
   const threadLayoutEmpty = isThreadEmpty && !showsInlineApp && !tester;
   const showPinnedConversationTargetNotice =
-    !!(apiSessionNotice || conversationTargetNotice) &&
+    !!(stoppedTurnNotice || apiSessionNotice || conversationTargetNotice) &&
     isWidgetFullTakeover &&
     !showLiveTraceDiagnostics &&
     !(threadLayoutEmpty && showSingleModelEmptyStateComposer);
@@ -6726,7 +7052,7 @@ export function PlaygroundMain({
       <WidgetFullscreenPlacementContext.Provider value={railFullscreenPlacement}>
       <ChatDeepLinkProvider value={chatDeepLinks}>
       <WorkspaceFileActionsProvider value={threadApps.fileActions}>
-        <HostWorkspace appPanel={threadApps.panel} appOpen={threadApps.open}>
+        <ClientWorkspace appPanel={threadApps.panel} appOpen={threadApps.open}>
           {/* Each chat keeps its pending forms (and their answers) while
               another chat is shown. */}
           <ChatPluginFormHosts
@@ -6750,6 +7076,7 @@ export function PlaygroundMain({
               className="pointer-events-auto absolute inset-x-0 top-0 z-30 px-2 pt-2"
             >
               <div className="rounded-md bg-background/95 shadow-lg backdrop-blur-md">
+                {stoppedTurnNotice}
                 {apiSessionNotice || conversationTargetNotice}
               </div>
             </div>
@@ -6914,6 +7241,7 @@ export function PlaygroundMain({
                         <HandDrawnSendHint
                           hostStyle={hostStyle}
                           theme={effectiveThreadTheme}
+                          serverName={serverName}
                         />
                       )}
                     </div>
@@ -6935,7 +7263,7 @@ export function PlaygroundMain({
                     harnessStartupPhase={harnessStartupPhase}
                     chatSessionId={chatSessionId}
                     messages={messages}
-                    sendFollowUpMessage={handleSendFollowUp}
+                    sendFollowUpMessage={handleThreadFollowUp}
                     model={selectedModel}
                     isLoading={isStreaming}
                     toolsMetadata={toolsMetadata}
@@ -6953,7 +7281,9 @@ export function PlaygroundMain({
                     }
                     onToolApprovalResponse={(response) => {
                       if (!conversationSendBlockedRef.current)
-                        return addToolApprovalResponse(response);
+                        return playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
+                          ...response, kind: "decide", request,
+                        }));
                     }}
                     toolRenderOverrides={mergedToolRenderOverrides}
                     mcpToolResultImageRendering={
@@ -7049,7 +7379,7 @@ export function PlaygroundMain({
                     }
                     showSenderAvatars={showSenderAvatars}
                     resolveSenderAvatar={resolveSenderAvatar}
-                    recorder={recorderWithResolver}
+                    recorder={combineRecorders(recorderWithResolver, appStepRecording && playgroundSession.appRecorder)}
                   />
                   {/* Invoking indicator while tool execution is in progress */}
                   {isExecuting && executingToolName && (
@@ -7128,6 +7458,7 @@ export function PlaygroundMain({
               }
               isThinking={isStreamingActive}
               isSubmitting={composerSend.pending}
+              onCancelSubmit={composerSend.cancel}
               onStop={stopActiveChat}
               // Same submit path as the docked composer. Its own copy dropped
               // attached prompts/skills (it sent raw text and then cleared the
@@ -7138,7 +7469,7 @@ export function PlaygroundMain({
               }}
             />
           )}
-        </HostWorkspace>
+        </ClientWorkspace>
       </WorkspaceFileActionsProvider>
       </ChatDeepLinkProvider>
       </WidgetFullscreenPlacementContext.Provider>
@@ -7188,11 +7519,28 @@ export function PlaygroundMain({
           }}
           controller={localHarness}
           scopeKey={localHarnessScopeKey}
-          trigger={localHarnessDialog.trigger}
+          trigger={localHarnessDialog.trigger === "setup" ? "chip" : localHarnessDialog.trigger}
+          onSetup={localHarnessDialog.trigger === "setup" ? (workspaceGrantId, expect) => {
+            void ensureLocalHarnessReadyForSend("setup", { workspaceGrantId, expect }).then((ready) => {
+              if (ready) {
+                track("local_harness_consent_granted", {
+                  trigger: "chip",
+                  cold: localHarness.runtimeStatus?.state !== "ready",
+                });
+              }
+              localHarness.refresh();
+            });
+          } : undefined}
           {...(window.electronAPI?.localHarness?.pickWorkspace
             ? {
-                onPickWorkspace: () =>
-                  window.electronAPI!.localHarness!.pickWorkspace(),
+                onPickWorkspace: async () => {
+                  const authorization = await getApiAuthorizationHeader();
+                  if (!authorization) throw new Error("Sign in to choose a folder for this client");
+                  return window.electronAPI!.localHarness!.pickWorkspace(
+                    authorization,
+                    localHarness.harnessId ?? "claude-code",
+                  );
+                },
               }
             : {})}
           onAuthorized={() => {
@@ -7271,6 +7619,7 @@ export function PlaygroundMain({
             }
             isThinking={isStreamingActive}
             isSubmitting={composerSend.pending}
+            onCancelSubmit={composerSend.cancel}
             onStop={stopActiveChat}
             onSend={() => {
               setIsTakeoverChatOpen(true);
@@ -7470,50 +7819,38 @@ export function PlaygroundMain({
                 )}
                 aria-hidden={!effectiveHasMessages && !isMultiHostMode}
               >
-                <div className="flex min-h-64 flex-1 flex-col overflow-hidden px-4 py-4">
-                  {singleCompareLane ? (
-                    <div
-                      role="group"
-                      aria-label="Clients"
-                      data-testid="playground-compare-lane-switcher"
-                      className="mb-3 flex shrink-0 gap-1 overflow-x-auto rounded-lg bg-muted/50 p-1"
-                    >
-                      {compareLanes.map((lane) => {
-                        const selected = lane.id === activeCompareLaneId;
-                        return (
-                          <button
-                            key={lane.id}
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => setMobileCompareLaneId(lane.id)}
-                            className={cn(
-                              "min-w-0 flex-1 truncate rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                              selected
-                                ? "bg-background text-foreground shadow-sm"
-                                : "text-muted-foreground hover:text-foreground",
-                            )}
-                          >
-                            {lane.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                  {isMultiHostMode ? (
-                    <div
-                      data-testid="playground-multi-host-grid"
-                      className={cn(
-                        "grid h-full min-h-0 w-full min-w-0 gap-4 auto-rows-[minmax(0,1fr)] [&>*]:min-h-0",
-                        comparePanes.length <= 1 && "grid-cols-1",
-                        comparePanes.length === 2 &&
-                          "grid-cols-1 xl:grid-cols-2",
-                        comparePanes.length >= 3 &&
-                          "grid-cols-1 xl:grid-cols-3",
-                      )}
-                    >
-                      {clientResolutions.map((resolution, columnIndex) => {
-                        if (resolution.status !== "ready") return (
-                          <div key={resolution.compareId} role="status" className="rounded-lg border p-4 text-sm">
+                <PlaygroundCompareLayout
+                  lanes={
+                    isMultiHostMode
+                      ? clientResolutions.map((resolution) =>
+                          clientCompareLane(
+                            resolution,
+                            compareSummaries,
+                            globalThemeMode,
+                          ),
+                        )
+                      : modelCompareCards.map((entry) => ({
+                          id: `model:${entry.key}`,
+                          label: entry.label,
+                          logoSrc: getProviderLogo(
+                            entry.model.provider,
+                            globalThemeMode,
+                          ),
+                          status: compareSummaries[entry.key]?.status,
+                        }))
+                  }
+                  selectedLaneId={selectedCompareLaneId}
+                  onSelectLane={setSelectedCompareLaneId}
+                  gridTestId={
+                    isMultiHostMode
+                      ? "playground-multi-host-grid"
+                      : "playground-multi-model-grid"
+                  }
+                >
+                  {(renderPanel) => isMultiHostMode
+                    ? clientResolutions.map((resolution, columnIndex) => {
+                        if (resolution.status !== "ready") return renderPanel(`host:${resolution.compareId}`, () => (
+                          <div role="status" className="h-full overflow-auto rounded-lg border p-4 text-sm">
                             <div className="flex items-center justify-between gap-2">
                               <strong>{resolution.compareLabel}</strong>
                               {paneControls.blockedPaneActions(
@@ -7526,14 +7863,18 @@ export function PlaygroundMain({
                               <p>{resolution.reason}</p>
                             )}
                           </div>
-                        );
+                        ));
                         const column = resolution.column;
                         const columnDisplay = paneDisplays[column.compareId];
-                        const columnTheme = columnDisplay?.theme ?? extractHostTheme(column.hostConfig.hostContext) ?? globalThemeMode;
-                        return (
+                        const { theme: columnTheme } = resolveComparePaneTheme(
+                          globalThemeMode,
+                          columnDisplay?.theme,
+                          column.hostConfig.hostContext,
+                          column.preferAppThemeInCompare,
+                        );
+                        return renderPanel(`host:${column.compareId}`, (active) => (
                         <MultiModelPlaygroundCard
-                          className={compareLaneHidden(`host:${column.compareId}`)}
-                          active={!singleCompareLane || activeCompareLaneId === `host:${column.compareId}`}
+                          active={active}
                           extensionBinding={compareLaneBinding(
                             column.hostId,
                             {
@@ -7551,6 +7892,7 @@ export function PlaygroundMain({
                             order: columnIndex,
                             clientCount: multiHostColumns.length,
                           }}
+                          {...multiModelColumnProps(`host:${column.compareId}`)}
                           usePageTools={webmcpPageToolsEnabled}
                           // Include `compareKind` in the key so a mode
                           // swap between multi-model and multi-host can't
@@ -7619,7 +7961,7 @@ export function PlaygroundMain({
                           hostStyle={column.hostSnapshot.hostStyle}
                           effectiveThreadTheme={columnTheme}
                           deviceType={columnDisplay?.deviceType ?? storeDeviceType}
-                          displayOverrides={columnDisplay}
+                          displayDeviceOverride={columnDisplay?.deviceType}
                           hideInlineEdit={hideInlineEdit}
                           onWidgetStateChange={onWidgetStateChange}
                           toolRenderOverrides={externalToolRenderOverrides}
@@ -7641,6 +7983,7 @@ export function PlaygroundMain({
                           compareEnterVersion={1}
                           compareEnterMessages={compareTranscriptsRef.current[clientTranscriptKey(column.compareId)] ?? []}
                           onTranscriptSync={handleClientTranscriptSync}
+                          onLocalElicitationEvent={playgroundLocalElicitation.handleEvent}
                           onTurnSettled={handleCompareTurnSettled}
                           showSenderAvatars={showSenderAvatars}
                           resolveSenderAvatar={resolveSenderAvatar}
@@ -7648,30 +7991,16 @@ export function PlaygroundMain({
                           hostSnapshot={column.hostSnapshot}
                           hostCapsResolver={column.hostConfig}
                         />
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div
-                      data-testid="playground-multi-model-grid"
-                      className={cn(
-                        "grid h-full min-h-0 w-full min-w-0 gap-4 auto-rows-[minmax(0,1fr)] [&>*]:min-h-0",
-                        modelCompareCards.length <= 1 && "grid-cols-1",
-                        modelCompareCards.length === 2 &&
-                          "grid-cols-1 xl:grid-cols-2",
-                        modelCompareCards.length >= 3 &&
-                          "grid-cols-1 xl:grid-cols-3",
-                      )}
-                    >
-                      {modelCompareCards.map((entry, modelIndex) => {
+                        ));
+                      })
+                    : modelCompareCards.map((entry, modelIndex) => {
                         // `comparisonKey`: Sonnet·Low and Sonnet·High are
                         // two cards, each sending its own selection + effort.
                         const compareId = entry.key;
                         const { model, card } = entry;
-                        return (
+                        return renderPanel(`model:${compareId}`, (active) => (
                           <MultiModelPlaygroundCard
-                            className={compareLaneHidden(`model:${compareId}`)}
-                            active={!singleCompareLane || activeCompareLaneId === `model:${compareId}`}
+                            active={active}
                             extensionBinding={compareLaneBinding(
                               previewedHostId,
                               previewedHost?.config
@@ -7689,6 +8018,7 @@ export function PlaygroundMain({
                               order: modelIndex,
                               clientCount: modelCompareCards.length,
                             }}
+                            {...multiModelColumnProps(`model:${compareId}`)}
                             usePageTools={webmcpPageToolsEnabled}
                             // Phase 3: include `compareKind` in the key so
                             // model-mode and host-mode keys never collide
@@ -7746,6 +8076,8 @@ export function PlaygroundMain({
                                 previewedHost?.config?.progressiveToolDiscovery,
                               respectToolVisibility:
                                 previewedHost?.config?.respectToolVisibility,
+                              runUnloadedToolCalls:
+                                previewedHost?.config?.runUnloadedToolCalls,
                               modelVisibleMcpToolResults:
                                 previewedHost?.config
                                   ?.modelVisibleMcpToolResults,
@@ -7796,17 +8128,16 @@ export function PlaygroundMain({
                               compareAddColumnSeeds[compareId] ?? null
                             }
                             onTranscriptSync={handleMultiModelTranscriptSync}
+                            onLocalElicitationEvent={playgroundLocalElicitation.handleEvent}
                             onTurnSettled={handleCompareTurnSettled}
                             // Model-mode does NOT pass `hostSnapshot`. The
                             // card falls back to tab-root provider values
                             // via `useContext`, so the rendered tree is
                             // behavior-identical to today.
                           />
-                        );
+                        ));
                       })}
-                    </div>
-                  )}
-                </div>
+                </PlaygroundCompareLayout>
 
                 {!showMultiModelTraceEmptyPanel ? (
                   <div className="shrink-0 border-t border-border bg-background/80 backdrop-blur-sm">
@@ -7857,7 +8188,7 @@ export function PlaygroundMain({
                           onRevealNavigateToChat={() =>
                             setTraceViewMode("chat")
                           }
-                          sendFollowUpMessage={handleSendFollowUp}
+                          sendFollowUpMessage={handleThreadFollowUp}
                           displayMode={displayMode}
                           onDisplayModeChange={handleDisplayModeChange}
                           onFullscreenChange={setIsWidgetFullscreen}
@@ -7995,8 +8326,15 @@ export function PlaygroundMain({
       <ElicitationRequestDialog
         key={pendingElicitations[0]?.rendezvousId ?? "none"}
         request={pendingElicitations[0] ?? null}
-        onRespond={respondToElicitation}
+        onRespond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+          kind: "answer", request, action: answer.action, content: answer.content,
+        }))}
         loading={elicitationResponding}
+      />
+      <PlaygroundLocalElicitation
+        key={playgroundLocalElicitation.requests[0]?.requestId ?? "no-local-elicitation"}
+        requests={playgroundLocalElicitation.requests}
+        respond={playgroundLocalElicitation.respond}
       />
       <UrlElicitationRequiredDialog
         key={urlElicitationRequired[0]?.toolCallId ?? "no-url-required"}

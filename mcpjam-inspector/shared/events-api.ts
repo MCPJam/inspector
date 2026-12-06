@@ -14,6 +14,10 @@
 
 import type { ReceiverChoice } from "@mcpjam/sdk/browser";
 
+export type EventsAccess =
+  | { scope: "project" }
+  | { scope: "own"; logicalSubscriptionIds: string[] };
+
 export type EventsProfileIdView =
   | "beta@c77b843"
   | "draft@28ec35e"
@@ -147,6 +151,12 @@ export interface EventsSubscriptionView {
 }
 
 export interface EventsCreateSubscriptionRequest {
+  /**
+   * Local only: the project the subscription belongs to. Local subscriptions
+   * and their feed are per project, like hosted ones; omitted is the local
+   * runtime's default project.
+   */
+  projectId?: string;
   serverId: string;
   eventName: string;
   arguments: Record<string, unknown>;

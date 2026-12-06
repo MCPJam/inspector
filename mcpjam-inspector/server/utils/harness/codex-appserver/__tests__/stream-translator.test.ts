@@ -2,7 +2,7 @@
  * The translator, replayed against streams RECORDED FROM THE REAL BINARY.
  *
  * The fixtures under `fixtures/` came out of `codex app-server` 0.149.1 driven
- * by a scripted model (`.spike-codex-appserver/probe/record-fixtures.mjs`), so
+ * by a scripted model, so
  * these assertions are about what codex actually sends, not what we imagined it
  * sends. That distinction has bitten this repo before: a hand-written fixture
  * agrees with the code and both can be wrong about the world.
@@ -365,6 +365,22 @@ describe("constructed frames (not recorded — see fixtures/README.md)", () => {
     });
     expect(parts[resultIndex]).not.toHaveProperty("isError");
     expect(resultIndex).toBeLessThan(parts.findIndex((p) => p.type === "finish"));
+  });
+
+  it("keeps interrupted native work out of successful tool results", () => {
+    const { parts, translator } = fresh();
+    const item = { type: "commandExecution", id: "item_open", status: "inProgress", command: "sleep 120" };
+    translator.handleNotification({ method: "item/started", params: { item } });
+    translator.handleNotification({
+      method: "turn/completed",
+      params: { turn: { status: "interrupted" } },
+    });
+    expect(parts).toContainEqual(expect.objectContaining({
+      type: "tool-result",
+      toolCallId: "item_open",
+      result: { status: "inProgress", note: "still running when the turn ended" },
+      isError: true,
+    }));
   });
 
   it("does not add a second result for a command that completed", () => {

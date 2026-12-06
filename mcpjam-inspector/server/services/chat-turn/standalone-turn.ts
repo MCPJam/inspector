@@ -23,6 +23,9 @@ import {
 import { getProductionGuestAuthHeader } from "../../utils/guest-auth.js";
 import { getSpendClientIp } from "../../utils/client-ip.js";
 import { streamChatTurn } from "../../utils/web-chat-turn.js";
+import { eventToolsFromBody } from "./event-tools-body.js";
+import { eventAtTurnFromBody } from "./event-at-turn-body.js";
+import { appMessageAtTurnFromBody } from "./app-message-at-turn-body.js";
 import {
   parseScopeStepUpResumeRequest,
   parseScopeStepUpCancelRequest,
@@ -126,6 +129,7 @@ export async function runStandaloneTurn(
       temperature: body.temperature,
       requireToolApproval: body.requireToolApproval,
       respectToolVisibility: body.respectToolVisibility,
+      runUnloadedToolCalls: body.runUnloadedToolCalls,
       progressiveToolDiscovery: body.progressiveToolDiscovery,
       modelVisibleMcpToolResults: body.modelVisibleMcpToolResults,
       mcpToolResultImageRendering: body.mcpToolResultImageRendering,
@@ -136,6 +140,8 @@ export async function runStandaloneTurn(
     "chat",
     execution.requireToolApproval,
   );
+  const eventAtTurn = eventAtTurnFromBody(body.eventAtTurn);
+  const appMessageAtTurn = appMessageAtTurnFromBody(body.appMessageAtTurn);
   const localSkills = await listLocalRuntimeSkills().catch((error) => {
     logger.warn("[chat-v2] local skill scan failed", {
       error: error instanceof Error ? error.message : String(error),
@@ -177,6 +183,7 @@ export async function runStandaloneTurn(
         requireToolApproval,
         requireNativeToolDiscovery: execution.requireNativeToolDiscovery,
         respectToolVisibility: execution.respectToolVisibility,
+        runUnloadedToolCalls: execution.runUnloadedToolCalls,
         modelVisibleMcpToolResults: execution.modelVisibleMcpToolResults,
         customProviders: body.customProviders,
         ...(rail !== "hosted"
@@ -195,6 +202,7 @@ export async function runStandaloneTurn(
         pageTools: WEBMCP_INSPECTOR_ENABLED
           ? validatePageToolEntries(body.pageTools)
           : [],
+        eventTools: eventToolsFromBody(body.eventTools),
         widgetModelContext: validateWidgetModelContextEntries(
           body.widgetModelContext,
         ),
@@ -234,7 +242,10 @@ export async function runStandaloneTurn(
         directVisibility: body.directVisibility,
         expectedVersion: body.expectedVersion,
         rewind: body.rewind,
+        multiModel: body.multiModel,
         runtimeSecrets: [],
+        ...(eventAtTurn ? { eventAtTurn } : {}),
+        ...(appMessageAtTurn ? { appMessageAtTurn } : {}),
       },
       runtime: {
         c,

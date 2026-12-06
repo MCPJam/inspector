@@ -245,6 +245,82 @@
         "outputSource": "narration",
         "evidenceStatus": "incomplete"
       }
+    },
+    {
+      "label": "MCP tool span with call identity, failure cause and sign-in challenge",
+      "value": {
+        "id": "span-mcp-1",
+        "name": "get_my_orders",
+        "category": "tool",
+        "startMs": 800,
+        "endMs": 900,
+        "status": "error",
+        "toolCallId": "toolu_01MCP",
+        "toolName": "get_my_orders",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "errorType": "401",
+        "errorSource": "transport",
+        "mcpProtocolVersion": "2025-11-25",
+        "mcpTransport": "http",
+        "serverAddress": "orders.example",
+        "serverPort": 443,
+        "mcpSessionHash": "0123456789abcdef",
+        "mcpServerName": "Orders",
+        "mcpServerVersion": "1.4.0",
+        "authChallenge": { "kind": "http_401", "status": 401 }
+      }
+    },
+    {
+      "label": "error span carrying the failed call's cause",
+      "value": {
+        "id": "span-mcp-1-err",
+        "name": "get_my_orders error",
+        "category": "error",
+        "startMs": 800,
+        "endMs": 900,
+        "status": "error",
+        "toolCallId": "toolu_01MCP",
+        "toolName": "get_my_orders",
+        "errorType": "-32602",
+        "errorSource": "server"
+      }
+    },
+    {
+      "label": "MCP tool span carrying the trace context MCPJam sent the server",
+      "value": {
+        "id": "tool-call_w",
+        "name": "echo_meta",
+        "category": "tool",
+        "startMs": 800,
+        "endMs": 900,
+        "status": "ok",
+        "toolCallId": "call_w",
+        "toolName": "echo_meta",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "traceparent": "00-0314779cfdca14a9f7277cd4e3c053b5-f6a66155ff235b33-01"
+      }
+    },
+    {
+      "label": "skill-tool span naming the skill and the MCP server that served it",
+      "value": {
+        "id": "span-skill-1",
+        "name": "readSkillFile",
+        "category": "tool",
+        "startMs": 900,
+        "endMs": 950,
+        "status": "ok",
+        "toolCallId": "toolu_01SKL",
+        "toolName": "readSkillFile",
+        "toolOrigin": "builtin",
+        "skill": {
+          "name": "good",
+          "uri": "skill://demo/good/SKILL.md",
+          "serverId": "server-1",
+          "resource": "skill://demo/good/references/notes.md"
+        }
+      }
     }
   ],
   "reject": [

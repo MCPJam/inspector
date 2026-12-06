@@ -36,7 +36,8 @@ export type OAuthConformanceCheckId =
   // Server-side spec obligations (HP-17 findings 3/4/5).
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
-  | "oauth_stale_session_rejection";
+  | "oauth_stale_session_rejection"
+  | "oauth_insufficient_scope_403";
 
 /** A step in a conformance result: either a real flow step or a post-flow check. */
 export type ConformanceStepId = OAuthFlowStep | OAuthConformanceCheckId;
@@ -81,9 +82,9 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_invalid_client: {
     title: "OAuth Check: Invalid Client",
     summary:
-      "Send a token request with an invalid client identifier and confirm the authorization server rejects it.",
+      "Send a token request with an unknown client ID and check for HTTP 400 or 401 with an invalid_client error.",
     teachableMoments: [
-      "Authorization servers should reject malformed or unknown clients instead of issuing tokens.",
+      "An invalid_grant error can mean the authorization code was already used, leaving client ID validation unverified.",
     ],
   },
   oauth_invalid_authorize_redirect: {
@@ -97,9 +98,9 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_invalid_token: {
     title: "OAuth Check: Invalid Access Token",
     summary:
-      "Send an authenticated MCP initialize request with an obviously invalid bearer token and confirm the MCP server returns HTTP 401.",
+      "Send an MCP request with an invalid bearer token and check for HTTP 401 with a WWW-Authenticate: Bearer challenge.",
     teachableMoments: [
-      "Resource servers must reject invalid bearer tokens with HTTP 401 instead of treating them as authenticated.",
+      "A protected resource must include a Bearer challenge in its WWW-Authenticate header when it rejects an invalid access token (RFC 6750 §3).",
     ],
   },
   oauth_invalid_redirect: {
@@ -142,7 +143,29 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "The Streamable HTTP transport requires a stale or unknown session id to fail with a clean 4xx (404 preferred), not crash the server with a 500.",
     ],
   },
+  oauth_insufficient_scope_403: {
+    title: "OAuth Check: Insufficient Scope Returns 403",
+    summary:
+      "The server answers 403 Forbidden, not 401, when a valid token lacks the scope a tool needs.",
+    teachableMoments: [
+      "MCP servers must answer 403 Forbidden when a valid token's scopes do not cover the request. A 401 tells the client its token is invalid, so it signs in again instead of asking for the missing scope.",
+    ],
+  },
 };
+
+/**
+ * The tool and scope for `oauth_insufficient_scope_403`. The check refreshes
+ * the run's token without `scope`, then calls `toolName` with the narrower
+ * token. Both are needed; with either one missing the check is skipped as
+ * not applicable. No metadata says which tool needs which scope, so the user
+ * names them.
+ */
+export interface OAuthInsufficientScopeProbe {
+  toolName?: string;
+  /** The scope to leave out. The tool must need it. */
+  scope?: string;
+  arguments?: Record<string, unknown>;
+}
 
 export type OAuthRegistrationStrategy =
   | RegistrationStrategy2025_03_26
@@ -225,6 +248,8 @@ export interface OAuthConformanceConfig {
   stepTimeout?: number;
   verification?: OAuthVerificationConfig;
   oauthConformanceChecks?: boolean;
+  /** See {@link OAuthInsufficientScopeProbe}. */
+  insufficientScopeProbe?: OAuthInsufficientScopeProbe;
   /** Report only this advice. Absent ⇒ all of it; empty ⇒ none. */
   readinessIds?: MCPOAuthReadinessId[];
   /** Optional callback for progress messages during the OAuth flow. */
@@ -341,6 +366,8 @@ export interface NormalizedOAuthConformanceConfig {
   stepTimeout: number;
   verification: OAuthVerificationConfig;
   oauthConformanceChecks: boolean;
+  /** Trimmed; blank fields are dropped. See {@link OAuthInsufficientScopeProbe}. */
+  insufficientScopeProbe?: OAuthInsufficientScopeProbe;
   /** See {@link OAuthConformanceConfig.readinessIds}. */
   readinessIds?: MCPOAuthReadinessId[];
   onProgress: (message: string) => void;
@@ -357,6 +384,8 @@ export type TrackedRequestFn = (
 
 export interface AuthorizationCodeResult {
   code: string;
+  /** RFC 9207 `iss` from the callback, when the authorization server sent one. */
+  iss?: string;
 }
 
 export interface ClientCredentialsResult {

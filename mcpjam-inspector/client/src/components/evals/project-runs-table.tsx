@@ -7,6 +7,7 @@ import {
   EvaluateHistoryRowSkeleton,
 } from "../evaluate/evaluate-history-row";
 import { useDeleteRunLaunch } from "../evaluate/delete-run-launch";
+import { useCanShareProject } from "@/components/sharing/project-link-share";
 import { Input } from "@mcpjam/design-system/input";
 import {
   readRunGitMetadata,
@@ -286,6 +287,8 @@ export function ProjectRunsTable({
     new Map(),
   );
   const showDeleteColumn = evaluateLayout && onDeleteRun != null;
+  const canShare = useCanShareProject(projectId);
+  const showActions = evaluateLayout && (showDeleteColumn || canShare);
   const deleteLaunch = useDeleteRunLaunch(onDeleteRun);
   const convex = useConvex();
   const launchReadInFlight = useRef(false);
@@ -1206,7 +1209,7 @@ export function ProjectRunsTable({
         >
           <RunHistoryTable aria-label="Project runs">
             {evaluateLayout ? (
-              <EvaluateHistoryHeader showSuite showActions={showDeleteColumn} />
+              <EvaluateHistoryHeader showSuite showActions={showActions} />
             ) : (
               <TableHeader>
                 <TableRow>
@@ -1303,20 +1306,21 @@ export function ProjectRunsTable({
                       <EvaluateHistoryRowSkeleton
                         key={launch.key}
                         showSuite
-                        showActions={showDeleteColumn}
+                        showActions={showActions}
                       />
                     );
                   }
                   return (
                     <EvaluateHistoryRow
                       key={launch.key}
+                      projectId={projectId}
                       highlighted={hoveredHealthRun === launch.key}
                       rows={launch.runs}
                       details={history.details}
                       historyRows={historyRows}
                       hostNamesById={hostNamesById}
                       showSuite
-                      showActions={showDeleteColumn}
+                      showActions={showActions}
                       onDelete={
                         // A run whose suite is gone is already being
                         // cleaned up; the backend refuses to delete it.
