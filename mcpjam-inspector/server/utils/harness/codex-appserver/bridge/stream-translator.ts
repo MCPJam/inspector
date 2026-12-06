@@ -602,7 +602,7 @@ export function createStreamTranslator(input: {
           status: "inProgress",
           note: "still running when the turn ended",
         },
-        false,
+        outcome.status !== "completed",
       );
     }
     closeAllBlocks();
