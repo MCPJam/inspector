@@ -11,6 +11,7 @@ import { paneDeviceWidth } from "./compare-pane-display";
 import { CompareLaneWorkspace } from "@/components/host-workspace/CompareLaneWorkspace";
 import { OwnedModelAppPortsProvider } from "@/components/host-workspace/OwnedModelApp";
 import { useCompareLaneModelApps } from "@/components/host-workspace/use-compare-lane-model-apps";
+import type { LocalPlaygroundElicitationEvent } from "@/shared/local-playground-elicitation";
 import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import {
   useThreadAppWorkspace,
@@ -299,6 +300,7 @@ interface MultiModelPlaygroundCardProps {
   compareEnterMessages?: UIMessage[];
   addColumnSeed?: { version: number; messages: UIMessage[] } | null;
   onTranscriptSync?: (compareId: string, messages: UIMessage[]) => void;
+  onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /** Called with this card's own session once a turn stops streaming. */
   onTurnSettled?: (
     compareId: string,
@@ -408,6 +410,7 @@ export function MultiModelPlaygroundCard({
   compareEnterMessages = [],
   addColumnSeed = null,
   onTranscriptSync,
+  onLocalElicitationEvent,
   onTurnSettled,
   hostSnapshot,
   hostCapsResolver,
@@ -619,6 +622,7 @@ export function MultiModelPlaygroundCard({
     selectedModel,
     consumeTurnAborted,
   } = useChatSession({
+    onLocalElicitationEvent,
     pickedModelSelection: selection,
     inheritedEnvironmentModel,
     savedClientConfig: compareKind === "host" ? hostCapsResolver ?? undefined : undefined,
@@ -894,6 +898,7 @@ export function MultiModelPlaygroundCard({
   const isThreadEmpty = !messages.some(
     (message) => message.role === "user" || message.role === "assistant",
   );
+
   const { sendBlocked: fullscreenChatSendBlocked } =
     getChatComposerInteractivity({
       isStreamingActive: isStreaming,
@@ -903,7 +908,14 @@ export function MultiModelPlaygroundCard({
   useEffect(() => {
     if (compareKind === "host" && !messages.length && compareEnterMessages.length) return;
     onTranscriptSync?.(compareId, messages);
-  }, [messages, compareId, compareKind, compareEnterMessages, onTranscriptSync]);
+  }, [
+    chatSessionId,
+    messages,
+    compareId,
+    compareKind,
+    compareEnterMessages,
+    onTranscriptSync,
+  ]);
 
   useEffect(() => {
     if (isStreaming || messages.length === 0) return;
@@ -914,7 +926,9 @@ export function MultiModelPlaygroundCard({
   const onTurnSettledRef = useRef(onTurnSettled);
   onTurnSettledRef.current = onTurnSettled;
   useEffect(
-    () => () => onTurnSettledRef.current?.(compareId, chatSessionId, []),
+    () => () => {
+      onTurnSettledRef.current?.(compareId, chatSessionId, []);
+    },
     [compareId, chatSessionId],
   );
 

@@ -22,6 +22,7 @@ import { eventToolsFromBody } from "./event-tools-body.js";
 import { eventAtTurnFromBody } from "./event-at-turn-body.js";
 import { appMessageAtTurnFromBody } from "./app-message-at-turn-body.js";
 import { buildDirectHostConfig } from "../../utils/chat-ingestion.js";
+import { resolveHostTraceContext } from "@mcpjam/sdk";
 import { streamWebChatTurn } from "../../utils/web-chat-turn.js";
 import { captureServerEvent } from "../../utils/analytics.js";
 import {
@@ -175,6 +176,7 @@ export async function handleManagedChatTurn(
     timing.mark("turnAuthorization");
     const connections = await prepareManagedConnections({
       c,
+      localIngress,
       rawBody,
       bearerToken,
       rpcCollector,
@@ -193,6 +195,7 @@ export async function handleManagedChatTurn(
       convexBearer,
       mrtrAuthPrincipal,
       elicitationBridge,
+      localElicitationBridge,
       mrtrBridge,
       taskCreatedBridge,
       modelPluginAdmission,
@@ -460,6 +463,10 @@ export async function handleManagedChatTurn(
                   ) ?? {},
               }
             : {}),
+          // Server-resolved, never from the body, and always set: whether
+          // this client sends trace context. No host resolved is MCPJam's own.
+          traceContextHostSends:
+            resolveHostTraceContext(hostRuntimeConfig).toolCalls,
           customProviders: body.customProviders,
           ...(localIngress &&
           (turnRail === "local" ||
@@ -687,6 +694,8 @@ export async function handleManagedChatTurn(
         runtime: {
           turnAuthorization,
           turnTiming: timing,
+          isGuest: Boolean(c.get("guestId")),
+          hostedMode: HOSTED_MODE,
           ...(executionBinding ? { executionBinding } : {}),
           authHeader: c.req.header("authorization"),
           clientIp: getSpendClientIp(c),
@@ -730,7 +739,10 @@ export async function handleManagedChatTurn(
               }
             : {}),
           c,
-          onStreamWriterReady: localMachine?.emitBrowserReadiness,
+          onStreamWriterReady: (writer) => {
+            localElicitationBridge?.attachStreamWriter(writer);
+            localMachine?.emitBrowserReadiness?.(writer);
+          },
           dispose: () => resources.dispose(),
         },
       });

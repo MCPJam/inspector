@@ -42,6 +42,7 @@ import {
   type ManagerCallerContext,
 } from "./auth";
 import { authorizeProxyTurn } from "../../utils/harness/proxy-turn.js";
+import { watchProxyTurn } from "../../utils/harness/proxy-turn-liveness.js";
 import {
   authorizeSessionRequest,
   sameSessionTurn,
@@ -172,10 +173,11 @@ function readEvidenceTurnId(c: any): string | undefined {
  */
 function armToolCallEvidence(
   c: any,
-  claims: { runId?: string; iterationId?: string }
+  claims: { runId?: string; iterationId?: string },
+  authenticatedTurnId?: string,
 ): ToolCallEvidenceHook | undefined {
   if (!claims.runId || !claims.iterationId) return undefined;
-  const turnId = readEvidenceTurnId(c);
+  const turnId = authenticatedTurnId ?? readEvidenceTurnId(c);
   if (!turnId) return undefined;
   if (!isHarnessEvidenceConfigured()) {
     // The run's mint said capture is on and this instance cannot write. Loud,
@@ -294,7 +296,7 @@ async function handle(c: any) {
   // Armed once per REQUEST, not per call: JSON-RPC batches are rejected
   // upstream, so one request is one `tools/call`, and the request id this
   // holds is what makes start/settle replays idempotent.
-  const evidenceHook = armToolCallEvidence(c, claims);
+  const evidenceHook = armToolCallEvidence(c, claims, session?.turnId);
 
   const method = c.req.method;
 
@@ -630,8 +632,17 @@ async function handle(c: any) {
             return block.response;
           }
         }
+        const isToolCall = body.method === "tools/call";
+        const liveness =
+          isToolCall && checkTurn ? watchProxyTurn(checkTurn) : undefined;
+        // Tool replies from this bridge are JSON. Losing that HTTP request is
+        // not a legacy cancellation notification or a modern SSE stream close.
+        const signal = liveness
+          ? AbortSignal.any([liveness.signal, ...(call ? [call.signal] : [])])
+          : call?.signal;
         const dispatch = () => handleJsonRpc(serverId, body, manager, "adapter", {
-          ...(call ? { signal: call.signal } : {}),
+          ...(signal ? { signal } : {}),
+          respectToolCancellationPolicy: true,
           downstreamProtocolVersion: downstreamProtocolVersionOf(body),
           // This request's manager is still connecting: answer the handshake
           // from the server's real connection, not a stand-in. The listen
@@ -698,19 +709,23 @@ async function handle(c: any) {
         const tool = body.method === "tools/call" && typeof params?.name === "string"
           ? params.name
           : undefined;
-        const reply = resolver && tool
-          ? await withInputAnswerResolverScope(resolver, () =>
-              withToolCallScope({ tool, serverId }, dispatch),
-            )
-          : await dispatch();
-        // A failed request may have lost the upstream session; the next one
-        // builds the turn's connection again.
-        if (connection && reply && "error" in reply) connection.discard();
-        return reply;
+        try {
+          const reply = resolver && tool
+            ? await withInputAnswerResolverScope(resolver, () =>
+                withToolCallScope({ tool, serverId }, dispatch),
+              )
+            : await dispatch();
+          // A failed request may have lost the upstream session; the next one
+          // builds the turn's connection again.
+          if (connection && reply && "error" in reply) connection.discard();
+          return reply;
+        } finally {
+          liveness?.stop();
+        }
       },
     );
     if (response instanceof Response) return response;
-    // A tool already running at Stop may finish. Never return its data to a later turn.
+    // The upstream tool can settle before the revocation check. Recheck before replying.
     const finished = await checkTurn?.();
     if (finished) return finished;
     // Notification (no id) → 202 Accepted, no body.

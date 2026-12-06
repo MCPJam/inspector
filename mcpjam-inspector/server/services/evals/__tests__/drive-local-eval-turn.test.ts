@@ -12,6 +12,8 @@ vi.mock("ai", async () => {
 });
 
 import { APICallError, NoOutputGeneratedError } from "ai";
+import { toolCallMetadataOf } from "@mcpjam/sdk";
+import { deriveSpanId, deriveTraceId } from "@/shared/trace-identity";
 import { driveLocalEvalTurn } from "../drive-local-eval-turn";
 import type {
   DriveLocalEvalTurnParams,
@@ -401,5 +403,96 @@ describe("driveLocalEvalTurn through the unified turn", () => {
     });
     expect(outcome).toEqual({ kind: "cancelled" });
     expect(onTurnSuccess).not.toHaveBeenCalled();
+  });
+});
+
+describe("driveLocalEvalTurn trace context", () => {
+  beforeEach(() => {
+    streamTextMock.mockReset();
+  });
+
+  async function callSearch(
+    plan?: DriveLocalEvalTurnParams["toolTraceContext"],
+    turnOverrides: Partial<DriveLocalEvalTurnParams> = {},
+    toolCallId = "call-1",
+  ) {
+    let seen: unknown;
+    const execute = vi.fn(async (_input: unknown, options: unknown) => {
+      seen = options;
+      return { content: [{ type: "text", text: "ok" }] };
+    });
+    // The model calls `search` once; the turn ends when the call does.
+    streamTextMock.mockImplementationOnce((options: any) => {
+      const pending = options.tools.search.execute(
+        {},
+        { toolCallId, messages: [] },
+      );
+      const result = streamResult(
+        stream([]) as unknown as ReturnType<typeof stream>,
+      );
+      return {
+        ...result,
+        fullStream: {
+          async *[Symbol.asyncIterator]() {
+            await pending;
+          },
+        },
+        consumeStream: async () => {
+          await pending;
+        },
+      };
+    });
+    const turn = params({
+      prepared: {
+        allTools: { search: { _serverId: "srv-1", inputSchema: {}, execute } },
+        enhancedSystemPrompt: "sys",
+      } as never,
+      ...(plan ? { toolTraceContext: plan } : {}),
+      ...turnOverrides,
+    });
+    await driveLocalEvalTurn(turn);
+    return { seen, spans: turn.acc.capturedSpans, acc: turn.acc };
+  }
+
+  const positionValue = async (promptIndex: number, localSpanId: string) => {
+    const seed = { scheme: "position" as const, promptIndex };
+    return `00-${await deriveTraceId("eval_it_1", seed)}-${await deriveSpanId("eval_it_1", seed, localSpanId)}-01`;
+  };
+
+  it("sends the value of the iteration row's tool span, by the span's position", async () => {
+    const { seen, spans } = await callSearch({
+      chatSessionId: "eval_it_1",
+      scheme: "position",
+    });
+    const value = await positionValue(0, "tool-call-1");
+    expect(toolCallMetadataOf(seen)).toEqual({ traceparent: value });
+    expect(spans.find((s) => s.id === "tool-call-1")).toMatchObject({
+      promptIndex: 0,
+      traceparent: value,
+    });
+  });
+
+  // The eval writer saves each prompt as its own row, at its position, so a
+  // later turn's call is keyed by that turn's index, not the first one's.
+  it("a second turn sends the value of its own position", async () => {
+    const plan = { chatSessionId: "eval_it_1", scheme: "position" as const };
+    const first = await callSearch(plan);
+    const second = await callSearch(
+      plan,
+      { promptIndex: 1, acc: first.acc },
+      "call-2",
+    );
+    const value = await positionValue(1, "tool-call-2");
+    expect(toolCallMetadataOf(second.seen)).toEqual({ traceparent: value });
+    expect(second.spans.find((s) => s.id === "tool-call-2")).toMatchObject({
+      promptIndex: 1,
+      traceparent: value,
+    });
+    expect(value).not.toBe(await positionValue(0, "tool-call-2"));
+  });
+
+  it("an iteration with no plan sends nothing", async () => {
+    const { seen } = await callSearch();
+    expect(toolCallMetadataOf(seen)).toBeUndefined();
   });
 });

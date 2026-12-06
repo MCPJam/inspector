@@ -32,7 +32,9 @@ import {
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import type { ToolSet } from "ai";
 import {
+  createPersonaWidgetToolCallPolicy,
   createPersonaClientDriver,
+  widgetToolApprovalDenied,
   withPersonaToolApprovals,
   type PersonaClientDriver,
   type PersonaClientRequest,
@@ -95,6 +97,7 @@ import {
   type HostComputerResource,
   type TrustedSandboxBinding,
 } from "../../utils/built-in-tools/registry.js";
+import { buildSwarmNativeBuiltInTools } from "./swarm-native-tool-catalog.js";
 import type { TrustedHarnessSandboxBinding } from "../../utils/harness/resolve-sandbox.js";
 import { BASH_TOOL_NAME } from "../../utils/built-in-tools/bash.js";
 import { browserApprovalDeliveryFor } from "../evals/browser-tool-policy.js";
@@ -111,6 +114,7 @@ import {
   persistChatSessionToConvex,
   type PersistChatOutcome,
   type PersistedTurnTrace,
+  type SwarmInputOrigin,
   type ChatOrigin,
 } from "../../utils/chat-ingestion.js";
 import { exportConnectedServerToolSnapshotForEvalAuthoring } from "../../utils/export-helpers.js";
@@ -167,7 +171,10 @@ import {
   sanitizeWidgetForBackend,
 } from "@/shared/widget-snapshot";
 import { resolveWebAuthorizedHarnessStrategy } from "../../utils/harness/harness-proxy-strategy.js";
-import type { HarnessSessionCommitPayload } from "../../utils/harness/harness-session-state.js";
+import {
+  assertChatHarnessSessionCommit,
+  type HarnessSessionCommitPayload,
+} from "../../utils/harness/harness-session-state.js";
 import {
   failedHarnessPersist,
   hasConfirmedTraceReceipt,
@@ -539,6 +546,8 @@ export interface SyntheticHostSessionAdapter {
   managerFactory: SimulationManagerFactory;
   abortSignal?: AbortSignal;
   enablePersonaAppClicks?: boolean;
+  /** The Swarm target's approval presentation passed rollout admission. */
+  personaApprovalPresentationAdmitted?: true;
   /** Surface persona driver: choose a simulated user message and optional app control. */
   nextPersonaTurn(
     transcriptSoFar: Array<{ role: "user" | "assistant"; content: string }>,
@@ -687,8 +696,10 @@ export async function runSyntheticHostSession(
     };
   }
 
-  const sharedWorkspaceEnabled = Boolean(nextPersonaClientAction || (!harness && runtime.clientWorkspaceHost)) &&
-    await sharedInterfaceEnabled(authHeader);
+  const sharedWorkspaceEnabled =
+    adapter.personaApprovalPresentationAdmitted ??
+    (Boolean(nextPersonaClientAction || (!harness && runtime.clientWorkspaceHost)) &&
+      await sharedInterfaceEnabled(authHeader));
   const presentClientDecisions = !!nextPersonaClientAction && sharedWorkspaceEnabled;
   const sessionStartedAt = Date.now();
   // The session's clock, nested under whatever the caller passed (the run's
@@ -720,6 +731,12 @@ export async function runSyntheticHostSession(
         }),
       })
     : undefined;
+  const nativeSwarmAppActions = Boolean(
+    harness && persist.sourceType === "swarm",
+  );
+  let widgetToolCallPolicy:
+    | ReturnType<typeof createPersonaWidgetToolCallPolicy>
+    | undefined;
   const tasks = clientDriver && configuredTasks?.mode === "await"
     ? {
         ...configuredTasks,
@@ -845,7 +862,7 @@ export async function runSyntheticHostSession(
       origin: persist.origin,
       ...(persist.surface ? { surface: persist.surface } : {}),
       ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
-      sessionMessages: rejectedNativeTurnWithoutTrace ? [] : messageHistory,
+      ...transcriptSnapshot(rejectedNativeTurnWithoutTrace ? [] : messageHistory),
       startedAt: sessionStartedAt,
       lastActivityAt: Date.now(),
       synthetic: true,
@@ -888,7 +905,7 @@ export async function runSyntheticHostSession(
       origin: persist.origin,
       ...(persist.surface ? { surface: persist.surface } : {}),
       ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
-      sessionMessages: messageHistory,
+      ...transcriptSnapshot(),
       startedAt: sessionStartedAt,
       lastActivityAt: Date.now(),
       synthetic: true,
@@ -922,6 +939,28 @@ export async function runSyntheticHostSession(
   // Transcript so far — hoisted for `ensureSessionPersisted`, which persists
   // whatever the session managed to say before it died.
   let messageHistory: ModelMessage[] = [];
+  // Record the origin of the exact message object admitted by the host. A
+  // persona can type the very same bytes, so content can never be the join key.
+  const swarmInputOrigins = new WeakMap<ModelMessage, SwarmInputOrigin>();
+  const recordInput = (
+    content: string,
+    origin: SwarmInputOrigin,
+  ): ModelMessage => {
+    const message: ModelMessage = { role: "user", content };
+    if (persist.sourceType === "swarm") swarmInputOrigins.set(message, origin);
+    return message;
+  };
+  const transcriptSnapshot = (sessionMessages = messageHistory) => ({
+    sessionMessages,
+    ...(persist.sourceType === "swarm"
+      ? {
+          swarmInputOrigins: sessionMessages.flatMap((message, messageIndex) => {
+            const origin = swarmInputOrigins.get(message);
+            return origin ? [{ messageIndex, origin }] : [];
+          }),
+        }
+      : {}),
+  });
 
   try {
     // Raced against the session clock, because the factory takes no signal:
@@ -1234,14 +1273,30 @@ export async function runSyntheticHostSession(
       // deterministic and never enable it.
       enableComputerUse: true,
       enableViewTools: true,
+      yieldNativeTurnOnAppMessage:
+        nativeSwarmAppActions && (harness === "codex" || harness === "copilot-cli"),
       mcpClientManager: manager,
-      ...(clientDriver && manager
+      ...(manager &&
+        (clientDriver || nativeSwarmAppActions)
         ? {
-            callWidgetTool: async (serverId, toolName, args) => {
+            callWidgetTool: async (serverId, toolName, args, isCurrentView) => {
               const signal = turnDeadline?.signal;
-              const call = clientDriver.withInvocation({ serverId, toolName }, () =>
-                manager!.executeTool(serverId, toolName, args, { signal }),
-              );
+              const dispatch = () =>
+                manager!.executeTool(serverId, toolName, args, { signal });
+              const call = nativeSwarmAppActions
+                ? widgetToolCallPolicy?.(
+                    serverId,
+                    toolName,
+                    args,
+                    dispatch,
+                    isCurrentView,
+                  ) ?? Promise.resolve(widgetToolApprovalDenied())
+                : clientDriver
+                  ? clientDriver.withInvocation(
+                      { serverId, toolName },
+                      dispatch,
+                    )
+                  : dispatch();
               pendingWidgetCalls.add(call);
               try {
                 return await call;
@@ -1406,10 +1461,12 @@ export async function runSyntheticHostSession(
         );
       }
 
-      messageHistory.push({
-        role: "user",
-        content: next.message,
-      } as ModelMessage);
+      messageHistory.push(
+        recordInput(
+          next.message,
+          input.kind === "widget" ? "mcp_app" : "persona_typed",
+        ),
+      );
       lastTranscript.push({ role: "user", content: next.message });
 
       // Stamp artifacts with this persona turn and start it with a clean
@@ -1419,6 +1476,23 @@ export async function runSyntheticHostSession(
       lastPromptIndex = turn;
       browser.setActivePromptIndex(turn);
       if (!clickMessages) await browser.dismissCarriedWidget();
+      const harnessBuiltInTools = buildSwarmNativeBuiltInTools({
+        hostTools: builtInTools,
+        computerWidgetTools: browser.computerWidgetTools,
+        viewTools: browser.viewTools,
+        includeMountedTools: nativeSwarmAppActions,
+      });
+      // Arm once the first input is accepted. Later inputs can click the
+      // previous turn's App inside inputs.next(), under the new deadline.
+      if (nativeSwarmAppActions && manager && !widgetToolCallPolicy) {
+        widgetToolCallPolicy = createPersonaWidgetToolCallPolicy({
+          manager,
+          selectedServerIds,
+          driver: clientDriver,
+          requireToolApproval,
+          turnSignal: () => turnDeadline?.signal,
+        });
+      }
 
       emit?.({
         type: "turn_start",
@@ -1584,9 +1658,13 @@ export async function runSyntheticHostSession(
             // executes them here, while MCP-server tools go via `.mcp.json`. Only
             // for a harness target — passing them on the emulated path would
             // duplicate what `allTools` already carries.
-            ...(harness && builtInTools && Object.keys(builtInTools).length > 0
-              ? { builtInTools }
-              : {}),
+            ...(
+              harness &&
+              harnessBuiltInTools &&
+              Object.keys(harnessBuiltInTools).length > 0
+                ? { builtInTools: harnessBuiltInTools }
+                : {}
+            ),
             ...(persist.hostId ? { hostId: persist.hostId } : {}),
             // Scenario surface only. The scenario runtime-config redeem returns an
             // accessVersion that /stream/org/resolve uses to authorize the actor
@@ -1700,7 +1778,7 @@ export async function runSyntheticHostSession(
         onFollowUp: async (text) => {
           if (failedTurn) return { failed: true, aborted: false };
 
-          messageHistory = [...messageHistory, { role: "user", content: text } as ModelMessage];
+          messageHistory = [...messageHistory, recordInput(text, "mcp_app")];
           lastTranscript.push({ role: "user", content: text });
           if (latestTurn.harnessSessionCommit) {
             if (!latestTurn.turnTrace) throw new Error("Native harness turn is missing its trace.");
@@ -1728,7 +1806,7 @@ export async function runSyntheticHostSession(
                 ...(persist.personaRefId ? { personaRefId: persist.personaRefId } : {}),
                 resumeConfig,
               },
-              sessionMessages: messageHistory,
+              ...transcriptSnapshot(),
               turnTrace: latestTurn.turnTrace,
               commit: latestTurn.harnessSessionCommit,
               requestId: latestTurn.harnessRequestId,
@@ -1757,7 +1835,7 @@ export async function runSyntheticHostSession(
               ...(persist.journeyRunId ? { journeyRunId: persist.journeyRunId } : {}),
               ...(persist.hostId ? { hostId: persist.hostId } : {}),
               ...(persist.targetId ? { targetId: persist.targetId } : {}),
-              sessionMessages: messageHistory,
+              ...transcriptSnapshot(),
               startedAt: sessionStartedAt,
               lastActivityAt: Date.now(),
               synthetic: true,
@@ -1907,7 +1985,7 @@ export async function runSyntheticHostSession(
         origin: persist.origin,
         ...(persist.surface ? { surface: persist.surface } : {}),
         ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
-        sessionMessages: messageHistory,
+        ...transcriptSnapshot(),
         startedAt: sessionStartedAt,
         lastActivityAt: Date.now(),
         synthetic: true,
@@ -2137,6 +2215,7 @@ export async function runSyntheticHostSession(
       errorRefusal,
     };
   } finally {
+    widgetToolCallPolicy = undefined;
     turnDeadline?.dispose();
     sessionDeadline.dispose();
     browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientDriver?.takeReceipts() ?? []);
@@ -2776,14 +2855,17 @@ export async function drainAssistantTurn(
     }
 
     if (result.turnResult?.state !== "finished") {
+      const chatHarnessSessionCommit = assertChatHarnessSessionCommit(
+        result.harnessSessionCommit,
+      );
       throw new RecordedAssistantTurnError(
         describeTurnResult(result.turnResult),
         {
           history,
           turnTrace: result.turnTrace,
           modelSource: rt.modelSource,
-          ...(result.harnessSessionCommit
-            ? { harnessSessionCommit: result.harnessSessionCommit }
+          ...(chatHarnessSessionCommit
+            ? { harnessSessionCommit: chatHarnessSessionCommit }
             : {}),
         },
       );
@@ -2920,15 +3002,18 @@ export async function drainAssistantTurn(
   });
   if (turnFailure && !args.abortSignal?.aborted) {
     const failed = (message: string) => {
+      const chatHarnessSessionCommit = assertChatHarnessSessionCommit(
+        result.harnessSessionCommit,
+      );
       const error = new RecordedAssistantTurnError(message, {
         history: result.messages,
         turnTrace: result.turnTrace,
         modelSource: rt.modelSource,
+        ...(chatHarnessSessionCommit
+          ? { harnessSessionCommit: chatHarnessSessionCommit }
+          : {}),
         ...(result.harnessRequestId
           ? { harnessRequestId: result.harnessRequestId }
-          : {}),
-        ...(result.harnessSessionCommit
-          ? { harnessSessionCommit: result.harnessSessionCommit }
           : {}),
       });
       // Keep classification even mid-turn, but retry only when no evidence was produced.
@@ -2964,6 +3049,9 @@ export async function drainAssistantTurn(
   }
 
   await rt.finalizeUsage(result); // no-op for hosted engines
+  const chatHarnessSessionCommit = assertChatHarnessSessionCommit(
+    result.harnessSessionCommit,
+  );
   return {
     history: result.messages,
     turnTrace: result.turnTrace,
@@ -2973,8 +3061,8 @@ export async function drainAssistantTurn(
       : {}),
     // Surfaced from the harness turn (undefined for the emulated engine) so the
     // caller can ride it into its transcript persist.
-    ...(result.harnessSessionCommit
-      ? { harnessSessionCommit: result.harnessSessionCommit }
+    ...(chatHarnessSessionCommit
+      ? { harnessSessionCommit: chatHarnessSessionCommit }
       : {}),
   };
 }

@@ -12,6 +12,10 @@ import { type Harness } from "@mcpjam/sdk/host-config/internal";
 import type { ExecutionScope } from "../execution-scope.js";
 import { logger } from "../logger.js";
 import type { HarnessResetReason } from "@/shared/harness-session";
+import {
+  readHarnessEvidenceDecision,
+  type HarnessEvidenceDecision,
+} from "./harness-proxy-token-client.js";
 
 export type HarnessOwnerType =
   | "direct-chat"
@@ -34,6 +38,16 @@ export type HarnessOwnerRef = {
   harnessId: Harness;
   ownerType: HarnessOwnerType;
   chatSessionId?: string;
+  evalIterationId?: string;
+  evalExecutionAttemptId?: string;
+  evalRunId?: string;
+  evalHostConfigId?: string;
+  evalSandboxRowId?: string;
+  evalSandboxId?: string;
+  evalLocalMachineId?: string;
+  evalLocalWorkspaceGrantId?: string;
+  evalLocalRuntimeId?: string;
+  modelId?: string;
   scenarioId?: string;
   /** Swarm (`swarm-chat`) owner key dimensions: the journey run + pinned host.
    *  REQUIRED alongside `chatSessionId` when `ownerType === "swarm-chat"` — the
@@ -58,20 +72,7 @@ export type HarnessResumePayload = {
   awaitingApproval?: boolean;
 };
 
-/**
- * The resume-state commit for a chat-backed harness turn, committed ATOMICALLY
- * with the transcript through `/ingest-chat` (not the standalone endpoint) so
- * the product transcript and the runtime sidecar advance together. Carries no
- * `projectId`/`userId` — the ingest mutation supplies those from the resolved
- * request identity (the same dimensions it keys the transcript on).
- */
-export type HarnessSessionCommitPayload = {
-  // `swarm-chat` = journey-runner continuity. The backend derives the lane's
-  // journeyRunId/hostId from the ingest payload's top-level swarm attribution,
-  // so they are NOT carried on the commit object itself.
-  ownerType: "direct-chat" | "scenario-chat" | "swarm-chat";
-  chatSessionId: string;
-  scenarioId?: string;
+type HarnessSessionCommitBase = {
   leaseId: string;
   expectedStateVersion: number;
   harnessId: Harness;
@@ -79,15 +80,49 @@ export type HarnessSessionCommitPayload = {
   resumeState: unknown;
   computerId: string;
   runtimeFingerprint: string;
-  /** Omit on a failed/skipped skills fetch so the stored hash is preserved. */
   skillsHash?: string;
-  /** Phase 3 scope forwarded to /ingest-chat so the commit resolves the guest's
-   *  own lane via resolveExecutionAccess (re-verified live). */
   executionScope?: ExecutionScope;
-  /** WS3: the committed state is a paused-for-approval continuation (see
-   *  HarnessResumePayload.awaitingApproval). */
   awaitingApproval?: boolean;
 };
+
+/** Resume-state commit applied atomically with a chat transcript. */
+export type HarnessSessionCommitPayload = HarnessSessionCommitBase & {
+  // `swarm-chat` = journey-runner continuity. The backend derives the lane's
+  // journeyRunId/hostId from the ingest payload's top-level swarm attribution,
+  // so they are NOT carried on the commit object itself.
+      ownerType: "direct-chat" | "scenario-chat" | "swarm-chat";
+      chatSessionId: string;
+      scenarioId?: string;
+};
+
+/** Eval commits use the caller-owned session endpoint rather than chat ingestion. */
+export type EvalHarnessSessionCommitPayload = HarnessSessionCommitBase & {
+      ownerType: "eval-case";
+      projectId: string;
+      evalIterationId: string;
+      evalExecutionAttemptId: string;
+      evalRunId?: string;
+      evalHostConfigId: string;
+      evalSandboxRowId?: string;
+      evalSandboxId?: string;
+      evalLocalMachineId?: string;
+      evalLocalWorkspaceGrantId?: string;
+      evalLocalRuntimeId?: string;
+      modelId: string;
+};
+
+export type HarnessCallerSessionCommitPayload =
+  | HarnessSessionCommitPayload
+  | EvalHarnessSessionCommitPayload;
+
+export function assertChatHarnessSessionCommit(
+  commit: HarnessCallerSessionCommitPayload | undefined,
+): HarnessSessionCommitPayload | undefined {
+  if (commit?.ownerType === "eval-case") {
+    throw new Error("An Eval harness checkpoint cannot be persisted as a chat session.");
+  }
+  return commit;
+}
 
 export type HarnessClaimResult =
   | {
@@ -232,6 +267,7 @@ export function sessionClaimConflictMessage(reason: string | undefined): string 
 }
 
 export async function claimHarnessSessionState(args: {
+  apiInputResume?: { turnId: string; executionOwnerToken: string };
   approvalIds?: string[];
   requestId?: string;
   /** The call each decision names, so a renumbered approval id cannot take the lease. */
@@ -243,6 +279,7 @@ export async function claimHarnessSessionState(args: {
    *  backend reuses the stored hash (no resume churn). "" means an empty project. */
   skillsHash?: string;
   leaseId: string;
+  localStoppedProofHash?: string;
   leasedBy: string;
   leaseTtlMs: number;
   bearer: string;
@@ -255,10 +292,12 @@ export async function claimHarnessSessionState(args: {
       ...args.owner,
       ...(args.approvalIds !== undefined ? { approvalIds: args.approvalIds } : {}),
       ...(args.apiResume ? {apiResume: args.apiResume} : {}),
+      ...(args.apiInputResume ? { apiInputResume: args.apiInputResume } : {}),
       ...(args.approvalCalls !== undefined ? { approvalCalls: args.approvalCalls } : {}),
       runtimeFingerprint: args.runtimeFingerprint,
       ...(args.skillsHash !== undefined ? { skillsHash: args.skillsHash } : {}),
       leaseId: args.leaseId,
+      ...(args.localStoppedProofHash ? { localStoppedProofHash: args.localStoppedProofHash } : {}),
       leasedBy: args.leasedBy,
       leaseTtlMs: args.leaseTtlMs,
       ...(args.requestId ? { requestId: args.requestId } : {}),
@@ -351,6 +390,31 @@ export async function releaseHarnessSessionState(args: {
   }
 }
 
+export async function settleStoppedHarnessLease(args: {
+  owner: HarnessOwnerRef;
+  leaseId: string;
+  requestId: string;
+  sessionDocId: string;
+  proof: string;
+  bearer: string;
+  signal: AbortSignal;
+}): Promise<boolean> {
+  const result = await postSessionState(
+    "settle-stopped",
+    args.bearer,
+    {
+      ...args.owner, leaseId: args.leaseId, requestId: args.requestId,
+      sessionDocId: args.sessionDocId, proof: args.proof,
+    },
+    args.signal,
+  );
+  if (result.ok && result.payload.settled === true) return true;
+  logger.warn("[harness-session-state] stopped lease settlement unacknowledged", {
+    status: result.ok ? 502 : result.status,
+  });
+  return false;
+}
+
 /** One server a session-handle turn binds, with the policy digest its envelope carries. */
 export type HarnessSessionTurnServer = {
   serverId: string;
@@ -372,7 +436,11 @@ export async function bindHarnessSessionTurn(args: {
   bearer: string;
   signal?: AbortSignal;
 }): Promise<
-  | { ok: true; handles: Record<string, string> }
+  | {
+      ok: true;
+      handles: Record<string, string>;
+      harnessEvidence?: HarnessEvidenceDecision;
+    }
   | { ok: false; status: number; error: string }
 > {
   const res = await postSessionState(
@@ -408,7 +476,24 @@ export async function bindHarnessSessionTurn(args: {
       };
     handles[serverId] = handle;
   }
-  return { ok: true, handles };
+  const harnessEvidence = args.owner.ownerType === "eval-case"
+    ? readHarnessEvidenceDecision(res.payload?.harnessEvidence)
+    : undefined;
+  if (
+    args.owner.ownerType === "eval-case" &&
+    args.owner.evalRunId &&
+    !harnessEvidence
+  )
+    return {
+      ok: false,
+      status: 502,
+      error: "The session binding returned no frozen Eval evidence decision.",
+    };
+  return {
+    ok: true,
+    handles,
+    ...(harnessEvidence ? { harnessEvidence } : {}),
+  };
 }
 
 /** Bounded: the caller awaits this on its terminal path. */
@@ -485,7 +570,17 @@ export async function markUncommittedHarnessLaneUnknown(args: {
   }
 }
 
+/** The backend may have committed the pause before losing the response. */
+export class ApiFormCommitUnconfirmedError extends Error {
+  static readonly code = "FORM_CHECKPOINT_UNCONFIRMED";
+
+  constructor() {
+    super("Couldn't confirm that the form was saved. Check whether the tool ran before starting another turn.");
+  }
+}
+
 export async function commitHarnessSessionState(args: {
+  apiInputPause?: import("./api-turn-mrtr-suspension.js").ApiTurnInputPause;
   guardedApprovalIds?: string[];
   apiPause?: {turnId: string; executionOwnerToken: string; hostConfigId: string; resumeRequestJson: string};
   owner: HarnessOwnerRef;
@@ -513,6 +608,7 @@ export async function commitHarnessSessionState(args: {
     ...(args.skillsHash !== undefined ? { skillsHash: args.skillsHash } : {}),
     ...(args.awaitingApproval ? { awaitingApproval: true } : {}),
     ...(args.apiPause ? {apiPause: args.apiPause} : {}),
+    ...(args.apiInputPause ? { apiInputPause: args.apiInputPause } : {}),
     ...(args.guardedApprovalIds ? { guardedApprovalIds: args.guardedApprovalIds } : {}),
   };
   // Match the backend's full commit-request limit, including the ownership envelope.
@@ -520,8 +616,28 @@ export async function commitHarnessSessionState(args: {
     throw new Error(
       "The agent could not save this approval because its conversation state is too large. Start a new chat.",
     );
-  const res = await postSessionState("commit", args.bearer, body, args.signal);
+  const formAttemptSignal = args.apiInputPause
+    ? AbortSignal.any([AbortSignal.timeout(5_000), ...(args.signal ? [args.signal] : [])])
+    : args.signal;
+  const res = await postSessionState("commit", args.bearer, body, formAttemptSignal);
   if (!res.ok) {
+    if (args.apiInputPause && res.status >= 500) {
+      logger.warn("[harness-session-state] form commit unconfirmed", { status: res.status });
+      // This only retries the backend checkpoint. The same lease and state
+      // version can apply once, and no native or MCP call is sent again.
+      if (!args.signal?.aborted) {
+        const retry = await postSessionState(
+          "commit", args.bearer, body, args.signal ?? AbortSignal.timeout(10_000),
+        );
+        if (retry.ok) return true;
+        // A lease or version rejection could mean the first write landed.
+        logger.warn("[harness-session-state] form commit retry failed", { status: retry.status });
+      }
+      throw new ApiFormCommitUnconfirmedError();
+    }
+    if (args.apiInputPause && res.status === 409) {
+      throw new ApiFormCommitUnconfirmedError();
+    }
     logger.warn("[harness-session-state] commit failed", { error: res.error });
     return false;
   }

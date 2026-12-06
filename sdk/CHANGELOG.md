@@ -1,5 +1,55 @@
 # `@mcpjam/sdk` changelog
 
+## 12.3.0
+
+### Minor Changes
+
+- [#8708](https://github.com/MCPJam/inspector/pull/8708) [`7c08e96`](https://github.com/MCPJam/inspector/commit/7c08e9680131d4723e5380286141d65e54da29b5) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add opt-in shared agent-loop context compaction with digest-validated records, model-usage and context-refusal triggers, and request-only compacted views.
+
+### Patch Changes
+
+- [#8709](https://github.com/MCPJam/inspector/pull/8709) [`0098240`](https://github.com/MCPJam/inspector/commit/00982401c9093615773018d792c4e204a5e8c4a5) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add opt-in hosted-loop context compaction, retain its metadata in browser history while stripping it from model requests, and treat blank compaction settings as unset.
+
+- [#8723](https://github.com/MCPJam/inspector/pull/8723) [`b7e84d7`](https://github.com/MCPJam/inspector/commit/b7e84d73d9f3095298f241c503440721fe905194) Thanks [@ZeHuari](https://github.com/ZeHuari)! - Add the 2026-07-28 conformance check `modern-result-type-known` (S041): every
+  `resultType` must be a value the server supports, `complete` or
+  `input_required`, plus `task` when it advertises the tasks extension. Which
+  request may get which value is left to its own rules (S147, S241). It reads the
+  same results as `modern-result-type-present`, which now grades only that the
+  member is there, so one server bug fails one check. Both checks now also grade
+  every 2026-07-28 result the run got off the wire (`prompts/get`,
+  `resources/read`, `tools/call`). A fixture call answered with a task gets one
+  `tasks/get` and is then cancelled, so the run leaves nothing working on the
+  server; both results are graded too. The scored profile moves to
+  v2026-12-04.1.
+
+- [#8734](https://github.com/MCPJam/inspector/pull/8734) [`a1a67d4`](https://github.com/MCPJam/inspector/commit/a1a67d4af35535bde1c6a9305b224241d3a66794) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Count one request that two protocol checks both send as one timeout, so a single unanswered request no longer skips the rest of the client checks.
+
+## 12.2.0
+
+### Minor Changes
+
+- [#8688](https://github.com/MCPJam/inspector/pull/8688) [`ec71f46`](https://github.com/MCPJam/inspector/commit/ec71f46f2ed910d5ee5179b598f5fd11acbca0c6) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add the S006 completions capability declaration conformance check.
+
+- [#8630](https://github.com/MCPJam/inspector/pull/8630) [`1782c81`](https://github.com/MCPJam/inspector/commit/1782c811bb0a31162ea226d68ad825a66afcc88d) Thanks [@chelojimenez](https://github.com/chelojimenez)! - A host can attach request `_meta` to one model tool call: `withToolCallMetadata(options, metadata)` puts the entries on the AI SDK execution options, and the tools from `getToolsForAiSdk` send them as the `tools/call` request's `_meta` on every leg and retry of that call, on every protocol revision. A call with none sends exactly what it did before. `resolveHostTraceContext(host)` reads a client's `com.mcpjam/trace-context` setting; the MCPJam, VS Code and Goose templates now save `{ toolCalls: true }`.
+
+### Patch Changes
+
+- [#8658](https://github.com/MCPJam/inspector/pull/8658) [`d5b9e87`](https://github.com/MCPJam/inspector/commit/d5b9e879ef6270a8d5f141c7b63e3784cb349d19) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add a check for servers that send log messages without declaring the `logging` capability.
+
+- [#8674](https://github.com/MCPJam/inspector/pull/8674) [`7195151`](https://github.com/MCPJam/inspector/commit/71951517cc754e0584c7e1113ae5352fd0251316) Thanks [@ZeHuari](https://github.com/ZeHuari)! - Add the 2026-07-28 conformance check `modern-declared-list-answered` (S007): a
+  server that declares tools, prompts or resources must answer that list call
+  with the list. It reads the run's own list calls and sends no request.
+  `capabilities-consistent` no longer grades declared lists, so one server bug
+  fails one check.
+
+- [#8366](https://github.com/MCPJam/inspector/pull/8366) [`1123c80`](https://github.com/MCPJam/inspector/commit/1123c8012370f52f2104d370d64c92ec38f6d540) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Show a plain-language summary and retry guidance for Swarm session failures. Keep the redacted error in the card’s details.
+  
+  Use the shared design-system Alert for consistent error card styling and spacing.
+  
+  Keep error-card help links on MCPJam Docs.
+- Updated dependencies [[`65ebcba`](https://github.com/MCPJam/inspector/commit/65ebcbaad0c4aa0f972012f8e0b38866c615d883)]:
+  - @mcpjam/evaluators@0.10.0
+
 ## 12.1.2
 
 ### Patch Changes
