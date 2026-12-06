@@ -101,7 +101,7 @@ export class ToolCallMeter {
     signal: AbortSignal
   ): Promise<boolean> {
     const started = Date.now();
-    let outcome: "pending" | "failed" | "none" = "pending";
+    let outcome: "timed" | "failed" | "none" = "timed";
     const close = this.whileOpen((at) => {
       if (outcome !== "none") this.addRefresh(at - started, outcome);
     });
@@ -118,7 +118,7 @@ export class ToolCallMeter {
     }
   }
 
-  private addRefresh(ms: number, outcome: "pending" | "failed"): void {
+  private addRefresh(ms: number, outcome: "timed" | "failed"): void {
     const { count = 0, ms: total = 0, failed } = this.refreshes ?? {};
     this.refreshes = {
       count: count + 1,

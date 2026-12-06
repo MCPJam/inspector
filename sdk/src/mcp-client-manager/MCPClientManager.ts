@@ -1646,7 +1646,12 @@ export class MCPClientManager {
                         }),
                       getTask: async (taskId) =>
                         extensionTaskToObservation(
-                          await this.getTaskExt(id, taskId, readRequestOptions)
+                          await this.getTaskExtFor(
+                            id,
+                            taskId,
+                            readRequestOptions,
+                            meter
+                          )
                         ),
                       updateTask: async (taskId, inputResponses) => {
                         // The await driver is wire-neutral and types responses as
@@ -2696,17 +2701,33 @@ export class MCPClientManager {
     taskId: string,
     options?: ClientRequestOptions
   ): Promise<GetTaskExtResult> {
-    return this.runRetryableReadOperation(serverId, options, (client) => {
-      this.assertExtensionTasksWire(serverId, "tasks/get");
-      return getTaskExt(
-        {
-          client,
-          declaredCapabilities: this.declaredCapabilitiesFor(serverId),
-          options: this.withTimeout(serverId, options),
-        },
-        taskId
-      );
-    });
+    return this.getTaskExtFor(serverId, taskId, options);
+  }
+
+  /** A tool call's own status poll: a refresh it waits on counts to the call. */
+  private getTaskExtFor(
+    serverId: string,
+    taskId: string,
+    options: ClientRequestOptions | undefined,
+    meter?: ToolCallMeter
+  ): Promise<GetTaskExtResult> {
+    return this.runRetryableReadOperation(
+      serverId,
+      options,
+      (client) => {
+        this.assertExtensionTasksWire(serverId, "tasks/get");
+        return getTaskExt(
+          {
+            client,
+            declaredCapabilities: this.declaredCapabilitiesFor(serverId),
+            options: this.withTimeout(serverId, options),
+          },
+          taskId
+        );
+      },
+      undefined,
+      meter
+    );
   }
 
   /**
@@ -5922,7 +5943,8 @@ export class MCPClientManager {
     serverId: string,
     options: RequestOptions | undefined,
     operation: (client: ManagedMcpClient) => Promise<T>,
-    authChallengeOperation?: string
+    authChallengeOperation?: string,
+    meter?: ToolCallMeter
   ): Promise<T> {
     return this.runRetriedOperation(
       serverId,
@@ -5935,6 +5957,7 @@ export class MCPClientManager {
       {
         resetConnectionOnRetry: false,
         ...(authChallengeOperation ? { authChallengeOperation } : {}),
+        ...(meter ? { meter } : {}),
       }
     );
   }

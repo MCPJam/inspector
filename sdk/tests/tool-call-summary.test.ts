@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { declineIfGiven } from "../src/mcp-client-manager/auth-provider-recovery.js";
 import { ElicitationManager } from "../src/mcp-client-manager/elicitation.js";
 import { mcpSessionHash } from "../src/mcp-client-manager/mcp-call-target.js";
 import {
@@ -63,6 +64,132 @@ describe("ToolCallMeter", () => {
     settle();
     await answer;
     expect(meter.summary().userWaitMs).toBe(250);
+  });
+});
+
+describe("ToolCallMeter: token refreshes", () => {
+  /** A refresh the test settles by hand, timed on a fresh meter. */
+  function pendingRefresh(signal = new AbortController().signal) {
+    const meter = new ToolCallMeter();
+    let resolve!: (refreshed: boolean) => void;
+    let reject!: (error: unknown) => void;
+    const timed = meter.timeAuthRefresh(
+      new Promise<boolean>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      }),
+      signal
+    );
+    return { meter, timed, resolve, reject };
+  }
+
+  /** The handler's own rejection of the error it was given: a decline. */
+  function declined(given: Error) {
+    return Promise.reject(given).catch(declineIfGiven(given));
+  }
+
+  it("times a refresh that produced a token and passes `true` through", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const { meter, timed, resolve } = pendingRefresh();
+    vi.setSystemTime(840);
+    resolve(true);
+    await expect(timed).resolves.toBe(true);
+    expect(meter.summary()).toEqual({
+      requestCount: 0,
+      authRefresh: { count: 1, ms: 840 },
+    });
+  });
+
+  it("records nothing when no refresh ran, and passes `false` through", async () => {
+    const { meter, timed, resolve } = pendingRefresh();
+    resolve(false);
+    await expect(timed).resolves.toBe(false);
+    expect(meter.summary()).toEqual({ requestCount: 0 });
+  });
+
+  it("marks a rejection `failed` and rethrows the same error", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const { meter, timed, reject } = pendingRefresh();
+    const error = new Error("no token");
+    vi.setSystemTime(120);
+    reject(error);
+    await expect(timed).rejects.toBe(error);
+    expect(meter.summary().authRefresh).toEqual({
+      count: 1,
+      ms: 120,
+      failed: true,
+    });
+  });
+
+  it("records nothing for a declined refresh, and rethrows it", async () => {
+    const meter = new ToolCallMeter();
+    const given = new Error("401");
+    const timed = meter.timeAuthRefresh(
+      declined(given),
+      new AbortController().signal
+    );
+    await expect(timed).rejects.toBe(given);
+    expect(meter.summary()).toEqual({ requestCount: 0 });
+  });
+
+  it("records a refresh the call stopped waiting on, without `failed`", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const stop = new AbortController();
+    const { meter, timed, reject } = pendingRefresh(stop.signal);
+    vi.setSystemTime(300);
+    stop.abort();
+    reject(stop.signal.reason);
+    await expect(timed).rejects.toBe(stop.signal.reason);
+    expect(meter.summary().authRefresh).toEqual({ count: 1, ms: 300 });
+  });
+
+  it("closes a refresh still pending at end() with its time so far", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const { meter, timed, reject } = pendingRefresh();
+    vi.setSystemTime(250);
+    meter.end();
+    vi.setSystemTime(900);
+    reject(new Error("late"));
+    await timed.catch(() => undefined);
+    expect(meter.summary().authRefresh).toEqual({ count: 1, ms: 250 });
+  });
+
+  it("records nothing for a refresh that starts after end()", async () => {
+    const meter = new ToolCallMeter();
+    meter.end();
+    await meter.timeAuthRefresh(
+      Promise.resolve(true),
+      new AbortController().signal
+    );
+    expect(meter.summary()).toEqual({ requestCount: 0 });
+  });
+
+  it("sums refreshes one after another, and keeps `failed` once set", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const meter = new ToolCallMeter();
+    const signal = new AbortController().signal;
+    const after = (ms: number, outcome: boolean | Error) => {
+      let settle!: () => void;
+      const timed = meter.timeAuthRefresh(
+        new Promise<boolean>((resolve, reject) => {
+          settle = () =>
+            outcome instanceof Error ? reject(outcome) : resolve(outcome);
+        }),
+        signal
+      );
+      vi.setSystemTime(Date.now() + ms);
+      settle();
+      return timed;
+    };
+    await after(100, true);
+    await after(50, new Error("no token")).catch(() => undefined);
+    await after(200, true);
+    await after(10, false);
+    expect(meter.summary().authRefresh).toEqual({
+      count: 3,
+      ms: 350,
+      failed: true,
+    });
   });
 });
 
@@ -278,6 +405,20 @@ describe("toolCallSpanFields", () => {
     );
     expect(fields.userWaitMs).toBeGreaterThanOrEqual(500);
     expect(fields.userWaitMs).toBeLessThan(60_000);
+  });
+
+  it("copies the refreshes the call waited on, and omits none", () => {
+    const authRefresh = { count: 2, ms: 900, failed: true as const };
+    const fields = toolCallSpanFields(
+      toolWith({ requestCount: 3, authRefresh }),
+      "call-1",
+      startedAt()
+    );
+    expect(fields).toEqual({ mcpRequestCount: 3, authRefresh });
+    expect(fields.authRefresh).not.toBe(authRefresh);
+    expect(
+      toolCallSpanFields(toolWith({ requestCount: 1 }), "call-1", startedAt())
+    ).not.toHaveProperty("authRefresh");
   });
 
   it("is empty for an unmetered call, a non-MCP tool and a missing id", () => {
