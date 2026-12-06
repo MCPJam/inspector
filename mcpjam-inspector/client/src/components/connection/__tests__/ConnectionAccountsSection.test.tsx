@@ -1,7 +1,18 @@
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { ConnectionAccountsSection } from "../ConnectionAccountsSection";
+import {
+  ConnectionAccountsList,
+  ConnectionAccountsSection,
+} from "../ConnectionAccountsSection";
+import {
+  WEB_ACCOUNT_LIMIT,
+  WEB_ACCOUNT_TERMS,
+} from "@/components/web-clients/WebAccountsSettings";
+import {
+  MAX_ACCOUNT_ROWS_PER_SERVER,
+  MAX_LIVE_ACCOUNTS_PER_SERVER,
+} from "@/shared/oauth-connections";
 const mocks = vi.hoisted(() => ({
   hook: vi.fn(),
   update: vi.fn(),
@@ -261,7 +272,7 @@ describe("ConnectionAccountsSection", () => {
     expect(auth).toHaveBeenCalledWith({ kind: "add" });
   });
 
-  it("counts only live accounts toward the limit of eight", () => {
+  describe("the account limit", () => {
     const accounts = (count: number, needsReauth = false) =>
       Array.from({ length: count }, (_, i) => ({
         connectionId: `${needsReauth ? "stale" : "live"}-${i}`,
@@ -273,23 +284,52 @@ describe("ConnectionAccountsSection", () => {
       screen.getByRole("button", {
         name: /Connect another account/,
       }) as HTMLButtonElement;
+    const full =
+      "A server holds up to 16 connected accounts, and 32 counting ones that need reconnecting. Remove one to connect another.";
+    const show = (connections: ReturnType<typeof accounts>) => {
+      mocks.hook.mockReturnValue({ connections, shared: false, loaded: true });
+      return mount();
+    };
 
-    mocks.hook.mockReturnValue({
-      connections: [...accounts(7), ...accounts(3, true)],
-      shared: false,
-      loaded: true,
+    it("counts only live accounts toward the live limit", () => {
+      show([
+        ...accounts(MAX_LIVE_ACCOUNTS_PER_SERVER - 1),
+        ...accounts(3, true),
+      ]);
+      expect(addButton().disabled).toBe(false);
+      expect(screen.queryByText(full)).toBeNull();
     });
-    const { unmount } = mount();
-    expect(addButton().disabled).toBe(false);
-    unmount();
 
-    mocks.hook.mockReturnValue({
-      connections: accounts(8),
-      shared: false,
-      loaded: true,
+    it("says why adding is off at the live limit", () => {
+      show(accounts(MAX_LIVE_ACCOUNTS_PER_SERVER));
+      expect(addButton().disabled).toBe(true);
+      expect(addButton()).toHaveAccessibleDescription(full);
     });
-    mount();
-    expect(addButton().disabled).toBe(true);
+
+    it("stops at the row limit even below the live limit", () => {
+      show([
+        ...accounts(1),
+        ...accounts(MAX_ACCOUNT_ROWS_PER_SERVER - 1, true),
+      ]);
+      expect(addButton().disabled).toBe(true);
+      expect(screen.getByText(full)).toBeTruthy();
+    });
+
+    it("leaves web accounts' list at its own limit, with no server note", () => {
+      render(
+        <ConnectionAccountsList
+          connections={accounts(WEB_ACCOUNT_LIMIT.live)}
+          shared
+          isAdmin
+          terms={WEB_ACCOUNT_TERMS}
+          limit={WEB_ACCOUNT_LIMIT}
+          onAuthenticate={vi.fn()}
+          onUpdate={vi.fn()}
+        />,
+      );
+      expect(addButton().disabled).toBe(true);
+      expect(screen.queryByText(full)).toBeNull();
+    });
   });
 
   it("reconnects an account that needs it in place, by its own id", async () => {
