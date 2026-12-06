@@ -362,7 +362,7 @@ export function hostedMcpBackpressureFetch(options: {
       admit: async (signal) =>
         decisionSchema.parse(await request("admit", {}, signal)),
       report: async (pressure) => {
-        z.object({ recorded: z.literal(true) }).parse(
+        z.object({ recorded: z.boolean() }).parse(
           await request("report", pressure),
         );
       },

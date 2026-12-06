@@ -98,6 +98,36 @@ describe("hosted MCP admission adapter", () => {
       scope, { ...scope, status: 402 },
     ]);
   });
+  it("passes through a 429 when the coordinator has no cooldown to record", async () => {
+    vi.stubEnv("MCPJAM_MCP_BACKPRESSURE_SERVER_IDS", "");
+    vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.convex.site");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    const control = vi.fn()
+      .mockResolvedValueOnce(
+        Response.json({ allowed: true, retryAfterMs: 0, reason: "ready" }),
+      )
+      .mockResolvedValueOnce(Response.json({ recorded: false }))
+      .mockResolvedValueOnce(
+        Response.json({ allowed: true, retryAfterMs: 0, reason: "ready" }),
+      );
+    vi.stubGlobal("fetch", control);
+    const upstream = vi.fn()
+      .mockResolvedValueOnce(new Response("busy", { status: 429 }))
+      .mockResolvedValueOnce(new Response("ready"));
+    const wrapped = hostedMcpBackpressureFetch({
+      fetch: upstream,
+      projectId: "p",
+      serverId: "s",
+      userId: "u",
+      swarmRunId: "sr_fixture",
+    });
+    const url = "https://upstream.example/mcp";
+    const init = { method: "POST" };
+
+    expect((await wrapped(url, init)).status).toBe(429);
+    expect((await wrapped(url, init)).status).toBe(200);
+  });
+
   it("fails closed when enrolled identity is absent", () => {
     vi.stubEnv("MCPJAM_MCP_BACKPRESSURE_SERVER_IDS", "s");
     expect(() =>
