@@ -60,6 +60,7 @@ import { HttpExchangeDetails } from "@/components/tracing/HttpExchangeDetails";
 import { InlineFrameHeaders } from "@/components/tracing/InlineFrameHeaders";
 import type { HttpExchangeLogEvent } from "@mcpjam/sdk/browser";
 import { isWebMcpError } from "@/lib/webmcp-traffic";
+import { localServerNameForId } from "@/lib/apis/web/context";
 
 type TrafficSource =
   | "mcp-server"
@@ -401,7 +402,9 @@ export function LoggerView({
     return mcpServerRpcItems.map((item) => ({
       id: item.id,
       serverId: item.serverId,
-      serverName: item.serverName,
+      // A local web client turn files its frames under the project server's
+      // id; label and filter them by the server's name, as its cards do.
+      serverName: item.serverName ?? localServerNameForId(item.serverId),
       direction: item.direction,
       method: item.method,
       timestamp: item.timestamp,
