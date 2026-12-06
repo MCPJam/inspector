@@ -6,6 +6,7 @@ import {
 } from "../mock/answer-marks.js";
 import type { MockCallMark } from "../../../shared/mock-answer-span.js";
 import { withToolCallScope } from "./input-answers.js";
+import { engineToolStep, withEngineToolStep } from "./engine-tool-step.js";
 import { exchangeSpan } from "../../../shared/eval-input-exchange.js";
 import { toolOrigin } from "@/shared/tool-origin";
 import { toolSkillSpanField } from "@/shared/tool-skill";
@@ -278,7 +279,11 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
         },
       ) => {
         const toolCallId = options.toolCallId;
-        const stepNumber = ctx.lastPrepareStepNumber;
+        // A hosted turn runs no `prepareStep`; the engine's wrapper around
+        // this one names the step, so the call and its questions carry it.
+        const stepNumber = ctx.prepareStepEverCalled
+          ? ctx.lastPrepareStepNumber
+          : (engineToolStep() ?? ctx.lastPrepareStepNumber);
         const toolStartedAt = Date.now();
         const stepMeta = ctx.openSteps.get(stepNumber);
         const resolvedPromptIndex = stepMeta?.promptIndex ?? promptIndex;
@@ -987,7 +992,10 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
         try {
           const result = await withMockAnswerSink(
             (marks) => mockMarks.push(...marks),
-            () => origExecute(input, sent.traceparent ? sent.options : options),
+            () =>
+              withEngineToolStep(params.stepIndex, () =>
+                origExecute(input, sent.traceparent ? sent.options : options),
+              ),
           );
           outcome = { result };
           if (isCallToolResultError(result)) {
