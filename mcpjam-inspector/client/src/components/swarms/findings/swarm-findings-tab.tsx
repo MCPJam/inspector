@@ -43,6 +43,7 @@ import {
 import { describeLaunchFailures } from "@/components/swarms/swarm-session-not-run";
 import { isConvexQueryUnavailable } from "@/lib/convex-error";
 import { reportCaught } from "@/lib/error-reporting";
+import { cn } from "@/lib/utils";
 import type { SwarmWave } from "@/components/swarms/swarm-overview-panel";
 import {
   deriveSwarmFindingsModel,
@@ -317,7 +318,13 @@ export function SwarmFindingsTab({
       {jobStatus}
       {summaryCard ?? launchStatus}
       {overview ? (
-        <ul aria-label="Persona sentiment" className="mt-3 grid gap-2 @lg:grid-cols-2 @3xl:grid-cols-3">
+        <ul
+          aria-label="Persona sentiment"
+          className={cn(
+            "grid gap-2 @lg:grid-cols-2 @3xl:grid-cols-3",
+            summaryCard && "mt-3",
+          )}
+        >
           {model.personas.map((persona) => (
             <li
               key={persona.name}

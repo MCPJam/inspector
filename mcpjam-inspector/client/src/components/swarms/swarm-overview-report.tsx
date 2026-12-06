@@ -74,34 +74,29 @@ export function SwarmOverviewReport({
           goalJudge={goalJudge}
         />
       </header>
-      {SHOW_RUN_REPORT_FINDINGS ? (
-        <section
-          aria-labelledby="swarm-overview-findings"
-          className="mb-5 space-y-2"
+      <section aria-labelledby="swarm-overview-findings" className="mb-5 space-y-2">
+        <h3 id="swarm-overview-findings" className="px-0.5 text-sm font-semibold">
+          {SHOW_RUN_REPORT_FINDINGS ? "Findings" : "Persona sentiment"}
+        </h3>
+        <div
+          className="max-h-[min(55dvh,32rem)] overflow-y-auto rounded-lg p-0.5"
+          data-testid="swarm-overview-findings"
         >
-          <h3 id="swarm-overview-findings" className="px-0.5 text-sm font-semibold">
-            Findings
-          </h3>
-          <div
-            className="max-h-[min(55dvh,32rem)] overflow-y-auto rounded-lg p-0.5"
-            data-testid="swarm-overview-findings"
+          <ErrorBoundary
+            fallback={
+              <p className="text-sm text-muted-foreground">
+                Couldn't load findings. Open the full swarm to view this run.
+              </p>
+            }
           >
-            <ErrorBoundary
-              fallback={
-                <p className="text-sm text-muted-foreground">
-                  Couldn't load findings. Open the full swarm to view this run.
-                </p>
-              }
-            >
-              <OverviewFindings
-                row={row}
-                projectId={projectId}
-                personas={personas}
-              />
-            </ErrorBoundary>
-          </div>
-        </section>
-      ) : null}
+            <OverviewFindings
+              row={row}
+              projectId={projectId}
+              personas={personas}
+            />
+          </ErrorBoundary>
+        </div>
+      </section>
       <section aria-labelledby="swarm-overview-flow" className="space-y-2">
         <h3 id="swarm-overview-flow" className="px-0.5 text-sm font-semibold">
           Session flow

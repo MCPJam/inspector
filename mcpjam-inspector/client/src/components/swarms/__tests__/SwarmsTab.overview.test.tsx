@@ -776,7 +776,15 @@ describe("Overview — history and report", () => {
     expect(report.getByText("20/20 completed")).toBeTruthy();
     expect(report.getByText("7/10 passed")).toBeTruthy();
     expect(report.queryByRole("heading", { name: "Findings" })).toBeNull();
-    expect(report.queryByTestId("swarm-overview-findings")).toBeNull();
+    expect(report.queryByTestId("findings-summary-card")).toBeNull();
+    expect(
+      report.getByRole("heading", { name: "Persona sentiment" }),
+    ).toBeVisible();
+    const sentiment = within(
+      report.getByRole("list", { name: "Persona sentiment" }),
+    );
+    expect(sentiment.getByText("Persona One")).toBeVisible();
+    expect(sentiment.getByText("Persona Two")).toBeVisible();
     expect(report.getByRole("heading", { name: "Session flow" })).toBeTruthy();
     expect(report.queryByText("Choose a persona")).toBeNull();
     expect(report.queryByText("Server account")).toBeNull();
