@@ -370,9 +370,10 @@ views, in-app editors. Both are tuned for warm-paper backgrounds: coral keyword,
 indigo class and property names, muted forest strings. Picking the wrong family
 gives you colors that were balanced against a different background.
 
-**Theme presets** (`brutalist`, `soft-pop`, `tangerine`) and the `.app-theme-scope`
-selector live in `design-system/src/index.css` for surfaces that opt in. They are
-advanced; do not fork token values per preset by hand.
+**Theme presets** set semantic roles on the document root and on surfaces that
+opt in with `.app-theme-scope`. The dark palette overrides used by the Inspector
+development picker live in `design-system/src/tokens.css`. The Brutalist, Soft
+Pop, and Tangerine overrides live in `design-system/src/index.css`.
 
 ## Typography
 
