@@ -77,6 +77,7 @@ import {
   authChallengeOperationKey,
   type AuthChallengeRecorder,
 } from "./http-error-fetch.js";
+import { applyManagedDiscoveryCapabilities } from "./managed-discovery-capabilities.js";
 import {
   resolveToolSecuritySchemes,
   type ToolSecuritySchemeResolution,
@@ -118,6 +119,7 @@ import type {
   AiSdkTool,
 } from "./types.js";
 import type { TraceContextProvider } from "./trace-context.js";
+import { toolCallMetadataOf } from "./tool-call-metadata.js";
 import {
   createFeatureFrameTap,
   isFeatureObservationPaused,
@@ -578,8 +580,8 @@ export class MCPClientManager {
   private readonly cacheEventLogger?: CacheEventLogger;
   /**
    * Optional accessor for the ambient OpenTelemetry trace context to
-   * propagate. Unset by default — MCPJam runs no tracer, so no
-   * `traceparent`/`tracestate`/`baggage` `_meta` key is ever emitted.
+   * propagate. Unset in MCPJam's apps, which send `traceparent` per tool
+   * call through `executeTool`'s `metadata` instead.
    */
   private readonly traceContextProvider?: TraceContextProvider;
   private readonly negotiationOutcomeLogger?: NegotiationOutcomeLogger;
@@ -1584,10 +1586,18 @@ export class MCPClientManager {
                   options.toolCallCancellation
                 );
               const toolArgs = (args ?? {}) as ExecuteToolArguments;
+              // Request `_meta` the host attached to this call; with none,
+              // executeTool gets exactly the arguments it always did.
+              const metadata = toolCallMetadataOf(callOptions);
+              const callPlain = () =>
+                metadata
+                  ? this.executeTool(id, name, toolArgs, {
+                      request: requestOptions,
+                      metadata,
+                    })
+                  : this.executeTool(id, name, toolArgs, requestOptions);
               if (!options.tasks) {
-                const result = await settle(
-                  this.executeTool(id, name, toolArgs, requestOptions)
-                );
+                const result = await settle(callPlain());
                 return assertCallToolResult(result, `Tool "${name}" result`);
               }
               // `id` is captured per server, so the wire is resolved per call:
@@ -1604,11 +1614,11 @@ export class MCPClientManager {
                     serverId: id,
                     toolName: name,
                     wire: this.getTasksSupport(id).wire,
-                    callPlain: () =>
-                      this.executeTool(id, name, toolArgs, requestOptions),
+                    callPlain,
                     callEligible: () =>
                       this.executeTool(id, name, toolArgs, {
                         ...(requestOptions ? { request: requestOptions } : {}),
+                        ...(metadata ? { metadata } : {}),
                         allowTaskResult: true,
                       }),
                     getTask: async (taskId) =>
@@ -1693,7 +1703,36 @@ export class MCPClientManager {
     options?: ClientRequestOptions | ExecuteToolRequest,
     taskOptions?: TaskOptions
   ) {
-    const request = this.normalizeExecuteToolRequest(options, taskOptions);
+    let request = this.normalizeExecuteToolRequest(options, taskOptions);
+    const lookupTimeout = request.request?.timeout;
+    const retryPolicy = request.retry ?? { retries: 0, retryDelayMs: 0 };
+    const toolOperation = authChallengeOperationKey("tools/call", toolName);
+    const stopSignal = request.respectCancellationPolicy
+      ? request.request?.signal
+      : undefined;
+    if (stopSignal) {
+      await this.runRetriedOperation(
+        serverId,
+        request.request,
+        retryPolicy,
+        (signal) => this.ensureConnected(serverId, signal),
+        { authChallengeOperation: toolOperation }
+      );
+      stopSignal.throwIfAborted();
+      if (this.isToolCancellationSuppressed(serverId)) {
+        // Keep the wire request alive until it settles. An owning proxy would
+        // otherwise close its transport on a local rejection, cancelling a
+        // modern tool even though its profile asks to send no cancellation.
+        request = {
+          ...request,
+          request: {
+            ...request.request,
+            signal: undefined,
+            timeout: SUPPRESSED_CANCELLATION_TIMEOUT_MS,
+          },
+        };
+      }
+    }
     const baseCallParams = {
       name: toolName,
       arguments: args,
@@ -1716,7 +1755,9 @@ export class MCPClientManager {
         serverId,
         baseCallParams,
         request,
-        mrtrCollect
+        mrtrCollect,
+        stopSignal,
+        lookupTimeout
       );
       return (
         this.unwrapCreatedTaskExt(serverId, request, mrtrResult) ?? mrtrResult
@@ -1735,11 +1776,10 @@ export class MCPClientManager {
       // Signal + timeout only: the schema lookup must honor the caller's abort
       // and deadline, but must NOT inherit the call's progress handler (a
       // `tools/list` is not the operation the caller is tracking).
+      const setupSignal = stopSignal ?? signal;
       const schemaLookupOptions = {
-        ...(signal ? { signal } : {}),
-        ...(request.request?.timeout !== undefined
-          ? { timeout: request.request.timeout }
-          : {}),
+        ...(setupSignal ? { signal: setupSignal } : {}),
+        ...(lookupTimeout !== undefined ? { timeout: lookupTimeout } : {}),
       };
 
       if (request.task !== undefined) {
@@ -1760,6 +1800,7 @@ export class MCPClientManager {
         // `tools/call` result schema rejects (it demands `content`), so the
         // task-augmented call goes through the explicit-schema seam with a
         // permissive schema and is validated by `isCreateTaskResult` below.
+        stopSignal?.throwIfAborted();
         const result = await client.requestWithSchema(
           {
             method: "tools/call",
@@ -1802,6 +1843,7 @@ export class MCPClientManager {
         );
       }
 
+      stopSignal?.throwIfAborted();
       const plainResult = await this.withElicitationTimeoutSuspension(
         serverId,
         mergedOptions,
@@ -1821,14 +1863,9 @@ export class MCPClientManager {
     return this.runRetriedOperation(
       serverId,
       request.request,
-      request.retry ?? { retries: 0, retryDelayMs: 0 },
+      retryPolicy,
       operation,
-      {
-        authChallengeOperation: authChallengeOperationKey(
-          "tools/call",
-          toolName
-        ),
-      }
+      { authChallengeOperation: toolOperation }
     );
   }
 
@@ -3296,8 +3333,8 @@ export class MCPClientManager {
       // inert: the shadow is installed on the first such call, never at
       // connect. See `tasks-ext-era-gate.ts`.
       // The trace-context decorator is layered only when an embedder supplied
-      // a provider; without one the chain is exactly what it was, so no
-      // `traceparent`/`tracestate`/`baggage` key can reach the wire.
+      // a provider; without one the chain is exactly what it was, and only a
+      // tool call's own `metadata` can put trace context on the wire.
       const managedClient: ManagedMcpClient = wrapLegacyClient(
         upstreamClient,
         () => this.perRequestLogLevels.get(serverId),
@@ -3573,6 +3610,8 @@ export class MCPClientManager {
       this.eventStreamTapFor(serverId)
     );
 
+    this.applyManagedModernCapabilitiesForDiscovery(serverId, config, transport);
+
     const stderrDrain = this.createStdioStderrDrain(underlying);
 
     try {
@@ -3588,6 +3627,20 @@ export class MCPClientManager {
 
     state.stdioStderrCleanup = stderrDrain.cleanup;
     return underlying;
+  }
+
+  private applyManagedModernCapabilitiesForDiscovery(
+    serverId: string,
+    config: MCPServerConfig,
+    transport: Transport
+  ): void {
+    if (Reflect.get(config, "managedModernCapabilitiesForDiscovery") !== true) {
+      return;
+    }
+    applyManagedDiscoveryCapabilities(
+      transport,
+      this.buildCapabilities(serverId, config, "modern")
+    );
   }
 
   private async connectViaHttp(
@@ -3751,6 +3804,11 @@ export class MCPClientManager {
         );
         signal?.throwIfAborted();
         state.transport = streamableTransport;
+        this.applyManagedModernCapabilitiesForDiscovery(
+          serverId,
+          config,
+          wrapped
+        );
         await this.awaitWithAbort(
           client.connect(wrapped, {
             signal,
@@ -3939,6 +3997,7 @@ export class MCPClientManager {
       );
       signal?.throwIfAborted();
       state.transport = sseTransport;
+      this.applyManagedModernCapabilitiesForDiscovery(serverId, config, wrapped);
       await this.awaitWithAbort(
         client.connect(wrapped, { timeout, signal }),
         signal
@@ -4618,12 +4677,17 @@ export class MCPClientManager {
       this.elicitationManager.hasHandler(serverId) &&
       !(mrtrDisabled && era === "modern");
     const hasElicitationHandler = legacyFulfils || mrtrFulfils;
-    if (config.clientCapabilities) {
-      // An EXACT set is advertised verbatim (minus the elicitation gate) on
-      // every era — the `eraCapabilities` overlay is deliberately ignored,
-      // since widening a pinned declaration would defeat the pin.
+    const modernClientCapabilities =
+      era === "modern" && mrtrFulfils
+        ? config.modernClientCapabilities
+        : undefined;
+    const exactClientCapabilities =
+      modernClientCapabilities ?? config.clientCapabilities;
+    if (exactClientCapabilities) {
+      // Exact declarations bypass defaults and merge-style overlays. The
+      // modern override is used only when a real MRTR collector fulfils it.
       const exactCapabilities = normalizeClientCapabilities(
-        config.clientCapabilities
+        exactClientCapabilities
       ) as Record<string, unknown>;
 
       if (!hasElicitationHandler) {
@@ -5010,6 +5074,7 @@ export class MCPClientManager {
       typeof value === "object" &&
       ("request" in value ||
         "retry" in value ||
+        "respectCancellationPolicy" in value ||
         "allowTaskResult" in value ||
         "metadata" in value)
     );
@@ -5082,13 +5147,20 @@ export class MCPClientManager {
       _meta?: Record<string, unknown>;
     },
     request: ExecuteToolRequest,
-    collect: MrtrInputCollector
+    collect: MrtrInputCollector,
+    stopSignal: AbortSignal | undefined,
+    lookupTimeout: number | undefined
   ): Promise<CallToolResult> {
     const baseOptions = request.request;
     const retryPolicy = request.retry ?? { retries: 0, retryDelayMs: 0 };
     // The extension declaration depends on the negotiated wire, so the
     // connection must exist before the (immutable) MRTR params are built.
-    await this.ensureConnected(serverId, baseOptions?.signal);
+    const setupSignal = stopSignal ?? baseOptions?.signal;
+    const lookupOptions = {
+      ...(lookupTimeout !== undefined ? { timeout: lookupTimeout } : {}),
+      ...(setupSignal ? { signal: setupSignal } : {}),
+    };
+    await this.ensureConnected(serverId, setupSignal);
     const mrtrParams = this.withTaskEligibilityDeclaration(
       serverId,
       request,
@@ -5102,12 +5174,7 @@ export class MCPClientManager {
       serverId,
       this.getClientOrThrow(serverId),
       callParams.name,
-      {
-        ...(baseOptions?.signal ? { signal: baseOptions.signal } : {}),
-        ...(baseOptions?.timeout !== undefined
-          ? { timeout: baseOptions.timeout }
-          : {}),
-      }
+      lookupOptions
     );
     const sender: MrtrLegSender<CallToolResult> = (req, leg) =>
       this.runRetriedOperation(
@@ -5115,7 +5182,8 @@ export class MCPClientManager {
         baseOptions,
         retryPolicy,
         async (signal) => {
-          await this.ensureConnected(serverId, signal);
+          const legSetupSignal = baseOptions?.signal ? signal : stopSignal ?? signal;
+          await this.ensureConnected(serverId, legSetupSignal);
           const client = this.getClientOrThrow(serverId);
           const mergedOptions = this.withProgressHandler(serverId, baseOptions);
           // Caller-supplied headers win: an explicit override is a deliberate
@@ -5137,8 +5205,9 @@ export class MCPClientManager {
                 )),
             ...callerHeaders,
           });
-          const send = (headers: Record<string, string>) =>
-            this.withElicitationTimeoutSuspension(
+          const send = (headers: Record<string, string>) => {
+            stopSignal?.throwIfAborted();
+            return this.withElicitationTimeoutSuspension(
               serverId,
               mergedOptions,
               (callOptions) =>
@@ -5158,6 +5227,7 @@ export class MCPClientManager {
                   }
                 ) as Promise<CallToolResult | InputRequiredResult>
             );
+          };
           // Host approval is local waiting, not upstream server time. Start
           // the wire budget only when the gate dispatches this exact leg.
           //
@@ -5185,10 +5255,8 @@ export class MCPClientManager {
                 client,
                 callParams.name,
                 {
-                  ...(signal ? { signal } : {}),
-                  ...(baseOptions?.timeout !== undefined
-                    ? { timeout: baseOptions.timeout }
-                    : {}),
+                  ...lookupOptions,
+                  ...(legSetupSignal ? { signal: legSetupSignal } : {}),
                 }
               );
               if (fresh === undefined) throw error;
@@ -5212,7 +5280,18 @@ export class MCPClientManager {
       method: "tools/call",
       params: mrtrParams,
       sender,
-      collectInput: collect,
+      // Once a leg asks for input, there's no active upstream request to keep
+      // alive. Stop releases the local wait even if the collector stalls.
+      collectInput: stopSignal
+        ? (input) =>
+            this.awaitWithAbort(
+              Promise.resolve().then(() => {
+                stopSignal.throwIfAborted();
+                return collect(input);
+              }),
+              stopSignal
+            )
+        : collect,
       validateContent: this.mrtrElicitationContentValidator,
       selectFormSchema: this.mrtrFormSchemaSelectors.get(serverId),
       supportedElicitationModes: this.mrtrSupportedElicitationModes(serverId),
@@ -5220,7 +5299,7 @@ export class MCPClientManager {
         this.validateToolOutputSchema(serverId, callParams.name, result),
       requestOptions: baseOptions,
       maxRounds: this.mrtrMaxRounds,
-      signal: baseOptions?.signal,
+      signal: setupSignal,
     });
   }
 
@@ -5565,23 +5644,6 @@ export class MCPClientManager {
     readRequestOptions: { signal?: AbortSignal; timeout?: number } | undefined;
     settle: <T>(promise: Promise<T>) => Promise<T>;
   } {
-    // Resolve the era from what the connection actually negotiated — the same
-    // value the UI reports — falling back to the configured pin before the
-    // handshake has landed. Config-time resolution cannot work for an
-    // unpinned (`"auto"`) host: the era does not exist yet, and guessing one
-    // makes the other era's toggle unreachable.
-    const config = this.registeredServers.get(serverId)?.config;
-    const configPin =
-      config && "mcpProtocolVersion" in config
-        ? config.mcpProtocolVersion
-        : undefined;
-    const negotiated: string | undefined =
-      this.getNegotiatedProtocolVersion(serverId) ??
-      (typeof configPin === "string" ? configPin : undefined);
-    const leaves = override ?? config?.toolCallCancellation;
-    const suppressed =
-      leaves?.[cancellationLeafForVersion(negotiated)] === false;
-
     if (abortSignal === undefined) {
       return {
         requestOptions: undefined,
@@ -5589,7 +5651,7 @@ export class MCPClientManager {
         settle: (promise) => promise,
       };
     }
-    if (!suppressed) {
+    if (!this.isToolCancellationSuppressed(serverId, override)) {
       const passThrough = { signal: abortSignal };
       return {
         requestOptions: passThrough,
@@ -5617,6 +5679,18 @@ export class MCPClientManager {
       readRequestOptions: undefined,
       settle: (promise) => this.awaitWithAbort(promise, abortSignal),
     };
+  }
+
+  private isToolCancellationSuppressed(
+    serverId: string,
+    override?: { legacy?: boolean; modern?: boolean }
+  ): boolean {
+    const config = this.registeredServers.get(serverId)?.config;
+    const pin = config && "mcpProtocolVersion" in config
+      ? config.mcpProtocolVersion
+      : undefined;
+    const version = this.getNegotiatedProtocolVersion(serverId) ?? pin;
+    return (override ?? config?.toolCallCancellation)?.[cancellationLeafForVersion(version)] === false;
   }
 
   /**

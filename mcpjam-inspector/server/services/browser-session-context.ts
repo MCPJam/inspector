@@ -286,6 +286,7 @@ export interface CreateBrowserSessionContextParams {
    *  model-capabilities.ts), the computer tools are advertised. */
   enableComputerUse?: boolean;
   enableViewTools?: boolean;
+  yieldNativeTurnOnAppMessage?: boolean;
   callWidgetTool?: McpAppBrowserHarnessOptions["callTool"];
   mcpClientManager: MCPClientManager;
   injectOpenAiCompat?: boolean;
@@ -347,7 +348,7 @@ export interface BrowserSessionContext {
    * (and its widget interactions) complete — the run-side analogue of chat's
    * `onSendFollowUp -> sendMessage`.
    */
-  drainFollowUps(): string[];
+  drainFollowUps(signal?: AbortSignal): Promise<string[]>;
   getModelContext(): import("ai").ModelMessage | undefined;
   /** Runner loop bookkeeping: stamp artifacts with the active prompt turn. */
   setActivePromptIndex(promptIndex: number): void;
@@ -656,13 +657,18 @@ export async function createBrowserSessionContext(
         // The harness fills the record in when the call ends, so it is
         // scrubbed each time it is read rather than copied as it starts.
         onViewToolCall: (call) => viewToolCalls.push({ promptIndex: activePromptIndex, get call() { return secrets.scrub(call); } }),
+        onFollowUp: async (text, signal) => {
+          if (signal?.aborted) return;
+          const safeText = secrets.scrub(text);
+          capturedFollowUps.push(safeText);
+        },
         getWorkspacePresentation: presentation,
         onWorkspaceIntent,
         canOpenWorkspaceApps: true,
         hostCapabilities: params.hostCapabilities,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
-        callTool: (sid, name, args) => {
-          const call = () => widgetToolCall ? widgetToolCall(sid, name, args) : mcpClientManager.executeTool(sid, name, args);
+        callTool: (sid, name, args, isCurrentView) => {
+          const call = () => widgetToolCall ? widgetToolCall(sid, name, args, isCurrentView) : mcpClientManager.executeTool(sid, name, args);
           return appCallContext ? appCallContext(call) : call();
         },
         resolveToolVisibility: (sid, name) =>
@@ -821,6 +827,7 @@ export async function createBrowserSessionContext(
         // Hosted paths serialize tool defs to flat JSON for the Convex
         // `/stream` request; the provider-native factory can't ride that wire.
         wireFormat: true,
+        trackAppFollowUps: params.yieldNativeTurnOnAppMessage,
         // One browserInteractionStep per executeAction. The screenshot stays
         // base64 here; the persisters upload it (finalizeEvalIteration for
         // evals, the per-turn artifact write for synthetic sessions).
@@ -883,7 +890,12 @@ export async function createBrowserSessionContext(
   // Gate Computer Use tools on the harness's live mount — the SAME source
   // `getActiveToolCallId` reads — so the model only sees `computer` /
   // `finish_widget` when an action can actually target a widget.
-  const viewTools = params.enableViewTools ? secrets.scrubResults(buildWidgetToolVerbs(ensureWidgetHarness)) : {};
+  const viewTools = params.enableViewTools
+    ? secrets.scrubResults(buildWidgetToolVerbs(
+        ensureWidgetHarness,
+        params.yieldNativeTurnOnAppMessage,
+      ))
+    : {};
   const prepareAdvertisedTools: PrepareAdvertisedTools | undefined = params.enableViewTools
     ? async ({ defaultToolNames }) => {
         const harness = widgetHarnessRef.current;
@@ -919,7 +931,6 @@ export async function createBrowserSessionContext(
       });
       if (res.widgetToolCalls.length) accumulated.push(...res.widgetToolCalls);
       const followUps = secrets.scrub(res.followUps);
-      if (followUps?.length) capturedFollowUps.push(...followUps);
       const stepIndex = (stepIndexByToolCallId.get(toolCallId) ?? -1) + 1;
       stepIndexByToolCallId.set(toolCallId, stepIndex);
       let note: RunnerBrowserInteractionStep["note"];
@@ -1011,7 +1022,6 @@ export async function createBrowserSessionContext(
       ]);
     }
     const followUps = secrets.scrub(res.followUps);
-    if (followUps.length) capturedFollowUps.push(...followUps);
     const widgetToolCalls = secrets.scrub(res.widgetToolCalls);
     const reason = secrets.scrub(res.reason);
     const traceNote = secrets.scrub(appCallNote(step, res));
@@ -1128,11 +1138,10 @@ export async function createBrowserSessionContext(
         keepMounted:
           !!workspaceId || params.enableViewTools || computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps,
       });
-      // Stamp promptIndex at push-time — the harness type stays pure; the
-      // runner loop is the single source of truth for promptIndex. Split off
-      // render-time follow-ups so the trace observation stays a pure render
-      // record; they drive model turns via `capturedFollowUps` below.
-      const { followUps: renderFollowUps, ...renderObs } = obs;
+      // Keep render-time follow-ups out of the observation; the host binding
+      // has already admitted them to the session queue.
+      const renderObs = { ...obs };
+      delete renderObs.followUps;
       widgetRenderObservations.push(secrets.keep({
         ...renderObs,
         promptIndex: activePromptIndex,
@@ -1140,12 +1149,6 @@ export async function createBrowserSessionContext(
           ? { authoredStepId: activeAuthoredStepId }
           : {}),
       }));
-      // Auto-send-on-render: a `ui/message` the widget emitted during its
-      // initial render is an intended model-continuation turn. The step
-      // executor drains these after the prompt/toolCall step.
-      if (renderFollowUps?.length) {
-        capturedFollowUps.push(...secrets.scrub(renderFollowUps));
-      }
       // Track the live widget for unified `interact`/`assert` targeting. Only a
       // successfully-rendered, kept-mounted widget is drivable; otherwise leave
       // `mountedWidget` so a later interact/assert fails closed.
@@ -1268,7 +1271,12 @@ export async function createBrowserSessionContext(
         widgetHarnessRef.current?.getModelContexts() ?? [],
       ));
     },
-    drainFollowUps(): string[] {
+    async drainFollowUps(signal?: AbortSignal): Promise<string[]> {
+      const receiptsCompleted = await widgetHarnessRef.current?.waitForFollowUpReceipts(signal);
+      if (receiptsCompleted === false) {
+        capturedFollowUps.splice(0);
+        return [];
+      }
       // Truncate each message before it drives a model turn. The driven COUNT
       // is bounded downstream by MAX_WIDGET_FOLLOWUP_TURNS; this caps a single
       // oversized `ui/message` from bloating the next LLM request.

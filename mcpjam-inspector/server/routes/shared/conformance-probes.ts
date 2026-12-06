@@ -31,6 +31,19 @@ const conformanceLogProbeSchema = conformanceProbeSchema
   .extend({ level: z.enum(MCP_LOG_LEVELS).optional() })
   .strict();
 
+/**
+ * The OAuth suite's `oauth_insufficient_scope_403` check: the tool to call and
+ * the scope to leave out of the token. Either may be missing, and then the
+ * check is skipped as not applicable. Both routes accept the same shape.
+ */
+export const oauthInsufficientScopeProbeSchema = z
+  .object({
+    toolName: z.string().trim().max(256).optional(),
+    scope: z.string().trim().max(256).optional(),
+    arguments: conformanceProbeSchema.shape.arguments,
+  })
+  .strict();
+
 export const conformanceProbeFields = {
   logProbe: conformanceLogProbeSchema.optional(),
   /** S005's tool; absent ⇒ the SDK falls back to `logProbe`. */

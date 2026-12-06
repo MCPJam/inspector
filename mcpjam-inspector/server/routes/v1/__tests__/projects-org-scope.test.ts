@@ -22,34 +22,21 @@ const {
   validateGuestTokenMock,
   convexQueryMock,
   convexMutationMock,
-  validateApiKeyMock,
-  resolveUserByExternalIdMock,
-  lookupWorkosKeyBindingMock,
+  exchangeApiKeyMock,
 } = vi.hoisted(() => ({
   validateGuestTokenMock: vi.fn(),
   convexQueryMock: vi.fn(),
   convexMutationMock: vi.fn(),
-  validateApiKeyMock: vi.fn(),
-  resolveUserByExternalIdMock: vi.fn(),
-  lookupWorkosKeyBindingMock: vi.fn(),
+  exchangeApiKeyMock: vi.fn(),
 }));
 
 vi.mock("../../../services/guest-token.js", () => ({
   validateGuestTokenDetailedAsync: validateGuestTokenMock,
 }));
 
-vi.mock("../../../services/workos-client.js", () => ({
-  getWorkOSClient: () => ({
-    apiKeys: { createValidation: validateApiKeyMock },
-  }),
-}));
-
-vi.mock("../../../services/identity.js", () => ({
-  resolveUserByExternalId: resolveUserByExternalIdMock,
-}));
-
-vi.mock("../../../services/workos-key-bindings.js", () => ({
-  lookupWorkosKeyBinding: lookupWorkosKeyBindingMock,
+vi.mock("../../../services/token-exchange.js", () => ({
+  exchangeApiKey: exchangeApiKeyMock,
+  evictExchangedApiKey: vi.fn(),
 }));
 
 vi.mock("convex/browser", () => ({
@@ -95,34 +82,24 @@ const PROJECTS = [
 ];
 
 function stubDelegatedKeyBoundTo(organizationId: string): void {
-  process.env.INSPECTOR_SERVICE_TOKEN = "svc_token";
-  validateApiKeyMock.mockResolvedValue({
-    apiKey: { id: "key_1", owner: { id: "workos_user_1" } },
+  exchangeApiKeyMock.mockResolvedValue({
+    kind: "exchanged",
+    value: {
+      apiKeyId: "key_1",
+      userId: "convex_user_1",
+      externalId: "workos_user_1",
+      organizationId,
+      token: "delegated-jwt",
+      expiresAt: Date.now() + 600_000,
+    },
   });
-  resolveUserByExternalIdMock.mockResolvedValue({ _id: "convex_user_1" });
-  lookupWorkosKeyBindingMock.mockResolvedValue({
-    mcpjamOrganizationId: organizationId,
-  });
-  global.fetch = vi.fn(
-    async () =>
-      new Response(
-        JSON.stringify({
-          ok: true,
-          token: "delegated-jwt",
-          expiresAt: Date.now() + 2 * 60 * 60 * 1000,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      )
-  ) as typeof fetch;
 }
 
 describe("project write routes: delegated org scope", () => {
   const originalEnv = {
     CONVEX_URL: process.env.CONVEX_URL,
     CONVEX_HTTP_URL: process.env.CONVEX_HTTP_URL,
-    INSPECTOR_SERVICE_TOKEN: process.env.INSPECTOR_SERVICE_TOKEN,
   };
-  const originalFetch = global.fetch;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -134,7 +111,6 @@ describe("project write routes: delegated org scope", () => {
   });
 
   afterEach(() => {
-    global.fetch = originalFetch;
     for (const [key, value] of Object.entries(originalEnv)) {
       if (value) process.env[key] = value;
       else delete process.env[key];

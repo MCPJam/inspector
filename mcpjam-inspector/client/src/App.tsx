@@ -52,7 +52,7 @@ import {
 } from "./lib/guest-session";
 import { HomeTab } from "./components/HomeTab";
 import { ServersTab } from "./components/ServersTab";
-import { ToolsTab } from "./components/ToolsTab";
+import { ProjectScopedToolsTab } from "./components/tools/ProjectScopedToolsTab";
 import { ResourcesTab } from "./components/ResourcesTab";
 import { PromptsTab } from "./components/PromptsTab";
 import { SkillsTab } from "./components/SkillsTab";
@@ -76,6 +76,7 @@ import {
 } from "./hooks/useProjects";
 import { ProjectEnvironmentsRoute } from "./components/project-environments/ProjectEnvironmentsRoute";
 import { SessionsPanel } from "./components/sessions/SessionsPanel";
+import { ClimbsRoute } from "./components/climbs/ClimbsRoute";
 import { SettingsTab } from "./components/SettingsTab";
 import { ApiKeysRoute } from "./components/settings/ApiKeysRoute";
 import { GithubChecksRoute } from "./components/settings/GithubChecksRoute";
@@ -765,6 +766,8 @@ function NoRouterRouteBody({ activeTab }: { activeTab: string }) {
       return <EnvironmentsRoute />;
     case "sessions":
       return <SessionsRoute />;
+    case "climbs":
+      return <ClimbsRoute />;
     case "playground":
       return <PlaygroundRoute />;
     case "support":
@@ -1609,14 +1612,20 @@ export function RegistryRoute() {
 }
 
 export function ToolsRoute() {
-  const { selectedMCPConfig, selectedServerEntry, appState, activeHost } =
-    useAppRouteContext();
+  const {
+    convexProjectId,
+    selectedMCPConfig,
+    selectedServerEntry,
+    appState,
+    activeHost,
+  } = useAppRouteContext();
   const prefHostStyle = usePreferencesStore((state) => state.hostStyle);
   const hostStyle = activeHost?.hostStyle ?? prefHostStyle;
   return (
     <ActiveHostCapsResolverScope activeHost={activeHost} hostStyle={hostStyle}>
       <div className="h-full overflow-hidden">
-        <ToolsTab
+        <ProjectScopedToolsTab
+          projectId={convexProjectId ?? null}
           serverConfig={selectedMCPConfig}
           serverName={appState.selectedServer}
           server={selectedServerEntry ?? undefined}
@@ -1825,8 +1834,12 @@ export function ConformanceRoute() {
 }
 
 export function ConformanceRunDetailRoute() {
-  const { convexProjectId, isAuthenticated, appState, ensureServersReady } =
-    useAppRouteContext();
+  const {
+    convexProjectId,
+    isAuthenticated,
+    projectServers,
+    ensureServersReady,
+  } = useAppRouteContext();
   const { serversById, serversByName, isLoading, isBootstrapping } =
     useProjectServers({
       isAuthenticated,
@@ -1863,7 +1876,8 @@ export function ConformanceRunDetailRoute() {
               loaded: true,
               inputs: inputsByServer,
               load: loadDefaults,
-              servers: appState.servers,
+              // Runtime entries drop saved auth flags, which CI export needs.
+              servers: projectServers,
               connect: async (name, options) => {
                 const result = await ensureServersReady(
                   [name],
@@ -2962,8 +2976,13 @@ export function ServersRedirectRoute() {
 }
 
 export function HomeRoute() {
-  const { activeProjectId, homeOrganizationId, isHomeContextResolving } =
-    useAppRouteContext();
+  const {
+    activeProject,
+    activeProjectId,
+    convexProjectId,
+    homeOrganizationId,
+    isHomeContextResolving,
+  } = useAppRouteContext();
   return (
     <HomeTab
       // Membership-validated org for `/home` (the route carries none, so it is
@@ -2971,6 +2990,13 @@ export function HomeRoute() {
       // App). Null → the welcome "Get started" state.
       organizationId={homeOrganizationId ?? null}
       projectId={activeProjectId ?? null}
+      shareTarget={
+        activeProject && {
+          projectId: convexProjectId,
+          resourceName: activeProject.name,
+          path: routePaths.home,
+        }
+      }
       isContextLoading={isHomeContextResolving}
     />
   );

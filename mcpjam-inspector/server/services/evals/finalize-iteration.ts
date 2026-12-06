@@ -650,12 +650,14 @@ export function buildIterationFinishParams(args: {
   evaluation: { toolsCalled: ToolCallRecord[] } & Record<string, unknown>;
   usage: UsageTotals;
   messages: ModelMessage[];
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
   /** The model selected for this iteration, used for session attribution. */
   modelId?: string;
   /** Whose spend that model was; absent reads as MCPJam's. */
   modelSource?: EvalTraceModelSource;
   systemPrompt?: string;
   spans?: EvalTraceSpan[];
+  capturedSpanPromptIndices?: ReadonlyMap<EvalTraceSpan, number>;
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /** Each harness turn's MCP route, by promptIndex. */
   harnessMcpByPromptIndex?: ReadonlyMap<number, HarnessMcpAtTurn>;
@@ -814,9 +816,11 @@ export function buildIterationFinishParams(args: {
     evaluation,
     usage,
     messages,
+    traceMessagePromptIndices,
     modelId,
     systemPrompt,
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     skillsAtTurn,
@@ -998,10 +1002,12 @@ export function buildIterationFinishParams(args: {
     toolsCalled: evaluation.toolsCalled,
     usage,
     messages,
+    ...(traceMessagePromptIndices ? { traceMessagePromptIndices } : {}),
     ...(modelId ? { modelId } : {}),
     ...(args.modelSource ? { modelSource: args.modelSource } : {}),
     ...(systemPrompt ? { systemPrompt } : {}),
     ...(persistedSpans.length ? { spans: persistedSpans } : {}),
+    ...(capturedSpanPromptIndices ? { capturedSpanPromptIndices } : {}),
     ...(requestPayloads?.length ? { requestPayloads } : {}),
     ...(harnessMcpByPromptIndex?.size ? { harnessMcpByPromptIndex } : {}),
     ...(skillsAtTurn ? { skillsAtTurn } : {}),
@@ -1079,6 +1085,8 @@ export function buildIterationFinishParams(args: {
 
 export type FinalizeEvalIterationParams = {
   convexClient: ConvexHttpClient;
+  /** Native Suite attempt epoch; absent for quick, web and non-native runs. */
+  attemptId?: string;
   /**
    * The Convex bearer `convexClient` writes with. Screenshots and the replay
    * video are uploaded as this identity (MJ-006); without it they are left out
@@ -1090,11 +1098,13 @@ export type FinalizeEvalIterationParams = {
   toolsCalled: ToolCallRecord[];
   usage: UsageTotals;
   messages: ModelMessage[];
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
   /** Effective model used by the iteration; persisted on the eval session. */
   modelId?: string;
   /** Whose spend that model was, on the eval session; absent is MCPJam's. */
   modelSource?: EvalTraceModelSource;
   spans?: EvalTraceSpan[];
+  capturedSpanPromptIndices?: ReadonlyMap<EvalTraceSpan, number>;
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /**
    * Each harness turn's MCP route, by promptIndex. Only the per-turn fanout
@@ -1245,9 +1255,11 @@ export async function finalizeEvalIteration(
     toolsCalled,
     usage,
     messages,
+    traceMessagePromptIndices,
     modelId,
     modelSource,
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     skillsAtTurn,
@@ -1381,6 +1393,7 @@ export async function finalizeEvalIteration(
 
   const fanout = await persistEvalTraceFanout({
     convexClient,
+    ...(params.attemptId ? { attemptId: params.attemptId } : {}),
     ...(typeof metadata?.engineVersion === "string" ? {
       discoveryAtTurn: {
         engineVersion: metadata.engineVersion,
@@ -1392,9 +1405,11 @@ export async function finalizeEvalIteration(
     iterationId,
     iterationStartedAt: startedAt,
     messages,
+    traceMessagePromptIndices,
     ...(modelId ? { modelId } : {}),
     ...(modelSource ? { modelSource } : {}),
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     ...(skillsAtTurn ? { skillsAtTurn } : {}),
@@ -1436,6 +1451,7 @@ export async function finalizeEvalIteration(
   try {
     await writeIterationResult(convexClient, {
       iterationId,
+      ...(params.attemptId ? { attemptId: params.attemptId } : {}),
       status: iterationStatus === "completed" ? "completed" : iterationStatus,
       result,
       actualToolCalls: sanitizeForConvexTransport(toolsCalled),
@@ -1562,6 +1578,7 @@ export async function finalizeEvalIteration(
     await lockEvalSessionAfterUpdate({
       convexClient,
       iterationId,
+      ...(params.attemptId ? { attemptId: params.attemptId } : {}),
       reason: terminalReason,
     });
   }

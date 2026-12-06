@@ -1,3 +1,4 @@
+import { nativeToolCallId } from "../utils/harness/forwarding/native-results.js";
 import { MCPClientManager, describeError } from "@mcpjam/sdk";
 import type { NormalizedError } from "@mcpjam/sdk";
 import { z } from "zod";
@@ -15,6 +16,8 @@ export type BridgeMode = "adapter" | "manager";
 
 export type JsonRpcBridgeOptions = {
   signal?: AbortSignal;
+  /** Apply the upstream connection's per-era tool cancellation profile. */
+  respectToolCancellationPolicy?: boolean;
   downstreamProtocolVersion?: string;
   /**
    * The manager was built for this request, so its connect may still be
@@ -32,7 +35,7 @@ export type JsonRpcBridgeOptions = {
   onToolCallError?: (context: {
     error: unknown;
     serverId: string;
-    toolCallId?: string;
+    claudeToolUseId?: string;
     toolName?: string;
     toolInput?: unknown;
   }) => void | Promise<void>;
@@ -529,6 +532,7 @@ export async function handleJsonRpc(
             toolName,
             toolArguments,
             { request: { signal: options.signal },
+              ...(options.respectToolCancellationPolicy ? { respectCancellationPolicy: true } : {}),
               ...(metadata === undefined ? {} : { metadata }), },
           );
 
@@ -555,9 +559,8 @@ export async function handleJsonRpc(
             await options.onToolCallError?.({
               error: e,
               serverId: targetServerId,
-              ...(typeof id === "string" || typeof id === "number"
-                ? { toolCallId: String(id) }
-                : {}),
+              // The JSON-RPC id identifies only this transport exchange.
+              claudeToolUseId: nativeToolCallId(params),
               ...(observedToolName ? { toolName: observedToolName } : {}),
               toolInput: observedToolInput,
             });

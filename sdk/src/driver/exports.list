@@ -208,22 +208,23 @@
 .:MAX_SKILL_RESOURCE_ENTRIES	app-internal
 .:MAX_SKILL_TOTAL_BYTES	app-internal
 .:MAX_SUITE_FILE_BYTES	app-internal
-.:MCPAppsConformanceSuite	deferred PS-1
-.:MCPAppsConformanceTest	deferred PS-1
+.:MCPAppsConformanceSuite	python
+.:MCPAppsConformanceTest	python
 .:MCPAuthError	app-internal
 .:MCPClientManager	python
-.:MCPConformanceSuite	deferred PS-1
-.:MCPConformanceTest	deferred PS-1
+.:MCPConformanceSuite	python
+.:MCPConformanceTest	python
 .:MCPError	not-applicable undocumented
-.:MCPEventsWireError	deferred PS-1
+.:MCPEventsWireError	python
 .:MCPJAM_EVENTS_EXTENSION_ID	not-applicable undocumented
 .:MCPJAM_TASKS_POLICY_EXTENSION_ID	not-applicable undocumented
+.:MCPJAM_TRACE_CONTEXT_EXTENSION_ID	app-internal
 .:MCPSkillsWireError	not-applicable undocumented
-.:MCPTasksConformanceTest	deferred PS-1
+.:MCPTasksConformanceTest	python
 .:MCPTasksWireError	not-applicable undocumented
 .:MCP_APPS_CHECK_CATEGORIES	app-internal
 .:MCP_APPS_CHECK_IDS	app-internal
-.:MCP_APPS_READINESS_IDS	deferred PS-1
+.:MCP_APPS_READINESS_IDS	python
 .:MCP_APPS_SELECTABLE_CHECK_IDS	app-internal
 .:MCP_AUTHORIZATION_SERVER_METADATA_FORMS	not-applicable undocumented
 .:MCP_CHECK_CATEGORIES	app-internal
@@ -287,8 +288,8 @@
 .:OAUTH_CHECK_INTRUSIVENESS	not-applicable undocumented
 .:OAUTH_CHECK_SOURCES	not-applicable undocumented
 .:OAUTH_EMULATION_FIELDS	not-applicable undocumented
-.:OAuthConformanceSuite	deferred PS-1
-.:OAuthConformanceTest	deferred PS-1
+.:OAuthConformanceSuite	python
+.:OAuthConformanceTest	python
 .:OAuthProxyError	app-internal
 .:OBSERVABLE_FEATURE_IDS	not-applicable undocumented
 .:OPENAI_AGENT_METADATA_PATH	not-applicable undocumented
@@ -499,7 +500,7 @@
 .:buildJwtBearerRequest	app-internal
 .:buildMcpInitializeRequest	not-applicable undocumented
 .:buildMcpParamHeaders	not-applicable undocumented
-.:buildMuseClassificationSheet	deferred PS-1
+.:buildMuseClassificationSheet	python
 .:buildOutcomeSummary	not-applicable undocumented
 .:buildPathKey	not-applicable undocumented
 .:buildProtectedResourceMetadataCandidates	not-applicable undocumented
@@ -613,7 +614,7 @@
 .:defaultResultSchemaForMethod	not-applicable undocumented
 .:definitionHash	not-applicable undocumented
 .:deriveMirroredBodyValues	app-internal
-.:deriveOAuthEmulation	deferred PS-1
+.:deriveOAuthEmulation	python
 .:derivedFrom	not-applicable undocumented
 .:describeAsSlug	app-internal
 .:describeAuthChallengeDecision	app-internal
@@ -720,7 +721,7 @@
 .:fetchOpenAIDomainVerification	not-applicable undocumented
 .:finalizeConformanceRun	not-applicable undocumented
 .:finalizeEvaluatorResult	not-applicable undocumented
-.:finalizePassedForEval	deferred PS-1
+.:finalizePassedForEval	python
 .:finalizeScoreResult	not-applicable undocumented
 .:findDecisionCandidates	app-internal
 .:findListedResource	app-internal
@@ -736,7 +737,7 @@
 .:formatGateWaiverLine	app-internal
 .:formatJWTTimestamp	not-applicable undocumented
 .:formatLocalEvalRunSummary	python
-.:formatMuseClassificationSheet	deferred PS-1
+.:formatMuseClassificationSheet	python
 .:formatOAuthConformanceHuman	app-internal
 .:formatOAuthConformanceSuiteHuman	app-internal
 .:formatRunSummaryTable	app-internal
@@ -749,7 +750,7 @@
 .:gateToolsToActiveSubset	app-internal
 .:gatherClaudeReadinessEvidence	app-internal
 .:gatherDirectoryReviewerPath	app-internal
-.:gatherMuseReadinessEvidence	deferred PS-1
+.:gatherMuseReadinessEvidence	python
 .:gatherOpenAIReadinessEvidence	app-internal
 .:generateCodeChallenge	app-internal
 .:generatePublishingDraft	app-internal
@@ -775,7 +776,7 @@
 .:gradeDecisionAnswers	not-applicable undocumented
 .:gradeDirectoryReviewerPath	not-applicable undocumented
 .:gradeMCPApps	app-internal
-.:gradeMuseReadiness	deferred PS-1
+.:gradeMuseReadiness	python
 .:gradeOpenAIReadiness	app-internal
 .:gradingPolicyForReportedRun	not-applicable undocumented
 .:gradingPolicyFromLoadedSuiteFile	not-applicable undocumented
@@ -834,7 +835,7 @@
 .:isInputRequiredResult	app-internal
 .:isInsufficientScopeError	app-internal
 .:isInvalidEventsPayloadError	app-internal
-.:isInvalidRedirectUriRejection	deferred PS-1
+.:isInvalidRedirectUriRejection	python
 .:isInvalidSkillsPayloadError	not-applicable undocumented
 .:isInvalidTaskExtPayloadError	not-applicable undocumented
 .:isKnownFeatureVersion	not-applicable undocumented
@@ -854,7 +855,7 @@
 .:isMissingInputCheck	not-applicable undocumented
 .:isModelSelection	not-applicable undocumented
 .:isMusePolicyCorpusVerified	not-applicable undocumented
-.:isMuseReadinessResult	deferred PS-1
+.:isMuseReadinessResult	python
 .:isNegativeTestMode	not-applicable undocumented
 .:isNonRetryableMarkedError	app-internal
 .:isNormalizedError	app-internal
@@ -999,7 +1000,7 @@
 .:passRateFractionFromPercent	app-internal
 .:pauseFeatureObservation	app-internal
 .:placeDirectoryResults	app-internal
-.:planCompletionSafeRedirects	deferred PS-1
+.:planCompletionSafeRedirects	python
 .:planDiscoveryStep	app-internal
 .:planMCPAppsResourceReads	app-internal
 .:planPlatformSuiteGradingUpdate	app-internal
@@ -1055,8 +1056,8 @@
 .:remoteForEndpoint	not-applicable undocumented
 .:renameToolNamePart	app-internal
 .:renameToolNamesInMessages	app-internal
-.:renderConformanceReportJUnitXml	deferred PS-1
-.:renderConformanceReportJson	deferred PS-1
+.:renderConformanceReportJUnitXml	python
+.:renderConformanceReportJson	python
 .:renderConformanceRunJUnitXml	not-applicable undocumented
 .:renderDirectoryExportMarkdown	app-internal
 .:renderStructuredRunHtml	python
@@ -1081,6 +1082,7 @@
 .:resolveExecutionBudgets	app-internal
 .:resolveExecutionBudgetsForSurface	not-applicable undocumented
 .:resolveHostEventDeliveryModes	not-applicable undocumented
+.:resolveHostTraceContext	app-internal
 .:resolveKnownServerIds	not-applicable undocumented
 .:resolveLazyAuthProbeMode	not-applicable undocumented
 .:resolveModelVisibleMcpToolResults	app-internal
@@ -1113,12 +1115,12 @@
 .:runClaudeOptionalFeatureChecks	not-applicable undocumented
 .:runClaudeSubmissionChecks	not-applicable undocumented
 .:runClaudeToolChecks	not-applicable undocumented
-.:runConformance	deferred PS-1
-.:runEmulatedOAuthPreflight	deferred PS-1
+.:runConformance	python
+.:runEmulatedOAuthPreflight	python
 .:runEvaluatorContextFromIterations	not-applicable undocumented
 .:runEvaluators	not-applicable undocumented
 .:runEvaluatorsProjected	not-applicable undocumented
-.:runEventsConformance	deferred PS-1
+.:runEventsConformance	python
 .:runInputRequiredOperation	app-internal
 .:runMuseEndpointChecks	not-applicable undocumented
 .:runMuseSubmissionChecks	not-applicable undocumented
@@ -1200,7 +1202,7 @@
 .:stableStringify	not-applicable undocumented
 .:stageLanesFor	not-applicable undocumented
 .:startConformanceRun	not-applicable undocumented
-.:startEventsConformanceReceiver	deferred PS-1
+.:startEventsConformanceReceiver	python
 .:stepCountIs	python
 .:stripXMcpHeaderAnnotations	not-applicable undocumented
 .:structuredContentRuleOf	app-internal
@@ -1222,18 +1224,19 @@
 .:taskLifecycleKey	not-applicable undocumented
 .:taskModeForSurface	app-internal
 .:tlsTrustFailure	app-internal
-.:toConformanceReport	deferred PS-1
+.:toConformanceReport	python
 .:toDeclaredSurface	not-applicable undocumented
 .:toEvaluatorRawOutcome	not-applicable undocumented
 .:toEvaluatorResult	not-applicable undocumented
 .:toModelCallCostEvidence	app-internal
 .:toScoreRawOutcome	not-applicable undocumented
 .:toTaskLifecycleSnapshot	not-applicable undocumented
+.:toolCallMetadataOf	app-internal
 .:toolNamesFromPathKey	not-applicable undocumented
 .:toolTaskSeamOptionsFor	app-internal
 .:totalInputTokens	not-applicable undocumented
 .:traceConnectorRedirects	not-applicable undocumented
-.:traceIndicatesToolExecutionFailure	deferred PS-1
+.:traceIndicatesToolExecutionFailure	python
 .:traceMessagePartIndicatesToolFailure	python
 .:traceOpenAIEndpoint	not-applicable undocumented
 .:unconfirmedDeclarations	not-applicable undocumented
@@ -1274,6 +1277,7 @@
 .:withInputRequired	not-applicable undocumented
 .:withProviderSafeToolNames	app-internal
 .:withSkillsExtensionCapability	app-internal
+.:withToolCallMetadata	app-internal
 .:withUniqueToolCallIds	app-internal
 .:withXaaEnterprisePolicy	not-applicable undocumented
 .:withoutStructuredContentRule	app-internal
@@ -2708,7 +2712,7 @@ events:DEFAULT_POLL_FLOOR_MS	not-applicable undocumented
 events:DEFAULT_TIMESTAMP_TOLERANCE_SECONDS	not-applicable undocumented
 events:DELIVERY_ERROR_CATEGORIES	not-applicable undocumented
 events:DRAFT_PROFILE	not-applicable undocumented
-events:DRAFT_PROFILE_ID	deferred PS-1
+events:DRAFT_PROFILE_ID	python
 events:DRAFT_SOURCE_URL	not-applicable undocumented
 events:EVENTS_ERROR_CODES	not-applicable undocumented
 events:EVENTS_PROFILES	not-applicable undocumented
@@ -2719,7 +2723,7 @@ events:EVENT_TURN_SYSTEM_PROMPT	not-applicable undocumented
 events:EventPayloadValidationError	not-applicable undocumented
 events:EventsActiveNotificationMethod	not-applicable undocumented
 events:EventsCapabilityCapture	not-applicable undocumented
-events:EventsCoordinator	deferred PS-1
+events:EventsCoordinator	python
 events:EventsErrorNotificationMethod	not-applicable undocumented
 events:EventsEventNotificationMethod	not-applicable undocumented
 events:EventsHeartbeatNotificationMethod	not-applicable undocumented
@@ -2727,7 +2731,7 @@ events:EventsListChangedNotificationMethod	not-applicable undocumented
 events:EventsListMethod	not-applicable undocumented
 events:EventsNotificationMethods	not-applicable undocumented
 events:EventsPollMethod	not-applicable undocumented
-events:EventsPushRuntime	deferred PS-1
+events:EventsPushRuntime	python
 events:EventsRequestMethods	not-applicable undocumented
 events:EventsStreamMethod	not-applicable undocumented
 events:EventsSubscribeMethod	not-applicable undocumented
@@ -2740,9 +2744,9 @@ events:MAX_DELIVERY_BODY_BYTES	app-internal
 events:MAX_TIMER_MS	not-applicable undocumented
 events:MCPEventsWireError	not-applicable undocumented
 events:MCPJAM_REQUESTED_TTL_MS	not-applicable undocumented
-events:MemoryEventInbox	deferred PS-1
+events:MemoryEventInbox	python
 events:REDACTED_WEBHOOK_SECRET	not-applicable undocumented
-events:applySubscriptionPatch	deferred PS-1
+events:applySubscriptionPatch	python
 events:assertBetaEventsResult	not-applicable undocumented
 events:assertEventOccurrence	not-applicable undocumented
 events:assertEventsListResult	not-applicable undocumented
@@ -2760,7 +2764,7 @@ events:classifyStepFailure	app-internal
 events:classifyWebhookBody	not-applicable undocumented
 events:computeArgumentsHash	app-internal
 events:computeBackoffMs	app-internal
-events:computeBindingKey	deferred PS-1
+events:computeBindingKey	python
 events:computeControlKey	not-applicable undocumented
 events:computeDeliveryKey	not-applicable undocumented
 events:computeDescriptorHash	not-applicable undocumented
@@ -2768,7 +2772,7 @@ events:computePollBatchId	not-applicable undocumented
 events:computeRefreshAt	not-applicable undocumented
 events:computeRunKey	not-applicable undocumented
 events:computeSlotAllocationKey	not-applicable undocumented
-events:createManagerPushPort	deferred PS-1
+events:createManagerPushPort	python
 events:createRpcLogRedactor	not-applicable undocumented
 events:decodeWebhookSecret	not-applicable undocumented
 events:deliveryStatusSchema	not-applicable undocumented
@@ -2802,7 +2806,7 @@ events:rememberEventsErrorProfile	app-internal
 events:renderEventTurnMessage	app-internal
 events:renderEventTurnMessages	app-internal
 events:resolveEventsSupport	not-applicable undocumented
-events:runEventStep	deferred PS-1
+events:runEventStep	python
 events:selectDeliveryMode	app-internal
 events:signWebhookPayload	not-applicable undocumented
 events:subscribeEventsExt	not-applicable undocumented
@@ -2813,7 +2817,7 @@ events:usableDeliveryModes	not-applicable undocumented
 events:validateEventPayload	app-internal
 events:verificationEnvelopeSchema	not-applicable undocumented
 events:verifyWebhookDelivery	not-applicable undocumented
-host-compat:HostCompatBridge	deferred PS-1
+host-compat:HostCompatBridge	python
 host-compat:MCP_APPS_CHATGPT	app-internal
 host-compat:MCP_APPS_CLAUDE	app-internal
 host-compat:MCP_APPS_COPILOT	app-internal
@@ -2829,10 +2833,10 @@ host-compat:SUPPORTED_CATALOG_SCHEMA_VERSION	app-internal
 host-compat:buildHostProfilesFromCatalog	app-internal
 host-compat:buildMarketHostProfiles	app-internal
 host-compat:bundledHostCompatCatalog	app-internal
-host-compat:deriveServerRequirements	deferred PS-1
-host-compat:detectHostCompatBridgeFromMeta	deferred PS-1
-host-compat:evaluateAllHosts	deferred PS-1
-host-compat:evaluateHostCompat	deferred PS-1
+host-compat:deriveServerRequirements	python
+host-compat:detectHostCompatBridgeFromMeta	python
+host-compat:evaluateAllHosts	python
+host-compat:evaluateHostCompat	python
 host-compat:evaluateMarketHosts	app-internal
 host-compat:fetchHostCompatCatalog	app-internal
 host-compat:getCatalogHost	app-internal
@@ -2845,9 +2849,9 @@ host-compat:hostConfigFieldsToImageSupport	not-applicable undocumented
 host-compat:hydrateHostCompatCatalog	app-internal
 host-compat:imageSupportToHostConfigFields	not-applicable undocumented
 host-compat:mcpAppsCapabilitiesSchema	app-internal
-host-compat:scanWidgetMeta	deferred PS-1
+host-compat:scanWidgetMeta	python
 host-compat:scanWidgetPermissionNames	app-internal
-host-compat:scanWidgetSource	deferred PS-1
+host-compat:scanWidgetSource	python
 host-compat:scanWidgetUsage	app-internal
 host-config/internal:ANTHROPIC_REASONING_EFFORTS	app-internal
 host-config/internal:DEFAULT_TEMPERATURE_V2	app-internal
@@ -3012,6 +3016,36 @@ host-config:supportedReasoningEfforts	not-applicable undocumented
 host-config:surfaceMayDeclareTasks	not-applicable undocumented
 host-config:taskModeForSurface	not-applicable undocumented
 host-config:validateModelSelection	not-applicable undocumented
+internal/context-compaction:CONTEXT_COMPACTION_ENABLED_ENV	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_EVENT_NAME	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_SPAN_NAME	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_SUMMARY_INSTRUCTION	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_SYSTEM_PROMPT_LINE	app-internal
+internal/context-compaction:CONTEXT_COMPACTION_THRESHOLD_ENV	app-internal
+internal/context-compaction:DEFAULT_CONTEXT_COMPACTION_THRESHOLD	app-internal
+internal/context-compaction:MAX_CONTEXT_COMPACTIONS_PER_TURN	app-internal
+internal/context-compaction:buildCompactedContextView	app-internal
+internal/context-compaction:buildContextCompactionSummaryBlock	app-internal
+internal/context-compaction:buildContextCompactionSummaryInput	app-internal
+internal/context-compaction:buildContextCompactionSummaryRequest	app-internal
+internal/context-compaction:canCompactThisTurn	app-internal
+internal/context-compaction:contextCompactionRecordNonce	app-internal
+internal/context-compaction:contextCompactionSystemPromptLine	app-internal
+internal/context-compaction:contextCompactionTrigger	app-internal
+internal/context-compaction:createContextCompactionRecord	app-internal
+internal/context-compaction:digestContextCompactionPrefix	app-internal
+internal/context-compaction:findCompactionCut	app-internal
+internal/context-compaction:findLatestRecord	app-internal
+internal/context-compaction:findLatestUsage	app-internal
+internal/context-compaction:findLatestUserMessageIndex	app-internal
+internal/context-compaction:isContextCompactionRecord	app-internal
+internal/context-compaction:isContextCompactionUsage	app-internal
+internal/context-compaction:readContextCompactionSettings	app-internal
+internal/context-compaction:shouldCompactForUsage	app-internal
+internal/context-compaction:signContextCompactionRecord	app-internal
+internal/context-compaction:stripContextCompactionMetadata	app-internal
+internal/context-compaction:toolsWithoutExecution	app-internal
+internal/context-compaction:verifyContextCompactionRecord	app-internal
 internal/deployment:MCPJAM_CLOUD_API_URL	app-internal
 internal/deployment:McpjamDeploymentError	app-internal
 internal/deployment:backendFetch	app-internal
@@ -3284,6 +3318,7 @@ platform:RUN_LAUNCH_HEADERS	app-internal
 platform:SESSION_EXPORT_MAX_WAIT_SECONDS	app-internal
 platform:SHOW_SERVERS_DOCTOR_CONCURRENCY	not-applicable undocumented
 platform:SWARM_FUNDING_CHANGED_CODE	not-applicable undocumented
+platform:addSessionNoteOperation	app-internal
 platform:archiveEnvironmentOperation	not-applicable undocumented
 platform:archiveGoalOperation	app-internal
 platform:archiveJourneyOperation	not-applicable undocumented
@@ -3338,6 +3373,7 @@ platform:createProjectServerOperation	app-internal
 platform:createReviewerAttemptOperation	app-internal
 platform:createReviewerHandoffOperation	app-internal
 platform:createSecretOperation	app-internal
+platform:createSubmitClimbRoundOperation	app-internal
 platform:createSwarmOperation	app-internal
 platform:createTraceDestinationOperation	app-internal
 platform:createTunnelOperation	app-internal
@@ -3388,6 +3424,7 @@ platform:getCapabilitiesOperation	app-internal
 platform:getChatSessionOperation	app-internal
 platform:getChatSessionTraceOperation	app-internal
 platform:getClientOperation	app-internal
+platform:getClimbOperation	app-internal
 platform:getConformanceCheckOperation	app-internal
 platform:getConformanceReportOperation	app-internal
 platform:getConformanceRunOperation	app-internal
@@ -3434,6 +3471,7 @@ platform:getPublishingPackOperation	app-internal
 platform:getReadinessReportOperation	app-internal
 platform:getReadinessRunOperation	app-internal
 platform:getRegistryDirectoryServerOperation	app-internal
+platform:getReviewQueueOperation	app-internal
 platform:getReviewerAttemptOperation	app-internal
 platform:getScenarioOperation	not-applicable undocumented
 platform:getSecretOperation	app-internal
@@ -3476,6 +3514,7 @@ platform:launchSwarmRunKeyedInput	app-internal
 platform:launchSwarmRunOperation	app-internal
 platform:listChatSessionsOperation	app-internal
 platform:listClientsOperation	app-internal
+platform:listClimbsOperation	app-internal
 platform:listConformanceRunsOperation	app-internal
 platform:listDirectoryFlowsOperation	app-internal
 platform:listDirectorySubmissionEventsOperation	app-internal
@@ -3512,6 +3551,7 @@ platform:listReadinessRunsOperation	app-internal
 platform:listRegistryConnectionsOperation	app-internal
 platform:listRegistryDirectorySourcesOperation	app-internal
 platform:listRegistryServersOperation	app-internal
+platform:listReviewFindingsOperation	app-internal
 platform:listReviewerAttemptsOperation	app-internal
 platform:listScenariosOperation	not-applicable undocumented
 platform:listSecretsOperation	app-internal
@@ -3521,6 +3561,7 @@ platform:listServerResourcesOperation	app-internal
 platform:listServerRevisionsOperation	app-internal
 platform:listServerSkillsOperation	app-internal
 platform:listServerToolsOperation	app-internal
+platform:listSessionNotesOperation	app-internal
 platform:listStudiesOperation	app-internal
 platform:listStudyFindingsOperation	app-internal
 platform:listStudySessionsOperation	app-internal
@@ -3546,6 +3587,7 @@ platform:projectResolutionError	app-internal
 platform:promoteImageOperation	app-internal
 platform:proposeEvalCaseOperation	app-internal
 platform:proposeEvalDescriptionRewriteOperation	app-internal
+platform:proposeFindingsOperation	app-internal
 platform:publishScenarioOperation	not-applicable undocumented
 platform:publishStudyOperation	app-internal
 platform:publishingPackEditsSchema	app-internal
@@ -3557,6 +3599,7 @@ platform:rebindUserTestingScenarioOperation	not-applicable undocumented
 platform:recordDirectorySubmissionSnapshotOperation	app-internal
 platform:recordDirectorySubmissionStatusOperation	app-internal
 platform:refreshMockServerOperation	app-internal
+platform:removeSessionNoteOperation	app-internal
 platform:removeStudyMemberOperation	app-internal
 platform:removeUserTestingMemberOperation	not-applicable undocumented
 platform:renderServerWidgetOperation	app-internal
@@ -3602,12 +3645,15 @@ platform:setStudyGuestExecutionOperation	app-internal
 platform:setUserTestingGuestExecutionOperation	not-applicable undocumented
 platform:showServersOperation	app-internal
 platform:startClaudeReadinessRunOperation	app-internal
+platform:startClimbOperation	app-internal
 platform:startConformanceRunOperation	app-internal
 platform:startDirectorySubmissionRunOperation	app-internal
 platform:startEvalDescriptionExperimentOperation	app-internal
 platform:startMuseReadinessRunOperation	app-internal
 platform:startOpenAIReadinessRunOperation	app-internal
+platform:stopClimbOperation	app-internal
 platform:stopSwarmRunOperation	app-internal
+platform:submitClimbRoundOperation	app-internal
 platform:summarizeRecordedAppActionsOperation	app-internal
 platform:testExportDestinationOperation	app-internal
 platform:testTraceDestinationOperation	app-internal
@@ -3634,6 +3680,7 @@ platform:updateProjectServerOperation	app-internal
 platform:updatePublishingPackOperation	app-internal
 platform:updateSecretOperation	app-internal
 platform:updateServerAccountOperation	app-internal
+platform:updateSessionNoteOperation	app-internal
 platform:updateStudyOperation	app-internal
 platform:updateSwarmOperation	app-internal
 platform:updateTraceDestinationOperation	app-internal
@@ -3718,6 +3765,7 @@ predicates:predicateArraySchema	not-applicable legacy predicates; Python exposes
 predicates:predicateSchema	not-applicable legacy predicates; Python exposes evaluators
 predicates:predicateScopeSchema	not-applicable legacy predicates; Python exposes evaluators
 predicates:predicateUnion	not-applicable legacy predicates; Python exposes evaluators
+predicates:sanitizePredicate	not-applicable legacy predicates; Python exposes evaluators
 predicates:stripCheckPolicy	not-applicable legacy predicates; Python exposes evaluators
 predicates:validateAgainstSchema	not-applicable legacy predicates; Python exposes evaluators
 public-api:INTERNAL_TO_V1_CODE	app-internal
