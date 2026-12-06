@@ -128,6 +128,7 @@ vi.mock("@mcpjam/sdk", async () => {
     MCPClientManager: vi.fn().mockImplementation(function (_servers, options) {
       emitConstructorRpcLogMock(options?.rpcLogger);
       return {
+        setElicitationCallback: vi.fn(),
         disconnectAllServers: disconnectAllServersMock,
         listTools: managerListToolsMock,
         readResource: managerReadResourceMock,

@@ -6,6 +6,7 @@ import { makeFunctionReference } from "convex/server";
 import type { Harness } from "@mcpjam/sdk/host-config/internal";
 import { toast } from "sonner";
 import { reportCaught } from "@/lib/error-reporting";
+import { STOPPED_HARNESS_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
 
 type Owner = { projectId: string; harnessId: Harness; chatSessionId: string };
 const cancelledQuery = makeFunctionReference<"query", Owner, string[]>(
@@ -77,7 +78,7 @@ export function closeCancelledHarnessApprovals(messages: UIMessage[], ids: strin
   return messages.map((message) => ({ ...message, parts: message.parts.map((part) =>
     isToolUIPart(part) && part.state === "approval-requested" && ids.includes(part.approval.id)
       ? { ...part, state: "output-denied" as const,
-          approval: { ...part.approval, approved: false as const, reason: "Stopped by user." } }
+          approval: { ...part.approval, approved: false as const, reason: STOPPED_HARNESS_APPROVAL_REASON } }
       : part,
   ) }));
 }
