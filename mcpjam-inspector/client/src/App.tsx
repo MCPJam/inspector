@@ -243,6 +243,8 @@ import {
 import LoadingScreen from "./components/LoadingScreen";
 import { StartupScreen } from "./components/startup/StartupScreen";
 import { OccupationGate } from "./components/signup/OccupationGate";
+import { CompanyStep } from "./components/signup/CompanyStep";
+import { useSignupCompanyStep } from "./hooks/useWorkOrganizations";
 import { Header } from "./components/Header";
 import { ThemePreset } from "./types/preferences/theme";
 import type {
@@ -3242,6 +3244,19 @@ export default function App() {
     return "home";
   }, []);
   const isHostedChatRoute = isScenarioChatRoute;
+  // New signups answer the role question, then meet the company step.
+  const isNewSignup =
+    !isHostedChatRoute &&
+    !!workOsUser &&
+    isAuthenticated &&
+    currentUser?.isAnonymous !== true &&
+    typeof currentUser?.createdAt === "number" &&
+    currentUser.createdAt >= OCCUPATION_GATE_ROLLOUT_MS;
+  const needsRole = isNewSignup && !currentUser?.occupation?.trim();
+  const { gate: companyGate, onRoleSaved } = useSignupCompanyStep({
+    eligible: isNewSignup,
+    roleGateShown: needsRole,
+  });
   // Public pages render without the app's startup screens.
   const skipsAppStartup =
     isHostedChatRoute ||
@@ -6435,19 +6450,31 @@ export default function App() {
     return <UserSetupError />;
   }
 
-  if (
-    !isHostedChatRoute &&
-    !!workOsUser &&
-    isAuthenticated &&
-    currentUser?.isAnonymous !== true &&
-    typeof currentUser?.createdAt === "number" &&
-    currentUser.createdAt >= OCCUPATION_GATE_ROLLOUT_MS &&
-    !currentUser?.occupation?.trim()
-  ) {
+  if (needsRole || companyGate.kind === "resolving") {
     return (
       <OccupationGate
         userId={workOsUser?.id ?? null}
         email={workOsUser?.email}
+        busy={companyGate.kind === "resolving"}
+        onSaved={onRoleSaved}
+      />
+    );
+  }
+  if (companyGate.kind === "show") {
+    return (
+      <CompanyStep
+        step={companyGate.step}
+        personalOrganizationName={companyGate.personalOrganizationName}
+        userId={workOsUser?.id ?? null}
+        email={workOsUser?.email}
+        actions={companyGate.actions}
+        onDone={() => {
+          // Continue lands in the Personal organization the button names.
+          if (companyGate.personalOrganizationId) {
+            setActiveOrganizationId(companyGate.personalOrganizationId);
+          }
+          companyGate.finish();
+        }}
       />
     );
   }
