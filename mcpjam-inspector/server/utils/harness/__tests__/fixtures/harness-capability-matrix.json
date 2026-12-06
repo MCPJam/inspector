@@ -266,6 +266,7 @@
       "defaultPermissionMode": "allow-all",
       "displayName": "Codex",
       "durableApiApprovalVersion": "0.163.0",
+      "durableManagedToolResultVersion": "0.163.0",
       "forwardingRuntime": {
         "configurationVersion": "native-mcp-v1",
         "correlationKey": "callId",
@@ -557,6 +558,7 @@
       "defaultPermissionMode": "allow-all",
       "displayName": "OpenCode",
       "durableApiApprovalVersion": "1.18.34",
+      "durableManagedToolResultVersion": "1.18.34",
       "id": "opencode",
       "liveApprovalRuntime": true,
       "mcpDelivery": "mcpjam",

@@ -22,6 +22,7 @@ import {
   buildBrokerDummyAuth,
   getHarnessAdapter,
   supportsDurableApiApprovals,
+  supportsDurableManagedToolResults,
   harnessUsesExternalAccount,
   isHarnessId,
   patchClaudeCodeHarnessBootstrap,
@@ -62,6 +63,18 @@ describe("harness registry", () => {
     for (const id of allowed) {
       const adapter = getHarnessAdapter(id);
       expect(supportsDurableApiApprovals({ ...adapter, pinnedRuntimeVersion: "unqualified" })).toBe(false);
+    }
+  });
+
+  it("admits durable form results only on host tools with a qualified pending-result pin", () => {
+    const qualified = HARNESS_IDS.filter((id) =>
+      supportsDurableManagedToolResults(getHarnessAdapter(id), "host-tools"),
+    );
+    expect(qualified.toSorted()).toEqual(["codex", "opencode"]);
+    for (const id of qualified) {
+      const adapter = getHarnessAdapter(id);
+      expect(supportsDurableManagedToolResults(adapter, "mcp-endpoint")).toBe(false);
+      expect(supportsDurableManagedToolResults({ ...adapter, pinnedRuntimeVersion: "unqualified" }, "host-tools")).toBe(false);
     }
   });
 
