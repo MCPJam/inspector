@@ -417,14 +417,17 @@ describe("cancellation suppression does not reach the seam's reads", () => {
     const { options } = collectingSeam({}, "await");
 
     const seen: Array<Record<string, unknown> | undefined> = [];
-    const realGetTaskExt = manager.getTaskExt.bind(manager);
-    (manager as any).getTaskExt = (
+    // The seam polls through the private reader that also charges the call's
+    // meter, so that is where each poll's options are seen.
+    const realGetTaskExtFor = (manager as any).getTaskExtFor.bind(manager);
+    (manager as any).getTaskExtFor = (
       serverId: string,
       taskId: string,
-      requestOptions?: Record<string, unknown>
+      requestOptions?: Record<string, unknown>,
+      ...rest: unknown[]
     ) => {
       seen.push(requestOptions);
-      return realGetTaskExt(serverId, taskId, requestOptions as never);
+      return realGetTaskExtFor(serverId, taskId, requestOptions, ...rest);
     };
 
     const tools = await manager.getToolsForAiSdk([SERVER_ID], {
