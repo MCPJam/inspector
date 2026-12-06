@@ -98,11 +98,23 @@ export const CHANGE_WORD: Record<Move["change"], string> = {
 };
 
 // A keep tried the change on a mock. The server has it only once it is built.
-export const VERDICT_WORD = {
+const VERDICT_WORD = {
   kept: "Kept on a mock",
   reverted: "Reverted",
   not_decided: "Not decided",
 } as const;
+
+/**
+ * A change round's verdict in a word or three. A member's decision is theirs,
+ * not the rule's, so its word says a member made it.
+ */
+export function verdictWord(round: Pick<Round, "verdict" | "decidedBy">): string {
+  const verdict = round.verdict ?? "not_decided";
+  if (round.decidedBy === "member" && verdict !== "not_decided") {
+    return verdict === "kept" ? "Kept by a member" : "Reverted by a member";
+  }
+  return VERDICT_WORD[verdict];
+}
 
 const REASONS: Record<string, string> = {
   kept_aim_better:

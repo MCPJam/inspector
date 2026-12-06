@@ -15,12 +15,12 @@ import { useAppNavigate } from "@/lib/app-navigation";
 import type { ClimbDoc, Round } from "./climb-api";
 import {
   CHANGE_WORD,
-  VERDICT_WORD,
   decisionSentence,
   formatMove,
   handOverSentence,
   reasonSentence,
   runPath,
+  verdictWord,
 } from "./climb-format";
 import { ClimbDecisionDialog, type Decision } from "./ClimbDecisionDialog";
 
@@ -40,10 +40,9 @@ export function RoundVerdict({ round }: { round: Round }) {
   if (round.status === "failed") return <Badge variant="destructive">Failed</Badge>;
   // A settled baseline round is the starting point, with no verdict of its own.
   if (round.kind === "baseline") return <Badge variant="outline">Recorded</Badge>;
-  const verdict = round.verdict ?? "not_decided";
   return (
-    <Badge variant={verdict === "kept" ? "default" : "outline"}>
-      {VERDICT_WORD[verdict]}
+    <Badge variant={round.verdict === "kept" ? "default" : "outline"}>
+      {verdictWord(round)}
     </Badge>
   );
 }

@@ -279,6 +279,10 @@ describe("ClimbPage", () => {
       ),
     };
     render(<ClimbPage climbId="c1" projectId="p1" />);
+    // The list says a member kept it, not the rule.
+    const rounds = within(screen.getByRole("list", { name: "Rounds" }));
+    expect(rounds.getByText("Kept by a member")).toBeTruthy();
+    expect(rounds.queryByText("Kept on a mock")).toBeNull();
     fireEvent.click(screen.getByText("Clearer date descriptions"));
     expect(screen.getByText("A member kept this round.")).toBeTruthy();
     expect(screen.getByText("Another watched target got worse.")).toBeTruthy();
@@ -314,6 +318,9 @@ describe("ClimbPage", () => {
     );
     round = decided("reverted", "The change only helped one case.");
     expect(round.getByText("Ada Lovelace reverted this round on Dec 4, 14:57.")).toBeTruthy();
+    expect(
+      within(screen.getByRole("list", { name: "Rounds" })).getByText("Reverted by a member"),
+    ).toBeTruthy();
     expect(round.getByLabelText("Their reason").textContent).toBe("The change only helped one case.");
     // A revert can come without a reason, and someone no longer in the
     // project is named as a member.
