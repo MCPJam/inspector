@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { convexErrMessage } from "@/lib/convex-error";
 import { runsOnMcpjamInstead, suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
 import {
@@ -28,6 +28,10 @@ import {
   type RunPreflightState,
 } from "./suite-run-preflight";
 import { RunPreflightNotices } from "./run-preflight-notices";
+import {
+  EvalIterationLimitContext,
+  EvalIterationLimitNotice,
+} from "./eval-iteration-limit-notice";
 import type { CaseRunLaunchOptions, EvalCase, EvalSuite } from "../evals/types";
 import {
   savedCaseTargets,
@@ -192,6 +196,7 @@ export function SuiteRunReviewContent({
     signature?: string;
   };
 }) {
+  const evalIterationLimit = useContext(EvalIterationLimitContext);
   const isCaseRun = caseTitle !== undefined;
   const targets = suiteReviewTargets(suite, environments, hostNamesById);
   const [selected, setSelected] = useState(() =>
@@ -259,6 +264,8 @@ export function SuiteRunReviewContent({
     (hasBlockingPreflight(scopedPreflight)
       ? "Fix the setup problem above before running."
       : null);
+  const quotaNotice =
+    evalIterationLimit?.reason === disabledReason ? evalIterationLimit : null;
   const variantsPerTarget =
     matrix || suite.environmentIds?.length
       ? cases.length
@@ -555,7 +562,16 @@ export function SuiteRunReviewContent({
               </span>
             </p>
           </div>
-          {(error || (!starting && disabledReason)) && (
+          {quotaNotice && (
+            <EvalIterationLimitNotice
+              limit={quotaNotice}
+              onOpen={() => {
+                onClose();
+                quotaNotice.open();
+              }}
+            />
+          )}
+          {(error || (!starting && disabledReason && !quotaNotice)) && (
             <div role="alert" className="text-xs text-destructive">
               <p>{error ?? disabledReason}</p>
               {error ? (
