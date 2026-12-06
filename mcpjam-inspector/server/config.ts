@@ -59,6 +59,20 @@ export const LOCAL_HARNESS_ENABLED =
   !HOSTED_MODE && process.env.MCPJAM_LOCAL_HARNESS_ENABLED !== "false";
 
 /**
+ * Local coding-agent sessions: the user's own installed coding-agent CLIs
+ * (Claude Code, Codex, Cursor, OpenCode, ...) run on this machine over ACP and
+ * driven from the browser through `/api/web/agent-sessions`.
+ *
+ * Default OFF while the feature is built out: only
+ * `MCPJAM_LOCAL_AGENT_SESSIONS_ENABLED=true` turns it on. FORCED off hosted,
+ * like every local capability. An agent runs commands as the user, so its
+ * nonce mint also requires local computer consent and
+ * `MCPJAM_LOCAL_COMPUTER_ENABLED`.
+ */
+export const LOCAL_AGENT_SESSIONS_ENABLED =
+  !HOSTED_MODE && process.env.MCPJAM_LOCAL_AGENT_SESSIONS_ENABLED === "true";
+
+/**
  * Scheduled eval runs — the deployment switch over ENABLING one, enforced on
  * the write path rather than on the screen.
  *

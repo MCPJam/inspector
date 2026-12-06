@@ -179,6 +179,8 @@ export type AgentClientFrame = z.infer<typeof AgentClientFrameSchema>;
 // ── Server → client ─────────────────────────────────────────────────────────
 
 export const AGENT_SESSION_ERROR_CODES = [
+  "unauthorized",
+  "unavailable",
   "invalid_frame",
   "unknown_session",
   "session_not_running",

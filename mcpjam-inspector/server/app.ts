@@ -127,6 +127,7 @@ import {
   killLocalComputerTerminals,
   shutdownLocalComputerTerminals,
 } from "./routes/web/local-computer-terminal.js";
+import { createAgentSessionsWsHandler } from "./routes/web/agent-sessions-ws.js";
 import {
   createLocalBrowserFramesWsHandler,
   killLocalBrowserFrameSockets,
@@ -463,6 +464,12 @@ export async function createHonoApp() {
     app.get(
       "/api/web/computers/local-browser/frames",
       createLocalBrowserFramesWsHandler(upgradeWebSocket),
+    );
+    // Local coding-agent sessions: one multiplexed socket. Off unless
+    // MCPJAM_LOCAL_AGENT_SESSIONS_ENABLED=true. Mirror of server/index.ts.
+    app.get(
+      "/api/web/agent-sessions",
+      createAgentSessionsWsHandler(upgradeWebSocket),
     );
   }
   // WebMCP Inspector frame stream WebSocket. Never mounted hosted — there is no

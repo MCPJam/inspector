@@ -10,6 +10,7 @@ import prompts from "./prompts";
 import chatV2 from "./chat-v2";
 import computers from "./computers";
 import localHarness from "./local-harness";
+import agentSessions from "./agent-sessions";
 import oauth from "./oauth";
 import exporter from "./export";
 import evals from "./evals";
@@ -67,6 +68,8 @@ mcp.route("/turn-authorization", turnAuthorization);
 // Local computer engine — consent capability (grant/verify/revoke)
 mcp.route("/computers", computers);
 mcp.route("/local-harness", localHarness);
+// Local coding-agent sessions: the WebSocket handshake nonce mint.
+mcp.route("/agent-sessions", agentSessions);
 
 // Speech-to-text endpoint
 mcp.route("/audio", audioTranscriptions);

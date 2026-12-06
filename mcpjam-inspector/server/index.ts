@@ -91,6 +91,10 @@ import {
   shutdownLocalComputerTerminals,
 } from "./routes/web/local-computer-terminal";
 import {
+  createAgentSessionsWsHandler,
+  shutdownAgentSessions,
+} from "./routes/web/agent-sessions-ws";
+import {
   createLocalBrowserFramesWsHandler,
   shutdownLocalBrowserFrameSockets,
 } from "./routes/web/local-browser-frames";
@@ -681,6 +685,13 @@ if (!HOSTED_MODE) {
     "/api/web/computers/local-browser/frames",
     createLocalBrowserFramesWsHandler(upgradeWebSocket),
   );
+  // Local coding-agent sessions: one multiplexed socket, nonce from
+  // POST /api/mcp/agent-sessions/token. Off unless
+  // MCPJAM_LOCAL_AGENT_SESSIONS_ENABLED=true.
+  app.get(
+    "/api/web/agent-sessions",
+    createAgentSessionsWsHandler(upgradeWebSocket),
+  );
 }
 // WebMCP Inspector frame stream WebSocket. Local only, for the same reason the
 // `/api/mcp/webmcp/*` routes are: a hosted replica runs no local browser to
@@ -1133,6 +1144,9 @@ async function shutdown() {
     // does NOT tear down established sockets, so a live shell would otherwise
     // outlive the inspector.
     shutdownLocalComputerTerminals();
+    // Agent CLIs are detached process groups: stop them and close their
+    // sockets before the server goes.
+    await shutdownAgentSessions();
     // Same reason, same moment: a frame socket is an established connection
     // that `server.close()` would leave attached to an exiting process.
     shutdownWebMcpFrameSockets();
