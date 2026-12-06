@@ -19,6 +19,7 @@ import {
   formatMove,
   handOverSentence,
   reasonSentence,
+  ruleHadSentence,
   runPath,
   verdictWord,
 } from "./climb-format";
@@ -76,6 +77,7 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
   const memberReason =
     round.decidedBy === "member" ? round.decisionReason?.trim() : undefined;
   const handOver = handOverSentence(round, climb.runContext);
+  const ruleHad = ruleHadSentence(round);
 
   return (
     <section className="flex min-w-0 flex-col gap-4" aria-label={`Round ${round.number}`}>
@@ -123,11 +125,14 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
       ) : null}
 
       {round.reasons.length > 0 ? (
-        <ul className="flex flex-col gap-1 text-sm">
-          {round.reasons.map((code) => (
-            <li key={code}>{reasonSentence(code)}</li>
-          ))}
-        </ul>
+        <div className="flex flex-col gap-1 text-sm">
+          {ruleHad ? <p>{ruleHad}</p> : null}
+          <ul className="flex flex-col gap-1">
+            {round.reasons.map((code) => (
+              <li key={code}>{reasonSentence(code)}</li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       {handOver ? (

@@ -285,8 +285,32 @@ describe("ClimbPage", () => {
     expect(rounds.queryByText("Kept on a mock")).toBeNull();
     fireEvent.click(screen.getByText("Clearer date descriptions"));
     expect(screen.getByText("A member kept this round.")).toBeTruthy();
+    // The rule's reasons stay, and say they were the rule's case for reverting.
+    expect(screen.getByText("The rule had reverted it, for these reasons:")).toBeTruthy();
     expect(screen.getByText("Another watched target got worse.")).toBeTruthy();
-    expect(screen.queryByText(/reverted/)).toBeNull();
+    expect(screen.queryByText("The rule reverted this round.")).toBeNull();
+    // The rule's own decision needs no such line.
+    cleanup();
+    data["climbs:get"] = detail;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(screen.queryByText(/^The rule had/)).toBeNull();
+    // A member's decision on a round the rule kept, or could not judge.
+    const memberOn = (reasons: string[]) => {
+      cleanup();
+      data["climbs:get"] = {
+        ...detail,
+        rounds: detail.rounds.map((r) =>
+          r.number === 1 ? { ...r, verdict: "reverted", decidedBy: "member", reasons } : r,
+        ),
+      };
+      render(<ClimbPage climbId="c1" projectId="p1" />);
+      fireEvent.click(screen.getByText("Clearer date descriptions"));
+    };
+    memberOn(["kept_aim_better"]);
+    expect(screen.getByText("The rule had kept it, for these reasons:")).toBeTruthy();
+    memberOn(["lost_iterations"]);
+    expect(screen.getByText("The rule could not judge it, for these reasons:")).toBeTruthy();
   });
 
   it("shows who decided, when, and the reason they gave", () => {

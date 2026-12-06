@@ -151,6 +151,36 @@ export function decisionSentence(round: Round, decider?: string): string | null 
   return `${decider?.trim() || "A member"} ${round.verdict} this round${when}.`;
 }
 
+// The rule's reasons stay on a round a member decides, so they still say what
+// the rule made of it (backend convex/lib/climbRule.ts, judgeRound).
+const KEPT = "The rule had kept it";
+const REVERTED = "The rule had reverted it";
+const NOT_JUDGED = "The rule could not judge it";
+const RULE_HAD: Record<string, string> = {
+  kept_aim_better: KEPT,
+  aim_did_not_move: REVERTED,
+  aim_worse: REVERTED,
+  other_target_worse: REVERTED,
+  drifted_from_baseline: REVERTED,
+  run_not_completed: NOT_JUDGED,
+  lost_iterations: NOT_JUDGED,
+  not_comparable: NOT_JUDGED,
+  run_did_not_finish: NOT_JUDGED,
+  goal_not_graded: NOT_JUDGED,
+};
+
+/**
+ * What the rule had decided, on a round a member decided since, so the
+ * reasons under it read as the rule's. Nothing for a reason this page does
+ * not know, rather than a guess.
+ */
+export function ruleHadSentence(round: Round): string | null {
+  if (round.decidedBy !== "member") return null;
+  const had = round.reasons.map((r) => RULE_HAD[r]);
+  if (had.length === 0 || had.some((h) => h === undefined)) return null;
+  return `${had[0]}, for these reasons:`;
+}
+
 /** "a", "a and b", "a, b and c". */
 const listOf = (items: string[]) =>
   items.length < 2
