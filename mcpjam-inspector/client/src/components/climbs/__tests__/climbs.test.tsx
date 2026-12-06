@@ -316,6 +316,7 @@ describe("ClimbPage", () => {
       "lost_iterations",
       "not_comparable",
       "run_did_not_finish",
+      "goal_not_graded",
       "baseline_recorded",
     ]) {
       expect(reasonSentence(code)).not.toBe(unknown);

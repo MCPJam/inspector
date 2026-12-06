@@ -117,6 +117,8 @@ const REASONS: Record<string, string> = {
   not_comparable:
     "The run did not have the same cases and iterations as the run it was compared with.",
   run_did_not_finish: "The run did not finish in time.",
+  goal_not_graded:
+    "The run's goal was not graded, so its results cannot be compared.",
   baseline_recorded:
     "The unchanged mock's run was recorded as the starting point, with its noise.",
 };
