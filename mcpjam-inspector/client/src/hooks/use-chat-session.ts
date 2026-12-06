@@ -343,7 +343,9 @@ import { acknowledgeHostedMrtrContinuation, cancelHostedMrtrContinuation } from 
 import {
   buildMrtrChatResumeBody,
   buildOwnedMrtrChatResumeBody,
+  consumeOneShotMrtrResume,
   findUnresolvedMrtrToolCallId,
+  type PendingMrtrResume,
 } from "@/lib/mrtr-chat-resume";
 import {
   useHostedMrtrStore,
@@ -2529,6 +2531,9 @@ export function useChatSession(
       ) => Promise<boolean>)
     | null
   >(null);
+  // One-shot gate for `mrtrResume` so automatic client-tool continuations
+  // (which reuse the original send's `options.body`) never resend it.
+  const pendingMrtrResumeRef = useRef<PendingMrtrResume | null>(null);
   /** -32042 notices: display-only, anchored to the tool call that failed. */
   const [urlElicitationRequired, setUrlElicitationRequired] = useState<
     HostedElicitationUrlRequiredEvent[]
@@ -4656,7 +4661,21 @@ export function useChatSession(
     () =>
       withWebMcpTraffic(
         orgPolicyChatTransport(
-          () => latestTransportRef.current,
+          () => ({
+            sendMessages: (sendOptions) => {
+              const { options: nextOptions, consumed } =
+                consumeOneShotMrtrResume(
+                  sendOptions,
+                  pendingMrtrResumeRef.current,
+                );
+              if (consumed) {
+                pendingMrtrResumeRef.current = null;
+              }
+              return latestTransportRef.current.sendMessages(nextOptions);
+            },
+            reconnectToStream: (reconnectOptions) =>
+              latestTransportRef.current.reconnectToStream(reconnectOptions),
+          }),
           () => orgPolicySendRef.current,
         ),
       ),
@@ -5402,6 +5421,24 @@ export function useChatSession(
       // the moment the request is dispatched, and holding the dialog's
       // `responding` flag for the turn's lifetime would freeze the NEXT round's
       // dialog behind a spinner. Stream failures surface through `onError`.
+      const dispatchResume = (
+        resumeBody:
+          | ReturnType<typeof buildMrtrChatResumeBody>
+          | ReturnType<typeof buildOwnedMrtrChatResumeBody>,
+        label: string,
+      ) => {
+        const pending: PendingMrtrResume = {
+          continuationId: round.continuationId,
+          round: round.round,
+        };
+        pendingMrtrResumeRef.current = pending;
+        void baseSendMessage(undefined, { body: resumeBody }).catch((error) => {
+          if (pendingMrtrResumeRef.current === pending) {
+            pendingMrtrResumeRef.current = null;
+          }
+          console.warn(label, error);
+        });
+      };
       if (round.pluginModelOperation) {
         let answer = ownedMrtrAnswers.current.get(round.key);
         if (!answer) { answer = createPrivateFormAnswer({ kind: "mrtr", id: round.continuationId, round: round.round }); ownedMrtrAnswers.current.set(round.key, answer); }
@@ -5409,21 +5446,29 @@ export function useChatSession(
           const responsesBlobId = await answer.prepare(responses);
           // The policy can change while the answer uploads.
           refuseIfPolicyBlocks();
-          void baseSendMessage(undefined, { body: buildOwnedMrtrChatResumeBody({ operation: round.pluginModelOperation, serverId: round.serverId, continuationId: round.continuationId, round: round.round, responsesBlobId }) }).catch((error) => { console.warn("[hosted-mrtr] owned resume turn failed", error); });
+          dispatchResume(
+            buildOwnedMrtrChatResumeBody({
+              operation: round.pluginModelOperation,
+              serverId: round.serverId,
+              continuationId: round.continuationId,
+              round: round.round,
+              responsesBlobId,
+            }),
+            "[hosted-mrtr] owned resume turn failed",
+          );
         }
         return true;
       }
-      void baseSendMessage(undefined, {
-        body: buildMrtrChatResumeBody({
+      dispatchResume(
+        buildMrtrChatResumeBody({
           toolCallId,
           serverId: round.serverId,
           continuationId: round.continuationId,
           round: round.round,
           responses,
         }),
-      }).catch((error) => {
-        console.warn("[hosted-mrtr] resume turn failed", error);
-      });
+        "[hosted-mrtr] resume turn failed",
+      );
       return true;
     },
     [baseSendMessage],
@@ -6193,6 +6238,7 @@ export function useChatSession(
   const resetChat = useCallback(() => {
     skipNextForkDetectionRef.current = true;
     clearPendingSessionHydration();
+    pendingMrtrResumeRef.current = null;
     resumedRunUnloadedToolCallsRef.current = undefined;
     resumedModelVisibleMcpToolResultsRef.current = undefined;
     resumedMcpToolResultImageRenderingRef.current = undefined;

@@ -146,3 +146,51 @@ export function buildOwnedMrtrChatResumeBody(args: {
     },
   };
 }
+
+export interface PendingMrtrResume {
+  continuationId: string;
+  round: number;
+}
+
+/**
+ * Consume a one-shot `mrtrResume` descriptor at the transport send boundary.
+ *
+ * AI SDK's `sendAutomaticallyWhen` reuses the initial send's `options.body` on
+ * automatic client-tool continuations. Allowing `mrtrResume` only while it
+ * matches the armed resume keeps the initial resume intact, omits it from any
+ * automatic continuation, and lets a later independent resume arm its own.
+ */
+export function consumeOneShotMrtrResume<T extends { body?: unknown }>(
+  options: T,
+  pending: PendingMrtrResume | null,
+): { options: T; consumed: boolean } {
+  const body = options.body;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { options, consumed: false };
+  }
+  if (!("mrtrResume" in body) || body.mrtrResume === undefined) {
+    return { options, consumed: false };
+  }
+  const descriptor = body.mrtrResume as {
+    continuationId?: unknown;
+    round?: unknown;
+  } | null;
+  if (
+    pending &&
+    descriptor &&
+    typeof descriptor === "object" &&
+    descriptor.continuationId === pending.continuationId &&
+    descriptor.round === pending.round
+  ) {
+    return { options, consumed: true };
+  }
+  const restBody = { ...(body as Record<string, unknown>) };
+  delete restBody.mrtrResume;
+  return {
+    options: {
+      ...options,
+      body: Object.keys(restBody).length > 0 ? restBody : undefined,
+    },
+    consumed: false,
+  };
+}
