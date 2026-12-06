@@ -97,7 +97,15 @@ export function createFakeResponsesServer({
       }
 
       const stepIndex = Math.min(turn, script.length - 1);
-      const step = script[stepIndex] ?? { text: "done" };
+      let step = script[stepIndex] ?? { text: "done" };
+      if (step.holdUnlessUserInput) {
+        const input = parsed?.input ?? [];
+        const received = input.filter((item) => item.role === "user")
+          .flatMap((item) => item.content ?? [])
+          .filter((part) => part.text === step.holdUnlessUserInput);
+        if (received.length !== 1) return;
+        step = { text: step.text };
+      }
       turn += 1;
       const declared = new Set(
         (parsed?.tools ?? []).flatMap((tool) => {
@@ -156,6 +164,7 @@ export function createFakeResponsesServer({
       return `http://${host}:${address.port}`;
     },
     async close() {
+      server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     },
   };

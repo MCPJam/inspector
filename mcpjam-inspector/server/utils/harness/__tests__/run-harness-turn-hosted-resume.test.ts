@@ -1429,6 +1429,55 @@ describe("runHarnessTurn hosted resume", () => {
     expect(vi.mocked(releaseHarnessSessionState)).toHaveBeenCalled();
   });
 
+  it.each(["interrupted", "error"] as const)(
+    "returns the observed inline Swarm trace when the stream ends with %s",
+    async (finishReason) => {
+      const abort = new AbortController();
+      harnessState.streamParts = [
+        { type: "tool-call", toolCallId: "read-call", toolName: "read", input: {} },
+        { type: "tool-result", toolCallId: "read-call", toolName: "read", result: "observed" },
+      ];
+      let parts = 0;
+      harnessState.afterPart = () => {
+        if (++parts !== 2) return;
+        if (finishReason === "error") throw new Error("Stream ended mid-turn");
+        abort.abort(new DOMException("Turn deadline exceeded", "TimeoutError"));
+      };
+      const onConversationComplete = vi.fn();
+      const result = await runHarnessTurn({
+        ...options(),
+        tools: {},
+        mcpClientManager: new MCPClientManager(),
+        sourceType: "swarm",
+        harness: "claude-code",
+        journeyRunId: "journey-1",
+        hostId: "host-1",
+        abortSignal: abort.signal,
+        onConversationComplete,
+      }, "none");
+      expect(result.turnResult?.state).toBe(
+        finishReason === "error" ? "failed" : "cancelled",
+      );
+      expect(result.turnTrace).toMatchObject({
+        finishReason,
+        spans: expect.arrayContaining([
+          expect.objectContaining({
+            toolCallId: "read-call",
+            status: "ok",
+            messageStartIndex: 2,
+            messageEndIndex: 2,
+          }),
+        ]),
+      });
+      expect(result.messageHistory.at(-1)).toMatchObject({
+        role: "tool",
+        content: [expect.objectContaining({ toolCallId: "read-call" })],
+      });
+      expect(onConversationComplete).not.toHaveBeenCalled();
+      expect(harnessState.streamCalls).toHaveLength(1);
+    },
+  );
+
   it("settles a handled server error and permits a follow-up turn", async () => {
     harnessState.streamParts = [
       { type: "tool-call", toolCallId: "error-call", toolName: "read", input: {} },
