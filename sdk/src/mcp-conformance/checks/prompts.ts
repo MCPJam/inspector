@@ -1,4 +1,3 @@
-import { Ajv, addFormats } from "@modelcontextprotocol/client/validators/ajv";
 import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
 import type {
   MCPCheckResult,
@@ -22,6 +21,7 @@ import {
   passedResult,
   undeclaredCapabilityResult,
 } from "./helpers.js";
+import { isRfc3986Uri } from "./uri-format.js";
 
 const PROMPT_RESOURCE_URI_CHECK_ID =
   "prompt-embedded-resource-uri-valid" as const;
@@ -29,14 +29,6 @@ const PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID =
   "prompt-embedded-resource-mime-type" as const;
 const PROMPT_RESOURCE_CONTENT_CHECK_ID =
   "prompt-embedded-resource-text-or-blob" as const;
-
-// The spec defines a resource URI by RFC 3986, and every schema revision marks
-// `uri` as `format: uri`. ajv-formats checks exactly that; `new URL()` follows
-// the WHATWG URL Standard instead (it rejects `hello://host:99999` and accepts
-// `hello:{x}`).
-const uriFormat = new Ajv({ strict: false });
-addFormats(uriFormat);
-const isRfc3986Uri = uriFormat.compile({ type: "string", format: "uri" });
 
 // Standard Base64 (RFC 4648) with its padding. The same helper as Audit-29's
 // image check; keep one copy when both land. Unlike `atob()` it rejects

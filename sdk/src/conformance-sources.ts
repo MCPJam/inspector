@@ -85,6 +85,7 @@ export const PROTOCOL_CHECK_SOURCES = {
     "/server/prompts#embedded-resources"
   ),
   "resources-list": bothEras("/server/resources#listing-resources"),
+  "resource-uri-valid": bothEras("/server/resources#security-considerations"),
   "protocol-invalid-method-error": {
     legacy: `${LEGACY_SPEC}/basic/index#error-responses`,
     // Where 2026-07-28 states both halves of the rule: 404 and -32601.

@@ -125,6 +125,7 @@ describe("CHECK_ERAS map", () => {
       "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-mime-type",
       "resources-list",
+      "resource-uri-valid",
       "completion-complete",
       "completions-capability-declared",
       "protocol-invalid-method-error",
