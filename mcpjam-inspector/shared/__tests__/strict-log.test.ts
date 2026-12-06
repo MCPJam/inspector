@@ -129,6 +129,30 @@ describe("strict log boundary", () => {
       ingestStatusCode: 503,
     });
   });
+  it("keeps a deployment name and host only from server context", () => {
+    const deployment = {
+      deploymentName: "pr-8030",
+      deploymentHost: "mcp-inspector-pr-8030.up.railway.app",
+    };
+    expect(
+      buildStrictLogRow("http.request.completed", deployment),
+    ).toMatchObject(deployment);
+    const fromPayload = buildStrictLogRow(
+      "http.request.completed",
+      {},
+      deployment,
+    );
+    expect(fromPayload).not.toHaveProperty("deploymentName");
+    expect(fromPayload).not.toHaveProperty("deploymentHost");
+  });
+  it("drops a deployment name or host that is not one", () => {
+    const row = buildStrictLogRow("http.request.completed", {
+      deploymentName: "pr-1 PRIVATE_SENTINEL",
+      deploymentHost: "https://user:pass@example.com/path",
+    });
+    expect(row).not.toHaveProperty("deploymentName");
+    expect(row).not.toHaveProperty("deploymentHost");
+  });
   it("retains the typed unattested-IP containment signal", () => {
     expect(buildStrictLogRow("llm_spend_unattested_ip_pooled", { environment: "prod" }))
       .toMatchObject({ event: "llm_spend_unattested_ip_pooled", environment: "prod" });

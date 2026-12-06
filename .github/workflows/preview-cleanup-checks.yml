@@ -11,6 +11,9 @@ on:
       - .github/scripts/railway-preview-origin.test.mjs
       - .github/scripts/railway-env.sh
       - .github/scripts/reap-preview-envs.sh
+      - .github/scripts/preview-variable-names*.mjs
+      - .github/workflows/preview-reaper.yml
+      - .github/workflows/preview-variable-audit.yml
       - .github/workflows/preview-close.yml
       - .github/workflows/pr-preview.yml
       - .github/workflows/preview-cleanup-checks.yml
@@ -27,6 +30,9 @@ on:
       - .github/scripts/railway-preview-origin.test.mjs
       - .github/scripts/railway-env.sh
       - .github/scripts/reap-preview-envs.sh
+      - .github/scripts/preview-variable-names*.mjs
+      - .github/workflows/preview-reaper.yml
+      - .github/workflows/preview-variable-audit.yml
       - .github/workflows/preview-close.yml
       - .github/workflows/pr-preview.yml
       - .github/workflows/preview-cleanup-checks.yml
@@ -47,5 +53,5 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: node --test .github/scripts/jamroom-railway.test.mjs .github/scripts/preview-cleanup.test.mjs .github/scripts/railway-preview-origin.test.mjs .github/scripts/report-tooling-runs.test.mjs
+      - run: node --test .github/scripts/jamroom-railway.test.mjs .github/scripts/preview-cleanup.test.mjs .github/scripts/railway-preview-origin.test.mjs .github/scripts/report-tooling-runs.test.mjs .github/scripts/preview-variable-names.test.mjs
       - run: bash -n .github/scripts/railway-env.sh .github/scripts/reap-preview-envs.sh .github/scripts/railway-wait-deploy.sh
