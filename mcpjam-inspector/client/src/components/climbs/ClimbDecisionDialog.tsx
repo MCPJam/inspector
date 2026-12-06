@@ -64,7 +64,9 @@ export function ClimbDecisionDialog({
   const errorId = `${fieldId}-error`;
   const copy = COPY[decision];
   const given = reason.trim();
-  const ready = decision === "reverted" || given.length > 0;
+  // A pasted reason stays whole, so its writer sees how much to cut.
+  const over = given.length - REASON_LIMIT;
+  const ready = (decision === "reverted" || given.length > 0) && over <= 0;
 
   const confirm = async (event: FormEvent) => {
     event.preventDefault();
@@ -102,15 +104,23 @@ export function ClimbDecisionDialog({
             <Textarea
               id={fieldId}
               rows={3}
-              maxLength={REASON_LIMIT}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               readOnly={saving}
-              aria-invalid={error ? true : undefined}
+              aria-invalid={error || over > 0 ? true : undefined}
               aria-describedby={error ? `${hintId} ${errorId}` : hintId}
             />
-            <p id={hintId} className="text-xs text-muted-foreground">
-              Shown beside the round. Up to {REASON_LIMIT} characters.
+            <p
+              id={hintId}
+              className={
+                over > 0
+                  ? "text-xs text-destructive"
+                  : "text-xs text-muted-foreground"
+              }
+            >
+              {over > 0
+                ? `${given.length} of ${REASON_LIMIT} characters. Shorten it by ${over} to save it.`
+                : `Shown beside the round. ${given.length} of ${REASON_LIMIT} characters.`}
             </p>
             <FieldError id={errorId}>{error}</FieldError>
           </div>

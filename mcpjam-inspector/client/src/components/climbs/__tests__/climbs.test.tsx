@@ -634,6 +634,19 @@ describe("Keeping or reverting a round", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("keeps a reason past the limit whole, and says how much to cut", async () => {
+    const dialog = await open("Keep");
+    const keep = dialog.getByRole("button", { name: "Keep" });
+    expect(dialog.getByText("Shown beside the round. 0 of 500 characters.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("Reason"), { target: { value: "a".repeat(512) } });
+    expect(dialog.getByLabelText("Reason")).toHaveValue("a".repeat(512));
+    expect(dialog.getByText("512 of 500 characters. Shorten it by 12 to save it.")).toBeTruthy();
+    expect(keep).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText("Reason"), { target: { value: "a".repeat(500) } });
+    expect(dialog.getByText("Shown beside the round. 500 of 500 characters.")).toBeTruthy();
+    expect(keep).toBeEnabled();
+  });
+
   it("reverts with or without a reason", async () => {
     let dialog = await open("Revert");
     fireEvent.click(dialog.getByRole("button", { name: "Revert" }));
