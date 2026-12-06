@@ -19,6 +19,8 @@ All three authenticate with an MCPJam API key (`sk_…`) stored as a CI secret n
   Every job that runs a suite spends model tokens. Hosted runs use your organization's MCPJam credits or its configured provider keys; SDK runs use the provider key in the job's environment, or credits for an `mcpjam/` model.
 </Warning>
 
+Using GitLab? Copy a [GitLab CI job](#gitlab-ci) below.
+
 <Tabs>
   <Tab title="GitHub Action">
     The evals action runs a hosted suite, waits for its result and uploads reports to GitHub. It tests the server saved in your MCPJam project, not the code in your PR. To test the server your PR builds, use the **SDK upload** tab.
@@ -210,11 +212,59 @@ All three authenticate with an MCPJam API key (`sk_…`) stored as a CI secret n
   </Tab>
 </Tabs>
 
+## GitLab CI
+
+Add a job below to `.gitlab-ci.yml`. Set `MCPJAM_API_KEY` as a [protected project variable](/cli/ci#add-gitlab-ci-variables). Both examples run on the protected default branch, where GitLab makes the key available.
+
+<Tabs>
+  <Tab title="Hosted suite">
+    Replace the suite and project names with ones from MCPJam. This job tests the suite's saved server, not code from the current commit. It saves the JSON report when the run finishes and fails the job if the verdict fails.
+
+    ```yaml .gitlab-ci.yml
+    mcpjam-hosted-eval:
+      image: node:22
+      script:
+        - |
+          npx -y @mcpjam/cli@latest cloud eval run \
+            --project "My project" \
+            --suite "My eval suite" \
+            --wait \
+            --idempotency-key "gitlab-${CI_PROJECT_ID}-${CI_PIPELINE_ID}-${CI_JOB_NAME}" \
+            --out eval-report.json
+      artifacts:
+        when: always
+        paths:
+          - eval-report.json
+      rules:
+        - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+    ```
+
+    Retrying the job in the same pipeline reuses the idempotency key. The hosted CLI job does not attach GitLab pipeline metadata to the run.
+  </Tab>
+  <Tab title="SDK upload">
+    This job runs tests in `evals/` with your project's Vitest dependency. [Configure your tests to upload results](/sdk/concepts/saving-results) and set the model provider key as a protected project variable if your tests need one.
+
+    ```yaml .gitlab-ci.yml
+    mcpjam-sdk-eval:
+      image: node:22
+      script:
+        - npm ci
+        - npx vitest run evals/
+      rules:
+        - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+    ```
+
+    The SDK [attaches available GitLab metadata](/sdk/concepts/saving-results#automatic-ci-metadata), including the commit and pipeline URL.
+  </Tab>
+</Tabs>
+
 ## Gate the merge
 
-A failed job blocks the merge only when GitHub requires it. Under **Settings → Branches**, add a branch protection rule (or ruleset) for your default branch and mark the eval job as a required status check.
+The GitLab jobs above run on the protected default branch, after a merge rather than on the merge request. To require a pre-merge check for a GitLab project, add a job that runs in merge request pipelines (such as the [server health check](/cli/ci#gitlab-ci)) and enable [Pipelines must succeed](https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge).
 
-The examples skip the eval job on pull requests from forks, because forks don't receive your secrets. GitHub counts a skipped required job as passing, so a fork PR can merge without running evals. Review fork PRs by hand, or re-run the evals on a branch in your own repository before merging.
+On GitHub, a failed job blocks the merge only if it's required. Under **Settings → Branches**, add a branch protection rule (or ruleset) for your default branch and mark the eval job as a required status check.
+
+The GitHub examples skip the eval job on pull requests from forks, because forks don't receive your secrets. GitHub counts a skipped required job as passing, so a fork PR can merge without running evals. Review fork PRs by hand, or re-run the evals on a branch in your own repository before merging.
 
 <Warning>
   A branch in your repository that contains a fork's changes runs that code with your repository's secrets, including `MCPJAM_API_KEY` and any model provider key. The PR can change `package.json`, install scripts, the workflow file or the eval files. Review those changes before you push the branch.
