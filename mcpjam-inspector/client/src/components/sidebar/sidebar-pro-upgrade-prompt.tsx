@@ -1,10 +1,11 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useFeatureFlagVariantKey } from "@/lib/feature-flags";
 import { PlanChangeConfirmDialog } from "@/components/organization/PlanChangeConfirmDialog";
 import { useOrganizationBilling } from "@/hooks/useOrganizationBilling";
 import { useUpgradeCheckout } from "@/hooks/use-upgrade-checkout";
 import { track } from "@/lib/analytics";
 import { buildOrganizationPath, useAppNavigate } from "@/lib/app-navigation";
+import { buildPlansEntryPath } from "@/lib/billing-entry-point";
 import { canCheckoutPlan } from "@/lib/pricing-catalog";
 import {
   SidebarPromptCard,
@@ -48,6 +49,7 @@ function useProCheckout(organizationId: string) {
     organization_id: organizationId,
     target_plan: "pro",
     current_plan: upgrade.currentPlan,
+    entry_point: "sidebar_pro_card",
   };
   return {
     upgrade,
@@ -97,11 +99,7 @@ function ProUpgradeCard({
           plan: upgrade.currentPlan,
           page: sidebarPromptPage(),
         });
-        track("plans_upgrade_confirm_shown", {
-          ...context,
-          billing_interval: upgrade.interval,
-        });
-        navigate(buildOrganizationPath(organizationId, "plans"));
+        navigate(buildPlansEntryPath(organizationId, "sidebar_pro_card"));
         setConfirmOrganizationId(organizationId);
       }}
     />
@@ -136,6 +134,15 @@ export function SidebarProConfirmDialog({
 function ProConfirmDialog({ organizationId }: { organizationId: string }) {
   const { upgrade, planCatalog, entry, context } =
     useProCheckout(organizationId);
+  const impressionTracked = useRef(false);
+  useEffect(() => {
+    if (!entry || !planCatalog || impressionTracked.current) return;
+    impressionTracked.current = true;
+    track("plans_upgrade_confirm_shown", {
+      ...context,
+      billing_interval: upgrade.interval,
+    });
+  }, [context, entry, planCatalog, upgrade.interval]);
   if (!entry || !planCatalog) return null;
 
   return (
@@ -154,9 +161,11 @@ function ProConfirmDialog({ organizationId }: { organizationId: string }) {
       currency={planCatalog.currency}
       interval={upgrade.interval}
       onIntervalChange={(interval) => {
+        if (interval === upgrade.interval) return;
         upgrade.setInterval(interval);
         track("plans_upgrade_confirm_interval_selected", {
           ...context,
+          previous_billing_interval: upgrade.interval,
           billing_interval: interval,
           price_cents: entry.prices[interval] ?? null,
         });

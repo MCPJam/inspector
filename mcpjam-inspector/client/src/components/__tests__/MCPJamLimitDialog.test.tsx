@@ -895,8 +895,7 @@ describe("MCPJamLimitDialog", () => {
       }),
     );
     expect(window.location.pathname).toBe("/organizations/org-active/plans");
-    // Exploring plans must not open a credit purchase.
-    expect(window.location.search).toBe("");
+    expect(window.location.search).toBe("?billing_from=credit_limit");
     expect(window.location.search).not.toContain("topup");
   });
 

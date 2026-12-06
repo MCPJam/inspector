@@ -10,6 +10,7 @@ import {
   getAnnualDiscountPercent,
 } from "@/lib/billing-entitlements";
 import { track } from "@/lib/analytics";
+import type { BillingEntryPoint } from "@/lib/billing-entry-point";
 import { toast } from "@/lib/toast";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
@@ -19,6 +20,13 @@ export type UpgradeOrigin =
   | "credits"
   | "native_harness"
   | "sidebar";
+
+const UPGRADE_ENTRY_POINT: Record<UpgradeOrigin, BillingEntryPoint> = {
+  evals: "evals",
+  credits: "credit_limit",
+  native_harness: "native_harness",
+  sidebar: "sidebar_pro_card",
+};
 
 /**
  * Marks a hosted-checkout return so the confirmation lands on the surface the
@@ -307,6 +315,7 @@ export function useUpgradeCheckout({
 
   const selectInterval = useCallback(
     (nextInterval: BillingInterval) => {
+      if (nextInterval === interval) return;
       // The product choice happens first; telemetry is best-effort and cannot
       // prevent the selection even if the analytics SDK is unavailable.
       setInterval(nextInterval);
@@ -315,6 +324,8 @@ export function useUpgradeCheckout({
         organization_id: organizationId,
         limit_kind: limitKind,
         origin,
+        entry_point: UPGRADE_ENTRY_POINT[origin],
+        previous_billing_interval: interval,
         billing_interval: nextInterval,
         current_plan: currentPlan,
         effective_plan: effectivePlan,
@@ -328,6 +339,7 @@ export function useUpgradeCheckout({
       canManageBilling,
       currentPlan,
       effectivePlan,
+      interval,
       limitKind,
       monthlySupported,
       organizationId,
@@ -387,6 +399,7 @@ export function useUpgradeCheckout({
         organization_id: organizationId,
         limit_kind: limitKind,
         origin,
+        entry_point: UPGRADE_ENTRY_POINT[origin],
         billing_interval: checkoutInterval,
         current_plan: currentPlan,
         effective_plan: effectivePlan,
@@ -407,12 +420,26 @@ export function useUpgradeCheckout({
       if (result.kind === "checkout" || result.kind === "portal") {
         const nextUrl =
           result.kind === "checkout" ? result.checkoutUrl : result.portalUrl;
+        const trackHandoff = () =>
+          track("billing_handoff_succeeded", {
+            location: origin === "sidebar" ? "sidebar_prompt" : "plan_limit_dialog",
+            organization_id: organizationId,
+            flow: "plan_change",
+            source: origin,
+            entry_point: UPGRADE_ENTRY_POINT[origin],
+            billing_interval: checkoutInterval,
+            target_interval: checkoutInterval,
+            target_plan: targetPlan,
+            current_plan: currentPlan,
+            outcome: result.kind === "checkout" ? "checkout_handoff" : "portal_handoff",
+          });
         if (isDesktopApp()) {
           // Return-in-place is impossible here: the shell opens Stripe in the
           // system browser, so the return URL lands in a different session.
           // Say where checkout went and release the dialog, rather than
           // leaving it open behind a page that will never navigate.
           window.open(nextUrl, "_blank", "noopener,noreferrer");
+          trackHandoff();
           toast.info(
             "Finish checkout in your browser. Your new plan unlocks here automatically.",
           );
@@ -422,6 +449,7 @@ export function useUpgradeCheckout({
         // is what makes that return trustworthy on the way back.
         if (userId) stashUpgradeReturnToken(organizationId, origin, userId);
         window.location.assign(nextUrl);
+        trackHandoff();
         return { redirected: true, shouldDismiss: false };
       }
 

@@ -249,7 +249,7 @@ describe("SidebarUpgradePrompt", () => {
         page: "/servers",
       }),
     );
-    expect(mocks.navigate).toHaveBeenCalledWith("/organizations/org-1/plans");
+    expect(mocks.navigate).toHaveBeenCalledWith("/organizations/org-1/plans?billing_from=sidebar_pro_card");
     onPage("/organizations/org-1/plans");
     // The Plans page hides the sidebar; the dialog must outlive the card.
     rerender(
