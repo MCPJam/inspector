@@ -142,6 +142,18 @@ describe("ClimbList", () => {
     expect(screen.getByText("Dec 4, 15:02")).toBeTruthy();
   });
 
+  it("says what each climb is for, so two climbs of one run tell apart", () => {
+    data["climbs:listForProject"] = [
+      { ...climb, _id: "c1", changeRounds: 0 },
+      { ...climb, _id: "c2", changeRounds: 0, targets: [climb.targets[0], climb.targets[3]] },
+    ];
+    render(<ClimbList projectId="p1" />);
+    expect(
+      screen.getByText("For Pass rate · The user's goal is met · Dates in the past · Tokens"),
+    ).toBeTruthy();
+    expect(screen.getByText("For Pass rate · Tokens")).toBeTruthy();
+  });
+
   it("names the baseline run and counts rounds from the list, with no query per climb", () => {
     data["climbs:listForProject"] = [{ ...climb, baselineRunNumber: 12, changeRounds: 3 }];
     render(<ClimbList projectId="p1" />);

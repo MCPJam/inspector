@@ -54,8 +54,14 @@ function ClimbRow({
         e.target === e.currentTarget && e.key === "Enter" && open()
       }
     >
-      <TableCell className="font-medium">
-        {server ?? "Unknown server"}
+      {/* Two climbs of one server and run differ in what they climb for. */}
+      <TableCell className="whitespace-normal">
+        <div className="font-medium">{server ?? "Unknown server"}</div>
+        {climb.targets.length > 0 ? (
+          <div className="line-clamp-2 text-xs text-muted-foreground">
+            For {climb.targets.map((t) => t.title).join(" · ")}
+          </div>
+        ) : null}
       </TableCell>
       <TableCell>
         <a
