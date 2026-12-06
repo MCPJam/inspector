@@ -1221,6 +1221,9 @@ const cursorAdapter: HarnessRuntimeAdapter = {
   // then resumes on the host's decision — the same pause/resume contract Claude
   // Code offers. Verified on a live cursor-agent during the harness spike.
   supportsNativeToolApproval: true,
+  // Keep the original ACP permission request and loopback MCP routing alive
+  // while a local approval is pending. A new listener has a different config.
+  liveApprovalRuntime: true,
   // "allow-reads" for the same reason as Claude Code, though by a different
   // mechanism. The bridge's `shouldAutoApprove(permissionMode, kind)` lets a
   // call through when the mode is "allow-all", when the ACP tool KIND is one of
@@ -1268,10 +1271,12 @@ const cursorAdapter: HarnessRuntimeAdapter = {
   // The ACP wrapper carries a static builtin catalog (31 tools), so the generic
   // `/v1/harness/:id/builtin-tools` route works with no per-harness edits.
   listBuiltinTools: memoizedBuiltinTools(() => createCursor()),
-  // Auto delegates to the account default; explicit catalog IDs stay explicit.
-  toNativeModel: (modelId) => isRuntimeAccountModel(modelId)
-    ? modelId === "cursor/auto" ? "default" : modelId.slice("cursor/".length)
-    : undefined,
+  // With no model override the ACP bridge uses Cursor's negotiated default.
+  // Explicit catalog IDs still go through session/set_config_option.
+  toNativeModel: (modelId) =>
+    isRuntimeAccountModel(modelId) && modelId !== "cursor/auto"
+      ? modelId.slice("cursor/".length)
+      : undefined,
   // Namespace compatibility is checked here; current account membership is
   // rechecked by the backend before installing the runtime login.
   pinnedRuntimeVersion: harnessPinnedVersion("cursor"),

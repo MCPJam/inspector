@@ -76,6 +76,7 @@ import {
 } from "./hooks/useProjects";
 import { ProjectEnvironmentsRoute } from "./components/project-environments/ProjectEnvironmentsRoute";
 import { SessionsPanel } from "./components/sessions/SessionsPanel";
+import { ClimbsRoute } from "./components/climbs/ClimbsRoute";
 import { SettingsTab } from "./components/SettingsTab";
 import { ApiKeysRoute } from "./components/settings/ApiKeysRoute";
 import { GithubChecksRoute } from "./components/settings/GithubChecksRoute";
@@ -765,6 +766,8 @@ function NoRouterRouteBody({ activeTab }: { activeTab: string }) {
       return <EnvironmentsRoute />;
     case "sessions":
       return <SessionsRoute />;
+    case "climbs":
+      return <ClimbsRoute />;
     case "playground":
       return <PlaygroundRoute />;
     case "support":
@@ -1825,8 +1828,12 @@ export function ConformanceRoute() {
 }
 
 export function ConformanceRunDetailRoute() {
-  const { convexProjectId, isAuthenticated, appState, ensureServersReady } =
-    useAppRouteContext();
+  const {
+    convexProjectId,
+    isAuthenticated,
+    projectServers,
+    ensureServersReady,
+  } = useAppRouteContext();
   const { serversById, serversByName, isLoading, isBootstrapping } =
     useProjectServers({
       isAuthenticated,
@@ -1863,7 +1870,8 @@ export function ConformanceRunDetailRoute() {
               loaded: true,
               inputs: inputsByServer,
               load: loadDefaults,
-              servers: appState.servers,
+              // Runtime entries drop saved auth flags, which CI export needs.
+              servers: projectServers,
               connect: async (name, options) => {
                 const result = await ensureServersReady(
                   [name],

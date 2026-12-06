@@ -1353,18 +1353,19 @@ describe("cursor adapter (Cursor CLI / ACP)", () => {
     );
   });
 
-  it("sets Auto and explicit Cursor native model IDs", () => {
+  it("uses the negotiated Cursor default for Auto and sets explicit catalog IDs", () => {
     expect(
       cursor.toNativeModel?.("anthropic/claude-sonnet-4.5"),
     ).toBeUndefined();
-    expect(cursor.toNativeModel?.("cursor/auto")).toBe("default");
-    expect(cursor.toNativeModel?.("cursor/mini")).toBe("mini");
+    expect(cursor.toNativeModel?.("cursor/auto")).toBeUndefined();
+    expect(cursor.toNativeModel?.("cursor/composer-2.5")).toBe("composer-2.5");
   });
 
   it("declares the approval posture it can actually keep", () => {
     // Verified against a live cursor-agent: the ACP bridge pauses on its own
     // built-ins under "allow-reads".
     expect(cursor.supportsNativeToolApproval).toBe(true);
+    expect(cursor.liveApprovalRuntime).toBe(true);
     expect(cursor.approvalPermissionMode).toBe("allow-reads");
     expect(cursor.supportsMcpToolApproval).toBe(true);
     expect(cursor.forwardingRuntime?.boundApprovals).toBe(true);

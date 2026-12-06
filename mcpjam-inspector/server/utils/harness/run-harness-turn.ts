@@ -1888,9 +1888,17 @@ export async function runHarnessTurn(
       }
       const enhancedApps = mcpPlan.forwardingKind === "profiled";
       const useNativeForwarding = mcpPlan.forwardingKind !== undefined;
-      const cursorEvalContinuityDeferred = deferCursorEvalContinuity(sourceType, harnessAdapter.id);
+      const cursorEvalContinuityDeferred =
+        sourceType === "eval" &&
+        deferCursorEvalContinuity(harnessAdapter.id, options);
+      if (cursorEvalContinuityDeferred && options.evalRequireResume) {
+        throw new HarnessInfraSetupError(
+          "This Cursor Eval's connection changed. Rerun the Eval to start a new session.",
+          { source: "platform_setup", code: "eval_cursor_native_resume_unavailable", httpStatus: 503 },
+        );
+      }
       const evalContinuitySourceType = cursorEvalContinuityDeferred ? undefined : sourceType;
-      const evalRequireResume = options.evalRequireResume && !cursorEvalContinuityDeferred;
+      const evalRequireResume = options.evalRequireResume;
       assertHarnessMcpDiscoveryGate({
         required: options.requireNativeToolDiscovery, plan: mcpPlan, harnessId: harnessAdapter.id,
         pinnedRuntimeVersion: harnessAdapter.pinnedRuntimeVersion, adapterVersion: forwardingRuntime?.configurationVersion,
@@ -1907,9 +1915,17 @@ export async function runHarnessTurn(
           `[harness] retaining configured bridge (${mcpPlan.gaps.join(", ")})`, { gaps: mcpPlan.gaps },
         );
       if (!useNativeForwarding) onHarnessMcpReady?.();
+      // A hosted chat turn gets its lane's session handles once the lane is
+      // claimed, so its configuration is the same on every turn of the lane;
+      // Native Eval turns use their attempt-scoped owner lane.
+      const fingerprintedEvalSessionConfig =
+        nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding &&
+        sourceType === "eval" && !!evalIterationId && !!options.evalExecutionAttemptId &&
+        harnessAdapter.fingerprintsMcpConfig === true &&
+        harnessMcpProxy?.plane === "web-authorized" && harnessMcpProxy.mode === "direct";
       const deferSessionConfig =
         (nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding && !evalIterationId &&
-          harnessMcpProxy?.plane === "web-authorized");
+          harnessMcpProxy?.plane === "web-authorized") || fingerprintedEvalSessionConfig;
       const proxyConfig = nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding && !deferSessionConfig
         ? await buildNativeProxyConfig()
         : { mcpJson: { mcpServers: {} }, keyToServerId: {} };
@@ -2286,7 +2302,12 @@ export async function runHarnessTurn(
       const runtimeFingerprint = warmAgentPilot
         ? warmHarnessRuntimeFingerprint(sessionConfiguration)
         : approvalConfiguration;
-      const evalOwner = evalHarnessOwnerForTurn(evalContinuitySourceType, options, harnessAdapter.id, modelId);
+      const evalOwner = evalHarnessOwnerForTurn(
+        evalContinuitySourceType,
+        options,
+        harnessAdapter.id,
+        modelId,
+      );
       const ownerType: HarnessOwnerRef["ownerType"] | undefined =
         sourceType === "scenario"
           ? "scenario-chat"
@@ -2545,11 +2566,17 @@ export async function runHarnessTurn(
       let earlyMcpConfig: EarlyStart<Awaited<ReturnType<typeof perTurnProxyConfig>>> | undefined;
       if (deferSessionConfig && !externalAccountAuth) {
         const lane = continuity?.laneId && publicBaseUrl ? continuity : undefined;
+        if (fingerprintedEvalSessionConfig && !lane) {
+          throw new Error("The Eval session is unavailable. Send the run again.");
+        }
         if (lane && publicBaseUrl && (selectedServers?.length ?? 0) > 0) sessionGrantOrigin = new URL(publicBaseUrl).origin;
         earlyMcpConfig = startEarly(() => lane
           ? buildNativeProxyConfig(undefined, { owner: lane.owner, leaseId: lane.leaseId, turnId })
           : perTurnProxyConfig());
       } else if (deferSessionConfig) {
+        if (fingerprintedEvalSessionConfig && (!continuity?.laneId || !publicBaseUrl)) {
+          throw new Error("The Eval session is unavailable. Send the run again.");
+        }
         if (continuity?.laneId && publicBaseUrl) {
           const sessionConfig = await buildNativeProxyConfig(undefined, { owner: continuity.owner, leaseId: continuity.leaseId, turnId });
           ({ mcpJson, keyToServerId } = sessionConfig);
@@ -2566,6 +2593,19 @@ export async function runHarnessTurn(
         harnessKeyToServerId = keyToServerId;
       };
       const sessionGrantMissed = (grantOrigin: string | undefined) => {
+        // A Cursor Eval on the direct proxy needs the same audience on every
+        // prompt. Falling back here would checkpoint a turn on rotating MCP
+        // credentials, which the next prompt could not resume.
+        if (fingerprintedEvalSessionConfig) {
+          throw new HarnessInfraSetupError(
+            "The Cursor Eval could not connect to this Inspector URL. Ask your deployment administrator to match the backend app URL to the public Inspector URL, then rerun the Eval.",
+            {
+              source: "platform_setup",
+              code: "eval_cursor_session_grant_origin_mismatch",
+              httpStatus: 503,
+            },
+          );
+        }
         if (options.harnessApiApproval)
           throw new HarnessInfraSetupError("The backend session grant must match the public Inspector origin before this API turn can request approval.", {
             source: "platform_setup", code: "harness_session_grant_unavailable", httpStatus: 503,
@@ -4060,6 +4100,7 @@ export async function runHarnessTurn(
           ...(options.eventAtTurn ? { event: options.eventAtTurn } : {}),
           harnessMcpAtTurn: turnMcpPlan && buildHarnessMcpAtTurn({
             plan: turnMcpPlan,
+            cursorEvalContinuityDeferred,
             // The plane the proxy config was built on, read after the local plane bound.
             connection: {
               plane: (localMcpPlane?.strategy ?? harnessMcpProxy ?? { plane: "local-mcp" }).plane,

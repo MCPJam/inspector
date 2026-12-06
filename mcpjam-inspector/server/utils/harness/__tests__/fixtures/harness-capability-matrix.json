@@ -475,6 +475,7 @@
       },
       "hostToolApprovalAtRuntime": true,
       "id": "cursor",
+      "liveApprovalRuntime": true,
       "mcpDelivery": "harness",
       "mcpNativeDelivery": "session-config",
       "modelAccess": "external-account",

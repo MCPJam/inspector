@@ -124,6 +124,11 @@ import {
 import { isBedrockModelId, type ModelProvider } from "@/shared/types";
 import { appliedToolApproval, engineApprovalMode } from "@/shared/tool-approval";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
+import {
+  asAiRefusalRouteError,
+  asHarnessAiRefusalRouteError,
+} from "../../utils/ai-refusal-route-error.js";
+import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js";
 import { createManualHostedConnection } from "../web/auth.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { resolveMrtrAuthPrincipal } from "../../utils/mrtr-hosted-collector.js";
@@ -1898,7 +1903,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
           message: string;
           code?: string;
           httpStatus?: number;
-          infra?: { code?: string };
+          infra?: InfraFailureEvidence;
         }
       | undefined;
 
@@ -2064,7 +2069,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         message: string;
         code?: string;
         httpStatus?: number;
-        infra?: { code?: string };
+        infra?: InfraFailureEvidence;
       }) => {
         lastEngineError = event;
       },
@@ -2246,6 +2251,16 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         c.get("mcpjamOrganizationId"),
       );
       if (trialRefusal) return v1Error(c, "FORBIDDEN", message, trialRefusal);
+      const refusal = asHarnessAiRefusalRouteError(
+        message,
+        lastEngineError?.infra,
+      );
+      if (refusal) {
+        // The broker refused before generation. Protected turns have already
+        // crossed the backend's begin_model boundary and cannot be released here.
+        if (!executionOwnerToken) modelCallStarted = false;
+        throw refusal;
+      }
       return v1Error(
         c,
         rateLimited ? "RATE_LIMITED" : "INTERNAL_ERROR",
@@ -2521,7 +2536,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     const unavailable = browserFeatureUnavailable(error);
     if (unavailable)
       return v1Error(c, "FORBIDDEN", unavailable.message, unavailable.details);
-    throw error;
+    throw asAiRefusalRouteError(error) ?? error;
   } finally {
     clearTimeout(wallClock);
     toolListing?.end();

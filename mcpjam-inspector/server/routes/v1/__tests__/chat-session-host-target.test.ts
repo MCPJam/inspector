@@ -1,5 +1,7 @@
 import { getFunctionName } from "convex/server";
 import { ErrorCode, WebRouteError } from "../../web/errors.js";
+import { ModelResolutionRefusalError } from "../../../utils/model-resolution-local.js";
+import type { InfraFailureEvidence } from "../../../utils/infra-failure-evidence.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
@@ -650,6 +652,55 @@ describe("host targeting dispatches the real harness", () => {
 
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
     expect(reportSkillsDeliveredMock).not.toHaveBeenCalled();
+  });
+
+  it("returns a public configuration refusal from organization model resolution", async () => {
+    resolveTurnRuntimeMock.mockRejectedValue(new ModelResolutionRefusalError([
+      { code: "capability_missing", reason: "Configure the gateway's required API." },
+    ]));
+    const response = await turn(firstTurn({ hostId: HOST }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      code: "FEATURE_NOT_SUPPORTED", details: { code: "capability_missing" },
+    });
+    expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
+  });
+
+  it("returns a public configuration refusal from harness setup", async () => {
+    runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
+      onEngineError: (event: { message: string; infra: InfraFailureEvidence }) => void;
+    }) => {
+      args.onEngineError({ message: "Configure the gateway's Responses API.",
+        infra: { source: "platform_setup", code: "capability_missing", httpStatus: 400 } });
+      return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+    });
+    const response = await turn(firstTurn({ hostId: HOST }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      code: "FEATURE_NOT_SUPPORTED", details: { code: "capability_missing" },
+    });
+    expect(mutationMock).toHaveBeenCalledWith(
+      "chatSessions:releaseTurnLease",
+      { turnId: "turn_1" },
+    );
+  });
+
+  it("keeps the turn lease after an uncertain model failure with the same code", async () => {
+    runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
+      onEngineError: (event: { message: string; infra: InfraFailureEvidence }) => void;
+    }) => {
+      args.onEngineError({
+        message: "The provider returned an error.",
+        infra: { source: "harness_runtime", code: "capability_missing", httpStatus: 400 },
+      });
+      return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+    });
+
+    expect((await turn(firstTurn({ hostId: HOST }))).status).toBe(500);
+    expect(mutationMock).not.toHaveBeenCalledWith(
+      "chatSessions:releaseTurnLease",
+      expect.anything(),
+    );
   });
 
   it("runs the harness an explicit hostId names, using the host's own servers", async () => {

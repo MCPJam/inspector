@@ -22,6 +22,10 @@ import {
   getEffectiveSuiteServers,
 } from "../evals/helpers";
 import type { EvalSuite } from "../evals/types";
+import {
+  getMcpServerDisplayName,
+  isUnresolvableMcpServerRef,
+} from "@/lib/mcp-server-display-name";
 
 /** The account half of the Set up run preflight. Each field is absent until there is something to say. */
 export type AccountPreflight = {
@@ -69,7 +73,15 @@ export function useSuiteAccountPreflight({
   );
   const { view } = useSuiteAccountsView({ suiteId: suite._id, serverIds });
   const canChooseAccounts = useEvalAccountSelectionEnabled();
-  if (!view) return {};
+  const runRefs = plannedRefs ?? getEffectiveSuiteServers(suite);
+  const namesFor = (refs: readonly string[]) =>
+    runServerNames(refs, projectServers);
+  if (!view) {
+    const serverNames = namesFor(runRefs);
+    return serverNames.length
+      ? { serverNames, accountsFor: (refs) => ({ serverNames: namesFor(refs) }) }
+      : {};
+  }
   const serverName = serverNameFrom(projectServers);
   const accountsFor = (refs: readonly string[]) => {
     const ids = new Set(serverIdsForRefs(refs, projectServers));
@@ -81,14 +93,32 @@ export function useSuiteAccountPreflight({
     return {
       ...(accountProblems.length ? { accountProblems } : {}),
       runsAs: runsAsEntries({ ...view, servers: view.servers.filter((s) => ids.has(s.serverId)) }, serverName),
-      serverNames: [...ids].map(serverName),
+      serverNames: namesFor(refs),
       sharedServers: canChooseAccounts
         ? view.servers.filter((s) => ids.has(s.serverId) && s.managed && hasAccountChoice(s))
         : [],
       sharedServerName: serverName,
     };
   };
-  return { ...accountsFor(plannedRefs ?? serverIds), accountsFor };
+  return { ...accountsFor(runRefs), accountsFor };
+}
+
+/**
+ * The names of the servers these refs (ids or names) connect. A name no saved
+ * server matches, like one an SDK run reported, is shown as given.
+ */
+export function runServerNames(
+  refs: readonly string[],
+  projectServers: RemoteServer[] | undefined,
+): string[] {
+  const options = { remoteServers: projectServers };
+  return [
+    ...new Set(
+      refs
+        .filter((ref) => !isUnresolvableMcpServerRef(ref, options))
+        .map((ref) => getMcpServerDisplayName(ref, options)),
+    ),
+  ];
 }
 
 /**
