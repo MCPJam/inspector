@@ -11,6 +11,7 @@ import { AlertTriangle, Info, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   swarmAttemptChatSessionId,
+  type JourneyRunAttempt,
   type JourneySessionRow,
 } from "@/lib/swarm-api";
 import { TraceViewer } from "@/components/evals/trace-viewer";
@@ -30,7 +31,11 @@ import {
   type JourneyRunStreamState,
   type SwarmCellLiveStatus,
 } from "./use-journey-run-stream";
-import { summaryTargetKey, type SwarmTargetColumn } from "./swarm-targets";
+import {
+  findAttemptForSelection,
+  summaryTargetKey,
+  type SwarmTargetColumn,
+} from "./swarm-targets";
 import { usePersistedSessionTrace } from "./use-persisted-session-trace";
 import { shortBundleHash } from "@/components/plugins/plugin-presentation";
 import { ErrorCard } from "@/components/ui/error-card";
@@ -216,6 +221,7 @@ export function SwarmSessionsMatrix({
   targets,
   sessionsPerTarget,
   sessions,
+  attempts,
   hostSummaries,
   stream,
   runStatus,
@@ -228,6 +234,7 @@ export function SwarmSessionsMatrix({
   targets: SwarmTargetColumn[];
   sessionsPerTarget: number;
   sessions: JourneySessionRow[];
+  attempts?: JourneyRunAttempt[];
   hostSummaries: Array<{
     hostId: string;
     targetId?: string;
@@ -269,20 +276,26 @@ export function SwarmSessionsMatrix({
             swarmAttemptChatSessionId(runId, target.identity, sessionIndex),
           );
           const listed = cellIds.filter((id) => sessionByChatId.has(id)).length;
-          return cellIds.map((chatSessionId, sessionIndex) => {
+          return cellIds.map((mintedId, sessionIndex) => {
+            const attempt = findAttemptForSelection(attempts, {
+              targetKey: target.key,
+              sessionIndex,
+              chatSessionId: mintedId,
+            });
+            const chatSessionId = attempt?.chatSessionId ?? mintedId;
             const convexSession = sessionByChatId.get(chatSessionId);
             const liveStatus =
               stream.cellStatus[swarmCellKey(target.key, sessionIndex)];
             let outcome = resolveSwarmCellOutcome({
               liveStatus,
               session: convexSession,
+              attempt,
               runStatus,
             });
-            // Unpersisted failures never appear in listSessionsByJourneyRun.
-            // When the target rollup reports failures and this slot has no
-            // Convex row (and isn't live-running), mark Fail so the chips
-            // match the run summary.
+            // Legacy runs without attempt rows can only place unlisted
+            // failures using the target summary.
             if (
+              !attempts?.length &&
               !convexSession &&
               (!liveStatus || liveStatus === "pending") &&
               runStatus !== "running"
@@ -313,7 +326,9 @@ export function SwarmSessionsMatrix({
                 sessionIndex={sessionIndex}
                 outcome={outcome}
                 verdict={convexSession?.verdict}
-                errorCode={stream.sessions[chatSessionId]?.errorCode}
+                errorCode={
+                  attempt?.errorCode ?? stream.sessions[chatSessionId]?.errorCode
+                }
                 selected={selected}
                 onSelect={() =>
                   onSelect({

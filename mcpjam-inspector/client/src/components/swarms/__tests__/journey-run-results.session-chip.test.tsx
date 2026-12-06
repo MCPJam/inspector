@@ -149,6 +149,76 @@ describe("SwarmHostCell status", () => {
 });
 
 describe("SwarmSessionsMatrix transcript evidence", () => {
+  it("uses saved attempt status when reopening a completed run", () => {
+    render(
+      <SwarmSessionsMatrix
+        runId="run_1"
+        targets={[
+          {
+            key: "host_a",
+            hostId: "host_a",
+            label: "Claude",
+            identity: { hostId: "host_a" },
+          },
+        ]}
+        sessionsPerTarget={2}
+        sessions={[
+          {
+            id: "session_1",
+            chatSessionId: "synth_run_1_host_a_0",
+            projectId: "project_1",
+            hostId: "host_a",
+            status: "failed",
+            startedAt: 0,
+            messageCount: 1,
+          },
+        ]}
+        attempts={[
+          {
+            chatSessionId: "synth_run_1_host_a_0",
+            hostId: "host_a",
+            targetId: null,
+            sessionIdx: 0,
+            status: "rate_limited",
+            errorCode: null,
+            errorMessage: null,
+          },
+          {
+            chatSessionId: null,
+            hostId: "host_a",
+            targetId: null,
+            sessionIdx: 1,
+            status: "failed",
+            errorCode: "canceled",
+            errorMessage: null,
+          },
+        ]}
+        hostSummaries={[]}
+        stream={{
+          sessions: {},
+          cellStatus: {},
+          runComplete: true,
+          connected: false,
+          error: null,
+        }}
+        runStatus="completed"
+        selection={null}
+        onSelect={() => {}}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "Open session 1 on Claude (Rate limited · Not graded)",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: "Open session 2 on Claude (Canceled · Not graded)",
+      }),
+    ).toBeVisible();
+  });
+
   it("counts streamed messages before Convex records them", () => {
     const event = (
       partial: Partial<SwarmStreamEvent> & Pick<SwarmStreamEvent, "type">,
