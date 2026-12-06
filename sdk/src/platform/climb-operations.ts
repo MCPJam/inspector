@@ -37,7 +37,7 @@ const startInput = z.object({
     )
     .optional()
     .describe(
-      "What the climb watches. Defaults to the pass rate, plus goal completion when the run has it. The pass rate is always watched."
+      "What the climb watches besides the pass rate and goal completion, which it always watches (goal completion when the run has it). Add findings, tokens or tool calls here."
     ),
 });
 const getInput = z.object({ project, climb });
