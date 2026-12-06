@@ -215,7 +215,7 @@ export function PlanChangeConfirmDialog({
                   ? "Stripe prorates the change against your current subscription."
                   : interval === currentInterval
                     ? "The prorated difference is added to your next invoice."
-                    : "Stripe invoices the new plan today, with credit for unused time on your current plan."}
+                    : "The new plan is billed today, with credit for unused time on your current plan."}
               </p>
             ) : null}
           </div>

@@ -997,7 +997,7 @@ describe("OrganizationsTab billing", () => {
 
     fireEvent.click(screen.getByTestId("plan-confirm-interval-annual"));
     expect(dialog).toHaveTextContent(
-      "Stripe invoices the new plan today, with credit for unused time on your current plan.",
+      "The new plan is billed today, with credit for unused time on your current plan.",
     );
     fireEvent.click(screen.getByTestId("plan-confirm-interval-monthly"));
 
