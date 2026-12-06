@@ -187,6 +187,16 @@ export const ANALYTICS_EVENTS = {
   // `organization` group.
   billing_plans_viewed: { source: "client" },
   billing_flow_started: { source: "client" },
+  // The `/upgrade` checkout page. Each carries plan, interval, org_state
+  // (free/paid) and the entry point in `source`, with the same categorical
+  // rule as the billing funnel above.
+  upgrade_page_viewed: { source: "client" },
+  upgrade_interval_changed: { source: "client" },
+  upgrade_payment_submitted: { source: "client" },
+  upgrade_3ds_shown: { source: "client" },
+  upgrade_payment_failed: { source: "client" },
+  upgrade_completed: { source: "client" },
+  upgrade_page_left: { source: "client" },
   // A handoff means Checkout or the Stripe portal opened; it does not mean
   // Stripe collected payment. Trusted payment outcomes come from the backend.
   billing_handoff_succeeded: { source: "client" },

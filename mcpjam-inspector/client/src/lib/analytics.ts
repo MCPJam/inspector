@@ -11,9 +11,25 @@ const ORGANIZATION_GROUP_ONLY_EVENT_PREFIXES = [
   "pricing_",
 ] as const;
 
+// `/upgrade` page events. Listed by name so the older `upgrade_button_clicked`
+// keeps `organization_id` as an event property.
+const ORGANIZATION_GROUP_ONLY_EVENTS: ReadonlySet<ClientAnalyticsEventName> =
+  new Set<ClientAnalyticsEventName>([
+    "upgrade_page_viewed",
+    "upgrade_interval_changed",
+    "upgrade_payment_submitted",
+    "upgrade_3ds_shown",
+    "upgrade_payment_failed",
+    "upgrade_completed",
+    "upgrade_page_left",
+  ]);
+
 function usesOrganizationGroupOnly(event: ClientAnalyticsEventName): boolean {
-  return ORGANIZATION_GROUP_ONLY_EVENT_PREFIXES.some((prefix) =>
-    event.startsWith(prefix),
+  return (
+    ORGANIZATION_GROUP_ONLY_EVENTS.has(event) ||
+    ORGANIZATION_GROUP_ONLY_EVENT_PREFIXES.some((prefix) =>
+      event.startsWith(prefix),
+    )
   );
 }
 
