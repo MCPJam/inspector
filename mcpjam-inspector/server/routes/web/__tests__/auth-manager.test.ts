@@ -61,7 +61,7 @@ import {
 } from "../auth.js";
 import { ErrorCode, WebRouteError } from "../errors.js";
 import { SAVED_ACCOUNT_UNAVAILABLE } from "../../../utils/oauth-account-sets.js";
-import { parseChallengeHeader } from "@mcpjam/sdk";
+import { parseChallengeHeader, XAA_MCP_EXTENSION } from "@mcpjam/sdk";
 import { __resetPrivateAuthorizationServerMaterialCacheForTests } from "../../../utils/hosted-oauth-refresh.js";
 import { buildHostConnectionPins } from "../../../services/host-connection-pins.js";
 
@@ -195,6 +195,70 @@ describe("web auth manager batching", () => {
     } else {
       process.env.CONVEX_HTTP_URL = originalConvexHttpUrl;
     }
+  });
+
+  it("preserves XAA augmentation when installing modern elicitation capabilities", async () => {
+    global.fetch = vi.fn(async () =>
+      Response.json({
+        results: {
+          "server-1": {
+            ok: true,
+            role: "member",
+            accessLevel: "project_member",
+            permissions: { chatOnly: false },
+            serverConfig: {
+              transportType: "http",
+              url: "https://fixture.example/mcp",
+              authMethod: "none",
+            },
+          },
+        },
+      }),
+    ) as typeof fetch;
+    mcpClientManagerMock.mockImplementationOnce(function () {
+      return {
+        disconnectAllServers: disconnectAllServersMock,
+        setMrtrInputCollector: vi.fn(),
+      };
+    });
+
+    const declaredCapabilities = {
+      extensions: { "vendor.example/claim": { enabled: true } },
+      elicitation: { form: {} },
+    };
+    await createAuthorizedManager(
+      {},
+      "bearer",
+      "project-1",
+      ["server-1"],
+      10_000,
+      undefined,
+      declaredCapabilities,
+      {
+        lazyConnect: true,
+        xaaPolicy: { idp: "mcpjam" },
+        xaaIssuer: "https://issuer.example",
+        markMrtrUnsupportedWithoutCollector: true,
+        mrtrInputCollectorForServer: () => async () => ({}),
+        modernClientCapabilitiesForServer: () => ({
+          extensions: { "vendor.example/claim": { enabled: true } },
+          elicitation: { form: {}, url: {} },
+        }),
+      },
+    );
+
+    const config = mcpClientManagerMock.mock.calls.at(-1)?.[0]?.["server-1"];
+    expect(config.clientCapabilities?.extensions).toMatchObject({
+      [XAA_MCP_EXTENSION]: {},
+      "vendor.example/claim": { enabled: true },
+    });
+    expect(config.modernClientCapabilities).toMatchObject({
+      extensions: {
+        [XAA_MCP_EXTENSION]: {},
+        "vendor.example/claim": { enabled: true },
+      },
+      elicitation: { form: {}, url: {} },
+    });
   });
 
   it.each([true, false])(

@@ -61,6 +61,7 @@ import type {
   UnauthorizedRefreshHandler,
   XaaEnterprisePolicy,
 } from "@mcpjam/sdk";
+import { withMrtrCollectorSupport } from "./managed-mrtr-support.js";
 import { HOSTED_MODE, WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import { observeConnectionFetch } from "../../services/connection-failure-context.js";
 import { reportToolProgress } from "../../services/chat-turn/tool-notifications.js";
@@ -166,7 +167,13 @@ import {
 } from "../../services/xaa-connect-error.js";
 import { getConfidentialCimdProviderForOrg } from "../../services/xaa-confidential-cimd.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
-import { isOrgBoundCredential } from "../../utils/org-bound-credential.js";
+import { exchangedBearerResolver } from "../../utils/exchanged-bearer.js";
+import { getRequestLocal } from "../../middleware/request-local.js";
+import {
+  isOrgBoundCredential,
+  orgBoundActingAs,
+  usableExchangedBearer,
+} from "../../utils/org-bound-credential.js";
 import { carryMockTransport, dialMockOr, type MockAuthorizeEntry, type MockDial } from "../../utils/mock-servers.js";
 import { observeMockAnswered } from "../../services/mock/answer-marks.js";
 import {
@@ -758,6 +765,14 @@ export interface ManagerCallerContext {
   workosUserId?: string;
   /** Convex organization id scope for the delegated exchange. */
   mcpjamOrganizationId?: string;
+  /**
+   * The backend's token for an exchanged `sk_` key,
+   * and when it expires. Sent instead of acting-as while it has 30 s left
+   * (`usableExchangedBearer`). Callers synthesized for harness routes have
+   * none and keep acting-as.
+   */
+  exchangedBearer?: string;
+  exchangedBearerExpiresAt?: number;
   /** Sink for backend-attributed request log context; absent ⇒ no-op. */
   setLogContext?: (partial: Partial<RequestLogContext>) => void;
   /** Read-back of the same log context (authenticatedUserId); absent ⇒ null. */
@@ -770,6 +785,9 @@ export function callerContextFromHono(c: Context): ManagerCallerContext {
     authMethod: c.get("authMethod") as string | undefined,
     workosUserId: c.get("workosUserId") as string | undefined,
     mcpjamOrganizationId: c.get("mcpjamOrganizationId") as string | undefined,
+    exchangedBearer: getRequestLocal(c, "exchangedConvexBearer")?.token,
+    exchangedBearerExpiresAt: getRequestLocal(c, "exchangedConvexBearer")
+      ?.expiresAt,
     setLogContext: (partial) => setRequestLogContext(c, partial),
     getLogContext: () => c.var.requestLogContext,
   };
@@ -790,6 +808,13 @@ export function buildConvexAuthHeaders(
     ...hostedCredentialDeliveryHeaders(HOSTED_MODE),
     ...deliveryContractHeaders(HOSTED_MODE),
   };
+  const exchangedBearer = isOrgBoundCredential(caller.authMethod)
+    ? usableExchangedBearer(caller)
+    : undefined;
+  if (exchangedBearer) {
+    headers["Authorization"] = `Bearer ${exchangedBearer}`;
+    return headers;
+  }
   if (isOrgBoundCredential(caller.authMethod)) {
     const serviceToken = requireServiceCredential(WORKOS_API_KEY_FEATURE);
     // `acting-as` is the WorkOS user id (the user's Convex `externalId`),
@@ -1624,6 +1649,8 @@ export async function createAuthorizedManager(
     /** One message for every account-set refusal, for callers with their own copy. */
     accountSetRefusal?: string;
     accessScope?: "project_member" | "chat_v2";
+    /** Resolves the bearer for each 401 refresh instead (`exchangedBearerResolver`). */
+    refreshBearer?: () => Promise<string>;
     /**
      * Declare `io.modelcontextprotocol/skills` on this manager's DEFAULTS.
      *
@@ -1775,7 +1802,14 @@ export async function createAuthorizedManager(
     mrtrInputCollectorForServer?: (
       serverId: string,
       organizationId?: string | null,
+      connectionId?: string,
     ) => MrtrInputCollector | undefined;
+    markMrtrUnsupportedWithoutCollector?: boolean;
+    modernClientCapabilitiesForServer?: (
+      serverId: string,
+      collector: MrtrInputCollector,
+      connectionId?: string,
+    ) => Record<string, unknown> | undefined;
     /** Claims and schema selection owned by the collector installed above. */
     mrtrInputOptionsForServer?: (
       serverId: string,
@@ -2476,15 +2510,7 @@ export async function createAuthorizedManager(
               accessScope: options?.accessScope,
               scenarioId: options?.scenarioId,
               accessVersion: options?.accessVersion,
-              workosApiKeyActingAs:
-                isOrgBoundCredential(caller.authMethod) &&
-                caller.workosUserId &&
-                caller.mcpjamOrganizationId
-                  ? {
-                      workosUserId: caller.workosUserId,
-                      mcpjamOrganizationId: caller.mcpjamOrganizationId,
-                    }
-                  : undefined,
+              workosApiKeyActingAs: orgBoundActingAs(caller),
               onPluginLease: (release) => pluginLeaseReleases.push(release),
             },
           );
@@ -2548,7 +2574,7 @@ export async function createAuthorizedManager(
           (auth.oauthAccessToken || recoveredOAuthTokens[serverId]) &&
           (HOSTED_MODE || refreshConnectionId)
             ? buildHostedOAuthUnauthorizedHandler({
-                bearerToken,
+                bearerToken: options?.refreshBearer ?? bearerToken,
                 projectId,
                 serverId,
                 connectionId: refreshConnectionId,
@@ -2703,8 +2729,13 @@ export async function createAuthorizedManager(
             }
             reMinted = true;
             try {
+              // An exchanged token can have run out since the first mint.
+              const fresh = await options?.refreshBearer?.();
+              const args = fresh
+                ? { ...mintArgs, bearerToken: fresh }
+                : mintArgs;
               return {
-                accessToken: (await mintXaaAccessToken(mintArgs)).accessToken,
+                accessToken: (await mintXaaAccessToken(args)).accessToken,
               };
             } catch (error) {
               throw toXaaConnectFailure(error, xaaFailureTarget);
@@ -2777,15 +2808,7 @@ export async function createAuthorizedManager(
                 // reveal must use the same delegated-identity exchange
                 // as `authorizeBatch` — otherwise Convex would see the
                 // service token without an acting-as user.
-                workosApiKeyActingAs:
-                  isOrgBoundCredential(caller.authMethod) &&
-                  caller.workosUserId &&
-                  caller.mcpjamOrganizationId
-                    ? {
-                        workosUserId: caller.workosUserId,
-                        mcpjamOrganizationId: caller.mcpjamOrganizationId,
-                      }
-                    : undefined,
+                workosApiKeyActingAs: orgBoundActingAs(caller),
               })
             : null;
         if (revealed?.headers && auth.serverConfig.transportType === "http") {
@@ -2906,7 +2929,7 @@ export async function createAuthorizedManager(
               headers: requestHeaders,
             },
             onUnauthorized: buildHostedOAuthUnauthorizedHandler({
-              bearerToken,
+              bearerToken: options?.refreshBearer ?? bearerToken,
               projectId,
               serverId,
               connectionId: connection.connectionId,
@@ -3064,6 +3087,27 @@ export async function createAuthorizedManager(
   for (const serverId of Object.keys(refusedServers)) {
     delete connectionsByServerId[serverId];
   }
+  const mrtrCollectorsByConnection = new Map<string, MrtrInputCollector>();
+  if (options?.markMrtrUnsupportedWithoutCollector) {
+    for (const [id] of connectionEntries) {
+      const config = observedConfigs[id];
+      if (!config) continue;
+      const serverId = connectionsByKey.get(id)?.serverId ?? id;
+      const collector = options.mrtrInputCollectorForServer
+        ? options.mrtrInputCollectorForServer(serverId, batch.organizationId, id)
+        : options.inputAnswers?.collectorFor(id);
+      if (collector) mrtrCollectorsByConnection.set(id, collector);
+      const modernClientCapabilities = collector
+        && config.supportsMrtr !== false
+        ? options.modernClientCapabilitiesForServer?.(serverId, collector, id)
+        : undefined;
+      observedConfigs[id] = withMrtrCollectorSupport(
+        config,
+        collector,
+        modernClientCapabilities,
+      );
+    }
+  }
   const authorizedServerIdentities = Object.fromEntries(
     Object.entries(batch.results).flatMap(([serverId, auth]) => {
       if (!auth.ok || Object.hasOwn(refusedServers, serverId)) return [];
@@ -3147,10 +3191,10 @@ export async function createAuthorizedManager(
   if (options?.inputAnswers && !options.mrtrInputCollectorForServer) {
     const names: Record<string, string> = {};
     for (const [serverId] of connectionEntries) {
-      manager.setMrtrInputCollector(
-        serverId,
-        options.inputAnswers.collectorFor(serverId),
-      );
+      const collector = options.markMrtrUnsupportedWithoutCollector
+        ? mrtrCollectorsByConnection.get(serverId)
+        : options.inputAnswers.collectorFor(serverId);
+      if (collector) manager.setMrtrInputCollector(serverId, collector);
       const baseServerId =
         Object.entries(connectionsByServerId).find(([, group]) =>
           group.some((connection) => connection.key === serverId),
@@ -3168,10 +3212,13 @@ export async function createAuthorizedManager(
         Object.entries(connectionsByServerId).find(([, group]) =>
           group.some((connection) => connection.key === serverId),
         )?.[0] ?? serverId;
-      const collector = options.mrtrInputCollectorForServer(
-        baseServerId,
-        batch.organizationId,
-      );
+      const collector = options.markMrtrUnsupportedWithoutCollector
+        ? mrtrCollectorsByConnection.get(serverId)
+        : options.mrtrInputCollectorForServer(
+            baseServerId,
+            batch.organizationId,
+            serverId,
+          );
       if (collector) {
         manager.setMrtrInputCollector(
           serverId,
@@ -3547,6 +3594,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     mrtrInputCollectorForServer?: (
       serverId: string,
       organizationId?: string | null,
+      connectionId?: string,
     ) => MrtrInputCollector | undefined;
     mrtrInputOptionsForServer?: (
       serverId: string,
@@ -3620,6 +3668,9 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   // either way — `buildConvexAuthHeaders` branches on `authMethod`, not on
   // this value.
   const bearerToken = await getConvexBearerForRequest(c);
+  // The manager can outlive an exchanged token, so its 401 refresh resolves
+  // the bearer again when it runs.
+  const refreshBearer = exchangedBearerResolver(c);
   const body = parseWithSchema(schema, rawBody);
   // Cast for internal plumbing — all web schemas include projectId + serverId(s).
   // The strongly-typed `body` is passed through to `fn` unchanged.
@@ -3763,6 +3814,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
           ? { connectionIdSets: chosenSets }
           : {}),
       accessScope,
+      ...(refreshBearer ? { refreshBearer } : {}),
       scenarioId,
       accessVersion,
       ...(options?.advertiseSkillsExtension

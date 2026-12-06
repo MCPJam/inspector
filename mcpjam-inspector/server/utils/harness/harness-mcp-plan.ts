@@ -84,6 +84,12 @@ export type HarnessMcpPlan = {
   reasons: HarnessMcpPlanReason[];
 };
 
+export function configuredHarnessMcpDelivery(
+  dispatch: Pick<AgentLoopDispatch, "mcpClient">,
+): HarnessMcpPlan["delivery"] {
+  return dispatch.mcpClient === "mcpjam" ? "host-tools" : "mcp-endpoint";
+}
+
 /** Hosted chat turns only: scenarios, evals, journeys and local runs never forward. */
 export function hostedForwardingSurface(facts: {
   hostId?: string;
@@ -165,10 +171,9 @@ export function resolveHarnessMcpPlan(
         : undefined;
   return {
     upstream: forwardingKind === "pass-through" ? "harness" : "mcpjam",
-    delivery:
-      forwardingKind !== undefined || configuredHarnessClient
-        ? "mcp-endpoint"
-        : "host-tools",
+    delivery: forwardingKind !== undefined
+      ? "mcp-endpoint"
+      : configuredHarnessMcpDelivery(facts.dispatch),
     ...(forwardingKind !== undefined ? { forwardingKind } : {}),
     surface,
     candidate,

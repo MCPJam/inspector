@@ -61,6 +61,7 @@ export function SwarmRunMetadata({
   hostStyleByName,
   sessions,
   mcpTraffic,
+  goalJudge,
 }: {
   name?: string;
   targets: readonly SwarmOverviewTarget[];
@@ -68,14 +69,22 @@ export function SwarmRunMetadata({
   hostStyleByName: ReadonlyMap<string, string | null | undefined>;
   sessions?: { succeeded: number; total: number };
   mcpTraffic?: SwarmMcpTraffic;
+  goalJudge?: { passedCount: number; gradedCount: number };
 }) {
   return (
     <dl className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
       {name && <Metadata label="Name">{name}</Metadata>}
-      {sessions && (
-        <Metadata label="Sessions">
+      {sessions && sessions.total > 0 && (
+        <Metadata label="Session execution">
           <span className="tabular-nums">
-            {sessions.succeeded}/{sessions.total} complete
+            {sessions.succeeded}/{sessions.total} completed
+          </span>
+        </Metadata>
+      )}
+      {!!goalJudge?.gradedCount && (
+        <Metadata label="Goal judge">
+          <span className="tabular-nums">
+            {goalJudge.passedCount}/{goalJudge.gradedCount} passed
           </span>
         </Metadata>
       )}

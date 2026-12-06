@@ -1,6 +1,6 @@
 /**
  * What a saved run's page offers beside its results: the server's Settings,
- * Share, and Run again. Run again starts a new run of the same server with
+ * Share, Run in CI/CD and Run again. Run again starts a new run of the same server with
  * its default checks, as the server list's Run does.
  */
 
@@ -12,6 +12,10 @@ import {
   buildConformanceRunServerPath,
   useAppNavigate,
 } from "@/lib/app-navigation";
+import {
+  conformanceCiTarget,
+  ConformanceRunInCi,
+} from "@/components/ci-cd/conformance-run-in-ci";
 import { ConformanceShareRunDialog } from "./share/ConformanceShareRunDialog";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
@@ -90,6 +94,8 @@ export function SavedRunActions({
   settings,
   onOpenSettings,
   serversLoading = false,
+  suiteKinds = [],
+  protocolVersion,
 }: {
   runId: string;
   finished: boolean;
@@ -97,8 +103,18 @@ export function SavedRunActions({
   settings?: SavedRunServerSettings;
   onOpenSettings: () => void;
   serversLoading?: boolean;
+  /** The run's suites, which Run in CI/CD repeats. */
+  suiteKinds?: readonly string[];
+  protocolVersion?: string;
 }) {
   const navigate = useAppNavigate();
+  const ciTarget = serverName
+    ? conformanceCiTarget(
+        settings?.servers?.[serverName],
+        suiteKinds,
+        protocolVersion,
+      )
+    : null;
   return (
     // Wraps when the header stacks it on a narrow window.
     <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
@@ -122,6 +138,7 @@ export function SavedRunActions({
         finished={finished}
         serverName={serverName}
       />
+      {ciTarget ? <ConformanceRunInCi target={ciTarget} /> : null}
       <Button
         size="sm"
         disabled={serversLoading}

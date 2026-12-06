@@ -52,14 +52,17 @@ describe("harness proxy policy seal", () => {
   it("binds swarm admission to both hosted proxy modes", () => {
     const swarmMcpTraffic = { swarmRunId: "sr_fixture", swarmGeneration: 3, connectionId: "account" };
     const turn = { laneId: "lane", leaseId: "lease" };
-    const token = seal({ swarmMcpTraffic, turn });
+    const token = seal({ swarmMcpTraffic, turn, scopeTurn: "scope-step-up" });
     expect(isSealedHarnessProxyToken(token)).toBe(true);
+    expect(token).toMatch(/^mcpjps8\./);
     expect(unsealHarnessProxyToken(token, "srv-a")).toMatchObject({
       swarmMcpTraffic,
       turn,
+      scopeTurn: "scope-step-up",
     });
     expect(unsealHarnessProxyToken(token, "srv-b")).toBeNull();
     const profile = { timeout: 17_000 };
+    const harnessEvidence = { captureEnabled: true, gradingSource: "evidence" } as const;
     const session = sealHarnessSessionEnvelope({
       handle: "session",
       serverId: "srv-a",
@@ -68,14 +71,17 @@ describe("harness proxy policy seal", () => {
       profile,
       delivery: "bridge",
       correlationKey: "call-id",
+      harnessEvidence,
     });
     expect(isSealedHarnessProxyToken(session)).toBe(true);
+    expect(session).toMatch(/^mcpjps9\./);
     expect(unsealHarnessProxyToken(session, "srv-a")).toMatchObject({
       swarmMcpTraffic,
       session: true,
       profile,
       delivery: "bridge",
       correlationKey: "call-id",
+      harnessEvidence,
     });
   });
 
@@ -299,6 +305,24 @@ describe("sealHarnessSessionEnvelope (one value for a whole session)", () => {
     expect(unsealHarnessProxyToken(session(), "srv-a")).not.toHaveProperty(
       "correlationKey",
     );
+  });
+
+  it("seals the backend-frozen Eval evidence decision with the session handle", () => {
+    const harnessEvidence = { captureEnabled: true, gradingSource: "evidence" } as const;
+    const sealed = session({ harnessEvidence });
+    expect(sealed).toMatch(/^mcpjps7\./);
+    expect(session({ harnessEvidence })).toBe(sealed);
+    expect(unsealHarnessProxyToken(sealed, "srv-a")?.harnessEvidence).toEqual(
+      harnessEvidence,
+    );
+    expect(
+      unsealHarnessProxyToken(
+        session({
+          harnessEvidence: { captureEnabled: false, gradingSource: "narration" },
+        }),
+        "srv-a",
+      )?.harnessEvidence,
+    ).toEqual({ captureEnabled: false, gradingSource: "narration" });
   });
 
   it("refuses a tampered envelope", () => {

@@ -461,9 +461,7 @@ function executionFingerprint(execution: unknown): string {
 }
 
 /**
- * Goal result owns the chip fill. Execution stays on the headline
- * (`Running:` / `Broke:`) so a broken-but-passed session reads green and a
- * completed-but-failed one reads red — without a second "Goal result:" label.
+ * Goal result owns the chip fill; the headline describes execution.
  */
 export function sessionChipTone(args: {
   outcome: CellView["outcome"];
@@ -1794,6 +1792,10 @@ export function NewSwarmRunningStep({
                                   const selected =
                                     selection?.chatSessionId ===
                                     slot.chatSessionId;
+                                  const goalFailure =
+                                    slot.view.verdict?.verdict === "failed"
+                                      ? "Goal failed"
+                                      : null;
                                   return (
                                     <button
                                       key={slot.chatSessionId}
@@ -1808,7 +1810,7 @@ export function NewSwarmRunningStep({
                                         run.personaName
                                       } on ${column.label} session ${
                                         slot.sessionIndex + 1
-                                      }`}
+                                      }${goalFailure ? `. ${goalFailure}` : ""}`}
                                       onClick={() =>
                                         setSelection({
                                           runId: slot.runId,
@@ -1839,6 +1841,11 @@ export function NewSwarmRunningStep({
                                       />
                                       <p className="min-w-0 flex-1 text-xs font-semibold leading-tight text-foreground">
                                         {slot.view.headline}
+                                        {goalFailure && (
+                                          <span className="block font-normal">
+                                            {goalFailure}
+                                          </span>
+                                        )}
                                       </p>
                                     </button>
                                   );

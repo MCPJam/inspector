@@ -333,7 +333,7 @@ export interface JourneySessionRow {
   projectId: string;
   hostId: string;
   personaRefId?: string;
-  /** Parent journey run — required for `buildSwarmSessionPath` deep links. */
+  /** Parent journey run — required for `buildSwarmPath` session deep links. */
   journeyRunId?: string;
   journeyRefId?: string;
   status?: string;
