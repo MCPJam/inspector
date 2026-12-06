@@ -100,6 +100,7 @@ import type { UsageTotals } from "./types";
 import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js";
 import { harnessFailureEvidenceOf } from "../../utils/harness/harness-provider-error.js";
 import { WebClientRunError, webClientFailureEvidenceOf } from "../web-clients/web-client-harness-turn.js";
+import { isWebClientRuntimeId } from "@/shared/web-clients";
 
 type ToolCall = {
   toolName: string;
@@ -879,6 +880,8 @@ export async function driveHostedEvalTurn(
   // gives the parsed `{ code?, message, details? }` so failure branches can
   // surface the actual reason instead of the generic fallback.
   let lastEngineError: MCPJamEngineErrorEvent | undefined;
+  // Claude web and ChatGPT web draw their own Apps on the vendor's page.
+  const vendorDrawsApps = isWebClientRuntimeId(params.harness);
   /**
    * What the run FROZE about evidence, as the mint reported it on this turn.
    *
@@ -1096,13 +1099,15 @@ export async function driveHostedEvalTurn(
       // actually rendered. SSE sinks compose around the browser hooks:
       // `onToolResult` SSE fires BEFORE the render so live consumers don't
       // wait on Chromium.
+      // A web client's site draws its own App, so MCPJam never renders a
+      // second copy that could act on the server (D12).
       onToolCall: (event) => {
-        browser.noteToolCallInput(event);
+        if (!vendorDrawsApps) browser.noteToolCallInput(event);
         sinks.onToolCall?.(event);
       },
       onToolResult: async (event) => {
         await sinks.onToolResult?.(event);
-        await browser.handleEngineToolResult(event);
+        if (!vendorDrawsApps) await browser.handleEngineToolResult(event);
       },
       ...(sinks.onStepFinish ? { onStepFinish: sinks.onStepFinish } : {}),
       onEngineError: (event: MCPJamEngineErrorEvent) => {
