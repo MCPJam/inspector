@@ -24,7 +24,11 @@ export type MethodParams<M extends ProtocolMethod> = z.infer<
 >;
 
 export type MethodHandlers<M extends ProtocolMethod> = {
-  [K in M]: (params: MethodParams<K>, ctx: DriverContext) => Promise<unknown>;
+  [K in M]: (
+    params: MethodParams<K>,
+    ctx: DriverContext,
+    abortSignal: AbortSignal
+  ) => Promise<unknown>;
 };
 
 export function createDriverContext(
