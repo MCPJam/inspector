@@ -789,13 +789,13 @@ describe("tool call summary on the 2026-07-28 wire", () => {
 
   it("an abort while the collector waits yields the wait so far", async () => {
     const stop = new AbortController();
-    const tools = await setUp(
-      ({ signal }) =>
-        new Promise((_resolve, reject) =>
-          signal?.addEventListener("abort", () => reject(signal.reason))
-        )
-    );
-    setTimeout(() => stop.abort(), 150);
+    const tools = await setUp(({ signal }) => {
+      // Timed from the question, so connecting takes none of the 150 ms.
+      setTimeout(() => stop.abort(), 150);
+      return new Promise((_resolve, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason))
+      );
+    });
     const { error, fields, elapsed } = await call(
       tools,
       "confirm",
@@ -804,7 +804,7 @@ describe("tool call summary on the 2026-07-28 wire", () => {
     );
     expect(error).toBeDefined();
     expect(fields.mcpRequestCount).toBe(1);
-    expect(fields.userWaitMs).toBeGreaterThanOrEqual(100);
+    expect(fields.userWaitMs).toBeGreaterThanOrEqual(140);
     expect(fields.userWaitMs).toBeLessThanOrEqual(elapsed);
   });
 

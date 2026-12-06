@@ -7,6 +7,7 @@ import {
   buildStepScriptedCheckFailures,
 } from "../step-verdict-adapters";
 import { evalV2IterationHasEvaluatorError } from "@mcpjam/sdk/contract";
+import { evaluatePredicates } from "@mcpjam/sdk/predicates";
 import { buildHostedScoreContract } from "../score-rows.js";
 
 describe("buildStepResultRecords", () => {
@@ -269,6 +270,82 @@ describe("buildStepCheckResults", () => {
       buildHostedScoreContract({ predicateResults: finished, evaluation }).evaluationConfig.hash,
     );
     expect(evalV2IterationHasEvaluatorError({ ...contract })).toBe(false);
+  });
+
+  it("hides a skipped toolCalledWith check's sensitive values as an evaluated one does, so both declare one scorer", () => {
+    const check = {
+      type: "toolCalledWith" as const,
+      toolName: "search",
+      args: { args: { query: "redbull", apiToken: "tok-live-1234", tokenCount: 20 } },
+    };
+    const toolSteps: TestStep[] = [
+      { id: "p0", kind: "prompt", prompt: "one" },
+      { id: "a0", kind: "assert", assertion: { type: "responseContains", needle: "ok" } },
+      { id: "p1", kind: "prompt", prompt: "two" },
+      { id: "a1", kind: "assert", assertion: check },
+    ];
+    const evaluation = {
+      passed: true,
+      toolsCalled: [],
+      turnCount: 2,
+      failedTurnCount: 0,
+      expectedToolCalls: [],
+      missing: [],
+      unexpected: [],
+      argumentMismatches: [],
+    };
+    const first = {
+      stepId: "a0",
+      stepIndex: 1,
+      passed: true,
+      reason: "...",
+      predicateResult: {
+        predicate: { type: "responseContains", needle: "ok" },
+        passed: true,
+        reason: "contains ok",
+      },
+    };
+    // The evaluator's own row for the check, from a trial that reached it.
+    const [evaluated] = evaluatePredicates(
+      {
+        toolCalls: [
+          { toolName: "search", arguments: { query: "redbull", apiToken: "tok-live-1234", tokenCount: 20 } },
+        ],
+      },
+      [check],
+    );
+    const finished = buildStepCheckResults(
+      {
+        assertionResults: [
+          first,
+          { stepId: "a1", stepIndex: 3, passed: true, reason: "...", predicateResult: evaluated },
+        ],
+        skippedSteps: [],
+      } as any,
+      toolSteps,
+    );
+    // Another trial's second turn errored: fail-fast skipped the check.
+    const failed = buildStepCheckResults(
+      {
+        assertionResults: [first],
+        skippedSteps: [
+          { stepId: "p1", stepIndex: 2, kind: "prompt", reason: "step 2 errored" },
+          { stepId: "a1", stepIndex: 3, kind: "assert", reason: "step 2 errored" },
+        ],
+      } as any,
+      toolSteps,
+    );
+
+    expect(failed[1]!.predicate).toEqual(finished[1]!.predicate);
+    expect(JSON.stringify(failed)).not.toContain("tok-live-1234");
+    expect(JSON.stringify(failed)).not.toMatch(/"apiToken":"tok-|"tokenCount":20/);
+    expect(
+      buildHostedScoreContract({ predicateResults: failed, evaluation })
+        .evaluationConfig.hash,
+    ).toBe(
+      buildHostedScoreContract({ predicateResults: finished, evaluation })
+        .evaluationConfig.hash,
+    );
   });
 
   it("excludes widget DOM-assert results (no predicateResult)", () => {

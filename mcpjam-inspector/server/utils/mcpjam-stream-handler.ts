@@ -5842,7 +5842,15 @@ export async function runChatEngineLoop(
       const pausedApprovedCalls = await handlePendingApprovals(
         safeWriter,
         messageHistory,
-        tools,
+        // Traced like a step's tools: an approved MCP call sends `traceparent`
+        // and records the span it names. The wrapper keeps every other field.
+        wrapBackendToolsForTrace(tools, {
+          runStartedAt: traceTurn.turnStartedAt,
+          promptIndex: traceTurn.promptIndex,
+          stepIndex: effectiveSteps(),
+          spans: traceTurn.turnSpans,
+          traceparentFor: traceTurn.traceparentFor,
+        }),
         mcpClientManager,
         approvalBinding,
         traceTurn,

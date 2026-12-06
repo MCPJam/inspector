@@ -293,15 +293,8 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
         if (stepMeta && stepMeta.firstToolStartAt == null) {
           stepMeta.firstToolStartAt = toolStartedAt;
         }
-        const sent = await attachToolTraceContext(
-          ctx.traceparentFor,
-          {
-            localSpanId: `tool-${toolCallId}`,
-            promptIndex: resolvedPromptIndex,
-            toolOrigin: origin,
-          },
-          options,
-        );
+        // Open before the value is computed: a turn that fails meanwhile
+        // still records this call, whose span the value names.
         ctx.openTools.set(toolCallId, {
           toolName: name,
           stepNumber,
@@ -311,8 +304,18 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           promptIndex: resolvedPromptIndex,
           // A turn that fails mid-call still names the skill it was loading.
           ...toolSkillSpanField(raw, input),
-          ...(sent.traceparent ? { traceparent: sent.traceparent } : {}),
         });
+        const sent = await attachToolTraceContext(
+          ctx.traceparentFor,
+          {
+            localSpanId: `tool-${toolCallId}`,
+            promptIndex: resolvedPromptIndex,
+            toolOrigin: origin,
+          },
+          options,
+        );
+        const open = ctx.openTools.get(toolCallId);
+        if (open && sent.traceparent) open.traceparent = sent.traceparent;
         let success = true;
         // A call a policy gate blocked, or the case's saved decision denied,
         // never reached its server, so it is no tool span. A call the person

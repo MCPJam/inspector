@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import type { ClimbDetail, ClimbDoc } from "../climb-api";
@@ -264,6 +264,24 @@ describe("ClimbPage", () => {
     expect(table.getByText("70 of 88 iterations")).toBeTruthy();
   });
 
+  it("says who decided a round, apart from the rule's reasons", () => {
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(screen.getByText("The rule reverted this round.")).toBeTruthy();
+    cleanup();
+    data["climbs:get"] = {
+      ...detail,
+      rounds: detail.rounds.map((r) =>
+        r.number === 1 ? { ...r, verdict: "kept", decidedBy: "member" } : r,
+      ),
+    };
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(screen.getByText("A member kept this round.")).toBeTruthy();
+    expect(screen.getByText("Another watched target got worse.")).toBeTruthy();
+    expect(screen.queryByText(/reverted/)).toBeNull();
+  });
+
   it.each([
     ["Keep", "kept"],
     ["Revert", "reverted"],
@@ -298,6 +316,7 @@ describe("ClimbPage", () => {
       "lost_iterations",
       "not_comparable",
       "run_did_not_finish",
+      "goal_not_graded",
       "baseline_recorded",
     ]) {
       expect(reasonSentence(code)).not.toBe(unknown);

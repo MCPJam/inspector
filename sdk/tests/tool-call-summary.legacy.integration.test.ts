@@ -26,6 +26,8 @@ function sse(res: http.ServerResponse, message: unknown) {
 async function serveAskingServer() {
   const questions = new Map<string, () => void>();
   const held: Array<() => void> = [];
+  let holdArrived!: () => void;
+  const holdReceived = new Promise<void>((resolve) => (holdArrived = resolve));
   let asked = 0;
   const server = http.createServer(async (req, res) => {
     if (req.method !== "POST") {
@@ -55,7 +57,8 @@ async function serveAskingServer() {
     // The client's answer to a question: finish the call that asked it.
     if (body.method === undefined && typeof body.id === "string") {
       res.writeHead(202).end();
-      questions.get(body.id)?.();
+      const resume = questions.get(body.id);
+      if (typeof resume === "function") resume();
       questions.delete(body.id);
       return;
     }
@@ -84,6 +87,7 @@ async function serveAskingServer() {
     };
     if (name === "hold") {
       held.push(() => finish("released"));
+      holdArrived();
       return;
     }
     const questionId = `q-${++asked}`;
@@ -101,6 +105,8 @@ async function serveAskingServer() {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`,
+    /** Resolves once a `hold` call has reached the server. */
+    holdReceived,
     release: () => held.splice(0).forEach((finish) => finish()),
     close: () =>
       new Promise<void>((resolve) => {
@@ -266,7 +272,7 @@ describe("tool call summary on a 2025-11-25 connection", () => {
     const user = person();
     const tools = await connect(user);
     const toolsTab = manager!.executeTool("srv", "hold", {});
-    await sleep(20);
+    await served!.holdReceived;
     const asking = start(tools, "ask", "c-ask");
     await user.asked();
     await sleep(40);
