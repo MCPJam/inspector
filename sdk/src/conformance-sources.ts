@@ -118,6 +118,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-result-type-known": {
     modern: `${MODERN_SPEC}/basic/index#result-responses`,
   },
+  "modern-input-required-only-on-mrtr-methods": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr#supported-requests`,
+  },
   "modern-cacheable-result-hints": {
     modern: `${MODERN_SPEC}/server/utilities/caching#cacheable-results`,
   },
