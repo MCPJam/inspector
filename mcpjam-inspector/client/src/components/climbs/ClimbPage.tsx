@@ -19,6 +19,7 @@ import {
 } from "./climb-format";
 import { STATE_WORD } from "./ClimbList";
 import { RoundDetail, RoundVerdict } from "./ClimbRound";
+import { ClimbStart } from "./ClimbStart";
 
 export function ClimbPage({
   climbId,
@@ -127,12 +128,19 @@ export function ClimbPage({
         </div>
       </section>
 
-      {!baselineRound ? (
+      {!baselineRound && climb.state === "stopped" ? (
         <EmptyState
           icon={Mountain}
           className="py-8"
-          title="Run the baseline on the mock first"
-          description="Run the suite once on a mock with no changes. An agent can submit this as the baseline round. Change rounds start after it."
+          title="No rounds ran"
+          description="This climb was stopped before its baseline round. Start a new climb from the baseline run to try changes."
+        />
+      ) : !baselineRound ? (
+        <ClimbStart
+          climbId={climbId}
+          projectId={projectId}
+          serverId={climb.serverId}
+          serverName={server}
         />
       ) : changes.length === 0 ? (
         <EmptyState

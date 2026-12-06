@@ -1,0 +1,85 @@
+import { useId } from "react";
+import { Card } from "@mcpjam/design-system/card";
+import { CopyableCodeBlock } from "@/components/evals/copyable-code-block";
+
+const SKILL_URL =
+  "https://github.com/MCPJam/inspector/tree/main/skills/climb-an-mcp-server";
+
+/** A value as one word for a POSIX shell: plain names and IDs stay bare. */
+export function shellWord(value: string): string {
+  return /^[\w@%+=:,./-]+$/.test(value)
+    ? value
+    : `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * What a person can act on while a climb has no rounds. A coding agent runs
+ * the rounds through MCPJam's MCP server or CLI (Ask MCPJam has no climb or
+ * mock tools), so this gives a prompt for one, and the CLI commands for the
+ * first round with this climb filled in.
+ */
+export function ClimbStart({
+  climbId,
+  projectId,
+  serverId,
+  serverName,
+}: {
+  climbId: string;
+  projectId: string;
+  serverId: string;
+  serverName?: string;
+}) {
+  const headingId = useId();
+  const mock = shellWord(`${serverName ?? "Server"} (mock)`);
+  const project = shellWord(projectId);
+  const prompt = `Run climb ${climbId} in project ${projectId} with the climb-an-mcp-server skill: make a mock of ${serverName ?? "its server"}, run the baseline round, then one change a round.`;
+  const makeMock = `mcpjam cloud mocks create --project ${project} --name ${mock} --server ${shellWord(serverId)} --definition '{}'`;
+  const runBaseline = `mcpjam cloud climbs round --project ${project} --climb ${shellWord(climbId)} --mock ${mock} --summary 'No change, to measure noise' --baseline`;
+
+  return (
+    <Card className="gap-3 px-5 py-4 shadow-none" role="region" aria-labelledby={headingId}>
+      <h2 id={headingId} className="text-lg font-semibold tracking-tight">
+        Start the climb
+      </h2>
+      <p className="text-sm text-muted-foreground">
+        A coding agent runs the rounds through MCPJam's MCP server or CLI. Give
+        it this prompt and the{" "}
+        <a
+          href={SKILL_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2"
+        >
+          climb-an-mcp-server skill
+        </a>
+        . It makes a mock of {serverName ?? "the server"}, runs the suite once
+        on the unchanged mock as the baseline round, then tries one change a
+        round.
+      </p>
+      <CopyableCodeBlock
+        code={prompt}
+        copyLabel="Copy the prompt"
+        preClassName="whitespace-pre-wrap"
+      />
+      <p className="text-sm text-muted-foreground">
+        Or start it from your terminal with the MCPJam CLI. The first command
+        makes the mock. The second runs the suite once on it, which uses
+        credits like any eval run.
+      </p>
+      <CopyableCodeBlock
+        code={makeMock}
+        copyLabel="Copy the command that makes the mock"
+        preClassName="whitespace-pre-wrap break-all"
+      />
+      <CopyableCodeBlock
+        code={runBaseline}
+        copyLabel="Copy the command that runs the baseline round"
+        preClassName="whitespace-pre-wrap break-all"
+      />
+      <p className="text-xs text-muted-foreground">
+        The baseline round shows here once its run starts. Change rounds start
+        after it settles.
+      </p>
+    </Card>
+  );
+}

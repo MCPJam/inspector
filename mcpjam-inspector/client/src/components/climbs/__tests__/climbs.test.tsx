@@ -19,9 +19,12 @@ vi.mock("@/lib/app-navigation", async (orig) => ({
   useAppNavigate: () => vi.fn(),
 }));
 vi.mock("@/lib/toast", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn(async () => true) }));
 
+import { copyToClipboard } from "@/lib/clipboard";
 import { ClimbList } from "../ClimbList";
 import { ClimbPage } from "../ClimbPage";
+import { shellWord } from "../ClimbStart";
 import { reasonSentence } from "../climb-format";
 
 const climb: ClimbDoc = {
@@ -248,7 +251,7 @@ describe("ClimbPage", () => {
     old.unmount();
     data["climbs:get"] = { ...detail, rounds: [] };
     render(<ClimbPage climbId="c1" projectId="p1" />);
-    expect(screen.getByText(/submit this as the baseline round/)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Start the climb" })).toBeTruthy();
   });
 
   it("shows each move and the rule's reason for the selected round", () => {
@@ -401,6 +404,51 @@ describe("ClimbPage", () => {
     render(<ClimbPage climbId="c1" projectId="p1" />);
     fireEvent.click(screen.getByRole("button", { name: "Stop climb" }));
     expect(mutations["climbs:stop"]).toHaveBeenCalledWith({ climbId: "c1" });
+  });
+});
+
+describe("Starting a climb", () => {
+  beforeEach(() => {
+    data["climbs:get"] = { ...detail, rounds: [] };
+  });
+
+  it("gives a prompt for a coding agent and the first two CLI commands, with the climb filled in", async () => {
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    const start = within(screen.getByRole("region", { name: "Start the climb" }));
+    const prompt =
+      "Run climb c1 in project p1 with the climb-an-mcp-server skill: make a mock of Acme server, run the baseline round, then one change a round.";
+    expect(start.getByText(prompt)).toBeTruthy();
+    expect(
+      start.getByText(
+        "mcpjam cloud mocks create --project p1 --name 'Acme server (mock)' --server srv1 --definition '{}'",
+      ),
+    ).toBeTruthy();
+    expect(
+      start.getByText(
+        "mcpjam cloud climbs round --project p1 --climb c1 --mock 'Acme server (mock)' --summary 'No change, to measure noise' --baseline",
+      ),
+    ).toBeTruthy();
+    expect(
+      start.getByRole("link", { name: "climb-an-mcp-server skill" }).getAttribute("href"),
+    ).toMatch(/\/skills\/climb-an-mcp-server$/);
+    fireEvent.click(start.getByRole("button", { name: "Copy the prompt" }));
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith(prompt));
+  });
+
+  it("quotes a name for the shell and leaves IDs bare", () => {
+    expect(shellWord("srv1")).toBe("srv1");
+    expect(shellWord("Bob's server (mock)")).toBe(`'Bob'\\''s server (mock)'`);
+  });
+
+  it("is gone once a round exists, and a stopped climb with no rounds says so", () => {
+    data["climbs:get"] = detail;
+    const view = render(<ClimbPage climbId="c1" projectId="p1" />);
+    expect(screen.queryByRole("region", { name: "Start the climb" })).toBeNull();
+    view.unmount();
+    data["climbs:get"] = { ...detail, climb: { ...climb, state: "stopped" }, rounds: [] };
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    expect(screen.getByText("No rounds ran")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Start the climb" })).toBeNull();
   });
 });
 
