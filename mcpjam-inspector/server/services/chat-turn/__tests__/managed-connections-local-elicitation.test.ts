@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { HOSTED_ELICITATION_VERSION } from "../../../../shared/hosted-elicitation";
+import { LOCAL_PLAYGROUND_MRTR_VERSION } from "../../../../shared/local-playground-elicitation";
 import { resolveManagedElicitationOwner } from "../../../routes/mcp/elicitation.js";
 
 const m = vi.hoisted(() => ({
@@ -108,6 +109,68 @@ describe("local managed-turn elicitation", () => {
   });
 
   afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    { localIngress: true, version: LOCAL_PLAYGROUND_MRTR_VERSION, form: true, installs: true },
+    { localIngress: true, version: LOCAL_PLAYGROUND_MRTR_VERSION, form: true, installs: true, turnRail: "local" as const },
+    { localIngress: false, version: LOCAL_PLAYGROUND_MRTR_VERSION, form: true, installs: false },
+    { localIngress: true, version: undefined, form: true, installs: false },
+    { localIngress: true, version: LOCAL_PLAYGROUND_MRTR_VERSION, form: false, installs: false },
+  ])("installs only the supported private form consumer ($localIngress, $version, $form, $turnRail)", async ({
+    localIngress, version, form, installs, turnRail = "hosted",
+  }) => {
+    const resources = new TurnResources((error) => {
+      throw error;
+    });
+    const app = new Hono();
+    app.post("/", async (c) => {
+      await prepareManagedConnections({
+        c,
+        localIngress,
+        rawBody: { localPlaygroundMrtrVersion: version },
+        bearerToken: "bearer",
+        rpcCollector: createHostedRpcLogCollector({}),
+        resources,
+        setup: {
+          ...setup,
+          turnRail,
+          hostedBody: {
+            ...setup.hostedBody,
+            clientCapabilities: {
+              elicitation: { ...(form ? { form: {} } : {}), url: {} },
+              extensions: { "openai/elicitation": { form: {} } },
+            },
+          },
+        } as Setup,
+        onOAuthServerUrls: () => {},
+      });
+      return c.json({ ok: true });
+    });
+
+    try {
+      expect((await app.request("/", { method: "POST" })).status).toBe(200);
+      const [, , , , , , capabilities, options] = m.authorize.mock.calls[0];
+      if (form) {
+        expect(capabilities).toMatchObject({ elicitation: { form: {} } });
+      } else {
+        expect(capabilities).not.toHaveProperty("elicitation");
+      }
+      expect(capabilities).not.toHaveProperty("elicitation.url");
+      expect(capabilities).not.toHaveProperty(["extensions", "openai/elicitation"]);
+      expect(options).toHaveProperty("markMrtrUnsupportedWithoutCollector", true);
+      const collector = options.mrtrInputCollectorForServer("server", null, "connection");
+      if (installs) {
+        expect(collector).toEqual(expect.any(Function));
+        expect(
+          options.modernClientCapabilitiesForServer("server", collector, "connection"),
+        ).toEqual({ elicitation: { form: {} } });
+      } else {
+        expect(collector).toBeUndefined();
+      }
+    } finally {
+      await resources.dispose();
+    }
+  });
 
   it.each([undefined, HOSTED_ELICITATION_VERSION])(
     "keeps declared form elicitation on the local connection handoff without a service credential (handshake %s)",

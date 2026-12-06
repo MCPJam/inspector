@@ -1631,7 +1631,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     );
     const apiTurnMrtrEnabled = Boolean(
       interactive &&
-      !resumeInput &&
+      (!resumeInput || resumeInput.supportsSequentialForms) &&
       runtimeChatSessionId &&
       c.get("authMethod") === "workos_api_key" &&
       engine.kind === "harness" &&
@@ -2071,7 +2071,8 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     unsettledHarnessRequestId = result.harnessRequestId;
 
     await runtime.finalizeUsage(result);
-    if (apiTurnMrtr && apiTurnMrtr.capture().length > 0) {
+    const capturedForms = apiTurnMrtr?.capture() ?? [];
+    if (capturedForms.length > 0) {
       const unconfirmed = lastEngineError?.code === ApiFormCommitUnconfirmedError.code
         ? lastEngineError
         : undefined;
@@ -2083,7 +2084,11 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         });
         return null;
       });
-      if (pause?.status === "pending") {
+      if (
+        pause?.status === "pending" &&
+        (!resumeInput ||
+          capturedForms.some(({ continuationId }) => continuationId === pause.continuationId))
+      ) {
         leaseSettled = true;
         return v1Resource(c, pause, 202);
       }

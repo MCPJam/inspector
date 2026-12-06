@@ -18,6 +18,7 @@ const runCommand = promisify(execFile);
 export async function startHostFormSandbox(
   directory: string,
   codexBin: string,
+  laterResponses: unknown[] = [{ text: "Original operation complete." }],
 ) {
   const { createFakeResponsesServer } = (await import(
     /* @vite-ignore */ join(__dirname, "fake-responses-server.mjs")
@@ -43,7 +44,7 @@ export async function startHostFormSandbox(
           },
         ],
       },
-      { text: "Original operation complete." },
+      ...laterResponses,
     ],
   });
   const bootstrapDir = join(
