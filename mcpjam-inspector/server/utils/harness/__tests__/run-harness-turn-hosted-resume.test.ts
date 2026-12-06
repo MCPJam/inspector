@@ -1015,6 +1015,113 @@ describe("runHarnessTurn hosted resume", () => {
     }
   }, 20_000);
 
+  it.skipIf(!process.env.MCPJAM_CODEX_BIN)(
+    "pauses a second distinct form tool after delivering the first result to native Codex",
+    async () => {
+      const codexBin = process.env.MCPJAM_CODEX_BIN;
+      if (!codexBin) throw new Error("Missing pinned Codex executable");
+      const dir = await mkdtemp(join(tmpdir(), "hosted-codex-sequential-forms-"));
+      const native = await startHostFormSandbox(dir, codexBin, [
+        { functionCalls: [{
+          name: "server__second", namespace: "mcp__mcpjam", arguments: { value: "next" },
+        }] },
+        { text: "Both operations complete." },
+      ]);
+      try {
+        harnessState.harnessId = "codex";
+        harnessState.nativeAgentEnabled = true;
+        harnessState.nativeCodex = native;
+        harnessState.nativeSandboxProvider = native.provider;
+        const form = [{
+          key: "form", mode: "form" as const, message: "Choose a value",
+          requestedSchema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+        }];
+        const first = new MrtrSuspendedSignal("continuation-a", 1, "operation-a", form);
+        const second = new MrtrSuspendedSignal("continuation-b", 1, "operation-b", form);
+        const executeFirst = vi.fn(async () => { throw first; });
+        const executeSecond = vi.fn(async () => { throw second; });
+        const manager = new MCPClientManager();
+        vi.spyOn(manager, "getServerConfig").mockReturnValue({ url: "https://fixture.test/mcp" });
+        vi.spyOn(manager, "getToolsForAiSdk").mockResolvedValue({
+          echo: { inputSchema: z.object({ value: z.string() }), execute: executeFirst },
+          second: { inputSchema: z.object({ value: z.string() }), execute: executeSecond },
+        });
+        const onEngineError = vi.fn();
+        const turn = hostedTurnOptions({
+          harness: "codex", modelId: "openai/gpt-5-nano", provider: "openai",
+          selectedServers: ["server"], mcpClientManager: manager, onEngineError,
+          harnessSandboxBinding: { sandboxRowId: "sandbox-row-1", sandboxId: "sandbox-1" },
+          persistMode: "caller",
+        });
+        const identity = {
+          turnId: "public-turn", hostId: "host", hostConfigId: "frozen-host", resumeRequestJson: "{}",
+        };
+        const claim = vi.mocked(claimHarnessSessionState);
+        const commit = vi.mocked(commitHarnessSessionState);
+        claim.mockResolvedValueOnce({
+          ok: true, laneId: "lane", stateVersion: 0, state: null, fingerprintChanged: false,
+        });
+        const capture = (signal: MrtrSuspendedSignal) => () => [{
+          continuationId: signal.continuationId, signal,
+          event: {
+            kind: "input_required" as const, version: 1 as const, continuationId: signal.continuationId,
+            serverId: "server", method: "tools/call" as const, round: 1,
+            inputRequests: form, expiresAt: Date.now() + 60_000,
+          },
+        }];
+        await runHarnessTurn({
+          ...turn,
+          harnessApiInput: { ...identity, executionOwnerToken: "lease-0", capture: capture(first) },
+        }, "none");
+        const resume = (owner: string, stateVersion: number, value: string) => {
+          const saved = commit.mock.lastCall?.[0];
+          if (!saved?.apiInputPause) throw new Error("Missing saved form");
+          claim.mockResolvedValueOnce({
+            ok: true, laneId: "lane", stateVersion, fingerprintChanged: false,
+            state: {
+              harnessSessionId: saved.harnessSessionId, computerId: saved.computerId,
+              resumeState: saved.resumeState, awaitingApproval: false,
+            },
+          });
+          const { toolCallId, toolName, serverId } = saved.apiInputPause;
+          return {
+            turnId: identity.turnId, executionOwnerToken: owner, serverId,
+            toolCallId, toolName, input: { value },
+            result: { content: [{ type: "text", text: `Saved ${value} result` }] },
+          };
+        };
+        expect(commit.mock.lastCall?.[0].apiInputPause).toMatchObject({
+          continuationId: first.continuationId, operationId: "operation-a",
+        });
+        const resumeA = resume("lease-1", 1, "request");
+        await runHarnessTurn({
+          ...turn, harnessApiInputResume: resumeA,
+          harnessApiInput: { ...identity, executionOwnerToken: "lease-1", capture: capture(second) },
+        }, "none");
+        const pauseB = commit.mock.lastCall?.[0].apiInputPause;
+        expect(pauseB).toMatchObject({
+          continuationId: second.continuationId, operationId: "operation-b",
+          toolName: "mcp__server__second", executionOwnerToken: "lease-1",
+        });
+        const resumeB = resume("lease-2", 2, "next");
+        expect(resumeB.toolCallId).not.toBe(resumeA.toolCallId);
+        const result = await runHarnessTurn({ ...turn, harnessApiInputResume: resumeB }, "none");
+        expect(onEngineError, native.diagnostics()).not.toHaveBeenCalled();
+        expect(result.messageHistory).toEqual(expect.arrayContaining([
+          expect.objectContaining({ role: "assistant" }),
+        ]));
+        expect(JSON.stringify(result.messageHistory)).toContain("Both operations complete.");
+        expect(executeFirst).toHaveBeenCalledOnce();
+        expect(executeSecond).toHaveBeenCalledOnce();
+        expect(native.spawns()).toBe(1);
+      } finally {
+        await native.close();
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    20_000,
+  );
+
   it.each(["codex", "opencode"] as const)("delivers a completed %s host-call result through the runner without replay", async (harness) => {
     const paused = {
       type: "continue-turn",
