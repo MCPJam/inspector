@@ -10,7 +10,11 @@
  */
 import { createHash } from "node:crypto";
 import { redactForTelemetry } from "@mcpjam/sdk";
-import { probeSerializedSize } from "../../../shared/rpc-log-truncation.js";
+import {
+  RPC_FRAME_LEDGER_ENTRY_KEY,
+  keepRpcEnvelope,
+  probeSerializedSize,
+} from "../../../shared/rpc-log-truncation.js";
 import { enqueueHarnessRpcLog } from "../../utils/harness/harness-rpc-log-sink.js";
 import { logger } from "../../utils/logger.js";
 import { rpcLogBus } from "../rpc-log-bus.js";
@@ -34,6 +38,8 @@ export interface WebClientRecorder {
     scopeId: string;
     direction: "send" | "receive";
     message: unknown;
+    /** The tool call's ledger entry id, on a `tools/call` and its answer. */
+    ledgerEntryId?: string;
   }): void;
   client(identity: WebClientIdentity): void;
 }
@@ -65,6 +71,25 @@ function safeForLog(value: unknown): unknown {
     : redactForTelemetry(value);
 }
 
+/**
+ * A frame as Logs and the shared sink keep it: redacted, an oversized one
+ * cut to its envelope, and tagged with its call's ledger entry id.
+ */
+function frameForLog(message: unknown, ledgerEntryId: string | undefined): unknown {
+  const safe = probeSerializedSize(message, FRAME_LIMIT_BYTES).exceeded
+    ? keepRpcEnvelope(message, { _truncated: true, limitBytes: FRAME_LIMIT_BYTES }, FRAME_LIMIT_BYTES)
+    : redactForTelemetry(message);
+  if (!ledgerEntryId || !safe || typeof safe !== "object" || Array.isArray(safe)) return safe;
+  return { [RPC_FRAME_LEDGER_ENTRY_KEY]: ledgerEntryId, ...safe };
+}
+
+/** The ledger entry id a logged frame carries, if any. */
+export function ledgerEntryIdOfFrame(message: unknown): string | undefined {
+  if (!message || typeof message !== "object") return undefined;
+  const id = (message as Record<string, unknown>)[RPC_FRAME_LEDGER_ENTRY_KEY];
+  return typeof id === "string" ? id : undefined;
+}
+
 function clientName(clientInfo: unknown): string | undefined {
   if (!clientInfo || typeof clientInfo !== "object") return undefined;
   const { name, version } = clientInfo as { name?: unknown; version?: unknown };
@@ -79,8 +104,8 @@ export function createWebClientRecorder() {
     identity: WebClientIdentity & { seenAt: string };
   }> = [];
   return {
-    frame({ connector, scopeId, direction, message }) {
-      const safe = safeForLog(message);
+    frame({ connector, scopeId, direction, message, ledgerEntryId }) {
+      const safe = frameForLog(message, ledgerEntryId);
       const timestamp = new Date().toISOString();
       rpcLogBus.publish({
         serverId: connector.serverId,

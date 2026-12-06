@@ -18,6 +18,7 @@
  * `mountWebConnectorEndpoint`): claude.ai stopped after `initialize` when the
  * app's security, CORS and indexing headers rode along on the answers.
  */
+import { randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
 import {
   WEB_CONNECTOR_PATH_PREFIX,
@@ -441,8 +442,19 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
     const longLived =
       request.method === "GET" ||
       body.messages.some((message) => message.method === "subscriptions/listen");
+    // Each call's ledger id, minted now so its frames carry it from the
+    // first: JSON-RPC ids repeat across requests, these never do.
+    // A call sent is found by itself, its answer by its JSON-RPC id.
+    const entryIds = new Map<unknown, string>();
+    for (const call of body.messages.filter(isToolCall)) {
+      const id = randomUUID();
+      entryIds.set(call, id).set(call.id, id);
+    }
     const frame: Frame = (direction, message) =>
-      observe(() =>
+      observe(() => {
+        const ledgerEntryId = entryIds.get(
+          direction === "send" ? message : answerId(message),
+        );
         recorder.frame({
           connector,
           scopeId: longLived
@@ -450,8 +462,9 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
             : requestScope,
           direction,
           message,
-        }),
-      );
+          ...(ledgerEntryId ? { ledgerEntryId } : {}),
+        });
+      });
     observe(() =>
       recordClient(recorder, connectorId, requestScope, request, body.messages),
     );
@@ -596,6 +609,7 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
         const durableId = durableIds[index];
         const entry = ledger.forwarded({
           ...call,
+          id: entryIds.get(call.jsonrpcId),
           ...(durableId ? { durableId } : {}),
         });
         pending.set(call.jsonrpcId, { entryId: entry.id, durableId });

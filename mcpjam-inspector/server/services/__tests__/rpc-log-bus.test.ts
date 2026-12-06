@@ -252,8 +252,11 @@ describe("rpcLogBus", () => {
     });
 
     const [buffered] = rpcLogBus.getBuffer([serverId], -1);
-    // Not the 20,000 preserved scalars — the whole point of the cap.
+    // Not the 20,000 preserved scalars — the whole point of the cap. Only the
+    // envelope that says which exchange it was.
     expect(messageOf(buffered)).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
       _truncated: true,
       limitBytes: 1024 * 1024,
     });
