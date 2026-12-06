@@ -652,6 +652,11 @@ export type EvalRunDecisionAssemblyInput = {
     complete: boolean;
     nextCursor?: string;
   };
+  /**
+   * The step the run's credit refusal named, for a page that does not hold the
+   * refused trial. The page's own refusal wins when it has one.
+   */
+  creditRecovery?: CreditRecovery;
 };
 
 /**
@@ -781,11 +786,12 @@ function assembleDiagnostics(
   input: EvalRunDecisionAssemblyInput
 ): EvalRunDecisionDiagnostics {
   // Only a credit refusal's step, as `infraNextAction` reads it.
-  const runRecovery = creditRecoveryOfIterations(
-    input.iterations.filter(
-      (iteration) => iteration.infraError?.class === "account_limit"
-    )
-  );
+  const runRecovery =
+    creditRecoveryOfIterations(
+      input.iterations.filter(
+        (iteration) => iteration.infraError?.class === "account_limit"
+      )
+    ) ?? input.creditRecovery;
   const items = input.iterations
     .filter((iteration) => iteration.result !== "passed")
     .map((iteration) => assembleDiagnostic(input, iteration, runRecovery));
