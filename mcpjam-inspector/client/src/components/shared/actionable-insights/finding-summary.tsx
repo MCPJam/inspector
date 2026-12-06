@@ -19,11 +19,13 @@ import {
   findingOffersPrompt,
   findingPromptLabel,
   type FindingPromptContext,
+  SURFACES,
 } from "./finding-prompts";
 import { type FindingEvidenceLocator } from "./finding-evidence";
 import {
   AffectedIterationsList,
   type AffectedIterationRow,
+  unloadedRow,
 } from "./affected-iterations-list";
 import { FindingText } from "./finding-text";
 import {
@@ -47,19 +49,12 @@ export function CopyFindingPrompt({
     <CopyFixPromptButton
       getPrompt={() => buildFindingPrompt(finding, context)}
       title={findingPromptLabel(finding)}
+      label={findingPromptLabel(finding)}
       serverFix={isServerReady(finding)}
     />
   );
 }
 
-const SURFACES: Record<string, string> = {
-  description: "Tool description",
-  input_schema: "Input schema",
-  output_schema: "Output schema",
-  handler: "Tool handler",
-  server_instructions: "Server instructions",
-  capability: "Server capability",
-};
 const OWNERS: Record<string, string> = {
   mcp_server: "MCP server",
   agent_configuration: "Agent / prompt",
@@ -97,7 +92,7 @@ export function findingTargetLabel(finding: ActionableFinding): string | null {
   }
   return finding.actionTarget === "investigate"
     ? null
-    : OWNERS[finding.actionTarget] ?? null;
+    : (OWNERS[finding.actionTarget] ?? null);
 }
 
 export function FindingDetailsContent({
@@ -130,16 +125,7 @@ export function FindingDetailsContent({
     ),
   ];
   const affectedRows: AffectedIterationRow[] = affectedIds.map(
-    (id) =>
-      iterationRows[id] ?? {
-        iterationId: id,
-        caseTitle: "Iteration not loaded on this page",
-        iterationNumber: null,
-        client: null,
-        model: null,
-        result: "unknown",
-        canOpen: false,
-      },
+    (id) => iterationRows[id] ?? unloadedRow(id),
   );
   const judgeCoverage = judgeCoverageLine(provenance);
   const caveat = mechanismCaveat(provenance);

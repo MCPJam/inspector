@@ -402,6 +402,8 @@ export function SingleRunContent({
           <UnifiedFindingsSection
             suiteRunId={String(run._id)}
             iterations={iterations}
+            chains={chains.chains}
+            diagnostics={detail.diagnostics}
             clientLabel={view.pairings?.[0]?.client ?? null}
             fallback={<HeroExplanation view={view} />}
             generation={{
