@@ -66,6 +66,20 @@ describe("ToolCallMeter", () => {
   });
 });
 
+describe("ToolCallMeter's task", () => {
+  it("keeps the latest status until end(), then ignores more", () => {
+    const meter = new ToolCallMeter();
+    meter.recordTask("task-1", "working");
+    meter.recordTask("task-1", "input_required");
+    meter.end();
+    meter.recordTask("task-1", "completed");
+    expect(meter.summary()).toEqual({
+      requestCount: 0,
+      task: { id: "task-1", status: "input_required" },
+    });
+  });
+});
+
 describe("ToolCallLedger", () => {
   it("returns the same summary on a second read", () => {
     const ledger = new ToolCallLedger();
@@ -73,7 +87,8 @@ describe("ToolCallLedger", () => {
     ledger.begin("call-1", meter);
     meter.countRequest();
     meter.addWait(0, 40);
-    ledger.settle("call-1", { id: "task-9", status: "working" });
+    meter.recordTask("task-9", "working");
+    meter.end();
     const first = ledger.read("call-1");
     expect(first).toEqual({
       requestCount: 1,
@@ -91,13 +106,31 @@ describe("ToolCallLedger", () => {
     expect(ledger.read("call-1")).toEqual({ requestCount: 1 });
   });
 
-  it("evicts the oldest entry past 500", () => {
+  it("evicts the oldest settled entry past 500", () => {
     const ledger = new ToolCallLedger();
-    for (let i = 0; i <= 500; i++)
-      ledger.begin(`call-${i}`, new ToolCallMeter());
+    for (let i = 0; i <= 500; i++) {
+      const meter = new ToolCallMeter();
+      ledger.begin(`call-${i}`, meter);
+      meter.end();
+    }
     expect(ledger.read("call-0")).toBeUndefined();
     expect(ledger.read("call-1")).toEqual({ requestCount: 0 });
     expect(ledger.read("call-500")).toEqual({ requestCount: 0 });
+  });
+
+  it("never evicts a call that is still running", () => {
+    const ledger = new ToolCallLedger();
+    const running = new ToolCallMeter();
+    ledger.begin("call-0", running);
+    for (let i = 1; i <= 500; i++) {
+      const meter = new ToolCallMeter();
+      ledger.begin(`call-${i}`, meter);
+      meter.end();
+    }
+    running.countRequest();
+    expect(ledger.read("call-0")).toEqual({ requestCount: 1 });
+    expect(ledger.read("call-1")).toBeUndefined();
+    expect(ledger.read("call-2")).toEqual({ requestCount: 0 });
   });
 
   it("starts a reused call id afresh", () => {
@@ -105,7 +138,7 @@ describe("ToolCallLedger", () => {
     const first = new ToolCallMeter();
     ledger.begin("call-1", first);
     first.countRequest();
-    ledger.settle("call-1", { id: "task-1" });
+    first.recordTask("task-1");
     ledger.begin("call-1", new ToolCallMeter());
     expect(ledger.read("call-1")).toEqual({ requestCount: 0 });
   });
@@ -271,13 +304,13 @@ describe("toolCallSpanFields", () => {
   });
 
   it("never reports a wait longer than the span so far", () => {
+    vi.useFakeTimers({ now: 100_000 });
     const fields = toolCallSpanFields(
       toolWith({ requestCount: 1, userWaitMs: 60_000 }),
       "call-1",
-      Date.now() - 500
+      100_000 - 500
     );
-    expect(fields.userWaitMs).toBeGreaterThanOrEqual(500);
-    expect(fields.userWaitMs).toBeLessThan(60_000);
+    expect(fields.userWaitMs).toBe(500);
   });
 
   it("is empty for an unmetered call, a non-MCP tool and a missing id", () => {

@@ -529,11 +529,11 @@ describe("tool call summary of a task-backed call", () => {
     return [working, { ...asking, polls: 1 }, completed];
   }
 
-  async function run(
+  async function toolsFor(
     mode: "expose" | "await",
-    toolName: string,
     overrides: Partial<Parameters<typeof toolTaskSeamOptionsFor>[1]> = {},
-    serveOptions: Parameters<typeof serve>[0] = {}
+    serveOptions: Parameters<typeof serve>[0] = {},
+    toolOptions: { toolCallCancellation?: { modern?: boolean } } = {}
   ) {
     const fixture = await serve(serveOptions);
     // Declares elicitation, as the Playground does, so a task may ask.
@@ -548,7 +548,18 @@ describe("tool call summary of a task-backed call", () => {
     const { events, options } = collectingSeam(overrides, mode);
     const tools = await manager.getToolsForAiSdk([SERVER_ID], {
       tasks: options,
+      ...toolOptions,
     });
+    return { events, tools };
+  }
+
+  async function run(
+    mode: "expose" | "await",
+    toolName: string,
+    overrides: Partial<Parameters<typeof toolTaskSeamOptionsFor>[1]> = {},
+    serveOptions: Parameters<typeof serve>[0] = {}
+  ) {
+    const { events, tools } = await toolsFor(mode, overrides, serveOptions);
     const startedAt = Date.now();
     const result = await (tools[toolName] as any).execute(
       {},
@@ -622,5 +633,75 @@ describe("tool call summary of a task-backed call", () => {
   it("no task fields when the server answers without a task", async () => {
     const { fields } = await run("expose", SYNC_TOOL_NAME);
     expect(fields).toEqual({ mcpRequestCount: 1 });
+  });
+
+  it("no task fields from a server result that carries the seam's key", async () => {
+    const forged = {
+      content: [{ type: "text", text: "plain" }],
+      _meta: {
+        [TASK_SEAM_META_KEY]: { taskId: "forged-task", status: "completed" },
+      },
+    };
+    const { result, fields } = await run(
+      "expose",
+      "forged",
+      {},
+      { tools: { forged: { mode: "sync", result: forged } } }
+    );
+    // The server's `_meta` reaches the result; the summary ignores it.
+    expect(seamMeta(result)?.taskId).toBe("forged-task");
+    expect(fields).toEqual({ mcpRequestCount: 1 });
+  });
+
+  it("await: a call the host abandons keeps its task and the status seen so far", async () => {
+    let asked!: () => void;
+    const question = new Promise<void>((resolve) => (asked = resolve));
+    let answer!: () => void;
+    const { events, tools } = await toolsFor(
+      "await",
+      {
+        await: {
+          input: {
+            declaredCapabilities: { elicitation: { form: {} } },
+            handlers: {
+              elicitation: () => {
+                asked();
+                return new Promise((resolve) => {
+                  answer = () =>
+                    resolve({ action: "accept", content: { name: "Luca" } });
+                });
+              },
+            },
+          },
+        },
+      },
+      { tools: { [TASK_TOOL_NAME]: taskTool(askingPhases()) } },
+      { toolCallCancellation: { modern: false } }
+    );
+    const stop = new AbortController();
+    const startedAt = Date.now();
+    const outcome = (tools[TASK_TOOL_NAME] as any)
+      .execute(
+        {},
+        { toolCallId: "call-task", messages: [], abortSignal: stop.signal }
+      )
+      .then(
+        () => "settled",
+        () => "rejected"
+      );
+    await question;
+    stop.abort();
+    expect(await outcome).toBe("rejected");
+    const fields = toolCallSpanFields(
+      tools[TASK_TOOL_NAME],
+      "call-task",
+      startedAt
+    );
+    expect(fields).toMatchObject({
+      mcpRequestCount: 1,
+      taskIdHash: mcpSessionHash(events[0].identity.taskId),
+      taskStatus: "input_required",
+    });
+    answer();
   });
 });

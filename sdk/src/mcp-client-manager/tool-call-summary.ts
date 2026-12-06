@@ -9,10 +9,7 @@
 import type { McpCallSpanFields } from "@mcpjam/evaluators/internal/eval-reporting-types";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { mcpSessionHash } from "./mcp-call-target.js";
-import {
-  readToolTaskSeamMeta,
-  type ToolTaskSeamOptions,
-} from "./tool-task-seam.js";
+import type { ToolTaskSeamOptions } from "./tool-task-seam.js";
 
 export interface ToolCallSummary {
   requestCount: number;
@@ -43,19 +40,25 @@ function isTaskStatus(status: string | undefined): status is TaskStatus {
   return status !== undefined && TASK_STATUSES.has(status);
 }
 
-/** Entries kept per manager; the oldest goes first. */
+/** Ended calls kept per manager, oldest first out; a running call stays. */
 const LEDGER_CAP = 500;
 
 /** The counts for one tool call. After `end()` it ignores further input. */
 export class ToolCallMeter {
   private requestCount = 0;
   private readonly waits: Array<[number, number]> = [];
+  private task: ToolCallSummary["task"];
   /** Closers for open waits and open requests, run by `end()`. */
   private readonly open = new Set<() => void>();
   private ended = false;
 
   countRequest(): void {
     if (!this.ended) this.requestCount += 1;
+  }
+
+  /** The task the seam created, then each status its drive reads. */
+  recordTask(id: string, status?: string): void {
+    if (!this.ended) this.task = { id, ...(status ? { status } : {}) };
   }
 
   /** Overlapping waits count once. */
@@ -113,8 +116,10 @@ export class ToolCallMeter {
     this.ended = true;
   }
 
-  summary(): Omit<ToolCallSummary, "task"> {
-    if (this.waits.length === 0) return { requestCount: this.requestCount };
+  summary(): ToolCallSummary {
+    const task = this.task ? { task: this.task } : {};
+    if (this.waits.length === 0)
+      return { requestCount: this.requestCount, ...task };
     const sorted = [...this.waits].sort((a, b) => a[0] - b[0]);
     let total = 0;
     let [start, end] = sorted[0]!;
@@ -127,7 +132,7 @@ export class ToolCallMeter {
       }
     }
     total += end - start;
-    return { requestCount: this.requestCount, userWaitMs: total };
+    return { requestCount: this.requestCount, userWaitMs: total, ...task };
   }
 }
 
@@ -201,35 +206,28 @@ export class OpenToolRequests implements QuestionObserver {
   }
 }
 
-type LedgerEntry = { meter: ToolCallMeter; task?: ToolCallSummary["task"] };
-
 /** One manager's summaries by tool call id. Reads never delete. */
 export class ToolCallLedger {
-  private readonly entries = new Map<string, LedgerEntry>();
+  private readonly meters = new Map<string, ToolCallMeter>();
 
   begin(toolCallId: string, meter: ToolCallMeter): void {
-    this.entries.delete(toolCallId);
-    this.entries.set(toolCallId, { meter });
-    for (const oldest of this.entries.keys()) {
-      if (this.entries.size <= LEDGER_CAP) break;
-      this.entries.delete(oldest);
+    this.meters.delete(toolCallId);
+    this.meters.set(toolCallId, meter);
+    // Only ended calls go: a running call's span has not read it yet.
+    let excess = this.meters.size - LEDGER_CAP;
+    for (const [id, entry] of this.meters) {
+      if (excess <= 0) break;
+      if (!entry.isEnded) continue;
+      this.meters.delete(id);
+      excess -= 1;
     }
-  }
-
-  settle(toolCallId: string, task?: ToolCallSummary["task"]): void {
-    const entry = this.entries.get(toolCallId);
-    if (entry && task) entry.task = task;
   }
 
   /** Read while the call runs, a span gets the requests and waits so far. */
   read(toolCallId: string | undefined): ToolCallSummary | undefined {
-    const entry =
-      toolCallId === undefined ? undefined : this.entries.get(toolCallId);
-    if (!entry) return undefined;
-    return {
-      ...entry.meter.summary(),
-      ...(entry.task ? { task: entry.task } : {}),
-    };
+    return toolCallId === undefined
+      ? undefined
+      : this.meters.get(toolCallId)?.summary();
   }
 }
 
@@ -251,42 +249,57 @@ export async function runMeteredToolCall(
 ): Promise<CallToolResult> {
   const meter = new ToolCallMeter();
   if (ctx.toolCallId !== undefined) ctx.ledger.begin(ctx.toolCallId, meter);
-  let task: ToolCallSummary["task"];
   try {
-    const result = await run(
-      meter,
-      ctx.tasks && meterTaskInput(ctx.tasks, meter)
-    );
-    const seam = readToolTaskSeamMeta(result);
-    task = seam ? { id: seam.taskId, status: seam.status } : undefined;
-    return result;
+    return await run(meter, ctx.tasks && meterToolTasks(ctx.tasks, meter));
   } finally {
     meter.end();
-    if (ctx.toolCallId !== undefined) ctx.ledger.settle(ctx.toolCallId, task);
   }
 }
 
-/** Times an awaited task's questions as the call's user wait. */
-export function meterTaskInput(
+/**
+ * Records the task as the seam creates it and as its drive reads it, never
+ * from the result, whose `_meta` a server can write. Times an awaited task's
+ * questions as the call's user wait.
+ */
+export function meterToolTasks(
   tasks: ToolTaskSeamOptions,
   meter: ToolCallMeter
 ): ToolTaskSeamOptions {
   const input = tasks.await?.input;
   const elicitation = input?.handlers.elicitation;
-  if (!input || !elicitation) return tasks;
+  const onState = tasks.await?.onState;
   return {
     ...tasks,
-    await: {
-      ...tasks.await,
-      input: {
-        ...input,
-        handlers: {
-          ...input.handlers,
-          elicitation: (params, ctx) =>
-            meter.timeWait(() => elicitation(params, ctx), ctx.signal),
-        },
-      },
+    onTaskCreated: (event) => {
+      meter.recordTask(event.identity.taskId, event.status);
+      return tasks.onTaskCreated(event);
     },
+    ...(tasks.mode === "await"
+      ? {
+          await: {
+            ...tasks.await,
+            onState: (snapshot) => {
+              meter.recordTask(snapshot.identity.taskId, snapshot.status);
+              onState?.(snapshot);
+            },
+            ...(input && elicitation
+              ? {
+                  input: {
+                    ...input,
+                    handlers: {
+                      ...input.handlers,
+                      elicitation: (params, ctx) =>
+                        meter.timeWait(
+                          () => elicitation(params, ctx),
+                          ctx.signal
+                        ),
+                    },
+                  },
+                }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
 
