@@ -24,7 +24,7 @@ vi.mock("convex/react", () => ({
 function cell(
   verdict: SwarmSessionVerdict | undefined,
   outcome: SwarmMatrixCellOutcome = "succeeded",
-  hasTranscript = false,
+  errorCode?: string,
 ) {
   render(
     <SwarmHostCell
@@ -32,7 +32,7 @@ function cell(
       sessionIndex={0}
       outcome={outcome}
       verdict={verdict}
-      hasTranscript={hasTranscript}
+      errorCode={errorCode}
       selected={false}
       onSelect={() => {}}
     />,
@@ -58,8 +58,7 @@ describe("SwarmHostCell status", () => {
         goalScore: { status: "completed", passed: true },
       }),
     );
-    expect(el).toHaveTextContent("Goal passed");
-    expect(el).not.toHaveTextContent("Ran");
+    expect(el).toHaveTextContent("Finished · Goal met");
   });
 
   it("says the goal failed on a session that broke after the judge failed it", () => {
@@ -70,15 +69,14 @@ describe("SwarmHostCell status", () => {
     });
     expect(verdict.lifecycle).toBe("broke");
     const el = cell(verdict, "failed");
-    expect(el).toHaveTextContent("Goal failed");
-    expect(el).not.toHaveTextContent("Broke");
+    expect(el).toHaveTextContent("Execution failed · Goal not met");
   });
 
   it.each([
-    ["broke", { status: "failed" }],
-    ["limited", { status: "rate_limited" }],
-    ["withdrawn", { status: "failed", errorCode: "canceled" }],
-  ] as const)("says a %s session did not run", (lifecycle, attempt) => {
+    ["broke", { status: "failed" }, "Execution failed"],
+    ["limited", { status: "rate_limited" }, "Rate limited"],
+    ["withdrawn", { status: "failed", errorCode: "canceled" }, "Canceled"],
+  ] as const)("labels an ungraded %s session", (lifecycle, attempt, status) => {
     const verdict = deriveSwarmSessionVerdict({
       ...unrubricked,
       hasTranscript: false,
@@ -86,7 +84,9 @@ describe("SwarmHostCell status", () => {
       goalScore: null,
     });
     expect(verdict.lifecycle).toBe(lifecycle);
-    expect(cell(verdict, "failed")).toHaveTextContent("Did not run");
+    expect(
+      cell(verdict, attempt.status, "errorCode" in attempt ? attempt.errorCode : undefined),
+    ).toHaveTextContent(`${status} · Not graded`);
   });
 
   it("does not say a session withdrawn mid-conversation did not run", () => {
@@ -96,9 +96,9 @@ describe("SwarmHostCell status", () => {
       goalScore: null,
     });
     expect(verdict.lifecycle).toBe("withdrawn");
-    const el = cell(verdict, "failed", true);
-    expect(el).toHaveTextContent("Not established");
-    expect(el).not.toHaveTextContent("Did not run");
+    expect(cell(verdict, "failed", "canceled")).toHaveTextContent(
+      "Canceled · Not graded",
+    );
   });
 
   it("does not say a session that broke partway through did not run", () => {
@@ -140,21 +140,12 @@ describe("SwarmHostCell status", () => {
   });
 
   it("falls back to the execution outcome without a verdict", () => {
-    expect(cell(undefined, "rate_limited")).toHaveTextContent("Did not run");
+    expect(cell(undefined, "rate_limited")).toHaveTextContent("Rate limited · Not graded");
   });
 
-  it("says a verdictless session that broke with no transcript did not run", () => {
-    expect(cell(undefined, "failed")).toHaveTextContent("Did not run");
+  it("labels a failed execution before a verdict is available", () => {
+    expect(cell(undefined, "failed")).toHaveTextContent("Execution failed · Not graded");
   });
-
-  it.each(["failed", "rate_limited"] as const)(
-    "does not say a verdictless %s session with a transcript did not run",
-    (outcome) => {
-      const el = cell(undefined, outcome, true);
-      expect(el).toHaveTextContent("Broke");
-      expect(el).not.toHaveTextContent("Did not run");
-    },
-  );
 });
 
 describe("SwarmSessionsMatrix transcript evidence", () => {
@@ -204,14 +195,13 @@ describe("SwarmSessionsMatrix transcript evidence", () => {
 
     const el = screen.getByTestId("swarm-host-cell");
     expect(el).toHaveAttribute("data-outcome", "failed");
-    expect(el).toHaveTextContent("Broke");
-    expect(el).not.toHaveTextContent("Did not run");
+    expect(el).toHaveTextContent("Execution failed · Not graded");
   });
 });
 
 describe("SwarmHostCell evaluator count", () => {
   const noFraction = (el: HTMLElement) => {
-    expect(el).toHaveTextContent("Goal passed");
+    expect(el).toHaveTextContent("Finished · Goal met");
     expect(el).not.toHaveTextContent(/evaluators|\d+\/\d+/);
   };
 

@@ -5,9 +5,8 @@ import { SWARM_INSUFFICIENT_CREDITS_COPY } from "@/lib/credit-limit-copy";
  * Running step of the New swarm create flow.
  *
  * One row per launched goal, one column per client. Each cell is the persona
- * avatar plus a status line (`Running: {goal}` / `Run completed: …`). Cell
- * state prefers the live SSE stream so the grid updates before Convex session
- * rows land.
+ * avatar, goal, and attempt status. The live stream supplies updates until
+ * Convex records the terminal attempt.
  *
  * Click a session chip to watch its live stream in the right pane
  * (`SwarmLiveStreamPane` — same Trace / Chat / Raw surface as Personas).
@@ -21,7 +20,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { Clock3 } from "lucide-react";
-import { sessionStatusPresentation } from "./swarm-verdict-presentation";
+import {
+  isCanceledSwarmAttempt,
+  sessionStatusPresentation,
+} from "./swarm-verdict-presentation";
 import { toast } from "@/lib/toast";
 import { isCreditExhaustion } from "@/shared/credit-exhaustion";
 import {
@@ -90,7 +92,7 @@ export type SwarmLaunchedRun = {
   avatarShape?: number;
   avatarPalette?: number;
   label: string;
-  /** Goal name shown on each cell (`Running: {goal}`). Falls back to `label`. */
+  /** Goal name shown on each cell. Falls back to `label`. */
   goalLabel?: string;
 };
 
@@ -134,6 +136,7 @@ type CellView = {
   outcome: SwarmMatrixCellOutcome | "queued";
   headline: string;
   verdict?: JourneySessionRow["verdict"];
+  errorCode?: string | null;
 };
 
 type SessionSlot = {
@@ -456,10 +459,11 @@ export function slotView(args: {
   liveStatus?: SwarmCellLiveStatus;
   session: JourneySessionRow | null;
   attempt?: SwarmAttemptOutcome | null;
+  liveErrorCode?: string;
   runStatus: string;
   goal: string;
 }): CellView {
-  const { liveStatus, session, attempt, runStatus, goal } = args;
+  const { liveStatus, session, attempt, liveErrorCode, runStatus, goal } = args;
   const outcome = resolveSwarmCellOutcome({
     liveStatus,
     session,
@@ -471,6 +475,7 @@ export function slotView(args: {
       outcome === "pending" && runStatus === "running" ? "queued" : outcome,
     headline: goal.trim() || "session",
     verdict: session?.verdict,
+    errorCode: attempt?.errorCode ?? liveErrorCode,
   };
 }
 
@@ -551,6 +556,7 @@ function collectSessionSlots(args: {
         liveStatus: live,
         session,
         attempt,
+        liveErrorCode: fromEnvelope?.errorCode,
         runStatus: snap.status,
         goal,
       }),
@@ -879,6 +885,13 @@ export function NewSwarmRunningStep({
   const cancellationRequested =
     runs.some((run) => stoppedRunIds.includes(run.runId)) ||
     Object.values(snapshots).some((run) => run?.cancelRequested);
+  const canceledAttempts = Object.values(snapshots).reduce(
+    (count, run) =>
+      count +
+      run.attempts.filter((attempt) => isCanceledSwarmAttempt(attempt.errorCode))
+        .length,
+    0,
+  );
   const uncanceledSnapshots = Object.entries(snapshots).filter(
     ([runId, run]) => !run.cancelRequested && !stoppedRunIds.includes(runId),
   );
@@ -1342,6 +1355,13 @@ export function NewSwarmRunningStep({
                   launch the swarm again to include it.
                 </p>
               ) : null}
+              {canceledAttempts > 0 && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {canceledAttempts === 1
+                    ? "1 attempt canceled."
+                    : `${canceledAttempts} attempts canceled.`}
+                </p>
+              )}
               {providerRateLimit ? (
                 <div
                   className="mb-2 rounded-md border border-warning bg-warning/20 px-3 py-2 text-sm text-warning-foreground"
@@ -1660,6 +1680,7 @@ export function NewSwarmRunningStep({
                                     sessionStatusPresentation(
                                       slot.view.outcome,
                                       slot.view.verdict,
+                                      slot.view.errorCode,
                                     );
                                   return (
                                     <button

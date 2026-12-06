@@ -1,5 +1,12 @@
 import { swarmVerdictLabel, swarmVerdictValueLabel } from "@mcpjam/sdk/contract";
-import { Check, CircleAlert, Clock3, Loader2, TimerOff } from "lucide-react";
+import {
+  Check,
+  CircleAlert,
+  Clock3,
+  Loader2,
+  OctagonX,
+  TimerOff,
+} from "lucide-react";
 import {
   PREDICATE_KIND_LABELS,
   isKnownPredicateKind,
@@ -28,7 +35,7 @@ const lifecycleOutcome = {
   ran: "succeeded",
   broke: "failed",
   limited: "rate_limited",
-  withdrawn: "canceled",
+  withdrawn: "stopped",
 } as const satisfies Record<SwarmSessionLifecycle, string>;
 
 const executionDisplay = {
@@ -37,21 +44,32 @@ const executionDisplay = {
   succeeded: { label: "Finished", Icon: Check },
   failed: { label: "Execution failed", Icon: CircleAlert },
   rate_limited: { label: "Rate limited", Icon: TimerOff },
-  canceled: { label: "Canceled", Icon: TimerOff },
+  canceled: { label: "Canceled", Icon: OctagonX },
+  stopped: { label: "Stopped", Icon: OctagonX },
 };
 
+export function isCanceledSwarmAttempt(errorCode?: string | null) {
+  return errorCode === "canceled";
+}
+
 export function sessionStatusPresentation(
-  outcome: Exclude<keyof typeof executionDisplay, "canceled"> | "queued",
+  outcome: Exclude<keyof typeof executionDisplay, "canceled" | "stopped"> | "queued",
   verdict?: SwarmSessionVerdict,
+  errorCode?: string | null,
 ) {
   const execution =
-    verdict?.lifecycle === "withdrawn"
+    isCanceledSwarmAttempt(errorCode)
       ? "canceled"
-      : outcome === "queued"
-        ? "pending"
-        : outcome;
+      : !errorCode && verdict?.lifecycle === "withdrawn"
+        ? "stopped"
+        : outcome === "queued"
+          ? "pending"
+          : outcome;
   const { label, Icon } = executionDisplay[execution];
   if (execution === "pending" || execution === "running") return { label, Icon };
+  if (execution === "canceled") {
+    return { label: `${label} · Not graded`, Icon };
+  }
   let grade = "Not graded";
   if (verdict?.verdict === "passed") grade = "Goal met";
   else if (verdict?.verdict === "failed") grade = "Goal not met";
@@ -61,7 +79,7 @@ export function sessionStatusPresentation(
   ) {
     grade = "Grading failed";
   } else if (verdict?.reason === "gradingUnavailable") {
-    grade = "Evidence unavailable";
+    grade = "Grading unavailable";
   } else if (verdict?.verdict === "inconclusive") {
     grade = "Inconclusive";
   } else if (

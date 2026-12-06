@@ -601,6 +601,29 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     );
   });
 
+  it("labels a canceled attempt before a session verdict exists", () => {
+    render(
+      <SwarmLiveStreamPane
+        selection={{
+          targetKey: "environment:env-1",
+          hostId: "host-1",
+          sessionIndex: 0,
+          chatSessionId: "canceled-session",
+        }}
+        stream={streamState as never}
+        convexSession={null}
+        attempt={{ status: "failed", errorCode: "canceled" }}
+        fallbackTrace={null}
+        runStatus="failed"
+        onOpenCompleted={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("swarm-live-pane")).toHaveTextContent(
+      "Canceled · Not graded",
+    );
+    expect(screen.queryByTestId("swarm-live-pane-failure")).toBeNull();
+  });
+
   it("does not reassure with Done when a completed attempt saved an empty transcript", () => {
     persistedState.trace = { traceVersion: 1, messages: [] };
     render(
