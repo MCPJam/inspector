@@ -11,8 +11,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
-import { CI_OWNED_REASON_COPY } from "@/lib/evals/is-ci-owned-suite";
 import { cn } from "@/lib/utils";
+import { SuiteOwnershipInfoButton } from "./suite-ownership-info";
 
 /** Run, disabled with its reason as a tooltip while the suite cannot run. */
 export function SuiteRunButton({
@@ -116,12 +116,7 @@ export function SuitePageHeader({
       <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
         {review}
         {ciLocked ? (
-          <span
-            className="text-xs text-muted-foreground"
-            data-testid="suite-detail-ci-owned"
-          >
-            {CI_OWNED_REASON_COPY}
-          </span>
+          <SuiteOwnershipInfoButton />
         ) : null}
         {ciLocked && onDuplicate ? (
           <Button
