@@ -3810,10 +3810,15 @@ export class MCPClientManager {
           config,
           wrapped
         );
+        const admissionWaitMs = config.admissionWaitMs ?? 0;
         await this.awaitWithAbort(
           client.connect(wrapped, {
             signal,
-            timeout: Math.min(timeout, HTTP_CONNECT_TIMEOUT),
+            // Keep the Streamable HTTP probe cap on server time; an
+            // admission queue can hold its initialize request before sending.
+            timeout:
+              Math.min(timeout - admissionWaitMs, HTTP_CONNECT_TIMEOUT) +
+              admissionWaitMs,
           }),
           signal
         );

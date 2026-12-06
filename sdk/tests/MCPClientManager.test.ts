@@ -679,6 +679,35 @@ describe("MCPClientManager", () => {
   });
 
 
+  it("lets a Streamable HTTP handshake outwait the normal connect cap when queued", async () => {
+    const server = await startMockStreamableHttpServer();
+    const manager = new MCPClientManager();
+    try {
+      await manager.connectToServer("queued-http", {
+        url: server.url,
+        mcpProtocolVersion: "2025-06-18",
+        disableSseFallback: true,
+        timeout: 1000,
+        admissionWaitMs: 3500,
+        baseFetch: async (input, init) => {
+          if (
+            typeof init?.body === "string" &&
+            JSON.parse(init.body).method === "initialize"
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, 3200));
+            init.signal?.throwIfAborted();
+          }
+          return fetch(input, init);
+        },
+      });
+      expect(manager.getConnectionStatus("queued-http")).toBe("connected");
+    } finally {
+      await manager.disconnectAllServers();
+      server.server.closeAllConnections();
+      await server.stop();
+    }
+  }, 10_000);
+
   describe("error handling", () => {
     let manager: MCPClientManager;
 
