@@ -82,8 +82,9 @@ function clientWith(routes: Routes) {
     requests.push({ key: key + url.search, body });
     if (key === "GET /api/v1/projects") return Response.json({ items: [PROJECT] });
     if (key in routes) {
-      const answer = routes[key];
-      return Response.json(typeof answer === "function" ? (answer as (b: unknown) => unknown)(body) : answer);
+      const route = routes[key];
+      const answer = typeof route === "function" ? (route as (b: unknown) => unknown)(body) : route;
+      return answer instanceof Response ? answer : Response.json(answer);
     }
     throw new Error(`unexpected ${key}`);
   });
@@ -350,6 +351,37 @@ describe("submit_climb_round", () => {
     });
     expect(await fail(run(operation, { ...input, kind: "baseline", aim: undefined }, busy.client))).toContain("still running");
     expect(launched).toEqual([]);
+  });
+
+  it("cancels the round's run when the platform refuses the round, says when it cannot, and keeps it when no answer came", async () => {
+    const refusal = (status: number) => () =>
+      Response.json(
+        { code: "VALIDATION_ERROR", message: "The runs this climb compares rounds with were deleted.", details: { code: "CLIMB_RUNS_DELETED" } },
+        { status }
+      );
+    const answeredWith = (status: number, cancel: unknown = { id: "run-8", status: "cancelled" }) => {
+      const { launched, operation } = launcher();
+      const { client, requests } = clientWith({
+        ...baseRoutes(),
+        [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
+        [`POST ${BASE}/climbs/climb-1/rounds`]: refusal(status),
+        [`POST ${BASE}/eval-runs/run-8/cancel`]: cancel,
+      });
+      return { launched, cancels: () => requests.filter((r) => r.key === `POST ${BASE}/eval-runs/run-8/cancel`).length, go: () => run(operation, input, client) };
+    };
+
+    const refused = answeredWith(400);
+    expect(await fail(refused.go())).toContain("were deleted");
+    expect(refused.launched).toHaveLength(1);
+    expect(refused.cancels()).toBe(1);
+
+    const stuck = answeredWith(400, () => Response.json({ code: "INTERNAL", message: "down" }, { status: 500 }));
+    expect(await fail(stuck.go())).toMatch(/were deleted\. Its run run-8 could not be cancelled and is still running/);
+
+    const unanswered = answeredWith(503);
+    await unanswered.go().catch(() => undefined);
+    expect(unanswered.launched).toHaveLength(1);
+    expect(unanswered.cancels()).toBe(0);
   });
 
   it("runs a baseline round without an aim", async () => {

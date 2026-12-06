@@ -15,6 +15,7 @@ import {
   resolveSavedServer,
   toSelectedProjectInfo,
 } from "./operation-support.js";
+import { PlatformApiError } from "./errors.js";
 import { noPermalink } from "./permalinks.js";
 import { operationInputError } from "./resource-selectors.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
@@ -346,26 +347,39 @@ export function createSubmitClimbRoundOperation(
         { project: project.id, suite: climb.suiteId, ...knobs, ...(accounts ? { accounts } : {}), ...target },
         context
       );
-      if (!started.runId) {
+      const runId = started.runId;
+      if (!runId) {
         throw operationInputError("The suite's run did not start, so no round was registered. Try again.");
       }
-      const submitted = await client.submitClimbRound(
-        {
-          projectId: project.id,
-          climbId: climb.id,
-          mockServerId: mock.id,
-          mockVersion: version,
-          runId: started.runId,
-          kind,
-          aimKey: input.aim,
-          summary: input.summary,
-        },
-        { signal }
-      );
+      const submitted = await client
+        .submitClimbRound(
+          {
+            projectId: project.id,
+            climbId: climb.id,
+            mockServerId: mock.id,
+            mockVersion: version,
+            runId,
+            kind,
+            aimKey: input.aim,
+            summary: input.summary,
+          },
+          { signal }
+        )
+        .catch(async (error: unknown) => {
+          // The platform refused the round, so its run would go on unrecorded at
+          // full cost. A failure without an answer may have registered it: keep that run.
+          if (!(error instanceof PlatformApiError) || error.status < 400 || error.status >= 500) throw error;
+          const cancelled = await client.cancelEvalRun({ projectId: project.id, runId }, { signal }).then(
+            () => true,
+            () => false
+          );
+          if (cancelled) throw error;
+          throw operationInputError(`${error.message} Its run ${runId} could not be cancelled and is still running: cancel it with cancel_eval_run.`);
+        });
       return {
         climb: climb.id,
         round: submitted.number,
-        runId: started.runId,
+        runId,
         mock: { id: mock.id, name: mock.name },
         version,
         project: toSelectedProjectInfo(project),
