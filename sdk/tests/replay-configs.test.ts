@@ -1,9 +1,9 @@
-const reportEvalResultsMocks = vi.hoisted(() => ({
-  reportEvalResults: vi.fn(),
+const { submitEvalReport } = vi.hoisted(() => ({
+  submitEvalReport: vi.fn(),
 }));
 
 vi.mock("../src/report-eval-results.js", () => ({
-  reportEvalResults: reportEvalResultsMocks.reportEvalResults,
+  submitEvalReport,
 }));
 
 import { EvalSuite } from "../src/EvalSuite";
@@ -56,8 +56,8 @@ function createReplayAwareAgent() {
 
 describe("server replay config auto-save wiring", () => {
   beforeEach(() => {
-    reportEvalResultsMocks.reportEvalResults.mockReset();
-    reportEvalResultsMocks.reportEvalResults.mockResolvedValue({
+    submitEvalReport.mockReset();
+    submitEvalReport.mockResolvedValue({
       suiteId: "suite",
       runId: "run",
       status: "completed",
@@ -105,7 +105,7 @@ describe("server replay config auto-save wiring", () => {
       },
     });
 
-    expect(reportEvalResultsMocks.reportEvalResults).toHaveBeenCalledWith(
+    expect(submitEvalReport).toHaveBeenCalledWith(
       expect.objectContaining({
         serverReplayConfigs: [
           {
@@ -140,8 +140,8 @@ describe("server replay config auto-save wiring", () => {
       },
     });
 
-    expect(reportEvalResultsMocks.reportEvalResults).toHaveBeenCalledTimes(1);
-    expect(reportEvalResultsMocks.reportEvalResults).toHaveBeenCalledWith(
+    expect(submitEvalReport).toHaveBeenCalledTimes(1);
+    expect(submitEvalReport).toHaveBeenCalledWith(
       expect.objectContaining({
         serverReplayConfigs: [
           {
@@ -172,7 +172,7 @@ describe("server replay config auto-save wiring", () => {
       },
     });
 
-    expect(reportEvalResultsMocks.reportEvalResults).toHaveBeenCalledWith(
+    expect(submitEvalReport).toHaveBeenCalledWith(
       expect.objectContaining({
         serverReplayConfigs: [
           {

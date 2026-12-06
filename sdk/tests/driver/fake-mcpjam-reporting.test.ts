@@ -33,6 +33,41 @@ describe("reporting against the fake MCPJam backend", () => {
     await mcpjam.close();
   });
 
+  describe.each([
+    ["reportEvalResults", reportEvalResults],
+    ["reportEvalResultsSafely", reportEvalResultsSafely],
+  ] as const)("%s", (_name, report) => {
+    it("sends no HTTP requests when reporting is disabled, even in strict mode", async () => {
+      const output = await report({
+        ...target(),
+        suiteName: "local calculator",
+        results: RESULTS,
+        enabled: false,
+        strict: true,
+      });
+
+      expect(mcpjam.calls).toMatchObject({ reports: [], other: [] });
+      expect(output).toBeNull();
+    });
+
+    it.each([{}, { enabled: true }] as const)(
+      "uploads results with reporting options %j",
+      async (options) => {
+        const output = await report({
+          ...target(),
+          suiteName: "calculator",
+          results: RESULTS,
+          ...options,
+        });
+
+        expect(output).toMatchObject({ runId: "run_1", summary: MIXED_SUMMARY });
+        expect(mcpjam.calls.reports).toMatchObject([
+          { path: "report", status: 200, body: { results: RESULTS } },
+        ]);
+      }
+    );
+  });
+
   it("files a one-shot report and answers with a summary of what it got", async () => {
     const output = await reportEvalResults({
       ...target(),
