@@ -416,16 +416,16 @@ describe("Starting a climb", () => {
     render(<ClimbPage climbId="c1" projectId="p1" />);
     const start = within(screen.getByRole("region", { name: "Start the climb" }));
     const prompt =
-      "Run climb c1 in project p1 with the climb-an-mcp-server skill: make a mock of Acme server, run the baseline round, then one change a round.";
+      "Run climb c1 in project p1 with the climb-an-mcp-server skill: make a new mock of Acme server for this climb, run the baseline round, then one change a round.";
     expect(start.getByText(prompt)).toBeTruthy();
     expect(
       start.getByText(
-        "mcpjam cloud mocks create --project p1 --name 'Acme server (mock)' --server srv1 --definition '{}'",
+        "mcpjam cloud mocks create --project p1 --name 'Acme server (climb c1)' --server srv1 --definition '{}'",
       ),
     ).toBeTruthy();
     expect(
       start.getByText(
-        "mcpjam cloud climbs round --project p1 --climb c1 --mock 'Acme server (mock)' --summary 'No change, to measure noise' --baseline",
+        "mcpjam cloud climbs round --project p1 --climb c1 --mock 'Acme server (climb c1)' --summary 'No change, to measure noise' --baseline",
       ),
     ).toBeTruthy();
     expect(

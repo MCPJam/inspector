@@ -790,6 +790,80 @@ describe("PlatformApiClient", () => {
     expect((error as PlatformApiError).code).toBe("RATE_LIMITED");
     expect((error as PlatformApiError).status).toBe(429);
     expect((error as PlatformApiError).retryAfter).toBe(12);
+    // Twelve seconds is longer than one call waits out, so it was sent once.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a 429 with a short Retry-After", () => {
+    const limited = () =>
+      jsonResponse(
+        { code: "RATE_LIMITED", message: "Slow down" },
+        { status: 429, headers: { "retry-after": "0" } }
+      );
+
+    it("sends the same request again after the wait", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(limited())
+        .mockResolvedValueOnce(jsonResponse({ id: "prj_1", name: "Alpha" }));
+
+      const created = await makeClient(fetchMock).createProject(
+        { body: { name: "Alpha" } },
+        { idempotencyKey: "key_1" }
+      );
+
+      expect(created).toEqual({ id: "prj_1", name: "Alpha" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const first = requestOf(fetchMock, 0);
+      const second = requestOf(fetchMock, 1);
+      expect(second.url.href).toBe(first.url.href);
+      expect(second.init.method).toBe("POST");
+      expect(second.init.body).toBe(first.init.body);
+      expect(
+        (second.init.headers as Record<string, string>)["idempotency-key"]
+      ).toBe("key_1");
+    });
+
+    it("throws the refusal once its retries run out", async () => {
+      const fetchMock = vi.fn(async () => limited());
+
+      const error = await makeClient(fetchMock)
+        .getMe()
+        .catch((caught: unknown) => caught);
+
+      expect((error as PlatformApiError).code).toBe("RATE_LIMITED");
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it("is thrown at once when the client turns retries off", async () => {
+      const fetchMock = vi.fn(async () => limited());
+
+      const error = await makeClient(fetchMock, { rateLimitRetries: 0 })
+        .getMe()
+        .catch((caught: unknown) => caught);
+
+      expect((error as PlatformApiError).code).toBe("RATE_LIMITED");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops waiting when the caller aborts", async () => {
+      const fetchMock = vi.fn(async () =>
+        jsonResponse(
+          { code: "RATE_LIMITED", message: "Slow down" },
+          { status: 429, headers: { "retry-after": "5" } }
+        )
+      );
+      const controller = new AbortController();
+      const reason = new Error("stopped");
+      const pending = makeClient(fetchMock)
+        .getMe({ signal: controller.signal })
+        .catch((caught: unknown) => caught);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      controller.abort(reason);
+
+      expect(await pending).toBe(reason);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("derives UNAUTHORIZED from a bare 401 with a non-JSON body", async () => {

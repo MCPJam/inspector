@@ -30,9 +30,11 @@ export function ClimbStart({
   serverName?: string;
 }) {
   const headingId = useId();
-  const mock = shellWord(`${serverName ?? "Server"} (mock)`);
+  // A mock of its own: a second climb on a mock an earlier one changed took
+  // that change as its baseline.
+  const mock = shellWord(`${serverName ?? "Server"} (climb ${climbId.slice(-6)})`);
   const project = shellWord(projectId);
-  const prompt = `Run climb ${climbId} in project ${projectId} with the climb-an-mcp-server skill: make a mock of ${serverName ?? "its server"}, run the baseline round, then one change a round.`;
+  const prompt = `Run climb ${climbId} in project ${projectId} with the climb-an-mcp-server skill: make a new mock of ${serverName ?? "its server"} for this climb, run the baseline round, then one change a round.`;
   const makeMock = `mcpjam cloud mocks create --project ${project} --name ${mock} --server ${shellWord(serverId)} --definition '{}'`;
   const runBaseline = `mcpjam cloud climbs round --project ${project} --climb ${shellWord(climbId)} --mock ${mock} --summary 'No change, to measure noise' --baseline`;
 
@@ -52,9 +54,9 @@ export function ClimbStart({
         >
           climb-an-mcp-server skill
         </a>
-        . It makes a mock of {serverName ?? "the server"}, runs the suite once
-        on the unchanged mock as the baseline round, then tries one change a
-        round.
+        . It makes a new mock of {serverName ?? "the server"} for this climb,
+        runs the suite once on the unchanged mock as the baseline round, then
+        tries one change a round.
       </p>
       <CopyableCodeBlock
         code={prompt}
@@ -63,8 +65,8 @@ export function ClimbStart({
       />
       <p className="text-sm text-muted-foreground">
         Or start it from your terminal with the MCPJam CLI. The first command
-        makes the mock. The second runs the suite once on it, which uses
-        credits like any eval run.
+        makes this climb's mock. The second runs the suite once on it, which
+        uses credits like any eval run.
       </p>
       <CopyableCodeBlock
         code={makeMock}

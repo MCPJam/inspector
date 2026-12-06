@@ -43,6 +43,11 @@ import type {
   ModelSelection,
 } from "../host-config/model-selection.js";
 import { PlatformApiError } from "./errors.js";
+import {
+  DEFAULT_RATE_LIMIT_RETRIES,
+  rateLimitRetryDelayMs,
+  waitUnlessAborted,
+} from "./rate-limit-retry.js";
 import { asciiJson, clientDeclarationHeaders } from "./client-declaration.js";
 import { readSdkVersion } from "../sdk-version.js";
 import type {
@@ -242,6 +247,11 @@ export interface PlatformApiClientOptions {
   fetch?: typeof fetch;
   /** Per-request timeout. */
   timeoutMs?: number;
+  /**
+   * Times a request the API refused with 429 and a short Retry-After is sent
+   * again after that wait (`rate-limit-retry.ts`). Defaults to 2; 0 never does.
+   */
+  rateLimitRetries?: number;
   /**
    * A token naming the calling PROGRAM, prefixed onto this client's own
    * `mcpjam-sdk/<version>` rather than replacing it — see
@@ -731,6 +741,7 @@ export class PlatformApiClient extends ExportDestinationClient {
   private readonly getAuth: () => string | Promise<string>;
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly rateLimitRetries: number;
   private readonly userAgent?: string;
   private readonly extraHeaders?: Record<string, string>;
   /**
@@ -768,6 +779,10 @@ export class PlatformApiClient extends ExportDestinationClient {
     // client instance, which throws "Illegal invocation" in Workers/browsers.
     this.fetchFn = options.fetch ?? fetch.bind(globalThis);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.rateLimitRetries = Math.max(
+      0,
+      options.rateLimitRetries ?? DEFAULT_RATE_LIMIT_RETRIES
+    );
     this.userAgent = isBrowserPage()
       ? options.userAgent
       : options.userAgent
@@ -6733,6 +6748,29 @@ export class PlatformApiClient extends ExportDestinationClient {
       headers["idempotency-key"] = options.idempotencyKey;
     }
 
+    for (let retriesLeft = this.rateLimitRetries; ; retriesLeft -= 1) {
+      try {
+        return await this.send<T>(method, url, path, headers, init, options);
+      } catch (error) {
+        const waitMs =
+          error instanceof PlatformApiError
+            ? rateLimitRetryDelayMs(error, retriesLeft)
+            : undefined;
+        if (waitMs === undefined) throw error;
+        await waitUnlessAborted(waitMs, options?.signal);
+      }
+    }
+  }
+
+  /** One try at a request `request` built: send it, read it, map a refusal. */
+  private async send<T>(
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+    url: URL,
+    path: string,
+    headers: Record<string, string>,
+    init: { body?: unknown; onStatus?: (status: number) => void },
+    options?: RequestOptions
+  ): Promise<T> {
     const controller = new AbortController();
     const externalSignal = options?.signal;
     const onExternalAbort = () => controller.abort(externalSignal?.reason);

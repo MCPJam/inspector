@@ -99,3 +99,22 @@ test("get prints a climb from before they were recorded without them", async () 
   assert.equal("runContext" in printed.climb, false);
   assert.deepEqual(printed.rounds, [{ ...older, decidedBy: "rule" }]);
 });
+
+test("get waits out the per-key burst limit rather than failing", async () => {
+  // `climbs round` makes about twenty calls, more than the burst of ten a key gets.
+  const read = { climb: CLIMB, baseline: {}, rounds: [KEPT] };
+  let refused = 0;
+  globalThis.fetch = (async (target: unknown) => {
+    const url = new URL(String(target));
+    if (url.pathname.endsWith("/projects")) return Response.json({ items: [PROJECT] });
+    if (refused === 0) {
+      refused += 1;
+      const body = { code: "RATE_LIMITED", message: "API key rate limit exceeded. Slow down and retry." };
+      return Response.json(body, { status: 429, headers: { "Retry-After": "0" } });
+    }
+    return Response.json(read);
+  }) as typeof fetch;
+  const printed = await getClimb();
+  assert.equal(refused, 1);
+  assert.deepEqual(printed.rounds, [KEPT]);
+});

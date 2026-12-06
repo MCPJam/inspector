@@ -21,6 +21,12 @@ import { addProjectOption, bindOperation, parseIntegerOption, type PlatformOptio
 
 type Options = PlatformOptions & { project?: string };
 const KINDS = ["pass_rate", "goal", "tokens", "tool_calls"] as const;
+/**
+ * A round reads the climb, its baseline run and the mock, then starts an eval
+ * run: about twenty calls, past the burst a key gets, so some wait out the
+ * rate limit. The 30s probe default timed out where `eval run` has 120s.
+ */
+const ROUND_TIMEOUT_MS = 120_000;
 
 /** `kind` or `finding:<findingId>`, one per --target. A finding needs its ID. */
 export function parseClimbTarget(value: string) {
@@ -108,6 +114,7 @@ export function registerClimbsCommands(cloud: Command): void {
       aim: options.aim,
       version: parseIntegerOption(options.mockVersion, "--mock-version", { min: 1 }),
       kind: options.baseline ? ("baseline" as const) : ("change" as const),
-    })
+    }),
+    { defaultTimeoutMs: ROUND_TIMEOUT_MS }
   );
 }
