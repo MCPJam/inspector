@@ -23,6 +23,11 @@ import {
 } from "./climb-format";
 import { ClimbDecisionDialog, type Decision } from "./ClimbDecisionDialog";
 
+/** "Baseline round" for round 0, which changes nothing, else its number. */
+export function roundName(round: Round): string {
+  return round.kind === "baseline" ? "Baseline round" : `Round ${round.number}`;
+}
+
 export function RoundVerdict({ round }: { round: Round }) {
   if (round.status === "running") {
     return (
@@ -32,6 +37,8 @@ export function RoundVerdict({ round }: { round: Round }) {
     );
   }
   if (round.status === "failed") return <Badge variant="destructive">Failed</Badge>;
+  // A settled baseline round is the starting point, with no verdict of its own.
+  if (round.kind === "baseline") return <Badge variant="outline">Recorded</Badge>;
   const verdict = round.verdict ?? "not_decided";
   return (
     <Badge variant={verdict === "kept" ? "default" : "outline"}>
@@ -65,7 +72,7 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
     <section className="flex min-w-0 flex-col gap-4" aria-label={`Round ${round.number}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs text-muted-foreground">Round {round.number}</p>
+          <p className="text-xs text-muted-foreground">{roundName(round)}</p>
           <h2 className="text-lg font-semibold leading-snug">{round.summary}</h2>
         </div>
         <div className="flex items-center gap-2">
@@ -123,8 +130,9 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
           <TableHeader>
             <TableRow>
               <TableHead>Target</TableHead>
-              <TableHead>Before</TableHead>
-              <TableHead>After</TableHead>
+              {/* A baseline round compares the unchanged mock with the real server's run. */}
+              <TableHead>{round.kind === "baseline" ? "Real server" : "Before"}</TableHead>
+              <TableHead>{round.kind === "baseline" ? "Unchanged mock" : "After"}</TableHead>
               <TableHead>Move</TableHead>
             </TableRow>
           </TableHeader>

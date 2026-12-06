@@ -233,7 +233,7 @@ describe("ClimbPage", () => {
 
   it("shows each target's own noise, and the next step without a round", () => {
     const { unmount } = render(<ClimbPage climbId="c1" projectId="p1" />);
-    expect(screen.getByText("Baseline on the mock")).toBeTruthy();
+    expect(screen.getByText("Baseline round")).toBeTruthy();
     const targets = within(screen.getByRole("region", { name: "Climb for" }));
     expect(targets.getByText("Noise: 2 iterations")).toBeTruthy();
     expect(targets.getByText("Noise: 1 iteration")).toBeTruthy();
@@ -449,6 +449,48 @@ describe("Starting a climb", () => {
     render(<ClimbPage climbId="c1" projectId="p1" />);
     expect(screen.getByText("No rounds ran")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Start the climb" })).toBeNull();
+  });
+
+  it("lists the baseline round as soon as its run starts, with its status, run and moves", () => {
+    const baselineRound = {
+      ...detail.rounds[0]!,
+      summary: "No change, to measure noise",
+      status: "running" as const,
+      reasons: [],
+    };
+    data["climbs:get"] = { ...detail, rounds: [baselineRound] };
+    const view = render(<ClimbPage climbId="c1" projectId="p1" />);
+    const list = within(screen.getByRole("list", { name: "Rounds" }));
+    expect(list.getByText("Baseline round")).toBeTruthy();
+    expect(list.getByText("Running")).toBeTruthy();
+    expect(
+      list.getByText(
+        "Change rounds show here once their run starts. They start after the baseline round settles.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the run" })).toBeTruthy();
+    view.unmount();
+
+    // Settled, it is the starting point: no verdict, and its moves compare the
+    // unchanged mock with the real server.
+    const settled = {
+      ...baselineRound,
+      status: "settled" as const,
+      reasons: ["baseline_recorded"],
+      moves: [
+        { key: "pass_rate", before: 75, after: 74, beforeTotal: 90, afterTotal: 90, change: "same" as const },
+      ],
+    };
+    data["climbs:get"] = { ...detail, climb: { ...climb, state: "stopped" }, rounds: [settled] };
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    const stopped = within(screen.getByRole("list", { name: "Rounds" }));
+    expect(stopped.getByText("Recorded")).toBeTruthy();
+    expect(
+      stopped.getByText("This climb was stopped after its baseline round, so no change rounds will run."),
+    ).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "Real server" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "Unchanged mock" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
   });
 });
 

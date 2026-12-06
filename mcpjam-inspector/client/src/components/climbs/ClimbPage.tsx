@@ -18,7 +18,7 @@ import {
   targetNoise,
 } from "./climb-format";
 import { STATE_WORD } from "./ClimbList";
-import { RoundDetail, RoundVerdict } from "./ClimbRound";
+import { RoundDetail, RoundVerdict, roundName } from "./ClimbRound";
 import { ClimbStart } from "./ClimbStart";
 
 export function ClimbPage({
@@ -45,8 +45,10 @@ export function ClimbPage({
   const { climb, baseline, rounds } = detail;
   const changes = rounds.filter((r) => r.kind === "change");
   const baselineRound = rounds.find((r) => r.kind === "baseline");
+  // The baseline round is listed as soon as its run starts, like any round.
+  const listed = baselineRound ? [baselineRound, ...changes] : changes;
   const selected =
-    changes.find((r) => r.number === picked) ?? changes[changes.length - 1];
+    listed.find((r) => r.number === picked) ?? listed[listed.length - 1];
   const server = servers?.find((s) => s._id === climb.serverId)?.name;
   const baselinePath = runPath(climb.suiteId, climb.baselineRunId);
   const best = bestSoFar(climb, rounds);
@@ -142,20 +144,10 @@ export function ClimbPage({
           serverId={climb.serverId}
           serverName={server}
         />
-      ) : changes.length === 0 ? (
-        <EmptyState
-          icon={Mountain}
-          className="py-8"
-          title="No rounds yet"
-          description="An agent adds a round. It shows here once its run starts."
-        />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
           <ol className="flex flex-col gap-1" aria-label="Rounds">
-            <li className="rounded-md border border-dashed p-3 text-sm">
-              <span className="font-medium">Baseline on the mock</span>
-            </li>
-            {changes.map((r) => (
+            {listed.map((r) => (
               <li key={r._id}>
                 <button
                   type="button"
@@ -164,7 +156,7 @@ export function ClimbPage({
                   className="flex w-full flex-col gap-1 rounded-md border p-3 text-left aria-[current=true]:bg-accent"
                 >
                   <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    Round {r.number}
+                    {roundName(r)}
                     <RoundVerdict round={r} />
                   </span>
                   <span className="text-sm">{r.summary}</span>
@@ -176,6 +168,13 @@ export function ClimbPage({
                 </button>
               </li>
             ))}
+            {changes.length === 0 ? (
+              <li className="p-3 text-sm text-muted-foreground">
+                {climb.state === "stopped"
+                  ? "This climb was stopped after its baseline round, so no change rounds will run."
+                  : "Change rounds show here once their run starts. They start after the baseline round settles."}
+              </li>
+            ) : null}
           </ol>
           {selected ? <RoundDetail climb={climb} round={selected} /> : null}
         </div>
