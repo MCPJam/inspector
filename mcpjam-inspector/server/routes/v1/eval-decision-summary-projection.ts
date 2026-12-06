@@ -27,6 +27,7 @@
 
 import {
   assembleEvalRunDecisionSummary,
+  type CreditRecovery,
   type EvalRunDecisionSummary,
 } from "@mcpjam/sdk/contract";
 
@@ -79,11 +80,13 @@ export function buildEvalRunDecisionSummaryResponse(input: {
     typeof assembleEvalRunDecisionSummary
   >[0]["iterations"];
   page: { complete: boolean; nextCursor?: string };
+  creditRecovery?: CreditRecovery;
 }): EvalRunDecisionSummary {
   return assembleEvalRunDecisionSummary({
     projectId: input.projectId,
     run: input.run,
     iterations: input.iterations,
     page: input.page,
+    ...(input.creditRecovery ? { creditRecovery: input.creditRecovery } : {}),
   });
 }
