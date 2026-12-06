@@ -2546,12 +2546,18 @@ async function keyedLaunchLookup(
   }
 }
 
-/** The part of a run read that a resume's launch cap needs. */
-const sourceRunSelectionQuery = makeFunctionReference<
+/** The part of a run read that a resume's source check needs. */
+const sourceRunSuiteQuery = makeFunctionReference<
   "query",
   { runId: string },
-  { suiteId?: unknown; resumeSelection?: unknown } | null
+  { suiteId?: unknown } | null
 >("testSuites:getTestSuiteRun");
+
+const sourceRunResumeSelectionQuery = makeFunctionReference<
+  "query",
+  { runId: string },
+  unknown
+>("testSuites:getTestSuiteRunResumeSelection");
 
 /**
  * The unfinished case ids of the run a resume names, read with the caller's
@@ -2565,9 +2571,9 @@ async function readResumeSourceCaseIds(
   runId: string,
   suiteId: string,
 ): Promise<string[] | undefined> {
-  let sourceRun: { suiteId?: unknown; resumeSelection?: unknown } | null;
+  let sourceRun: { suiteId?: unknown } | null;
   try {
-    sourceRun = await client.query(sourceRunSelectionQuery, { runId });
+    sourceRun = await client.query(sourceRunSuiteQuery, { runId });
   } catch (error) {
     const translated = translateConvexReadError(error, {
       scope: "evals.resume",
@@ -2578,7 +2584,26 @@ async function readResumeSourceCaseIds(
   if (!sourceRun || String(sourceRun.suiteId) !== suiteId) {
     throw resumeSourceNotFoundError();
   }
-  return parseResumeSelection(sourceRun.resumeSelection)?.caseIds;
+  let selection: unknown;
+  try {
+    selection = await client.query(sourceRunResumeSelectionQuery, { runId });
+  } catch (error) {
+    // The launch fails rather than going ahead uncapped: without the
+    // selection the cap cannot count the resume's cases. On a huge run this
+    // read can exceed Convex's read limit and fail on every retry, so the
+    // message names a way to launch that does not need it.
+    const translated = translateConvexReadError(error, {
+      scope: "evals.resume",
+    });
+    throw translated.status === 502
+      ? new WebRouteError(
+          502,
+          ErrorCode.SERVER_UNREACHABLE,
+          "Could not read which cases this resume would run, so it was not started. Try again; if it keeps failing, start a run with caseIds for the cases you need.",
+        )
+      : translated;
+  }
+  return parseResumeSelection(selection)?.caseIds;
 }
 
 /** The start refused a replay because its key no longer names the looked-up run. */

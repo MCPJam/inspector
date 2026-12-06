@@ -45,6 +45,8 @@ import {
  */
 import { createHash, randomUUID } from "node:crypto";
 import { Hono } from "hono";
+import type { ConvexHttpClient } from "convex/browser";
+import { makeFunctionReference } from "convex/server";
 import type { Context } from "hono";
 import { z } from "zod";
 import {
@@ -1675,6 +1677,35 @@ export async function fetchSuiteRunServerSelection(
 type RunDoc = Record<string, any>;
 type IterationDoc = Record<string, any>;
 
+const runResumeSelectionQuery = makeFunctionReference<
+  "query",
+  { runId: string },
+  unknown
+>("testSuites:getTestSuiteRunResumeSelection");
+
+/**
+ * The resume selection of a run the caller has already read, or undefined
+ * when there is none or the read fails. It has its own query because it reads
+ * every selected case and can exceed Convex's read limit on a huge run, and
+ * that failure should omit this field while the run still returns.
+ */
+async function readRunResumeSelection(
+  convex: ConvexHttpClient,
+  runId: string,
+): Promise<ReturnType<typeof parseResumeSelection>> {
+  try {
+    return parseResumeSelection(
+      await convex.query(runResumeSelectionQuery, { runId }),
+    );
+  } catch (error) {
+    logger.warn("[v1.evals] run resume selection unavailable", {
+      scope: "v1.evals",
+      detail: redactForLog(error),
+    });
+    return undefined;
+  }
+}
+
 /** A run in the path's project, read with the caller's token. */
 async function readSourceRun(
   convexAuthToken: string,
@@ -2044,11 +2075,6 @@ function toRunDto(run: RunDoc) {
     // without walking iterations. Re-parsed, not forwarded raw: a stored value
     // that is malformed or carries an off-origin URL is dropped, never emitted.
     ...creditRecoveryProjection(run.creditRecovery),
-    // The exact cases a resume of this terminal run would launch, so a
-    // preview of "what the resume reruns" is the backend's own selection.
-    ...(parseResumeSelection(run.resumeSelection)
-      ? { resumeSelection: parseResumeSelection(run.resumeSelection) }
-      : {}),
     ...(typeof run.effectiveModelId === "string"
       ? { effectiveModelId: run.effectiveModelId }
       : {}),
@@ -5836,15 +5862,21 @@ evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
   // to load it — including an authorization refusal for a caller who can see
   // the run but not its insights — omits the field rather than failing the
   // read: the run itself is the resource here.
-  const insights = await loadInsightsEnvelope("v1.evals", () =>
-    convex.query("serverQuality:getEvalRunInsightsEnvelope" as any, {
-      suiteRunId: runId,
-    }),
-  );
+  const [insights, resumeSelection] = await Promise.all([
+    loadInsightsEnvelope("v1.evals", () =>
+      convex.query("serverQuality:getEvalRunInsightsEnvelope" as any, {
+        suiteRunId: runId,
+      }),
+    ),
+    readRunResumeSelection(convex, runId),
+  ]);
 
   return v1Resource(c, {
     ...toRunDto(run!),
     ...(insights ? { insights } : {}),
+    // DETAIL only. The exact cases a resume of this terminal run would launch,
+    // so a preview of "what the resume reruns" is the backend's own selection.
+    ...(resumeSelection ? { resumeSelection } : {}),
     // DETAIL only, like `insights` — a suite's run list stays compact. Always
     // present, so a caller can read `judges.goalCompletion.status` without
     // first proving the field exists; `null` there means never requested.
