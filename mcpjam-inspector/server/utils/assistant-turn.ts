@@ -284,6 +284,8 @@ export interface RunAssistantTurnOptions
    *  out. */
   skillPlan?: MCPJamHandlerOptions["skillPlan"];
   harnessApiApproval?: MCPJamHandlerOptions["harnessApiApproval"];
+  harnessApiInput?: MCPJamHandlerOptions["harnessApiInput"];
+  harnessApiInputResume?: MCPJamHandlerOptions["harnessApiInputResume"];
   /**
    * The disposable box this session already owns (B-isolation phase 6).
    * Pass-through to `runHarnessTurn`: present ⇒ the harness runs on THAT box
@@ -543,8 +545,9 @@ function buildHandlerOptions(
     ...(opts.hostId ? { hostId: opts.hostId } : {}),
     ...harnessSkillOptions(opts),
     ...(opts.webClientRun ? { webClientRun: opts.webClientRun } : {}),
-    // A bound box belongs to this attempt.
-    ...(opts.harnessApiApproval ? { harnessApiApproval: opts.harnessApiApproval } : {}),
+    harnessApiApproval: opts.harnessApiApproval,
+    harnessApiInput: opts.harnessApiInput,
+    harnessApiInputResume: opts.harnessApiInputResume,
     ...(opts.harnessSandboxBinding
       ? { harnessSandboxBinding: opts.harnessSandboxBinding }
       : {}),

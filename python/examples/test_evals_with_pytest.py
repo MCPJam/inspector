@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from typing import Any
 
 import pytest
 
@@ -37,11 +36,10 @@ def runner() -> Iterator[sync_api.HostRunner]:
     manager.disconnect_all_servers()
 
 
-def asks(prompt: str) -> Any:
-    def execute(executor: sync_api.HostExecutor, _context: Any) -> None:
-        executor.run(prompt)
-
-    return execute
+def use_a_tool(executor: sync_api.HostExecutor, _context: object) -> None:
+    result = executor.run("Use one of your tools and tell me the result.")
+    if not result.get_tool_calls():
+        raise AssertionError("Expected the model to call at least one tool.")
 
 
 suite = sync_api.EvalSuite({"name": "server smoke"})
@@ -51,7 +49,7 @@ suite.add(
         {
             "id": "c_q3Zr8LwVb2xNc5TjKp0Ha",
             "name": "uses a tool when asked to",
-            "execute": asks("Use one of your tools and tell me the result."),
+            "execute": use_a_tool,
             "evaluators": {"mode": "extend", "list": [mcpjam.assertion({"type": "noToolErrors"})]},
         }
     )

@@ -924,9 +924,21 @@ describe("a local turn on a runtime login", () => {
     login.install.mockResolvedValueOnce(issued);
     const first = await prepareLocalHarnessTurn(turnArgs());
     if (!first.ok) throw new Error(first.message);
+    const binding = { manager: new MCPClientManager({}), serverIds: ["selected"], turnId: "original-turn" };
+    const firstPlane = await first.prepared.bindMcpPlane(binding);
+    const request = () => fetch(`${firstPlane.strategy.baseUrl}/selected`, {
+      headers: { "X-MCPJam-Proxy-Token": firstPlane.strategy.token },
+    });
     expect(first.prepared.park({ generation: "gen-1", pendingApprovalIds: ["approval-1"] })).not.toBeNull();
+    expect((await request()).status).toBe(403);
     const adopted = await prepareLocalHarnessTurn({ ...turnArgs(), approvalContinuation: { generation: "gen-1", approvalIds: ["approval-1"] } } as never);
     if (!adopted.ok) throw new Error(adopted.message);
+    expect(adopted.prepared.sandbox).toBe(first.prepared.sandbox);
+    expect(adopted.prepared.sandbox.forbidNewProcesses).toHaveBeenCalledOnce();
+    const resumedPlane = await adopted.prepared.bindMcpPlane({ ...binding, turnId: "approval-turn" });
+    expect(resumedPlane.strategy.baseUrl === firstPlane.strategy.baseUrl).toBe(true);
+    expect(resumedPlane.strategy.token === firstPlane.strategy.token).toBe(true);
+    expect((await request()).status).toBe(405);
     expect(adopted.prepared.auth).toEqual(first.prepared.auth);
     expect([login.install.mock.calls.length, login.clear.mock.calls.length]).toEqual([1, 0]);
     expect(startLoopbackModelBroker).not.toHaveBeenCalled();
