@@ -60,6 +60,7 @@ import type {
 import { EvaluateRunCompare } from "./evaluate-run-compare";
 import { ReviewView } from "../review/review-view";
 import { RunPageTabs } from "../review/run-page-tabs";
+import { ClimbFromRunAction } from "../climbs/ClimbFromRunButton";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { resolveHostLogo } from "@/lib/host-logo";
@@ -174,6 +175,11 @@ export function EvaluateRunPage({
 }) {
   const reviewTab =
     useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
+  // A climb starts from a completed run, so a finished run offers one here,
+  // not only at the end of its review.
+  const climbFromRun =
+    useFeatureFlagEnabled("climbs-enabled") === true &&
+    run.status === "completed";
   const [comparing, setComparing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const runActionsTrigger = useRef<HTMLButtonElement>(null);
@@ -341,6 +347,15 @@ export function EvaluateRunPage({
                   <Play className="size-3.5" aria-hidden />
                   Run again
                 </Button>
+              ) : null}
+              {climbFromRun ? (
+                <ClimbFromRunAction
+                  projectId={
+                    (run.projectId ?? launchReview?.projectId) || undefined
+                  }
+                  runId={run._id}
+                  serverNames={run.configSnapshot?.environment?.servers}
+                />
               ) : null}
               {(onShareReport ||
                 headerActions?.onImprove ||

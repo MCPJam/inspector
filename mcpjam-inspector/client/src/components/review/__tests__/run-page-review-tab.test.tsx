@@ -14,6 +14,8 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("../review-view", () => ({
   ReviewView: ({ runId }: { runId: string }) => <div>review of {runId}</div>,
 }));
+// Every flag is on here, climbs too, and the climb button reads Convex.
+vi.mock("../../climbs/ClimbFromRunButton", () => ({ ClimbFromRunAction: () => null }));
 
 const run = {
   _id: "run-1",
