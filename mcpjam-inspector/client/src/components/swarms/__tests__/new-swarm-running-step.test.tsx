@@ -179,7 +179,6 @@ import { toast } from "@/lib/toast";
 import { SwarmLiveStreamPane } from "../journey-run-results";
 import {
   NewSwarmRunningStep,
-  swarmCellHeadline,
   swarmRunGoalLabel,
   swarmRunningTitle,
 } from "../new-swarm-running-step";
@@ -296,10 +295,10 @@ describe("NewSwarmRunningStep — session stream pane", () => {
       },
     ];
     const [chip, ungradedChip] = await renderPaneAndSelectSession();
-    expect(chip).toHaveTextContent("Run completed: Refund a charge");
-    expect(chip).toHaveTextContent("Goal failed");
-    expect(chip).toHaveAccessibleName(/Watch .* session 1\. Goal failed/);
-    expect(ungradedChip).not.toHaveTextContent("Goal failed");
+    expect(chip).toHaveTextContent("Refund a charge");
+    expect(chip).toHaveTextContent("Finished · Goal not met");
+    expect(chip).toHaveAccessibleName(/Watch .* session 1\. Finished · Goal not met/);
+    expect(ungradedChip).not.toHaveTextContent("Goal not met");
   });
 
   it("subscribes only to the selected run in a ten-run wave", async () => {
@@ -376,7 +375,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
 
     await screen.findByTestId("new-swarm-running-step");
     expect(screen.getByTestId("new-swarm-running-title")).toHaveTextContent(
-      "Swarm running 0 of 2 sessions",
+      "Swarm running",
     );
     expect(
       screen.getByTestId("new-swarm-running-open-findings"),
@@ -391,7 +390,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
       "aria-valuenow",
       "0",
     );
-    expect(screen.getByText("0%")).toBeInTheDocument();
+    expect(screen.getByText("0 of 2 attempts finished · 0%")).toBeInTheDocument();
     expect(
       screen.queryByText(/select multiple environments/i),
     ).not.toBeInTheDocument();
@@ -405,7 +404,8 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     ).toHaveLength(3);
     const chips = await screen.findAllByTestId("new-swarm-running-session");
     expect(chips).toHaveLength(2);
-    expect(chips[0]).toHaveTextContent("Running: Refund a charge");
+    expect(chips[0]).toHaveTextContent("Refund a charge");
+    expect(chips[0]).toHaveTextContent("Running");
   });
 
   it("drops wizard chrome on the run-detail page", async () => {
@@ -576,6 +576,31 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     expect(screen.getByTestId("swarm-live-pane")).toHaveTextContent("May not have run.");
   });
 
+  it("describes a recorded unavailable app view without inferring a reload", () => {
+    render(
+      <SwarmLiveStreamPane
+        selection={{
+          targetKey: "environment:env-1",
+          hostId: "host-1",
+          sessionIndex: 0,
+          chatSessionId: "unavailable-view",
+        }}
+        stream={streamState as never}
+        convexSession={null}
+        attempt={{ status: "failed", errorMessage: "Error: View is unavailable" }}
+        fallbackTrace={null}
+        runStatus="failed"
+        onOpenCompleted={vi.fn()}
+      />,
+    );
+    const error = screen.getByTestId("swarm-live-pane-failure");
+    expect(error).toHaveTextContent("App view unavailable");
+    expect(error).toHaveTextContent("could no longer access the MCP App view");
+    expect(screen.getByTestId("swarm-live-pane")).toHaveTextContent(
+      "Execution failed · Not graded",
+    );
+  });
+
   it("does not reassure with Done when a completed attempt saved an empty transcript", () => {
     persistedState.trace = { traceVersion: 1, messages: [] };
     render(
@@ -605,7 +630,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
       screen.getByTestId("swarm-live-pane")
     ).toHaveTextContent("No transcript recorded");
     expect(screen.getByTestId("swarm-live-pane")).toHaveTextContent(
-      "No conversation"
+      "Finished · Not graded"
     );
     expect(screen.getByTestId("swarm-live-pane")).not.toHaveTextContent("Done");
   });
@@ -1191,7 +1216,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
 
     await screen.findByTestId("new-swarm-running-step");
     expect(screen.getByTestId("new-swarm-running-title")).toHaveTextContent(
-      "Swarm finished 2 of 2 sessions",
+      "Swarm finished",
     );
     // One primary, and no second button that looks equal to it.
     expect(
@@ -1383,99 +1408,22 @@ describe("NewSwarmRunningStep — session stream pane", () => {
 });
 
 describe("NewSwarmRunningStep — frame copy", () => {
-  it("does not claim evaluators passed when only execution completed", () => {
-    expect(
-      swarmCellHeadline({
-        outcome: "succeeded",
-        primary: "done",
-        goal: "Export board",
-      }),
-    ).toBe("Run completed: Export board");
-    expect(
-      swarmCellHeadline({
-        outcome: "succeeded",
-        primary: "0/0 pass",
-        goal: "Export board",
-      }),
-    ).toBe("Run completed: Export board");
-  });
-  it("titles the wave the way the running and finished frames do", () => {
-    expect(
-      swarmRunningTitle({
-        allTerminal: false,
-        succeeded: 0,
-        rateLimited: 0,
-        done: 0,
-        total: 30,
-      }),
-    ).toBe("Swarm running 0 of 30 sessions");
-    expect(
-      swarmRunningTitle({
-        allTerminal: true,
-        succeeded: 30,
-        rateLimited: 0,
-        done: 30,
-        total: 30,
-      }),
-    ).toBe("Swarm finished 30 of 30 sessions");
-    expect(
-      swarmRunningTitle({
-        allTerminal: true,
-        succeeded: 0,
-        rateLimited: 0,
-        done: 15,
-        total: 15,
-      }),
-    ).toBe("Swarm failed 0 of 15 sessions");
-    // A wave this viewer stopped is not a failure.
-    expect(
-      swarmRunningTitle({
-        allTerminal: true,
-        succeeded: 0,
-        rateLimited: 0,
-        done: 15,
-        total: 15,
-        stopped: true,
-      }),
-    ).toBe("Swarm stopped 0 of 15 sessions");
-    // Still running means still running, whatever was clicked.
-    expect(
-      swarmRunningTitle({
-        allTerminal: false,
-        succeeded: 0,
-        rateLimited: 0,
-        done: 3,
-        total: 15,
-        stopped: true,
-      }),
-    ).toBe("Swarm running 3 of 15 sessions");
+  it("shows the wave state independently of the attempt count", () => {
+    expect(swarmRunningTitle({ allTerminal: false, succeeded: 0, rateLimited: 0 }))
+      .toBe("Swarm running");
+    expect(swarmRunningTitle({ allTerminal: true, succeeded: 30, rateLimited: 0 }))
+      .toBe("Swarm finished");
+    expect(swarmRunningTitle({ allTerminal: true, succeeded: 0, rateLimited: 15 }))
+      .toBe("Swarm could not run");
+    expect(swarmRunningTitle({ allTerminal: true, succeeded: 0, rateLimited: 0 }))
+      .toBe("Swarm failed");
+    expect(swarmRunningTitle({ allTerminal: true, succeeded: 0, rateLimited: 0, stopped: true }))
+      .toBe("Swarm stopped");
   });
 
-  it("leads each cell with the goal, not a score chip", () => {
-    expect(swarmRunGoalLabel({ label: "Ada · Refund a charge" })).toBe(
-      "Refund a charge",
-    );
-    expect(
-      swarmCellHeadline({
-        outcome: "running",
-        primary: "running",
-        goal: "Refund a charge",
-      }),
-    ).toBe("Running: Refund a charge");
-    expect(
-      swarmCellHeadline({
-        outcome: "succeeded",
-        primary: "3/3 pass",
-        goal: "Refund a charge",
-      }),
-    ).toBe("Run completed: All evaluators passed");
-    expect(
-      swarmCellHeadline({
-        outcome: "rate_limited",
-        primary: "2/3 pass",
-        goal: "Refund a charge",
-      }),
-    ).toBe("Run completed: Goal completion had mixed results");
+  it("keeps the goal name in the cell", () => {
+    expect(swarmRunGoalLabel({ label: "Ada · Refund a charge" }))
+      .toBe("Refund a charge");
   });
 });
 

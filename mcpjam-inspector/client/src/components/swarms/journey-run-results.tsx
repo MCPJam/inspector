@@ -16,6 +16,7 @@ import {
   type SessionGoalScore,
 } from "@/lib/swarm-api";
 import { TraceViewer } from "@/components/evals/trace-viewer";
+import { sessionStatusPresentation } from "./swarm-verdict-presentation";
 import {
   TraceViewModeTabs,
   type TraceViewMode,
@@ -109,6 +110,25 @@ export function resolveSwarmCellOutcome(args: {
   // while every one of them had been refused by the provider.
   if (attempt && TERMINAL_ATTEMPT_STATUSES.has(attempt.status)) {
     return attempt.status as SwarmMatrixCellOutcome;
+  }
+  if (
+    liveStatus === "succeeded" ||
+    liveStatus === "failed" ||
+    liveStatus === "rate_limited"
+  ) {
+    return liveStatus;
+  }
+  // A historical row may have a settled session but no execution-plane row.
+  // Prefer its recorded lifecycle to stale "running" stream updates.
+  if (!attempt && session?.verdict) {
+    if (session.verdict.lifecycle === "ran") return "succeeded";
+    if (session.verdict.lifecycle === "limited") return "rate_limited";
+    if (
+      session.verdict.lifecycle === "broke" ||
+      session.verdict.lifecycle === "withdrawn"
+    ) {
+      return "failed";
+    }
   }
 
   if (liveStatus && liveStatus !== "pending") {
@@ -583,7 +603,10 @@ export function SwarmLiveStreamPane({
     outcome === "succeeded" ||
     outcome === "failed" ||
     outcome === "rate_limited";
-  const meta = CELL_META[outcome];
+  const { label: statusLabel, Icon: StatusIcon } = sessionStatusPresentation(
+    outcome,
+    convexSession?.verdict,
+  );
   const isStreaming = outcome === "running" || outcome === "pending";
   // A rate-limited session is either MCPJam's account limit or the user's own
   // provider throttling their key. Only the second gets the card — the first is
@@ -650,27 +673,17 @@ export function SwarmLiveStreamPane({
               Following
             </span>
           ) : null}
-          {!convexSession?.verdict &&
-            (isStreaming || persisted.loading ? (
-              <Loader2 className="size-3 animate-spin text-muted-foreground" />
-            ) : (
-              <span
-                className={cn(
-                  "size-1.5 rounded-full",
-                  emptyCompletedTrace ? "bg-warning" : meta.dot,
-                )}
-              />
-            ))}
-          {!convexSession?.verdict && (
-            <span
-              className={cn(
-                "text-[11px] font-semibold",
-                emptyCompletedTrace ? "text-warning-foreground" : meta.text,
-              )}
-            >
-              {emptyCompletedTrace ? "No conversation" : meta.label}
-            </span>
+          {isStreaming || persisted.loading ? (
+            <Loader2
+              className="size-3 animate-spin text-muted-foreground"
+              aria-hidden
+            />
+          ) : (
+            <StatusIcon className="size-3 text-muted-foreground" aria-hidden />
           )}
+          <span className="text-[11px] font-semibold text-muted-foreground">
+            {statusLabel}
+          </span>
         </span>
       </div>
 
@@ -781,7 +794,7 @@ export function SwarmLiveStreamPane({
           flex-1 / min-h-0 inside TraceTimeline collapse and paint empty. */}
       <div
         className={cn(
-          "flex min-h-[14rem] flex-1 flex-col overflow-hidden rounded-md border border-border/40",
+          "flex min-h-[14rem] flex-1 flex-col overflow-hidden rounded-md border border-border/40 p-3",
           !fillHeight && "max-h-[min(70vh,36rem)]",
         )}
       >
@@ -815,7 +828,7 @@ export function SwarmLiveStreamPane({
             traceEndedAtMs={displayTrace.traceEndedAtMs ?? null}
           />
         ) : (
-          <div className="flex h-full min-h-[14rem] items-center justify-center px-4 text-center text-[12px] text-muted-foreground">
+          <div className="flex flex-1 items-center justify-center text-center text-xs text-muted-foreground">
             {displayTrace && resolvedHost.status === "unavailable" ? (
               <span role="alert">
                 Could not load this session's host configuration.
