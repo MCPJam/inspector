@@ -51,18 +51,6 @@ export const RESOURCE_CUSTOM_URI_SCHEME_CHECK: MCPClientCheckDefinition = {
     "Resource URI schemes and literal resource-template scheme prefixes conform to RFC 3986.",
   async run(ctx) {
     const startedAt = Date.now();
-    const unavailableListings = RESOURCE_LISTINGS.filter(
-      (listing) =>
-        ctx.unlisted?.includes(listing) || ctx.listingErrors?.has(listing),
-    );
-    if (unavailableListings.length > 0) {
-      return couldNotRunResult(
-        this,
-        "The resource URI schemes could not be checked because a resource listing failed.",
-        { unavailableListings },
-      );
-    }
-
     const invalidResourceIndexes: number[] = [];
     const resourceSchemes = ctx.availableResources.flatMap((uri, index) => {
       const scheme = uriScheme(uri);
@@ -87,6 +75,20 @@ export const RESOURCE_CUSTOM_URI_SCHEME_CHECK: MCPClientCheckDefinition = {
         Date.now() - startedAt,
         "One or more resource URI schemes do not conform to RFC 3986.",
         { invalidResourceIndexes, invalidTemplateIndexes },
+      );
+    }
+
+    // A bad scheme in a listing that was read fails on its own. Only a pass or
+    // a skip needs both listings, since a failed one may hide a bad scheme.
+    const unavailableListings = RESOURCE_LISTINGS.filter(
+      (listing) =>
+        ctx.unlisted?.includes(listing) || ctx.listingErrors?.has(listing),
+    );
+    if (unavailableListings.length > 0) {
+      return couldNotRunResult(
+        this,
+        "The resource URI schemes could not be checked because a resource listing failed.",
+        { unavailableListings },
       );
     }
 

@@ -6,20 +6,15 @@ import type {
   MCPClientCheckDefinition,
 } from "./types.js";
 import {
-  CHECK_ERAS,
-  CHECK_FIRST_PROTOCOL_VERSION,
-  checkRunsOnVersion,
-} from "./types.js";
-import {
   blockedByDetails,
   stoppedAnsweringMessage,
 } from "../conformance-blocked.js";
 import {
   blockedResult,
   couldNotRunResult,
-  eraSkipMessage,
   errorMessage,
   failedResult,
+  notApplicableMessage,
   notApplicableResult,
   timedOutResult,
   undeclaredCapabilityResult,
@@ -31,28 +26,20 @@ import {
 } from "../conformance-timeout.js";
 
 /**
- * Version metadata refines the era gate when the run has a known version.
+ * Era gate for a client-backed check. Returns a `skipped` result (never
+ * filtered out — the check still appears in the report) when the check does
+ * not apply to the run's era per `CHECK_ERAS`, or its rule starts at a later
+ * revision than the run's (see {@link notApplicableMessage}), else `undefined`
+ * so the check runs normally. Skipped checks never fail a run (the verdict is
+ * `checks.every(c => c.status !== "failed")`).
  */
 export function eraGate(
   check: MCPClientCheckDefinition,
   era: MCPCheckEra,
-  protocolVersion: MCPClientCheckContext["config"]["protocolVersion"]
+  protocolVersion: string | undefined
 ): MCPCheckResult | undefined {
-  const eraApplies = CHECK_ERAS[check.id].includes(era);
-  const applies = protocolVersion
-    ? checkRunsOnVersion(check.id, protocolVersion)
-    : eraApplies;
-  if (applies) {
-    return undefined;
-  }
-  const firstVersion = CHECK_FIRST_PROTOCOL_VERSION[check.id];
-  if (eraApplies && firstVersion && protocolVersion && protocolVersion < firstVersion) {
-    return notApplicableResult(
-      check,
-      `This check applies from protocol version ${firstVersion} onward.`,
-    );
-  }
-  return notApplicableResult(check, eraSkipMessage(era, protocolVersion));
+  const message = notApplicableMessage(check.id, era, protocolVersion);
+  return message === undefined ? undefined : notApplicableResult(check, message);
 }
 
 /** Timeouts in a row after which the remaining client checks are skipped. */
@@ -116,8 +103,15 @@ export async function runSelectedClientChecks(
     config.signal?.throwIfAborted();
     // Era gate first: an era-inapplicable check is a deterministic skip
     // that never runs `check.run`, so it neither observes nor affects
-    // the `connectionLost` sequencing below.
-    const eraSkip = eraGate(check, config.era, config.protocolVersion);
+    // the `connectionLost` sequencing below. An Auto run whose server
+    // negotiated a version MCPJam does not list (2024-11-05) has no
+    // `config.protocolVersion`, so gate on the negotiated one: a rule younger
+    // than it is not graded.
+    const eraSkip = eraGate(
+      check,
+      config.era,
+      config.protocolVersion ?? ctx.initializationInfo?.protocolVersion
+    );
     if (eraSkip) {
       results.push(eraSkip);
       continue;

@@ -28,7 +28,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   "tools-x-mcp-header-declarations-valid": ["transport-behavior.x-mcp-header"],
   "prompts-list": ["prompts.list"],
   "resources-list": ["resources.list"],
-  "resource-custom-uri-scheme-rfc3986": ["resources.list"],
+  "resource-custom-uri-scheme-rfc3986": ["resources.uri-schemes"],
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],

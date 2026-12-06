@@ -8,7 +8,6 @@ import {
 import { RESOURCE_CUSTOM_URI_SCHEME_CHECK } from "./resource-custom-uri-scheme.js";
 
 export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
-  RESOURCE_CUSTOM_URI_SCHEME_CHECK,
   {
     id: "resources-list",
     category: "resources",
@@ -60,4 +59,7 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
       }
     },
   },
+  // After Resources List: it sends nothing, so it must not be the first
+  // applicable check that carries a failed connect.
+  RESOURCE_CUSTOM_URI_SCHEME_CHECK,
 ];

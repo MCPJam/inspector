@@ -22,6 +22,8 @@ interface FixtureOptions {
   resources?: Array<{ uri: string; name: string }>;
   templates?: Array<{ name: string; uriTemplate: string }>;
   failedListing?: "resources" | "resourceTemplates";
+  /** The JSON-RPC code the failed listing answers with. Default -32603. */
+  failedCode?: number;
 }
 
 interface RpcRequest {
@@ -35,8 +37,9 @@ interface RpcResponse {
   result?: Record<string, unknown>;
 }
 
+/** `version` is what the fixture answers `initialize` with, whatever was asked. */
 async function serveLegacy(
-  version: (typeof VERSIONS)[number] & ("2025-03-26" | "2025-06-18" | "2025-11-25"),
+  version: string,
   options: FixtureOptions,
 ): Promise<string> {
   const server = http.createServer((req, res) => {
@@ -77,7 +80,10 @@ async function serveLegacy(
             ? {
                 jsonrpc: "2.0",
                 id: request.id,
-                error: { code: -32603, message: "List unavailable" },
+                error: {
+                  code: options.failedCode ?? -32603,
+                  message: "List unavailable",
+                },
               }
             : { jsonrpc: "2.0", id: request.id, result },
         ),
@@ -118,7 +124,10 @@ async function modernFetch(options: FixtureOptions): Promise<typeof fetch> {
         JSON.stringify({
           jsonrpc: "2.0",
           id: original.id,
-          error: { code: -32603, message: "List unavailable" },
+          error: {
+            code: options.failedCode ?? -32603,
+            message: "List unavailable",
+          },
         }),
         { status: response.status, headers },
       );
@@ -218,6 +227,44 @@ describe("resource custom URI scheme RFC 3986", () => {
     },
   );
 
+  // No revision requires resources/templates/list, so "method not found"
+  // there means the server has no templates.
+  it.each(["2025-11-25", "2026-07-28"] as const)(
+    "passes on %s when the server does not implement resources/templates/list",
+    async (version) => {
+      const result = await run(version, {
+        resources: [{ uri: "hello://greeting", name: "greeting" }],
+        failedListing: "resourceTemplates",
+        failedCode: -32601,
+      });
+      expect(byId(result.checks).status).toBe("passed");
+      expect(result.outcome).toBe("passed");
+    },
+  );
+
+  it.each<[string, FixtureOptions]>([
+    [
+      "resources/list",
+      {
+        resources: [{ uri: "1hello_x://greeting", name: "greeting" }],
+        failedListing: "resourceTemplates",
+      },
+    ],
+    [
+      "resources/templates/list",
+      {
+        templates: [{ name: "greeting", uriTemplate: "1hello_x://{greeting}" }],
+        failedListing: "resources",
+      },
+    ],
+  ])(
+    "fails a bad scheme in %s even when the other listing failed",
+    async (_listing, options) => {
+      const result = await run("2025-11-25", options);
+      expect(byId(result.checks).status).toBe("failed");
+    },
+  );
+
   it("does not change Resources List grading for a malformed scheme", async () => {
     const result = await run(
       "2025-11-25",
@@ -229,7 +276,9 @@ describe("resource custom URI scheme RFC 3986", () => {
     expect(byId(result.checks).status).toBe("failed");
   });
 
-  it.each(VERSIONS)("keeps a pre-rule auth block not-applicable on %s", async (version) => {
+  // A run that tested nothing must never read as passed: on 2025-03-26 the
+  // check itself carries the login wall, as an era-skipped selection does.
+  it.each(VERSIONS)("never lets a login wall pass the run on %s", async (version) => {
     const result = await new MCPConformanceTest({
       serverUrl: "http://127.0.0.1:1234/mcp",
       protocolVersion: version,
@@ -238,29 +287,39 @@ describe("resource custom URI scheme RFC 3986", () => {
       readinessIds: [],
       __suppressTelemetry: true,
     }).run();
-    expect(byId(result.checks)).toMatchObject(
-      version === "2025-03-26"
-        ? { status: "skipped", skipReason: "not-applicable" }
-        : { status: "skipped", skipReason: "could-not-run" },
-    );
-    expect(result.outcome).toBe(version === "2025-03-26" ? "passed" : "incomplete");
-  });
-
-  it("uses the negotiated version when an auto run selects audit-36", async () => {
-    const serverUrl = await serveLegacy("2025-03-26", {});
-    const result = await new MCPConformanceTest({
-      serverUrl,
-      checkIds: [CHECK],
-      readinessIds: [],
-      checkTimeout: 5_000,
-      __suppressTelemetry: true,
-    }).run();
-    expect(result.protocolVersion).toBe("2025-03-26");
     expect(byId(result.checks)).toMatchObject({
       status: "skipped",
-      skipReason: "not-applicable",
+      skipReason: "could-not-run",
     });
+    expect(result.outcome).toBe("incomplete");
   });
+
+  it.each([
+    ["2025-03-26", "2025-03-26"],
+    ["2024-11-05", undefined],
+  ] as const)(
+    "skips an Auto run whose server negotiated %s",
+    async (negotiated, reported) => {
+      const serverUrl = await serveLegacy(negotiated, {
+        resources: [{ uri: "1hello_x://greeting", name: "greeting" }],
+      });
+      const result = await new MCPConformanceTest({
+        serverUrl,
+        checkIds: [CHECK],
+        readinessIds: [],
+        checkTimeout: 5_000,
+        __suppressTelemetry: true,
+      }).run();
+      expect(result.protocolVersion).toBe(reported);
+      expect(byId(result.checks)).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+        error: {
+          message: "This check applies from protocol version 2025-06-18 onward.",
+        },
+      });
+    },
+  );
 
   it("preserves auth results for other checks in a mixed selection", async () => {
     const result = await new MCPConformanceTest({
@@ -281,19 +340,45 @@ describe("resource custom URI scheme RFC 3986", () => {
     });
   });
 
-  it("keeps the existing output-schema minimum-version gate", async () => {
-    const otherCheck: MCPCheckId = "modern-tool-output-schema-conformant";
+  it("keeps the check not-applicable when the server refuses a 2025-03-26 pin", async () => {
+    const serverUrl = await serveLegacy("2025-11-25", {});
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: "2025-03-26",
+      checkIds: [CHECK, "resources-list"],
+      readinessIds: [],
+      checkTimeout: 5_000,
+      __suppressTelemetry: true,
+    }).run();
+    expect(byId(result.checks)).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+      error: {
+        message: "This check applies from protocol version 2025-06-18 onward.",
+      },
+    });
+    expect(result.checks.find((check) => check.id === "resources-list")).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+  });
+
+  it("leaves a failed connect on Resources List, not on this check", async () => {
     const result = await new MCPConformanceTest({
       serverUrl: "http://127.0.0.1:1234/mcp",
-      protocolVersion: "2025-03-26",
-      fetchFn: async () => new Response("Authentication required", { status: 401 }),
-      checkIds: [otherCheck],
+      protocolVersion: "2025-11-25",
+      fetchFn: async () => {
+        throw new TypeError("fetch failed");
+      },
+      checkIds: [CHECK, "resources-list"],
       readinessIds: [],
       __suppressTelemetry: true,
     }).run();
-    expect(result.checks.find((check) => check.id === otherCheck)).toMatchObject({
+    expect(result.checks.find((check) => check.id === "resources-list")?.status)
+      .toBe("failed");
+    expect(byId(result.checks)).toMatchObject({
       status: "skipped",
-      skipReason: "not-applicable",
+      skipReason: "could-not-run",
     });
   });
 });
