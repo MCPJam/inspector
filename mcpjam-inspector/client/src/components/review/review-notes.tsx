@@ -28,23 +28,32 @@ function NoteComposer({
   onCancel,
 }: {
   turns: number;
-  onSave: (anchor: NoteAnchor, body: string) => void;
+  /** Settles when the save does. The composer closes once the note is saved. */
+  onSave: (anchor: NoteAnchor, body: string) => Promise<unknown>;
   onCancel: () => void;
 }) {
   const [kind, setKind] = useState<Kind>("session");
   const [turn, setTurn] = useState(0);
   const [expected, setExpected] = useState("");
   const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
   const ready = text.trim().length > 0 && (kind !== "missing" || expected.trim().length > 0);
-  const save = () => {
-    if (!ready) return;
+  const save = async () => {
+    if (!ready || saving) return;
     const anchor: NoteAnchor =
       kind === "turn"
         ? { kind, promptIndex: turn }
         : kind === "missing"
           ? { kind, expected: expected.trim() }
           : { kind: "session" };
-    onSave(anchor, text.trim());
+    // The note saves as it was when Save was pressed, so nothing in the form
+    // can change until the save settles. A failed save leaves it editable.
+    setSaving(true);
+    try {
+      await onSave(anchor, text.trim());
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <div className="rounded-md border border-primary/50 bg-card p-3" data-testid="composer">
@@ -55,7 +64,7 @@ function NoteComposer({
             type="button"
             size="sm"
             variant={kind === k.kind ? "default" : "outline"}
-            disabled={k.kind === "turn" && turns === 0}
+            disabled={saving || (k.kind === "turn" && turns === 0)}
             onClick={() => setKind(k.kind)}
           >
             {k.label}
@@ -63,7 +72,7 @@ function NoteComposer({
         ))}
       </div>
       {kind === "turn" ? (
-        <Select value={String(turn)} onValueChange={(v) => setTurn(Number(v))}>
+        <Select value={String(turn)} onValueChange={(v) => setTurn(Number(v))} disabled={saving}>
           <SelectTrigger className="mb-2 w-full" aria-label="Turn">
             <SelectValue />
           </SelectTrigger>
@@ -82,6 +91,7 @@ function NoteComposer({
           placeholder="What should have happened, for example: called list_projects"
           value={expected}
           onChange={(e) => setExpected(e.target.value)}
+          readOnly={saving}
           aria-label="What should have happened"
         />
       ) : null}
@@ -91,17 +101,18 @@ function NoteComposer({
         value={text}
         placeholder="What is wrong here?"
         onChange={(e) => setText(e.target.value)}
+        readOnly={saving}
         aria-label="Note"
         onKeyDown={(e) => {
           if (e.key === "Escape") return onCancel();
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            save();
+            void save();
           }
         }}
       />
       <div className="mt-2 flex items-center gap-2">
-        <Button size="sm" disabled={!ready} onClick={save} data-testid="save-note">
+        <Button size="sm" disabled={!ready || saving} onClick={() => void save()} data-testid="save-note">
           Save note <Kbd>Enter</Kbd>
         </Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>
@@ -123,6 +134,8 @@ const REASONS = {
 export function NotesPane({
   item,
   notes,
+  isMine,
+  authorOf,
   guess,
   turns,
   composing,
@@ -131,15 +144,18 @@ export function NotesPane({
 }: {
   item: QueueItem;
   notes: SessionNote[];
+  // The signed-in member's own notes, which unlock MCPJam's guess for them.
+  isMine: (note: SessionNote) => boolean;
+  // "You", a member's name, or null when it isn't known.
+  authorOf: (note: SessionNote) => string | null;
   guess: Suggestion | null;
   turns: number;
   composing: boolean;
   onCompose: (open: boolean) => void;
-  onAdd: (kind: "note" | "nothing_to_note", anchor: NoteAnchor, body: string) => void;
+  onAdd: (kind: "note" | "nothing_to_note", anchor: NoteAnchor, body: string) => Promise<unknown>;
 }) {
   const [showEarly, setShowEarly] = useState(false);
-  const mine = notes.filter((n) => n.kind !== "suggested");
-  const unlocked = showEarly || mine.length > 0;
+  const unlocked = showEarly || notes.some(isMine);
   const reason = item.reason;
   return (
     <div className="space-y-5 p-4">
@@ -152,6 +168,11 @@ export function NotesPane({
                 <div className="mb-1.5 flex items-center gap-2">
                   <Badge variant="outline">{anchorLabel(n.anchor)}</Badge>
                   {n.kind === "suggested" ? <Badge variant="secondary">Agent</Badge> : null}
+                  {authorOf(n) ? (
+                    <span className="ml-auto truncate text-xs text-muted-foreground" data-testid="note-author">
+                      {authorOf(n)}
+                    </span>
+                  ) : null}
                 </div>
                 <p className="text-sm leading-snug">
                   {/* A note always has a body, so an empty one says nothing to note:
@@ -168,10 +189,7 @@ export function NotesPane({
           <NoteComposer
             key={item.sessionId}
             turns={turns}
-            onSave={(anchor, body) => {
-              onAdd("note", anchor, body);
-              onCompose(false);
-            }}
+            onSave={(anchor, body) => onAdd("note", anchor, body)}
             onCancel={() => onCompose(false)}
           />
         ) : (
@@ -182,7 +200,7 @@ export function NotesPane({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => onAdd("nothing_to_note", { kind: "session" }, "")}
+              onClick={() => void onAdd("nothing_to_note", { kind: "session" }, "")}
               data-testid="nothing"
             >
               Nothing to note <Kbd>X</Kbd>

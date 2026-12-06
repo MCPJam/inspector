@@ -20,14 +20,17 @@ import { usageError } from "../lib/output.js";
 import { addProjectOption, bindOperation, parseIntegerOption, type PlatformOptions } from "../lib/platform-command.js";
 
 type Options = PlatformOptions & { project?: string };
-const KINDS = ["pass_rate", "goal", "finding", "tokens", "tool_calls"] as const;
+const KINDS = ["pass_rate", "goal", "tokens", "tool_calls"] as const;
 
-/** `kind` or `finding:<findingId>`, one per --target. */
-function targetOf(value: string) {
-  const [kind, findingId] = value.split(":");
+/** `kind` or `finding:<findingId>`, one per --target. A finding needs its ID. */
+export function parseClimbTarget(value: string) {
+  const [kind, findingId, ...rest] = value.split(":");
+  if (kind === "finding" && findingId && rest.length === 0) return { kind: "finding" as const, findingId };
   const found = KINDS.find((candidate) => candidate === kind);
-  if (!found) throw usageError(`--target must be one of ${KINDS.join(", ")}; for a finding use finding:<id>.`);
-  return { kind: found, ...(findingId ? { findingId } : {}) };
+  if (!found || findingId !== undefined) {
+    throw usageError(`--target must be one of ${KINDS.join(", ")}, or finding:<id> for a finding.`);
+  }
+  return { kind: found };
 }
 
 export function registerClimbsCommands(cloud: Command): void {
@@ -49,7 +52,7 @@ export function registerClimbsCommands(cloud: Command): void {
       project: options.project,
       run: options.run,
       server: options.server,
-      targets: options.target?.map(targetOf),
+      targets: options.target?.map(parseClimbTarget),
     })
   );
 
