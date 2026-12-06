@@ -352,9 +352,11 @@ import { acknowledgeHostedMrtrContinuation, cancelHostedMrtrContinuation } from 
 import {
   buildMrtrChatResumeBody,
   buildOwnedMrtrChatResumeBody,
+  consumeOneShotMrtrResume,
   createInlineFormOutcomes,
   createMrtrResumeOutcomes,
   findUnresolvedMrtrToolCallId,
+  type PendingMrtrResume,
 } from "@/lib/mrtr-chat-resume";
 import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
 import {
@@ -2570,6 +2572,9 @@ export function useChatSession(
       ) => Promise<false | { applied?: Promise<unknown> }>)
     | null
   >(null);
+  // One-shot gate for `mrtrResume` so automatic client-tool continuations
+  // (which reuse the original send's `options.body`) never resend it.
+  const pendingMrtrResumeRef = useRef<PendingMrtrResume | null>(null);
   /** -32042 notices: display-only, anchored to the tool call that failed. */
   const [urlElicitationRequired, setUrlElicitationRequired] = useState<
     HostedElicitationUrlRequiredEvent[]
@@ -4772,7 +4777,21 @@ export function useChatSession(
     () =>
       withWebMcpTraffic(
         orgPolicyChatTransport(
-          () => latestTransportRef.current,
+          () => ({
+            sendMessages: (sendOptions) => {
+              const { options: nextOptions, consumed } =
+                consumeOneShotMrtrResume(
+                  sendOptions,
+                  pendingMrtrResumeRef.current,
+                );
+              if (consumed) {
+                pendingMrtrResumeRef.current = null;
+              }
+              return latestTransportRef.current.sendMessages(nextOptions);
+            },
+            reconnectToStream: (reconnectOptions) =>
+              latestTransportRef.current.reconnectToStream(reconnectOptions),
+          }),
           () => orgPolicySendRef.current,
         ),
       ),
@@ -5526,6 +5545,23 @@ export function useChatSession(
       // `responding` flag for the turn's lifetime would freeze the NEXT round's
       // dialog behind a spinner. Stream failures surface through `onError`;
       // an owned answer's outcome waits for the turn through `applied`.
+      // Arm the one-shot `mrtrResume` gate (#6893) for this round's send; a
+      // send that rejects disarms it so a stale descriptor cannot linger.
+      const sendResume = (
+        body: NonNullable<Parameters<typeof baseSendMessage>[1]>["body"],
+      ) => {
+        const pending: PendingMrtrResume = {
+          continuationId: round.continuationId,
+          round: round.round,
+        };
+        pendingMrtrResumeRef.current = pending;
+        return baseSendMessage(undefined, { body }).catch((error: unknown) => {
+          if (pendingMrtrResumeRef.current === pending) {
+            pendingMrtrResumeRef.current = null;
+          }
+          throw error;
+        });
+      };
       if (round.pluginModelOperation) {
         let answer = ownedMrtrAnswers.current.get(round.key);
         if (!answer) { answer = createPrivateFormAnswer({ kind: "mrtr", id: round.continuationId, round: round.round }); ownedMrtrAnswers.current.set(round.key, answer); }
@@ -5543,20 +5579,20 @@ export function useChatSession(
           return {
             applied: mrtrResumeOutcomes.track(
               round.pluginModelOperation.toolCallId,
-              () => baseSendMessage(undefined, { body }),
+              () => sendResume(body),
             ),
           };
         }
       }
-      void baseSendMessage(undefined, {
-        body: buildMrtrChatResumeBody({
+      sendResume(
+        buildMrtrChatResumeBody({
           toolCallId,
           serverId: round.serverId,
           continuationId: round.continuationId,
           round: round.round,
           responses,
         }),
-      }).catch((error) => {
+      ).catch((error) => {
         console.warn("[hosted-mrtr] resume turn failed", error);
       });
       return {};
@@ -6337,6 +6373,7 @@ export function useChatSession(
   const resetChat = useCallback(() => {
     skipNextForkDetectionRef.current = true;
     clearPendingSessionHydration();
+    pendingMrtrResumeRef.current = null;
     resumedRunUnloadedToolCallsRef.current = undefined;
     resumedModelVisibleMcpToolResultsRef.current = undefined;
     resumedMcpToolResultImageRenderingRef.current = undefined;
