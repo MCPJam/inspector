@@ -871,6 +871,8 @@ export interface ExecuteToolRequest {
   allowTaskResult?: boolean;
   /** Explicit retry policy for tool execution */
   retry?: RetryPolicy;
+  /** Counts this call's requests and user wait; set by the tool closure. */
+  meter?: import("./tool-call-summary.js").ToolCallMeter;
 }
 
 // ============================================================================

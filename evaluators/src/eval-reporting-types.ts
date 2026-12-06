@@ -39,6 +39,23 @@ export type McpCallSpanFields = {
    * naming this span's exported ids. Only MCPJam's engines set it.
    */
   traceparent?: string;
+  /**
+   * Ms a server's question waited on a person during this call. Absent when
+   * no question was charged to it, which is not a wait of zero.
+   */
+  userWaitMs?: number;
+  /** `tools/call` requests sent for this call; 0 when it failed before sending. */
+  mcpRequestCount?: number;
+  /** First 16 hex of SHA-256 of the task id; the id itself is never stored. */
+  taskIdHash?: string;
+  /** The task's status when the span ended, from the Tasks extension's list. */
+  taskStatus?:
+    | "working"
+    | "input_required"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | "expired";
 };
 
 export type EvalTraceSpanInput = {
