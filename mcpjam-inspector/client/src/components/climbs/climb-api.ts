@@ -17,12 +17,21 @@ export type ClimbTarget = {
   caseKeys?: string[];
 };
 
+/** The client and models of the baseline run. Every round runs with them. */
+export type RunContext = {
+  hostConfigId?: string;
+  clientName?: string;
+  models?: string[];
+};
+
 export type ClimbDoc = {
   _id: string;
   projectId: string;
   suiteId: string;
   baselineRunId: string;
   serverId: string;
+  // Climbs started before the backend recorded it have none.
+  runContext?: RunContext;
   targets: ClimbTarget[];
   state: "ready" | "running" | "stopped";
   bestRunId: string;
@@ -40,8 +49,8 @@ export type Move = {
   key: string;
   before?: number;
   after?: number;
-  // Iterations counted in the run before and after; they differ when a run
-  // loses iterations to errors.
+  // Iterations counted in the run before and after; they differ when MCPJam
+  // lost some of a run's iterations, or some were cancelled or skipped.
   beforeTotal?: number;
   afterTotal?: number;
   change: "better" | "worse" | "same" | "not_compared";
@@ -59,6 +68,9 @@ export type Round = {
   reasons: string[];
   moves: Move[];
   decidedBy?: "rule" | "member";
+  // A member's reason for their keep or revert, and when the verdict was set.
+  decisionReason?: string;
+  decidedAt?: number;
 };
 
 export type TargetNumber = { value?: number; total?: number };
@@ -99,9 +111,15 @@ export const stopClimb = makeFunctionReference<
   null
 >("climbs:stop");
 
+/** A member's keep or revert. A keep needs `reason`, 1 to 500 characters. */
 export const setRoundDecision = makeFunctionReference<
   "mutation",
-  { climbId: string; number: number; verdict: "kept" | "reverted" },
+  {
+    climbId: string;
+    number: number;
+    verdict: "kept" | "reverted";
+    reason?: string;
+  },
   null
 >("climbRounds:setDecision");
 

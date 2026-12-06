@@ -282,26 +282,100 @@ describe("ClimbPage", () => {
     expect(screen.queryByText(/reverted/)).toBeNull();
   });
 
-  it.each([
-    ["Keep", "kept"],
-    ["Revert", "reverted"],
-  ])("%s calls setDecision after confirming", async (label, verdict) => {
+  it("shows when a member decided and the reason they gave", () => {
+    const at = new Date(2026, 11, 4, 14, 57).getTime();
+    const decided = (verdict: "kept" | "reverted", decisionReason?: string) => {
+      cleanup();
+      data["climbs:get"] = {
+        ...detail,
+        rounds: detail.rounds.map((r) =>
+          r.number === 1
+            ? { ...r, verdict, decidedBy: "member", decidedAt: at, decisionReason }
+            : r,
+        ),
+      };
+      render(<ClimbPage climbId="c1" projectId="p1" />);
+      fireEvent.click(screen.getByText("Clearer date descriptions"));
+      return within(screen.getByRole("region", { name: "Round 1" }));
+    };
+    let round = decided("kept", "The finding cleared, and the pass rate fell on the real tool's timeouts.");
+    expect(round.getByText("A member kept this round on Dec 4, 14:57.")).toBeTruthy();
+    expect(round.getByLabelText("Their reason").textContent).toBe(
+      "The finding cleared, and the pass rate fell on the real tool's timeouts.",
+    );
+    round = decided("reverted", "The change only helped one case.");
+    expect(round.getByText("A member reverted this round on Dec 4, 14:57.")).toBeTruthy();
+    expect(round.getByLabelText("Their reason").textContent).toBe("The change only helped one case.");
+    // A revert can come without a reason.
+    round = decided("reverted");
+    expect(round.queryByLabelText("Their reason")).toBeNull();
+  });
+
+  it("reads a kept round as kept on a mock, and says what is left before the server improves", () => {
+    const keptByRule = {
+      ...detail,
+      climb: { ...climb, runContext: { hostConfigId: "h1", clientName: "Cursor", models: ["model-a"] } },
+      rounds: detail.rounds.map((r) =>
+        r.number === 1 ? { ...r, verdict: "kept" as const, reasons: ["kept_aim_better"] } : r,
+      ),
+    };
+    data["climbs:get"] = keptByRule;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    const rounds = within(screen.getByRole("list", { name: "Rounds" }));
+    expect(rounds.getByText("Kept on a mock")).toBeTruthy();
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    const round = within(screen.getByRole("region", { name: "Round 1" }));
+    expect(round.getByText("The rule kept this round.")).toBeTruthy();
+    expect(
+      round.getByText(
+        "This change held on a mock for model-a on Cursor, on this suite's cases. Build it into the server and rerun the suite before you call it an improvement.",
+      ),
+    ).toBeTruthy();
+
+    // Without the client and model, it says whose they are.
+    cleanup();
+    data["climbs:get"] = { ...keptByRule, climb };
     render(<ClimbPage climbId="c1" projectId="p1" />);
     fireEvent.click(screen.getByText("Clearer date descriptions"));
-    fireEvent.click(screen.getByRole("button", { name: label }));
-    const dialog = await screen.findByRole("dialog");
-    expect(mutations["climbRounds:setDecision"]?.mock.calls ?? []).toHaveLength(0);
-    const confirm = Array.from(dialog.querySelectorAll("button")).find(
-      (b) => b.textContent === label,
-    ) as HTMLButtonElement;
-    fireEvent.click(confirm);
-    await waitFor(() =>
-      expect(mutations["climbRounds:setDecision"]).toHaveBeenCalledWith({
-        climbId: "c1",
-        number: 1,
-        verdict,
-      }),
-    );
+    expect(
+      screen.getByText(/^This change held on a mock for the baseline run's client and model, on this suite's cases\./),
+    ).toBeTruthy();
+
+    // A member's keep is theirs, not the rule's: the change was only tried.
+    cleanup();
+    data["climbs:get"] = {
+      ...keptByRule,
+      rounds: keptByRule.rounds.map((r) =>
+        r.number === 1 ? { ...r, decidedBy: "member" as const, decisionReason: "Clears the finding." } : r,
+      ),
+    };
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(screen.getByText(/^This change was tried on a mock for model-a on Cursor/)).toBeTruthy();
+    // A round the rule reverted leaves nothing to build.
+    cleanup();
+    data["climbs:get"] = detail;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(screen.queryByText(/Build it into the server/)).toBeNull();
+  });
+
+  it("shows the climb's client and model in its header, or that they were not recorded", () => {
+    const header = (runContext?: ClimbDoc["runContext"]) => {
+      cleanup();
+      data["climbs:get"] = { ...detail, climb: { ...climb, runContext } };
+      render(<ClimbPage climbId="c1" projectId="p1" />);
+    };
+    header({ hostConfigId: "h1", clientName: "Cursor", models: ["model-a"] });
+    expect(screen.getByText("Client: Cursor · Model: model-a")).toBeTruthy();
+    header({ clientName: "Cursor", models: ["model-a", "model-b", "model-a"] });
+    expect(screen.getByText("Client: Cursor · Models: model-a and model-b")).toBeTruthy();
+    header({ models: ["model-a"] });
+    expect(screen.getByText("Client: not recorded · Model: model-a")).toBeTruthy();
+    header({ hostConfigId: "h1", models: [] });
+    expect(screen.getByText("Client and model not recorded")).toBeTruthy();
+    header(undefined);
+    expect(screen.getByText("Client and model not recorded")).toBeTruthy();
   });
 
   it("describes every reason the keep rule can give", () => {
@@ -327,5 +401,89 @@ describe("ClimbPage", () => {
     render(<ClimbPage climbId="c1" projectId="p1" />);
     fireEvent.click(screen.getByRole("button", { name: "Stop climb" }));
     expect(mutations["climbs:stop"]).toHaveBeenCalledWith({ climbId: "c1" });
+  });
+});
+
+describe("Keeping or reverting a round", () => {
+  beforeEach(() => {
+    data["climbs:get"] = detail;
+  });
+
+  const open = async (label: "Keep" | "Revert") => {
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    return within(await screen.findByRole("dialog"));
+  };
+
+  it("asks for a reason to keep, and sends it", async () => {
+    const dialog = await open("Keep");
+    const keep = dialog.getByRole("button", { name: "Keep" });
+    expect(keep).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText("Reason"), { target: { value: "   " } });
+    expect(keep).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText("Reason"), {
+      target: { value: "  The finding cleared on every run.  " },
+    });
+    fireEvent.click(keep);
+    await waitFor(() =>
+      expect(mutations["climbRounds:setDecision"]).toHaveBeenCalledWith({
+        climbId: "c1",
+        number: 1,
+        verdict: "kept",
+        reason: "The finding cleared on every run.",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("reverts with or without a reason", async () => {
+    let dialog = await open("Revert");
+    fireEvent.click(dialog.getByRole("button", { name: "Revert" }));
+    await waitFor(() =>
+      expect(mutations["climbRounds:setDecision"]).toHaveBeenCalledWith({
+        climbId: "c1",
+        number: 1,
+        verdict: "reverted",
+      }),
+    );
+    cleanup();
+    dialog = await open("Revert");
+    fireEvent.change(dialog.getByLabelText("Reason (optional)"), {
+      target: { value: "It only helped one case." },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Revert" }));
+    await waitFor(() =>
+      expect(mutations["climbRounds:setDecision"]).toHaveBeenLastCalledWith({
+        climbId: "c1",
+        number: 1,
+        verdict: "reverted",
+        reason: "It only helped one case.",
+      }),
+    );
+  });
+
+  it("shows the backend's refusal under the reason, and keeps what was typed", async () => {
+    const refusal = "Keeping a change needs a reason. Add one in 1 to 500 characters saying why you are keeping it, and try again.";
+    mutations["climbRounds:setDecision"] = vi.fn().mockRejectedValue(
+      Object.assign(new Error("[Request ID: 0123456789abcdef] Server Error"), {
+        data: { code: "CLIMB_DECISION_REASON_REQUIRED", message: refusal },
+      }),
+    );
+    const dialog = await open("Keep");
+    fireEvent.change(dialog.getByLabelText("Reason"), { target: { value: "Clears it." } });
+    fireEvent.click(dialog.getByRole("button", { name: "Keep" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe(refusal);
+    expect(dialog.getByLabelText("Reason")).toHaveValue("Clears it.");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("says when the decision could not be saved for another reason", async () => {
+    mutations["climbRounds:setDecision"] = vi.fn().mockRejectedValue(new Error("Failed to fetch"));
+    const dialog = await open("Revert");
+    fireEvent.click(dialog.getByRole("button", { name: "Revert" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe(
+      "Couldn't save your decision. Check your connection and try again.",
+    );
   });
 });

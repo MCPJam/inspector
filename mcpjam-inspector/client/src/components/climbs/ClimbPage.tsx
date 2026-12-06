@@ -11,6 +11,7 @@ import { Mountain } from "lucide-react";
 import { getClimb, getProjectServers, stopClimb } from "./climb-api";
 import {
   bestSoFar,
+  clientAndModelLine,
   formatTargetNumber,
   plural,
   runPath,
@@ -84,6 +85,10 @@ export function ClimbPage({
             >
               Baseline run
             </a>
+          </p>
+          {/* Every round runs with the baseline run's client and models, so a keep holds for them alone. */}
+          <p className="text-sm text-muted-foreground">
+            {clientAndModelLine(climb.runContext)}
           </p>
         </div>
         {climb.state !== "stopped" ? (

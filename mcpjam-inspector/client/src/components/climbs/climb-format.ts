@@ -1,9 +1,12 @@
 import { buildEvaluatePath } from "@/lib/app-navigation";
+import { modelDisplayName } from "@/lib/model-display-name";
+import { formatDate } from "@/lib/utils";
 import type {
   ClimbDoc,
   ClimbTarget,
   Move,
   Round,
+  RunContext,
   TargetNumber,
 } from "./climb-api";
 
@@ -94,8 +97,9 @@ export const CHANGE_WORD: Record<Move["change"], string> = {
   not_compared: "Not compared",
 };
 
+// A keep tried the change on a mock. The server has it only once it is built.
 export const VERDICT_WORD = {
-  kept: "Kept",
+  kept: "Kept on a mock",
   reverted: "Reverted",
   not_decided: "Not decided",
 } as const;
@@ -113,7 +117,7 @@ const REASONS: Record<string, string> = {
   run_not_completed:
     "The run did not complete, so its results cannot be compared.",
   lost_iterations:
-    "Too many iterations were lost to errors to judge this round.",
+    "This round cannot be judged. Too many iterations were cancelled, skipped, or lost to a provider outage, a rate limit or running out of credits.",
   not_comparable:
     "The run did not have the same cases and iterations as the run it was compared with.",
   run_did_not_finish: "The run did not finish in time.",
@@ -124,11 +128,61 @@ const REASONS: Record<string, string> = {
 };
 
 // The reasons are the rule's, and a member can overrule it, so who decided is
-// said apart from them.
-export const decisionSentence = (round: Round) =>
-  round.verdict === "kept" || round.verdict === "reverted"
-    ? `${round.decidedBy === "member" ? "A member" : "The rule"} ${round.verdict} this round.`
-    : null;
+// said apart from them, with when a member did.
+export function decisionSentence(round: Round): string | null {
+  if (round.verdict !== "kept" && round.verdict !== "reverted") return null;
+  if (round.decidedBy !== "member") return `The rule ${round.verdict} this round.`;
+  const when =
+    round.decidedAt === undefined
+      ? ""
+      : ` on ${formatDate(new Date(round.decidedAt), "MMM d, HH:mm")}`;
+  return `A member ${round.verdict} this round${when}.`;
+}
+
+/** "a", "a and b", "a, b and c". */
+const listOf = (items: string[]) =>
+  items.length < 2
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+/** The client and models the baseline run recorded, models by display name. */
+function recordedRun(context?: RunContext) {
+  const models = (context?.models ?? [])
+    .map((id) => id.trim())
+    .filter(Boolean)
+    .map((id) => modelDisplayName(id));
+  return {
+    client: context?.clientName?.trim() || undefined,
+    models: [...new Set(models)],
+  };
+}
+
+/** The header's line: the client and models every round runs with. */
+export function clientAndModelLine(context?: RunContext): string {
+  const { client, models } = recordedRun(context);
+  if (!client && models.length === 0) return "Client and model not recorded";
+  const label = models.length > 1 ? "Models" : "Model";
+  return `Client: ${client ?? "not recorded"} · ${label}: ${listOf(models) || "not recorded"}`;
+}
+
+/**
+ * What a kept round shows, and what is left before the server improves. The
+ * rule keeps a change that held on a mock, for one client and model, on the
+ * suite's own cases. A member's keep is their call on the same run.
+ */
+export function handOverSentence(
+  round: Round,
+  context?: RunContext,
+): string | null {
+  if (round.verdict !== "kept") return null;
+  const { client, models } = recordedRun(context);
+  const where =
+    client && models.length > 0
+      ? `for ${listOf(models)} on ${client}`
+      : "for the baseline run's client and model";
+  const shown = round.decidedBy === "member" ? "was tried" : "held";
+  return `This change ${shown} on a mock ${where}, on this suite's cases. Build it into the server and rerun the suite before you call it an improvement.`;
+}
 
 // A reason newer than this page has no sentence yet; a reload fetches one.
 export const reasonSentence = (code: string) =>

@@ -1,16 +1,7 @@
 import { useState } from "react";
-import { useMutation } from "convex/react";
 import { Loader2 } from "lucide-react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@mcpjam/design-system/dialog";
 import {
   Table,
   TableBody,
@@ -20,16 +11,17 @@ import {
   TableRow,
 } from "@mcpjam/design-system/table";
 import { useAppNavigate } from "@/lib/app-navigation";
-import { toast } from "@/lib/toast";
-import { setRoundDecision, type ClimbDoc, type Round } from "./climb-api";
+import type { ClimbDoc, Round } from "./climb-api";
 import {
   CHANGE_WORD,
   VERDICT_WORD,
   decisionSentence,
   formatMove,
+  handOverSentence,
   reasonSentence,
   runPath,
 } from "./climb-format";
+import { ClimbDecisionDialog, type Decision } from "./ClimbDecisionDialog";
 
 export function RoundVerdict({ round }: { round: Round }) {
   if (round.status === "running") {
@@ -48,27 +40,26 @@ export function RoundVerdict({ round }: { round: Round }) {
   );
 }
 
-/** The selected round: each target's move, the rule's reasons, Keep and Revert. */
+/**
+ * The selected round: who decided and why, what a keep leaves to do, each
+ * target's move, the rule's reasons, Keep and Revert.
+ */
 export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round }) {
   const navigate = useAppNavigate();
-  const decide = useMutation(setRoundDecision);
-  const [pending, setPending] = useState<"kept" | "reverted" | null>(null);
-  const [saving, setSaving] = useState(false);
+  // A new key each time it opens, so the dialog starts with no reason.
+  const [dialog, setDialog] = useState<{ decision: Decision; open: boolean; key: number }>({
+    decision: "kept",
+    open: false,
+    key: 0,
+  });
+  const openDialog = (decision: Decision) =>
+    setDialog((d) => ({ decision, open: true, key: d.key + 1 }));
   const decidable = round.status === "settled" && round.kind === "change";
   const run = runPath(climb.suiteId, round.runId);
-
-  const confirm = async () => {
-    if (!pending) return;
-    setSaving(true);
-    try {
-      await decide({ climbId: climb._id, number: round.number, verdict: pending });
-      setPending(null);
-    } catch {
-      toast.error("Could not save the decision. Check your connection and try again.");
-    } finally {
-      setSaving(false);
-    }
-  };
+  const decision = decisionSentence(round);
+  const memberReason =
+    round.decidedBy === "member" ? round.decisionReason?.trim() : undefined;
+  const handOver = handOverSentence(round, climb.runContext);
 
   return (
     <section className="flex min-w-0 flex-col gap-4" aria-label={`Round ${round.number}`}>
@@ -90,10 +81,10 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
           </a>
           {decidable ? (
             <>
-              <Button size="sm" variant="outline" onClick={() => setPending("kept")}>
+              <Button size="sm" variant="outline" onClick={() => openDialog("kept")}>
                 Keep
               </Button>
-              <Button size="sm" variant="outline" onClick={() => setPending("reverted")}>
+              <Button size="sm" variant="outline" onClick={() => openDialog("reverted")}>
                 Revert
               </Button>
             </>
@@ -101,8 +92,18 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
         </div>
       </div>
 
-      {decisionSentence(round) ? (
-        <p className="text-sm font-medium">{decisionSentence(round)}</p>
+      {decision ? (
+        <div className="flex flex-col gap-1">
+          <p className="text-sm font-medium">{decision}</p>
+          {memberReason ? (
+            <blockquote
+              aria-label="Their reason"
+              className="border-l-2 pl-3 text-sm whitespace-pre-line"
+            >
+              {memberReason}
+            </blockquote>
+          ) : null}
+        </div>
       ) : null}
 
       {round.reasons.length > 0 ? (
@@ -111,6 +112,10 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
             <li key={code}>{reasonSentence(code)}</li>
           ))}
         </ul>
+      ) : null}
+
+      {handOver ? (
+        <p className="rounded-md border px-3 py-2 text-sm">{handOver}</p>
       ) : null}
 
       {round.moves.length > 0 ? (
@@ -146,28 +151,14 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
         </Table>
       ) : null}
 
-      <Dialog open={pending !== null} onOpenChange={(o) => !o && setPending(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {pending === "kept" ? "Keep this round?" : "Revert this round?"}
-            </DialogTitle>
-            <DialogDescription>
-              {pending === "kept"
-                ? "The change becomes the best so far. Later rounds are compared with it."
-                : "The change no longer counts as the best so far."}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPending(null)}>
-              Cancel
-            </Button>
-            <Button disabled={saving} onClick={confirm}>
-              {pending === "kept" ? "Keep" : "Revert"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ClimbDecisionDialog
+        key={dialog.key}
+        climbId={climb._id}
+        round={round.number}
+        decision={dialog.decision}
+        open={dialog.open}
+        onClose={() => setDialog((d) => ({ ...d, open: false }))}
+      />
     </section>
   );
 }
