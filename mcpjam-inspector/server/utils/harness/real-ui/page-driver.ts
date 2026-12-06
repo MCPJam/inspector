@@ -43,6 +43,19 @@ export type WaitOptions = {
   what: string;
 };
 
+/** A picture of the page as a person sees it now. */
+export type PageScreenshot = { mediaType: "image/jpeg" | "image/png"; data: Uint8Array };
+
+/**
+ * Where a pointer acts: page coordinates in CSS pixels from the top left, or,
+ * on the hosted browser only, a ref from its last accessibility observation.
+ */
+export type PointerTarget = { x: number; y: number } | { ref: string };
+
+export type PointerAction =
+  | { verb: "click" | "hover"; target: PointerTarget }
+  | { verb: "scroll"; target: PointerTarget; deltaY: number };
+
 /** What `evaluate` hands the page: plain JSON, nothing of the server's. */
 export type EvaluateArg = Record<string, string | Record<string, string>>;
 
@@ -77,6 +90,10 @@ export interface PageDriver {
    * is the page's accessibility tree, which a JSON page doesn't survive.
    */
   pageText?(): Promise<string>;
+  /** The page as it shows now. Absent where this browser can't capture one. */
+  screenshot?(): Promise<PageScreenshot>;
+  /** A mouse action on the page. Absent where this browser has no pointer. */
+  pointer?(action: PointerAction): Promise<void>;
 }
 
 /** Polls `condition` until it holds; the shared `waitFor` both drivers use. */
