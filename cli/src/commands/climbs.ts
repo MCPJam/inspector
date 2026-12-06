@@ -27,6 +27,16 @@ const KINDS = ["pass_rate", "goal", "tokens", "tool_calls"] as const;
  * rate limit. The 30s probe default timed out where `eval run` has 120s.
  */
 const ROUND_TIMEOUT_MS = 120_000;
+/**
+ * A round starts its run, then registers itself with that run, so a timeout
+ * between the two leaves a run that no round has and that spends credits
+ * until it ends. The command takes no --idempotency-key, so the timeout says
+ * how to find that run instead.
+ */
+const ROUND_TIMEOUT_ADVICE =
+  "The round may have started its run without registering the round, and that run spends credits until it ends. " +
+  "Read the climb with `mcpjam cloud climbs get --climb <id>`. If no round has the newest run of its suite " +
+  "(`mcpjam cloud eval runs --suite <suite id>`), cancel that run with `mcpjam cloud eval cancel --run <id>`, then submit the round again.";
 
 /** `kind` or `finding:<findingId>`, one per --target. A finding needs its ID. */
 export function parseClimbTarget(value: string) {
@@ -115,6 +125,6 @@ export function registerClimbsCommands(cloud: Command): void {
       version: parseIntegerOption(options.mockVersion, "--mock-version", { min: 1 }),
       kind: options.baseline ? ("baseline" as const) : ("change" as const),
     }),
-    { defaultTimeoutMs: ROUND_TIMEOUT_MS }
+    { defaultTimeoutMs: ROUND_TIMEOUT_MS, timeoutAdvice: ROUND_TIMEOUT_ADVICE }
   );
 }
