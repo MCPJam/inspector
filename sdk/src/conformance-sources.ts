@@ -75,6 +75,7 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/server/tools#x-mcp-header`,
   },
   "prompts-list": bothEras("/server/prompts#listing-prompts"),
+  "prompt-image-data-base64": bothEras("/server/prompts"),
   "resources-list": bothEras("/server/resources#listing-resources"),
   "protocol-invalid-method-error": {
     legacy: `${LEGACY_SPEC}/basic/index#error-responses`,

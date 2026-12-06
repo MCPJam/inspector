@@ -310,6 +310,34 @@ function normalizeFixtures(
   return { toolCalls, promptGets };
 }
 
+function normalizePromptOverrides(
+  overrides: MCPConformanceConfig["promptOverrides"],
+): NormalizedMCPConformanceConfig["promptOverrides"] {
+  if (!overrides) return undefined;
+  return Object.fromEntries(
+    Object.entries(overrides).map(([checkId, override]) => {
+      const promptName = override.promptName;
+      if (!promptName?.trim()) {
+        throw new Error(
+          `MCP conformance promptOverrides.${checkId} requires a non-empty promptName`,
+        );
+      }
+      const args = assertFixtureArgumentsContainer(
+        override.arguments,
+        `promptOverrides.${checkId}`,
+      );
+      for (const [key, value] of Object.entries(args ?? {})) {
+        if (typeof value !== "string") {
+          throw new Error(
+            `MCP conformance promptOverrides.${checkId}.arguments.${key} must be a string (prompt arguments are Record<string, string>), got ${typeof value}`,
+          );
+        }
+      }
+      return [checkId, { promptName, ...(args ? { arguments: args } : {}) }];
+    }),
+  ) as NormalizedMCPConformanceConfig["promptOverrides"];
+}
+
 export function normalizeMCPConformanceConfig(
   config: MCPConformanceConfig,
 ): NormalizedMCPConformanceConfig {
@@ -370,5 +398,6 @@ export function normalizeMCPConformanceConfig(
         }
       : {}),
     fixtures: normalizeFixtures(config.fixtures),
+    promptOverrides: normalizePromptOverrides(config.promptOverrides),
   };
 }

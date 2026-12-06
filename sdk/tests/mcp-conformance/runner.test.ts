@@ -15,6 +15,7 @@ describe("MCPConformanceTest", () => {
   // tools declare no outputSchema, so it has nothing to grade here.
   const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
+  const PROMPT_IMAGE_CHECK = "prompt-image-data-base64";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
 
@@ -36,7 +37,9 @@ describe("MCPConformanceTest", () => {
       for (const check of result.checks) {
         const applies = appliesToThisServer(check.id);
         const expectedStatus =
-          applies && check.id !== LOGGING_CAPABILITY_CHECK
+          applies &&
+          check.id !== LOGGING_CAPABILITY_CHECK &&
+          check.id !== PROMPT_IMAGE_CHECK
             ? "passed"
             : "skipped";
         expect([check.id, check.status]).toEqual([
@@ -72,18 +75,22 @@ describe("MCPConformanceTest", () => {
         profileId: "mcp-protocol",
         profileVersion: profile.version,
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
-        pendingCheckIds: ["completions-capability-declared"],
+        pendingCheckIds: expect.arrayContaining([
+          "completions-capability-declared",
+          "prompt-image-data-base64",
+        ]),
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(1);
-      // The new check remains pending; checks needing absent probes are
-      // nonblocking and do not enter the score.
+      expect(score.pending).toBe(2);
+      // Both new checks are pending; absent probes remain nonblocking and do
+      // not enter the score.
       const legacyScored = result.checks.filter(
         (check) =>
           appliesToThisServer(check.id) &&
           check.id !== "completions-capability-declared" &&
+          check.id !== "prompt-image-data-base64" &&
           check.skipReason !== "could-not-run",
       ).length;
       expect(score.applicable).toBe(legacyScored);
