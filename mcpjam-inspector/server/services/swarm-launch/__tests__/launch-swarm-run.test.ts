@@ -415,7 +415,10 @@ describe("replays and resuming", () => {
       backend: {
         resume: () => ({
           ...reclaimed,
-          record: { ...reclaimed.record, mcpTraffic: { backoff: true } },
+          record: {
+            ...reclaimed.record,
+            mcpTraffic: { requestsPerMinute: 30, backoff: true },
+          },
         }),
       },
     });
@@ -431,8 +434,8 @@ describe("replays and resuming", () => {
     });
     expect(fakes.launcher.keys()).toEqual(["g2", "g3"]);
     expect(fakes.inputs().map((input) => input.swarmMcpTraffic)).toEqual([
-      { swarmRunId: "sr_new", swarmGeneration: 2 },
-      { swarmRunId: "sr_new", swarmGeneration: 2 },
+      { swarmRunId: "sr_new", swarmGeneration: 2, requestsPerMinute: 30 },
+      { swarmRunId: "sr_new", swarmGeneration: 2, requestsPerMinute: 30 },
     ]);
     expect(result).toMatchObject({
       status: 202,

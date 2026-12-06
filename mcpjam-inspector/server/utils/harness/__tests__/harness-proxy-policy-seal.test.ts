@@ -85,6 +85,37 @@ describe("harness proxy policy seal", () => {
     });
   });
 
+  it("keeps a bridge without a correlation key, and refuses an out-of-range rate", () => {
+    const profile = { timeout: 17_000 };
+    const swarmMcpTraffic = { swarmRunId: "sr_fixture", requestsPerMinute: 6 };
+    const session = (traffic: {
+      swarmRunId: string;
+      requestsPerMinute: number;
+    }) =>
+      sealHarnessSessionEnvelope({
+        handle: "session",
+        serverId: "srv-a",
+        policy: snapshot,
+        swarmMcpTraffic: traffic,
+        profile,
+        delivery: "bridge",
+      });
+    expect(
+      unsealHarnessProxyToken(session(swarmMcpTraffic), "srv-a"),
+    ).toMatchObject({
+      swarmMcpTraffic,
+      delivery: "bridge",
+      profile,
+    });
+    for (const requestsPerMinute of [0, 601, 1.5])
+      expect(
+        unsealHarnessProxyToken(
+          session({ ...swarmMcpTraffic, requestsPerMinute }),
+          "srv-a",
+        ),
+      ).toBeNull();
+  });
+
   it("binds a versioned connection profile without exposing it or changing v1 reads", () => {
     const profile = {
       clientCapabilities: {

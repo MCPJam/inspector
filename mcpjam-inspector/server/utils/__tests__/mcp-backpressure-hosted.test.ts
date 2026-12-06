@@ -97,7 +97,7 @@ describe("hosted MCP admission adapter", () => {
       swarmRunId: "sr_fixture", swarmGeneration: 3, connectionId: "account", includePilot: false,
     };
     expect(control.mock.calls.map(([, request]) => JSON.parse(request.body))).toEqual([
-      { ...scope, maxWaitMs: 65_000 },
+      { ...scope, maxWaitMs: 59_000 },
       { ...scope, status: 402 },
     ]);
   });
@@ -127,7 +127,7 @@ describe("hosted MCP admission adapter", () => {
       serverId: "s",
       userId: "u",
       swarmRunId: "sr_fixture",
-      requestTimeoutMs: 10_000,
+      queueBudgetMs: 6_000,
     });
     const response = wrapped("https://upstream.example/mcp", {
       method: "POST",
@@ -195,7 +195,7 @@ describe("hosted MCP admission adapter", () => {
     ).toThrow("mcp_admission_unavailable");
   });
 
-  it("refuses waits past the Swarm server's configured request timeout", async () => {
+  it("refuses a cooldown longer than the Swarm queue budget", async () => {
     vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.convex.site");
     vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
     vi.stubGlobal("fetch", vi.fn(async () =>
@@ -208,7 +208,7 @@ describe("hosted MCP admission adapter", () => {
       serverId: "s",
       userId: "u",
       swarmRunId: "sr_fixture",
-      requestTimeoutMs: 10_000,
+      queueBudgetMs: 20_000,
     });
     await expect(wrapped("https://upstream.example/mcp", {
       method: "POST",

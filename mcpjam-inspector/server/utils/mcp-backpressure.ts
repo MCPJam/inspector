@@ -10,13 +10,16 @@ import {
 } from "../services/service-credential.js";
 
 export interface McpAdmissionCoordinator {
+  /** `reserved: true` means this request already holds a slot; `maxWaitMs`
+   * is how much longer it can wait for one. */
   admit(
     signal?: AbortSignal,
-    queue?: { maxWaitMs: number; reserved: boolean },
+    request?: { reserved: boolean; maxWaitMs: number },
   ): Promise<{
     allowed: boolean;
     retryAfterMs: number;
     reason: string;
+    /** The request now holds a slot and must not take another. */
     reserved?: boolean;
   }>;
   report(observation: { status: number; retryAfterMs?: number }): Promise<void>;
@@ -43,14 +46,40 @@ export class McpAdmissionError extends Error {
 // Bound waiting work across managers in this worker. Shared pacing/cooldowns
 // live in Convex; this map is only the local memory-pressure guard.
 const pendingByKey = new Map<string, number>();
-/** The least of a request's timeout left for the call once it is admitted. */
-const MIN_CALL_WINDOW_MS = 5_000;
+/** How long an unscoped (pilot) request may wait for admission. */
+const PILOT_WAIT_BUDGET_MS = 60_000;
+/** A Swarm request may wait at least as long as a pilot request. */
+const SWARM_MIN_QUEUE_MS = PILOT_WAIT_BUDGET_MS;
+/** The backend reserves slots at most ten minutes ahead. */
+const SWARM_MAX_QUEUE_MS = 10 * 60_000;
+/** Requests that may wait in line for one server account at the set rate. */
+const SWARM_QUEUED_SLOTS = 16;
+/** Time kept back from a reservation for the admission call itself. */
+const ADMIT_ALLOWANCE_MS = 1_000;
 
 export type SwarmMcpTrafficScope = {
   swarmRunId: string;
   swarmGeneration?: number;
   connectionId?: string;
+  requestsPerMinute?: number;
 };
+
+/**
+ * How long a Swarm request may wait for its turn. The connection's hard
+ * timeout grows by this much (`admissionWaitMs`), so time spent waiting never
+ * comes out of the host's own timeout for the call. A low rate queues longer
+ * instead of failing the call, as long as the line stays short.
+ */
+export function swarmQueueBudgetMs(requestsPerMinute?: number): number {
+  if (!requestsPerMinute) return SWARM_MIN_QUEUE_MS;
+  return Math.min(
+    SWARM_MAX_QUEUE_MS,
+    Math.max(
+      SWARM_MIN_QUEUE_MS,
+      Math.ceil((SWARM_QUEUED_SLOTS * 60_000) / requestsPerMinute),
+    ),
+  );
+}
 
 export const swarmMcpTrafficByManager = new WeakMap<
   object,
@@ -106,7 +135,8 @@ export function createMcpBackpressureFetch(options: {
   jitter?: () => number;
   maxPending?: number;
   enabled?: () => boolean;
-  swarm?: { requestTimeoutMs?: number };
+  /** The connection's hard timeout already allows `queueBudgetMs` of waiting. */
+  swarm?: { queueBudgetMs: number };
   onWait?: (info: { reason: string; delayMs: number }) => void;
   onAdmitted?: (waitedMs: number) => void;
   onPressure?: (info: { status: number; retryAfterMs?: number }) => void;
@@ -115,21 +145,9 @@ export function createMcpBackpressureFetch(options: {
   const queuedByRequestId = options.swarm
     ? new Map<string | number, AbortController>()
     : undefined;
-  const waitBudgetMs = options.swarm ? 65_000 : 60_000;
-  const requestTimeoutMs = options.swarm?.requestTimeoutMs;
-  // The SDK's request timer is already running. A wait must leave the call
-  // itself time to finish, or a side-effecting tools/call could reach the
-  // server and then time out here, and the agent might retry it.
-  const requestWaitBudgetMs = Math.min(
-    waitBudgetMs,
-    requestTimeoutMs === undefined
-      ? Infinity
-      : Math.max(
-          0,
-          requestTimeoutMs -
-            Math.max(MIN_CALL_WINDOW_MS, Math.ceil(requestTimeoutMs / 4)),
-        ),
-  );
+  // A Swarm connection's hard timeout includes this budget, so a request that
+  // waits for it still has the host's whole timeout once it is sent.
+  const waitBudgetMs = options.swarm?.queueBudgetMs ?? PILOT_WAIT_BUDGET_MS;
   let feedbackFailed = false;
   const fetchWithPressure: typeof fetch = async (input, init) => {
     const response = await options.fetch(input, init);
@@ -204,50 +222,43 @@ export function createMcpBackpressureFetch(options: {
         ? AbortSignal.any([queued.signal, originalSignal])
         : (queued?.signal ?? originalSignal);
     const startedAt = Date.now();
-    // A notification such as notifications/initialized has no RPC timer.
-    const rpcTimeoutMs = id === undefined ? undefined : requestTimeoutMs;
-    const queueEndsAt =
-      startedAt + (id === undefined ? waitBudgetMs : requestWaitBudgetMs);
-    // Check admission before applying the shorter budget for queueing.
-    const initialDeadline = withDeadline(
+    const queueEndsAt = startedAt + waitBudgetMs;
+    const deadline = withDeadline(
       signal ?? undefined,
-      Math.min(waitBudgetMs, rpcTimeoutMs ?? Infinity),
+      waitBudgetMs,
       "toolCall",
     );
-    let deadline = initialDeadline;
-    let reserved = false;
+    // A held slot is spent once the request fires, or voided by a cooldown.
+    let holdsSlot = false;
     try {
       while (enabled()) {
         deadline.signal.throwIfAborted();
         const decision = await options.coordinator.admit(
           deadline.signal,
           options.swarm
-            ? { maxWaitMs: Math.max(0, queueEndsAt - Date.now()), reserved }
+            ? {
+                reserved: holdsSlot,
+                maxWaitMs: Math.max(
+                  0,
+                  queueEndsAt - Date.now() - ADMIT_ALLOWANCE_MS,
+                ),
+              }
             : undefined,
         );
         deadline.signal.throwIfAborted();
-        const now = Date.now();
-        if (deadline !== initialDeadline && now >= queueEndsAt)
-          throw new McpAdmissionError("mcp_admission_wait_exhausted");
         if (decision.allowed) break;
-        reserved = decision.reserved === true;
-        // Reserved slots are already staggered. Jitter shared retries only.
-        const delayMs =
-          decision.reason === "reserved"
-            ? decision.retryAfterMs
-            : Math.max(25, decision.retryAfterMs) +
-              (options.jitter ?? (() => Math.floor(Math.random() * 100)))();
+        holdsSlot = decision.reserved === true;
+        // A reserved slot is this request's own time, so it fires then. Other
+        // waits get positive jitter ONLY: Retry-After is a minimum.
+        const reservedSlot = decision.reason === "reserved";
+        const delayMs = reservedSlot
+          ? decision.retryAfterMs
+          : Math.max(25, decision.retryAfterMs) +
+            (options.jitter ?? (() => Math.floor(Math.random() * 100)))();
+        const now = Date.now();
         const until = now + delayMs;
         if (!Number.isFinite(delayMs) || until >= queueEndsAt)
           throw new McpAdmissionError("mcp_admission_wait_exhausted");
-        if (deadline === initialDeadline) {
-          initialDeadline.dispose();
-          deadline = withDeadline(
-            signal ?? undefined,
-            queueEndsAt - now,
-            "toolCall",
-          );
-        }
         options.onWait?.({ reason: decision.reason, delayMs });
         // Recheck the kill switch locally, without polling Convex early.
         while (enabled() && Date.now() < until) {
@@ -306,7 +317,8 @@ export function hostedMcpBackpressureFetch(options: {
   connectionId?: string;
   swarmRunId?: string;
   swarmGeneration?: number;
-  requestTimeoutMs?: number;
+  /** For Swarm traffic: how long a request may wait, from `swarmQueueBudgetMs`. */
+  queueBudgetMs?: number;
 }): typeof fetch {
   const pilotEnabled = () =>
     HOSTED_MODE &&
@@ -372,17 +384,21 @@ export function hostedMcpBackpressureFetch(options: {
     fetch: options.fetch,
     enabled,
     ...(options.swarmRunId
-      ? { swarm: { requestTimeoutMs: options.requestTimeoutMs } }
+      ? {
+          swarm: {
+            queueBudgetMs: options.queueBudgetMs ?? swarmQueueBudgetMs(),
+          },
+        }
       : {}),
     coordinator: {
-      admit: async (signal, queue) =>
+      admit: async (signal, admission) =>
         decisionSchema.parse(
           await request(
             "admit",
-            queue
+            admission
               ? {
-                  maxWaitMs: queue.maxWaitMs,
-                  ...(queue.reserved ? { reserved: true } : {}),
+                  maxWaitMs: admission.maxWaitMs,
+                  ...(admission.reserved ? { reserved: true } : {}),
                 }
               : {},
             signal,

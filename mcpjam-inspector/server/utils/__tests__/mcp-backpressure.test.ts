@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isRetryableTransientError } from "@mcpjam/sdk";
 import {
   createMcpBackpressureFetch,
+  swarmQueueBudgetMs,
   type McpAdmissionCoordinator,
 } from "../mcp-backpressure.js";
 
@@ -197,7 +198,7 @@ describe("MCP request admission", () => {
       key: "queued-legacy-cancel",
       fetch: upstream,
       coordinator: c,
-      swarm: {},
+      swarm: { queueBudgetMs: 60_000 },
       jitter: () => 0,
     });
     const request = {
@@ -260,7 +261,7 @@ describe("MCP request admission", () => {
       key: "reply-feedback",
       fetch: upstream,
       coordinator: c,
-      swarm: {},
+      swarm: { queueBudgetMs: 60_000 },
     });
     const reply = { method: "POST", body: JSON.stringify({ id: 7, result: {} }) };
     expect((await fetch(url, reply)).status).toBe(429);
@@ -272,22 +273,28 @@ describe("MCP request admission", () => {
     });
   });
 
-  it("refuses a wait that would leave the call too little of its timeout", async () => {
+  it("scales the Swarm queue budget with the rate, within pilot and reservation bounds", () => {
+    expect(swarmQueueBudgetMs()).toBe(60_000);
+    expect(swarmQueueBudgetMs(600)).toBe(60_000);
+    expect(swarmQueueBudgetMs(6)).toBe(160_000);
+    expect(swarmQueueBudgetMs(1)).toBe(600_000);
+  });
+
+  it("refuses a wait beyond the queue budget without dispatching", async () => {
     const c = coordinator();
     vi.mocked(c.admit).mockResolvedValueOnce({
       allowed: false,
-      retryAfterMs: 6_000,
+      retryAfterMs: 10_000,
       reason: "pacing",
     });
     const upstream = vi.fn(async () => new Response(null, { status: 200 }));
     const fetch = createMcpBackpressureFetch({
-      key: "call-window",
+      key: "queue-budget",
       fetch: upstream,
       coordinator: c,
-      swarm: { requestTimeoutMs: 10_000 },
+      swarm: { queueBudgetMs: 10_000 },
       jitter: () => 0,
     });
-    // 6s of a 10s timeout fits the wait budget but leaves under 5s to run.
     await expect(
       fetch(url, {
         method: "POST",
@@ -295,44 +302,31 @@ describe("MCP request admission", () => {
       }),
     ).rejects.toMatchObject({ code: "mcp_admission_wait_exhausted" });
     expect(upstream).not.toHaveBeenCalled();
+  });
 
+  it("fires a reserved slot on time and checks it without taking another", async () => {
+    const c = coordinator();
     vi.mocked(c.admit)
       .mockResolvedValueOnce({
         allowed: false,
-        retryAfterMs: 4_000,
-        reason: "pacing",
+        retryAfterMs: 150_000,
+        reason: "reserved",
+        reserved: true,
       })
       .mockResolvedValueOnce({
         allowed: true,
         retryAfterMs: 0,
         reason: "ready",
+        reserved: false,
       });
-    const admitted = fetch(url, {
-      method: "POST",
-      body: JSON.stringify({ method: "tools/call", id: 10 }),
-    });
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect((await admitted).status).toBe(200);
-    expect(upstream).toHaveBeenCalledTimes(1);
-  });
-
-  it("allows ready requests when admission itself takes longer than the wait budget", async () => {
-    const c = coordinator();
-    vi.mocked(c.admit).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          setTimeout(
-            () => resolve({ allowed: true, retryAfterMs: 0, reason: "ready" }),
-            100,
-          );
-        }),
-    );
     const upstream = vi.fn(async () => new Response(null, { status: 200 }));
     const fetch = createMcpBackpressureFetch({
-      key: "short-ready-request",
+      key: "reserved-slot",
       fetch: upstream,
       coordinator: c,
-      swarm: { requestTimeoutMs: 5050 },
+      // Rate 6 per minute: a slot 150 seconds out is still in line.
+      swarm: { queueBudgetMs: swarmQueueBudgetMs(6) },
+      jitter: () => 50,
     });
     const request = {
       method: "POST",
@@ -341,9 +335,56 @@ describe("MCP request admission", () => {
     const admitted = expect(fetch(url, request)).resolves.toMatchObject({
       status: 200,
     });
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(149_999);
+    expect(upstream).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     await admitted;
     expect(upstream).toHaveBeenCalledExactlyOnceWith(url, request);
+    expect(vi.mocked(c.admit).mock.calls.map(([, request]) => request)).toEqual(
+      [
+        { reserved: false, maxWaitMs: 159_000 },
+        { reserved: true, maxWaitMs: 9_000 },
+      ],
+    );
+  });
+
+  it("gives up a held slot after a cooldown and takes a new one", async () => {
+    const c = coordinator();
+    vi.mocked(c.admit)
+      .mockResolvedValueOnce({
+        allowed: false,
+        retryAfterMs: 1_000,
+        reason: "reserved",
+        reserved: true,
+      })
+      .mockResolvedValueOnce({
+        allowed: false,
+        retryAfterMs: 2_000,
+        reason: "cooldown",
+        reserved: false,
+      })
+      .mockResolvedValueOnce({
+        allowed: true,
+        retryAfterMs: 0,
+        reason: "ready",
+      });
+    const upstream = vi.fn(async () => new Response(null, { status: 200 }));
+    const fetch = createMcpBackpressureFetch({
+      key: "cooldown-voids-slot",
+      fetch: upstream,
+      coordinator: c,
+      swarm: { queueBudgetMs: 60_000 },
+      jitter: () => 0,
+    });
+    const admitted = fetch(url, {
+      method: "POST",
+      body: JSON.stringify({ method: "tools/call", id: 12 }),
+    });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect((await admitted).status).toBe(200);
+    expect(
+      vi.mocked(c.admit).mock.calls.map(([, request]) => request?.reserved),
+    ).toEqual([false, true, false]);
   });
 
   it("aborts a follow-up admission check at the queue cutoff", async () => {
@@ -367,7 +408,7 @@ describe("MCP request admission", () => {
       key: "queued-admission-deadline",
       fetch: upstream,
       coordinator: c,
-      swarm: { requestTimeoutMs: 10_000 },
+      swarm: { queueBudgetMs: 5_000 },
       jitter: () => 0,
       maxPending: 1,
     });
@@ -386,45 +427,7 @@ describe("MCP request admission", () => {
     expect((await fetch(url, request)).status).toBe(200);
   });
 
-  it.each([120_000, 300_000])(
-    "keeps the full queue cap when the %dms timeout has room for the call",
-    async (requestTimeoutMs) => {
-      const c = coordinator();
-      vi.mocked(c.admit)
-        .mockResolvedValueOnce({
-          allowed: false,
-          retryAfterMs: 60_000,
-          reason: "pacing",
-        })
-        .mockResolvedValueOnce({
-          allowed: true,
-          retryAfterMs: 0,
-          reason: "ready",
-        });
-      const upstream = vi.fn(async () => new Response(null, { status: 200 }));
-      const fetch = createMcpBackpressureFetch({
-        key: "long-call-window",
-        fetch: upstream,
-        coordinator: c,
-        swarm: { requestTimeoutMs },
-        jitter: () => 0,
-      });
-      const request = {
-        method: "POST",
-        body: JSON.stringify({ method: "tools/call", id: 11 }),
-      };
-      const admitted = expect(fetch(url, request)).resolves.toMatchObject({
-        status: 200,
-      });
-      await vi.advanceTimersByTimeAsync(59_999);
-      expect(upstream).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1);
-      await admitted;
-      expect(upstream).toHaveBeenCalledExactlyOnceWith(url, request);
-    },
-  );
-
-  it("paces the handshake acknowledgement outside the RPC timeout", async () => {
+  it("paces the handshake acknowledgement within the queue budget", async () => {
     const c = coordinator();
     vi.mocked(c.admit).mockResolvedValueOnce({
       allowed: false,
@@ -436,7 +439,7 @@ describe("MCP request admission", () => {
       key: "legacy-handshake",
       fetch: upstream,
       coordinator: c,
-      swarm: { requestTimeoutMs: 10_000 },
+      swarm: { queueBudgetMs: 60_000 },
       jitter: () => 0,
     });
     const acknowledgement = {

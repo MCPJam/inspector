@@ -124,7 +124,15 @@ export function swarmLaunchAdapter(args: {
         {
           ...launchInput(projectId, item, runGroupId),
           ...(mcpTraffic
-            ? { swarmMcpTraffic: { swarmRunId: runGroupId, swarmGeneration: generation } }
+            ? {
+                swarmMcpTraffic: {
+                  swarmRunId: runGroupId,
+                  swarmGeneration: generation,
+                  ...(mcpTraffic.requestsPerMinute
+                    ? { requestsPerMinute: mcpTraffic.requestsPerMinute }
+                    : {}),
+                },
+              }
             : {}),
         },
       ),

@@ -142,7 +142,11 @@ export interface LaunchJourneyRunInput {
   launchKey: string;
   /** Opaque id linking the sibling runs of one co-launched batch. */
   waveId?: string;
-  swarmMcpTraffic?: { swarmRunId: string; swarmGeneration: number };
+  swarmMcpTraffic?: {
+    swarmRunId: string;
+    swarmGeneration: number;
+    requestsPerMinute?: number;
+  };
   /** Per-run environment fan-out; the backend does the real validation. */
   environmentIds?: string[];
   /** Iterations for THIS run; leaves the journey's own config untouched. */

@@ -69,6 +69,7 @@ import { hostedFeatureObserver } from "../../services/server-canvas/observation-
 import {
   hostedMcpBackpressureFetch,
   swarmMcpTrafficByManager,
+  swarmQueueBudgetMs,
   type SwarmMcpTrafficScope,
 } from "../../utils/mcp-backpressure.js";
 import { hostedMcpBaseFetch } from "../../utils/hosted-mcp-base-fetch.js";
@@ -2968,6 +2969,8 @@ export async function createAuthorizedManager(
   );
   const swarmTraffic = new Map<string, SwarmMcpTrafficScope>();
   const swarmScope = options?.swarmMcpTraffic;
+  const swarmQueueBudget =
+    swarmScope && swarmQueueBudgetMs(swarmScope.requestsPerMinute);
   const observedConfigs = Object.fromEntries(
     connectionEntries.flatMap(([id, config]) => {
       const connection = connectionsByKey.get(id);
@@ -3001,9 +3004,14 @@ export async function createAuthorizedManager(
             projectId,
             serverId,
             userId: authorizedUserId,
-            ...swarmScope,
+            ...(swarmScope
+              ? {
+                  swarmRunId: swarmScope.swarmRunId,
+                  swarmGeneration: swarmScope.swarmGeneration,
+                  queueBudgetMs: swarmQueueBudget,
+                }
+              : {}),
             connectionId,
-            requestTimeoutMs: config.timeout,
           });
         } else if (swarmScope) {
           throw new WebRouteError(
@@ -3054,12 +3062,14 @@ export async function createAuthorizedManager(
           credentialHeaderNames: binding.headerNames,
         };
       }
-      // A fallback to legacy SSE would connect with an unpaced GET.
+      // A fallback to legacy SSE would connect with an unpaced GET. Time a
+      // request waits for its turn stays out of the host's own timeout.
       if (swarmScope && connectionConfig.url !== undefined) {
         connectionConfig = {
           ...connectionConfig,
           preferSSE: false,
           disableSseFallback: true,
+          ...(swarmQueueBudget ? { admissionWaitMs: swarmQueueBudget } : {}),
         };
       }
       return [

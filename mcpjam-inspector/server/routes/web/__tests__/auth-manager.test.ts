@@ -112,20 +112,29 @@ describe("web auth manager batching", () => {
         {}, "bearer", "project", ["server-1"], 1000, undefined, undefined,
         {
           lazyConnect: true,
-          swarmMcpTraffic: { swarmRunId: "swarm-run", swarmGeneration: 3 },
+          swarmMcpTraffic: {
+            swarmRunId: "swarm-run",
+            swarmGeneration: 3,
+            requestsPerMinute: 6,
+          },
         },
       );
     };
     await expect(manager("sse")).rejects.toThrow("require Streamable HTTP");
     const result = await manager();
-    expect(admissionMock).toHaveBeenCalledWith(expect.objectContaining({
-      swarmRunId: "swarm-run",
-      swarmGeneration: 3,
-      requestTimeoutMs: 1000,
-    }));
+    // Sixteen slots at six per minute: waiting never eats the 1s call timeout.
+    expect(admissionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        swarmRunId: "swarm-run",
+        swarmGeneration: 3,
+        queueBudgetMs: 160_000,
+      }),
+    );
     expect(result.authorizedServerConfigs?.["server-1"]).toMatchObject({
       preferSSE: false,
       disableSseFallback: true,
+      timeout: 1000,
+      admissionWaitMs: 160_000,
     });
   });
 

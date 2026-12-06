@@ -1136,7 +1136,8 @@ export class MCPClientManager {
       return this.awaitWithAbort(liveState.retryPromise, options?.signal);
     }
 
-    const timeout = config.timeout ?? this.defaultTimeout;
+    const timeout =
+      (config.timeout ?? this.defaultTimeout) + (config.admissionWaitMs ?? 0);
     this.registerServer(serverId, config, timeout);
     const { signal, cleanup } = this.createRetrySignal(
       serverId,

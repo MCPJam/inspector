@@ -361,6 +361,21 @@ describe("MCPClientManager", () => {
       );
     }, 10000);
 
+    it("adds admission wait to the hard timeout but still reports the server timeout", async () => {
+      const startedAt = Date.now();
+      await expect(
+        manager.connectToServer("queued-timeout", {
+          command: process.execPath,
+          args: ["-e", "setInterval(() => {}, 1000);"],
+          stderr: "pipe",
+          timeout: 200,
+          admissionWaitMs: 600,
+        })
+      ).rejects.toThrow(/timed out/);
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(750);
+      expect(manager.getServerConfig("queued-timeout")?.timeout).toBe(200);
+    }, 10000);
+
     it("keeps draining stderr after startup for noisy stdio servers", async () => {
       await manager.connectToServer("stderr-flood", {
         command: process.execPath,

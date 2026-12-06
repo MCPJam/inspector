@@ -290,7 +290,14 @@ export function sealHarnessSessionEnvelope(args: {
           }
         : { v: args.delivery === "bridge" ? (5 as const) : (4 as const) }),
     ...sealedProfile(args.profile),
-    ...(args.swarmMcpTraffic ? { v: 9 as const, swarmMcpTraffic: args.swarmMcpTraffic } : {}),
+    // Version 9 marks a bridge with `d`, as 6 and 7 do; 5 marked it by number.
+    ...(args.swarmMcpTraffic
+      ? {
+          v: 9 as const,
+          swarmMcpTraffic: args.swarmMcpTraffic,
+          ...(args.delivery === "bridge" ? { d: "bridge" as const } : {}),
+        }
+      : {}),
     t: args.handle,
     s: args.serverId,
     p: args.policy,
@@ -356,7 +363,10 @@ export function unsealHarnessProxyToken(
     !swarmMcpTraffic.swarmRunId ||
     (swarmMcpTraffic.swarmGeneration !== undefined &&
       (!Number.isSafeInteger(swarmMcpTraffic.swarmGeneration) || swarmMcpTraffic.swarmGeneration < 1)) ||
-    (swarmMcpTraffic.connectionId !== undefined && typeof swarmMcpTraffic.connectionId !== "string")
+    (swarmMcpTraffic.connectionId !== undefined && typeof swarmMcpTraffic.connectionId !== "string") ||
+    (swarmMcpTraffic.requestsPerMinute !== undefined &&
+      (!Number.isSafeInteger(swarmMcpTraffic.requestsPerMinute) ||
+        swarmMcpTraffic.requestsPerMinute < 1 || swarmMcpTraffic.requestsPerMinute > 600))
   )) return null;
   const session = envelope.v >= 4 && envelope.v !== 8;
   const hasSessionMetadata = envelope.v === 6 || envelope.v === 7 || envelope.v === 9;
