@@ -275,10 +275,7 @@ describe("eval rerun routes", () => {
     it("exposes the backend's resume selection, and drops a malformed one", async () => {
       const selection = { caseIds: ["case_a", "case_b"], totalCaseCount: 4 };
       mockConvex({
-        "testSuites:getTestSuiteRun": () => ({
-          ...SOURCE_RUN,
-          resumeSelection: selection,
-        }),
+        "testSuites:getTestSuiteRunResumeSelection": () => selection,
       });
       const res = await request(
         "GET",
@@ -287,15 +284,30 @@ describe("eval rerun routes", () => {
       expect(await res.json()).toMatchObject({ resumeSelection: selection });
 
       mockConvex({
-        "testSuites:getTestSuiteRun": () => ({
-          ...SOURCE_RUN,
-          resumeSelection: { caseIds: "case_a" },
+        "testSuites:getTestSuiteRunResumeSelection": () => ({
+          caseIds: "case_a",
         }),
       });
       const malformed = (await (
         await request("GET", `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}`)
       ).json()) as Record<string, unknown>;
       expect(malformed).not.toHaveProperty("resumeSelection");
+    });
+
+    it("still returns the run when its resume selection cannot be read", async () => {
+      mockConvex({
+        "testSuites:getTestSuiteRunResumeSelection": () => {
+          throw new Error("Read too much data in a single function execution");
+        },
+      });
+      const res = await request(
+        "GET",
+        `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}`,
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body).toMatchObject({ id: RUN_ID });
+      expect(body).not.toHaveProperty("resumeSelection");
     });
 
     it("exposes the recovery a credit stop recorded, and drops an off-origin one", async () => {

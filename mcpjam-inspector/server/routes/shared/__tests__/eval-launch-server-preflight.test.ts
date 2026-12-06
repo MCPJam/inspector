@@ -282,11 +282,13 @@ describe("eval launch server preflight", () => {
     });
 
     let readSourceRun: () => unknown;
+    let readResumeSelection: () => unknown;
 
     beforeEach(() => {
-      readSourceRun = () => ({
-        suiteId: "suite-1",
-        resumeSelection: { caseIds: ["case-3"], totalCaseCount: 31 },
+      readSourceRun = () => ({ suiteId: "suite-1" });
+      readResumeSelection = () => ({
+        caseIds: ["case-3"],
+        totalCaseCount: 31,
       });
       mocks.query.mockImplementation(async (ref: unknown) => {
         const name = typeof ref === "string" ? ref : getFunctionName(ref as never);
@@ -294,6 +296,9 @@ describe("eval launch server preflight", () => {
           return Array.from({ length: 31 }, (_, i) => tenCallCase(`case-${i}`));
         }
         if (name === "testSuites:getTestSuiteRun") return readSourceRun();
+        if (name === "testSuites:getTestSuiteRunResumeSelection") {
+          return readResumeSelection();
+        }
         if (name === "testSuites:getTestSuite") {
           return { projectId: "project-1", environment: { servers: ["s1"] } };
         }
@@ -314,7 +319,7 @@ describe("eval launch server preflight", () => {
     });
 
     it("leaves a source with no selection to the backend's refusal instead of counting the whole suite", async () => {
-      readSourceRun = () => ({ suiteId: "suite-1", status: "running" });
+      readResumeSelection = () => null;
       const failure = await launch(disconnected(), {
         resumeFromRunId: "run-stopped",
       }).catch((error) => error);
@@ -330,13 +335,7 @@ describe("eval launch server preflight", () => {
         },
       ],
       ["that does not exist", () => null],
-      [
-        "from another suite",
-        () => ({
-          suiteId: "suite-2",
-          resumeSelection: { caseIds: ["case-3"], totalCaseCount: 31 },
-        }),
-      ],
+      ["from another suite", () => ({ suiteId: "suite-2" })],
     ])(
       "answers RESUME_SOURCE_NOT_FOUND for a source %s, before anything is written",
       async (_label, read) => {
@@ -354,6 +353,24 @@ describe("eval launch server preflight", () => {
         expect(mocks.mutation).not.toHaveBeenCalled();
       },
     );
+
+    it("fails the launch, before anything is written, when the selection cannot be read", async () => {
+      readResumeSelection = () => {
+        throw new Error("Read too much data in a single function execution");
+      };
+      const failure = await launch(disconnected(), {
+        resumeFromRunId: "run-stopped",
+      }).catch((error) => error);
+
+      expect(failure).toBeInstanceOf(WebRouteError);
+      expect(failure).toMatchObject({
+        status: 502,
+        message: expect.stringContaining(
+          "Could not read which cases this resume would run",
+        ),
+      });
+      expect(mocks.mutation).not.toHaveBeenCalled();
+    });
 
     it("does not read an outage reaching the source as a missing run", async () => {
       readSourceRun = () => {
