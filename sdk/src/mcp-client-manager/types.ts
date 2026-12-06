@@ -881,7 +881,8 @@ export interface ExecuteToolRequest {
  * Handler for server-specific elicitation requests
  */
 export type ElicitationHandler = (
-  params: ElicitRequest["params"]
+  params: ElicitRequest["params"],
+  signal?: AbortSignal
 ) => Promise<ElicitResult> | ElicitResult;
 
 /**

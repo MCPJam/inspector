@@ -13,7 +13,7 @@ const elicitationSubscribers = new Set<{
   close: () => void;
 }>();
 
-function broadcastElicitation(event: unknown) {
+export function broadcastElicitation(event: unknown) {
   for (const sub of Array.from(elicitationSubscribers)) {
     try {
       sub.send(event);
