@@ -163,6 +163,7 @@ import {
   ElicitationRequestDialog,
   UrlElicitationRequiredDialog,
 } from "@/components/elicitation/ElicitationRequestDialog";
+import { PlaygroundLocalElicitation } from "./PlaygroundLocalElicitation";
 import { HostedMrtrHost } from "@/components/elicitation/HostedMrtrHost";
 import { MrtrElicitationHost } from "@/components/elicitation/MrtrElicitationHost";
 import {
@@ -291,6 +292,7 @@ import {
 } from "@/lib/local-harness-scope";
 import { HOSTED_MODE } from "@/lib/config";
 import { usePlaygroundEnvironment } from "@/hooks/use-playground-environment";
+import { usePlaygroundLocalElicitationQueue } from "@/hooks/use-playground-local-elicitation";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { useProjectEnvironmentsVisible } from "@/hooks/useProjectEnvironmentsEnabled";
 import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
@@ -988,6 +990,7 @@ export function PlaygroundMain({
   );
   const [comparisonServersRestored, setComparisonServersRestored] =
     useState(false);
+  const playgroundLocalElicitation = usePlaygroundLocalElicitationQueue();
   const {
     isAuthenticated: isConvexAuthenticated,
     isLoading: isConvexAuthLoading,
@@ -1599,6 +1602,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
     onMrtrRoundAnswered: (round, responses, origin) =>
       playgroundSession.recordQuestionRound(round, responses, origin),
@@ -7964,6 +7968,7 @@ export function PlaygroundMain({
                           compareEnterVersion={1}
                           compareEnterMessages={compareTranscriptsRef.current[clientTranscriptKey(column.compareId)] ?? []}
                           onTranscriptSync={handleClientTranscriptSync}
+                          onLocalElicitationEvent={playgroundLocalElicitation.handleEvent}
                           onTurnSettled={handleCompareTurnSettled}
                           showSenderAvatars={showSenderAvatars}
                           resolveSenderAvatar={resolveSenderAvatar}
@@ -8108,6 +8113,7 @@ export function PlaygroundMain({
                               compareAddColumnSeeds[compareId] ?? null
                             }
                             onTranscriptSync={handleMultiModelTranscriptSync}
+                            onLocalElicitationEvent={playgroundLocalElicitation.handleEvent}
                             onTurnSettled={handleCompareTurnSettled}
                             // Model-mode does NOT pass `hostSnapshot`. The
                             // card falls back to tab-root provider values
@@ -8309,6 +8315,11 @@ export function PlaygroundMain({
           kind: "answer", request, action: answer.action, content: answer.content,
         }))}
         loading={elicitationResponding}
+      />
+      <PlaygroundLocalElicitation
+        key={playgroundLocalElicitation.requests[0]?.requestId ?? "no-local-elicitation"}
+        requests={playgroundLocalElicitation.requests}
+        respond={playgroundLocalElicitation.respond}
       />
       <UrlElicitationRequiredDialog
         key={urlElicitationRequired[0]?.toolCallId ?? "no-url-required"}

@@ -1027,6 +1027,29 @@ describe("PlaygroundMain", () => {
     compareSetup.error = undefined;
   });
 
+  it("routes chat stream local elicitation into the Playground queue", () => {
+    mockUseChatSession.multiModelEnabled = true;
+    capturedChatSessionOptions = null;
+    const view = render(<PlaygroundMain {...defaultProps} enableMultiModelChat />);
+
+    const onLocalElicitationEvent =
+      capturedChatSessionOptions?.onLocalElicitationEvent;
+    expect(onLocalElicitationEvent).toEqual(expect.any(Function));
+    act(() =>
+      onLocalElicitationEvent({
+        kind: "request",
+        requestId: "local:playground-main-test",
+        owner: { chatSessionId: "chat-session-1", turnId: "turn-1" },
+        message: "Playground chat-stream request",
+        schema: { type: "object", properties: {} },
+        timestamp: "2027-01-15T00:00:00.000Z",
+      }),
+    );
+    expect(screen.getByText("Playground chat-stream request")).toBeInTheDocument();
+
+    view.unmount();
+  });
+
   it("changes the event agent scope when the same model uses another provider connection", () => {
     const original = mockUseChatSession.selectedModel;
     try {
