@@ -75,6 +75,7 @@ function post(
 // Shaped like a Convex id: the routes refuse anything else before Convex.
 const PROJECT_ID = "kd7a1b2c3d4e5f6g7h8i9j0k1l2m3n4p";
 const SKILL_ID = "jh7a1b2c3d4e5f6g7h8i9j0k1l2m3n4p";
+const VERSION_ID = "kn7a1b2c3d4e5f6g7h8i9j0k1l2m3n4p";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -319,8 +320,8 @@ describe("a malformed skillId", () => {
   const routes = [
     ["get", {}, getCloudSkill],
     ["versions/list", {}, listCloudSkillVersions],
-    ["versions/get", { versionId: "v1" }, getCloudSkillVersion],
-    ["versions/restore", { versionId: "v1" }, restoreCloudSkillVersion],
+    ["versions/get", { versionId: VERSION_ID }, getCloudSkillVersion],
+    ["versions/restore", { versionId: VERSION_ID }, restoreCloudSkillVersion],
     ["update", { description: "d" }, updateCloudSkill],
     ["delete", {}, deleteCloudSkill],
     ["promote", {}, promoteCloudSkill],
@@ -353,7 +354,7 @@ describe("a malformed skillId", () => {
 
 describe("POST /api/web/skills/versions/*", () => {
   const VERSION = {
-    versionId: "v1",
+    versionId: VERSION_ID,
     versionNumber: 1,
     versionHash: "h1",
     contentHash: "c1",
@@ -388,7 +389,7 @@ describe("POST /api/web/skills/versions/*", () => {
     const res = await post("/api/web/skills/versions/get", {
       projectId: PROJECT_ID,
       skillId: SKILL_ID,
-      versionId: "v1",
+      versionId: VERSION_ID,
     });
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -396,7 +397,7 @@ describe("POST /api/web/skills/versions/*", () => {
     expect(body.version.files).toHaveLength(1);
     expect(vi.mocked(getCloudSkillVersion)).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: PROJECT_ID }),
-      { skillId: SKILL_ID, versionId: "v1" },
+      { skillId: SKILL_ID, versionId: VERSION_ID },
     );
   });
 
@@ -416,7 +417,7 @@ describe("POST /api/web/skills/versions/*", () => {
     const res = await post("/api/web/skills/versions/restore", {
       projectId: PROJECT_ID,
       skillId: SKILL_ID,
-      versionId: "v1",
+      versionId: VERSION_ID,
     });
     expect(res.status).toBe(200);
     expect((await res.json()).skill.content).toBe("restored");
@@ -439,6 +440,26 @@ describe("POST /api/web/skills/versions/*", () => {
         expect(res.status).toBe(400);
         expect(vi.mocked(mock)).not.toHaveBeenCalled();
       }
+    }
+  });
+
+  it("answers a malformed versionId with 404 without calling Convex", async () => {
+    // Convex validates `versionId` as `v.id(...)` and production redacts the
+    // rejection to "Server Error", which the route would answer as a 500.
+    for (const [route, mock] of [
+      ["get", getCloudSkillVersion],
+      ["restore", restoreCloudSkillVersion],
+    ] as const) {
+      for (const versionId of ["v1", `${VERSION_ID},${VERSION_ID}`]) {
+        const res = await post(`/api/web/skills/versions/${route}`, {
+          projectId: PROJECT_ID,
+          skillId: SKILL_ID,
+          versionId,
+        });
+        expect(res.status).toBe(404);
+        expect((await res.json()).message).toBe("Skill version not found");
+      }
+      expect(vi.mocked(mock)).not.toHaveBeenCalled();
     }
   });
 

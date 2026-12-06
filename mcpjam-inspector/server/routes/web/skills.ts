@@ -111,6 +111,15 @@ function skillIdArg(skillId: string): string {
   });
 }
 
+// Same gate for `versionId`, which reaches Convex as a
+// `v.id("projectSkillVersions")` argument.
+function versionIdArg(versionId: string): string {
+  return requireConvexIdShape(versionId, "versionId", {
+    scope: "web.skills",
+    notFoundMessage: "Skill version not found",
+  });
+}
+
 const projectOnly = z.object({ projectId: z.string().min(1) });
 const skillIdSchema = projectOnly.extend({ skillId: z.string().min(1) });
 const sharingSchema = z.enum(["user", "project"]).optional();
@@ -212,7 +221,7 @@ skills.post("/versions/get", async (c) =>
     const version = await run(async () =>
       getCloudSkillVersion(await ctxFrom(c, body.projectId), {
         skillId: skillIdArg(body.skillId),
-        versionId: body.versionId,
+        versionId: versionIdArg(body.versionId),
       }),
     );
     return { version };
@@ -228,7 +237,7 @@ skills.post("/versions/restore", async (c) =>
     const skill = await run(async () =>
       restoreCloudSkillVersion(await ctxFrom(c, body.projectId), {
         skillId: skillIdArg(body.skillId),
-        versionId: body.versionId,
+        versionId: versionIdArg(body.versionId),
       }),
     );
     return { success: true, skill };
