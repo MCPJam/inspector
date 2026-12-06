@@ -1232,6 +1232,7 @@
 .:toScoreRawOutcome	not-applicable undocumented
 .:toTaskLifecycleSnapshot	not-applicable undocumented
 .:toolCallMetadataOf	app-internal
+.:toolCallSpanFields	app-internal
 .:toolNamesFromPathKey	not-applicable undocumented
 .:toolTaskSeamOptionsFor	app-internal
 .:totalInputTokens	not-applicable undocumented

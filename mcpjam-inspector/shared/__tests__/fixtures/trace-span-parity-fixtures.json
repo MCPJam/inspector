@@ -303,6 +303,41 @@
       }
     },
     {
+      "label": "MCP tool span whose server asked a question during the call",
+      "value": {
+        "id": "tool-call_q",
+        "name": "confirm",
+        "category": "tool",
+        "startMs": 1000,
+        "endMs": 21000,
+        "status": "ok",
+        "toolCallId": "call_q",
+        "toolName": "confirm",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "userWaitMs": 18250,
+        "mcpRequestCount": 2
+      }
+    },
+    {
+      "label": "MCP tool span the server answered with a task",
+      "value": {
+        "id": "tool-call_t",
+        "name": "export_report",
+        "category": "tool",
+        "startMs": 1000,
+        "endMs": 1400,
+        "status": "ok",
+        "toolCallId": "call_t",
+        "toolName": "export_report",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "mcpRequestCount": 1,
+        "taskIdHash": "9f86d081884c7d65",
+        "taskStatus": "working"
+      }
+    },
+    {
       "label": "skill-tool span naming the skill and the MCP server that served it",
       "value": {
         "id": "span-skill-1",
