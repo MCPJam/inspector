@@ -12,7 +12,13 @@ import {
 export interface McpAdmissionCoordinator {
   admit(
     signal?: AbortSignal,
-  ): Promise<{ allowed: boolean; retryAfterMs: number; reason: string }>;
+    queue?: { maxWaitMs: number; reserved: boolean },
+  ): Promise<{
+    allowed: boolean;
+    retryAfterMs: number;
+    reason: string;
+    reserved?: boolean;
+  }>;
   report(observation: { status: number; retryAfterMs?: number }): Promise<void>;
 }
 
@@ -209,19 +215,28 @@ export function createMcpBackpressureFetch(options: {
       "toolCall",
     );
     let deadline = initialDeadline;
+    let reserved = false;
     try {
       while (enabled()) {
         deadline.signal.throwIfAborted();
-        const decision = await options.coordinator.admit(deadline.signal);
+        const decision = await options.coordinator.admit(
+          deadline.signal,
+          options.swarm
+            ? { maxWaitMs: Math.max(0, queueEndsAt - Date.now()), reserved }
+            : undefined,
+        );
         deadline.signal.throwIfAborted();
         const now = Date.now();
         if (deadline !== initialDeadline && now >= queueEndsAt)
           throw new McpAdmissionError("mcp_admission_wait_exhausted");
         if (decision.allowed) break;
-        // Positive jitter ONLY: Retry-After is a minimum, never shortened.
+        reserved = decision.reserved === true;
+        // Reserved slots are already staggered. Jitter shared retries only.
         const delayMs =
-          Math.max(25, decision.retryAfterMs) +
-          (options.jitter ?? (() => Math.floor(Math.random() * 100)))();
+          decision.reason === "reserved"
+            ? decision.retryAfterMs
+            : Math.max(25, decision.retryAfterMs) +
+              (options.jitter ?? (() => Math.floor(Math.random() * 100)))();
         const until = now + delayMs;
         if (!Number.isFinite(delayMs) || until >= queueEndsAt)
           throw new McpAdmissionError("mcp_admission_wait_exhausted");
@@ -274,7 +289,8 @@ export function createMcpBackpressureFetch(options: {
 const decisionSchema = z.object({
   allowed: z.boolean(),
   retryAfterMs: z.number().finite().nonnegative(),
-  reason: z.enum(["ready", "pacing", "cooldown"]),
+  reason: z.enum(["ready", "pacing", "cooldown", "reserved"]),
+  reserved: z.boolean().optional(),
 });
 
 /** Whether this Inspector can reach the shared admission coordinator. */
@@ -359,8 +375,19 @@ export function hostedMcpBackpressureFetch(options: {
       ? { swarm: { requestTimeoutMs: options.requestTimeoutMs } }
       : {}),
     coordinator: {
-      admit: async (signal) =>
-        decisionSchema.parse(await request("admit", {}, signal)),
+      admit: async (signal, queue) =>
+        decisionSchema.parse(
+          await request(
+            "admit",
+            queue
+              ? {
+                  maxWaitMs: queue.maxWaitMs,
+                  ...(queue.reserved ? { reserved: true } : {}),
+                }
+              : {},
+            signal,
+          ),
+        ),
       report: async (pressure) => {
         z.object({ recorded: z.boolean() }).parse(
           await request("report", pressure),
