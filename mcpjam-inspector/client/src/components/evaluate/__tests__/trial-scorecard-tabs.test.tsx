@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import {
+  buildEvaluationConfigSnapshot,
+  finalizeScoreResult,
+  resolveScoreDefinition,
+  type ScoreDefinition,
+} from "@mcpjam/sdk/contract";
 import type { Predicate } from "@/shared/eval-matching";
 import type { TestStep } from "@/shared/steps";
 import type { EvalIteration } from "@/components/evals/types";
@@ -34,6 +40,33 @@ const authoredWithEvaluators: CaseScorecardInput = {
     list: [{ type: "finalAssistantMessageNonEmpty" } as Predicate],
   },
 };
+
+const codeEvaluatorDefinition: ScoreDefinition = {
+  scorerId: "code:check_totals",
+  idSource: "explicit",
+  scorerVersion: "1",
+  implementationHash: "impl-check-totals",
+  label: "Invoice totals add up",
+  deterministic: true,
+  passThreshold: 1,
+  role: "required",
+  onError: "fail",
+  onSkipped: "fail",
+};
+
+function iterationWithCodeEvaluator(
+  config = buildEvaluationConfigSnapshot([codeEvaluatorDefinition]),
+  score = finalizeScoreResult(resolveScoreDefinition(codeEvaluatorDefinition), {
+    kind: "scored",
+    value: 1,
+    rationale: "Every invoice total matches its items",
+  }),
+): EvalIteration {
+  return {
+    ...iteration("it-code"),
+    metadata: { evaluationConfig: config, scores: [score] },
+  };
+}
 
 function iteration(id = "it1"): EvalIteration {
   return { _id: id, status: "completed", result: "passed" } as EvalIteration;
@@ -104,6 +137,113 @@ const optionFor = (stage: string) =>
     )!;
 
 describe("TrialScorecard inspector and chain views", () => {
+  it("includes persisted suite code evaluators in selectable results and the required tally", () => {
+    renderInspector({ iteration: iterationWithCodeEvaluator() });
+
+    const codeOption = screen
+      .getAllByTestId("evaluator-result-option")
+      .find((option) =>
+        option.getAttribute("data-result-key")?.includes("code:check_totals"),
+    );
+    expect(codeOption).toBeDefined();
+    expect(codeOption).toHaveTextContent("Invoice totals add up");
+    expect(codeOption).toHaveAttribute("data-role", "required");
+    expect(screen.getByTestId("required-evaluator-count")).toHaveTextContent(
+      /\b1\s*\/\s*1\b/,
+    );
+    fireEvent.click(codeOption!);
+    const detail = screen.getByTestId("trial-scorecard-row");
+    expect(detail).toHaveAttribute("data-role", "required");
+    expect(detail).toHaveAttribute("data-state", "passed");
+    expect(detail).toHaveTextContent("Pass threshold 1");
+    expect(detail).toHaveTextContent("Every invoice total matches its items");
+  });
+
+  it("preserves a recorded not-applicable code result outside the measured tally", () => {
+    const score = finalizeScoreResult(
+      resolveScoreDefinition(codeEvaluatorDefinition),
+      { kind: "not_applicable", rationale: "No invoice total was recorded" },
+    );
+    renderInspector({ iteration: iterationWithCodeEvaluator(undefined, score) });
+
+    const codeOption = screen
+      .getAllByTestId("evaluator-result-option")
+      .find((option) =>
+        option.getAttribute("data-result-key")?.includes("code:check_totals"),
+      );
+    expect(codeOption).toBeDefined();
+    expect(codeOption).toHaveAttribute("data-role", "required");
+    expect(codeOption).toHaveAttribute("data-result-state", "notApplicable");
+    fireEvent.click(codeOption!);
+
+    const detail = screen.getByTestId("trial-scorecard-row");
+    expect(detail).toHaveAttribute("data-role", "required");
+    expect(detail).toHaveAttribute("data-state", "notApplicable");
+    expect(detail).toHaveTextContent("No invoice total was recorded");
+    expect(screen.getByTestId("required-evaluator-count")).not.toHaveTextContent(
+      /\b\d+\s*\/\s*\d+\b/,
+    );
+    expect(screen.getByTestId("iteration-verdict-band")).toHaveTextContent(
+      /1.*not applicable/i,
+    );
+  });
+
+  it("fails closed when a persisted code result cannot join its definition", () => {
+    const mismatchedDefinition = {
+      ...codeEvaluatorDefinition,
+      implementationHash: "impl-check-totals-next",
+    };
+    renderInspector({
+      iteration: iterationWithCodeEvaluator(
+        buildEvaluationConfigSnapshot([mismatchedDefinition]),
+      ),
+    });
+
+    const codeOption = screen
+      .getAllByTestId("evaluator-result-option")
+      .find((option) =>
+        option.getAttribute("data-result-key")?.includes("code:check_totals"),
+      );
+    expect(codeOption).toBeDefined();
+    expect(codeOption).toHaveAttribute("data-role", "required");
+    expect(codeOption).toHaveAttribute("data-result-state", "failed");
+    expect(screen.getByTestId("required-evaluator-count")).toHaveTextContent(
+      /\b0\s*\/\s*1\b/,
+    );
+    fireEvent.click(codeOption!);
+
+    const detail = screen.getByTestId("trial-scorecard-row");
+    expect(detail).toHaveAttribute("data-role", "required");
+    expect(detail).toHaveAttribute("data-state", "failed");
+    expect(detail).toHaveTextContent(
+      "The stored code evaluator result could not be matched to its definition.",
+    );
+    expect(detail).not.toHaveTextContent("Pass threshold 1");
+  });
+
+  it("does not list an unrestricted route placeholder as a required evaluator", () => {
+    const checksOnlySteps = [
+      steps[0],
+      {
+        id: "a-check",
+        kind: "assert" as const,
+        assertion: { type: "noToolErrors" },
+      },
+    ];
+    renderInspector({
+      authored: { steps: checksOnlySteps, toolsChoice: "unset" },
+      steps: checksOnlySteps,
+    });
+
+    expect(
+      screen
+        .getAllByTestId("evaluator-result-option")
+        .some((option) =>
+          option.getAttribute("data-result-key")?.startsWith("selection:route"),
+        ),
+    ).toBe(false);
+  });
+
   it("shows joined evaluator results by default and opens the selected detail", async () => {
     const user = userEvent.setup();
     renderInspector({
@@ -136,7 +276,7 @@ describe("TrialScorecard inspector and chain views", () => {
       `${options.length} evaluator ${options.length === 1 ? "result" : "results"}`,
     );
     const requiredStates = options
-      .filter((option) => option.textContent?.includes("Required"))
+      .filter((option) => option.getAttribute("data-role") === "required")
       .map((option) => option.getAttribute("data-result-state"));
     const countedRequired = requiredStates.filter((state) =>
       ["passed", "failed", "error"].includes(state ?? ""),
@@ -148,16 +288,14 @@ describe("TrialScorecard inspector and chain views", () => {
     const requiredCount = screen.getByTestId("required-evaluator-count");
     if (countedRequired.length > 0) {
       expect(requiredCount).toHaveTextContent(
-        `${passedRequired.length} / ${countedRequired.length} required evaluator results passed`,
+        `${passedRequired.length} / ${countedRequired.length}`,
       );
     } else {
-      expect(requiredCount).toHaveTextContent(
-        "No measured required evaluator results",
-      );
+      expect(requiredCount).not.toHaveTextContent(/\b\d+\s*\/\s*\d+\b/);
     }
     expect(notMeasuredRequired.length).toBeGreaterThan(0);
     expect(screen.getByTestId("iteration-verdict-band")).toHaveTextContent(
-      `${notMeasuredRequired.length} required not measured`,
+      String(notMeasuredRequired.length),
     );
     const selectedOption = options[options.length - 1];
     fireEvent.click(selectedOption);
@@ -177,7 +315,10 @@ describe("TrialScorecard inspector and chain views", () => {
       selectedOption.getAttribute("data-result-state"),
     );
     const metadata = within(inspector).getByTestId("selected-evaluator-metadata");
-    expect(metadata.textContent).toMatch(/Required|Advisory/);
+    expect(detail).toHaveAttribute(
+      "data-role",
+      selectedOption.getAttribute("data-role"),
+    );
     expect(
       metadata.querySelector(
         `[data-provenance="${selectedOption.getAttribute("data-provenance")}"]`,

@@ -22,6 +22,19 @@ const check = {
   evidence: { scoreEvidence: ["10.2s end to end."] },
 } satisfies JoinedScorecardRow;
 
+const typedExpectedToolArguments = [
+  {
+    toolName: "lookup",
+    arguments: {
+      enabled: false,
+      missing: null,
+      count: 0,
+      label: "0",
+      values: [false, null, 12, "twelve"],
+    },
+  },
+];
+
 describe("Scorecard report", () => {
   it("shows recorded observations and reasons without requiring expansion", () => {
     render(
@@ -90,6 +103,8 @@ describe("Scorecard report", () => {
         <TrialScorecardRow
           row={{
             ...check,
+            expectation: "Call lookup with the expected arguments (partial matching)",
+            expectedToolArguments: typedExpectedToolArguments,
             narrative: {
               text: "The request finished within the configured time budget.",
               stale: false,
@@ -100,12 +115,23 @@ describe("Scorecard report", () => {
         />
       </ul>,
     );
-    expect(screen.getByText("Expected")).toBeVisible();
     expect(
       screen.getByText(
-        "The request finished within the configured time budget.",
+        "Call lookup with the expected arguments (partial matching)",
       ),
-    ).toHaveAttribute("data-narrative-source", "ai");
+    ).toBeVisible();
+    expect(screen.getByText("Expected")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy expected" })).toBeVisible();
+    expect(screen.getByText('"enabled"')).toBeVisible();
+    expect(screen.getByText('"twelve"')).toBeVisible();
+    const actual = screen.getByText(
+      "The request finished within the configured time budget.",
+    );
+    expect(actual.closest("[data-narrative-source]")!).toHaveAttribute(
+      "data-narrative-source",
+      "ai",
+    );
+    expect(screen.getByRole("button", { name: "Copy actual" })).toBeVisible();
     expect(screen.getByText("Passed")).toBeVisible();
     // The narrative IS the actual; the recorded reason is not printed again
     // under it.
@@ -117,6 +143,8 @@ describe("Scorecard report", () => {
         <TrialScorecardRow
           row={{
             ...check,
+            expectation: "Call lookup with the expected arguments (partial matching)",
+            expectedToolArguments: typedExpectedToolArguments,
             narrative: {
               text: "An outdated claim.",
               stale: true,
@@ -135,6 +163,7 @@ describe("Scorecard report", () => {
       screen.getByText("Narrative predates the latest grade."),
     ).toBeVisible();
   });
+
   it("does not leak a judge narrative during blind review", () => {
     render(
       <ul>
@@ -142,6 +171,8 @@ describe("Scorecard report", () => {
           row={{
             ...check,
             provenance: "judge",
+            expectation: "Call lookup with expected arguments",
+            expectedToolArguments: typedExpectedToolArguments,
             narrative: {
               text: "The judge found the outcome incomplete.",
               stale: false,
@@ -156,6 +187,10 @@ describe("Scorecard report", () => {
     expect(
       screen.queryByText("The judge found the outcome incomplete."),
     ).toBeNull();
+    expect(
+      screen.queryByText("Call lookup with expected arguments"),
+    ).toBeNull();
+    expect(screen.queryByText('"twelve"')).toBeNull();
   });
 
   it("gives the judge row the case's expected outcome as its expectation", () => {
