@@ -188,7 +188,8 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
     // These checks need setup this fixture does not give: the -32021 path
     // needs an `inputRequiredProbe`, and both logging checks need a `logProbe`
-    // naming a tool that actually logs. They are gray "Not run" at no cost. A
+    // naming a tool that actually logs, and the prompt resource URI check
+    // needs a selected prompt. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -201,6 +202,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "logging-capability-declared",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
+      "prompt-embedded-resource-uri-valid",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
 
@@ -318,7 +320,8 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
     // These checks need setup this fixture does not give: the -32021 path
     // needs an `inputRequiredProbe`, and both logging checks need a `logProbe`
-    // naming a tool that actually logs. They are gray "Not run" at no cost. A
+    // naming a tool that actually logs, and the prompt resource URI check
+    // needs a selected prompt. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -331,6 +334,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "logging-capability-declared",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
+      "prompt-embedded-resource-uri-valid",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
     for (const id of LEGACY_ONLY) {

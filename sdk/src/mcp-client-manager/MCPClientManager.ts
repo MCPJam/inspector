@@ -128,6 +128,10 @@ import {
   type FeatureFrameTap,
   type FeatureObserver,
 } from "./feature-observer.js";
+import {
+  PromptResponseObserver,
+  type RawPromptResultCapture,
+} from "./prompt-response-observer.js";
 import type { MCPServerReplayConfig } from "../eval-reporting-types.js";
 
 import {
@@ -573,6 +577,7 @@ export class MCPClientManager {
   private readonly defaultLogJsonRpc: boolean;
   private readonly defaultRpcLogger?: RpcLogger;
   private readonly featureObserver?: FeatureObserver;
+  private readonly promptResponseObserver = new PromptResponseObserver();
   private readonly defaultHttpLogger?: HttpExchangeLogger;
   /** See `baseFetch` on `MCPClientManagerOptions`. */
   private readonly defaultBaseFetch?: typeof fetch;
@@ -2075,22 +2080,31 @@ export class MCPClientManager {
   async getPrompt(
     serverId: string,
     params: GetPromptParams,
-    options?: ClientRequestOptions
+    options?: ClientRequestOptions & {
+      rawResponseCapture?: RawPromptResultCapture;
+    }
   ) {
+    const { rawResponseCapture, ...requestOptions } = options ?? {};
     const mrtrCollect = this.resolveMrtrCollector(serverId);
     if (mrtrCollect) {
       return this.getPromptWithInputRequired(
         serverId,
         params,
-        options,
-        mrtrCollect
+        requestOptions,
+        mrtrCollect,
+        rawResponseCapture,
       );
     }
     return this.runRetryableReadOperation(
       serverId,
-      options,
+      requestOptions,
       (client) =>
-        client.getPrompt(params, this.withProgressHandler(serverId, options)),
+        this.promptResponseObserver.request(serverId, rawResponseCapture, () =>
+          client.getPrompt(
+            params,
+            this.withProgressHandler(serverId, requestOptions),
+          ),
+        ),
       authChallengeOperationKey("prompts/get", params.name)
     );
   }
@@ -3569,6 +3583,17 @@ export class MCPClientManager {
     );
   }
 
+  private transportTapFor(serverId: string): FeatureFrameTap {
+    const featureTap = this.featureTapFor(serverId);
+    return {
+      observe: (direction, message) => {
+        this.promptResponseObserver.observe(serverId, direction, message);
+        featureTap?.observe(direction, message);
+      },
+      setProtocolVersion: (version) => featureTap?.setProtocolVersion(version),
+    };
+  }
+
   private async connectViaStdio(
     serverId: string,
     client: ManagedMcpClient,
@@ -3601,7 +3626,7 @@ export class MCPClientManager {
                   serverId,
                   logger,
                   underlying,
-                  this.featureTapFor(serverId)
+                  this.transportTapFor(serverId)
                 )
               : underlying
           )
@@ -3794,7 +3819,7 @@ export class MCPClientManager {
                       serverId,
                       logger,
                       guarded,
-                      this.featureTapFor(serverId)
+                      this.transportTapFor(serverId)
                     )
                   : guarded
               )
@@ -3987,7 +4012,7 @@ export class MCPClientManager {
                     serverId,
                     logger,
                     sseTransport,
-                    this.featureTapFor(serverId)
+                    this.transportTapFor(serverId)
                   )
                 : sseTransport
             )
@@ -5345,7 +5370,8 @@ export class MCPClientManager {
     serverId: string,
     params: GetPromptParams,
     options: ClientRequestOptions | undefined,
-    collect: MrtrInputCollector
+    collect: MrtrInputCollector,
+    rawResponseCapture?: RawPromptResultCapture,
   ): Promise<GetPromptResult> {
     // Prompts have no helper-only semantics to preserve, so the leg goes
     // through the explicit-schema `requestWithSchema` seam directly — which
@@ -5361,14 +5387,21 @@ export class MCPClientManager {
             req,
             leg,
             () =>
-              client.requestWithSchema(
-                req as Request,
-                withInputRequired(defaultResultSchemaForMethod("prompts/get")),
-                {
-                  ...this.withProgressHandler(serverId, options),
-                  allowInputRequired: true,
-                }
-              ) as Promise<GetPromptResult | InputRequiredResult>
+              this.promptResponseObserver.request(
+                serverId,
+                rawResponseCapture,
+                () =>
+                  client.requestWithSchema(
+                    req as Request,
+                    withInputRequired(
+                      defaultResultSchemaForMethod("prompts/get"),
+                    ),
+                    {
+                      ...this.withProgressHandler(serverId, options),
+                      allowInputRequired: true,
+                    },
+                  ) as Promise<GetPromptResult | InputRequiredResult>,
+              )
           ),
         authChallengeOperationKey("prompts/get", params.name)
       );

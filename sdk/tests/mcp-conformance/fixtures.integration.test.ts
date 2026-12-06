@@ -9,6 +9,7 @@ import {
   type MCPConformanceFixtures,
 } from "../../src/mcp-conformance/index.js";
 import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validation.js";
+import { connectDriver } from "../driver/harness.js";
 
 const MODERN = "2026-07-28" as const;
 const closers: Array<() => Promise<void>> = [];
@@ -46,6 +47,12 @@ interface FixtureServerOptions {
   cityResult?: Record<string, unknown>;
   /** What `tools/call` returns for `region` (2019-09 output schema). */
   regionResult?: Record<string, unknown>;
+  /** What `prompts/get` returns for the prompt fixture. */
+  promptResult?: Record<string, unknown>;
+  /** The arguments `prompts/list` declares for `welcome`. */
+  welcomeArguments?: Array<{ name: string; required?: boolean }>;
+  /** Record the params of every `prompts/get`. */
+  promptRequests?: Array<Record<string, unknown>>;
   /** Record every method the server was asked for. */
   calls?: string[];
   /** List only `plain`, so no tool declares an `outputSchema`. */
@@ -113,13 +120,25 @@ async function serveFixtureServer(options: FixtureServerOptions) {
             ...(options.repeatToolsCursor ? { nextCursor: "again" } : {}),
           });
         case "prompts/list":
-          return ok({ prompts: [{ name: "welcome" }] });
-        case "prompts/get":
           return ok({
-            messages: [
-              { role: "user", content: { type: "text", text: "welcome" } },
+            prompts: [
+              {
+                name: "welcome",
+                ...(options.welcomeArguments
+                  ? { arguments: options.welcomeArguments }
+                  : {}),
+              },
             ],
           });
+        case "prompts/get":
+          options.promptRequests?.push(parsed.params ?? {});
+          return ok(
+            options.promptResult ?? {
+              messages: [
+                { role: "user", content: { type: "text", text: "welcome" } },
+              ],
+            }
+          );
         case "tools/call": {
           const name = parsed.params?.name;
           if (name === "weather") {
@@ -198,6 +217,165 @@ function byId(checks: MCPCheckResult[], id: MCPCheckId): MCPCheckResult {
 }
 
 const ID: MCPCheckId = "modern-tool-output-schema-conformant";
+
+describe("prompt embedded resource URI check reads the raw prompt reply", () => {
+  const CHECK: MCPCheckId = "prompt-embedded-resource-uri-valid";
+  const promptResult = (...content: Record<string, unknown>[]) => ({
+    messages: content.map((block) => ({ role: "user", content: block })),
+  });
+
+  it("fails a resource missing its URI, though the client rejects the reply", async () => {
+    const calls: string[] = [];
+    const result = await run(
+      {
+        calls,
+        promptResult: promptResult({
+          type: "resource",
+          resource: { text: "embedded" },
+        }),
+      },
+      { promptGets: [{ promptName: "welcome" }] },
+      [CHECK],
+    );
+
+    const check = byId(result.checks, CHECK);
+    expect(calls).toContain("prompts/get:welcome");
+    expect(check).toMatchObject({
+      status: "failed",
+      details: {
+        invalidUris: [
+          { promptName: "welcome", messageIndex: 0, problem: "missing" },
+        ],
+      },
+    });
+  });
+
+  it.each([
+    ["a bad text block", { type: "text" }],
+    ["a bad image", { type: "image", data: "Y29udHJvbA==" }],
+  ])(
+    "can't grade %s with no resource, instead of failing the URI",
+    async (_label, block) => {
+      const result = await run(
+        { promptResult: promptResult(block) },
+        { promptGets: [{ promptName: "welcome" }] },
+        [CHECK],
+      );
+
+      expect(byId(result.checks, CHECK)).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+    },
+  );
+
+  it("is a setup gap, without calling the prompt, when a required argument is left out", async () => {
+    const calls: string[] = [];
+    const result = await run(
+      {
+        calls,
+        welcomeArguments: [{ name: "city", required: true }, { name: "units" }],
+      },
+      { promptGets: [{ promptName: "welcome" }] },
+      [CHECK],
+    );
+
+    expect(calls).not.toContain("prompts/get:welcome");
+    expect(byId(result.checks, CHECK)).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: {
+        missingInput: "promptSelection",
+        missingArguments: [{ promptName: "welcome", argumentNames: ["city"] }],
+      },
+    });
+  });
+
+  it("keeps special prompt argument names through the driver, for a pick and a fixture", async () => {
+    const promptArguments = JSON.parse(
+      '{"__proto__":"proto-value","$locale":"en-US","año":"hola"}',
+    );
+    const promptRequests: Array<Record<string, unknown>> = [];
+    const url = await serveFixtureServer({
+      promptRequests,
+      promptResult: promptResult({
+        type: "resource",
+        resource: { uri: "hello://greeting", text: "embedded" },
+      }),
+    });
+    const h = connectDriver();
+    try {
+      await h.hello();
+      const config = {
+        serverUrl: url,
+        checkTimeout: 5_000,
+        checkIds: [CHECK],
+        protocolVersion: MODERN,
+      };
+      const runWith = async (extra: Record<string, unknown>) => {
+        const { handle } = (await h.call("MCPConformanceTest.new", {
+          config: { ...config, ...extra },
+        })) as { handle: string };
+        const result = (await h.call("MCPConformanceTest.run", {
+          self: { $handle: handle },
+        })) as { data: { checks: MCPCheckResult[] } };
+        return byId(result.data.checks, CHECK).status;
+      };
+
+      expect(
+        await runWith({
+          promptOverrides: {
+            [CHECK]: { promptName: "picked-prompt", arguments: promptArguments },
+          },
+        }),
+      ).toBe("passed");
+      expect(
+        await runWith({
+          fixtures: {
+            promptGets: [
+              { promptName: "fixture-prompt", arguments: promptArguments },
+            ],
+          },
+        }),
+      ).toBe("passed");
+
+      expect(promptRequests.map((request) => request.name)).toEqual([
+        "picked-prompt",
+        "fixture-prompt",
+      ]);
+      for (const { arguments: forwarded } of promptRequests) {
+        if (!forwarded || typeof forwarded !== "object") {
+          throw new Error("Expected prompt arguments to be an object");
+        }
+        expect(Object.keys(forwarded)).toEqual(["__proto__", "$locale", "año"]);
+        expect(
+          Object.getOwnPropertyDescriptor(forwarded, "__proto__")?.value,
+        ).toBe("proto-value");
+        expect(Object.getPrototypeOf(forwarded)).toBe(Object.prototype);
+      }
+    } finally {
+      h.close();
+    }
+  });
+
+  it("passes an RFC 3986 URI with a high port", async () => {
+    const result = await run(
+      {
+        promptResult: promptResult({
+          type: "resource",
+          resource: { uri: "hello://host:99999", text: "embedded" },
+        }),
+      },
+      { promptGets: [{ promptName: "welcome" }] },
+      [CHECK],
+    );
+
+    expect(byId(result.checks, CHECK)).toMatchObject({
+      status: "passed",
+      details: { resourceCount: 1, prompts: ["welcome"] },
+    });
+  });
+});
 
 describe("nothing is executed without a fixture", () => {
   it("could not run, and never calls a tool, when a tool declares a schema but no fixture is configured", async () => {

@@ -84,6 +84,10 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompts List",
     description: "Server lists prompts with name and description.",
   },
+  "prompt-embedded-resource-uri-valid": {
+    title: "Prompt Embedded Resource URI Valid",
+    description: "Embedded prompt resources include a valid URI.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",
