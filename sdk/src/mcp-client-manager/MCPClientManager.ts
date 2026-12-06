@@ -6128,8 +6128,6 @@ export class MCPClientManager {
     promise: Promise<T>,
     signal?: AbortSignal
   ): Promise<T> {
-    this.throwIfAborted(signal);
-
     if (!signal) {
       return promise;
     }
@@ -6155,8 +6153,9 @@ export class MCPClientManager {
         signal.removeEventListener("abort", onAbort);
       };
 
-      signal.addEventListener("abort", onAbort, { once: true });
-
+      // Subscribe before honoring an earlier abort: a promise this caller
+      // stops waiting on (a shared token refresh) must still have a handler,
+      // or its rejection escapes as an unhandledRejection.
       promise.then(
         (value) => {
           cleanup();
@@ -6167,6 +6166,12 @@ export class MCPClientManager {
           reject(error);
         }
       );
+
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
     });
   }
 }
