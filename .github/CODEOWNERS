@@ -18,6 +18,23 @@
 /mcpjam-inspector/client/src/components/home/ @ignaciojimenezr @ozboms
 /mcpjam-inspector/server/utils/harness/local/ @chelojimenez @ozboms
 
+# Auth middleware, hosted routes and npm install settings: a security-aware
+# reviewer, because a hosted route made the `---js` eval reachable with no human
+# review (STI-272, STI-293). New packages are gated by dependency-intake.yml,
+# not here: owning package.json would hold every Dependabot PR (see the
+# exemption at the end).
+/mcpjam-inspector/server/app.ts @chelojimenez @nachocossio @olartgabo
+/mcpjam-inspector/server/middleware/ @chelojimenez @nachocossio @olartgabo
+/mcpjam-inspector/server/routes/web/ @chelojimenez @nachocossio @olartgabo
+/mcpjam-inspector/server/routes/v1/ @chelojimenez @nachocossio @olartgabo
+/mcpjam-inspector/server/routes/internal/ @chelojimenez @nachocossio @olartgabo
+/mcpjam-inspector/server/routes/cli-auth/ @chelojimenez @nachocossio @olartgabo
+/mcpjam-inspector/server/routes/workos-authkit.ts @chelojimenez @nachocossio @olartgabo
+/mcpjam-inspector/server/services/authkit-jwt.ts @chelojimenez @nachocossio @olartgabo
+/mcpjam-inspector/server/services/auth-session-revocation.ts @chelojimenez @nachocossio @olartgabo
+/mcpjam-inspector/server/services/guest-token*.ts @chelojimenez @nachocossio @olartgabo
+.npmrc @chelojimenez @nachocossio @olartgabo
+
 # CLI maintenance and bundling conventions.
 /cli/ @chelojimenez @moisonmaxime
 /.gitignore @prathmeshpatel @moisonmaxime
