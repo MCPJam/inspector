@@ -284,11 +284,17 @@ describe("ConnectionAccountsSection", () => {
       screen.getByRole("button", {
         name: /Connect another account/,
       }) as HTMLButtonElement;
-    const full =
-      "A server holds up to 16 connected accounts, and 32 counting ones that need reconnecting. Remove one to connect another.";
+    const liveFull =
+      "A server holds up to 16 connected accounts, not counting ones that need reconnecting. Remove a connected account to connect another.";
+    const rowsFull =
+      "A server holds up to 32 accounts, counting ones that need reconnecting. Remove one to connect another.";
     const show = (connections: ReturnType<typeof accounts>) => {
       mocks.hook.mockReturnValue({ connections, shared: false, loaded: true });
       return mount();
+    };
+    const noNote = () => {
+      expect(screen.queryByText(liveFull)).toBeNull();
+      expect(screen.queryByText(rowsFull)).toBeNull();
     };
 
     it("counts only live accounts toward the live limit", () => {
@@ -297,13 +303,20 @@ describe("ConnectionAccountsSection", () => {
         ...accounts(3, true),
       ]);
       expect(addButton().disabled).toBe(false);
-      expect(screen.queryByText(full)).toBeNull();
+      noNote();
     });
 
     it("says why adding is off at the live limit", () => {
       show(accounts(MAX_LIVE_ACCOUNTS_PER_SERVER));
       expect(addButton().disabled).toBe(true);
-      expect(addButton()).toHaveAccessibleDescription(full);
+      expect(addButton()).toHaveAccessibleDescription(liveFull);
+    });
+
+    // Removing the one that needs reconnecting would leave the live limit hit.
+    it("asks for a connected account at the live limit, even beside one that needs reconnecting", () => {
+      show([...accounts(MAX_LIVE_ACCOUNTS_PER_SERVER), ...accounts(1, true)]);
+      expect(addButton().disabled).toBe(true);
+      expect(addButton()).toHaveAccessibleDescription(liveFull);
     });
 
     it("stops at the row limit even below the live limit", () => {
@@ -312,7 +325,7 @@ describe("ConnectionAccountsSection", () => {
         ...accounts(MAX_ACCOUNT_ROWS_PER_SERVER - 1, true),
       ]);
       expect(addButton().disabled).toBe(true);
-      expect(screen.getByText(full)).toBeTruthy();
+      expect(addButton()).toHaveAccessibleDescription(rowsFull);
     });
 
     it("leaves web accounts' list at its own limit, with no server note", () => {
@@ -328,7 +341,7 @@ describe("ConnectionAccountsSection", () => {
         />,
       );
       expect(addButton().disabled).toBe(true);
-      expect(screen.queryByText(full)).toBeNull();
+      noNote();
     });
   });
 

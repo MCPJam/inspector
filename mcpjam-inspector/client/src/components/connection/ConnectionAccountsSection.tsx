@@ -106,14 +106,21 @@ export interface AccountListLimit {
   live: number;
   /** Every row, counting the ones that need reconnecting. */
   rows: number;
-  /** Why adding is off once the list is full. Without it, none shows. */
-  full?: string;
+  /**
+   * Why adding is off, by the limit the list hit. At the live limit, removing
+   * an account that needs reconnecting frees no room, so its note says which
+   * to remove. Without it, no note shows.
+   */
+  full?: { live: string; rows: string };
 }
 
 export const SERVER_ACCOUNT_LIMIT: AccountListLimit = {
   live: MAX_LIVE_ACCOUNTS_PER_SERVER,
   rows: MAX_ACCOUNT_ROWS_PER_SERVER,
-  full: `A server holds up to ${MAX_LIVE_ACCOUNTS_PER_SERVER} connected accounts, and ${MAX_ACCOUNT_ROWS_PER_SERVER} counting ones that need reconnecting. Remove one to connect another.`,
+  full: {
+    live: `A server holds up to ${MAX_LIVE_ACCOUNTS_PER_SERVER} connected accounts, not counting ones that need reconnecting. Remove a connected account to connect another.`,
+    rows: `A server holds up to ${MAX_ACCOUNT_ROWS_PER_SERVER} accounts, counting ones that need reconnecting. Remove one to connect another.`,
+  },
 };
 
 export function ConnectionAccountsSection({
@@ -238,9 +245,14 @@ export function ConnectionAccountsList({
   const canManage = shared !== true || isAdmin;
   // An account that needs reconnecting holds no token, so it counts only
   // toward the row limit.
-  const atAccountLimit =
+  const atLiveLimit =
     connections.filter((connection) => !connection.needsReauth).length >=
-      limit.live || connections.length >= limit.rows;
+    limit.live;
+  const atAccountLimit = atLiveLimit || connections.length >= limit.rows;
+  const fullNote =
+    atAccountLimit && limit.full
+      ? limit.full[atLiveLimit ? "live" : "rows"]
+      : undefined;
   const limitNoteId = useId();
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState<string>();
@@ -444,9 +456,7 @@ export function ConnectionAccountsList({
           <button
             type="button"
             disabled={busy || atAccountLimit}
-            aria-describedby={
-              atAccountLimit && limit.full ? limitNoteId : undefined
-            }
+            aria-describedby={fullNote ? limitNoteId : undefined}
             onClick={() => void onAuthenticate({ kind: "add" })}
             className="flex w-full items-center gap-3 rounded-lg px-1 py-1.5 text-left hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
           >
@@ -462,9 +472,9 @@ export function ConnectionAccountsList({
                 : "Connect an account"}
             </span>
           </button>
-          {atAccountLimit && limit.full ? (
+          {fullNote ? (
             <p id={limitNoteId} className="text-xs text-muted-foreground">
-              {limit.full}
+              {fullNote}
             </p>
           ) : null}
         </>
