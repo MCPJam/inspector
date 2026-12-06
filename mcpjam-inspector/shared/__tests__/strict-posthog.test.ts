@@ -419,3 +419,39 @@ describe("strict app launches", () => {
     expect(JSON.stringify(result)).not.toContain("SENTINEL");
   });
 });
+
+describe("strict billing errors", () => {
+  it("keeps a refusal's closed fields and drops the organization and the tab", () => {
+    const shown = rebuildStrictPostHogEvent({
+      event: "billing_error_shown",
+      properties: {
+        error_code: "credits_exhausted",
+        backend_code: "user_rate_limit",
+        limit_kind: "credits",
+        surface: "web",
+        activity: "host-compare",
+        display: "dialog",
+        plan: "free",
+        role: "member",
+        $groups: { organization: secret },
+      },
+    });
+    expect(shown?.properties).toMatchObject({
+      error_code: "credits_exhausted",
+      backend_code: "user_rate_limit",
+      limit_kind: "credits",
+      surface: "web",
+      display: "dialog",
+      plan: "free",
+      role: "member",
+    });
+    expect(shown?.properties).not.toHaveProperty("activity");
+    expect(JSON.stringify(shown)).not.toContain("SENTINEL");
+
+    const action = rebuildStrictPostHogEvent({
+      event: "billing_error_action",
+      properties: { error_code: "credits_exhausted", action: "dismissed", activity: "chat" },
+    });
+    expect(action?.properties).toMatchObject({ action: "dismissed", activity: "chat" });
+  });
+});

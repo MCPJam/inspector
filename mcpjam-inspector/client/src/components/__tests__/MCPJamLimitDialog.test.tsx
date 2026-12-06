@@ -159,6 +159,7 @@ beforeEach(() => {
     surface: null,
     period: null,
     shortfall: null,
+    backendCode: null,
     pendingInput: null,
   });
   useModelPickerIntentStore.setState({ openProvidersTabNonce: 0 });
@@ -1063,6 +1064,87 @@ describe("MCPJamLimitDialog", () => {
 
     const { container } = render(<MCPJamLimitDialog />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("billing_error events", () => {
+  // Each test is a new refusal: the module merges one code within 10 seconds.
+  let clock = Date.now();
+  beforeEach(() => vi.setSystemTime((clock += 60_000)));
+  afterEach(() => vi.useRealTimers());
+  const billingEvents = () =>
+    trackMock.mock.calls.filter(([name]) => name.startsWith("billing_error"));
+  const openFor = (org: { _id: string; myRole: string }, code?: string) => {
+    authState.user = { id: "user-1" };
+    sortedOrganizationsState.push(org);
+    window.history.replaceState({}, "", "/chat");
+    useMCPJamLimitDialogStore.setState({ isOpen: true, intent: "topup", backendCode: code ?? null });
+    render(<MCPJamLimitDialog />);
+  };
+
+  it("reports the refusal that opened it and the owner's next step", async () => {
+    openFor({ _id: "org-1", myRole: "owner" }, "user_rate_limit");
+    await userEvent.setup().click(screen.getByRole("button", { name: /^compare plans$/i }));
+    expect(billingEvents()).toEqual([
+      ["billing_error_shown", expect.objectContaining({ error_code: "credits_exhausted", backend_code: "user_rate_limit", limit_kind: "credits", display: "dialog", plan: "free", role: "owner", organization_id: "org-1" })],
+      // Named where the refusal happened, not on the plans page it leads to.
+      ["billing_error_action", expect.objectContaining({ error_code: "credits_exhausted", action: "upgrade", activity: "chat", organization_id: "org-1" })],
+    ]);
+  });
+
+  it("reports a member's dismissal", async () => {
+    openFor({ _id: "org-1", myRole: "member" }, "billing_limit_reached");
+    await userEvent.setup().click(screen.getByRole("button", { name: /close/i }));
+    expect(billingEvents()).toEqual([
+      ["billing_error_shown", expect.objectContaining({ backend_code: "billing_limit_reached", role: "member" })],
+      ["billing_error_action", expect.objectContaining({ action: "dismissed" })],
+    ]);
+  });
+
+  it("reports a member's request to an owner", async () => {
+    openFor({ _id: "org-1", myRole: "member" }, "user_rate_limit");
+    await userEvent.setup().click(screen.getByTestId("request-upgrade-mail"));
+    expect(billingEvents()[1]).toEqual(["billing_error_action", expect.objectContaining({ action: "request_owner" })]);
+  });
+
+  it("reports a guest's refusal and sign-in", async () => {
+    useMCPJamLimitDialogStore.setState({ isOpen: true, intent: "guest", backendCode: "user_rate_limit" });
+    render(<MCPJamLimitDialog />);
+    await userEvent.setup().click(screen.getByRole("button", { name: /^sign in$/i }));
+    expect(billingEvents()).toEqual([
+      ["billing_error_shown", expect.objectContaining({ error_code: "credits_exhausted", backend_code: "user_rate_limit", plan: "guest", role: "guest" })],
+      ["billing_error_action", expect.objectContaining({ action: "sign_in" })],
+    ]);
+  });
+
+  it("reports nothing new when a button opened it", async () => {
+    openFor({ _id: "org-1", myRole: "owner" });
+    await userEvent.setup().click(screen.getByRole("button", { name: /close/i }));
+    expect(billingEvents()).toEqual([]);
+    expect(trackMock).toHaveBeenCalledWith("plan_limit_dialog_shown", expect.anything());
+  });
+
+  it("reports a refusal that arrives while a button-opened dialog is up", () => {
+    openFor({ _id: "org-1", myRole: "owner" });
+    act(() => useMCPJamLimitDialogStore.setState({ backendCode: "user_rate_limit" }));
+    expect(billingEvents()).toEqual([
+      ["billing_error_shown", expect.objectContaining({ backend_code: "user_rate_limit", role: "owner" })],
+    ]);
+    expect(trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown")).toHaveLength(1);
+  });
+
+  it("reports each refusal that reaches the open dialog after the merge window", () => {
+    openFor({ _id: "org-1", myRole: "owner" });
+    const refuse = (runId: string) => act(() => {
+      // Earlier tests leave a dismissal and known runs in the store.
+      useMCPJamLimitDialogStore.setState({ authStatus: "signedIn", outOfCreditsDismissed: false, notifiedKeys: new Set() });
+      useMCPJamLimitDialogStore.getState().notifyLimitHit({ runId, organizationId: "org-1", backendCode: "user_rate_limit" });
+    });
+    refuse("run-1");
+    vi.setSystemTime(Date.now() + 11_000);
+    refuse("run-2");
+    expect(billingEvents().map(([name]) => name)).toEqual(["billing_error_shown", "billing_error_shown"]);
+    expect(trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown")).toHaveLength(1);
   });
 });
 

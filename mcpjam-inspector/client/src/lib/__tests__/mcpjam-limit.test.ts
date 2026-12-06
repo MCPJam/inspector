@@ -31,6 +31,7 @@ beforeEach(() => {
     surface: null,
     period: null,
     shortfall: null,
+    backendCode: null,
     pendingInput: null,
   });
 });
@@ -2228,5 +2229,43 @@ describe("sponsored swarm platform stops never open the customer limit dialog", 
     } finally {
       unsubscribe();
     }
+  });
+});
+
+describe("the refusal that opened the credits dialog", () => {
+  beforeEach(() => {
+    useMCPJamLimitDialogStore.setState({ authStatus: "signedIn" });
+  });
+
+  it("is kept with the dialog, so the dialog can report it", () => {
+    notifyMCPJamLimitError({
+      message:
+        '{"code":"user_rate_limit","error":"Daily credit limit reached.","limitKind":"total"}',
+    });
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      backendCode: "user_rate_limit",
+    });
+
+    useMCPJamLimitDialogStore.getState().dismiss();
+    expect(useMCPJamLimitDialogStore.getState().backendCode).toBeNull();
+  });
+
+  it("is absent when a button opened the dialog", () => {
+    notifyMCPJamLimitError({ code: "user_rate_limit", userInitiated: true });
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      backendCode: null,
+    });
+  });
+
+  it("survives the wait for auth", () => {
+    useMCPJamLimitDialogStore.setState({ authStatus: "loading" });
+    notifyMCPJamLimitError({ message: "Daily credit limit reached" });
+    useMCPJamLimitDialogStore.getState().setAuthStatus("signedIn");
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      backendCode: "other",
+    });
   });
 });
