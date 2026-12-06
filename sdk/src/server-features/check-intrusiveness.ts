@@ -84,6 +84,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "prompt-embedded-resource-mime-type": "side-effecting",
   "prompt-embedded-resource-text-or-blob": "side-effecting",
   "resources-list": "read-only",
+  "resource-uri-valid": "passive",
   // On the legacy era it sends its own initialize first, which opens a session
   // it never closes.
   "protocol-invalid-method-error": "side-effecting",
