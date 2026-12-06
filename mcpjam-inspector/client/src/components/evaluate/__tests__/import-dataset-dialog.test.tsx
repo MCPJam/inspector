@@ -12,6 +12,15 @@ import {
   authoringRequest,
   readAuthoringJob,
 } from "@/lib/apis/eval-authoring-api";
+
+// The suite's waiting generated tests come from a live Convex query this
+// suite does not mount; none are waiting here.
+vi.mock("../use-generated-recovery", () => ({
+  usePendingGenerated: () => undefined,
+  useSyncedGeneratedDrafts: () => undefined,
+  useGeneratedDismissal: () => async () => true,
+  generationGroupLabels: () => new Map(),
+}));
 // Reviewing an authoring draft renders the model picker, which reads shared
 // app state this suite does not mount.
 vi.mock("@/hooks/use-available-models", () => ({

@@ -1,10 +1,10 @@
 import type { MetadataSnapshot } from "./eval-tool-metadata";
+import { stageAuthoringDraft } from "./authoring-draft-staging";
 import { deriveQuery, deriveExpectedToolCalls } from "@/shared/steps";
 import { create } from "zustand";
 import type { GenerationOptions } from "@/lib/apis/evals-api";
 import { generateId } from "ai";
 import {
-  mintCaseId,
   stepsSchema,
   authoredEvalCaseSchema,
   authoredCaseBlockedReason,
@@ -269,13 +269,21 @@ function loadGeneration(): Record<string, GenerationState> {
             {
               ...state,
               drafts,
-              ...(state.status === "running"
-                ? {
-                    status: "error" as const,
-                    error:
-                      "Generation was interrupted by reload. Review retained drafts before generating again.",
-                  }
-                : {}),
+              // A generation keeps running on the server: with its job id the
+              // follower resumes it, and without one (reloaded mid-start) the
+              // suite page's list picks it up. Only an import is cut off.
+              ...(state.status === "running" &&
+              state.authoringSource === "generation"
+                ? state.authoringJobId
+                  ? {}
+                  : { status: "ready" as const }
+                : state.status === "running"
+                  ? {
+                      status: "error" as const,
+                      error:
+                        "Generation was interrupted by reload. Review retained drafts before generating again.",
+                    }
+                  : {}),
             },
           ],
         ];
@@ -706,8 +714,16 @@ export async function followAuthoringJob(
     // threw away the local half of the review (typed issue resolutions,
     // accepted additions, edits made in the step editor) with nothing on
     // screen to say it had happened.
+    //
+    // Earlier GENERATED drafts are kept too: the server keeps them until they
+    // are added or dismissed and the suite page offers them back, so dropping
+    // them here only made them vanish from this list. Imported drafts (they
+    // cite a document) still give way to the job being followed.
     drafts: state.drafts.filter(
-      (draft) => !draft.authoring || draft.authoringJobId === jobId,
+      (draft) =>
+        !draft.authoring ||
+        draft.authoringJobId === jobId ||
+        (options?.source === "generation" && !draft.authoring.source),
     ),
     authoringJobId: jobId,
     // Set with the claim, not on the first poll. Carrying the PREVIOUS job's
@@ -755,30 +771,7 @@ export async function followAuthoringJob(
         const known = new Set(state.drafts.map((d) => d.authoring?.draftId));
         const staged: GeneratedDraft[] = status.drafts
           .filter((draft) => !known.has(draft.draftId))
-          .map((draft) => ({
-            id: `authoring-${draft.draftId}`,
-            revision: generateId(),
-            authoring: draft,
-            authoringJobId: jobId,
-            acceptedAdditionIds: [],
-            input: {
-              suiteId: scope.suiteId!,
-              caseId: mintCaseId(),
-              title: draft.case.title,
-              steps: draft.case.steps,
-              query: deriveQuery(draft.case.steps),
-              expectedToolCalls: deriveExpectedToolCalls(draft.case.steps),
-              expectedOutput: draft.case.expectedOutput,
-              models: draft.case.models,
-              runs: draft.case.runs,
-              isNegativeTest: draft.case.isNegativeTest,
-              scenario: draft.case.scenario,
-              predicates: draft.case
-                .checks as CreateEvalTestCaseInput["predicates"],
-              matchOptions: draft.case
-                .matchOptions as CreateEvalTestCaseInput["matchOptions"],
-            },
-          }));
+          .map((draft) => stageAuthoringDraft(scope.suiteId!, draft, jobId));
         return {
           ...state,
           drafts: [...state.drafts, ...staged],
