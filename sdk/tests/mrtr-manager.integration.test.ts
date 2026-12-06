@@ -14,6 +14,12 @@ import {
   MRTR_RESOURCE_URI,
 } from "./support/mrtr-fixture.js";
 import { createCapturingFetch, getWireField } from "./support/raw-capture.js";
+import { createMcpHandler, inputRequired } from "@modelcontextprotocol/server";
+import {
+  ToolCallMeter,
+  toolCallSpanFields,
+} from "../src/mcp-client-manager/tool-call-summary.js";
+import { buildMrtrFixtureServer } from "./support/mrtr-fixture.js";
 
 /**
  * End-to-end: the real `MCPClientManager` drives the manual multi-round-trip
@@ -646,5 +652,188 @@ describe("supportsMrtr: false — a client that never implemented MRTR", () => {
     const info = manager.getInitializationInfo("fixture");
     const caps = (info?.clientCapabilities ?? {}) as Record<string, unknown>;
     expect(caps.elicitation).toBeDefined();
+  });
+});
+
+// ───────── what one tool call cost (KES-1072) ─────────
+
+/** The fixture, plus a state-only round and a tool that answers at once. */
+function buildSummaryServer() {
+  const server = buildMrtrFixtureServer();
+  server.registerTool(
+    "resume",
+    { description: "One state-only round.", inputSchema: {} },
+    async (_args, ctx) =>
+      ctx.mcpReq.requestState() === undefined
+        ? inputRequired({ requestState: "resume-1" })
+        : { content: [{ type: "text" as const, text: "resumed" }] }
+  );
+  server.registerTool(
+    "echo",
+    { description: "Answers at once.", inputSchema: { message: z.string() } },
+    async ({ message }) => ({
+      content: [{ type: "text" as const, text: `echo:${message}` }],
+    })
+  );
+  return server;
+}
+
+async function serveSummaryServer(): Promise<ServedFixture> {
+  const handler = createMcpHandler(buildSummaryServer);
+  const httpServer = http.createServer(toNodeHandler(handler));
+  await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+  const address = httpServer.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${address.port}/mcp`,
+    close: () => new Promise<void>((resolve) => httpServer.close(() => resolve())),
+  };
+}
+
+/** Answers the first `tools/call` with a 503, which the manager retries. */
+function busyOnce(): typeof fetch {
+  let busy = true;
+  return async (input, init) => {
+    if (busy && typeof init?.body === "string" && init.body.includes('"tools/call"')) {
+      busy = false;
+      return new Response("busy", { status: 503 });
+    }
+    return fetch(input, init);
+  };
+}
+
+describe("tool call summary on the 2026-07-28 wire", () => {
+  let served: ServedFixture;
+  let manager: MCPClientManager;
+
+  afterEach(async () => {
+    await manager.disconnectAllServers().catch(() => {});
+    await served.close();
+  });
+
+  async function setUp(collect?: MrtrInputCollector, baseFetch?: typeof fetch) {
+    served = await serveSummaryServer();
+    manager = new MCPClientManager();
+    if (collect) manager.setMrtrInputCollector("fixture", collect);
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      timeout: 10_000,
+      ...(baseFetch ? { baseFetch } : {}),
+    });
+    return manager.getToolsForAiSdk(["fixture"]);
+  }
+
+  /** Runs one tool through the AI SDK closure and reads its span fields. */
+  async function call(
+    tools: Awaited<ReturnType<typeof setUp>>,
+    name: string,
+    args: Record<string, unknown>,
+    options: { toolCallId?: string; abortSignal?: AbortSignal } = {}
+  ) {
+    const startedAt = Date.now();
+    const outcome = await tools[name]!.execute!(args, {
+      toolCallId: options.toolCallId ?? `call-${name}`,
+      messages: [],
+      ...(options.abortSignal ? { abortSignal: options.abortSignal } : {}),
+    }).then(
+      (result) => ({ result }),
+      (error: unknown) => ({ error })
+    );
+    const fields = toolCallSpanFields(
+      tools[name],
+      options.toolCallId ?? `call-${name}`,
+      startedAt
+    );
+    return { ...outcome, fields, elapsed: Date.now() - startedAt };
+  }
+
+  const slowAnswer =
+    (ms: number): MrtrInputCollector =>
+    async ({ inputRequests }) => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return Object.fromEntries(
+        Object.keys(inputRequests).map((key) => [
+          key,
+          { action: "accept", content: { answer: "yes" } },
+        ])
+      );
+    };
+
+  it("a question gives the wait it was open and a count of 2", async () => {
+    const tools = await setUp(slowAnswer(120));
+    const { result, fields, elapsed } = await call(tools, "confirm", {
+      topic: "fruit",
+    });
+    expect(result).toMatchObject({ content: [{ text: "answer:yes" }] });
+    expect(fields.mcpRequestCount).toBe(2);
+    expect(fields.userWaitMs).toBeGreaterThanOrEqual(110);
+    expect(fields.userWaitMs).toBeLessThanOrEqual(elapsed);
+    expect(fields).not.toHaveProperty("taskIdHash");
+  });
+
+  it("a state-only round gives 2 and no wait", async () => {
+    const tools = await setUp(slowAnswer(0));
+    const { result, fields } = await call(tools, "resume", {});
+    expect(result).toMatchObject({ content: [{ text: "resumed" }] });
+    expect(fields).toEqual({ mcpRequestCount: 2 });
+  });
+
+  it("an abort while the collector waits yields the wait so far", async () => {
+    const stop = new AbortController();
+    const tools = await setUp(
+      ({ signal }) =>
+        new Promise((_resolve, reject) =>
+          signal?.addEventListener("abort", () => reject(signal.reason))
+        )
+    );
+    setTimeout(() => stop.abort(), 150);
+    const { error, fields, elapsed } = await call(
+      tools,
+      "confirm",
+      { topic: "fruit" },
+      { abortSignal: stop.signal }
+    );
+    expect(error).toBeDefined();
+    expect(fields.mcpRequestCount).toBe(1);
+    expect(fields.userWaitMs).toBeGreaterThanOrEqual(100);
+    expect(fields.userWaitMs).toBeLessThanOrEqual(elapsed);
+  });
+
+  it("no abort signal and no metadata still meters the call", async () => {
+    // With neither, the request's only keys are `request` (undefined) and
+    // `meter`; read as plain request options it would count nothing.
+    const tools = await setUp(slowAnswer(0));
+    const { result, fields } = await call(tools, "echo", { message: "hi" });
+    expect(result).toMatchObject({ content: [{ text: "echo:hi" }] });
+    expect(fields).toEqual({ mcpRequestCount: 1 });
+  });
+
+  it("the plain path, with no collector, counts its one request", async () => {
+    const tools = await setUp();
+    const { result, fields } = await call(tools, "echo", { message: "plain" });
+    expect(result).toMatchObject({ content: [{ text: "echo:plain" }] });
+    expect(fields).toEqual({ mcpRequestCount: 1 });
+  });
+
+  it("a transient retry counts as a request", async () => {
+    await setUp(slowAnswer(0), busyOnce());
+    const meter = new ToolCallMeter();
+    const result = await manager.executeTool(
+      "fixture",
+      "confirm",
+      { topic: "fruit" },
+      { meter, retry: { retries: 1, retryDelayMs: 0 } }
+    );
+    expect(result).toMatchObject({ content: [{ text: "answer:yes" }] });
+    expect(meter.summary().requestCount).toBe(3);
+  });
+
+  it("a second read finds the same summary, and an unmetered id none", async () => {
+    const tools = await setUp(slowAnswer(30));
+    const first = await call(tools, "confirm", { topic: "a" }, { toolCallId: "c-1" });
+    const again = toolCallSpanFields(tools.confirm, "c-1", Date.now() - 60_000);
+    expect(again).toEqual(first.fields);
+    expect(toolCallSpanFields(tools.confirm, "never-called", Date.now())).toEqual({});
+    expect(toolCallSpanFields(tools.confirm, undefined, Date.now())).toEqual({});
   });
 });

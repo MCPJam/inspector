@@ -86,6 +86,22 @@ export interface ToolTaskSeamMeta {
   serverText?: string;
 }
 
+/** The task handle this seam put on a result, if it put one. */
+export function readToolTaskSeamMeta(
+  result: unknown
+): Pick<ToolTaskSeamMeta, "taskId" | "status"> | undefined {
+  const meta = (result as { _meta?: Record<string, unknown> } | undefined)
+    ?._meta;
+  const handle = meta?.[TASK_SEAM_META_KEY] as
+    | Partial<ToolTaskSeamMeta>
+    | undefined;
+  if (typeof handle?.taskId !== "string") return undefined;
+  return {
+    taskId: handle.taskId,
+    ...(typeof handle.status === "string" ? { status: handle.status } : {}),
+  };
+}
+
 /** What the manager supplies for one tool call. */
 export interface ToolTaskSeamContext {
   serverId: string;
