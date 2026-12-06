@@ -2,6 +2,7 @@ import {
   consumeCallbackProjectReturn,
   useCallbackProjectReturnRecovery,
 } from "./lib/callback-project-return";
+import { usePlanCheckoutReturn } from "@/hooks/usePlanCheckoutReturn";
 import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
@@ -2978,6 +2979,7 @@ export function HomeRoute() {
 export default function App() {
   const activeTab = useActiveTab();
   const currentOrgRoute = useCurrentOrgRoute();
+  usePlanCheckoutReturn(currentOrgRoute?.orgId ?? null);
   const billingLocation = useCurrentLocationParts();
   const navigate = useAppNavigate();
   const [hostsTabSelectedHostId, setHostsTabSelectedHostId] = useState<

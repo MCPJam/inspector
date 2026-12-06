@@ -25,7 +25,7 @@ import { githubExecutionPolicy } from "../../services/github-checks/credential-p
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
 import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@mcpjam/sdk";
-import { readTasksPolicy } from "@mcpjam/sdk";
+import { parseResumeSelection, readTasksPolicy } from "@mcpjam/sdk";
 import {
   caseIntentSchema,
   evalRunModeSchema,
@@ -58,6 +58,7 @@ import {
   storeReplayConfig,
 } from "../../services/evals/route-helpers";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime";
+import { resumeSourceNotFoundError } from "../../services/evals/resume-refusal.js";
 import {
   checkEvalExecutionAdmission,
   checkEvalHarnessAdmission,
@@ -112,7 +113,10 @@ import {
   quickRunCodeGrading,
   quickRunCodeGradingRefusal,
 } from "../../services/evals/sandbox-phases/quick-run.js";
-import { convexReadFetch } from "../v1/convex-read-errors.js";
+import {
+  convexReadFetch,
+  translateConvexReadError,
+} from "../v1/convex-read-errors.js";
 import {
   resolveOrgModelConfig,
   type ResolvedOrgModelConfig,
@@ -640,6 +644,17 @@ export const RunEvalsRequestSchema = z.object({
    */
   rerunOfRunId: z.string().min(1).optional(),
   rerunScope: z.literal("failed_cases").optional(),
+  /**
+   * Resume a credit-stopped run: the new run executes only the source run's
+   * cases that did not finish. Threaded into Convex
+   * `startTestSuiteRun.resumeFromRunId`, which picks the cases and refuses with
+   * a `RESUME_*` code (nothing to resume, source missing, source still
+   * running, or a scope that cannot be combined with resuming).
+   *
+   * Must be declared explicitly on every Zod boundary in the wire path;
+   * unknown keys are stripped silently.
+   */
+  resumeFromRunId: z.string().min(1).optional(),
   /**
    * `frozen` replays each prompt's recorded tool calls with no model; `live`
    * asks the model. Stored on the run. Absent is live, except on a snapshot
@@ -2531,6 +2546,66 @@ async function keyedLaunchLookup(
   }
 }
 
+/** The part of a run read that a resume's source check needs. */
+const sourceRunSuiteQuery = makeFunctionReference<
+  "query",
+  { runId: string },
+  { suiteId?: unknown } | null
+>("testSuites:getTestSuiteRun");
+
+const sourceRunResumeSelectionQuery = makeFunctionReference<
+  "query",
+  { runId: string },
+  unknown
+>("testSuites:getTestSuiteRunResumeSelection");
+
+/**
+ * The unfinished case ids of the run a resume names, read with the caller's
+ * token, or undefined when the source carries no selection. A source the
+ * caller cannot read, or one from another suite, answers
+ * `RESUME_SOURCE_NOT_FOUND` here: the backend's own check for that case throws
+ * an untyped error that every route would answer as a 500.
+ */
+async function readResumeSourceCaseIds(
+  client: ConvexHttpClient,
+  runId: string,
+  suiteId: string,
+): Promise<string[] | undefined> {
+  let sourceRun: { suiteId?: unknown } | null;
+  try {
+    sourceRun = await client.query(sourceRunSuiteQuery, { runId });
+  } catch (error) {
+    const translated = translateConvexReadError(error, {
+      scope: "evals.resume",
+      redactedIsRefusal: true,
+    });
+    throw translated.status === 404 ? resumeSourceNotFoundError() : translated;
+  }
+  if (!sourceRun || String(sourceRun.suiteId) !== suiteId) {
+    throw resumeSourceNotFoundError();
+  }
+  let selection: unknown;
+  try {
+    selection = await client.query(sourceRunResumeSelectionQuery, { runId });
+  } catch (error) {
+    // The launch fails rather than going ahead uncapped: without the
+    // selection the cap cannot count the resume's cases. On a huge run this
+    // read can exceed Convex's read limit and fail on every retry, so the
+    // message names a way to launch that does not need it.
+    const translated = translateConvexReadError(error, {
+      scope: "evals.resume",
+    });
+    throw translated.status === 502
+      ? new WebRouteError(
+          502,
+          ErrorCode.SERVER_UNREACHABLE,
+          "Could not read which cases this resume would run, so it was not started. Try again; if it keeps failing, start a run with caseIds for the cases you need.",
+        )
+      : translated;
+  }
+  return parseResumeSelection(selection)?.caseIds;
+}
+
 /** The start refused a replay because its key no longer names the looked-up run. */
 function isReplayStale(error: unknown): boolean {
   return (
@@ -2586,6 +2661,7 @@ export async function prepareEvalRun(
     useCurrentSuiteConfig,
     rerunOfRunId,
     rerunScope,
+    resumeFromRunId,
     mode,
     ephemeralEnvironment,
     toolPolicy,
@@ -2622,25 +2698,52 @@ export async function prepareEvalRun(
     );
   }
 
+  // A resume runs the source run's own cases, and the backend refuses inline
+  // tests or a snapshot refresh beside it. Refused here, before the suite's
+  // cases are upserted or its snapshot refreshed.
+  if (resumeFromRunId && (tests.length > 0 || refreshSnapshot)) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Resuming a run cannot be combined with inline tests or refreshSnapshot; resume runs the source run's own unfinished cases.",
+      { reason: "RESUME_SCOPE_CONFLICT" },
+    );
+  }
+
+  // A resume runs only the source run's unfinished cases, and the backend
+  // refuses caseIds beside it, so the cap counts the source run's own
+  // selection.
+  const resumeCaseIds =
+    resumeFromRunId && suiteId
+      ? await readResumeSourceCaseIds(
+          createConvexClients(convexAuthToken).convexClient,
+          resumeFromRunId,
+          suiteId,
+        )
+      : undefined;
   // Bare suite reruns (scheduled worker, /api/v1 suiteId-only) carry no wire
   // tests — cap-math over the empty list would let unattended runs bypass
   // MAX_TOTAL_LLM_CALLS. Assert over the persisted cases instead; the wired
   // path below re-derives the same cases for execution.
-  if (suiteId && tests.length === 0) {
+  //
+  // A resume source with no selection (still running, or nothing left) is
+  // refused by the backend with its `RESUME_*` reason, which counting the
+  // whole suite here would hide behind the cap's.
+  if (suiteId && tests.length === 0 && (!resumeFromRunId || resumeCaseIds)) {
     const { convexClient: capClient } = createConvexClients(convexAuthToken);
     const allPersistedCases = (await capClient.query(
       "testSuites:listTestCases" as any,
       { suiteId },
     )) as Parameters<typeof buildCapEntriesFromPersistedCases>[0] | null;
+    const capCaseIds = caseIds?.length ? caseIds : resumeCaseIds;
     // Single-case runs narrow cap-math (and the runnable check) to the chosen
     // case(s) so a one-case run of a large suite isn't rejected by the suite's
     // total cap. Mirrors the backend snapshot filter; same caseIds.
-    const persistedCases =
-      caseIds && caseIds.length
-        ? ((allPersistedCases ?? []).filter((c: any) =>
-            caseIds.includes(String(c._id)),
-          ) as typeof allPersistedCases)
-        : allPersistedCases;
+    const persistedCases = capCaseIds
+      ? ((allPersistedCases ?? []).filter((c: any) =>
+          capCaseIds.includes(String(c._id)),
+        ) as typeof allPersistedCases)
+      : allPersistedCases;
     if (caseIds && caseIds.length && (persistedCases?.length ?? 0) === 0) {
       throw new WebRouteError(
         404,
@@ -2929,6 +3032,7 @@ export async function prepareEvalRun(
     ...(useCurrentSuiteConfig !== undefined ? { useCurrentSuiteConfig } : {}),
     ...(rerunOfRunId ? { rerunOfRunId } : {}),
     ...(rerunScope ? { rerunScope } : {}),
+    ...(resumeFromRunId ? { resumeFromRunId } : {}),
     // A replay that names no mode keeps its source run's, so a named `live`
     // must reach the backend there. Elsewhere absent already means live.
     ...(mode === "frozen" || (mode && replayedFromRunId) ? { mode } : {}),

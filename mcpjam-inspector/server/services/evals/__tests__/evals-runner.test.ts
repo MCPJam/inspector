@@ -760,6 +760,38 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     );
   });
 
+  it("records a credit refusal's recovery on the run it finalizes", async () => {
+    const fixture = creditRefusalCorpus.cases.find(
+      (candidate) => candidate.stopsRun && candidate.expectedRecovery !== null,
+    )!;
+    const success = streamTextMock.getMockImplementation()!;
+    streamTextMock
+      .mockImplementationOnce(success)
+      .mockImplementationOnce(() => {
+        throw Object.assign(new Error(fixture.body.error), {
+          responseBody: JSON.stringify(fixture.body),
+        });
+      });
+    const config = buildQuickRunConfig();
+    config.config.tests[0].runs = 3;
+    const recorder = {
+      startIteration: vi.fn().mockResolvedValue("iteration"),
+      finishIteration: vi.fn().mockResolvedValue(undefined),
+      finalize: vi.fn().mockResolvedValue(undefined),
+    };
+    await runEvalSuiteWithAiSdk({
+      ...config,
+      runId: "suite-run",
+      recorder,
+    } as any);
+    expect(recorder.finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "failed",
+        creditRecovery: fixture.body.recovery,
+      }),
+    );
+  });
+
   it("counts timeouts as failed suite trials and excludes skipped iterations", () => {
     expect(
       summarizeGradeableEvalIterations([

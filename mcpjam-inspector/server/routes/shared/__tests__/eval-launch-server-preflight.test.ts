@@ -7,6 +7,7 @@
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/client";
 import { ConvexError } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -267,6 +268,148 @@ describe("eval launch server preflight", () => {
     });
     expect(mocks.mutation).not.toHaveBeenCalled();
     expect(mocks.action).not.toHaveBeenCalled();
+  });
+
+  describe("a resume's launch cap", () => {
+    // 31 cases × 10 iterations is 310 LLM calls, over the cap; the stopped
+    // run left one of them unfinished, which is all the resume runs.
+    const tenCallCase = (id: string) => ({
+      _id: id,
+      title: id,
+      runs: 10,
+      models: [{ model: "gpt-4o", provider: "openai" }],
+      steps: [{ id: "p", kind: "prompt", prompt: "hi" }],
+    });
+
+    let readSourceRun: () => unknown;
+    let readResumeSelection: () => unknown;
+
+    beforeEach(() => {
+      readSourceRun = () => ({ suiteId: "suite-1" });
+      readResumeSelection = () => ({
+        caseIds: ["case-3"],
+        totalCaseCount: 31,
+      });
+      mocks.query.mockImplementation(async (ref: unknown) => {
+        const name = typeof ref === "string" ? ref : getFunctionName(ref as never);
+        if (name === "testSuites:listTestCases") {
+          return Array.from({ length: 31 }, (_, i) => tenCallCase(`case-${i}`));
+        }
+        if (name === "testSuites:getTestSuiteRun") return readSourceRun();
+        if (name === "testSuites:getTestSuiteRunResumeSelection") {
+          return readResumeSelection();
+        }
+        if (name === "testSuites:getTestSuite") {
+          return { projectId: "project-1", environment: { servers: ["s1"] } };
+        }
+        return null;
+      });
+    });
+
+    it("counts only the source run's unfinished cases", async () => {
+      const failure = await launch(disconnected(), {
+        resumeFromRunId: "run-stopped",
+      }).catch((error) => error);
+
+      // Past the cap, and refused by the next gate instead.
+      expect(failure).toMatchObject({ code: "SERVER_UNREACHABLE" });
+      expect(mocks.query).toHaveBeenCalledWith(expect.anything(), {
+        runId: "run-stopped",
+      });
+    });
+
+    it("leaves a source with no selection to the backend's refusal instead of counting the whole suite", async () => {
+      readResumeSelection = () => null;
+      const failure = await launch(disconnected(), {
+        resumeFromRunId: "run-stopped",
+      }).catch((error) => error);
+
+      expect(failure).toMatchObject({ code: "SERVER_UNREACHABLE" });
+    });
+
+    it.each([
+      [
+        "the caller cannot read",
+        () => {
+          throw new Error("Test suite run not found or unauthorized");
+        },
+      ],
+      ["that does not exist", () => null],
+      ["from another suite", () => ({ suiteId: "suite-2" })],
+    ])(
+      "answers RESUME_SOURCE_NOT_FOUND for a source %s, before anything is written",
+      async (_label, read) => {
+        readSourceRun = read;
+        const failure = await launch(disconnected(), {
+          resumeFromRunId: "run-stopped",
+        }).catch((error) => error);
+
+        expect(failure).toBeInstanceOf(WebRouteError);
+        expect(failure).toMatchObject({
+          status: 404,
+          code: "NOT_FOUND",
+          details: { reason: "RESUME_SOURCE_NOT_FOUND" },
+        });
+        expect(mocks.mutation).not.toHaveBeenCalled();
+      },
+    );
+
+    it("fails the launch, before anything is written, when the selection cannot be read", async () => {
+      readResumeSelection = () => {
+        throw new Error("Read too much data in a single function execution");
+      };
+      const failure = await launch(disconnected(), {
+        resumeFromRunId: "run-stopped",
+      }).catch((error) => error);
+
+      expect(failure).toBeInstanceOf(WebRouteError);
+      expect(failure).toMatchObject({
+        status: 502,
+        message: expect.stringContaining(
+          "Could not read which cases this resume would run",
+        ),
+      });
+      expect(mocks.mutation).not.toHaveBeenCalled();
+    });
+
+    it("does not read an outage reaching the source as a missing run", async () => {
+      readSourceRun = () => {
+        throw new Error("fetch failed");
+      };
+      const failure = await launch(disconnected(), {
+        resumeFromRunId: "run-stopped",
+      }).catch((error) => error);
+
+      expect(failure).toBeInstanceOf(WebRouteError);
+      expect(failure.status).not.toBe(404);
+    });
+
+    it.each([
+      ["inline tests", { tests: [tenCallCase("inline")] }],
+      ["a snapshot refresh", { refreshSnapshot: true }],
+    ])(
+      "refuses a resume beside %s before anything is written",
+      async (_label, overrides) => {
+        const failure = await launch(disconnected(), {
+          resumeFromRunId: "run-stopped",
+          ...overrides,
+        }).catch((error) => error);
+
+        expect(failure).toMatchObject({
+          status: 400,
+          details: { reason: "RESUME_SCOPE_CONFLICT" },
+        });
+        expect(mocks.query).not.toHaveBeenCalled();
+        expect(mocks.mutation).not.toHaveBeenCalled();
+      },
+    );
+
+    it("still counts the whole suite for a launch that is not a resume", async () => {
+      await expect(launch(disconnected())).rejects.toMatchObject({
+        status: 400,
+        code: "VALIDATION_ERROR",
+      });
+    });
   });
 
   it("names what a server said when it refused to list its tools", async () => {
