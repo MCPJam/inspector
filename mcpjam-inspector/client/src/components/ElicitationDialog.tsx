@@ -216,11 +216,7 @@ export function ElicitationDialog({
             ? value
             : rfc3339(value);
       }
-      const error = validateField(
-        field,
-        submittedValues[field.name],
-        standardMrtr ? "code-points" : "code-units",
-      );
+      const error = validateField(field, submittedValues[field.name]);
       if (error) nextErrors[field.name] = error;
     }
 

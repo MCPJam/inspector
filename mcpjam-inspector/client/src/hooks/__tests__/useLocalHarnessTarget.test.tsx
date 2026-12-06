@@ -1342,6 +1342,32 @@ describe("a Codex controller is its own harness", () => {
     expect(rendered.result.current.workspace).toBeNull();
   });
 
+  it.each([
+    { harnessId: "codex" },
+    { projectId: "another-project" },
+    { userKey: "another-user" },
+    { scopeKey: "host-2:claude-code" },
+    { inScope: false },
+  ])("cancels pending first-time setup on switching %o", (scope) => {
+    const { result, rerender } = render();
+    const begin = result.current.beginSetup;
+    const signal = begin();
+    expect(signal.aborted).toBe(false);
+    rerender(scope);
+    expect(signal.aborted).toBe(true);
+    expect(begin().aborted).toBe(true);
+    expect(result.current.beginSetup().aborted).toBe(false);
+  });
+
+  it("cancels first-time setup on unmount and refuses to start it afterward", () => {
+    const { result, unmount } = render();
+    const begin = result.current.beginSetup;
+    const signal = begin();
+    unmount();
+    expect(signal.aborted).toBe(true);
+    expect(begin().aborted).toBe(true);
+  });
+
   it("watches Codex's own install attempt after switching from Claude Code's", async () => {
     fetchAvailabilityMock.mockImplementation(async (_project: string, harness?: string) => ({
       ok: true,
