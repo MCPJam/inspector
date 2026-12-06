@@ -35,6 +35,7 @@ export type NoteAnchor =
 export type SessionNote = {
   _id: string;
   sessionId: string;
+  authorUserId: string;
   kind: "note" | "nothing_to_note" | "suggested";
   anchor: NoteAnchor;
   body: string;
@@ -71,6 +72,13 @@ export const getQueue = makeFunctionReference<
   { runId: string },
   { total: number; items: QueueItem[] }
 >("reviewQueue:getForRun");
+
+// The signed-in member: a session counts as read only from their own notes.
+export const getCurrentUser = makeFunctionReference<
+  "query",
+  Record<string, never>,
+  { _id: string } | null
+>("users:getCurrentUser");
 
 export const listRunNotes = makeFunctionReference<
   "query",
