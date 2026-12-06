@@ -121,10 +121,11 @@ export interface ConformanceProfile {
  * v2026-12-03.1 adds the logging capability declaration check.
  * v2026-12-03.2 adds the S007 declared list answered check.
  * v2026-12-04.1 adds the S041 known result types check.
+ * v2026-12-04.2 adds the S231 error response request id check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-04.1",
+  version: "2026-12-04.2",
   scored: [
     "server-initialize",
     "ping",
@@ -138,6 +139,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "prompts-list",
     "resources-list",
     "protocol-invalid-method-error",
+    "error-response-echoes-request-id",
     "localhost-host-rebinding-rejected",
     "server-sse-polling-session",
     "server-sse-streams-functional",
