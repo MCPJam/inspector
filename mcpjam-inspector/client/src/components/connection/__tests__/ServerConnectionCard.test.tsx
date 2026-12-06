@@ -1320,6 +1320,32 @@ describe("ServerConnectionCard — protocol version pin", () => {
     ).toBeInTheDocument();
   });
 
+  // A sign-in that expired or was rejected is one click from fixed, like
+  // missing consent; the card should not send the user to the overflow menu.
+  it("offers an inline Reconnect that opens sign-in when the saved sign-in is gone", async () => {
+    const onReconnect = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ServerConnectionCard
+        server={failedServer(
+          "auth/oauth_refresh_failed",
+          'Your sign-in to "acme" expired, and its server doesn\'t let MCPJam renew it. Reconnect "acme" to continue.'
+        )}
+        projectId="proj_1"
+        {...props}
+        onReconnect={onReconnect}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+
+    await waitFor(() =>
+      expect(onReconnect).toHaveBeenCalledWith(
+        "acme",
+        expect.objectContaining({ allowInteractiveOAuthFlow: true })
+      )
+    );
+  });
+
   it("stays out of the way for every other connect failure", () => {
     // Most failures here are the user's server being down. A button that
     // navigates somewhere vaguely related is worse than no button.
