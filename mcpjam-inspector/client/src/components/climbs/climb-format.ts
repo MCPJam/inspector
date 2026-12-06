@@ -187,12 +187,15 @@ const listOf = (items: string[]) =>
     ? (items[0] ?? "")
     : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
+/** Models the page can name, such as the hosted catalog's. */
+export type KnownModels = Parameters<typeof modelDisplayName>[1];
+
 /** The client and models the baseline run recorded, models by display name. */
-function recordedRun(context?: RunContext) {
+function recordedRun(context?: RunContext, known?: KnownModels) {
   const models = (context?.models ?? [])
     .map((id) => id.trim())
     .filter(Boolean)
-    .map((id) => modelDisplayName(id));
+    .map((id) => modelDisplayName(id, known));
   return {
     client: context?.clientName?.trim() || undefined,
     models: [...new Set(models)],
@@ -200,8 +203,11 @@ function recordedRun(context?: RunContext) {
 }
 
 /** The header's line: the client and models every round runs with. */
-export function clientAndModelLine(context?: RunContext): string {
-  const { client, models } = recordedRun(context);
+export function clientAndModelLine(
+  context?: RunContext,
+  known?: KnownModels,
+): string {
+  const { client, models } = recordedRun(context, known);
   if (!client && models.length === 0) return "Client and model not recorded";
   const label = models.length > 1 ? "Models" : "Model";
   return `Client: ${client ?? "not recorded"} · ${label}: ${listOf(models) || "not recorded"}`;
@@ -215,9 +221,10 @@ export function clientAndModelLine(context?: RunContext): string {
 export function handOverSentence(
   round: Round,
   context?: RunContext,
+  known?: KnownModels,
 ): string | null {
   if (round.verdict !== "kept") return null;
-  const { client, models } = recordedRun(context);
+  const { client, models } = recordedRun(context, known);
   const where =
     client && models.length > 0
       ? `for ${listOf(models)} on ${client}`

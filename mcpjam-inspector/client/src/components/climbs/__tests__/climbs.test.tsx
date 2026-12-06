@@ -20,6 +20,10 @@ vi.mock("@/lib/app-navigation", async (orig) => ({
 }));
 vi.mock("@/lib/toast", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn(async () => true) }));
+const catalog = vi.hoisted(() => ({ models: [] as { id: string; name: string }[] }));
+vi.mock("@/hooks/use-hosted-model-catalog", () => ({
+  useHostedModelCatalog: () => ({ hostedCatalog: catalog.models, status: "live" }),
+}));
 
 import { copyToClipboard } from "@/lib/clipboard";
 import { ClimbList } from "../ClimbList";
@@ -418,6 +422,24 @@ describe("ClimbPage", () => {
     expect(screen.getByText("Client and model not recorded")).toBeTruthy();
     header(undefined);
     expect(screen.getByText("Client and model not recorded")).toBeTruthy();
+    // A hosted model shows by its catalog name, in the header and the hand-over.
+    catalog.models = [{ id: "provider/model-c", name: "Model C" }];
+    try {
+      cleanup();
+      data["climbs:get"] = {
+        ...detail,
+        climb: { ...climb, runContext: { clientName: "Cursor", models: ["provider/model-c"] } },
+        rounds: detail.rounds.map((r) =>
+          r.number === 1 ? { ...r, verdict: "kept" as const, reasons: ["kept_aim_better"] } : r,
+        ),
+      };
+      render(<ClimbPage climbId="c1" projectId="p1" />);
+      expect(screen.getByText("Client: Cursor · Model: Model C")).toBeTruthy();
+      fireEvent.click(screen.getByText("Clearer date descriptions"));
+      expect(screen.getByText(/^This change held on a mock for Model C on Cursor/)).toBeTruthy();
+    } finally {
+      catalog.models = [];
+    }
   });
 
   it("lists the accepted findings the climb left out, with why, behind a toggle", () => {

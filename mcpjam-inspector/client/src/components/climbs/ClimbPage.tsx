@@ -10,6 +10,7 @@ import {
   CollapsibleTrigger,
 } from "@mcpjam/design-system/collapsible";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
+import { useHostedModelCatalog } from "@/hooks/use-hosted-model-catalog";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/lib/toast";
@@ -44,6 +45,8 @@ export function ClimbPage({
   const servers = useQuery(getProjectServers, { projectId });
   const stop = useMutation(stopClimb);
   const [picked, setPicked] = useState<number | null>(null);
+  // Hosted models' ids, such as provider/model, read better by name.
+  const { hostedCatalog } = useHostedModelCatalog();
 
   if (detail === undefined) {
     return (
@@ -102,7 +105,7 @@ export function ClimbPage({
           </p>
           {/* Every round runs with the baseline run's client and models, so a keep holds for them alone. */}
           <p className="text-sm text-muted-foreground">
-            {clientAndModelLine(climb.runContext)}
+            {clientAndModelLine(climb.runContext, hostedCatalog)}
           </p>
         </div>
         {climb.state !== "stopped" ? (
@@ -190,7 +193,7 @@ export function ClimbPage({
               </li>
             ) : null}
           </ol>
-          {selected ? <RoundDetail climb={climb} round={selected} /> : null}
+          {selected ? <RoundDetail climb={climb} round={selected} knownModels={hostedCatalog} /> : null}
         </div>
       )}
     </div>

@@ -15,6 +15,7 @@ import { useAppNavigate } from "@/lib/app-navigation";
 import type { ClimbDoc, Round } from "./climb-api";
 import {
   CHANGE_WORD,
+  type KnownModels,
   decisionSentence,
   formatMove,
   handOverSentence,
@@ -53,7 +54,16 @@ export function RoundVerdict({ round }: { round: Round }) {
  * target's move, the rule's reasons, and Keep or Revert where either would
  * change the verdict.
  */
-export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round }) {
+export function RoundDetail({
+  climb,
+  round,
+  knownModels,
+}: {
+  climb: ClimbDoc;
+  round: Round;
+  /** Models the page can name, so a model shows by name, not its id. */
+  knownModels?: KnownModels;
+}) {
   const navigate = useAppNavigate();
   // A new key each time it opens, so the dialog starts with no reason.
   const [dialog, setDialog] = useState<{ decision: Decision; open: boolean; key: number }>({
@@ -76,7 +86,7 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
   const decision = decisionSentence(round, decider);
   const memberReason =
     round.decidedBy === "member" ? round.decisionReason?.trim() : undefined;
-  const handOver = handOverSentence(round, climb.runContext);
+  const handOver = handOverSentence(round, climb.runContext, knownModels);
   const ruleHad = ruleHadSentence(round);
 
   return (
