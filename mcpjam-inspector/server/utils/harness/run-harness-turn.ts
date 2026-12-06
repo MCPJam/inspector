@@ -76,6 +76,7 @@ import { getManagerConnections } from "../mcp-connections.js";
 import { claudeNativeMcpContentResult, harnessToolOutputError, toToolResultOutput } from "./tool-result-output.js";
 import { coerceToolInput } from "./tool-input.js";
 import { sessionProxyInputs, toolCatalogVersion, type HarnessSessionTurn } from "./session-mcp-config.js";
+import { swarmMcpTrafficByManager } from "../mcp-backpressure.js";
 import { startHarnessSessionGrant } from "./session-grant.js";
 import {
   assertEvalHarnessClaimIdentity,
@@ -524,13 +525,14 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         sealedProxyToken: sealHarnessProxyToken({
           turn: args.proxyTurn,
           scopeTurn: scopeStepUpCorrelationId,
-                token,
-                serverId: id,
-                policy,
+          token,
+          serverId: id,
+          policy,
           profile,
-                expiresAtMs:
-                  args.toolPolicySealExpiresAtMs ??
-                  Date.now() + DEFAULT_POLICY_SEAL_TTL_MS,
+          swarmMcpTraffic: swarmMcpTrafficByManager.get(manager)?.get(id),
+          expiresAtMs:
+            args.toolPolicySealExpiresAtMs ??
+            Date.now() + DEFAULT_POLICY_SEAL_TTL_MS,
         }),
         scopeStepUpCorrelationId,
         // Only when the MINT confirmed capture: the run's frozen decision is
@@ -1866,6 +1868,7 @@ export async function runHarnessTurn(
         forwardingOrganization: hasForwardingOrganization(mcpClientManager), accountRouting: hasAccountRouting(accountGroups),
         plane: harnessMcpProxy?.plane, selectedServerCount: selectedServers?.length ?? 0,
         hostId, scenarioId, evalIterationId, journeyRunId, localExecution: !!harnessExecutionTarget,
+        mcpTrafficLimited: swarmMcpTrafficByManager.has(mcpClientManager),
         admit: () => forwardingAdmission({ manager: mcpClientManager, hostCapabilities: options.harnessHostCapabilities, serverIds: selectedServers ?? [], respectToolVisibility, modelVisibleMcpToolResults, hasClientTools: options.harnessUnavailableAppTools || !!options.harnessAppTools?.length, hasTasks: tasks !== undefined,
           elicitationRuntimeVersion: onHarnessElicitation ? harnessAdapter.pinnedRuntimeVersion : undefined,
           nativeClient: forwardingRuntime?.nativeClient,
