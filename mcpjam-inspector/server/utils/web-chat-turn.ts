@@ -1800,6 +1800,7 @@ export async function streamChatTurn(
       discoveryState,
       abortSignal: runtime.abortSignal,
       chatSessionId: persist.chatSessionId,
+      onPartialTurn,
       scopeStepUpResume,
       ...(settleSuspendedHistoryToolCall
         ? { settleSuspendedHistoryToolCall }
@@ -1957,6 +1958,7 @@ export async function streamChatTurn(
         serverIds: persist.selectedServerIds,
         requireToolApproval: persist.requireToolApproval,
         onConversationComplete,
+        onPartialTurn,
         onStreamComplete: cleanupStream,
         ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
         onStreamWriterReady: (writer) => {

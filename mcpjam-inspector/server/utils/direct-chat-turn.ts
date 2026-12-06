@@ -63,6 +63,8 @@ import {
 import { pageToolBindingOf } from "./built-in-tools/page-tools";
 import type { PersistedTurnTrace } from "./chat-ingestion";
 import { buildDirectChatTurnTrace } from "./direct-chat-turn-full-stream";
+import { turnFailure, type TurnFailure } from "../services/chat-turn/partial-turn-save.js";
+import { providerErrorType } from "../services/chat-turn/direct-partial-turn.js";
 import { logger } from "./logger";
 import { withoutEmptyTextBlocks } from "./empty-text-blocks";
 import { withProviderSafeToolNames, withUniqueToolCallIds, redactUnavailableToolError } from "@mcpjam/sdk";
@@ -484,6 +486,10 @@ export interface RunDirectChatTurnHandle {
    * `NoOutputGeneratedError`, which names neither provider nor status.
    */
   lastStreamError: () => unknown;
+  /** When the request signal fired; a stopped turn's spans end there. */
+  stoppedAt: () => number | undefined;
+  /** When `onError` closed the turn's spans, and the provider's code. */
+  failure: () => TurnFailure | undefined;
   rejectedToolCallIds: ReadonlySet<string>;
   discoveryMetadata: ReturnType<typeof inspectorDiscoveryRunMetadata>;
 }
@@ -684,9 +690,12 @@ export function runDirectChatTurn(
   // awaited accessors reject with the SDK's `NoOutputGeneratedError`, so
   // `onError` is the only place the provider's sentence exists.
   let streamError: unknown;
+  let stoppedAt: number | undefined;
+  let failure: TurnFailure | undefined;
   let listenerAttached = false;
   const markAborted = () => {
     aborted = true;
+    stoppedAt = Date.now();
   };
   if (abortSignal) {
     abortSignal.addEventListener("abort", markAborted, { once: true });
@@ -1048,6 +1057,7 @@ export function runDirectChatTurn(
       streamError = error;
 
       const failAt = Date.now();
+      failure = turnFailure(failAt - traceAnchor, providerErrorType(error));
       finalizeAiSdkTraceOnFailure(traceContext, failAt, {
         completedStepCount: currentStepIndex,
         lastStepEndedAt: traceContext.lastStepClosedEndAt,
@@ -1178,6 +1188,8 @@ export function runDirectChatTurn(
     rejectedToolCallIds,
     discoveryMetadata: inspectorDiscoveryRunMetadata(progressivePlan?.runUnloadedToolCalls),
     lastStreamError: () => streamError,
+    stoppedAt: () => stoppedAt,
+    failure: () => failure,
   };
 }
 

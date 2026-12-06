@@ -94,6 +94,7 @@ vi.mock("../../services/environments/skills-delivered-event.js", () => ({
 }));
 
 import { streamWebChatTurn } from "../web-chat-turn";
+import * as orgConfig from "../org-model-config.js";
 
 function args(
   modelDefinition: {
@@ -892,12 +893,25 @@ describe("streamWebChatTurn trace context plan", () => {
       .toolTraceContext;
   };
 
-  // KES-1073: both hosted handlers take the partial-turn hook (F5).
+  // KES-1073: all four handlers take the partial-turn hook (F5).
   it.each([
     ["the MCPJam engine", () => {}, handlers.mcpjamFree],
     ["a hosted organization key", (t: ReturnType<typeof args>) => {
       t.prepare.modelDefinition = { name: "m", id: "org-custom", provider: "openai" } as never;
     }, handlers.hostedOrg],
+    ["a personal key", (t: ReturnType<typeof args>) => {
+      t.prepare.modelDefinition = { name: "m", id: "m1", provider: "openai", hosted: false } as never;
+      Object.assign(t.prepare, { directProvider: {} });
+    }, handlers.direct],
+    ["an organization key run on this machine", (t: ReturnType<typeof args>) => {
+      t.prepare.modelDefinition = { name: "m", id: "llama3", provider: "ollama", hosted: false } as never;
+      vi.mocked(orgConfig.deriveOrgProviderKey).mockReturnValueOnce({ ok: true, key: "ollama" });
+      vi.mocked(orgConfig.isLocalRuntimeEligible).mockReturnValueOnce(true);
+      vi.mocked(orgConfig.resolveOrgProviderRuntime).mockResolvedValueOnce({
+        runtimeLocation: "local",
+        provider: { providerKey: "ollama", baseUrl: "http://localhost:11434", modelIds: ["llama3"] },
+      } as never);
+    }, handlers.localOrg],
   ])("%s posts a stopped turn's trace alone, under the chat", async (_label, edit, handler) => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ ok: true, saved: true })));
