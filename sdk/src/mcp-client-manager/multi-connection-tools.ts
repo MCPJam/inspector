@@ -158,6 +158,7 @@ export function mergeConnectionToolsets(
   options: {
     snapshot: ConnectionRoutingSnapshot;
     onRoute?: (toolCallId: string, connection: McpToolConnection) => void;
+    projectSavedResult?: boolean;
   }
 ): ToolSet {
   const output: ToolSet = {};
@@ -253,6 +254,17 @@ export function mergeConnectionToolsets(
         string,
         { tool: Tool; connection: McpToolConnection; input: unknown }
       >();
+      const resolveRoute = (input: unknown) => {
+        if (!input || typeof input !== "object" || !("link_id" in input)) return;
+        const connection = choices.find(
+          (choice) =>
+            choice.connectionId === input.link_id &&
+            options.snapshot.get(choice.connectionId) === choice.key
+        );
+        if (!connection) return;
+        const { link_id: _selector, ...args } = input;
+        return { tool: perKey[connection.key][name], connection, input: args };
+      };
       const baseTool = perKey[base.key][name];
       output[name] = {
         // The server's own description rides through untouched. The account
@@ -283,22 +295,16 @@ export function mergeConnectionToolsets(
           },
           required: [...(schemas[0].required ?? []), "link_id"],
         }),
-        execute: async (input: any, opts) => {
-          const connection = choices.find(
-            (c) =>
-              c.connectionId === input?.link_id &&
-              options.snapshot.get(c.connectionId) === c.key
-          );
-          if (!connection) return invalidAccount();
-          const { link_id: _linkId, ...args } = input;
-          const tool = perKey[connection.key][name];
-          selected.set(opts.toolCallId, { tool, connection, input: args });
-          options.onRoute?.(opts.toolCallId, connection);
-          if (!tool.execute) return invalidAccount();
-          return tool.execute(args, opts);
+        execute: async (input, opts) => {
+          const route = resolveRoute(input);
+          if (!route?.tool.execute) return invalidAccount();
+          selected.set(opts.toolCallId, route);
+          options.onRoute?.(opts.toolCallId, route.connection);
+          return route.tool.execute(route.input, opts);
         },
         toModelOutput: async (opts) => {
-          const route = selected.get(opts.toolCallId);
+          const route = selected.get(opts.toolCallId) ??
+            (options.projectSavedResult ? resolveRoute(opts.input) : undefined);
           if (!route)
             return {
               type: "text",
