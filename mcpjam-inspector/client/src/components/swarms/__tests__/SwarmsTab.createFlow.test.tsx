@@ -1486,7 +1486,9 @@ describe("SwarmsTab — New swarm create flow", () => {
         { goalId: "journey-2", status: "starting" },
       ]),
     );
-    await screen.findByText("Pending: Refund a charge");
+    const refundSession = await screen.findByLabelText(/Watch Refund Chaser/);
+    expect(refundSession).toHaveTextContent("Refund a charge");
+    expect(refundSession).toHaveTextContent("Pending");
     expect(
       screen.getByText("Starting: Wire up the subscription webhook"),
     ).toBeVisible();
@@ -1517,7 +1519,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     ).toHaveTextContent(
       "Launched 1 of 2 runs. Part of this launch failed: Client connection failed.",
     );
-    expect(screen.getByText("Pending: Refund a charge")).toBeVisible();
+    expect(screen.getByLabelText(/Watch Refund Chaser/)).toHaveTextContent("Pending");
   });
 
   it("writes nothing until Launch, then creates personas, journeys, and launches them in one call", async () => {
@@ -1580,11 +1582,10 @@ describe("SwarmsTab — New swarm create flow", () => {
     // Launch stays in the wizard on the live matrix; Open findings hands
     // the user off to the swarm's own page (Findings is the default tab).
     await screen.findByTestId("new-swarm-running-step");
-    expect(
-      screen.getAllByLabelText(/Watch Refund Chaser/).length,
-    ).toBeGreaterThan(0);
+    const refundSessions = screen.getAllByLabelText(/Watch Refund Chaser/);
     // No run/session has arrived in this fixture yet; pending is evidence-based.
-    expect(screen.getByText(/Pending: Refund a charge/)).toBeInTheDocument();
+    expect(refundSessions[0]).toHaveTextContent("Refund a charge");
+    expect(refundSessions[0]).toHaveTextContent("Pending");
     // The swarm run the server replied with is the launch's home.
     fireEvent.click(screen.getByTestId("new-swarm-running-open-findings"));
     await waitFor(() =>
