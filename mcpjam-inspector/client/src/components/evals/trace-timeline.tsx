@@ -2512,7 +2512,7 @@ export function TraceTimeline({
     return (
       <>
         {costSummary()}
-        <div className="text-xs text-muted-foreground">
+        <div className="p-4 text-xs text-muted-foreground">
           No timing data recorded for this iteration.
         </div>
       </>
