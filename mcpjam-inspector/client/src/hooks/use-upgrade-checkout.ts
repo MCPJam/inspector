@@ -6,8 +6,11 @@ import {
   type BillingInterval,
 } from "@/hooks/useOrganizationBilling";
 import {
+  canStartPlanChange,
+  canUpgradeOrganizationPlan,
   formatPlanName,
   getAnnualDiscountPercent,
+  getBillingErrorMessage,
 } from "@/lib/billing-entitlements";
 import { track } from "@/lib/analytics";
 import { toast } from "@/lib/toast";
@@ -217,6 +220,11 @@ export interface UpgradeStartResult {
   shouldDismiss: boolean;
 }
 
+export interface UpgradeStartOptions {
+  /** The admin accepted the plan, price and card-on-file charge in the app. */
+  confirmPaidPlanChange?: boolean;
+}
+
 export function resolveUpgradeInterval(
   selected: BillingInterval,
   annualSupported: boolean,
@@ -251,7 +259,7 @@ export function useUpgradeCheckout({
   const { user } = useAuth();
   const userId = user?.id ?? null;
 
-  const targetPlan =
+  const targetPlan: "pro" | "team" =
     billingStatus?.effectivePlan === "free" &&
     (["monthly", "annual"] as const).some((candidate) =>
       canCheckoutPlan(planCatalog, "pro", candidate),
@@ -304,6 +312,20 @@ export function useUpgradeCheckout({
   const currentPlan = billingStatus?.plan ?? "free";
   const effectivePlan = billingStatus?.effectivePlan ?? currentPlan;
   const canManageBilling = billingStatus?.canManageBilling ?? false;
+  // Every action here is an upgrade checkout, which admins may start too, so
+  // callers gate on this rather than on owner-only `canManageBilling`. Events
+  // still report the owner-only flag as `can_manage_billing`, as
+  // `billing_plans_viewed` does, and the upgrade permission on its own key.
+  const canUpgradePlan = canUpgradeOrganizationPlan(billingStatus);
+  // An admin's Pro to Team change bills the organization's card on file with
+  // no Stripe page in between, so the server refuses it unless the admin
+  // confirmed the plan and price in the app first.
+  const requiresPaidChangeConfirmation =
+    canUpgradePlan &&
+    !canManageBilling &&
+    currentPlan === "pro" &&
+    targetPlan === "team";
+  const [isConfirmingPaidChange, setIsConfirmingPaidChange] = useState(false);
 
   const selectInterval = useCallback(
     (nextInterval: BillingInterval) => {
@@ -319,6 +341,7 @@ export function useUpgradeCheckout({
         current_plan: currentPlan,
         effective_plan: effectivePlan,
         can_manage_billing: canManageBilling,
+        can_upgrade_plan: canUpgradePlan,
         annual_supported: annualSupported,
         monthly_supported: monthlySupported,
       });
@@ -326,6 +349,7 @@ export function useUpgradeCheckout({
     [
       annualSupported,
       canManageBilling,
+      canUpgradePlan,
       currentPlan,
       effectivePlan,
       limitKind,
@@ -336,7 +360,8 @@ export function useUpgradeCheckout({
     ],
   );
 
-  const start = useCallback(async (): Promise<UpgradeStartResult> => {
+  const start = useCallback(async (options: UpgradeStartOptions = {}) => {
+    const confirmPaidPlanChange = options.confirmPaidPlanChange === true;
     if (!organizationId) return { redirected: false, shouldDismiss: false };
     // The catalog is a separate query from billingStatus, so the CTA can be
     // live while prices and interval support are still unknown. Never send
@@ -360,9 +385,14 @@ export function useUpgradeCheckout({
         current_plan: currentPlan,
         effective_plan: effectivePlan,
         can_manage_billing: canManageBilling,
+        can_upgrade_plan: canUpgradePlan,
         annual_supported: annualSupported,
         monthly_supported: monthlySupported,
       });
+      return { redirected: false, shouldDismiss: false };
+    }
+    if (requiresPaidChangeConfirmation && !confirmPaidPlanChange) {
+      setIsConfirmingPaidChange(true);
       return { redirected: false, shouldDismiss: false };
     }
 
@@ -378,9 +408,7 @@ export function useUpgradeCheckout({
         url.toString(),
         targetPlan,
         checkoutInterval,
-        {
-          confirmPaidPlanChange: false,
-        },
+        { confirmPaidPlanChange },
       );
       track("plan_limit_upgrade_clicked", {
         location: "plan_limit_dialog",
@@ -391,6 +419,7 @@ export function useUpgradeCheckout({
         current_plan: currentPlan,
         effective_plan: effectivePlan,
         can_manage_billing: canManageBilling,
+        can_upgrade_plan: canUpgradePlan,
         annual_supported: annualSupported,
         monthly_supported: monthlySupported,
       });
@@ -425,6 +454,7 @@ export function useUpgradeCheckout({
         return { redirected: true, shouldDismiss: false };
       }
 
+      setIsConfirmingPaidChange(false);
       if (result.kind === "updated") {
         toast.success(
           `Plan updated to ${formatPlanName(
@@ -448,9 +478,11 @@ export function useUpgradeCheckout({
       return { redirected: false, shouldDismiss: true };
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Couldn't start checkout. Please try again.",
+        getBillingErrorMessage(
+          error,
+          "Couldn't start checkout. Please try again.",
+          canManageBilling,
+        ),
       );
       track("plan_limit_upgrade_failed", {
         location: "plan_limit_dialog",
@@ -462,12 +494,14 @@ export function useUpgradeCheckout({
         current_plan: currentPlan,
         effective_plan: effectivePlan,
         can_manage_billing: canManageBilling,
+        can_upgrade_plan: canUpgradePlan,
       });
       return { redirected: false, shouldDismiss: false };
     }
   }, [
     annualSupported,
     canManageBilling,
+    canUpgradePlan,
     currentPlan,
     effectivePlan,
     interval,
@@ -476,11 +510,47 @@ export function useUpgradeCheckout({
     monthlySupported,
     organizationId,
     origin,
+    requiresPaidChangeConfirmation,
     startPlanChange,
     teamEntry,
     targetPlan,
     userId,
   ]);
+
+  // Props for `PlanChangeConfirmDialog` while an admin's paid change waits for
+  // consent; the caller supplies `onConfirm` so it can close its own dialog.
+  const paidChangeConfirmation =
+    isConfirmingPaidChange && teamEntry && planCatalog
+      ? {
+          open: true,
+          onOpenChange: (open: boolean) => {
+            if (!open && !isStartingPlanChange)
+              setIsConfirmingPaidChange(false);
+          },
+          plan: targetPlan,
+          entry: teamEntry,
+          currency: planCatalog.currency,
+          interval,
+          onIntervalChange: selectInterval,
+          isIntervalAllowed: (candidate: BillingInterval) =>
+            canStartPlanChange({
+              isHigherTier: true,
+              currentInterval: billingStatus?.billingInterval,
+              targetInterval: candidate,
+              canUpgradePlan,
+              canManageBilling,
+            }),
+          annualDiscountPct: getAnnualDiscountPercent(planCatalog, targetPlan),
+          currentPlanName:
+            planCatalog.plans[currentPlan]?.displayName ??
+            formatPlanName(currentPlan),
+          seatQuantity: billingStatus?.stripeSeatQuantity ?? null,
+          isNewSubscription: false,
+          updatesInPlace: true,
+          currentInterval: billingStatus?.billingInterval,
+          isStarting: isStartingPlanChange,
+        }
+      : null;
 
   return {
     interval,
@@ -515,11 +585,13 @@ export function useUpgradeCheckout({
     currentPlan,
     organizationName: billingStatus?.organizationName ?? "your organization",
     canManageBilling,
+    canUpgradePlan,
     isLoadingBilling,
     /** Prices and interval support come from here, so the CTA stays disabled
      * until it can name what the user is about to buy. */
     isLoadingPrices: isLoadingPlanCatalog,
     isStarting: isStartingPlanChange,
     start,
+    paidChangeConfirmation,
   };
 }

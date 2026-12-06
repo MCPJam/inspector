@@ -38,6 +38,7 @@ const upgradeState = {
   currentPlan: "free" as string,
   effectivePlan: "free" as string,
   canManageBilling: true,
+  canUpgradePlan: true,
   isLoadingBilling: false,
   start: vi.fn(),
 };
@@ -67,6 +68,7 @@ vi.mock("@/hooks/use-upgrade-checkout", () => ({
       effectivePlan: upgradeState.effectivePlan,
       organizationName: "Acme Robotics",
       canManageBilling: upgradeState.canManageBilling,
+      canUpgradePlan: upgradeState.canUpgradePlan,
       isLoadingBilling: upgradeState.isLoadingBilling,
       isStarting: false,
       start: upgradeState.start,
@@ -140,6 +142,7 @@ beforeEach(() => {
   upgradeState.currentPlan = "free";
   upgradeState.effectivePlan = "free";
   upgradeState.canManageBilling = true;
+  upgradeState.canUpgradePlan = true;
   upgradeState.isLoadingBilling = false;
   recipientsState.recipients = [{ email: "dana@acme.test", name: "Dana Ruiz" }];
   recipientsState.isLoading = false;
@@ -680,12 +683,14 @@ describe("MCPJamLimitDialog", () => {
   });
 
   it("waits for owner recipients before reporting an admin impression", () => {
-    // A Free-plan admin cannot upgrade, so they get a
-    // request-an-owner button. Reporting before the owners resolve would
-    // record a recipient count of 0 for a button that then renders.
+    // On a backend that predates `canUpgradePlan`, a Free-plan admin cannot
+    // upgrade, so they get a request-an-owner button. Reporting before the
+    // owners resolve would record a recipient count of 0 for a button that
+    // then renders.
     authState.user = { id: "user-1" };
     sortedOrganizationsState.push({ _id: "org-1", myRole: "admin" });
     upgradeState.canManageBilling = false;
+    upgradeState.canUpgradePlan = false;
     recipientsState.recipients = [];
     recipientsState.isLoading = true;
     useMCPJamLimitDialogStore.setState({ isOpen: true, intent: "topup" });
@@ -708,6 +713,7 @@ describe("MCPJamLimitDialog", () => {
         wall_kind: "organization_credits",
         can_buy_credits: false,
         can_manage_billing: false,
+        can_upgrade_plan: false,
         request_recipient_count: 1,
         primary_action: "request_owner",
       }),
@@ -1146,10 +1152,13 @@ describe.each(["swarm", "credits"] as const)(
       },
     );
 
-    it("gives Free admins an owner request and working BYOK navigation without purchase actions", async () => {
+    it("gives Free admins an owner request and working BYOK navigation without purchase actions on a backend without canUpgradePlan", async () => {
       openCreditWall();
       sortedOrganizationsState[0].myRole = "admin";
+      // An older backend sends no `canUpgradePlan`, so the hook falls back to
+      // the owner-only `canManageBilling`, which is false for an admin.
       upgradeState.canManageBilling = false;
+      upgradeState.canUpgradePlan = false;
       render(<MCPJamLimitDialog />);
       const href = decodeURIComponent(
         screen.getByTestId("request-upgrade-mail").getAttribute("href") ?? "",
@@ -1176,7 +1185,7 @@ describe.each(["swarm", "credits"] as const)(
     it("keeps paid-admin credit purchases available", () => {
       openCreditWall();
       sortedOrganizationsState[0].myRole = "admin";
-      upgradeState.canManageBilling = false;
+      upgradeState.canUpgradePlan = false;
       upgradeState.effectivePlan = "team";
       render(<MCPJamLimitDialog />);
       expect(

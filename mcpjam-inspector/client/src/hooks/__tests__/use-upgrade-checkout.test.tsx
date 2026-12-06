@@ -17,6 +17,9 @@ const {
   billingState: {
     planCatalog: undefined as unknown,
     isLoadingPlanCatalog: false,
+    canManageBilling: true,
+    canUpgradePlan: undefined as boolean | undefined,
+    plan: "free",
   },
   startPlanChange: vi.fn(),
   toastError: vi.fn(),
@@ -28,10 +31,11 @@ const {
 vi.mock("@/hooks/useOrganizationBilling", () => ({
   useOrganizationBilling: () => ({
     billingStatus: {
-      plan: "free",
-      effectivePlan: "free",
+      plan: billingState.plan,
+      effectivePlan: billingState.plan,
       organizationName: "Acme Robotics",
-      canManageBilling: true,
+      canManageBilling: billingState.canManageBilling,
+      canUpgradePlan: billingState.canUpgradePlan,
     },
     planCatalog: billingState.planCatalog,
     startPlanChange,
@@ -77,6 +81,9 @@ function planCatalog(
 beforeEach(() => {
   billingState.planCatalog = undefined;
   billingState.isLoadingPlanCatalog = false;
+  billingState.canManageBilling = true;
+  billingState.canUpgradePlan = undefined;
+  billingState.plan = "free";
   startPlanChange.mockReset();
   startPlanChange.mockResolvedValue({ kind: "updated", subscription: {} });
   toastError.mockReset();
@@ -99,6 +106,80 @@ describe("resolveUpgradeInterval", () => {
 });
 
 describe("useUpgradeCheckout", () => {
+  it.each([
+    ["an admin on a backend with canUpgradePlan", true, true],
+    ["an admin on an older backend", undefined, false],
+  ])(
+    "reports %s apart from the owner-only flag",
+    async (_label, serverCanUpgradePlan, canUpgradePlan) => {
+      billingState.canManageBilling = false;
+      billingState.canUpgradePlan = serverCanUpgradePlan;
+      billingState.planCatalog = planCatalog(["monthly", "annual"]);
+      const { result } = renderHook(() =>
+        useUpgradeCheckout({
+          organizationId: "org-1",
+          origin: "evals",
+          limitKind: "evalIterations",
+        }),
+      );
+
+      expect(result.current.canManageBilling).toBe(false);
+      expect(result.current.canUpgradePlan).toBe(canUpgradePlan);
+
+      await act(async () => {
+        await result.current.start();
+      });
+
+      expect(trackMock).toHaveBeenCalledWith(
+        "plan_limit_upgrade_clicked",
+        expect.objectContaining({
+          can_manage_billing: false,
+          can_upgrade_plan: canUpgradePlan,
+        }),
+      );
+    },
+  );
+
+  it("holds an admin's Pro to Team change until the admin confirms it", async () => {
+    billingState.canManageBilling = false;
+    billingState.canUpgradePlan = true;
+    billingState.plan = "pro";
+    billingState.planCatalog = planCatalog(["monthly"]);
+    const { result } = renderHook(() =>
+      useUpgradeCheckout({
+        organizationId: "org-1",
+        origin: "native_harness",
+        limitKind: "native_harness_turns",
+      }),
+    );
+
+    let outcome: Awaited<ReturnType<typeof result.current.start>>;
+    await act(async () => {
+      outcome = await result.current.start();
+    });
+
+    expect(outcome!).toEqual({ redirected: false, shouldDismiss: false });
+    expect(startPlanChange).not.toHaveBeenCalled();
+    expect(result.current.paidChangeConfirmation).toMatchObject({
+      plan: "team",
+      interval: "monthly",
+      updatesInPlace: true,
+    });
+
+    await act(async () => {
+      outcome = await result.current.start({ confirmPaidPlanChange: true });
+    });
+
+    expect(startPlanChange).toHaveBeenCalledWith(
+      expect.stringContaining("upgrade=return"),
+      "team",
+      "monthly",
+      { confirmPaidPlanChange: true },
+    );
+    expect(outcome!).toEqual({ redirected: false, shouldDismiss: true });
+    expect(result.current.paidChangeConfirmation).toBeNull();
+  });
+
   it("defaults to annual, then switches to monthly when pricing only supports monthly", async () => {
     const view = renderHook(() =>
       useUpgradeCheckout({
