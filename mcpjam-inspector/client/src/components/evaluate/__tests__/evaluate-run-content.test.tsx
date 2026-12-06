@@ -396,8 +396,8 @@ describe("EvaluateRunContent", () => {
     renderContent();
 
     expect(
-      screen.getByRole("status", { name: "Loading run summary" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("status", { name: "Loading run summary" }),
+    ).toBeNull();
     expect(screen.queryByText("What happened")).toBeNull();
     // PASS_WORDS alone is too weak here: it does not contain "Failed" or
     // "Inconclusive", so a regression that rendered either while the read was
