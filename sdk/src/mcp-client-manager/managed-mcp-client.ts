@@ -87,7 +87,8 @@ export interface ManagedMcpClientIncomingRequest {
   params?: Record<string, unknown>;
 }
 export type ManagedMcpClientRequestHandler = (
-  request: ManagedMcpClientIncomingRequest
+  request: ManagedMcpClientIncomingRequest,
+  extra?: { signal?: AbortSignal; mcpReq?: { signal?: AbortSignal } }
 ) => unknown | Promise<unknown>;
 
 /** Injected extension schemas keep adapter-specific dependencies out of the SDK. */
@@ -239,10 +240,8 @@ export interface ManagedMcpClient {
   ): Promise<GetPromptResult>;
 
   // ---- Completions ----
-  // Used by the conformance suite's `completion-complete` check. Passthrough
-  // to upstream `Client.complete`; self-skips when the server does not
-  // advertise the optional completions capability, so this is never invoked
-  // against a server that lacks it.
+  // Used by the conformance suite's completion checks. Passthrough to
+  // upstream `Client.complete`; capability gating belongs to each check.
   complete(
     params: CompleteRequest["params"],
     options?: RequestOptions

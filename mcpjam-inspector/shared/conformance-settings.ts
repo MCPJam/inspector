@@ -79,6 +79,17 @@ export interface ConformanceProbes {
   logLevelOverride?: ConformanceProbe;
   /** The logging-capability check's tool, used instead of `logProbe`. */
   loggingCapabilityProbe?: ConformanceProbe;
+  /**
+   * The OAuth check `oauth_insufficient_scope_403`: a tool that needs
+   * `scope`, which the check leaves out of the token. Saved with the server,
+   * like `loggingCapabilityProbe`.
+   */
+  insufficientScopeProbe?: InsufficientScopeProbe;
+}
+
+/** A tool, plus the scope to leave out of the token before calling it. */
+export interface InsufficientScopeProbe extends ConformanceProbe {
+  scope?: string;
 }
 
 /**
@@ -161,7 +172,10 @@ export function runnableSelection(
 
 export type ConformanceProbeKey = Exclude<
   keyof ConformanceProbes,
-  "tasksOverrides" | "logLevelOverride" | "loggingCapabilityProbe"
+  | "tasksOverrides"
+  | "logLevelOverride"
+  | "loggingCapabilityProbe"
+  | "insufficientScopeProbe"
 >;
 
 export const PROBE_KEYS = [
@@ -170,7 +184,11 @@ export const PROBE_KEYS = [
   "toolCallProbe",
   "tasksProbe",
 ] as const;
-const STORED_PROBE_KEYS = [...PROBE_KEYS, "loggingCapabilityProbe"] as const;
+const STORED_PROBE_KEYS = [
+  ...PROBE_KEYS,
+  "loggingCapabilityProbe",
+  "insufficientScopeProbe",
+] as const;
 
 type ProtocolProbeKey = Exclude<ConformanceProbeKey, "tasksProbe">;
 
@@ -530,6 +548,9 @@ export function probesAfterRun(
   const capabilityProbe = capabilityProbeRan
     ? draft.loggingCapabilityProbe
     : saved.loggingCapabilityProbe;
+  // OAuth runs every check as one flow: the suite's choice is kept if it ran.
+  const scopeProbe = (picked?.oauth === false ? saved : draft)
+    .insufficientScopeProbe;
   return {
     ...Object.fromEntries(
       PROBE_KEYS.flatMap((key) => {
@@ -545,6 +566,7 @@ export function probesAfterRun(
       ? { logLevelOverride: draft.logLevelOverride }
       : {}),
     ...(capabilityProbe ? { loggingCapabilityProbe: capabilityProbe } : {}),
+    ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
   } as ConformanceProbes;
 }
 
@@ -705,6 +727,7 @@ export type StoredConformanceProbe = Omit<
 > & {
   arguments?: string;
   inputResponses?: string;
+  scope?: string;
 };
 export type StoredConformanceProbes = Partial<
   Record<keyof ConformanceProbes, StoredConformanceProbe>
@@ -718,6 +741,8 @@ export function encodeStoredProbes(
   for (const key of STORED_PROBE_KEYS) {
     const probe = inputs[key];
     if (!probe) continue;
+    // The backend refuses a blank tool: a scope typed alone stays unsaved.
+    if (key === "insufficientScopeProbe" && !probe.toolName.trim()) continue;
     const { arguments: args, inputResponses, ...fields } = probe;
     stored[key] = {
       ...fields,

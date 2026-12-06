@@ -29,7 +29,7 @@ const DEFAULT_USAGE = {
 
 /**
  * @param {object} options
- * @param {Array<{text?: string, reasoning?: string, functionCalls?: Array<{name: string, arguments: unknown, callId?: string}>}>} options.script
+ * @param {Array<{text?: string, reasoning?: string, functionCalls?: Array<{name: string, namespace?: string, arguments: unknown, callId?: string}>}>} options.script
  *   One entry per model round-trip. Codex re-POSTs after every tool result, so
  *   entry N is what the model "says" on request N.
  * @param {string} [options.logPath] NDJSON request log (the endpoint inventory).
@@ -108,11 +108,13 @@ export function createFakeResponsesServer({
       }
       turn += 1;
       const declared = new Set(
-        (parsed?.tools ?? [])
-          .flatMap((tool) => tool.type === "namespace"
-            ? (tool.tools ?? []).map(({ name }) => tool.name + "." + name)
-            : [tool.name ?? tool.function?.name ?? tool.type])
-          .filter(Boolean)
+        (parsed?.tools ?? []).flatMap((tool) => {
+          const name = tool?.name ?? tool?.function?.name ?? tool?.type;
+          if (!name) return [];
+          return tool?.type === "namespace"
+            ? (tool.tools ?? []).map((member) => `${name}.${member.name}`)
+            : [name];
+        }),
       );
       // BOTH call arrays. Validating only `functionCalls` let a scripted
       // `customToolCalls` name through undeclared, so the probe could invent a
@@ -121,7 +123,9 @@ export function createFakeResponsesServer({
         ...(step.functionCalls ?? []),
         ...(step.customToolCalls ?? []),
       ]
-        .map((call) => call.namespace ? call.namespace + "." + call.name : call.name)
+        .map((call) => "namespace" in call && call.namespace
+          ? `${call.namespace}.${call.name}`
+          : call.name)
         .filter((name) => !declared.has(name));
       if (strictToolNames && missing.length) {
         res.writeHead(400, { "content-type": "application/json" });

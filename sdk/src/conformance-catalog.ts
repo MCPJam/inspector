@@ -56,10 +56,15 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Completion Complete",
     description: "Server responds to completion/complete requests.",
   },
+  "completions-capability-declared": {
+    title: "Completions Capability Declared",
+    description:
+      "Servers that support completions must declare the completions capability.",
+  },
   "capabilities-consistent": {
     title: "Capabilities Consistent",
     description:
-      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing, and on 2026-07-28 a declared listing answers.",
+      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
   },
   "tools-list": {
     title: "Tools List",
@@ -131,10 +136,20 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "server/discover returns the supported protocol versions, capabilities, and server identity.",
   },
+  "modern-declared-list-answered": {
+    title: "Declared Lists Answered",
+    description:
+      "A server that declares tools, prompts or resources answers that list call with the list.",
+  },
   "modern-result-type-present": {
     title: "Modern Result Type",
     description:
-      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
+      "Every modern result carries the wire member resultType. Tool results the run already got are read too.",
+  },
+  "modern-result-type-known": {
+    title: "Known Result Types",
+    description:
+      "Every modern resultType is a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",
