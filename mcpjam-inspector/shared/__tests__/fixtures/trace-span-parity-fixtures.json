@@ -338,6 +338,43 @@
       }
     },
     {
+      "label": "MCP tool span whose call waited on a token refresh and succeeded",
+      "value": {
+        "id": "tool-call_r",
+        "name": "get_my_orders",
+        "category": "tool",
+        "startMs": 1000,
+        "endMs": 2400,
+        "status": "ok",
+        "toolCallId": "call_r",
+        "toolName": "get_my_orders",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "mcpRequestCount": 2,
+        "authRefresh": { "count": 1, "ms": 840 }
+      }
+    },
+    {
+      "label": "MCP tool span whose token refresh produced no token",
+      "value": {
+        "id": "tool-call_rf",
+        "name": "get_my_orders",
+        "category": "tool",
+        "startMs": 1000,
+        "endMs": 1300,
+        "status": "error",
+        "toolCallId": "call_rf",
+        "toolName": "get_my_orders",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "mcpRequestCount": 1,
+        "errorType": "401",
+        "errorSource": "transport",
+        "authChallenge": { "kind": "http_401", "status": 401 },
+        "authRefresh": { "count": 1, "ms": 120, "failed": true }
+      }
+    },
+    {
       "label": "skill-tool span naming the skill and the MCP server that served it",
       "value": {
         "id": "span-skill-1",
