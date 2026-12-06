@@ -94,7 +94,12 @@ interface Fixture {
   /** Target ids whose grouped launch should come back as a failed entry. */
   groupFailures?: Record<
     string,
-    { code: string; message: string; recovery?: unknown }
+    {
+      code: string;
+      message: string;
+      recovery?: unknown;
+      idempotentReplay?: boolean;
+    }
   >;
   /** Model a single launch credits refuse with this recovery. */
   singleRefusal?: unknown;
@@ -1074,6 +1079,42 @@ describe("run_eval_suite target selection", () => {
           idempotencyKey: "group-key",
         },
       },
+    });
+  });
+
+  it("offers no call when a group replay finds a target still refused", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
+      groupFailures: {
+        "env-prod": {
+          code: "FORBIDDEN",
+          message: "Out of credits.",
+          recovery,
+          idempotentReplay: true,
+        },
+      },
+    });
+    const result = await runEvalSuiteOperation.execute(
+      {
+        suite: "suite-1",
+        environments: ["env-stg", "env-prod"],
+        idempotencyKey: "group-key",
+      },
+      { client },
+    );
+    expect(result.outcome).toBe("partial");
+    expect(result.targets[1]).toEqual({
+      status: "failed",
+      environment: { id: "env-prod", name: "Prod", revision: null },
+      error: { code: "FORBIDDEN", message: "Out of credits.", recovery },
+      stillBlocked: true,
     });
   });
 

@@ -1311,6 +1311,198 @@ describe("runPlatformOperation", () => {
     });
   });
 
+  describe("a credit-refused eval launch", () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+
+    /**
+     * Answers the launch's project and suite reads, then refuses the POST for
+     * credits, so the SDK attaches the real replay it builds.
+     */
+    function stubCreditRefusedLaunch(idempotentReplay?: boolean) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (target: unknown, init?: RequestInit) => {
+          const path = new URL(String(target)).pathname;
+          if (path.endsWith("/eval-runs") && init?.method === "POST") {
+            return Response.json(
+              {
+                code: "RATE_LIMITED",
+                message: "Out of credits.",
+                details: {
+                  recovery,
+                  retryAfterMs: 60_000,
+                  internal: "not for agents",
+                  ...(idempotentReplay === undefined
+                    ? {}
+                    : { idempotentReplay }),
+                },
+              },
+              { status: 429 }
+            );
+          }
+          if (path.endsWith("/eval-suites")) {
+            return Response.json({
+              items: [{ id: "suite_1", name: "s1", projectId: "proj_1" }],
+            });
+          }
+          return Response.json({
+            items: [{ id: "proj_1", name: "p1", updatedAt: 1 }],
+          });
+        })
+      );
+    }
+
+    async function launch(input: Record<string, unknown>) {
+      return (await runPlatformOperation(
+        fakeToolContext({ bearerToken: "user-jwt" }),
+        runEvalSuiteOperation,
+        input as never
+      )) as ToolResult;
+    }
+
+    it("gives its one step and resume call, never a wait hint", async () => {
+      stubCreditRefusedLaunch();
+
+      const result = await launch({ project: "p1", suite: "s1" });
+
+      const error = result.structuredContent?.error as {
+        resume: { tool: string; arguments: Record<string, unknown> };
+        refusal: Record<string, unknown>;
+      };
+      expect(error).toMatchObject({
+        creditRecovery: recovery,
+        resume: {
+          tool: "run_eval_suite",
+          arguments: { project: "proj_1", suite: "suite_1" },
+        },
+      });
+      expect(error.resume.arguments.idempotencyKey).toEqual(expect.any(String));
+      expect(error.refusal).not.toHaveProperty("retryAfterSeconds");
+      const text = result.content[0]?.text ?? "";
+      expect(text).toContain("https://app.mcpjam.com/billing");
+      expect(text).toContain(
+        `Once that is done, call run_eval_suite once with ${JSON.stringify(error.resume.arguments)}.`
+      );
+      expect(text).not.toMatch(/retry/i);
+      expect(JSON.stringify(result.structuredContent)).not.toContain(
+        "not for agents"
+      );
+    });
+
+    it("ends the sequence when the backend says the key was already refused", async () => {
+      stubCreditRefusedLaunch(true);
+
+      // By names, so argument equality alone would offer the call again.
+      const replay = await launch({
+        project: "p1",
+        suite: "s1",
+        idempotencyKey: "k",
+      });
+
+      expect(replay.content[0]?.text ?? "").toContain("still blocked");
+      expect(replay.structuredContent?.error).toMatchObject({
+        creditRecovery: recovery,
+        stillBlocked: true,
+      });
+      expect(replay.structuredContent?.error).not.toHaveProperty("resume");
+    });
+
+    it("keeps the resume on a keyed first launch named by canonical ids", async () => {
+      stubCreditRefusedLaunch(false);
+      const input = { project: "proj_1", suite: "suite_1", idempotencyKey: "k" };
+
+      const result = await launch(input);
+
+      expect(result.structuredContent?.error).toMatchObject({
+        creditRecovery: recovery,
+        resume: { tool: "run_eval_suite", arguments: input },
+      });
+      expect(result.structuredContent?.error).not.toHaveProperty(
+        "stillBlocked"
+      );
+    });
+
+    it("without the backend's signal, ends the sequence when the offered replay is refused again", async () => {
+      stubCreditRefusedLaunch();
+      const first = await launch({ project: "p1", suite: "s1" });
+      const { resume } = first.structuredContent?.error as {
+        resume: { arguments: Record<string, unknown> };
+      };
+
+      const replay = await launch(resume.arguments);
+
+      const text = replay.content[0]?.text ?? "";
+      expect(text).toContain("still blocked");
+      expect(text).toContain("https://app.mcpjam.com/billing");
+      expect(text).not.toContain("call run_eval_suite once");
+      expect(replay.structuredContent?.error).toMatchObject({
+        creditRecovery: recovery,
+        stillBlocked: true,
+      });
+      expect(replay.structuredContent?.error).not.toHaveProperty("resume");
+    });
+
+    it("without the backend's signal, ends the sequence when a stopped run's resume is refused", async () => {
+      stubCreditRefusedLaunch();
+
+      const result = await launch({
+        project: "p1",
+        suite: "s1",
+        resumeFromRunId: "run-stopped",
+      });
+
+      const text = result.content[0]?.text ?? "";
+      expect(text).toContain("still blocked");
+      expect(text).not.toContain("do not call");
+      expect(text).not.toContain("call run_eval_suite once");
+      expect(result.structuredContent?.error).toMatchObject({
+        creditRecovery: recovery,
+        stillBlocked: true,
+      });
+      expect(result.structuredContent?.error).not.toHaveProperty("resume");
+    });
+  });
+
+  it("relays no resume a server put on another operation's credit refusal", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            code: "RATE_LIMITED",
+            message: "Out of credits.",
+            details: {
+              recovery: {
+                version: 1,
+                reason: "allowance_exhausted",
+                action: "buy_credits",
+                actor: "caller",
+                url: "https://app.mcpjam.com/billing",
+              },
+              resume: { tool: "run_eval_suite", arguments: { suite: "s1" } },
+            },
+          },
+          { status: 429 }
+        )
+      )
+    );
+
+    const result = (await runPlatformOperation(
+      fakeToolContext({ bearerToken: "user-jwt" }),
+      listProjectsOperation,
+      {}
+    )) as ToolResult;
+
+    expect(result.content[0]?.text).not.toContain("run_eval_suite");
+    expect(result.structuredContent?.error).not.toHaveProperty("resume");
+  });
+
   it("quotes the failing request's id in both channels", async () => {
     vi.stubGlobal(
       "fetch",

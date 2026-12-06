@@ -3085,6 +3085,7 @@ internal/mcp-surface:clearCallerFeaturesCache	app-internal
 internal/mcp-surface:compactInsightsForModel	app-internal
 internal/mcp-surface:compactJourneyFindings	app-internal
 internal/mcp-surface:compactModelCatalogForModel	app-internal
+internal/mcp-surface:creditRefusalOf	app-internal
 internal/mcp-surface:describeOperationError	app-internal
 internal/mcp-surface:errorStructuredContent	app-internal
 internal/mcp-surface:localEvalToolNames	app-internal
@@ -3399,6 +3400,7 @@ platform:exportDirectorySubmissionOperation	app-internal
 platform:exportDirectorySubmissionTestCasesOperation	app-internal
 platform:exportServerOperation	not-applicable undocumented
 platform:featureAvailabilityFromReport	not-applicable undocumented
+platform:formatCreditRecovery	app-internal
 platform:formatPermalinkLines	not-applicable undocumented
 platform:generateEvalCasesOperation	app-internal
 platform:generateGoalsOperation	app-internal
@@ -3487,6 +3489,7 @@ platform:importDirectorySubmissionTestCasesOperation	app-internal
 platform:importEvalCasesOperation	app-internal
 platform:installRegistryDirectoryServerOperation	app-internal
 platform:installRegistryServerOperation	app-internal
+platform:isCreditBlock	app-internal
 platform:isFeatureUnavailable	not-applicable undocumented
 platform:isOperationAvailable	not-applicable undocumented
 platform:isPlatformApiError	app-internal
@@ -3557,6 +3560,7 @@ platform:noPermalink	not-applicable undocumented
 platform:observeChatSessionBrowserOperation	app-internal
 platform:openMockRunOperation	app-internal
 platform:operationFeature	not-applicable undocumented
+platform:parseCreditRecovery	app-internal
 platform:patchMockServerOperation	app-internal
 platform:pauseTraceDestinationOperation	app-internal
 platform:permalinkProjectId	not-applicable undocumented

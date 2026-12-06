@@ -9,6 +9,7 @@ import {
   platformRefusalHint,
   type PlatformPermalink,
 } from "../../platform/index.js";
+import { creditRefusalHint, type CreditRefusal } from "./credit-refusal.js";
 
 // Carry a machine-readable error code into the widget so it can tell an empty
 // state (NOT_FOUND: no accessible projects, or a selector that matched nothing)
@@ -16,7 +17,8 @@ import {
 // calmly instead of with the alarming destructive styling. The model/CLI still
 // see `isError` plus the human-readable text message.
 export function errorStructuredContent(
-  error: unknown
+  error: unknown,
+  creditRefusal?: CreditRefusal
 ): Record<string, unknown> | undefined {
   if (isPlatformApiError(error)) {
     // A usage-limit refusal also carries WHEN to come back and whether credits
@@ -24,6 +26,9 @@ export function errorStructuredContent(
     // server envelope — so an agent can wait instead of looping or suggesting
     // a top-up that cannot lift it.
     const refusal = describePlatformRefusal(error);
+    // A credit block's one step is a person's; a wait time beside it would be
+    // a second action, as in the text.
+    if (refusal && creditRefusal) delete refusal.retryAfterSeconds;
     // A feature-gate refusal keeps its own code and the feature it names, so
     // an agent can tell FEATURE_UNAVAILABLE for one beta from any other 403.
     // Only these two keys: the rest of `details` is the server's envelope.
@@ -48,13 +53,17 @@ export function errorStructuredContent(
         ...(error.requestId ? { requestId: error.requestId } : {}),
         ...(refusal ? { refusal } : {}),
         ...(Object.keys(details).length > 0 ? { details } : {}),
+        ...creditRefusal,
       },
     };
   }
   return undefined;
 }
 
-export function describeOperationError(error: unknown): string {
+export function describeOperationError(
+  error: unknown,
+  creditRefusal?: CreditRefusal
+): string {
   if (isPlatformApiError(error)) {
     // Wire errors keep their stable code for agent retry logic; synthesized
     // client-side errors (status 0) are already self-explanatory messages.
@@ -68,7 +77,13 @@ export function describeOperationError(error: unknown): string {
     // Hosts vary in whether the model sees `structuredContent`, so the retry
     // guidance is in the text too.
     const refusal = describePlatformRefusal(error);
-    return [base, refusal ? platformRefusalHint(refusal) : undefined]
+    return [
+      base,
+      // A credit block names a step a person takes; a wait hint beside it
+      // would be a second action.
+      refusal && !creditRefusal ? platformRefusalHint(refusal) : undefined,
+      creditRefusal ? creditRefusalHint(creditRefusal, base) : undefined,
+    ]
       .filter((part): part is string => part !== undefined)
       .join(" ");
   }
