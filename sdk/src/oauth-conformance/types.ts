@@ -37,7 +37,8 @@ export type OAuthConformanceCheckId =
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
   | "oauth_stale_session_rejection"
-  | "oauth_insufficient_scope_403";
+  | "oauth_insufficient_scope_403"
+  | "oauth_refresh_token_rotation";
 
 /** A step in a conformance result: either a real flow step or a post-flow check. */
 export type ConformanceStepId = OAuthFlowStep | OAuthConformanceCheckId;
@@ -149,6 +150,14 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "The server answers 403 Forbidden, not 401, when a valid token lacks the scope a tool needs.",
     teachableMoments: [
       "MCP servers must answer 403 Forbidden when a valid token's scopes do not cover the request. A 401 tells the client its token is invalid, so it signs in again instead of asking for the missing scope.",
+    ],
+  },
+  oauth_refresh_token_rotation: {
+    title: "OAuth Check: Refresh Token Rotation",
+    summary:
+      "Refresh the token once and confirm the server sends a new refresh token, as it must for a public client.",
+    teachableMoments: [
+      "For public clients, authorization servers must rotate refresh tokens (OAuth 2.1 §4.3.1): every refresh returns a new refresh token, so a stolen one stops working once either side uses it.",
     ],
   },
 };

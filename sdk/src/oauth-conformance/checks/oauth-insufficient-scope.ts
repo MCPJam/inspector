@@ -294,7 +294,7 @@ export async function runInsufficientScopeCheck(
  * string. `scope` is `null` when present but not a string, and `undefined`
  * when left out (RFC 6749 §5.1: the scope asked for was granted).
  */
-function readTokenResponse(response: unknown): {
+export function readTokenResponse(response: unknown): {
   accessToken?: string;
   refreshToken?: string;
   scope?: string | null;
@@ -321,7 +321,7 @@ function splitScope(scope: string | undefined): string[] {
   return scope?.split(/\s+/).filter(Boolean) ?? [];
 }
 
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -348,7 +348,7 @@ function rpcMethod(body: unknown): string | undefined {
  * The run's fetch, with its custom headers on the token request, as the
  * profile refresh sends them. `Authorization` is left to the token request.
  */
-function withCustomHeaders(
+export function withCustomHeaders(
   config: NormalizedOAuthConformanceConfig,
   signal: AbortSignal
 ): typeof fetch {
