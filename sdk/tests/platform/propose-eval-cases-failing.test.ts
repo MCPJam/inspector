@@ -72,6 +72,19 @@ describe("failedOnEveryClient", () => {
       )
     ).toBe(false);
   });
+
+  it("matches a target with no targetId to the attempts that name its host target", () => {
+    const attempts = [
+      { chatSessionId: "a", hostId: "host-claude", targetId: "host:host-claude" },
+      { chatSessionId: "b", hostId: "host-gpt", targetId: "host:host-gpt" },
+    ];
+    expect(
+      failedOnEveryClient({ targets: [claude, gpt], attempts }, [
+        finished("a", "host-claude"),
+        finished("b", "host-gpt"),
+      ])
+    ).toBe(true);
+  });
 });
 
 describe("propose_eval_cases for a goal that failed", () => {

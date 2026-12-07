@@ -98,13 +98,15 @@ export function failedOnEveryClient(
   run: { targets: readonly TargetRef[]; attempts?: ReadonlyArray<TargetRef & { chatSessionId: string | null }> },
   finished: readonly FinishedSession[]
 ): boolean {
-  // Without attempts, nothing ties a session to a targetId: hosts stand for targets.
-  const key = (ref: TargetRef) => (run.attempts ? (ref.targetId ?? ref.hostId) : ref.hostId);
+  // Without attempts, nothing ties a session to a targetId: hosts stand for
+  // targets. A target with no targetId is its host's legacy target, which its
+  // attempts name `host:<hostId>`, as the backend spells it.
+  const key = (ref: TargetRef) => (run.attempts ? (ref.targetId ?? `host:${ref.hostId}`) : ref.hostId);
   if (finished.some((session) => session.verdict?.verdict !== "failed")) return false;
   const failed = new Set(
     finished.map((session) => {
       const attempt = run.attempts?.find((entry) => entry.chatSessionId === session.chatSessionId);
-      return attempt ? key(attempt) : session.hostId;
+      return key(attempt ?? { hostId: session.hostId });
     })
   );
   return run.targets.length > 0 && run.targets.every((target) => failed.has(key(target)));
