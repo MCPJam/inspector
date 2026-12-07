@@ -48,6 +48,8 @@ async function run(options: {
   callBody?: (id: unknown) => unknown;
   /** server/discover answers with this result instead of the server's. */
   discoverResult?: Record<string, unknown>;
+  /** Declare the region argument with this JSON Schema type in tools/list. */
+  regionType?: string;
 }): Promise<{ check: MCPCheckResult; log: RegionServerLog }> {
   const log: RegionServerLog = [];
   const server = regionServerFetch(options.server ?? {}, log);
@@ -70,6 +72,13 @@ async function run(options: {
           id: id(),
           result: options.discoverResult,
         });
+      }
+      if (options.regionType && method === "tools/list") {
+        const answer = await (await server(input, init)).json();
+        for (const tool of answer.result.tools ?? []) {
+          tool.inputSchema.properties.region.type = options.regionType;
+        }
+        return Response.json(answer);
       }
       if (options.callBody && method === "tools/call") {
         log.push("tools/call (scripted)");
@@ -154,6 +163,18 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
     });
     expect(verdict(check)).toBe("not-applicable");
     expect(check.error?.message).toContain("needs Base64");
+    expect(calls(log)).toEqual([]);
+  });
+
+  it("S1: skips a tool whose x-mcp-header argument is a number, and sends no call", async () => {
+    // 2026-07-28 does not permit x-mcp-header on a number argument, so a
+    // conforming client drops the tool and never calls it. A number never
+    // needs Base64, so the fixture pairs it with a string the run could encode.
+    const { check, log } = await run({
+      regionType: "number",
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(verdict(check)).toBe("not-applicable");
     expect(calls(log)).toEqual([]);
   });
 

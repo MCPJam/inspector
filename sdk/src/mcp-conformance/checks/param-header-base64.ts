@@ -23,6 +23,7 @@ import {
   buildMcpParamHeaders,
   decodeMcpHeaderValue,
   scanXMcpHeaderDeclarations,
+  type XMcpHeaderDeclaration,
 } from "../../mcp-client-manager/mcp-header-mirror.js";
 import type { MCPCheckResult } from "../types.js";
 import {
@@ -67,6 +68,20 @@ const NO_ENCODED_VALUE =
   'None of the given tool calls sends an Mcp-Param value that needs Base64 (a non-ASCII letter, a control character, leading or trailing spaces, or text that looks like =?base64?…?=), so there is no encoded header to send. To run this check, give an x-mcp-header argument a value like "ñ".';
 
 /**
+ * Whether the tool marks a `number` argument with `x-mcp-header`. 2026-07-28
+ * (Streamable HTTP, Schema Extension) says "Parameters with type `number`
+ * are not permitted", so the tool definition is invalid and a conforming
+ * client drops it from the listing and never calls it. The shared scanner
+ * still admits `number` to match the bundled client, so the check skips such
+ * a tool here; `tools-x-mcp-header-declarations-valid` already grades it.
+ */
+function declaresNumberHeader(
+  declarations: readonly XMcpHeaderDeclaration[]
+): boolean {
+  return declarations.some((declaration) => declaration.type === "number");
+}
+
+/**
  * The first fixture that mirrors a value a client must send in Base64, and
  * the fixtures whose tool the run found no schema for.
  */
@@ -82,7 +97,7 @@ async function findEncodedProbe(
       continue;
     }
     const scan = scanXMcpHeaderDeclarations(schema);
-    if (!scan.valid) continue;
+    if (!scan.valid || declaresNumberHeader(scan.declarations)) continue;
     const args = fixture.arguments ?? {};
     for (const declaration of scan.declarations) {
       const [entry] = Object.entries(buildMcpParamHeaders([declaration], args));
