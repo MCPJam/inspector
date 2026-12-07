@@ -9,6 +9,8 @@ import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { ComponentProps, ReactNode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import {
   dismissRail,
   revealRail,
@@ -112,7 +114,15 @@ vi.mock("@/lib/host-compat/use-host-catalog", () => ({
 }));
 // The real panels spread extra props onto their element; `inert` is the one
 // the phone layout relies on.
-vi.mock("@/components/ui/resizable", () => {
+const panelFixture = vi.hoisted(() => ({ useRealPanels: false }));
+// Vitest resolves the SSR build, which doesn't register panels.
+vi.mock("react-resizable-panels", () => {
+  const require = createRequire(import.meta.url);
+  const root = dirname(require.resolve("react-resizable-panels/package.json"));
+  return require(join(root, "dist/react-resizable-panels.browser.development.js"));
+});
+vi.mock("@/components/ui/resizable", async (original) => {
+  const actual = await original<typeof import("@/components/ui/resizable")>();
   const Panel = ({
     children,
     inert,
@@ -121,9 +131,22 @@ vi.mock("@/components/ui/resizable", () => {
     inert?: boolean;
   }) => <div inert={inert}>{children}</div>;
   return {
-    ResizablePanelGroup: Panel,
-    ResizablePanel: Panel,
-    ResizableHandle: () => null,
+    ResizablePanelGroup: (
+      props: ComponentProps<typeof actual.ResizablePanelGroup>,
+    ) =>
+      panelFixture.useRealPanels ? (
+        <actual.ResizablePanelGroup {...props} />
+      ) : (
+        <Panel {...props} />
+      ),
+    ResizablePanel: (props: ComponentProps<typeof actual.ResizablePanel>) =>
+      panelFixture.useRealPanels ? (
+        <actual.ResizablePanel {...props} />
+      ) : (
+        <Panel {...props} />
+      ),
+    ResizableHandle: (props: ComponentProps<typeof actual.ResizableHandle>) =>
+      panelFixture.useRealPanels ? <actual.ResizableHandle {...props} /> : null,
   };
 });
 vi.mock("@/components/ui/collapsed-panel-strip", () => ({
@@ -378,6 +401,8 @@ describe("PlaygroundTab web clients", () => {
     mockLoadingState.current = { kind: "ready" };
   });
   afterEach(() => {
+    panelFixture.useRealPanels = false;
+    useBrowserWorkspaceStore.setState(useBrowserWorkspaceStore.getInitialState());
     webClientFixture.signedIn = false;
     webClientFixture.flag = false;
     webClientFixture.workspace = true;
@@ -404,6 +429,35 @@ describe("PlaygroundTab web clients", () => {
       "data-web-client",
       "claude",
     );
+  });
+
+  it("keeps chat mounted when changing web clients removes and reopens the browser pane", () => {
+    panelFixture.useRealPanels = true;
+    // The user has already reopened the left rail and widened the browser.
+    useBrowserWorkspaceStore.setState({
+      collapsedRailForBrowser: true,
+      size: 63,
+    });
+    const { rerender } = render(<PlaygroundTab {...baseProps} />);
+    const chat = screen.getByTestId("playground-center");
+    expect(screen.getByTestId("playground-left-rail")).toBeInTheDocument();
+    expect(screen.getByTestId("browser-panel")).toHaveAttribute(
+      "data-web-client",
+      "claude",
+    );
+
+    act(() => {
+      webClientFixture.host = { config: { harness: "chatgpt-web" } };
+      useActiveChatSessionStore.setState({ sessionId: "chat-gpt" });
+      rerender(<PlaygroundTab {...baseProps} />);
+    });
+
+    expect(screen.getByTestId("playground-center")).toBe(chat);
+    expect(screen.getByTestId("browser-panel")).toHaveAttribute(
+      "data-web-client",
+      "chatgpt",
+    );
+    expect(screen.getByTestId("playground-left-rail")).toBeInTheDocument();
   });
 
   it("leaves the pane alone while the flag is off", () => {
