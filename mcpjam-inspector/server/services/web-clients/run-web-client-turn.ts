@@ -517,7 +517,8 @@ export async function runWebClientTurn(
   }
 
   /**
-   * From the send, keeping only frames the module lets be captured: drawn
+   * From the send, keeping only frames the module lets be captured: drawn on
+   * the chat page, not the new chat that greets the account by name, and
    * after the account's chrome was hidden, which the first check does.
    */
   function startVideo(driver: PageDriver) {
