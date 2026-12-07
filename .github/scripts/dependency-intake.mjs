@@ -31,11 +31,26 @@ const OWN_SCOPE = "@mcpjam/";
 export function addedDependencies(base, head) {
   const before = new Set(SECTIONS.flatMap((s) => Object.keys(base[s] ?? {})));
   const added = new Set(
-    SECTIONS.flatMap((s) => Object.keys(head[s] ?? {})).filter(
-      (name) => !before.has(name) && !name.startsWith(OWN_SCOPE),
-    ),
+    SECTIONS.flatMap((s) => Object.entries(head[s] ?? {}))
+      .filter(([name, spec]) => !before.has(name) && !isOwn(name, spec))
+      .map(([name]) => name),
   );
   return [...added].sort();
+}
+
+// An `npm:` alias installs its target, so `"@mcpjam/x": "npm:gray-matter@4"`
+// is third-party code under our scope.
+function isOwn(name, spec) {
+  const source =
+    typeof spec === "string" && spec.startsWith("npm:") ? spec.slice(4) : name;
+  return source.startsWith(OWN_SCOPE);
+}
+
+// A whole package name, optionally followed by `@version`: `react` is not named
+// by `react-dom`, nor `ms` by `items`.
+function names(text, name) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\w.~/@-])${escaped}(?![\\w~/-]|\\.\\w)`).test(text);
 }
 
 /** Why the PR can't merge yet; empty when it can. */
@@ -49,14 +64,15 @@ export function problems({ added, body, author, headSha, reviews }) {
       `The PR description has no "${MARKER}" block answering the intake checklist.`,
     );
   } else {
-    const missing = added.filter((name) => !text.slice(at).includes(name));
+    const missing = added.filter((name) => !names(text.slice(at), name));
     if (missing.length > 0)
       found.push(`The "${MARKER}" block does not name ${missing.join(", ")}.`);
   }
   // Reviews arrive oldest first; a later change request or dismissal replaces an approval.
+  // A deleted account's review has a null user and can't be attributed, so it is skipped.
   const latest = new Map();
   for (const r of reviews) {
-    if (r.state !== "COMMENTED" && r.state !== "PENDING")
+    if (r.user && r.state !== "COMMENTED" && r.state !== "PENDING")
       latest.set(r.user.login, r);
   }
   const approved = [...latest.values()].some(
@@ -77,27 +93,36 @@ function git(args) {
   return execFileSync("git", args, { encoding: "utf8" });
 }
 
+/**
+ * Changed package.json files in `git diff --name-status -z --find-renames`
+ * output. `-z` leaves unusual paths unquoted; a rename lists its old path
+ * first, which is where its base version lives.
+ */
+export function manifestChanges(output) {
+  const fields = output.split("\0");
+  const changes = [];
+  for (let i = 0; i + 1 < fields.length; ) {
+    const status = fields[i++];
+    const from = fields[i++];
+    const path = status.startsWith("R") ? fields[i++] : from;
+    if (
+      status !== "D" &&
+      (path === "package.json" || path.endsWith("/package.json"))
+    )
+      changes.push({ status, from, path });
+  }
+  return changes;
+}
+
 /** Added names per changed package.json between HEAD^1 (the base) and HEAD. */
 function scan() {
-  const changes = git([
-    "diff",
-    "--name-status",
-    "--no-renames",
-    "HEAD^1",
-    "HEAD",
-  ])
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => line.split("\t"))
-    .filter(
-      ([status, path]) =>
-        status !== "D" &&
-        (path === "package.json" || path.endsWith("/package.json")),
-    );
-  return changes.flatMap(([status, path]) => {
+  const changes = manifestChanges(
+    git(["diff", "--name-status", "-z", "--find-renames", "HEAD^1", "HEAD"]),
+  );
+  return changes.flatMap(({ status, from, path }) => {
     const head = JSON.parse(git(["show", `HEAD:${path}`]));
     const base =
-      status === "A" ? {} : JSON.parse(git(["show", `HEAD^1:${path}`]));
+      status === "A" ? {} : JSON.parse(git(["show", `HEAD^1:${from}`]));
     return addedDependencies(base, head).map((name) => ({ name, path }));
   });
 }

@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addedDependencies, problems } from "./dependency-intake.mjs";
+import {
+  addedDependencies,
+  manifestChanges,
+  problems,
+} from "./dependency-intake.mjs";
 
 const HEAD = "h".repeat(40);
 const review = (login, state, commit_id = HEAD, type = "User") => ({
@@ -88,4 +92,82 @@ test("only a non-author, non-bot approval of the current head that was not later
     pass([review("b", "APPROVED"), review("b", "DISMISSED")]),
     false,
   );
+});
+
+test("an @mcpjam name aliased to a third-party package is intake", () => {
+  assert.deepEqual(
+    addedDependencies(
+      {},
+      {
+        dependencies: {
+          "@mcpjam/parser": "npm:gray-matter@4.0.3",
+          "@mcpjam/sdk-alias": "npm:@mcpjam/sdk@1.0.0",
+        },
+      },
+    ),
+    ["@mcpjam/parser"],
+  );
+});
+
+test("the block must name each package whole, not inside a longer word", () => {
+  const missing = (added, body) =>
+    problems({ added, body, author: "a", headSha: HEAD, reviews: [] })[0];
+  assert.equal(
+    missing(["react", "react-dom"], "Dependency intake: `react-dom@19`."),
+    'The "Dependency intake:" block does not name react.',
+  );
+  assert.equal(
+    missing(["ms"], "Dependency intake: reviewed all items."),
+    'The "Dependency intake:" block does not name ms.',
+  );
+  assert.equal(
+    missing(["ms", "react"], "Dependency intake: ms@2.1.3 and react."),
+    "No one other than the author has approved the current head commit.",
+  );
+});
+
+test("a review from a deleted account neither throws nor approves", () => {
+  const base = {
+    added: ["ms"],
+    body: "Dependency intake: `ms@2.1.3`.",
+    author: "a",
+    headSha: HEAD,
+  };
+  const ghost = { user: null, state: "APPROVED", commit_id: HEAD };
+  assert.equal(problems({ ...base, reviews: [ghost] }).length, 1);
+  assert.equal(
+    problems({ ...base, reviews: [ghost, review("b", "APPROVED")] }).length,
+    0,
+  );
+});
+
+test("manifests are read from NUL-separated output, renames from their old path", () => {
+  assert.deepEqual(
+    manifestChanges(
+      [
+        "M",
+        "packages/café/package.json",
+        "R100",
+        "old/package.json",
+        "new/package.json",
+        "A",
+        "added/package.json",
+        "D",
+        "gone/package.json",
+        "M",
+        "src/index.ts",
+        "",
+      ].join("\0"),
+    ),
+    [
+      {
+        status: "M",
+        from: "packages/café/package.json",
+        path: "packages/café/package.json",
+      },
+      { status: "R100", from: "old/package.json", path: "new/package.json" },
+      { status: "A", from: "added/package.json", path: "added/package.json" },
+    ],
+  );
+  assert.deepEqual(manifestChanges(""), []);
 });
