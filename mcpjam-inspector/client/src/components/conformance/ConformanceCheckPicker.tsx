@@ -206,6 +206,7 @@ export function ConformanceCheckPicker({
   showAdvice = false,
   renderCheckExtra,
   renderSuiteExtra,
+  renderOAuthCheckExtra,
   checkInputStatus,
   checkNotApplicable,
   allowMissingDeselect,
@@ -234,6 +235,8 @@ export function ConformanceCheckPicker({
     opened: boolean,
   ) => ReactNode;
   renderSuiteExtra?: (suite: CheckSuite) => ReactNode;
+  /** What an OAuth check shows under it: the inputs it reads, if any. */
+  renderOAuthCheckExtra?: (checkId: string, opened: boolean) => ReactNode;
   /** Whether a check that needs an input (a tool to call) has it. */
   checkInputStatus?: (
     suite: CheckSuite,
@@ -410,6 +413,11 @@ export function ConformanceCheckPicker({
             onChange(withOAuthStep(selection, id, value))
           }
           listNote=". They run together as one sign-in flow, so an unchecked check still runs but does not count toward the score."
+          renderExtra={
+            renderOAuthCheckExtra
+              ? (entry, opened) => renderOAuthCheckExtra(entry.id, opened)
+              : undefined
+          }
           advice={oauthAdvice.prop}
         />
       </div>

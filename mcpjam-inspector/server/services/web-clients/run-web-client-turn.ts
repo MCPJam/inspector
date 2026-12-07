@@ -517,7 +517,8 @@ export async function runWebClientTurn(
   }
 
   /**
-   * From the send, keeping only frames the module lets be captured: drawn
+   * From the send, keeping only frames the module lets be captured: drawn on
+   * the chat page, not the new chat that greets the account by name, and
    * after the account's chrome was hidden, which the first check does.
    */
   function startVideo(driver: PageDriver) {
@@ -528,12 +529,10 @@ export async function runWebClientTurn(
     recording = driver.recordScreen({ keepFrame: (takenAt) => module.captureSafe(driver, { takenAt }) });
   }
 
-  /** Ends the video before the browser closes, and hands it over. Never throws. */
-  async function stopVideo() {
-    const open = recording;
-    recording = undefined;
-    if (!open) return;
-    const result = await open.stop();
+  /** Encodes the video and hands it over. Never throws. */
+  async function handOverVideo(video: ScreenRecording | undefined) {
+    if (!video) return;
+    const result = await video.stop();
     try {
       input.onVideo?.(result);
     } catch (error) {
@@ -544,15 +543,23 @@ export async function runWebClientTurn(
     }
   }
 
-  /** Closes this turn's windows and browser, whichever way it ended; the browser closes either way. */
+  /**
+   * Closes this turn's windows and browser, whichever way it ended; the
+   * browser closes either way. The video's capture ends first, while the page
+   * is open, and its encode runs after, so it holds neither the connector nor
+   * the browser.
+   */
   async function closeAll() {
-    await stopVideo();
+    const video = recording;
+    recording = undefined;
+    await video?.end();
     const open = browser;
     browser = undefined;
     try {
       await closeWindows();
     } finally {
       await closeBrowser(open);
+      await handOverVideo(video);
     }
   }
 

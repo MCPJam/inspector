@@ -74,6 +74,8 @@ export async function captureReplyEvidence(args: {
     if (!(await module.captureSafe(driver))) return missing(COPY.unsafe);
     const screenshot = await driver.screenshot();
     if (signal?.aborted) return missing(COPY.stopped);
+    // A dialog or a sign-in redirect can appear between the check and the picture.
+    if (!(await module.captureSafe(driver))) return missing(COPY.unsafe);
     return { captures: [{ label, at: Date.now(), screenshot }], unavailable: [] };
   } catch (error) {
     if (signal?.aborted) return missing(COPY.stopped);

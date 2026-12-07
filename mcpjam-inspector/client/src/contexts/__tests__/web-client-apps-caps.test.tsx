@@ -38,6 +38,12 @@ describe("a web client's MCP Apps", () => {
     expect(renders({ activeHost: null, hostStyle: "web-chatgpt", webClientApps: true })).toBe("true");
   });
 
+  it("render for a web client saved as an agent loop with a non-web host style", () => {
+    // A client with a computer attached may run Claude web as its agent loop, with no harness.
+    const activeHost: Partial<HostConfigDtoV2> = { agentLoop: "claude-web", hostStyle: "mcpjam", clientCapabilities: {} };
+    expect(renders({ activeHost, hostStyle: "mcpjam", webClientApps: true })).toBe("true");
+  });
+
   it("do not render in a view that leaves the Playground's exception off, such as an eval run", () => {
     expect(renders({ activeHost: claudeWeb, hostStyle: "web-claude" })).toBe("false");
   });

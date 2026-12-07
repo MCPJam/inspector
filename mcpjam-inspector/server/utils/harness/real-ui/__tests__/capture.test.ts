@@ -101,15 +101,38 @@ describe("captureSafe", () => {
   });
 
   it("refuses a picture drawn before the chrome was hidden, and keeps one drawn after", async () => {
-    const driver = page(`https://claude.ai/chat/${CHAT}`, CLAUDE_COMPOSER);
-    expect(await claudeWebPageModule.captureSafe(driver, { takenAt: HIDDEN.since - 50 })).toBe(false);
-    expect(await claudeWebPageModule.captureSafe(driver, { takenAt: HIDDEN.since + 50 })).toBe(false);
-    expect(await claudeWebPageModule.captureSafe(driver, { takenAt: HIDDEN.since + 1_000 })).toBe(true);
+    const since = Date.now();
+    const driver = page(`https://claude.ai/chat/${CHAT}`, CLAUDE_COMPOSER, { hidden: true, since });
+    expect(await claudeWebPageModule.captureSafe(driver, { takenAt: since - 50 })).toBe(false);
+    expect(await claudeWebPageModule.captureSafe(driver, { takenAt: since + 50 })).toBe(false);
+    expect(await claudeWebPageModule.captureSafe(driver, { takenAt: since + 1_000 })).toBe(true);
   });
 
-  it("leaves the hosted browser's test seats as they were", async () => {
+  it("keeps video frames only on the chat page, where no greeting names the account", async () => {
+    const later = () => ({ takenAt: Date.now() + 1_000 });
+    // The new-chat pages still take a screenshot.
+    const claudeNew = page("https://claude.ai/new", CLAUDE_COMPOSER);
+    expect(await claudeWebPageModule.captureSafe(claudeNew)).toBe(true);
+    expect(await claudeWebPageModule.captureSafe(claudeNew, later())).toBe(false);
+    const chatgptNew = page("https://chatgpt.com/", CHATGPT_COMPOSER);
+    expect(await chatgptWebPageModule.captureSafe(chatgptNew)).toBe(true);
+    expect(await chatgptWebPageModule.captureSafe(chatgptNew, later())).toBe(false);
+    expect(await claudeWebPageModule.captureSafe(page(`https://claude.ai/chat/${CHAT}`, CLAUDE_COMPOSER), later())).toBe(true);
+    expect(await chatgptWebPageModule.captureSafe(page(`https://chatgpt.com/c/${CHAT}`, CHATGPT_COMPOSER), later())).toBe(true);
+  });
+
+  it("drops a frame drawn before the chat page opened, even when it is checked after", async () => {
+    let url = "https://claude.ai/new";
+    const driver = { ...page(url, CLAUDE_COMPOSER), url: async () => url };
+    const beforeTheChat = Date.now();
+    url = `https://claude.ai/chat/${CHAT}`;
+    expect(await claudeWebPageModule.captureSafe(driver, { takenAt: beforeTheChat })).toBe(false);
+    expect(await claudeWebPageModule.captureSafe(driver, { takenAt: Date.now() + 1_000 })).toBe(true);
+  });
+
+  it("refuses the hosted browser's pages, which can't hide the project account's chrome yet", async () => {
     const hosted = { ...page(`https://chatgpt.com/c/${CHAT}`, CHATGPT_COMPOSER), kind: "hosted" as const, canEvaluate: false };
-    expect(await chatgptWebPageModule.captureSafe(hosted)).toBe(true);
+    expect(await chatgptWebPageModule.captureSafe(hosted)).toBe(false);
     expect(hosted.evaluate).not.toHaveBeenCalled();
   });
 
