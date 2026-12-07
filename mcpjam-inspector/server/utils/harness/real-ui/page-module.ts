@@ -171,12 +171,50 @@ const HUMAN_CHECK_TEXT =
   /verify you are human|security verification|checking your browser|just a moment|are you a robot/i;
 
 /**
+ * The site's own notices: dialogs and alerts it raises over the page. A
+ * plan wall is read here and never from the chat, where a tool's result or
+ * a reply can quote any text.
+ */
+const SITE_NOTICES = ['[role="alertdialog"]', '[role="dialog"]', '[role="alert"]'] as const;
+
+/** How many notices of one role are read: a page shows a few, not dozens. */
+const NOTICES_READ_PER_ROLE = 8;
+
+/**
+ * Whether one of the site's own notices says `pattern`. Every notice of a
+ * role is read, not only the first: a live region the site keeps on the page,
+ * or an unrelated alert, can come before the wall.
+ */
+export async function siteNoticeSays(driver: PageDriver, pattern: RegExp): Promise<boolean> {
+  for (const selector of SITE_NOTICES) {
+    for (let index = 0; index < NOTICES_READ_PER_ROLE; index++) {
+      const notice = await driver.readText(`${selector} >> nth=${index}`);
+      if (notice === undefined) break;
+      if (pattern.test(notice)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Where a site's own human checks show. The chat can quote any text, so
+ * while the site's chat app is on the page its words are never read as a
+ * human check: only the challenge frame counts there.
+ */
+export type SiteChecks = {
+  /** The site's human-check frames. */
+  challengeSelectors: readonly string[];
+  /** Controls only the site's chat app shows, such as its composer. */
+  appSelectors: readonly string[];
+};
+
+/**
  * Blockers every site shares: a human check, a password or code field, an
  * authorization consent page. Read from the page, never acted on.
  */
 export async function commonBlocker(
   driver: PageDriver,
-  options: { challengeSelectors: readonly string[]; step: RealUiStep },
+  options: SiteChecks & { step: RealUiStep },
 ): Promise<RealUiFailure | undefined> {
   const { step } = options;
   for (const selector of options.challengeSelectors) {
@@ -189,8 +227,7 @@ export async function commonBlocker(
       };
     }
   }
-  const body = (await driver.readText("body")) ?? "";
-  if (HUMAN_CHECK_TEXT.test(body)) {
+  if (await humanCheckPage(driver, options.appSelectors)) {
     return {
       kind: "needs_sign_in",
       reason: "human_check",
@@ -226,6 +263,14 @@ export async function commonBlocker(
   return undefined;
 }
 
+/** A whole page of the site's human check, shown in place of its app. */
+async function humanCheckPage(driver: PageDriver, appSelectors: readonly string[]): Promise<boolean> {
+  for (const selector of appSelectors) {
+    if ((await driver.readText(selector)) !== undefined) return false;
+  }
+  return HUMAN_CHECK_TEXT.test((await driver.readText("body")) ?? "");
+}
+
 /**
  * Waits for `selector` to show. A sign-in, human check or code prompt in its
  * way stops the wait at once as `needs_sign_in`: the account needs a person,
@@ -235,12 +280,12 @@ export async function waitVisibleUnlessBlocked(
   driver: PageDriver,
   selector: string,
   ctx: StepContext,
-  wait: { what: string; step: RealUiStep; challengeSelectors: readonly string[] },
+  wait: SiteChecks & { what: string; step: RealUiStep },
 ): Promise<void> {
   await driver.waitFor(
     async () => {
       if ((await driver.readText(selector)) !== undefined) return true;
-      const blocked = await commonBlocker(driver, { challengeSelectors: wait.challengeSelectors, step: wait.step });
+      const blocked = await commonBlocker(driver, wait);
       if (blocked) throw new RealUiError(blocked);
       return false;
     },

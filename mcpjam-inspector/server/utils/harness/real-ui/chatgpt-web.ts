@@ -30,6 +30,7 @@ import {
   needsSignIn,
   pageChanged,
   requirePlaywrightSelectors,
+  siteNoticeSays,
   type ConversationToolCall,
   type RealUiPageModule,
   type SavedConversation,
@@ -44,7 +45,7 @@ import {
 } from "./vendor-json.js";
 
 import {
-  CHATGPT_CHALLENGE as CHALLENGE, CHATGPT_COMPOSER as COMPOSER,
+  CHATGPT_CHECKS, CHATGPT_COMPOSER as COMPOSER,
   ensureChatGptPlugin, exactRole, readChatGptAccount, waitForControl as waitVisible,
 } from "./chatgpt-controls.js";
 
@@ -128,13 +129,10 @@ export const chatgptWebPageModule: RealUiPageModule = {
   },
 
   async blocker(driver) {
-    const found = await commonBlocker(driver, {
-      challengeSelectors: [CHALLENGE],
-      step: "reply",
-    });
+    const found = await commonBlocker(driver, { ...CHATGPT_CHECKS, step: "reply" });
     if (found) return found;
-    const body = (await driver.readText("main")) ?? "";
-    return PLAN_LIMIT.test(body)
+    // Only ChatGPT's own notice: the chat can quote a usage cap's words.
+    return (await siteNoticeSays(driver, PLAN_LIMIT))
       ? { kind: "plan_limit", step: "reply", message: "The ChatGPT account has reached its plan's limit." }
       : undefined;
   },
