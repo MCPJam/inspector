@@ -32,13 +32,28 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 42 checks of v2026-12-03.2", () => {
+  it("scores exactly the 50 checks of v2026-12-06.4", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
-    // v2026-12-03.2 the S007 declared list answered check.
-    expect(PROFILE.version).toBe("2026-12-03.2");
-    expect(PROFILE.scored).toHaveLength(42);
+    // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
+    // S041 known result types check; v2026-12-04.2 the embedded prompt
+    // resource URI check; v2026-12-04.3 the embedded prompt resource MIME
+    // type check; v2026-12-04.4 the embedded prompt resource text-or-blob
+    // check; v2026-12-06.1 the RFC 3986 resource URI scheme check;
+    // v2026-12-06.2 the listed resource URI check; v2026-12-06.3 the S132
+    // input request kinds check; v2026-12-06.4 the Audit-29 prompt image
+    // Base64 check.
+    expect(PROFILE.version).toBe("2026-12-06.4");
+    expect(PROFILE.scored).toHaveLength(50);
+    expect(PROFILE.scored).toContain("modern-input-requests-known-kinds");
+    expect(PROFILE.scored).toContain("prompt-image-data-base64");
     expect(PROFILE.scored).toContain("logging-capability-declared");
     expect(PROFILE.scored).toContain("modern-declared-list-answered");
+    expect(PROFILE.scored).toContain("modern-result-type-known");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-uri-valid");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-mime-type");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-text-or-blob");
+    expect(PROFILE.scored).toContain("resource-uri-valid");
+    expect(PROFILE.scored).toContain("resource-custom-uri-scheme-rfc3986");
   });
 
   it("no longer scores the check that graded a client rule", () => {
@@ -50,10 +65,10 @@ describe("conformance profile manifest", () => {
   });
 
   it("states exactly which shipped checks it leaves unscored", () => {
-    // The reviewable record. Every id here ran against real servers and
-    // reported a real verdict this profile version chose not to grade yet;
-    // promoting one is a version bump, and this list is where that shows up.
-    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([]);
+    // New checks stay pending until a deliberate profile version promotes them.
+    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
+      "completions-capability-declared",
+    ]);
   });
 
   it("has no duplicate entries", () => {

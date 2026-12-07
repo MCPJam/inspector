@@ -78,6 +78,11 @@ export interface ObservedWireMessage {
    */
   requestDeclaresTasks?: true;
   /**
+   * The `MCP-Protocol-Version` header of the request this message answers.
+   * Only a result to a 2026-07-28 request must carry `resultType`.
+   */
+  requestProtocolVersion?: string;
+  /**
    * Set when the message carries a non-null id that is not the id of the
    * request it came back to, including an id on the answer to a frame that
    * had none (a notification). Such a response cannot be tied to the request
@@ -216,6 +221,15 @@ export class WireObservationRecorder {
         sameId(id, requestId) &&
         declaresTasks(request)
           ? { requestDeclaresTasks: true as const }
+          : {}),
+        ...(record !== undefined &&
+        "id" in record &&
+        sameId(id, requestId) &&
+        exchange.request.headers["mcp-protocol-version"] !== undefined
+          ? {
+              requestProtocolVersion:
+                exchange.request.headers["mcp-protocol-version"],
+            }
           : {}),
         ...(record !== undefined && "id" in record ? { id } : {}),
         ...(record !== undefined &&
