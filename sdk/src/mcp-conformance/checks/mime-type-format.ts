@@ -6,7 +6,11 @@
 // type passes, and we don't compare it with the bytes it labels.
 const RESTRICTED_NAME = "[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}";
 const TOKEN = "[!#$%&'*+.^_`|~0-9A-Za-z-]+";
-const QUOTED_STRING = '"(?:[^"\\\\\\r\\n]|\\\\.)*"';
+// RFC 9110 section 5.6.4: `qdtext` is HTAB, SP, a visible character other
+// than `"` or `\`, or obs-text; `quoted-pair` escapes HTAB, SP, a visible
+// character or obs-text. No other control character (NUL, DEL, ...) is allowed.
+const QUOTED_STRING =
+  '"(?:[\\t \\x21\\x23-\\x5B\\x5D-\\x7E\\u0080-\\uFFFF]|\\\\[\\t \\x21-\\x7E\\u0080-\\uFFFF])*"';
 const PARAMETER = `${TOKEN}=(?:${TOKEN}|${QUOTED_STRING})`;
 // RFC 9110 section 5.6.6: `*( OWS ";" OWS [ parameter ] )`, so an empty
 // parameter (`image/png;`, `image/png; `) is valid. Spaces after a `;` belong

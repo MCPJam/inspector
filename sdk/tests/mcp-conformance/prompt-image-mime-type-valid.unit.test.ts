@@ -110,6 +110,9 @@ describe("isMediaType", () => {
     "image/x-custom",
     "image/png;foo=bar",
     'image/png; name="a b"',
+    'image/png; name="a\tb"',
+    'image/png; name="a\\"b"',
+    'image/png; name="caf\u00e9"',
     // RFC 9110 allows an empty parameter after a `;`.
     "image/png;",
     "image/png; ",
@@ -133,6 +136,11 @@ describe("isMediaType", () => {
     "image/png; foo=",
     "ímage/png",
     "image/.png",
+    // RFC 9110 allows no control character but HTAB in a quoted value.
+    'image/png; name="a\u0000b"',
+    'image/png; name="a\u007fb"',
+    'image/png; name="a\\\u0000"',
+    'image/png; name="a\rb"',
   ])("rejects %j", (value) => {
     expect(isMediaType(value)).toBe(false);
   });
