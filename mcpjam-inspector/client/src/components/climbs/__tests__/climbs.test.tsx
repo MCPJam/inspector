@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import type { CaseMove, ClimbDetail, ClimbDoc } from "../climb-api";
 
@@ -654,6 +654,9 @@ describe("What a round changed, and the hand-over", () => {
       tools: { find_dates: { description: clearer, params: { from: { description: "A date in the future." } } } },
     });
   });
+  afterEach(() => {
+    catalog.models = [];
+  });
 
   it("shows what the selected round changed, with the real server's value before it", async () => {
     data["climbs:get"] = detail;
@@ -694,6 +697,8 @@ describe("What a round changed, and the hand-over", () => {
   });
 
   it("hands over the best round's changes with the real value now, and copies them as a prompt", async () => {
+    // The prompt names a model by its recorded id, as the CLI's does, though the page shows the catalog's name.
+    catalog.models = [{ id: "model-a", name: "Model A" }];
     data["climbs:get"] = kept;
     render(<ClimbPage climbId="c1" projectId="p1" />);
     const handOver = within(await screen.findByRole("region", { name: "Changes to make in Acme server" }));
@@ -708,6 +713,7 @@ describe("What a round changed, and the hand-over", () => {
     const prompt = vi.mocked(copyToClipboard).mock.calls.at(-1)?.[0] ?? "";
     expect(prompt).toContain('Change the MCP server "Acme server" in its source code');
     expect(prompt).toContain("run with model-a on Cursor.");
+    expect(prompt).not.toContain("Model A");
     expect(prompt).toContain("Kept: round 1 (Clearer date descriptions).");
     expect(prompt).toContain("`mcpjam cloud eval run --suite s1` and compare it with the climb's best run, r1.");
   });

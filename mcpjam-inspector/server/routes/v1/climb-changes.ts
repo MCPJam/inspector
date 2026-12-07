@@ -53,14 +53,6 @@ async function version(c: Context, projectId: string, round: HandOverRoundRecord
   }
 }
 
-/** "Claude Sonnet 4.5 on Claude Code", as far as the baseline run recorded it. */
-function measuredWith(context: ClimbFields["runContext"]): string | undefined {
-  const client = context?.clientName?.trim();
-  const models = [...new Set((context?.models ?? []).map((m) => m.trim()).filter(Boolean))].join(", ");
-  if (client && models) return `${models} on ${client}`;
-  return client || models || undefined;
-}
-
 const listedRound = (round: HandOverRoundRecord): PlatformClimbHandOverRound => ({
   number: round.number,
   summary: round.summary,
@@ -114,7 +106,7 @@ async function handOverView(c: Context, projectId: string, climb: ClimbFields, r
     changes,
     prompt: handOverPrompt({
       serverName,
-      measuredWith: measuredWith(climb.runContext),
+      ranWith: climb.runContext,
       keptRounds: keptRounds.map(asPromptRound),
       revertedInside: revertedInside.map(asPromptRound),
       changes,

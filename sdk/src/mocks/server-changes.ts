@@ -172,12 +172,27 @@ export function roundChanges(
         ...(change.name === undefined ? {} : { name: change.name }),
         path: mockPathOf(change, detail.path),
         kind: detail.kind,
-        summary: detail.path === "seed" ? "Changed the records the mock starts from" : detail.summary,
+        summary: roundSummary(change, detail, listing !== undefined && was === undefined),
         ...(was === undefined ? {} : { before: was, beforeFrom: detail.before === undefined ? "server" : "mock" }),
         ...(now === undefined ? {} : { after: now, afterFrom: detail.after === undefined ? "server" : "mock" }),
       };
     })
   );
+}
+
+/**
+ * The change list's words for a field, except a description nothing stated
+ * before the round, where the real server's listing has none either: the round
+ * gave the tool or parameter a description rather than rewriting one.
+ */
+function roundSummary(change: MockChange, detail: MockFieldChange, nothingBefore: boolean): string {
+  if (detail.path === "seed") return "Changed the records the mock starts from";
+  if (nothingBefore && change.target === "tool" && detail.kind !== "removed") {
+    if (detail.path === "description") return `Gave "${change.name}" a description`;
+    const param = /^params\.([^.]+)\.description$/.exec(detail.path);
+    if (param) return `Gave the parameter "${param[1]}" of "${change.name}" a description`;
+  }
+  return detail.summary;
 }
 
 const words = (path: string) => path.replace(/([A-Z])/g, " $1").toLowerCase();
@@ -197,7 +212,8 @@ function serverInstruction(detail: MockFieldChange): string | null {
   return `Change the server's ${words(detail.path)}.`;
 }
 
-function toolInstruction(name: string, detail: MockFieldChange, now: JsonValue | undefined): string | null {
+/** `absent`: the real server's listing was read, and it has no value here. */
+function toolInstruction(name: string, detail: MockFieldChange, absent: boolean): string | null {
   const q = `"${name}"`;
   const [head, second, third] = detail.path.split(".");
   if (head === "hidden" || detail.path === "answer.tool" || detail.path === "answer.from") return null;
@@ -205,7 +221,7 @@ function toolInstruction(name: string, detail: MockFieldChange, now: JsonValue |
     const p = `the parameter "${second}"`;
     if (third === "hidden") return `Remove ${p} from the tool ${q}.`;
     if (third === "fixed") return `Remove ${p} from the tool ${q}, and use this value for it in the server.`;
-    return `Change the description of ${p} of the tool ${q}.`;
+    return absent ? `Give ${p} of the tool ${q} this description.` : `Change the description of ${p} of the tool ${q}.`;
   }
   if (head === "annotations") return `Set the "${second}" annotation of the tool ${q}.`;
   if (head === "_meta") return `Set "${second}" in the _meta of the tool ${q}.`;
@@ -217,7 +233,7 @@ function toolInstruction(name: string, detail: MockFieldChange, now: JsonValue |
   }
   if (head === "state") return `Make the tool ${q} keep records the way the mock did.`;
   const what = words(detail.path);
-  return now === undefined ? `Give the tool ${q} this ${what}.` : `Change the ${what} of the tool ${q}.`;
+  return absent ? `Give the tool ${q} this ${what}.` : `Change the ${what} of the tool ${q}.`;
 }
 
 function itemInstruction(noun: string, name: string, path: string): string {
@@ -281,7 +297,7 @@ function toolChanges(
   for (const detail of change.details) {
     if (detail.kind === "removed") continue;
     const now = realValue(listing, change, detail.path, entry);
-    const instruction = toolInstruction(name, detail, now);
+    const instruction = toolInstruction(name, detail, listing !== undefined && now === undefined);
     if (!instruction) continue;
     const standIn = saved && (detail.path === "answer.cases" || detail.path.startsWith("state"));
     out.push({

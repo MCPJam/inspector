@@ -8,7 +8,7 @@ import {
 } from "@mcpjam/sdk/mocks/definition";
 import { CopyFixPromptButton } from "@/components/shared/CopyFixPromptButton";
 import type { ClimbDoc, Round } from "./climb-api";
-import { type KnownModels, measuredWithText, plural } from "./climb-format";
+import { plural } from "./climb-format";
 import { useMockVersions } from "./use-climb-versions";
 
 /** A value from a definition or the real server's listing: text as it is, anything else as JSON. */
@@ -137,12 +137,10 @@ export function HandOver({
   climb,
   rounds,
   serverName,
-  knownModels,
 }: {
   climb: ClimbDoc;
   rounds: Round[];
   serverName: string;
-  knownModels?: KnownModels;
 }) {
   const picked = handOverRounds(rounds, climb.bestRunId);
   const best = picked.kept.length > 0 ? picked.best : undefined;
@@ -184,7 +182,7 @@ export function HandOver({
   });
   const prompt = handOverPrompt({
     serverName,
-    measuredWith: measuredWithText(climb.runContext, knownModels),
+    ranWith: climb.runContext,
     keptRounds: picked.kept.map(asPromptRound),
     revertedInside: picked.revertedInside.map(asPromptRound),
     changes,

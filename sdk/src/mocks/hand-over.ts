@@ -13,11 +13,17 @@ export interface HandOverRound {
   byMember?: boolean;
 }
 
+/** The client and models a climb's baseline run recorded; every round runs with them. */
+export interface HandOverRanWith {
+  clientName?: string;
+  models?: string[];
+}
+
 export interface HandOverInput {
   /** The real server's name, as the project lists it. */
   serverName: string;
-  /** The client and models every round ran with, in words. */
-  measuredWith?: string;
+  /** Worded here from the recorded ids, so the page and the CLI give the same text. */
+  ranWith?: HandOverRanWith;
   /** The kept rounds the best mock carries, in order. */
   keptRounds: HandOverRound[];
   /** Rounds the best mock was built on that a member reverted since; their change is in the list. */
@@ -89,6 +95,14 @@ export function handOverRounds<R extends HandOverRoundRecord>(rounds: readonly R
 const listOf = (items: string[]) =>
   items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
+/** "anthropic/claude-sonnet-4.5 on Claude Code", as far as the baseline run recorded it. */
+function measuredWith(ranWith?: HandOverRanWith): string | undefined {
+  const client = ranWith?.clientName?.trim();
+  const models = listOf([...new Set((ranWith?.models ?? []).map((m) => m.trim()).filter(Boolean))]);
+  if (client && models) return `${models} on ${client}`;
+  return client || models || undefined;
+}
+
 function block(value: JsonValue): string {
   const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
   const fence = text.includes("```") ? "~~~~" : "```";
@@ -120,14 +134,15 @@ function steps(changes: ServerChange[]): string[] {
  * mock is not yet an improvement.
  */
 export function handOverPrompt(input: HandOverInput): string {
-  const { serverName, measuredWith, keptRounds, changes } = input;
+  const { serverName, keptRounds, changes } = input;
   if (changes.length === 0) return "";
+  const ranWith = measuredWith(input.ranWith);
   const kept = keptRounds.map((r) => `round ${r.number} (${r.summary})`);
   const byMember = keptRounds.filter((r) => r.byMember).map((r) => `round ${r.number}`);
   const intro = [
     `Change the MCP server "${serverName}" in its source code to match the changes below.`,
     "",
-    `MCPJam tried changes to this server on a mock, one change a round, and kept these because its eval suite did better with them${measuredWith ? `, run with ${measuredWith}` : ""}.${kept.length > 0 ? ` Kept: ${listOf(kept)}.` : ""}`,
+    `MCPJam tried changes to this server on a mock, one change a round, and kept these because its eval suite did better with them${ranWith ? `, run with ${ranWith}` : ""}.${kept.length > 0 ? ` Kept: ${listOf(kept)}.` : ""}`,
   ];
   if (byMember.length > 0) {
     intro.push(

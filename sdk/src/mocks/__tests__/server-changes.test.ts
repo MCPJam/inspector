@@ -4,6 +4,7 @@ import {
   handOverRounds,
   roundChanges,
   serverChanges,
+  type HandOverRanWith,
   type MockDefinition,
   type ServerListing,
 } from "../definition.js";
@@ -26,6 +27,11 @@ const listing: ServerListing = {
     { name: "old_name", description: "Old.", inputSchema: { type: "object" } },
   ],
   prompts: [{ name: "summarize", description: "Summarize a page." }],
+};
+// The listing with a tool that has no description; search_docs' "limit" has none either.
+const withUndescribedTool: ServerListing = {
+  ...listing,
+  tools: [...(listing.tools ?? []), { name: "list_pages", inputSchema: { type: "object" } }],
 };
 
 describe("roundChanges", () => {
@@ -68,6 +74,25 @@ describe("roundChanges", () => {
       before: "Words to find.",
       beforeFrom: "server",
     });
+  });
+
+  it("says a round gave a description where neither the mock nor the real server had one", () => {
+    const after: MockDefinition = {
+      tools: {
+        search_docs: { params: { limit: { description: "At most this many results." } } },
+        list_pages: { description: "Lists every page." },
+      },
+    };
+    const summaries = (read?: ServerListing) => roundChanges({}, after, read).map((c) => [c.summary, c.before]);
+    expect(summaries(withUndescribedTool)).toEqual([
+      ['Gave "list_pages" a description', undefined],
+      ['Gave the parameter "limit" of "search_docs" a description', undefined],
+    ]);
+    // Unread, the real server may well have one, so the change list's words stand.
+    expect(summaries(undefined)).toEqual([
+      ['Changed the description of "list_pages"', undefined],
+      ['Rewrote the description of the parameter "limit" of "search_docs"', undefined],
+    ]);
   });
 
   it("leaves the value before out when the listing is not readable", () => {
@@ -135,6 +160,24 @@ describe("serverChanges", () => {
         now: "Words to find.",
         to: "Two or three keywords.",
       },
+    ]);
+  });
+
+  it("asks to give a description the real server lacks, and to change one it may have when unread", () => {
+    const best: MockDefinition = {
+      tools: {
+        search_docs: { params: { limit: { description: "At most this many results." } } },
+        list_pages: { description: "Lists every page." },
+      },
+    };
+    const instructions = (read?: ServerListing) => serverChanges({}, best, read).map((c) => c.instruction);
+    expect(instructions(withUndescribedTool)).toEqual([
+      'Give the tool "list_pages" this description.',
+      'Give the parameter "limit" of the tool "search_docs" this description.',
+    ]);
+    expect(instructions(undefined)).toEqual([
+      'Change the description of the tool "list_pages".',
+      'Change the description of the parameter "limit" of the tool "search_docs".',
     ]);
   });
 
@@ -215,7 +258,7 @@ describe("handOverPrompt", () => {
     );
     const prompt = handOverPrompt({
       serverName: "docs",
-      measuredWith: "Claude Code and Sonnet",
+      ranWith: { clientName: " Claude Code ", models: ["anthropic/claude-sonnet-4.5", " openai/gpt-5", "anthropic/claude-sonnet-4.5"] },
       keptRounds: [
         { number: 1, summary: "Clearer search description" },
         { number: 3, summary: "Answer missing pages", byMember: true },
@@ -225,7 +268,7 @@ describe("handOverPrompt", () => {
       bestRunId: "run_9",
     });
     expect(prompt).toContain('Change the MCP server "docs" in its source code');
-    expect(prompt).toContain("run with Claude Code and Sonnet.");
+    expect(prompt).toContain("run with anthropic/claude-sonnet-4.5 and openai/gpt-5 on Claude Code.");
     expect(prompt).toContain("Kept: round 1 (Clearer search description) and round 3 (Answer missing pages).");
     expect(prompt).toContain("A member kept round 3 by their own choice");
     expect(prompt).toContain('1. (stand-in) Make the tool "get_page" answer');
@@ -235,6 +278,16 @@ describe("handOverPrompt", () => {
     expect(prompt).toContain("Changes marked (stand-in) were answered by the mock itself");
     expect(prompt).toContain("`mcpjam cloud eval run --suite suite_1` and compare it with the climb's best run, run_9.");
     expect(prompt).not.toContain("—");
+  });
+
+  it("says what the rounds ran with as far as the run recorded it", () => {
+    const changes = serverChanges({}, { tools: { search_docs: { description: "Search the docs by keyword." } } }, listing);
+    const intro = (ranWith?: HandOverRanWith) =>
+      handOverPrompt({ serverName: "docs", ranWith, keptRounds: [{ number: 1, summary: "Clearer search" }], changes }).split("\n")[2];
+    expect(intro({ clientName: "Cursor" })).toContain("did better with them, run with Cursor. Kept:");
+    expect(intro({ models: ["openai/gpt-5"] })).toContain("did better with them, run with openai/gpt-5. Kept:");
+    expect(intro({ clientName: " ", models: [" "] })).toContain("did better with them. Kept:");
+    expect(intro()).toContain("did better with them. Kept:");
   });
 });
 

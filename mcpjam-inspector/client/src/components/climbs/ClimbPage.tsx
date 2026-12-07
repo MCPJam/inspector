@@ -156,7 +156,6 @@ export function ClimbPage({
         climb={climb}
         rounds={rounds}
         serverName={server ?? "the server"}
-        knownModels={hostedCatalog}
       />
 
       {!baselineRound && climb.state === "stopped" ? (

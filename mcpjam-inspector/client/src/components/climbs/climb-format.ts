@@ -202,17 +202,6 @@ function recordedRun(context?: RunContext, known?: KnownModels) {
   };
 }
 
-/** "Claude Sonnet 4.5 on Claude Code": what a hand-over says the rounds ran with. */
-export function measuredWithText(
-  context?: RunContext,
-  known?: KnownModels,
-): string | undefined {
-  const { client, models } = recordedRun(context, known);
-  const named = listOf(models);
-  if (client && named) return `${named} on ${client}`;
-  return client ?? (named || undefined);
-}
-
 const PROGRESSIVE_TOOLS = { on: "On", off: "Off", auto: "Auto" } as const;
 
 /**

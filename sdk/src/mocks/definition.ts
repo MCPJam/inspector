@@ -29,6 +29,7 @@ export {
   handOverPrompt,
   handOverRounds,
   type HandOverInput,
+  type HandOverRanWith,
   type HandOverRound,
   type HandOverRoundRecord,
   type HandOverRounds,
