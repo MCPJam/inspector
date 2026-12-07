@@ -651,6 +651,9 @@ export type EvalIteration = {
     probeConfig?: import("@/shared/probe-config").ProbeConfig;
   };
   suiteRunId?: string;
+  environmentRef?: { environmentId: string; revision: number };
+  quickRunEnvironment?: { hostId: string; effectiveModelId: string };
+  executionVenue?: "hosted" | "local";
   /**
    * `comparisonKey` of the selection this iteration ran with: the bare model
    * id for a default selection. Absent on older backends — read it through

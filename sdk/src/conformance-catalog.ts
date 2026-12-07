@@ -84,9 +84,30 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompts List",
     description: "Server lists prompts with name and description.",
   },
+  "prompt-embedded-resource-uri-valid": {
+    title: "Prompt Embedded Resource URI Valid",
+    description: "Embedded prompt resources include a valid URI.",
+  },
+  "prompt-embedded-resource-mime-type": {
+    title: "Prompt Embedded Resource MIME Type Present",
+    description: "Each embedded resource has a nonblank MIME type.",
+  },
+  "prompt-embedded-resource-text-or-blob": {
+    title: "Prompt Embedded Resource Text Or Blob",
+    description: "Embedded prompt resources include text or Base64 blob data.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",
+  },
+  "resource-uri-valid": {
+    title: "Resource URI Valid",
+    description: "Listed resources include a valid URI.",
+  },
+  "resource-custom-uri-scheme-rfc3986": {
+    title: "Resource URI Scheme",
+    description:
+      "Resource URI schemes and literal resource-template scheme prefixes conform to RFC 3986.",
   },
   "protocol-invalid-method-error": {
     title: "Invalid Method Error",
@@ -144,7 +165,12 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-result-type-present": {
     title: "Modern Result Type",
     description:
-      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
+      "Every modern result carries the wire member resultType. Tool results the run already got are read too.",
+  },
+  "modern-result-type-known": {
+    title: "Known Result Types",
+    description:
+      "Every modern resultType is a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",

@@ -75,7 +75,20 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/server/tools#x-mcp-header`,
   },
   "prompts-list": bothEras("/server/prompts#listing-prompts"),
+  "prompt-embedded-resource-uri-valid": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
+  "prompt-embedded-resource-mime-type": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
+  "prompt-embedded-resource-text-or-blob": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
   "resources-list": bothEras("/server/resources#listing-resources"),
+  "resource-uri-valid": bothEras("/server/resources#security-considerations"),
+  "resource-custom-uri-scheme-rfc3986": bothEras(
+    "/server/resources#custom-uri-schemes",
+  ),
   "protocol-invalid-method-error": {
     legacy: `${LEGACY_SPEC}/basic/index#error-responses`,
     // Where 2026-07-28 states both halves of the rule: 404 and -32601.
@@ -113,6 +126,9 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/server/tools#capabilities`,
   },
   "modern-result-type-present": {
+    modern: `${MODERN_SPEC}/basic/index#result-responses`,
+  },
+  "modern-result-type-known": {
     modern: `${MODERN_SPEC}/basic/index#result-responses`,
   },
   "modern-cacheable-result-hints": {
@@ -273,6 +289,10 @@ export const OAUTH_CHECK_SOURCES = {
   },
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
+  },
+  oauth_insufficient_scope_403: {
+    legacy: `${LEGACY_AUTHORIZATION}#error-handling`,
+    modern: `${MODERN_AUTHORIZATION}#error-handling`,
   },
 } as const satisfies Record<
   OAuthConformanceCheckId,

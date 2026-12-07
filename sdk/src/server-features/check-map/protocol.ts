@@ -28,7 +28,12 @@ export const PROTOCOL_CHECK_FEATURES = {
   "tools-input-schemas-valid": ["tools.input-schema"],
   "tools-x-mcp-header-declarations-valid": ["transport-behavior.x-mcp-header"],
   "prompts-list": ["prompts.list"],
+  "prompt-embedded-resource-uri-valid": ["prompts.message-content"],
+  "prompt-embedded-resource-mime-type": ["prompts.message-content"],
+  "prompt-embedded-resource-text-or-blob": ["prompts.message-content"],
   "resources-list": ["resources.list"],
+  "resource-uri-valid": ["resources.list"],
+  "resource-custom-uri-scheme-rfc3986": ["resources.uri-schemes"],
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
@@ -52,6 +57,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // reflects on the discovery that carries the declaration.
   "modern-declared-list-answered": ["lifecycle.server-discover"],
   "modern-result-type-present": ["tool-results.result-type"],
+  "modern-result-type-known": ["tool-results.result-type"],
   "modern-cacheable-result-hints": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-coverage": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-values-valid": ["caching.ttl-ms", "caching.cache-scope"],

@@ -86,6 +86,11 @@ import {
   useSwarmJudgeAutomaticPolicy,
   useSwarmJudgeRequest,
 } from "./use-swarm-judge";
+import {
+  SwarmJudgeFindings,
+  swarmJudgeFailureMessage,
+  useSwarmJudgeFindings,
+} from "./swarm-judge-findings";
 
 export { isNotGradeableSwarmSessionError } from "./use-swarm-judge";
 
@@ -96,7 +101,7 @@ const DRAWER_COPY_TOAST_ID = "persona-session-copy";
  * Goal-completion judge section for SWARM sessions — auto-runs on open when
  * the saved run policy allows it and no verdict exists yet. States:
  * pending/running → judging placeholder;
- * completed → shared JudgeVerdictCard + Re-judge; failed → "Judge unavailable"
+ * completed → shared JudgeVerdictCard + Re-judge; failed → "Ungraded"
  * + Retry. A session that is not gradeable is a skip, not a failure: no toast,
  * no stuck spinner. Automatic grading uses the
  * non-forcing action; explicit Grade/Re-grade uses `requestSwarmSessionJudge`.
@@ -121,6 +126,10 @@ export function SwarmJudgeSection({
   } =
     useSwarmJudgeRequest({ threadId, goalScore, automatic });
 
+  const partial = useSwarmJudgeFindings(
+    threadId,
+    goalScore?.status === "failed" ? goalScore.generationId : undefined,
+  );
   const judging = goalScore?.status === "running" || (requesting && !goalScore);
   const notGradeableNotice = (
     <div
@@ -193,29 +202,36 @@ export function SwarmJudgeSection({
             <RotateCcw className="size-3.5" />
           </Button>
         </div>
-      ) : goalScore?.status === "failed" && !requestError ? (
-        <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs">
-          <Gavel
-            className="size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden
-          />
-          <span className="font-medium uppercase tracking-wide text-muted-foreground">
-            Judge unavailable
-          </span>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">
-            Couldn't grade this session. Retry.
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="ml-auto shrink-0 rounded-xl"
-            onClick={() => void rerun()}
-            disabled={manualRequestPending}
-          >
-            <RotateCcw className="mr-1.5 size-3.5" />
-            Retry
-          </Button>
+      ) : goalScore?.status === "failed" ? (
+        <div className="space-y-1 rounded-lg border border-border/50 bg-muted/15 px-3 py-2">
+          <div className="flex items-center gap-2 text-xs">
+            <Gavel
+              className="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden
+            />
+            <span className="font-medium">Ungraded</span>
+            <span className="min-w-0 flex-1 text-muted-foreground">
+              {swarmJudgeFailureMessage(partial?.reasonCodes)}
+            </span>
+            {!requestError && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void rerun()}
+                disabled={manualRequestPending}
+              >
+                <RotateCcw className="mr-1.5 size-3.5" />
+                Retry
+              </Button>
+            )}
+          </div>
+          {partial && partial.findings.length > 0 && (
+            <SwarmJudgeFindings
+              findings={partial.findings}
+              key={goalScore.generationId}
+            />
+          )}
         </div>
       ) : null}
       {goalScore && requestError ? (

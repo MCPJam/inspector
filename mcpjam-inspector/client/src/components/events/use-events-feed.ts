@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  EventsAccess,
   EventsFeedEntryView,
   EventsRejectionView,
   EventsStreamFrame,
@@ -43,6 +44,7 @@ export interface UseEventsFeedOptions {
   /** Hosted: the Convex project. Local: the project the local feed is scoped to. */
   projectId: string | null;
   enabled: boolean;
+  accessScope?: EventsAccess["scope"];
   /** Called once per entry the first time it is seen. */
   onNewEntries?: (entries: EventsFeedEntryView[]) => void;
   /** Local stream: the project's subscription list (all servers) on (re)connect. */
@@ -59,6 +61,7 @@ export interface EventsFeed {
   error: string | null;
   /** Feed an entry the caller already has (a local simulation's response). */
   ingestEntries: (entries: EventsFeedEntryView[]) => void;
+  refreshToken: () => void;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -95,12 +98,14 @@ function parseData(data: unknown): unknown {
  * reconnect is harmless.
  */
 export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
-  const { hosted, projectId, enabled } = options;
+  const { hosted, projectId, enabled, accessScope } = options;
   const [entries, setEntries] = useState<EventsFeedEntryView[]>([]);
   const [rejections, setRejections] = useState<EventsRejectionView[]>([]);
   const [gaps, setGaps] = useState<EventsFeedGap[]>([]);
   const [status, setStatus] = useState<EventsFeedStatus>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [tokenGeneration, setTokenGeneration] = useState(0);
+  const refreshToken = useCallback(() => setTokenGeneration((n) => n + 1), []);
 
   const seenRef = useRef(new Set<number>());
   const afterRef = useRef(0);
@@ -162,10 +167,9 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
     );
   }, []);
 
-  // A different feed (mode or project) starts from scratch. Both the local
-  // runtime and the hosted inbox serve one project's feed at a time.
+  // Discard project-wide entries when a viewer switches to own access.
   const projectKey = projectId ?? "";
-  const feedKey = `${hosted ? "hosted" : "local"}:${projectKey}`;
+  const feedKey = `${hosted ? "hosted" : "local"}:${projectKey}:${accessScope ?? ""}`;
   if (feedKeyRef.current !== feedKey) {
     feedKeyRef.current = feedKey;
     seenRef.current = new Set();
@@ -349,7 +353,7 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
         setError(
           errorMessage(
             err,
-            "Could not authorize the feed. Check that you are signed in and a member of this project.",
+            "Could not open the events feed. Check your project access and try again.",
           ),
         );
         tokenFailures += 1;
@@ -375,6 +379,7 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
       );
       source = stream;
       const markOpen = () => {
+        if (source !== stream || disposed) return;
         opened = true;
         failuresWithoutOpen = 0;
         setStatus("live");
@@ -382,6 +387,7 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
       };
       stream.onopen = markOpen;
       stream.onmessage = (event: MessageEvent) => {
+        if (source !== stream || disposed) return;
         if (!opened) markOpen();
         const entry = normalizeFeedEntry(parseData(event.data));
         if (entry) ingestEntries([entry]);
@@ -400,7 +406,7 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
       // The inbox asks for a resync from our last seq; the token still holds.
       on("resync", () => void connect(false));
       // Token expired, or the viewer epoch was bumped: re-authorize (which
-      // re-runs the membership check) and continue from the last seq.
+      // re-checks Events access) and continue from the last seq.
       on("expired", () => void connect(true));
       on("revoked", () => void connect(true));
       stream.onerror = () => {
@@ -430,7 +436,16 @@ export function useEventsFeed(options: UseEventsFeedOptions): EventsFeed {
       clearTimers();
       closeStream();
     };
-  }, [enabled, hosted, projectId, ingestEntries, addGap, applyDispatchUpdate]);
+  }, [
+    enabled,
+    hosted,
+    projectId,
+    accessScope,
+    tokenGeneration,
+    ingestEntries,
+    addGap,
+    applyDispatchUpdate,
+  ]);
 
-  return { entries, rejections, gaps, status, error, ingestEntries };
+  return { entries, rejections, gaps, status, error, ingestEntries, refreshToken };
 }

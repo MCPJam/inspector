@@ -156,12 +156,16 @@ describe("useAppActivityCapture", () => {
     sink.result.current(frame(40));
     sink.result.current(reply(40));
     chat.rerender({ chatSessionId: "chat-after", messages: [] });
+    // A late frame from the first chat's App is not captured.
+    sink.result.current(frame(41));
+    sink.result.current(reply(41));
     await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS);
     expect(mocks.mutation).toHaveBeenCalledTimes(1);
     expect(mocks.mutation.mock.calls[0]![1]).toMatchObject({
       chatSessionId: "chat-before",
       apps: [{ toolCallId: "call-1" }],
     });
+    expect(mocks.mutation.mock.calls[0]![1].apps[0].events).toHaveLength(1);
     chat.unmount();
   });
 
