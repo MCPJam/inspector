@@ -1080,7 +1080,7 @@ export function runDirectChatTurn(
       streamError = error;
 
       const failAt = Date.now();
-      failure = turnFailure(failAt - traceAnchor, providerErrorType(error));
+      failure = turnFailure(failAt - traceContext.runStartedAt, providerErrorType(error));
       finalizeAiSdkTraceOnFailure(traceContext, failAt, {
         completedStepCount: currentStepIndex,
         lastStepEndedAt: traceContext.lastStepClosedEndAt,
