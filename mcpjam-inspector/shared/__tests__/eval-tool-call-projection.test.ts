@@ -378,4 +378,20 @@ describe("a web client turn's own tools", () => {
       "read_me",
     ]);
   });
+
+  test("keep a call read back from the log sink, marked so its arguments are never graded", () => {
+    const messages = [
+      {
+        role: "assistant",
+        content: [
+          { type: "tool-call", toolCallId: "e1", toolName: "draw", input: { _truncated: true }, providerOptions: { mcpjam: { webClientMatch: "wire-only", inexactArguments: true } } },
+          { type: "tool-call", toolCallId: "e2", toolName: "draw", input: { scene: "cat" }, providerOptions: { mcpjam: { webClientMatch: "wire-only" } } },
+        ],
+      },
+    ];
+    expect(extractToolCallsFromConversation({ messages })).toEqual([
+      { toolName: "draw", toolCallId: "e1", arguments: { _truncated: true }, inexactArguments: true },
+      { toolName: "draw", toolCallId: "e2", arguments: { scene: "cat" } },
+    ]);
+  });
 });
