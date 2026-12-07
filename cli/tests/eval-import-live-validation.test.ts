@@ -667,6 +667,35 @@ describe("eval validate --project", () => {
 // ── the mandatory pre-sync check on a run ────────────────────────────────────
 
 describe("eval run --file validates before it writes", () => {
+  test("a resume validates against the source run's environment, not the file's", async () => {
+    const fixture = await startFixture({
+      // The file names `stale`, which lacks the server; the stopped run ran
+      // on `prod`, which has it.
+      environments: { stale: [], prod: ["billing"] },
+      stoppedRunEnvironment: "prod",
+    });
+    try {
+      const scoped = APPROVAL_SUITE.replace(
+        "target:\n  servers:\n    - name: billing\n",
+        "target:\n  servers:\n    - name: billing\n  environment: stale\n"
+      );
+      await withSuiteFile(scoped, async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(runArgv(fixture.baseUrl, file, "--resume-from", "run-stopped"), {
+            telemetry: telemetryDisabled,
+          })
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        assert.equal(
+          (fixture.runBodies[0] as { resumeFromRunId?: unknown })
+            .resumeFromRunId,
+          "run-stopped"
+        );
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
   test("an ENABLED unresolved imported case refuses before any write", async () => {
     const fixture = await startFixture();
     try {
@@ -913,6 +942,43 @@ describe("eval run --file --allow-approximated", () => {
         assert.equal(run.result.exitCode, 0, run.stderr);
         // `c_approx` finished in the stopped run, and the backend refuses an
         // approval for a case the resume does not execute.
+        assert.deepEqual(
+          (fixture.runBodies[0] as { importApprovals?: unknown })
+            .importApprovals,
+          [{ testCaseId: "row_c_approx_two", reason: REASON }]
+        );
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a resume whose run read has no selection drops approvals for finished cases", async () => {
+    const fixture = await startFixture({
+      stoppedRunIterations: [
+        { testCaseId: "row_c_approx", status: "completed" },
+        { testCaseId: "row_c_approx_two", status: "cancelled" },
+      ],
+    });
+    try {
+      await withSuiteFile(APPROVAL_SUITE, async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(
+            runArgv(
+              fixture.baseUrl,
+              file,
+              "--allow-approximated",
+              "c_approx",
+              "c_approx_two",
+              "--approval-reason",
+              REASON,
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
         assert.deepEqual(
           (fixture.runBodies[0] as { importApprovals?: unknown })
             .importApprovals,

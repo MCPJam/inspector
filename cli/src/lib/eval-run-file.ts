@@ -17,6 +17,7 @@ import {
   creditRecoveryOfRefusal,
   declareEvalSuiteFileValidity,
   formatSuiteFileFindings,
+  incompleteCasesOfIterations,
   isCreditBlock,
   loadEvalSuiteFile,
   parseResumeSelection,
@@ -36,6 +37,7 @@ import {
   updateEvalSuiteOperation,
   type PlatformApiClient,
   type PlatformEvalCase,
+  type PlatformEvalRun,
   type PlatformEvalRunDisclosure,
   type RunEvalSuiteInput,
   type RunEvalSuiteResult,
@@ -46,6 +48,7 @@ import {
   type ImportToolFinding,
 } from "./eval-import-live-validation.js";
 import { refuseTargetProblems } from "./eval-import-targets.js";
+import { fetchAllIterations } from "./eval-iterations.js";
 import {
   CASE_WIRE_KEYS,
   caseFromWire,
@@ -1028,6 +1031,31 @@ function selectEnabledRunCases(
 }
 
 /**
+ * Whether a resume of `run` reruns the hosted case. The backend's selection is
+ * exact. A run read can omit it (an older deployment, or a bounded read that
+ * came back incomplete); then a case whose trials all finished is left out,
+ * and a case with no trial is kept, because the resume also reruns snapshot
+ * cases that never got one.
+ */
+async function resumeRerunsCase(
+  client: PlatformApiClient,
+  signal: AbortSignal,
+  projectId: string,
+  run: PlatformEvalRun
+): Promise<(testCaseId: string) => boolean> {
+  const selection = parseResumeSelection(run.resumeSelection);
+  if (selection) return (testCaseId) => selection.caseIds.includes(testCaseId);
+  const { items } = await fetchAllIterations(client, signal, projectId, run.id);
+  return (testCaseId) => {
+    const trials = items.filter((trial) => trial.testCaseId === testCaseId);
+    return (
+      trials.length === 0 ||
+      incompleteCasesOfIterations(trials).cases.length > 0
+    );
+  };
+}
+
+/**
  * Auth has already happened: the caller invoked this inside
  * `runPlatformCommand` so the first network request is project resolution.
  */
@@ -1096,6 +1124,16 @@ export async function executeEvalRunFromFile(
   const sourceHash = sha256HexOfBuffer(params.source.buffer);
   const authored = loaded.authored;
 
+  // A resume runs on the source run's own target and reruns only its
+  // unfinished cases, so the live check and the approvals both read it.
+  const sourceRun = knobs.resumeFromRunId
+    ? await negotiated.client.getEvalRun(
+        { projectId: project.id, runId: knobs.resumeFromRunId },
+        { signal: context.signal }
+      )
+    : undefined;
+  const sourceEnvironmentId = sourceRun?.environment?.id;
+
   // MANDATORY, and BEFORE the first write.
   //
   // Not opt-in: a converted case whose deterministic tool does not exist fails
@@ -1105,7 +1143,9 @@ export async function executeEvalRunFromFile(
   const liveCheck = await validateImportToolReferences(context.client, {
     project,
     resolved: loaded.resolved,
-    knobs,
+    knobs: sourceEnvironmentId
+      ? { ...knobs, environment: [sourceEnvironmentId] }
+      : knobs,
     signal: context.signal,
   });
   refuseTargetProblems(liveCheck.targetFindings);
@@ -1269,21 +1309,17 @@ export async function executeEvalRunFromFile(
   });
   // A resume reruns only the source run's unfinished cases, and the backend
   // refuses an approval for a case the run will not execute.
-  const resumeCaseIds =
-    mappedApprovals && knobs.resumeFromRunId
-      ? parseResumeSelection(
-          (
-            await negotiated.client.getEvalRun(
-              { projectId: project.id, runId: knobs.resumeFromRunId },
-              { signal: context.signal }
-            )
-          ).resumeSelection
-        )?.caseIds
+  const resumeReruns =
+    mappedApprovals && sourceRun
+      ? await resumeRerunsCase(
+          negotiated.client,
+          context.signal,
+          project.id,
+          sourceRun
+        )
       : undefined;
-  const importApprovals = resumeCaseIds
-    ? mappedApprovals?.filter((approval) =>
-        resumeCaseIds.includes(approval.testCaseId)
-      )
+  const importApprovals = resumeReruns
+    ? mappedApprovals?.filter((approval) => resumeReruns(approval.testCaseId))
     : mappedApprovals;
 
   const idempotencyKey = resolveFileRunIdempotencyKey(knobs.idempotencyKey);

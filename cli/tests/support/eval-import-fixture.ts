@@ -142,6 +142,10 @@ export type FixtureOptions = {
   };
   /** The hosted case ids a resume of `run-stopped` would rerun. */
   stoppedRunResumeCaseIds?: string[];
+  /** The environment NAME `run-stopped` ran on. */
+  stoppedRunEnvironment?: string;
+  /** The trials `run-stopped` recorded, for a run read with no selection. */
+  stoppedRunIterations?: Array<{ testCaseId: string; status: string }>;
 };
 
 export type Fixture = {
@@ -569,9 +573,9 @@ export async function startFixture(
 
     if (
       url.pathname === "/api/v1/projects/proj-alpha/eval-runs/run-stopped" &&
-      method === "GET" &&
-      options.stoppedRunResumeCaseIds
+      method === "GET"
     ) {
+      const environment = options.stoppedRunEnvironment;
       json({
         id: "run-stopped",
         suiteId: "suite-file-1",
@@ -579,10 +583,40 @@ export async function startFixture(
         result: null,
         summary: null,
         source: "api",
-        resumeSelection: {
-          caseIds: options.stoppedRunResumeCaseIds,
-          totalCaseCount: options.stoppedRunResumeCaseIds.length,
-        },
+        ...(options.stoppedRunResumeCaseIds
+          ? {
+              resumeSelection: {
+                caseIds: options.stoppedRunResumeCaseIds,
+                totalCaseCount: options.stoppedRunResumeCaseIds.length,
+              },
+            }
+          : {}),
+        ...(environment
+          ? {
+              environment: {
+                id: environmentId(environment),
+                name: environment,
+                revision: 1,
+              },
+            }
+          : {}),
+      });
+      return;
+    }
+
+    if (
+      url.pathname ===
+        "/api/v1/projects/proj-alpha/eval-runs/run-stopped/iterations" &&
+      method === "GET"
+    ) {
+      json({
+        items: (options.stoppedRunIterations ?? []).map((trial, index) => ({
+          id: `iter-${index}`,
+          testCaseId: trial.testCaseId,
+          title: null,
+          iterationNumber: index + 1,
+          status: trial.status,
+        })),
       });
       return;
     }

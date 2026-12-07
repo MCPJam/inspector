@@ -2304,6 +2304,26 @@ async function startFileRunFixture(options?: {
       return;
     }
 
+    // The stopped run a `--resume-from` launch reads before it writes.
+    const stoppedRun =
+      /^\/api\/v1\/projects\/proj-alpha\/eval-runs\/(run-[a-z]+)$/.exec(
+        url.pathname
+      );
+    if (stoppedRun && method === "GET") {
+      res.end(
+        JSON.stringify({
+          id: stoppedRun[1],
+          suiteId: "suite-file-1",
+          status: "failed",
+          result: null,
+          summary: null,
+          source: "api",
+          environment: null,
+        })
+      );
+      return;
+    }
+
     res.statusCode = 404;
     res.end(JSON.stringify({ error: { message: `no route ${url.pathname}` } }));
   });
