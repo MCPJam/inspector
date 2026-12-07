@@ -251,10 +251,12 @@ export function settleSpansForStop(input: {
 }
 
 /**
- * A failed turn's spans when no failure path closed any, as after an
- * abort-shaped error with no stop: what was open ends at `failMs` with an
- * error, for `stampFailedSpans` to give its cause. Without this the step in
- * flight, often the turn's only one, would be missing from the save.
+ * A failed turn's spans with what was still open: the step in flight and its
+ * tool calls end at `failMs` with an error, for `stampFailedSpans` to give
+ * the failure's cause. No failure path pushes them: a thrown error adds only a
+ * run-level error span, and an abort-shaped one adds none. Without this the
+ * step in flight, often the turn's only one, would be missing from the save.
+ * A span a failure path did record keeps its id and is not added twice.
  */
 export function closeOpenSpansAtFailure(input: {
   spans: readonly EvalTraceSpan[];

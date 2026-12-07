@@ -282,6 +282,16 @@ describe("hosted engine: partial turns", () => {
         errorType: "provider_unavailable",
       }),
     );
+    // The catch adds only a run-level error span; the step it cut is kept too.
+    expect(trace.spans).toContainEqual(
+      expect.objectContaining({
+        category: "llm",
+        stepIndex: 0,
+        status: "error",
+        errorType: "provider_unavailable",
+        finishReason: "error",
+      }),
+    );
     expect(
       trace.spans.some((span) => span.messageStartIndex !== undefined),
     ).toBe(false);

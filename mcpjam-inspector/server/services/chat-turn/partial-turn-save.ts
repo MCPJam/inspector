@@ -10,6 +10,7 @@ import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { logger } from "../../utils/logger.js";
 import { getRequestLogger } from "../../utils/request-logger.js";
 import {
+  PARTIAL_TURN_BUDGET_MS,
   persistPartialTurnToConvex,
   type PartialTurnSaveOutcome,
 } from "../../utils/partial-turn-ingestion.js";
@@ -111,15 +112,12 @@ export function partialTurnTrace(input: {
           openToolCalls: input.openToolCalls,
         })
       : stampFailedSpans({
-          // A recorded failure closed its spans; none recorded means none was.
-          spans: input.failure
-            ? trace.spans
-            : closeOpenSpansAtFailure({
-                spans: trace.spans,
-                failMs,
-                openSteps: input.openSteps,
-                openToolCalls: input.openToolCalls,
-              }),
+          spans: closeOpenSpansAtFailure({
+            spans: trace.spans,
+            failMs,
+            openSteps: input.openSteps,
+            openToolCalls: input.openToolCalls,
+          }),
           failMs,
           errorType: input.failure?.errorType ?? ended.errorType ?? "_OTHER",
           stripMessageRanges: true,
@@ -168,7 +166,27 @@ function logFields(result: PartialTurnSaveOutcome) {
   }
 }
 
-/** Undefined when the turn has no conversation id to save under. */
+/** `promise`'s value, or undefined once `deadline` (epoch ms) passes. */
+async function beforeDeadline<T>(
+  promise: Promise<T>,
+  deadline: number,
+): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<undefined>((resolve) => {
+    timer = setTimeout(resolve, Math.max(0, deadline - Date.now()));
+  });
+  try {
+    return await Promise.race([promise, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Undefined when the turn has no conversation id to save under. The hook
+ * ends within `PARTIAL_TURN_BUDGET_MS`, authorization included, because the
+ * engine awaits it before the turn's cleanup.
+ */
 export function buildOnPartialTurn(
   ctx: PartialTurnSaveContext,
 ): OnPartialTurn | undefined {
@@ -176,9 +194,13 @@ export function buildOnPartialTurn(
   if (!chatSessionId) return undefined;
   return async (trace) => {
     try {
+      const deadline = Date.now() + PARTIAL_TURN_BUDGET_MS;
       let authHeader = ctx.authHeader;
       if (ctx.getAuthorization) {
-        authHeader = await ctx.getAuthorization().catch((error: unknown) => {
+        authHeader = await beforeDeadline(
+          ctx.getAuthorization(),
+          deadline,
+        ).catch((error: unknown) => {
           logger.warn("Partial turn save authorization unavailable", {
             errorName: error instanceof Error ? error.name : typeof error,
           });
@@ -193,6 +215,7 @@ export function buildOnPartialTurn(
         authHeader,
         ...(ctx.secretScrubber ? { secretScrubber: ctx.secretScrubber } : {}),
         turnTrace: { ...ctx.turnFields?.(), ...trace },
+        deadline,
       });
       const payload = {
         ...logFields(result),
