@@ -15,16 +15,24 @@ const PROBE = "__predicate_arg_probe__";
 
 /**
  * True iff `actualArgs` satisfies `matcher` under its `argumentMatching` mode
- * (default `"partial"`).
+ * (default `"partial"`). Arguments that were not read whole (`inexact`)
+ * satisfy only a matcher that compares none, as in the tool-call matcher.
  */
 export function argMatch(
   matcher: ArgMatcher,
   actualArgs: Record<string, unknown>,
+  inexact?: boolean,
 ): boolean {
   const argumentMatching = matcher.argumentMatching ?? "partial";
   const result = evaluateToolCalls(
     [{ toolName: PROBE, arguments: matcher.args ?? {} }],
-    [{ toolName: PROBE, arguments: actualArgs ?? {} }],
+    [
+      {
+        toolName: PROBE,
+        arguments: actualArgs ?? {},
+        ...(inexact === true ? { inexactArguments: true } : {}),
+      },
+    ],
     { argumentMatching },
   );
   // Single expected + single actual call with the same probe name: `passed`
