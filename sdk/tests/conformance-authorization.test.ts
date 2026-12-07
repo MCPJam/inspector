@@ -71,6 +71,16 @@ describe("protocol conformance against a server that requires authorization", ()
       [],
     );
 
+    expect(
+      result.checks.find(
+        (check) => check.id === "prompt-embedded-resource-mime-type",
+      ),
+    ).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { authorizationRequired: true, missingInput: "login" },
+    });
+
     const initialize = result.checks.find(
       (check) => check.id === "server-initialize",
     );

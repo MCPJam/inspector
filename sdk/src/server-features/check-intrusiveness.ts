@@ -81,6 +81,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "prompts-list": "read-only",
   // prompts/get on the operator-selected prompt can answer input_required.
   "prompt-embedded-resource-uri-valid": "side-effecting",
+  "prompt-embedded-resource-mime-type": "side-effecting",
   "resources-list": "read-only",
   // On the legacy era it sends its own initialize first, which opens a session
   // it never closes.
