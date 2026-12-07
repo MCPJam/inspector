@@ -429,6 +429,14 @@
           }
         ],
         "promptIndex": 0,
+        "rawResult": {
+          "content": [
+            {
+              "text": "PROBE_MCP_OK",
+              "type": "text"
+            }
+          ]
+        },
         "serverId": "delivery_probe",
         "stepIndex": 0,
         "toolCallId": "<id-3>",

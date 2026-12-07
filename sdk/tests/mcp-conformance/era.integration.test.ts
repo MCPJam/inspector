@@ -187,8 +187,9 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     // Exit gate: no false failures, no crash.
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
     // These checks need setup this fixture does not give: the -32021 path and
-    // S132 need an `inputRequiredProbe`, and both logging checks need a `logProbe`
-    // naming a tool that actually logs. They are gray "Not run" at no cost. A
+    // S132 need an `inputRequiredProbe`, both logging checks need a `logProbe`
+    // naming a tool that actually logs, and the prompt checks need a
+    // selected prompt. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -202,6 +203,8 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
+      "prompt-embedded-resource-mime-type",
+      "prompt-embedded-resource-uri-valid",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
 
@@ -318,8 +321,9 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
 
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
     // These checks need setup this fixture does not give: the -32021 path and
-    // S132 need an `inputRequiredProbe`, and both logging checks need a `logProbe`
-    // naming a tool that actually logs. They are gray "Not run" at no cost. A
+    // S132 need an `inputRequiredProbe`, both logging checks need a `logProbe`
+    // naming a tool that actually logs, and the prompt checks need a
+    // selected prompt. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -333,6 +337,8 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
+      "prompt-embedded-resource-mime-type",
+      "prompt-embedded-resource-uri-valid",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
     for (const id of LEGACY_ONLY) {

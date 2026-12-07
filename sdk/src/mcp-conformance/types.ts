@@ -12,18 +12,9 @@ import type {
 import type { McpProtocolVersion } from "../mcp-client-manager/mcp-protocol-version.js";
 import type { Tool } from "@modelcontextprotocol/client";
 import type { MCPLoggingCapabilityProbe } from "./logging-capability-probe.js";
-
-export const MCP_CHECK_CATEGORIES = [
-  "core",
-  "protocol",
-  "tools",
-  "prompts",
-  "resources",
-  "security",
-  "transport",
-] as const;
-
-export type MCPCheckCategory = (typeof MCP_CHECK_CATEGORIES)[number];
+import type { MCPPromptOverride } from "./prompt-override-types.js";
+import type { MCPCheckCategory } from "./check-categories.js";
+export { MCP_CHECK_CATEGORIES, type MCPCheckCategory } from "./check-categories.js";
 
 export const MCP_CHECK_IDS = [
   "server-initialize",
@@ -42,6 +33,8 @@ export const MCP_CHECK_IDS = [
   // 2026-07-28: flagging it on a 2025 run would invent a requirement.
   "tools-x-mcp-header-declarations-valid",
   "prompts-list",
+  "prompt-embedded-resource-uri-valid",
+  "prompt-embedded-resource-mime-type",
   "resources-list",
   "protocol-invalid-method-error",
   "localhost-host-rebinding-rejected",
@@ -229,6 +222,8 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "tools-input-schemas-valid": ["legacy", "modern"],
   "tools-x-mcp-header-declarations-valid": ["modern"],
   "prompts-list": ["legacy", "modern"],
+  "prompt-embedded-resource-uri-valid": ["legacy", "modern"],
+  "prompt-embedded-resource-mime-type": ["legacy", "modern"],
   "resources-list": ["legacy", "modern"],
   // logging/setLevel was removed in 2026-07-28; advertising logging does not
   // make this legacy method applicable to a modern server.
@@ -435,6 +430,7 @@ export interface MCPConformanceConfig {
    * `GetPromptResult` — result shapes an unfixtured run never sees at all.
    */
   fixtures?: MCPConformanceFixtures;
+  promptOverrides?: Partial<Record<MCPCheckId, MCPPromptOverride>>;
 }
 
 /** @see {@link MCPConformanceConfig.fixtures} */
@@ -492,6 +488,7 @@ export interface NormalizedMCPConformanceConfig {
    * reads `fixtures.toolCalls.length` rather than a chain of optionals.
    */
   fixtures: Required<MCPConformanceFixtures>;
+  promptOverrides?: Partial<Record<MCPCheckId, MCPPromptOverride>>;
 }
 
 /**
@@ -749,6 +746,8 @@ export interface MCPClientCheckContext {
   availablePrompts: string[];
   /** Argument names each listed prompt declares, keyed by prompt name. */
   promptArguments?: Readonly<Record<string, string[]>>;
+  /** The argument names each listed prompt marks `required`, keyed by prompt name. */
+  requiredPromptArguments?: Readonly<Record<string, string[]>>;
   availableResources: string[];
   availableResourceTemplates: string[];
   /** Listings that failed, so their emptiness proves nothing. */

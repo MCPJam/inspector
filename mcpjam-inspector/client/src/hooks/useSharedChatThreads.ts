@@ -191,6 +191,7 @@ export interface SharedChatThread {
    */
   goalScore?: {
     status?: string;
+    generationId?: string;
     score?: number;
     passed?: boolean;
     threshold?: number;
