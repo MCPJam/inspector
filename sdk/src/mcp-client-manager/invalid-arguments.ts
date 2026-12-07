@@ -36,6 +36,22 @@ function topSegment(at: string): string | undefined {
   }
 }
 
+/** Whether the schema declares `link_id`, through `allOf`/`anyOf`/`oneOf` too. */
+function declaresLinkId(schema: unknown, depth = 0): boolean {
+  if (!isRecord(schema) || depth > 8) return false;
+  if (
+    isRecord(schema.properties) &&
+    Object.prototype.hasOwnProperty.call(schema.properties, LINK_ID)
+  ) {
+    return true;
+  }
+  return ["allOf", "anyOf", "oneOf"].some(
+    (key) =>
+      Array.isArray(schema[key]) &&
+      (schema[key] as unknown[]).some((part) => declaresLinkId(part, depth + 1))
+  );
+}
+
 function withoutLinkId(
   schema: Record<string, unknown>
 ): Record<string, unknown> {
@@ -53,7 +69,11 @@ export type InvalidArgumentsInput = {
   arguments: unknown;
   /** The input schema the model was given, as JSON Schema. */
   inputSchema: unknown;
-  /** MCPJam added `link_id` to this schema, so it is not the server's. */
+  /**
+   * Whether MCPJam added `link_id` to this schema (a tool several accounts
+   * share). Unknown when only stored arguments are at hand: `link_id` is then
+   * the server's only when its schema declares it.
+   */
   linkIdAdded?: boolean;
 };
 
@@ -70,12 +90,13 @@ export function invalidArgumentPaths(
       return undefined;
     }
     let schema = input.inputSchema;
-    const declaresLinkId =
-      isRecord(schema.properties) &&
-      Object.prototype.hasOwnProperty.call(schema.properties, LINK_ID);
-    if (input.linkIdAdded) schema = withoutLinkId(schema);
     const args = { ...input.arguments };
-    if (input.linkIdAdded || !declaresLinkId) delete args[LINK_ID];
+    if (input.linkIdAdded === true) {
+      schema = withoutLinkId(schema);
+      delete args[LINK_ID];
+    } else if (input.linkIdAdded === undefined && !declaresLinkId(schema)) {
+      delete args[LINK_ID];
+    }
 
     const validation = validateAgainstSchema(schema, args);
     if (validation.outcome === "valid") return [];

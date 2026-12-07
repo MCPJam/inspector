@@ -104,6 +104,34 @@ describe("invalidArgumentPaths", () => {
       invalidArgumentPaths({ arguments: { link_id: "x" }, inputSchema: own })
     ).toEqual(["link_id"]);
   });
+
+  it("keeps a link_id the tool's own schema declares inside allOf, anyOf or oneOf", () => {
+    const own = { type: "integer" };
+    for (const key of ["allOf", "anyOf", "oneOf"]) {
+      const composed = {
+        type: "object",
+        // Not required: dropping link_id would hide its wrong type.
+        [key]: [{ properties: { link_id: own } }],
+      };
+      expect(
+        invalidArgumentPaths({
+          arguments: { link_id: "x" },
+          inputSchema: composed,
+        })
+      ).toEqual(["link_id"]);
+    }
+  });
+
+  it("leaves link_id in the arguments of a tool MCPJam did not merge", () => {
+    const closed = { ...schema, additionalProperties: false };
+    expect(
+      invalidArgumentPaths({
+        arguments: { query: "a", link_id: "acct-1" },
+        inputSchema: closed,
+        linkIdAdded: false,
+      })
+    ).toEqual(["link_id"]);
+  });
 });
 
 describe("describeMcpCall argument check", () => {

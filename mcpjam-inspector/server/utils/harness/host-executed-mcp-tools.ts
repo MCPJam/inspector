@@ -91,6 +91,7 @@ import {
   type ModelToolExecutor,
 } from "../model-tool-executor.js";
 import type { ToolSet } from "ai";
+import { isMrtrSuspendedSignal } from "../mrtr-hosted-collector.js";
 import type { HarnessScopeStepUpEvent } from "./harness-scope-step-up.js";
 import type { RuntimePluginVersion } from "../../services/environments/effective-capabilities.js";
 import {
@@ -454,7 +455,9 @@ function withCallDescription(
         describe({ result });
         return result;
       } catch (error) {
-        describe({ error });
+        // A pause for the user's input is not a failure: the call resumes in
+        // a later request, as on the eval path (tool-span-fields.ts).
+        describe(isMrtrSuspendedSignal(error) ? {} : { error });
         throw error;
       }
     },

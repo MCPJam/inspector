@@ -6,6 +6,7 @@
 import { jsonSchema } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import { projectSelectedMcpServersAsHostTools } from "../host-executed-mcp-tools";
+import { MrtrSuspendedSignal } from "../../mrtr-hosted-collector";
 
 const inputSchema = jsonSchema({
   type: "object",
@@ -71,6 +72,15 @@ describe("projectSelectedMcpServersAsHostTools onCallFields", () => {
         fields: { errorType: "429", errorSource: "transport" },
       },
     ]);
+  });
+
+  it("records no failure for a call paused for the user's input, and still throws", async () => {
+    const paused = new MrtrSuspendedSignal("cont-1", 1);
+    const { seen, outcome } = await callOnce(async () => {
+      throw paused;
+    });
+    expect(outcome).toEqual({ error: paused });
+    expect(seen).toEqual([{ toolCallId: "call-1", fields: {} }]);
   });
 
   it("records no cause for a call that worked", async () => {

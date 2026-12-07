@@ -300,8 +300,9 @@ function argumentCheck(
     const paths = invalidArgumentPaths({
       arguments: input.arguments,
       inputSchema,
-      // A tool shared by several accounts carries the list of them.
-      linkIdAdded: Array.isArray(tool?._connectionIds),
+      // A tool shared by several accounts carries the list of them; with no
+      // tool at hand nobody knows, and the schema decides.
+      linkIdAdded: tool ? Array.isArray(tool._connectionIds) : undefined,
     });
     return paths ? { invalidArguments: paths } : {};
   } catch {
