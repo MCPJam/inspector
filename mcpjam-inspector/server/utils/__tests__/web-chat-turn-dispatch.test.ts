@@ -892,6 +892,42 @@ describe("streamWebChatTurn trace context plan", () => {
       .toolTraceContext;
   };
 
+  // KES-1073: both hosted handlers take the partial-turn hook (F5).
+  it.each([
+    ["the MCPJam engine", () => {}, handlers.mcpjamFree],
+    ["a hosted organization key", (t: ReturnType<typeof args>) => {
+      t.prepare.modelDefinition = { name: "m", id: "org-custom", provider: "openai" } as never;
+    }, handlers.hostedOrg],
+  ])("%s posts a stopped turn's trace alone, under the chat", async (_label, edit, handler) => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify({ ok: true, saved: true })));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await streamWebChatTurn(turn({}, edit) as never);
+      const { onPartialTurn } = handler.mock.lastCall![0] as {
+        onPartialTurn: (trace: unknown) => Promise<void>;
+      };
+      await onPartialTurn({ turnId: "t1", promptIndex: 1, startedAt: 1, endedAt: 2,
+        outcome: "stopped", modelId: "m", spans: [{ id: "s" }] });
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe("https://convex.example.com/ingest-partial-turn");
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        chatSessionId: "cs_1", sourceType: "direct", projectId: "p1",
+        turnTrace: { turnId: "t1", outcome: "stopped" },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("gives a chat with nothing saved no partial-turn hook", async () => {
+    await streamWebChatTurn(turn({}, (t) => {
+      t.persist.chatSessionId = undefined as never;
+    }) as never);
+    const options = handlers.mcpjamFree.mock.calls[0]![0] as { onPartialTurn?: unknown };
+    expect(options.onPartialTurn).toBeUndefined();
+  });
+
   it("plans the turn scheme under the chat session when the switch, client and save allow", async () => {
     expect(await planSent(turn({ traceContextHostSends: true }))).toEqual({
       chatSessionId: "cs_1",
