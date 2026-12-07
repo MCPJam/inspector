@@ -36,6 +36,7 @@ import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import type { ActivePluginServer } from "@/hooks/useActivePlugins";
 import { buildExtensionServers } from "./playground-plugins";
 import { buildComparePaneTarget } from "@/lib/compare-pane-target";
+import { webClientVendorOfHost } from "@/lib/web-accounts/clients";
 import {
   connectedTesterServerNames,
   oauthRequiredFromChatError,
@@ -211,7 +212,6 @@ import { TopupGatedErrorBox as ErrorBox } from "@/components/billing/TopupGatedE
 import { ConfirmChatResetDialog } from "@/components/chat-v2/chat-input/dialogs/confirm-chat-reset-dialog";
 import {
   DETACH_FORK_FAILED_MESSAGE,
-  type ChatSessionResetReason,
   useChatSession,
 } from "@/hooks/use-chat-session";
 import {
@@ -1164,6 +1164,10 @@ export function PlaygroundMain({
   // Hoisted above `useChatSession` because the environment target has to be in
   // the hosted context before the first transport body is built.
   const multiHostProjectId = convexProjectId ?? activeProjectId ?? null;
+  const { hosts: hostList, isLoading: hostListLoading } = useHostList({
+    isAuthenticated: isConvexAuthenticated,
+    projectId: multiHostProjectId,
+  });
   // The Compare panes, pane 0 on the lead: `useComparePanes` reads the lead
   // from the per-project `usePreviewedHostId`.
   //
@@ -1694,7 +1698,7 @@ export function PlaygroundMain({
       ? { harnessId: previewedHarnessId }
       : null,
     preferredModelId: tester ? null : (previewedHost?.config?.modelId ?? null),
-    onReset: (reason?: ChatSessionResetReason) => {
+    onReset: (reason, hostSwitch) => {
       setModelContextQueue([]);
       setPreludeTraceExecutions([]);
       setInjectedToolRenderOverrides({});
@@ -1708,6 +1712,15 @@ export function PlaygroundMain({
       if (reason === "reset") {
         pendingRestoredModelRef.current = null;
         clearConversationUrlRef.current();
+      }
+      if (
+        hostSwitch &&
+        [hostSwitch.from, hostSwitch.to].every((id) => {
+          const host = hostList.find((entry) => entry.hostId === id);
+          return host && webClientVendorOfHost(host);
+        })
+      ) {
+        return;
       }
       composerOnResetRef.current();
     },
@@ -2458,10 +2471,6 @@ export function PlaygroundMain({
     setPreviewedHostId,
   ]);
 
-  const { hosts: hostList, isLoading: hostListLoading } = useHostList({
-    isAuthenticated: isConvexAuthenticated,
-    projectId: multiHostProjectId,
-  });
   const { restoreTarget, restoringTarget } = useConversationTargetRestoration({
     projectId: multiHostProjectId,
     composer:

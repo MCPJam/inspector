@@ -763,8 +763,11 @@ export interface UseChatSessionOptions {
       selectedServers?: readonly string[],
     ) => Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>;
   };
-  /** Callback when chat is reset */
-  onReset?: (reason?: ChatSessionResetReason) => void;
+  /** A host switch is reported only within the same project and auth scope. */
+  onReset?: (
+    reason?: ChatSessionResetReason,
+    hostSwitch?: { from: string; to: string },
+  ) => void;
 }
 
 export type ChatSessionResetReason =
@@ -7090,7 +7093,22 @@ export function useChatSession(
           setPersistedSnapshotToolCallIds([]);
           reset.syncResumedVersion(null);
           reset.syncRestoredToolRenderOverrides({});
-          onResetRef.current?.("auth-bootstrap");
+          const from = previousHostedScope.targetKey;
+          const to = currentHostedScope.targetKey;
+          if (
+            !authHeadersChanged &&
+            !scenarioSwitchNeedsReset &&
+            previousHostedScope.projectId === currentHostedScope.projectId &&
+            from?.startsWith("host:") &&
+            to?.startsWith("host:")
+          ) {
+            onResetRef.current?.("auth-bootstrap", {
+              from: from.slice("host:".length),
+              to: to.slice("host:".length),
+            });
+          } else {
+            onResetRef.current?.("auth-bootstrap");
+          }
         }
 
         hasResolvedAuthHeadersRef.current = true;

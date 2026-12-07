@@ -31,6 +31,7 @@ import { useChatAppDisplayBehavior } from "@/contexts/chat-app-display-behavior-
 import { useScenarioHostTheme } from "@/contexts/scenario-client-style-context";
 import { saveComparePanes } from "@/lib/compare-panes";
 import { useComparePaneDisplayStore } from "@/stores/compare-pane-display-store";
+import { savePreviewedHostId } from "@/lib/previewed-client-storage";
 
 vi.mock("framer-motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("framer-motion")>();
@@ -112,6 +113,7 @@ vi.mock("@/hooks/use-playground-environment", async (importOriginal) => {
 const mockHostQueryState = vi.hoisted(() => ({
   result: null as unknown,
   byId: new Map<string, unknown>(),
+  list: null as unknown,
 }));
 const mockDefaultHostConfig = vi.hoisted(() => ({ result: null as unknown }));
 // Non-null `harnessId` means the chat executes inside a harness runtime
@@ -332,6 +334,7 @@ vi.mock("convex/react", () => ({
       const hostId = (args as { hostId: string }).hostId;
       return mockHostQueryState.byId.get(hostId) ?? mockHostQueryState.result;
     }
+    if (name === "hosts:listHosts") return mockHostQueryState.list;
     if (name === "hostConfigsV2:getProjectDefault") {
       return mockDefaultHostConfig.result;
     }
@@ -966,6 +969,7 @@ describe("PlaygroundMain", () => {
     mockConvexAuthState.isAuthenticated = false;
     mockHostQueryState.result = null;
     mockHostQueryState.byId.clear();
+    mockHostQueryState.list = null;
     useComparePaneDisplayStore.setState({ byPane: {} });
     mockDefaultHostConfig.result = null;
     mockReactiveHistoryState.session = undefined;
@@ -4215,6 +4219,32 @@ describe("PlaygroundMain", () => {
       });
       expect(isCurrent?.()).toBe(false);
     });
+  });
+
+  it("keeps typed draft text across web client resets, but clears it on other resets", () => {
+    const projectId = "jn712345678901234567890123456789";
+    mockConvexAuthState.isAuthenticated = true;
+    mockHostQueryState.list = [
+      { hostId: "claude", name: "Claude", harness: "claude-web" },
+      { hostId: "gpt", name: "ChatGPT", harness: "chatgpt-web" },
+      { hostId: "other", name: "Other", harness: null },
+    ];
+    savePreviewedHostId(projectId, "claude");
+    render(<PlaygroundMain {...defaultProps} activeProjectId={projectId} />);
+    const draft = "Keep this unsent draft.";
+    fireEvent.change(screen.getByTestId("chat-input-field"), {
+      target: { value: draft },
+    });
+    for (const [from, to] of [["claude", "gpt"], ["gpt", "claude"]]) {
+      act(() => savePreviewedHostId(projectId, to));
+      act(() => capturedChatSessionOptions.onReset("auth-bootstrap", { from, to }));
+      expect(screen.getByTestId("chat-input-field")).toHaveValue(draft);
+    }
+    act(() => capturedChatSessionOptions.onReset("auth-bootstrap", {
+      from: "claude",
+      to: "other",
+    }));
+    expect(screen.getByTestId("chat-input-field")).toHaveValue("");
   });
 
   describe("thread theme from host context", () => {

@@ -1581,6 +1581,10 @@ describe("useChatSession hosted mode", () => {
       "auth-bootstrap",
       "hydrate",
     ]);
+    expect(onReset.mock.calls[0]).toEqual([
+      "auth-bootstrap",
+      { from: "host-a", to: "host-b" },
+    ]);
   });
 
   it("marks session bootstrap complete only after auth setup finishes", async () => {

@@ -420,6 +420,14 @@ describe("PlaygroundTab web clients", () => {
     expect(screen.getByTestId("collapsed-right-rail")).toBeInTheDocument();
   });
 
+  it("does not reveal the fallback rail while another web client loads", () => {
+    webClientFixture.workspace = false;
+    const { rerender } = render(<PlaygroundTab {...baseProps} />);
+    webClientFixture.host = null;
+    rerender(<PlaygroundTab {...baseProps} />);
+    expect(screen.getByTestId("collapsed-right-rail")).toBeInTheDocument();
+  });
+
   it("opens the browser pane by itself for Claude web", () => {
     render(<PlaygroundTab {...baseProps} />);
     expect(
