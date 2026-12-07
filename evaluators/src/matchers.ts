@@ -23,6 +23,15 @@ export type EvalToolCall = ToolCall & {
    * retry, not a separate call. See {@link EvalToolCallRetry}.
    */
   failed?: boolean;
+  /**
+   * Set on an ACTUAL call whose arguments were not read whole: cut short or
+   * redacted before they reached grading. It still counts as a call of its
+   * tool, for names, counts and extra calls, but its arguments are never
+   * compared: it satisfies only an expected call that compares none, and it
+   * is never reported as called with the wrong arguments. Ignored on
+   * expected calls.
+   */
+  inexactArguments?: boolean;
 };
 
 /**
@@ -265,9 +274,11 @@ function deepEqual(a: unknown, b: unknown): boolean {
 export function findToolCallRetries(
   actual: readonly EvalToolCall[],
 ): EvalToolCallRetry[] {
-  const identities = actual.map(
-    (call) =>
-      `${JSON.stringify(call?.toolName)}:${stableStringify(call?.arguments ?? {})}`,
+  // Arguments that were not read whole cannot show two calls are identical.
+  const identities = actual.map((call, index) =>
+    call?.inexactArguments === true
+      ? `inexact:${index}`
+      : `${JSON.stringify(call?.toolName)}:${stableStringify(call?.arguments ?? {})}`,
   );
   const retries: EvalToolCallRetry[] = [];
   actual.forEach((call, actualIndex) => {
@@ -358,10 +369,24 @@ function callsCompatible(
   argumentMatching: NonNullable<EvalMatchOptions["argumentMatching"]>,
 ): boolean {
   if (expected.toolName !== actual.toolName) return false;
+  if (actual.inexactArguments === true) {
+    return comparesNoArguments(expected.arguments || {}, argumentMatching);
+  }
   return argsCompatible(
     expected.arguments || {},
     actual.arguments || {},
     argumentMatching,
+  );
+}
+
+/** An expected call any arguments satisfy, so a call's own are never read. */
+function comparesNoArguments(
+  expectedArgs: Record<string, unknown>,
+  mode: NonNullable<EvalMatchOptions["argumentMatching"]>,
+): boolean {
+  return (
+    mode === "ignore" ||
+    (mode === "partial" && Object.keys(expectedArgs).length === 0)
   );
 }
 
@@ -562,6 +587,8 @@ export function pairToolCalls(
       if (matchedActualIndices.has(ai)) continue;
       const act = actual[ai];
       if (act.toolName !== exp.toolName) continue;
+      // Arguments nobody read whole are no evidence of wrong ones.
+      if (act.inexactArguments === true) continue;
 
       matchedExpectedIndices.add(ei);
       matchedActualIndices.add(ai);

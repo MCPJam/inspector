@@ -93,6 +93,7 @@ export async function launchRunGroup<P>(
           params,
         })),
         ...(recorded.swarmId ? { swarmId: recorded.swarmId } : {}),
+        ...(recorded.mcpTraffic ? { mcpTraffic: recorded.mcpTraffic } : {}),
         ...(recorded.sourceRunGroupId
           ? { sourceRunGroupId: recorded.sourceRunGroupId }
           : {}),
@@ -101,12 +102,13 @@ export async function launchRunGroup<P>(
   }
   planned ??= await call.plan();
   if ("error" in planned) return planned;
-  const { items, swarmId, sourceRunGroupId } = planned;
+  const { items, swarmId, sourceRunGroupId, mcpTraffic } = planned;
   return runClaimed(call, () =>
     backend.begin({
       ...scope,
       ...(swarmId ? { swarmId } : {}),
       ...(sourceRunGroupId ? { sourceRunGroupId } : {}),
+      ...(mcpTraffic ? { mcpTraffic } : {}),
       ...(key ? { idempotencyKey: key } : {}),
       request,
       items,

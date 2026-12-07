@@ -16,7 +16,7 @@ import type {
 import { logger } from "../../utils/logger.js";
 import { sanitizeForConvexTransport } from "./convex-sanitize.js";
 import { webTurnEvidenceUnavailable } from "./web-turn-evidence.js";
-import { carriesVendorVideoMeta } from "./vendor-video-meta.js";
+import { refusedVendorVideoMeta, withholdsVendorVideoMeta } from "./vendor-video-meta.js";
 import {
   toBrowserStepPayload,
   toObservationPayload,
@@ -214,11 +214,9 @@ async function appendEvalTurnTrace(
     try {
       return await write(payload);
     } catch (error) {
-      if (carriesVendorVideoMeta(payload.videoMeta)) {
+      if (refusedVendorVideoMeta(payload.videoMeta, error)) {
         // The video still lands; only what it says about itself is lost.
-        logger.warn("[evals] a turn write with a web client video's meta failed; saving the video without it", {
-          error: error instanceof Error ? error.message : String(error),
-        });
+        logger.warn("[evals] the backend does not take a web client video's meta yet; saving the video without it");
         const { videoMeta: _refused, ...older } = payload;
         payload = { ...older, turn: payload.turn };
         continue;
@@ -420,7 +418,9 @@ export async function persistEvalTraceFanout(args: {
                 // Only WITH the blob: metadata describing a video nothing
                 // uploaded would render a duration and an fps under an empty
                 // player, asserting a recording that is not there.
-                ...(args.videoMeta ? { videoMeta: args.videoMeta } : {}),
+                ...(args.videoMeta && !withholdsVendorVideoMeta(args.videoMeta)
+                  ? { videoMeta: args.videoMeta }
+                  : {}),
               }
             : {}),
           turn: {

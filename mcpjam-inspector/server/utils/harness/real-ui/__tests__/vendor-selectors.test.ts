@@ -15,6 +15,7 @@ import { chatgptWebPageModule } from "../chatgpt-web";
 import { CHATGPT_COMPOSER } from "../chatgpt-controls";
 import { claudeWebPageModule } from "../claude-web";
 import type { PageDriver } from "../page-driver";
+import { siteNoticeSays } from "../page-module";
 import { createPlaywrightDriver } from "../playwright-driver";
 
 const CONNECTOR = { name: "MCPJam fixture 0a1b2c3d", url: "https://mcp.example.com/mcp/connector-1" };
@@ -224,6 +225,19 @@ describe("vendor approval prompts in a real page", { timeout: 60_000 }, () => {
       expect(await module.answerApproval(driver, [CONNECTOR.name])).toBe(true);
       expect(await page.title()).toBe(answers[0]);
     }
+    await page.close();
+  });
+
+  it("reads a plan wall in any of the site's alerts, not only the first", async () => {
+    const page = await browser.newPage();
+    const driver = await createPlaywrightDriver(page, { sites: ["https://claude.ai"] });
+    const wall = /usage limit/;
+    await page.setContent(
+      '<div role="alert">Copied to clipboard</div><div role="alert">You\'ve reached your usage limit until 3 PM</div>',
+    );
+    expect(await siteNoticeSays(driver, wall)).toBe(true);
+    await page.setContent('<div role="alert">Copied to clipboard</div>');
+    expect(await siteNoticeSays(driver, wall)).toBe(false);
     await page.close();
   });
 });

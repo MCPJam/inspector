@@ -331,7 +331,7 @@ evals.post("/run", async (c) =>
 async function resolveEnvironmentOnRawBody(
   c: Parameters<typeof getConvexBearerForRequest>[0],
   rawBody: Record<string, unknown>,
-  args: { projectId: string; environmentId: string },
+  args: { projectId: string; environmentId: string; runtimeVenue?: "hosted" | "local" },
 ): Promise<ResolvedEnvironmentForLaunch> {
   let resolved: ResolvedEnvironmentForLaunch;
   try {
@@ -340,7 +340,8 @@ async function resolveEnvironmentOnRawBody(
       createConvexClient(await getConvexBearerForRequest(c)),
       {
         serverSource: EVAL_LAUNCH_SERVER_SOURCE,
-              ...((await anyUnattendedLocalHarness(c.req.header("authorization"), args.projectId)) ? { runtimeVenue: "local" as const } : {}),
+        runtimeVenue: args.runtimeVenue ??
+          ((await anyUnattendedLocalHarness(c.req.header("authorization"), args.projectId)) ? "local" : undefined),
         projectId: args.projectId,
         environmentId: args.environmentId,
       },
@@ -422,11 +423,13 @@ async function preflightQuickRunEnvironment(
       : {}),
   };
   assertNoConflictingEnvironmentOverrides(requestFields);
+  const retryTarget = parseWithSchema(hostedRunTestCaseSchema.shape.retryTarget, rawBody.retryTarget);
   // `requestFields` was read before the batch is primed below, so the
   // conflict check compares the BODY's own servers with the resolution.
   const resolved = await resolveEnvironmentOnRawBody(c, rawBody, {
     projectId: requestFields.projectId!,
     environmentId,
+    runtimeVenue: retryTarget?.venue,
   });
   assertNoConflictingEnvironmentOverrides(requestFields, resolved);
   assertEnvironmentQuickRunAdmissible(resolved);
@@ -453,7 +456,8 @@ evals.post("/run-test-case", async (c) => {
       return runEvalTestCaseWithManager(manager, {
         ...body,
         quickRunAccounts: accounts?.accountContext,
-        ...((await anyUnattendedLocalHarness(c.req.header("authorization"), body.projectId)) ? { runtimeVenue: "local" as const } : {}),
+        runtimeVenue: body.retryTarget?.venue ??
+          ((await anyUnattendedLocalHarness(c.req.header("authorization"), body.projectId)) ? "local" : undefined),
         // The DELEGATED JWT: the run's Convex calls use this bearer, and an
         // `sk_` API key 401s Convex's query and action surfaces.
         convexAuthToken: await getConvexBearerForRequest(c),

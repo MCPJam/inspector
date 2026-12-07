@@ -45,6 +45,7 @@ import {
 } from "../../utils/harness/real-ui/drive-turn.js";
 import {
   RealUiError,
+  SENT_STEPS,
   type PendingStep,
   type RealUiFailure,
   type RealUiConnector,
@@ -152,6 +153,8 @@ export type HeldWebTurn = {
   turnId: string;
   driver: PageDriver;
   module: RealUiPageModule;
+  /** In a continued chat, the Apps earlier turns drew: the steps act only on later ones. */
+  appsBefore?: number;
   /** Calls MCPJam forwarded for the turn since it was held. */
   calls(): TurnCall[];
   /** Closes the turn's browser and windows. Never throws; later calls do nothing. */
@@ -220,9 +223,6 @@ export type WebClientTurnResult =
       /** What reached the server before the run stopped. */
       toolCalls: WebToolCall[];
     };
-
-/** Steps from which the prompt may already be in the vendor's chat. */
-const SENT_STEPS: ReadonlySet<RealUiFailure["step"]> = new Set(["send", "reply", "read_conversation"]);
 
 const PAGE_MODULES: Record<WebClientRuntimeId, RealUiPageModule> = {
   "claude-web": claudeWebPageModule,
@@ -319,6 +319,11 @@ export async function runWebClientTurn(
   const env = input.environment;
   const module = input.pageModule ?? env.pageModule ?? PAGE_MODULES[input.runtimeId];
   const threads = input.threads ?? webChatThreads;
+  // Only a site whose chats can be reopened goes on in one; elsewhere every
+  // turn opens a new chat, as it always has, and says nothing about it.
+  const thread = module.openConversation ? input.thread : undefined;
+  // From when the page turn returns, its prompt is in the vendor's chat.
+  let sentToChat = false;
   const turnId = input.turnId ?? randomUUID();
   const startedAt = Date.now();
   const serverOfConnector = new Map<string, string>();
@@ -338,7 +343,7 @@ export async function runWebClientTurn(
   try {
     const account = await env.resolveAccount({ projectId: input.projectId, vendor });
     webAccountId = account.webAccountId;
-    const recalled = input.thread && threads.recall(input.thread, account.webAccountId);
+    const recalled = thread && threads.recall(thread, account.webAccountId);
     const continueUrl = recalled && "conversationUrl" in recalled ? recalled.conversationUrl : undefined;
     const connectors: RealUiConnector[] = [];
     for (const serverId of input.serverIds) {
@@ -406,8 +411,10 @@ export async function runWebClientTurn(
           }
         : {}),
     });
-    if (input.thread) {
-      threads.remember(input.thread, { webAccountId: account.webAccountId, conversationUrl: page.conversation.url });
+    sentToChat = true;
+    if (thread) {
+      threads.remember(thread, { webAccountId: account.webAccountId, conversationUrl: page.conversation.url });
+      // A resumed turn reports how its earlier attempt's chat began.
       const start: WebChatStart =
         page.chatStart && page.chatStart !== "new"
           ? page.chatStart
@@ -449,13 +456,23 @@ export async function runWebClientTurn(
     // after the reply, and its first calls (a checkpoint to restore) reach
     // the server only while this turn's windows are open.
     if (!input.evidence && input.expectsApp?.()) {
-      await waitForNewestApp(browser.driver, module, {
-        ...(input.signal ? { signal: input.signal } : {}),
-        ...(appsBefore !== undefined ? { appsBefore } : {}),
-      });
+      try {
+        await waitForNewestApp(browser.driver, module, {
+          ...(input.signal ? { signal: input.signal } : {}),
+          ...(appsBefore !== undefined ? { appsBefore } : {}),
+        });
+      } catch (error) {
+        // The reply and its calls are already out, so like the capture above
+        // a Stop or a page that can't be read here keeps the turn's result.
+        logger.warn("[web-clients] the vendor's App couldn't be waited for after the reply", {
+          runtimeId: input.runtimeId,
+          stopped: input.signal?.aborted === true,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
     // An App's calls during the steps still reach this turn while its windows stay open.
-    if (input.holdForSteps) held = holdTurn(browser.driver);
+    if (input.holdForSteps) held = holdTurn(browser.driver, appsBefore);
     else await closeAll();
     await report({ ok: true, webAccountId: account.webAccountId, account: page.account });
     return {
@@ -469,6 +486,11 @@ export async function runWebClientTurn(
       ...(held ? { held } : {}),
     };
   } catch (error) {
+    // Once the prompt may be in a chat, however the turn then failed, that
+    // chat is ahead of the conversation, so its next turn starts a new one.
+    if (thread && (sentToChat || (error instanceof RealUiError && SENT_STEPS.has(error.failure.step)))) {
+      threads.forget(thread);
+    }
     // A Stop goes up as the run's own cancellation: no page failed, and an
     // abort's message is read-only, so redacting it would throw instead.
     if (input.signal?.aborted && error === input.signal.reason) throw error;
@@ -479,9 +501,6 @@ export async function runWebClientTurn(
       kind: error.failure.kind,
       step: error.failure.step,
     });
-    // Once the prompt may be in a chat, that chat no longer matches the
-    // conversation, so its next turn starts a new one.
-    if (input.thread && SENT_STEPS.has(error.failure.step)) threads.forget(input.thread);
     try {
       await closeAll();
     } finally {
@@ -511,13 +530,14 @@ export async function runWebClientTurn(
     if (!held) await closeAll();
   }
 
-  function holdTurn(driver: PageDriver): HeldWebTurn {
+  function holdTurn(driver: PageDriver, appsBefore: number | undefined): HeldWebTurn {
     const watch = watchTurnCalls({ turnId, serverIds: input.serverIds });
     let released: Promise<void> | undefined;
     return {
       turnId,
       driver,
       module,
+      ...(appsBefore !== undefined ? { appsBefore } : {}),
       calls: () => watch.calls(),
       release: () =>
         (released ??= (async () => {
@@ -589,7 +609,8 @@ export async function runWebClientTurn(
   }
 
   /**
-   * From the send, keeping only frames the module lets be captured: drawn
+   * From the send, keeping only frames the module lets be captured: drawn on
+   * the chat page, not the new chat that greets the account by name, and
    * after the account's chrome was hidden, which the first check does.
    */
   function startVideo(driver: PageDriver) {
@@ -600,12 +621,10 @@ export async function runWebClientTurn(
     recording = driver.recordScreen({ keepFrame: (takenAt) => module.captureSafe(driver, { takenAt }) });
   }
 
-  /** Ends the video before the browser closes, and hands it over. Never throws. */
-  async function stopVideo() {
-    const open = recording;
-    recording = undefined;
-    if (!open) return;
-    const result = await open.stop();
+  /** Encodes the video and hands it over. Never throws. */
+  async function handOverVideo(video: ScreenRecording | undefined) {
+    if (!video) return;
+    const result = await video.stop();
     try {
       input.onVideo?.(result);
     } catch (error) {
@@ -616,15 +635,23 @@ export async function runWebClientTurn(
     }
   }
 
-  /** Closes this turn's windows and browser, whichever way it ended; the browser closes either way. */
+  /**
+   * Closes this turn's windows and browser, whichever way it ended; the
+   * browser closes either way. The video's capture ends first, while the page
+   * is open, and its encode runs after, so it holds neither the connector nor
+   * the browser.
+   */
   async function closeAll() {
-    await stopVideo();
+    const video = recording;
+    recording = undefined;
+    await video?.end();
     const open = browser;
     browser = undefined;
     try {
       await closeWindows();
     } finally {
       await closeBrowser(open);
+      await handOverVideo(video);
     }
   }
 

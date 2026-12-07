@@ -95,11 +95,27 @@ describe("driveRealUiTurn in a continued chat", () => {
     expect(calls.slice(0, 2)).toEqual([`openConversation ${CHAT}`, "openNewChat"]);
   });
 
-  it("opens a new chat and says so on a site whose chats can't be continued", async () => {
+  it("opens a new chat on a site whose chats can't be continued, without calling the earlier one gone", async () => {
     const { module, calls } = stubModule(undefined);
     const result = await turn(module, { continueConversationUrl: CHAT });
-    expect(result.chatStart).toBe("reopen_failed");
+    expect(result.chatStart).toBe("new");
     expect(calls[0]).toBe("openNewChat");
+  });
+
+  it("resumes a retried turn in its chat, past the replies shown before its send, and says how that chat began", async () => {
+    const journal = createMemorySendJournal();
+    const first = stubModule(true);
+    // The first attempt's reply never finishes.
+    const failed = await turn(
+      { ...first.module, replySignals: async () => ({ finished: false, signals: [] }) },
+      { continueConversationUrl: CHAT, journal },
+    ).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    const retry = stubModule(true);
+    const result = await turn(retry.module, { journal });
+    expect(result).toMatchObject({ resumed: true, chatStart: "continued" });
+    expect(retry.calls).not.toContain("send");
+    expect(retry.since).toEqual([{ repliesBefore: 2 }]);
   });
 
   it("opens a new chat when the turn names none to go on in", async () => {
