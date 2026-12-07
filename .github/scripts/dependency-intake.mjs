@@ -38,10 +38,10 @@ export function addedDependencies(base, head) {
   return [...added].sort();
 }
 
-// A registry version or range such as `1.2.3`, `^1.2`, `>=1 <2 || 3.x` or `*`.
+// A registry version or range such as `1.2.3`, `^1.2`, `>= 1 <2 || 3.x` or `*`.
 // The script runs without installing packages, so this stands in for `semver`.
 const COMPARATOR =
-  "(?:[~^]|[<>]=?|=)?v?(?:\\d+|[xX*])(?:\\.(?:\\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?";
+  "(?:(?:[~^]|[<>]=?|=)\\s*)?v?(?:\\d+|[xX*])(?:\\.(?:\\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?";
 const COMPARATOR_SET = `${COMPARATOR}(?:\\s+(?:-\\s+)?${COMPARATOR})*`;
 const RANGE = new RegExp(
   `^\\s*${COMPARATOR_SET}(?:\\s*\\|\\|\\s*${COMPARATOR_SET})*\\s*$`,
@@ -50,7 +50,7 @@ const DIST_TAG = /^[a-z][a-z0-9._-]*$/i;
 const ARCHIVE = /\.(tgz|tar|tar\.gz)$/i;
 
 const fromRegistry = (spec) =>
-  RANGE.test(spec) || (DIST_TAG.test(spec) && !ARCHIVE.test(spec));
+  !ARCHIVE.test(spec) && (RANGE.test(spec) || DIST_TAG.test(spec));
 
 // An `npm:` alias installs its target, so `"@mcpjam/x": "npm:gray-matter@4"`
 // is third-party code under our scope. Git, URL, path and tarball specs can

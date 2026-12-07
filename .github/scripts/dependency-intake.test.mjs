@@ -122,6 +122,8 @@ test("an @mcpjam name is ours only with a registry range, dist-tag, workspace li
     "..\\pkg",
     "~/x",
     "npm:@mcpjam/sdk@file:../sdk",
+    "1.2.3-beta.tgz",
+    "npm:@mcpjam/sdk@1.2.3-beta.tgz",
   ];
   const own = [
     "workspace:*",
@@ -131,8 +133,10 @@ test("an @mcpjam name is ours only with a registry range, dist-tag, workspace li
     "^1.2.3 || 2.x",
     ">=1.0.0-beta.1 <2",
     "1.0.0 - 2.0.0",
+    ">= 1.0.0 < 2.0.0",
     "npm:@mcpjam/sdk",
     "npm:@mcpjam/sdk@^10.2.0",
+    "npm:@mcpjam/sdk@>= 1.0.0 < 2.0.0",
   ];
   const deps = (specs, prefix) =>
     Object.fromEntries(specs.map((spec, i) => [`@mcpjam/${prefix}${i}`, spec]));
