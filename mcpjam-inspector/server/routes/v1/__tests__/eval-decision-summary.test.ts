@@ -45,6 +45,7 @@ vi.mock("convex/browser", () => ({
 
 import {
   deriveStageResults,
+  evalRunDecisionSummarySchema,
   formatCreditRecovery,
   NEXT_ACTION_BY_FAILURE_CATEGORY,
   NEXT_ACTION_BY_INFRA_CLASS,
@@ -352,14 +353,56 @@ describe("GET …/eval-runs/:runId/decision-summary", () => {
       const res = await request(
         `/projects/p1/eval-runs/${REQUEST_RUN_ID}/decision-summary?${query}`
       );
-      const body = (await res.json()) as any;
+      const body = evalRunDecisionSummarySchema.parse(await res.json());
       nextActions.push(
-        ...body.diagnostics.items.map((item: any) => item.nextAction)
+        ...body.diagnostics.items.map((item) => item.nextAction)
       );
     }
     const expected = formatCreditRecovery(parseCreditRecovery(recovery)!);
     expect(expected).toContain(recovery.url);
     expect(nextActions).toEqual([expected, expected]);
+  });
+
+  it("returns the requested page when the credit recovery lookup fails", async () => {
+    // The supplemental first-page read runs after the scope check and the
+    // requested page have both succeeded. Its failure used to 502 the whole
+    // summary, dropping a verdict the caller was entitled to.
+    const run = runDoc("p1", {
+      id: "run-1",
+      status: "failed",
+      result: "failed",
+    });
+    const skipped = iterationDoc("run-1", {
+      id: "it-2",
+      iterationNumber: 2,
+      status: "skipped",
+      result: "failed",
+      error: "Remaining iterations were skipped.",
+    });
+    convexQueryMock.mockImplementation(
+      (name: string, args: { paginationOpts?: { numItems: number } }) => {
+        if (name === "testSuites:getTestSuiteRun") return Promise.resolve(run);
+        if (name === "testSuites:listTestSuiteRunIterations") {
+          return args.paginationOpts?.numItems === 1
+            ? Promise.resolve({
+                page: [skipped],
+                isDone: true,
+                continueCursor: "",
+              })
+            : Promise.reject(new Error("fetch failed"));
+        }
+        return Promise.resolve(null);
+      }
+    );
+
+    const res = await request(
+      `/projects/p1/eval-runs/${REQUEST_RUN_ID}/decision-summary?limit=1`
+    );
+    expect(res.status).toBe(200);
+    const body = evalRunDecisionSummarySchema.parse(await res.json());
+    expect(body.diagnostics.items.map((item) => item.iterationId)).toEqual([
+      "it-2",
+    ]);
   });
 
   it("admits a guest the way the run and its iterations already do", async () => {

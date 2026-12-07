@@ -6558,11 +6558,20 @@ evals.get(
         pageDocs.some((doc) => doc.status === "skipped") &&
         !recoveryOf(pageDocs)
       ) {
-        const firstPage: { page: IterationDoc[] } = await readPage(
-          DECISION_SUMMARY_MAX_LIMIT,
-          null,
-        );
-        creditRecovery = recoveryOf(firstPage.page ?? []);
+        // The requested page is already loaded and scoped, so a failed lookup
+        // costs only the credit step; the trial keeps its default next action.
+        try {
+          const firstPage: { page: IterationDoc[] } = await readPage(
+            DECISION_SUMMARY_MAX_LIMIT,
+            null,
+          );
+          creditRecovery = recoveryOf(firstPage.page ?? []);
+        } catch (error) {
+          logger.warn("[v1.evals] credit recovery lookup failed", {
+            scope: "v1.evals",
+            detail: redactForLog(error),
+          });
+        }
       }
     } catch (error) {
       throw translateConvexReadError(error, {
