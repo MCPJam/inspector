@@ -58,10 +58,12 @@ export function buildStageRailCells({
   stages,
   rows,
   maskedStage = null,
+  waitingForUserValue,
 }: {
   stages: readonly UserValueStage[];
   rows: ReadonlyMap<UserValueStage, StageResultRow>;
   maskedStage?: UserValueStage | null;
+  waitingForUserValue?: boolean;
 }): StageRailCell[] {
   return stages.map((stage) => {
     const base = {
@@ -75,6 +77,9 @@ export function buildStageRailCells({
         stateLabel: MASKED_STAGE_LABEL,
         toneClass: STAGE_CHIP_TONE_CLASS.unmeasured,
       };
+    }
+    if (stage === "userValue" && waitingForUserValue) {
+      return { ...base, stateLabel: "Judging…", toneClass: STAGE_CHIP_TONE_CLASS.unmeasured };
     }
     const row = rows.get(stage);
     if (!row) {

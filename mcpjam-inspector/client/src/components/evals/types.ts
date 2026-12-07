@@ -607,6 +607,7 @@ export type EvalIteration = {
   projectId?: string;
   testCaseSnapshot?: {
     caseKey?: string;
+    judgeConfigOverride?: EvalJudgeConfigOverride;
     title: string;
     query: string;
     provider: string;
@@ -1393,6 +1394,7 @@ export type EvalSuiteRun = {
     skipped: number;
   };
   goalCompletionStatus?: "pending" | "completed" | "failed";
+  goalCompletionStageFanout?: "pending" | "completed" | "failed";
   goalCompletion?: {
     summary: string;
     generatedAt: number;
@@ -1729,6 +1731,7 @@ export type EvalSuiteRunListItem = Pick<
   | "runInsightsStatus"
   | "serverQualityStatus"
   | "goalCompletionStatus"
+  | "goalCompletionStageFanout"
 > & {
   configSnapshot: Pick<
     EvalSuiteRun["configSnapshot"],

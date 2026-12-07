@@ -7,6 +7,8 @@ import { runHostSnapshot } from "@/lib/host-snapshot";
 import type { IterationTab } from "@/lib/eval-route-types";
 import { runClientIdentity } from "../../evals/helpers";
 import type { EvalIteration, EvalSuiteRun } from "../../evals/types";
+import { CaseJudgeAnswer } from "../case-scorecard/case-judge-answer";
+import { resolveIterationJudge } from "../../evals/goal-completion-presentation";
 import { IterationDetails } from "../../evals/iteration-details";
 import { setupScriptFailures } from "../../evals/code-grading/script-failures";
 import { SetupFailedIteration } from "../../evals/code-grading/script-failure-cards";
@@ -55,7 +57,12 @@ export function IterationReport({
   onTabChange?: (tab: IterationTab) => void;
 }) {
   const result = iterationOutcome(iteration);
-  const fullRun = useSelectedRun(target.run.suiteId, target.run._id).run;
+  const {
+    run: fullRun,
+    isLoading,
+    isUnavailable,
+  } = useSelectedRun(target.run.suiteId, target.run._id);
+  const judgeCase = resolveIterationJudge(iteration, fullRun ? [fullRun] : []);
   // The agent never ran: no transcript or scorecard to tab between.
   const setupFailures = setupScriptFailures(iteration, fullRun);
   if (setupFailures.length > 0) {
@@ -76,6 +83,14 @@ export function IterationReport({
     forceSnapshot: true,
   }).authored;
   const decisionChain = diagnostic?.chain ?? chain;
+  const skippedForCase =
+    authored.judgeConfigOverride?.goalCompletion?.enabled === false;
+  const awaitingJudge =
+    !skippedForCase &&
+    iteration.status === "completed" &&
+    fullRun?.configSnapshot?.judgeConfig?.goalCompletion?.enabled !== false &&
+    (fullRun?.goalCompletionStatus === "pending" ||
+      (Boolean(judgeCase) && fullRun?.goalCompletionStageFanout === "pending"));
 
   return (
     // The trace below names the account each tool call ran on.
@@ -115,6 +130,23 @@ export function IterationReport({
                   presentation={fullIterationPage ? "inspector" : "legacy"}
                   authored={authored}
                   iteration={iteration}
+                  judgeCase={judgeCase}
+                  awaitingJudge={awaitingJudge}
+                  judgeSlot={
+                    isLoading ? (
+                      "Loading judge…"
+                    ) : isUnavailable ? (
+                      "Judge unavailable"
+                    ) : (
+                      <CaseJudgeAnswer
+                        run={fullRun}
+                        iteration={iteration}
+                        isQuickRun={false}
+                        skippedForCase={skippedForCase}
+                        hidden={context.reviewActive && context.judgeHidden}
+                      />
+                    )
+                  }
                   steps={authored.steps}
                   chain={decisionChain}
                   chainDisplay={diagnostic?.chain ? "settled" : chainDisplay}

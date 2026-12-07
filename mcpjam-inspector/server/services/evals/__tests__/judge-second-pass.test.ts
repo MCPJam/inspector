@@ -44,8 +44,8 @@ import {
 
 // =============================================================================
 // The second pass is the only component that WRITES because of a judge, so the
-// cases below are mostly about what it refuses to write: nothing at `off`,
-// nothing at `shadow`, nothing for an iteration with no verdict, nothing for a
+// cases below are mostly about what it refuses to write: no scores at `off`,
+// no scores at `shadow`, nothing for an iteration with no verdict, nothing for a
 // terminal iteration, and never a lifecycle field.
 // =============================================================================
 
@@ -157,66 +157,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("no-op modes settle fanout without grading", () => {
-  test("the run's snapshot says off: reads job ids and settles without deriving", async () => {
-    const { value } = ports({
-      fetchRun: vi.fn(async () =>
-        runRow({ configSnapshot: { gradingEngine: { mode: "off" } } }),
-      ),
-    });
-    const result = await runJudgeSecondPass("run1", value);
-    expect(result).toMatchObject({ noop: true, reason: "mode_off", graded: 0 });
-    expect(value.fetchRun).toHaveBeenCalledWith("run1");
-    expect(value.applyDerivation).not.toHaveBeenCalled();
-    expect(value.markFanout).toHaveBeenCalledWith({
-      runId: "run1",
-      goalCompletionJobId: "job1",
-      outcomes: [],
-      noop: true,
-    });
-  });
-
-  test("an absent stamp behaves as off", async () => {
-    const { value } = ports({
-      fetchRun: vi.fn(async () => runRow({ configSnapshot: {} })),
-    });
-    expect(await runJudgeSecondPass("run1", value)).toMatchObject({
-      noop: true,
-      reason: "mode_off",
-    });
-    expect(value.fetchRun).toHaveBeenCalledWith("run1");
-  });
-
-  test("the run's snapshot says shadow: settle without derivation", async () => {
-    const { value } = ports({
-      fetchRun: vi.fn(async () =>
-        runRow({ configSnapshot: { gradingEngine: { mode: "shadow" } } }),
-      ),
-    });
-    const result = await runJudgeSecondPass("run1", value);
-    expect(result).toMatchObject({ noop: true, reason: "mode_shadow" });
-    expect(value.applyDerivation).not.toHaveBeenCalled();
-    expect(value.markFanout).toHaveBeenCalledWith({
-      runId: "run1",
-      goalCompletionJobId: "job1",
-      outcomes: [],
-      noop: true,
-    });
-  });
-
-  test("the process environment cannot raise a stamped off", async () => {
-    vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "enforce");
-    const { value } = ports({
-      fetchRun: vi.fn(async () =>
-        runRow({ configSnapshot: { gradingEngine: { mode: "off" } } }),
-      ),
-    });
-    expect(await runJudgeSecondPass("run1", value)).toMatchObject({
-      noop: true,
-      reason: "mode_off",
-    });
-    expect(value.applyDerivation).not.toHaveBeenCalled();
-  });
+describe("stage evidence is independent of score rollout", () => {
+  test.each(["off", "shadow", undefined] as const)(
+    "refreshes stages without writing scores for %s",
+    async (mode) => {
+      vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "enforce");
+      const { value, applied } = ports({
+        fetchRun: vi.fn(async () => runRow({
+          configSnapshot: mode ? { gradingEngine: { mode } } : {},
+        })),
+      });
+      const result = await runJudgeSecondPass("run1", value);
+      expect(result).toMatchObject({ mode: mode ?? "off", noop: false, graded: 1 });
+      expect(applied[0]?.body.stageResults).toContainEqual(expect.objectContaining({
+        stage: "userValue", state: "failed", reason: "judgeFailed",
+      }));
+      for (const field of ["scores", "evaluationConfig", "result", "status", "passed"]) {
+        expect(applied[0]?.body).not.toHaveProperty(field);
+      }
+      expect(value.markFanout).toHaveBeenCalledWith({
+        runId: "run1", goalCompletionJobId: "job1",
+        outcomes: [{ iterationId: "iter1", outcome: "applied" }],
+      });
+    },
+  );
 
   test("the process environment cannot lower a stamped mode", async () => {
     vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "off");
@@ -224,6 +188,25 @@ describe("no-op modes settle fanout without grading", () => {
     const result = await runJudgeSecondPass("run1", value);
     expect(result).toMatchObject({ noop: false, graded: 1 });
     expect(value.applyDerivation).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("judge outcomes with score grading off", () => {
+  test.each([
+    ["pass", "scored", "passed", "judgeObserved"],
+    ["fail", "scored", "failed", "judgeFailed"],
+    ["partial", "scored", "failed", "judgePartial"],
+    [undefined, "error", "notMeasured", "evaluatorError"],
+  ])("%s/%s keeps the evidence verdict", async (verdict, status, state, reason) => {
+    vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "off");
+    const run = runRow({ configSnapshot: {} });
+    run.iterations[0]!.metadata = { judgeVerdict: { status, verdict } };
+    const { value, applied } = ports({ fetchRun: vi.fn(async () => run) });
+    await runJudgeSecondPass("run1", value);
+    expect(applied[0]?.body.stageResults).toContainEqual(expect.objectContaining({
+      stage: "userValue", state, reason,
+    }));
+    expect(applied[0]?.body).not.toHaveProperty("scores");
   });
 });
 
@@ -1216,9 +1199,9 @@ describe("the second pass keeps its contract with the run and the first pass", (
 
     const result = await runJudgeSecondPass("run1", value);
 
-    expect(result.reason).toBe("mode_off");
+    expect(result.mode).toBe("off");
     expect(result.metadataAttributionOutcomes).toEqual([]);
-    expect(result.outcomes).toEqual([]);
+    expect(result.outcomes).toEqual([{ iterationId: "iter1", outcome: "applied" }]);
   });
 
   test("a stampless legacy row still derives, through stageCase", async () => {
