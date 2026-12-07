@@ -102,7 +102,14 @@ export type WebClientTurnInput = {
    */
   connectorWaitMs?: number;
   connectorPollMs?: number;
+  /**
+   * The reply and its calls, as soon as the conversation is read and before
+   * the turn lets go of its browser, so nothing after it delays the reply.
+   */
+  onReply?: (reply: WebTurnReply) => void;
 };
+
+export type WebTurnReply = { replyText: string; toolCalls: WebToolCall[] };
 
 /**
  * One turn at a time per connector: the endpoint attributes each call to the
@@ -321,6 +328,15 @@ export async function runWebClientTurn(
       ...(input.replyTimeoutMs ? { replyTimeoutMs: input.replyTimeoutMs } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
     });
+    try {
+      input.onReply?.({ replyText: page.conversation.replyText, toolCalls: wireCalls(page.conversation.toolCalls) });
+    } catch (error) {
+      // The reply is still the turn's result, read again by the caller.
+      logger.warn("[web-clients] the reply could not be streamed as it was read", {
+        runtimeId: input.runtimeId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
     await closeAll();
     await report({ ok: true, webAccountId: account.webAccountId, account: page.account });
     return {
