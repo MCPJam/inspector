@@ -3,4 +3,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Stage analyzer 13: a failed tool call whose span records `invalidArguments` (the arguments broke the tool's input schema) fails the `call` stage with the new reason `invalidArguments` and failure category `arguments`, instead of failing `response` as a tool error. Such a call also makes `call` apply on a case that authored nothing about tools. `StageSpanLike` gains `invalidArguments`, and the reason has a label and a remedy.
+Stage analyzer 13: a failed tool call whose span records a non-empty `invalidArguments` (the arguments broke the tool's input schema) fails the `call` stage with the new reason `invalidArguments` and failure category `arguments`, instead of failing `response` as a tool error. An empty list means checked and clean, and the call stays a `response` failure. An authored argument mismatch is checked first and still gives `argumentMismatch`. Such a call also makes `call` apply on a case that authored nothing about tools. `StageSpanLike` gains `invalidArguments`, and the reason has a label and a remedy.
