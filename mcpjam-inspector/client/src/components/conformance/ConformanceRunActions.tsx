@@ -16,6 +16,7 @@ import {
   conformanceCiTarget,
   ConformanceRunInCi,
 } from "@/components/ci-cd/conformance-run-in-ci";
+import { useConformanceHostedOAuthLogin } from "@/components/ci-cd/use-conformance-hosted-oauth-login";
 import { ConformanceShareRunDialog } from "./share/ConformanceShareRunDialog";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
@@ -89,6 +90,8 @@ export function ConformanceRunShareButton({
  */
 export function SavedRunActions({
   runId,
+  projectId,
+  serverId,
   finished,
   serverName,
   settings,
@@ -98,6 +101,8 @@ export function SavedRunActions({
   protocolVersion,
 }: {
   runId: string;
+  projectId: string;
+  serverId: string | null;
   finished: boolean;
   serverName?: string;
   settings?: SavedRunServerSettings;
@@ -108,13 +113,18 @@ export function SavedRunActions({
   protocolVersion?: string;
 }) {
   const navigate = useAppNavigate();
-  const ciTarget = serverName
-    ? conformanceCiTarget(
-        settings?.servers?.[serverName],
-        suiteKinds,
-        protocolVersion,
-      )
-    : null;
+  const server = serverName ? settings?.servers?.[serverName] : undefined;
+  const hasSavedHostedOAuthLogin = useConformanceHostedOAuthLogin(
+    server,
+    projectId,
+    serverId,
+  );
+  const ciTarget = conformanceCiTarget(
+    server,
+    suiteKinds,
+    protocolVersion,
+    hasSavedHostedOAuthLogin,
+  );
   return (
     // Wraps when the header stacks it on a narrow window.
     <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">

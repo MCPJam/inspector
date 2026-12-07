@@ -77,6 +77,21 @@ describe("OAuth connection routes", () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
+  it("forwards login status without resolving an OAuth token", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({ hasSavedHostedOAuthLogin: true }),
+    );
+    const response = await post("/status", body);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ hasSavedHostedOAuthLogin: true });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://backend.test/web/oauth/connections/status",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer caller" }),
+      }),
+    );
+    expect(mocks.authorize).not.toHaveBeenCalled();
+  });
   it("authorizes only the selected account and forwards the capture generation", async () => {
     expect((await post("/profile")).status).toBe(200);
     expect(mocks.authorize.mock.calls[0][5]).toEqual({

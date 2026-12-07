@@ -56,6 +56,7 @@ import {
 } from "@/hooks/use-conformance-run";
 import { ConformanceRunHeader } from "./ConformanceRunHeader";
 import { conformanceCiTarget } from "@/components/ci-cd/conformance-run-in-ci";
+import { useConformanceHostedOAuthLogin } from "@/components/ci-cd/use-conformance-hosted-oauth-login";
 import { useConformanceRunCompleted } from "./use-conformance-run-completed";
 import {
   ConformanceRunButton,
@@ -471,6 +472,11 @@ export function ConformanceContent({
   };
   // The Overview of a started run shows the run's own header, not the tabs.
   const liveRun = hasStarted && view === "overview";
+  const hasSavedHostedOAuthLogin = useConformanceHostedOAuthLogin(
+    server,
+    persist?.projectId,
+    persist?.serverId,
+  );
 
   const tasksUpdateCheck = useTasksUpdateCheckEnabled();
 
@@ -537,6 +543,7 @@ export function ConformanceContent({
                     .filter(([, suite]) => !suite.notSelected)
                     .map(([kind]) => kind),
                   snapshot.resolvedProtocolVersion,
+                  hasSavedHostedOAuthLogin,
                 )
               : null
           }

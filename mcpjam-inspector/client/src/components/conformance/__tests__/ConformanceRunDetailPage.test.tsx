@@ -8,6 +8,19 @@ import {
   within,
 } from "@testing-library/react";
 import type { ConformanceRunListItem } from "../ConformanceHistory";
+import type { ServerWithName } from "@/hooks/use-app-state";
+
+const getHostedOAuthLoginStatus = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  HOSTED_MODE: true,
+}));
+
+vi.mock("@/lib/apis/web/oauth-connections", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apis/web/oauth-connections")>()),
+  getHostedOAuthLoginStatus,
+}));
 
 const { navigateMock, useArtifactQueryMock, fetchArtifactMock } = vi.hoisted(
   () => ({
@@ -123,6 +136,7 @@ function suiteHeader(suite: keyof typeof SUITE_COPY) {
 describe("ConformanceRunDetailPage", () => {
   beforeEach(() => {
     useArtifactQueryMock.mockReset();
+    getHostedOAuthLoginStatus.mockReset();
     fetchArtifactMock.mockReset();
     fetchArtifactMock.mockResolvedValue(reportBody([]));
   });
@@ -315,6 +329,45 @@ describe("ConformanceRunDetailPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run in CI/CD" }));
     expect(screen.getAllByText(/MCP_SERVER_TOKEN/).length).toBeGreaterThan(0);
     expect(screen.getByText(/--access-token/)).toBeTruthy();
+  });
+
+  it.each([
+    { hasLogin: false, shown: true },
+    { hasLogin: true, shown: false },
+    { hasLogin: new Error("status unavailable"), shown: false },
+  ])("gates a saved Auto server's CI button on login status: $hasLogin", async ({ hasLogin, shown }) => {
+    const status = Promise.withResolvers<boolean>();
+    getHostedOAuthLoginStatus.mockReturnValue(status.promise);
+    useArtifactQueryMock.mockReturnValue(run([report()]));
+    const autoServer: ServerWithName = {
+      name: "Weather",
+      config: { url: "https://mcp.example.com/mcp" },
+      authMethod: "auto",
+      useOAuth: true,
+      connectionStatus: "disconnected",
+      lastConnectionTime: new Date(0),
+      retryCount: 0,
+    };
+    render(
+      <ConformanceRunDetailPage
+        runId="run_1"
+        serverNames={new Map([["srv_1", "Weather"]])}
+        serverSettings={{
+          loaded: true,
+          save: vi.fn(),
+          servers: { Weather: autoServer },
+        }}
+      />,
+    );
+    const ciButton = () => screen.queryByRole("button", { name: "Run in CI/CD" });
+    expect(ciButton()).toBeNull();
+    expect(getHostedOAuthLoginStatus).toHaveBeenCalledWith("proj_1", "srv_1");
+    await act(async () => {
+      if (hasLogin instanceof Error) status.reject(hasLogin);
+      else status.resolve(hasLogin);
+    });
+    if (shown) expect(ciButton()).toBeVisible();
+    else expect(ciButton()).toBeNull();
   });
 
   it("opens the server's Settings from the run, and Back returns to it", async () => {

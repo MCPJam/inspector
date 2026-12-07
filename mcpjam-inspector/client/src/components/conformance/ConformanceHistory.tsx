@@ -473,6 +473,8 @@ export function ConformanceRunDetailPage({
         actions={
           <SavedRunActions
             runId={detail._id}
+            projectId={detail.projectId}
+            serverId={detail.serverId}
             finished={finished}
             serverName={savedServerName}
             settings={serverSettings}
