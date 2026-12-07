@@ -522,6 +522,59 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     }
   });
 
+  // The native harness broker's setup error: its code rides only on the typed
+  // evidence, never as the engine error's own code.
+  it("stops a hosted run on the native broker's typed spend-budget code", async () => {
+    const assistantTurnModule = await import("../../../utils/assistant-turn");
+    const runAssistantTurnSpy = vi
+      .spyOn(assistantTurnModule, "runAssistantTurn")
+      .mockImplementation(async (opts) => {
+        opts.onEngineError?.({
+          message:
+            "An owner or admin needs to raise this organization's budget to continue.",
+          rawText:
+            "An owner or admin needs to raise this organization's budget to continue.",
+          promptIndex: 0,
+          phase: "setup",
+          infra: { source: "platform_setup", code: "spend_budget_reached" },
+        });
+        const turn: RunAssistantTurnResult = {
+          messages: [{ role: "user", content: "Hello" }],
+          assistantMessages: [],
+          toolCalls: [],
+          toolResults: [],
+        };
+        return turn;
+      });
+    try {
+      const config = buildQuickRunConfig();
+      config.config.tests[0].model = "claude-haiku-4.5";
+      config.config.tests[0].provider = "anthropic";
+      config.config.tests[0].runs = 3;
+      let nextId = 0;
+      convexClient.action.mockImplementation(async (name) =>
+        name === "testSuites:startQuickRunIteration"
+          ? { iterationId: `iteration-${++nextId}` }
+          : { iterationId: "iteration" },
+      );
+      const result = await runEvalSuiteWithAiSdk({
+        ...config,
+        modelApiKeys: {},
+      });
+
+      expect(result?.quickRunIterationOutcomes).toHaveLength(3);
+      expect(result?.quickRunIterationOutcomes?.[0]).toMatchObject({
+        creditsExhausted: true,
+        creditRecovery: { action: "raise_budget", actor: "owner_or_admin" },
+      });
+      expect(
+        result?.quickRunIterationOutcomes?.slice(1).map((outcome) => outcome.skipped),
+      ).toEqual([true, true]);
+    } finally {
+      runAssistantTurnSpy.mockRestore();
+    }
+  });
+
   // A sandbox setup error keeps its code on `evidence`, under the Error the
   // refusal reader reads only the message of.
   it("stops a hosted run on a setup error's spend-budget code", async () => {

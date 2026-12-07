@@ -8134,14 +8134,16 @@ const runHostedIterationWithBrowser = async (
   // vendor's own words) never stop the run as if MCPJam's had run out. The
   // engine's spend-limit code goes in too: a harness broker's spend-cap
   // sentence names no code, so without it a terminal cap let the remaining
-  // trials run. Only a spend-limit code: a gateway throttle's
-  // `mcpjam_rate_limit` is retryable and must not skip the rest.
+  // trials run. A native harness setup error carries its code only on the
+  // typed evidence (`infra.code`). Only a spend-limit code: a gateway
+  // throttle's `mcpjam_rate_limit` is retryable and must not skip the rest.
+  const spendLimitCode = [result.errorCode, result.errorInfra?.code].find(
+    (code): code is string => code !== undefined && isSpendLimitCode(code),
+  );
   const creditRefusal = {
     message: iterationError,
     details: iterationErrorDetails,
-    ...(result.errorCode && isSpendLimitCode(result.errorCode)
-      ? { code: result.errorCode }
-      : {}),
+    ...(spendLimitCode ? { code: spendLimitCode } : {}),
   };
   const stopRefusal =
     modelSource !== "external-account"
