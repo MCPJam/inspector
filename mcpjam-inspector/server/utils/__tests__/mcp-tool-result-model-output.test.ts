@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ModelMessage } from "ai";
+import { convertToModelMessages, type ModelMessage } from "ai";
+import { createContextCompactionRecord } from "@mcpjam/sdk/internal/context-compaction";
 import {
   createLinkedResourceServerIdResolver,
   convertToMcpjamModelMessages,
@@ -904,6 +905,53 @@ describe("mapMcpImageToolOutputs", () => {
     expect(JSON.stringify(mapped)).not.toContain("aGVsbG8=");
     expect(resolveLinkedResourceServerId).not.toHaveBeenCalled();
     expect(readLinkedResource).not.toHaveBeenCalled();
+  });
+
+  it("preserves a leading step-start and digest when restoring compaction metadata", async () => {
+    const uiMessages = [
+      {
+        id: "assistant-1",
+        role: "assistant",
+        parts: [
+          { type: "step-start" },
+          { type: "text", text: "A response" },
+        ],
+      },
+    ];
+    const baseline = (await convertToModelMessages(uiMessages as any)) as ModelMessage[];
+    const record = await createContextCompactionRecord(
+      baseline,
+      "Saved context",
+      baseline.length,
+    );
+    const converted = await convertToMcpjamModelMessages(
+      [
+        {
+          ...uiMessages[0],
+          metadata: { mcpjam: { compaction: record } },
+        },
+      ] as any,
+    );
+    const stripProviderOptions = (messages: ModelMessage[]) =>
+      messages.map(({ role, content }) => ({
+        role,
+        content: Array.isArray(content)
+          ? content.map((part) =>
+              Object.fromEntries(
+                Object.entries(part).filter(([key]) => key !== "providerOptions"),
+              ),
+            )
+          : content,
+      }));
+
+    expect(stripProviderOptions(converted)).toEqual(stripProviderOptions(baseline));
+    await expect(
+      createContextCompactionRecord(converted, "Saved context", converted.length),
+    ).resolves.toMatchObject({ digest: record.digest });
+    expect(converted).toHaveLength(baseline.length);
+    expect(converted[0]?.content).toMatchObject([
+      { providerOptions: { mcpjam: { compaction: record } } },
+    ]);
   });
 
   it("restores direct MCP image output after UI-message conversion", async () => {
