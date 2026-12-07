@@ -58,7 +58,7 @@ describe("the web client recorder", () => {
     ]);
   });
 
-  it("keeps an oversized frame's id, method and ledger entry id", () => {
+  it("keeps an oversized frame's id, method, tool name and ledger entry id", () => {
     const events = published();
     createWebClientRecorder().frame({
       connector,
@@ -77,6 +77,7 @@ describe("the web client recorder", () => {
       _truncated: true,
       limitBytes: 1024 * 1024,
       method: "tools/call",
+      params: { _truncated: true, name: "draw" },
       jsonrpc: "2.0",
       id: 9,
     });
@@ -120,6 +121,7 @@ describe("the web client recorder", () => {
       limitBytes: 1024 * 1024,
       jsonrpc: "2.0",
       id: 5,
+      result: { _truncated: true },
     });
   });
 });
