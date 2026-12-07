@@ -26,6 +26,7 @@ import type { PageDriver } from "./page-driver.js";
 import {
   RealUiError,
   answerRunApproval,
+  captureSafeOn,
   commonBlocker,
   needsSignIn,
   pageChanged,
@@ -126,6 +127,15 @@ export const chatgptWebPageModule: RealUiPageModule = {
       email: text(user.email),
       workspace: text(record(current.account).name) ?? text(record(current.account).planType),
     };
+  },
+
+  async captureSafe(driver) {
+    return captureSafeOn(driver, {
+      origin: ORIGIN,
+      newChatPaths: ["/"],
+      chatPath: CHAT_PATH,
+      blocker: (page) => this.blocker(page),
+    });
   },
 
   async blocker(driver) {
