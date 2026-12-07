@@ -863,7 +863,10 @@ describe("OAuthConformanceTest", () => {
 
         return jsonResponse({
           access_token: "access-token",
-          refresh_token: "refresh-token",
+          // A public client's refresh gets a new refresh token (rotation).
+          refresh_token: body.includes("grant_type=refresh_token")
+            ? "refresh-token-2"
+            : "refresh-token",
           token_type: "Bearer",
           expires_in: 3600,
         });
@@ -917,7 +920,9 @@ describe("OAuthConformanceTest", () => {
     expect(invalidClient?.skipReason).toBe(
       checkStatus === "skipped" ? "could-not-run" : undefined,
     );
-    expect(tokenBodies).toHaveLength(3);
+    // Sign-in, invalid client, invalid redirect, and the rotation refresh.
+    expect(tokenBodies).toHaveLength(4);
+    expect(statuses.oauth_refresh_token_rotation).toBe("passed");
     expect(statuses.oauth_dcr_http_redirect_uri).toBe("passed");
     expect(statuses.oauth_invalid_client).toBe(checkStatus);
     expect(statuses.oauth_invalid_authorize_redirect).toBe("passed");
