@@ -666,6 +666,28 @@ describe("claude.ai", () => {
       });
     });
 
+    it("never clicks Add on a form with no Name field, so nothing lands under claude.ai's name", async () => {
+      const ADD = 'role=dialog >> role=button[name="Add"s]';
+      const NAME = /textbox\[name="Name"s\]|placeholder="Name"/;
+      // The split form, whose second step draws no Name field.
+      const split = claudeConnectors([], () => "Add custom connector Step 1 of 2. Server URL.", { layout: "split" });
+      const readSplit = split.readText.bind(split);
+      split.readText = async (selector) => (NAME.test(selector) ? undefined : readSplit(selector));
+      // A one-step form: Add straight away, and no Name field.
+      const oneStep = claudeConnectors([], () => ADD_FORM);
+      const readOneStep = oneStep.readText.bind(oneStep);
+      oneStep.readText = async (selector) => {
+        if (NAME.test(selector) || selector.endsWith('role=button[name="Continue"s]')) return undefined;
+        return selector === ADD ? "Add" : readOneStep(selector);
+      };
+      for (const driver of [split, oneStep]) {
+        await expect(claudeWebPageModule.ensureConnector(driver, connector, ctx)).rejects.toMatchObject({
+          failure: { kind: "page_changed", step: "connector", message: expect.stringContaining("no Name field") },
+        });
+        expect(driver.click).not.toHaveBeenCalledWith(ADD);
+      }
+    });
+
     it("stops as needs_sign_in when adding or connecting hands the account to a person", async () => {
       for (const [handoffAt, steps] of [["continue", 2], ["continue", 1], ["connect", 1]] as const) {
         for (const handoff of ["consent", "password"] as const) {

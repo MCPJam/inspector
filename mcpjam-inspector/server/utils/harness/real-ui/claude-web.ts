@@ -223,14 +223,20 @@ async function addConnector(
   // Name and URL on one step, or the URL first and the name (prefilled from
   // the server) on the next: the name is set wherever the form asks for it,
   // since the turn finds its connector by name.
-  await fillPresent(driver, dialog, NAME_FIELDS, connector.name);
+  let named = await fillPresent(driver, dialog, NAME_FIELDS, connector.name);
   if (!(await fillPresent(driver, dialog, URL_FIELDS, connector.url))) {
     throw pageChanged("connector", "claude.ai's add connector form has no server URL field.");
   }
+  // Added under any other name, the connector is one MCPJam can neither find
+  // nor remove, so a Free seat would stay at its plan's limit.
+  const unnamed = () =>
+    pageChanged("connector", "claude.ai's add connector form has no Name field, so MCPJam didn't add the connector.");
   const next = await firstPresent(driver, dialog, [exact("button", "Continue"), exact("button", "Add")]);
   if (!next) throw pageChanged("connector", "claude.ai's add connector form has no Continue or Add button.");
+  const addsNow = next.endsWith(exact("button", "Add"));
+  if (addsNow && !named) throw unnamed();
   await driver.click(next);
-  if (next.endsWith(exact("button", "Add"))) {
+  if (addsNow) {
     await waitDialogClosed(driver, dialog, ctx);
     return;
   }
@@ -247,11 +253,12 @@ async function addConnector(
     "the connector's second step",
   );
   if (!secondStep) return;
-  await fillPresent(driver, dialog, NAME_FIELDS, connector.name);
+  named = (await fillPresent(driver, dialog, NAME_FIELDS, connector.name)) || named;
   if ((await driver.readText(`${dialog} >> ${exact("button", "Add")}`)) === undefined) {
     // No Add without authorization: someone has to approve MCPJam's sign-in.
     throw needsSignIn("consent", "connector", "Adding the connector needs someone to approve access.");
   }
+  if (!named) throw unnamed();
   await driver.click(`${dialog} >> ${exact("button", "Add")}`);
   await waitDialogClosed(driver, dialog, ctx);
 }
