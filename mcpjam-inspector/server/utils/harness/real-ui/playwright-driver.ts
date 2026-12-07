@@ -293,6 +293,10 @@ export async function createPlaywrightDriver(
       stayOnSites();
       return page.locator("body").ariaSnapshot({ mode: "ai", timeout: ACTION_TIMEOUT_MS });
     },
+    async pressRef(ref, key) {
+      stayOnSites();
+      await locateRef(ref).press(key, { timeout: ACTION_TIMEOUT_MS });
+    },
     async fillRef(ref, text) {
       stayOnSites();
       await locateRef(ref).fill(text, { timeout: ACTION_TIMEOUT_MS });

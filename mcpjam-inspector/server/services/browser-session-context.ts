@@ -267,6 +267,8 @@ export interface WidgetStepOutcome {
   widgetToolCalls?: WidgetToolCall[];
   /** For the step's trace, never its verdict: a click the app made no tool call for, or a call still running when the step stopped waiting. */
   traceNote?: string;
+  /** The step can't run where the App is drawn (a CSS locator on a vendor's page): the case's or the browser's failure, not the App's. */
+  code?: "unsupported_on_vendor_page";
 }
 
 export interface CreateBrowserSessionContextParams {
