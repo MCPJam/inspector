@@ -13,19 +13,15 @@
  * the header text without decoding it refuses the call with `-32020`.
  *
  * Accepting the encoded value only shows decoding if the server compares the
- * header at all, so the check first sends a control: the same call with a
- * plain header value that does not match the body. Comparing and answering a
- * mismatch with 400 and `-32020` are two separate rules, and this check grades
- * neither: `modern-param-header-mismatch` does. So any refusal of the control
- * (a JSON-RPC error with any code, or a bare 400) is enough to send the
- * encoded value. A server that accepts the control does not compare, so there
- * is no decoding to judge and the check does not apply. The control runs the
- * tool on a server that does not compare, as the encoded call would.
- *
- * The body is the same in both calls, so a refusal of the encoded call only
- * shows a decoding failure when the server names the header: `-32020`. Any
- * other error may come from the body (the tool's own `-32602`), so it can't be
- * judged.
+ * header at all. That is S123's rule (`modern-param-header-mismatch`: refuse
+ * a header that does not match the body with 400 and `-32020`), so this check
+ * first runs S123 on the same tool call, with S123's own code. Only when S123
+ * passes is the encoded value sent: the server then provably compares, and a
+ * `-32020` on the encoded call can only mean it compared the raw text. When
+ * S123 fails, the check does not apply (S123 already grades that, so no
+ * point is lost twice); when S123 could not run, neither can this check.
+ * S123's call runs the tool on a server that does not compare, as the encoded
+ * call would.
  *
  * The headers come from the schema the run listed once. A server that adds a
  * parameter header to that tool between the listing and this call would
@@ -41,6 +37,7 @@ import {
   type XMcpHeaderDeclaration,
 } from "../../mcp-client-manager/mcp-header-mirror.js";
 import type { MCPCheckResult } from "../types.js";
+import { runParamHeaderMismatchCheck } from "./param-header-mismatch.js";
 import {
   answeredInFrontOfServer,
   inFrontOfServerMessage,
@@ -58,12 +55,6 @@ import {
 type CheckMetadata = Parameters<typeof passedResult>[0];
 
 const HEADER_MISMATCH_CODE = -32020;
-
-/**
- * The control's header value: plain ASCII, so it never needs Base64, and so
- * never equal to a value that does.
- */
-export const MISMATCHED_VALUE = "mcpjam-mismatch";
 
 export interface ParamHeaderToolCall {
   toolName: string;
@@ -153,6 +144,8 @@ export async function runParamHeaderBase64Check(
       fixture: ParamHeaderToolCall,
       paramHeaders: Record<string, string>
     ) => Promise<RawHttpResult>;
+    /** S123's metadata, for the result it grades first. */
+    mismatchCheck: CheckMetadata;
   }
 ): Promise<MCPCheckResult> {
   if (deps.fixtures.length === 0) {
@@ -178,43 +171,32 @@ export async function runParamHeaderBase64Check(
   }
 
   const toolName = probe.fixture.toolName;
-  const control = await deps.send(probe.fixture, {
-    ...probe.paramHeaders,
-    [probe.header]: MISMATCHED_VALUE,
-  });
-  const controlError = jsonRpcError(control);
-  const controlDetails = {
-    sent: MISMATCHED_VALUE,
-    httpStatus: control.status,
-    jsonRpcCode: controlError?.code,
+  const mismatch = await runParamHeaderMismatchCheck(
+    deps.mismatchCheck,
+    startedAt,
+    { ...deps, fixtures: [probe.fixture] }
+  );
+  const mismatchDetails = {
+    status: mismatch.status === "skipped" ? mismatch.skipReason : mismatch.status,
+    sent: mismatch.details?.sent,
+    httpStatus: mismatch.details?.httpStatus,
+    jsonRpcCode: mismatch.details?.jsonRpcCode,
   };
-  const controlFacts = {
+  const mismatchFacts = {
     probedTool: toolName,
     header: probe.header,
-    control: controlDetails,
+    mismatch: mismatchDetails,
   };
-  // A bare 400 is the status a mismatch gets, so the server refused the
-  // control itself and only left out the error object.
-  if (answeredInFrontOfServer(control, 400)) {
-    return couldNotRunResult(
-      meta,
-      inFrontOfServerMessage(`tools/call ${toolName}`, control),
-      controlFacts
-    );
+  if (mismatch.status === "skipped") {
+    // S123 could not send or judge its call (a gateway, a timeout), so the
+    // comparison this check needs is unknown too.
+    return { ...mismatch, ...meta, details: mismatchFacts };
   }
-  const sentControl = `MCPJam first sent tools/call ${toolName} with ${probe.header}: ${MISMATCHED_VALUE}, which does not match arguments.${probe.argument}`;
-  if (!controlError && jsonRpcResult(control) !== undefined) {
+  if (mismatch.status !== "passed") {
     return notApplicableResult(
       meta,
-      `${sentControl}, and the server accepted it, so it does not compare this header with the body. With no comparison there is no Base64 decoding to check, so the encoded value was not sent. Mcp-Param Header Mismatch grades the comparison.`,
-      controlFacts
-    );
-  }
-  if (!controlError && control.status !== 400) {
-    return couldNotRunResult(
-      meta,
-      `${sentControl}, and the server answered HTTP ${control.status} with no JSON-RPC result or error, so whether it compares the header is unknown.`,
-      controlFacts
+      `${deps.mismatchCheck.title} did not pass on tools/call ${toolName}: ${mismatch.error?.message ?? "it failed."} This check runs only on a server that refuses a mismatched header with HTTP 400 and -32020, since only then is it clear that the server compares the header with the body, so the encoded value was not sent. ${deps.mismatchCheck.title} grades the refusal.`,
+      mismatchFacts
     );
   }
 
@@ -225,7 +207,7 @@ export async function runParamHeaderBase64Check(
     sent: probe.sent,
     decoded: probe.decoded,
     httpStatus: result.status,
-    control: controlDetails,
+    mismatch: mismatchDetails,
   };
   if (answeredInFrontOfServer(result)) {
     return couldNotRunResult(

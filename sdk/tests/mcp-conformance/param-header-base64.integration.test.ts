@@ -17,7 +17,6 @@ import {
   type MCPCheckId,
   type MCPCheckResult,
 } from "../../src/mcp-conformance/index.js";
-import { MISMATCHED_VALUE } from "../../src/mcp-conformance/checks/param-header-base64.js";
 import {
   REGION_TOOL,
   regionServerFetch,
@@ -31,6 +30,8 @@ import {
 import { checkRef } from "../../src/server-features/check-map/index.js";
 
 const ID: MCPCheckId = "modern-param-header-base64-decoded";
+/** The header value S123 sends instead of a string argument's. */
+const MISMATCHED_VALUE = "mcpjam-mismatch";
 /** "ñ" as a client sends it: UTF-8, then Base64, inside the marker. */
 const ENCODED_N = "=?base64?w7E=?=";
 
@@ -47,9 +48,9 @@ async function run(options: {
   callGateway?: number;
   /** The encoded tool call answers this JSON body with HTTP 200. */
   callBody?: (id: unknown) => unknown;
-  /** The control call answers this status and JSON body instead of the server. */
+  /** S123's mismatched call answers this status and JSON body instead of the server. */
   control?: { status: number; body: (id: unknown) => unknown };
-  /** The control call answers this status with an HTML page (a gateway). */
+  /** S123's mismatched call answers this status with an HTML page (a gateway). */
   controlGateway?: number;
   /** server/discover answers with this result instead of the server's. */
   discoverResult?: Record<string, unknown>;
@@ -141,7 +142,12 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
       header: "Mcp-Param-Region",
       sent: ENCODED_N,
       decoded: "ñ",
-      control: { sent: MISMATCHED_VALUE, httpStatus: 400, jsonRpcCode: -32020 },
+      mismatch: {
+        status: "passed",
+        sent: MISMATCHED_VALUE,
+        httpStatus: 400,
+        jsonRpcCode: -32020,
+      },
     });
   });
 
@@ -170,7 +176,7 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
     ]);
   });
 
-  it("is not applicable when the server accepts a mismatched header: it does not compare, so there is no decoding to judge", async () => {
+  it("is not applicable when S123 fails because the server accepts a mismatched header: it does not compare", async () => {
     const { check, log } = await run({
       control: {
         status: 200,
@@ -184,20 +190,20 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
     });
     expect(verdict(check)).toBe("not-applicable");
     expect(check.error?.message).toContain(
-      `with Mcp-Param-Region: ${MISMATCHED_VALUE}, which does not match arguments.region, and the server accepted it`
+      `Mcp-Param Header Mismatch did not pass on tools/call ${REGION_TOOL}`
     );
-    expect(check.error?.message).toContain("Mcp-Param Header Mismatch");
+    expect(check.error?.message).toContain("so the tool ran");
+    expect(check.details?.mismatch).toMatchObject({ status: "failed", httpStatus: 200 });
     // The encoded value is never sent.
     expect(calls(log)).toEqual(["tools/call (scripted control)"]);
   });
 
   it.each([
     [400, -32602],
-    [200, -32602],
-    [400, -32600],
+    [200, -32020],
     [200, -32603],
   ])(
-    "goes on to the encoded value when the control is refused with HTTP %i and %i: -32020 is Mcp-Param Header Mismatch's to grade",
+    "is not applicable when S123 fails because the server answers the mismatch with HTTP %i and %i: S123 grades that, so no point is lost twice",
     async (status, code) => {
       const { check, log } = await run({
         control: {
@@ -210,100 +216,49 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
         },
         toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
       });
-      expect(check.status).toBe("passed");
-      expect(check.details?.control).toMatchObject({ httpStatus: status, jsonRpcCode: code });
-      expect(calls(log)).toEqual([
-        "tools/call (scripted control)",
-        `tools/call Mcp-Param-Region=${ENCODED_N}`,
-      ]);
+      expect(verdict(check)).toBe("not-applicable");
+      expect(check.error?.message).toContain(`refused it with HTTP ${status} and ${code}`);
+      expect(check.details?.mismatch).toMatchObject({
+        status: "failed",
+        httpStatus: status,
+        jsonRpcCode: code,
+      });
+      expect(calls(log)).toEqual(["tools/call (scripted control)"]);
     }
   );
 
-  it("fails when the control is refused with another code but the encoded value gets -32020", async () => {
-    const { check } = await run({
-      control: {
-        status: 400,
-        body: (id) => ({
-          jsonrpc: "2.0",
-          id,
-          error: { code: -32602, message: "bad header" },
-        }),
-      },
-      callBody: (id) => ({
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32020, message: "Header mismatch" },
-      }),
-      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
-    });
-    expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain("-32020 (Header mismatch)");
-  });
-
-  it("could not run when both calls get the same other error: it may come from the body, not the header", async () => {
-    const refuse = (id: unknown) => ({
-      jsonrpc: "2.0",
-      id,
-      error: { code: -32602, message: "region is not supported" },
-    });
-    const { check, log } = await run({
-      control: { status: 200, body: refuse },
-      callBody: refuse,
-      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
-    });
-    expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain("JSON-RPC error -32602");
-    expect(calls(log)).toEqual(["tools/call (scripted control)", "tools/call (scripted)"]);
-  });
-
-  it("goes on to the encoded value when the control gets a bare 400: the server refused it", async () => {
+  it("is not applicable when S123 fails on a bare 400 with no -32020", async () => {
     const { check, log } = await run({
       controlGateway: 400,
       toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
     });
-    expect(check.status).toBe("passed");
-    expect(calls(log)).toEqual([
-      "tools/call (control gateway)",
-      `tools/call Mcp-Param-Region=${ENCODED_N}`,
-    ]);
-  });
-
-  it("could not run when the control gets a 200 with no JSON-RPC answer", async () => {
-    const { check, log } = await run({
-      controlGateway: 200,
-      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
-    });
-    expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain("no JSON-RPC result or error");
+    expect(verdict(check)).toBe("not-applicable");
     expect(calls(log)).toEqual(["tools/call (control gateway)"]);
   });
 
-  it("could not run when something in front of the server answers the control", async () => {
+  it("could not run when S123 could not run: something in front of the server answered it", async () => {
     const { check, log } = await run({
       controlGateway: 502,
       toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
     });
+    expect(check.id).toBe(ID);
     expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toContain("HTTP 502");
+    expect(check.details?.mismatch).toMatchObject({ status: "could-not-run" });
     expect(calls(log)).toEqual(["tools/call (control gateway)"]);
   });
 
-  it("goes on to the encoded value after a -32020 control, whatever its HTTP status: the status is Mcp-Param Header Mismatch's to grade", async () => {
+  it("runs S123 on the same tool call it encodes, then sends the encoded value", async () => {
     const { check, log } = await run({
-      control: {
-        status: 200,
-        body: (id) => ({
-          jsonrpc: "2.0",
-          id,
-          error: { code: -32020, message: "mismatch" },
-        }),
-      },
-      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+      toolCalls: [
+        { toolName: REGION_TOOL, arguments: { region: "us-west1" } },
+        { toolName: REGION_TOOL, arguments: { region: " ñ" } },
+      ],
     });
     expect(check.status).toBe("passed");
     expect(calls(log)).toEqual([
-      "tools/call (scripted control)",
-      `tools/call Mcp-Param-Region=${ENCODED_N}`,
+      `tools/call Mcp-Param-Region=${MISMATCHED_VALUE}`,
+      "tools/call Mcp-Param-Region==?base64?IMOx?=",
     ]);
   });
 

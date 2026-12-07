@@ -3113,6 +3113,8 @@ async function runModernCheck(
             name: fixture.toolName,
             paramHeaders,
           }),
+        // S120 runs S123 first, on the same tool call.
+        mismatchCheck: MODERN_CHECK_METADATA["modern-param-header-mismatch"],
       });
     }
     case "modern-missing-method-header-rejected":
