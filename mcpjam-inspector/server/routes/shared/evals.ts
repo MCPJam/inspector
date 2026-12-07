@@ -1440,6 +1440,10 @@ export function resolveServerIdsOrThrow(
   return resolved;
 }
 
+function sourceKey(source: CaseCreateSource | undefined): string {
+  return source === undefined ? "" : JSON.stringify(normalizeForComparison(source));
+}
+
 function normalizeForComparison(obj: any): any {
   if (obj === null || obj === undefined) return null;
   if (typeof obj !== "object") return obj;
@@ -2054,7 +2058,19 @@ export async function authorEvalSuite(args: {
   for (const test of tests) {
     const authoringSteps = resolveAuthoringSteps(test);
     const key = buildUpsertCaseKey(test);
-    if (!testCaseMap.has(key)) {
+    const merged = testCaseMap.get(key);
+    // Tests that share a key merge into one case, which keeps one source. A
+    // different source (one omitted included) would drop the session's save
+    // check, so it is refused before anything is written.
+    if (merged && sourceKey(merged.source) !== sourceKey(test.source)) {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        `Tests titled "${test.title}" have the same steps but different sources, so they can't be saved as one case. Give them the same source, or different titles.`,
+        { title: test.title },
+      );
+    }
+    if (!merged) {
       testCaseMap.set(key, {
         title: test.title,
         query: test.query,
