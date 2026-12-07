@@ -32,6 +32,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   "prompt-embedded-resource-mime-type": ["prompts.message-content"],
   "prompt-embedded-resource-text-or-blob": ["prompts.message-content"],
   "prompt-image-data-base64": ["prompts.message-content"],
+  "prompt-image-mime-type-valid": ["prompts.message-content"],
   "resources-list": ["resources.list"],
   "resource-uri-valid": ["resources.list"],
   "resource-custom-uri-scheme-rfc3986": ["resources.uri-schemes"],
