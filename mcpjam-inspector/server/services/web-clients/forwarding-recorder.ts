@@ -59,6 +59,11 @@ export function webClientScope(connectorId: string, turnId?: string): string {
     : `web-client:outside-turn:${connectorTag(connectorId)}`;
 }
 
+/** Any web client scope: a turn's or a connector's calls outside a turn. */
+export function isWebClientScope(scopeId: string): boolean {
+  return scopeId.startsWith("web-client:");
+}
+
 const FRAME_LIMIT_BYTES = 1024 * 1024;
 const MAX_IDENTITIES = 500;
 
