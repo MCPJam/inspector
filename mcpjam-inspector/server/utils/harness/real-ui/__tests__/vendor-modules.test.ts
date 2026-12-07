@@ -66,7 +66,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type ConnectorRow = { name: string; url: string; connected: boolean };
+/** `unreachable`: claude.ai shows it "Can't connect" (its server didn't answer). */
+type ConnectorRow = { name: string; url: string; connected: boolean; unreachable?: boolean };
 
 const PANE = ".dframe-pane-primary";
 const CONNECT = `${PANE} >> role=button[name="Connect"s] >> nth=-1`;
@@ -150,7 +151,9 @@ function claudeConnectors(
         case `${PANE} >> text="Connected"`:
           return open?.connected ? "Connected" : undefined;
         case `${PANE} >> text="Not connected"`:
-          return open && !open.connected ? "Not connected" : undefined;
+          return open && !open.connected && !open.unreachable ? "Not connected" : undefined;
+        case `${PANE} >> text=/^Can.t connect$/`:
+          return open?.unreachable ? "Can’t connect" : undefined;
         case "role=dialog":
           return dialogShown();
         case 'input[type="password"]':
@@ -364,6 +367,45 @@ describe("claude.ai", () => {
     });
   });
 
+  it("switches the connector on inside the Plugins menu's Connectors submenu", async () => {
+    const name = "MCPJam fixture 0a1b2c3d";
+    const toggle = `role=menuitemcheckbox[name="${name}"]`;
+    const connectors = "role=menuitem[name=/^Connectors/]";
+    let nestedOpen = false;
+    let checked = false;
+    const driver = {
+      ...cannedDriver({ url: "https://claude.ai/new" }),
+      press: vi.fn(async (_key: string, selector?: string) => {
+        if (selector === connectors) nestedOpen = true;
+      }),
+      click: vi.fn(async (selector: string) => {
+        if (selector === toggle) checked = true;
+      }),
+      async readText(selector: string) {
+        if (selector === connectors) return "Connectors";
+        if (selector === toggle) return nestedOpen ? name : undefined;
+        if (selector === `${toggle}[checked=true]`) return checked ? name : undefined;
+        return undefined;
+      },
+    };
+    await claudeWebPageModule.enableConnector(driver, name, { timeoutMs: 1_000 });
+    expect(driver.press).toHaveBeenCalledWith("ArrowRight", connectors);
+    expect(driver.click).toHaveBeenCalledWith(toggle);
+    expect(driver.press.mock.calls.filter(([key]) => key === "Escape")).toHaveLength(3);
+  });
+
+  it("stops at a human check that shows up instead of the chat menu, as the account's sign-in", async () => {
+    const driver = cannedDriver({
+      url: "https://claude.ai/new",
+      texts: { 'iframe[src*="challenges.cloudflare.com"]': "" },
+    });
+    await expect(
+      claudeWebPageModule.enableConnector(driver, "MCPJam fixture 0a1b2c3d", { timeoutMs: 1_000 }),
+    ).rejects.toMatchObject({
+      failure: { kind: "needs_sign_in", reason: "human_check", step: "enable_connector" },
+    });
+  });
+
   it("answers Always allow in the approval dialog that names the run's connector", async () => {
     const dialog = ':is(dialog, [role="dialog"], [role="alertdialog"]):has-text("MCPJam orders 1a2b3c4d")';
     const driver = cannedDriver({
@@ -432,15 +474,15 @@ describe("claude.ai", () => {
     const streaming = cannedDriver({
       url: "https://claude.ai/chat/x",
       texts: {
-        '.dframe-pane-primary [data-is-streaming="true"]': "...",
-        ".dframe-pane-primary [data-is-streaming]": "...",
+        '[data-is-streaming="true"]': "...",
+        "[data-is-streaming]": "...",
         '[data-testid="chat-input"]': "",
       },
     });
     expect((await claudeWebPageModule.replySignals(streaming)).finished).toBe(false);
     const done = cannedDriver({
       url: "https://claude.ai/chat/x",
-      texts: { ".dframe-pane-primary [data-is-streaming]": "Hi", '[data-testid="chat-input"]': "" },
+      texts: { "[data-is-streaming]": "Hi", '[data-testid="chat-input"]': "" },
     });
     expect(await claudeWebPageModule.replySignals(done)).toEqual({
       finished: true,
@@ -540,6 +582,13 @@ describe("claude.ai", () => {
       await claudeWebPageModule.ensureConnector(driver, connector, { timeoutMs: 1_500 });
       expect(rows).toEqual([{ ...connector, connected: true }]);
       expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("Add"));
+    });
+
+    it("replaces its own connector that claude.ai shows as unable to connect", async () => {
+      const rows: ConnectorRow[] = [{ ...connector, connected: false, unreachable: true }];
+      const driver = claudeConnectors(rows, () => ADD_FORM);
+      await claudeWebPageModule.ensureConnector(driver, connector, ctx);
+      expect(rows).toEqual([{ ...connector, connected: true }]);
     });
 
     it("connects a connector claude.ai added as not connected", async () => {
