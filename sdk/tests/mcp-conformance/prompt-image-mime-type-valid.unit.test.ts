@@ -110,7 +110,11 @@ describe("isMediaType", () => {
     "image/x-custom",
     "image/png;foo=bar",
     'image/png; name="a b"',
-  ])("accepts %s", (value) => {
+    // RFC 9110 allows an empty parameter after a `;`.
+    "image/png;",
+    "image/png; ",
+    "image/png;;foo=bar",
+  ])("accepts %j", (value) => {
     expect(isMediaType(value)).toBe(true);
   });
 
@@ -125,8 +129,8 @@ describe("isMediaType", () => {
     "image/png/extra",
     "image /png",
     "image/p ng",
-    "image/png;",
     "image/png; foo",
+    "image/png; foo=",
     "ímage/png",
     "image/.png",
   ])("rejects %j", (value) => {
@@ -136,6 +140,13 @@ describe("isMediaType", () => {
   it("rejects a name longer than 127 characters", () => {
     expect(isMediaType(`image/${"a".repeat(127)}`)).toBe(true);
     expect(isMediaType(`image/${"a".repeat(128)}`)).toBe(false);
+  });
+
+  it("rejects a long run of empty parameters and spaces quickly", () => {
+    const value = `image/png${"; ".repeat(50_000)}!`;
+    const startedAt = Date.now();
+    expect(isMediaType(value)).toBe(false);
+    expect(Date.now() - startedAt).toBeLessThan(1000);
   });
 
   it("rejects non-strings", () => {

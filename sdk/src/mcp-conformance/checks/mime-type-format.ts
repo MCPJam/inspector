@@ -7,9 +7,14 @@
 const RESTRICTED_NAME = "[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}";
 const TOKEN = "[!#$%&'*+.^_`|~0-9A-Za-z-]+";
 const QUOTED_STRING = '"(?:[^"\\\\\\r\\n]|\\\\.)*"';
-const PARAMETER = `[ \\t]*;[ \\t]*${TOKEN}=(?:${TOKEN}|${QUOTED_STRING})`;
+const PARAMETER = `${TOKEN}=(?:${TOKEN}|${QUOTED_STRING})`;
+// RFC 9110 section 5.6.6: `*( OWS ";" OWS [ parameter ] )`, so an empty
+// parameter (`image/png;`, `image/png; `) is valid. Spaces after a `;` belong
+// to a parameter or the end; spaces before the next `;` belong to it, so the
+// regex never has two ways to match the same spaces.
+const PARAMETERS = `(?:[ \\t]*;(?:[ \\t]*(?:${PARAMETER}|$))?)*`;
 const MEDIA_TYPE = new RegExp(
-  `^${RESTRICTED_NAME}/${RESTRICTED_NAME}(?:${PARAMETER})*$`,
+  `^${RESTRICTED_NAME}/${RESTRICTED_NAME}${PARAMETERS}$`,
 );
 
 /** Whether a value is a syntactically valid MIME type (RFC 6838, RFC 9110). */
