@@ -121,6 +121,8 @@ export interface OpenAIPackageManifest {
   location: OpenAIManifestLocation;
   /** The parsed document, or `undefined` when it was not valid JSON. */
   raw?: Record<string, unknown>;
+  /** Effective listing manifest when the package uses a Codex overlay. */
+  resolvedManifest?: Record<string, unknown>;
   name?: string;
   version?: string;
   description?: string;

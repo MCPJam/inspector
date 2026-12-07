@@ -12,11 +12,12 @@ export function openAIPackageSubmissionAnswers(
   evidence: OpenAIPluginPackageEvidence | undefined,
   savedAnswers: readonly DirectoryAnswer[] = []
 ): DirectoryAnswer[] {
-  const manifest = evidence?.manifest?.raw;
+  const packageManifest = evidence?.manifest;
+  const manifest = packageManifest?.resolvedManifest ?? packageManifest?.raw;
   if (!manifest) return [];
   const extension = record(record(manifest.extensions)?.["com.openai"]);
-  const presentation =
-    record(extension?.interface) ?? record(manifest.interface);
+  const presentation = record(extension?.interface) ??
+    (packageManifest?.resolvedManifest ? undefined : record(manifest.interface));
   const review = record(extension?.review);
   const publication = record(extension?.publication);
   const tests = record(review?.test_cases);
@@ -43,7 +44,7 @@ export function openAIPackageSubmissionAnswers(
           : "",
     origin: "imported",
   }));
-  if (evidence.manifest?.mcpServerNames.length === 1) {
+  if (packageManifest?.mcpServerNames.length === 1) {
     for (const [key, value] of [
       ["reviewer.testCases", tests?.positive],
       ["reviewer.negativeTestCases", tests?.negative],
@@ -73,8 +74,7 @@ export function openAIPackageSubmissionAnswers(
 export function openAIPackageCountries(
   evidence: OpenAIPluginPackageEvidence | undefined
 ): unknown {
-  const extension = record(
-    record(evidence?.manifest?.raw?.extensions)?.["com.openai"]
-  );
+  const manifest = evidence?.manifest?.resolvedManifest ?? evidence?.manifest?.raw;
+  const extension = record(record(manifest?.extensions)?.["com.openai"]);
   return record(extension?.publication)?.countries;
 }

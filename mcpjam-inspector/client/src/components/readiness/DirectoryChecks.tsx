@@ -99,13 +99,7 @@ export function DirectoryChecks({
     (entry) => entry.pluginVersionId === selectedVersion,
   )?.pluginVersionId;
   const resultsRunId = view?.resultsRunId ?? undefined;
-  const history = useResultHistory(
-    projectId,
-    server.id,
-    flow.directory,
-    submissionId,
-    resultsRunId,
-  );
+  const history = useResultHistory(projectId, server.id, flow.directory, submissionId, resultsRunId);
   const windowRun = run.run;
   const running =
     launching ||
@@ -253,14 +247,8 @@ export function DirectoryChecks({
           (isChatgpt && (enabled !== true || !versionId))
         }
       >
-        {running ? (
-          <LoaderCircle
-            className="motion-safe:animate-spin"
-            aria-hidden="true"
-          />
-        ) : !hasResults && !failure && !cancelled ? (
-          <Play aria-hidden="true" />
-        ) : null}
+        {running && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}
+        {!running && !hasResults && !failure && !cancelled && <Play aria-hidden="true" />}
         {running
           ? "Running checks…"
           : failure || cancelled

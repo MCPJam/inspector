@@ -7,11 +7,12 @@
  * Pure aside from the caller's `read`. Safe from the browser entry.
  */
 
-import { LEGACY_MCP_CONFIG_PATH } from "../../plugin-bundle/layout.js";
+import { CODEX_MANIFEST_PATH, LEGACY_MCP_CONFIG_PATH, resolveManifestSource } from "../../plugin-bundle/layout.js";
 import { PLUGIN_MANIFEST_SCHEMAS } from "../../plugin-bundle/manifest.js";
 import { MCP_CONFIG_PATH } from "../../plugin-bundle/parse.js";
 import { portalPluginNameRefusals } from "../../plugin-bundle/plugin-name.js";
 import type { PluginManifestLocation } from "../../plugin-bundle/plugin-root.js";
+import { PluginIssueCollector } from "../../plugin-bundle/validation.js";
 import { SEMVER } from "../portal-codes/define.js";
 import { openaiPortalIssue, type OpenAIPortalIssue } from "../portal-errors.js";
 import { OPENAI_MANIFEST_LOCATIONS } from "../profile.js";
@@ -171,9 +172,29 @@ export async function readPluginManifest(
       }
     }
 
+    let resolvedManifest: Record<string, unknown> | undefined;
+    if (parsed && located.layout === "agent-plugins" && files.has(CODEX_MANIFEST_PATH)) {
+      const overlayFile = await read(CODEX_MANIFEST_PATH);
+      try {
+        if (overlayFile.bytes) {
+          const overlay: unknown = JSON.parse(decoder.decode(overlayFile.bytes));
+          const resolved = resolveManifestSource({
+            profile: "openai-compatible",
+            location: located,
+            filePaths: new Set([manifestPath, CODEX_MANIFEST_PATH]),
+            readJson: (path) => path === CODEX_MANIFEST_PATH ? overlay : parsed,
+            issues: new PluginIssueCollector(),
+          });
+          if (resolved.interpretation.overlayPath && isRecord(resolved.record)) resolvedManifest = resolved.record;
+        }
+      } catch (error) {
+        gaps.push({ subject: CODEX_MANIFEST_PATH, reason: String(error) });
+      }
+    }
     manifest = {
       location,
       raw: parsed,
+      ...(resolvedManifest ? { resolvedManifest } : {}),
       name,
       version,
       description: readStringField(parsed, "description"),

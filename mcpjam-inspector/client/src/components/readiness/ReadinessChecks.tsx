@@ -45,18 +45,8 @@ function ServerChecks({
   renderHeader: (action?: ReactNode) => ReactNode;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const claude = useCheckSubmission(
-    projectId,
-    server.id,
-    CLAUDE_CONNECTOR_FLOW.id,
-    attempt,
-  );
-  const chatgpt = useCheckSubmission(
-    projectId,
-    server.id,
-    CHATGPT_PLUGIN_FLOW.id,
-    attempt,
-  );
+  const claude = useCheckSubmission(projectId, server.id, CLAUDE_CONNECTOR_FLOW.id, attempt);
+  const chatgpt = useCheckSubmission(projectId, server.id, CHATGPT_PLUGIN_FLOW.id, attempt);
   const records = [claude, chatgpt];
   const claudeStatus = useReadinessCheckStatus({
     directory: "Claude",
@@ -105,15 +95,6 @@ function ServerChecks({
       </Button>
     );
   };
-  const statusStrip = (
-    <section
-      aria-label="Submission status"
-      className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border py-2"
-    >
-      <h2 className="text-xs font-medium">Submission status</h2>
-      {DIRECTORIES.map((_, i) => renderStatus(i))}
-    </section>
-  );
   return (
     <>
       <DirectoryChecks
@@ -123,7 +104,12 @@ function ServerChecks({
         flow={flow}
         directoryName={name}
         renderHeader={renderHeader}
-        statusStrip={statusStrip}
+        statusStrip={
+          <section aria-label="Submission status" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border py-2">
+            <h2 className="text-xs font-medium">Submission status</h2>
+            {DIRECTORIES.map((_, i) => renderStatus(i))}
+          </section>
+        }
         progressStatus={
           <section className="space-y-1 rounded-lg border border-border p-4">
             <h2 className="text-sm font-medium">{name} submission status</h2>
