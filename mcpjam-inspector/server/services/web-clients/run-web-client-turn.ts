@@ -397,7 +397,17 @@ export async function runWebClientTurn(
     // after the reply, and its first calls (a checkpoint to restore) reach
     // the server only while this turn's windows are open.
     if (!input.evidence && input.expectsApp?.()) {
-      await waitForNewestApp(browser.driver, module, input.signal ? { signal: input.signal } : {});
+      try {
+        await waitForNewestApp(browser.driver, module, input.signal ? { signal: input.signal } : {});
+      } catch (error) {
+        // The reply and its calls are already out, so like the capture above
+        // a Stop or a page that can't be read here keeps the turn's result.
+        logger.warn("[web-clients] the vendor's App couldn't be waited for after the reply", {
+          runtimeId: input.runtimeId,
+          stopped: input.signal?.aborted === true,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
     // An App's calls during the steps still reach this turn while its windows stay open.
     if (input.holdForSteps) held = holdTurn(browser.driver);

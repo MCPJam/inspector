@@ -167,6 +167,50 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     expect(windows.active("conn-orders")).toBeUndefined();
   });
 
+  it.each(["the page can't be read", "the run is stopped"])(
+    "keeps the reply and closes its windows when %s while it waits for the App",
+    async (how) => {
+      const env = environment();
+      const fixture = env.pageModule ?? createFixtureWebPageModule(vendor.url);
+      const stop = new AbortController();
+      const warn = vi.spyOn(logger, "warn");
+      const result = await runWebClientTurn({
+        runtimeId: "claude-web",
+        projectId: "project-1",
+        serverIds: ["orders"],
+        prompt: "say hello",
+        runId: "run-1",
+        approval: ALLOW,
+        environment: {
+          ...env,
+          pageModule: {
+            ...fixture,
+            appFrames: () => {
+              if (how === "the page can't be read") throw new Error("the page went away");
+              stop.abort();
+              return [{ toolName: "echo", root: { role: "Iframe", children: [] } }];
+            },
+          },
+        },
+        turnWindows: windows,
+        ledger,
+        stepTimeoutMs: 10_000,
+        replyTimeoutMs: 20_000,
+        signal: stop.signal,
+        expectsApp: () => true,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.page.conversation.replyText).toBe("echo said: echo: say hello");
+      expect(windows.active("conn-orders")).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        "[web-clients] the vendor's App couldn't be waited for after the reply",
+        expect.objectContaining({ stopped: how === "the run is stopped" }),
+      );
+      warn.mockRestore();
+    },
+  );
+
   it("holds its browser and window open for an eval's steps until released, once", async () => {
     const close = vi.fn();
     const env = environment();
