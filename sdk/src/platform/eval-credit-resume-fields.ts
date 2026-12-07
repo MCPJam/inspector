@@ -25,18 +25,15 @@ interface RefusedLaunch {
  * A failed fan-out target's error, with its credit recovery re-parsed (the
  * wire value is unvalidated) and, when a person must act on it, the call that
  * replays the whole launch under its group key, which launches only the
- * targets that did not start. A target the backend marks `idempotentReplay`
- * was refused again under a key it had already refused, so this launch was
- * that replay: it is still blocked and gets no call.
+ * targets that did not start. `replayed` says the launch was that replay,
+ * which any target the backend marks `idempotentReplay` shows for the whole
+ * group: every credit block is then still blocked and gets no call, a
+ * sibling's first refusal included.
  */
 export function failedTargetCreditFields(
-  error: {
-    code: string;
-    message: string;
-    recovery?: unknown;
-    idempotentReplay?: unknown;
-  },
-  launch: RefusedLaunch
+  error: { code: string; message: string; recovery?: unknown },
+  launch: RefusedLaunch,
+  replayed: boolean
 ): {
   error: { code: string; message: string; recovery?: CreditRecovery };
   resume?: EvalResumeInstruction;
@@ -51,7 +48,7 @@ export function failedTargetCreditFields(
     },
     ...(!isCreditBlock(recovery)
       ? {}
-      : error.idempotentReplay === true
+      : replayed
         ? { stillBlocked: true as const }
         : { resume: replayLaunchResumeInstruction(launch) }),
   };

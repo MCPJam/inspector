@@ -4937,6 +4937,9 @@ export const runEvalSuiteOperation: PlatformOperation<
     const nameById = new Map(
       plan.targets.map((target) => [target.id, target.name])
     );
+    const replayed = group.targets.some(
+      (entry) => entry.status === "failed" && entry.error.idempotentReplay
+    );
     const targets: RunEvalTargetResult[] = group.targets.map((entry) => {
       const id = entry.target.namedHostId ?? entry.target.environmentId ?? "";
       const host = entry.target.namedHostId
@@ -4963,7 +4966,7 @@ export const runEvalSuiteOperation: PlatformOperation<
                 },
               }
             : {}),
-          ...failedTargetCreditFields(entry.error, refused),
+          ...failedTargetCreditFields(entry.error, refused, replayed),
         };
       }
       return {

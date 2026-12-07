@@ -11,7 +11,11 @@ import {
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
-import { compactModelCatalogForModel } from "@mcpjam/sdk/internal/mcp-surface";
+import {
+  compactModelCatalogForModel,
+  MODEL_TEXT_CAP,
+  toolSuccess,
+} from "@mcpjam/sdk/internal/mcp-surface";
 import {
   EXCLUDED_FROM_CATALOG,
   PLATFORM_CATALOG_OPERATIONS,
@@ -1466,6 +1470,50 @@ describe("runPlatformOperation", () => {
         stillBlocked: true,
       });
       expect(result.structuredContent?.error).not.toHaveProperty("resume");
+    });
+
+    it("ends the sequence when a stopped run's resume is refused for the first time under its own key", async () => {
+      stubCreditRefusedLaunch(false);
+
+      const result = await launch({
+        project: "proj_1",
+        suite: "suite_1",
+        resumeFromRunId: "run-stopped",
+        idempotencyKey: "resume:run-stopped",
+      });
+
+      expect(result.content[0]?.text ?? "").toContain("still blocked");
+      expect(result.structuredContent?.error).toMatchObject({
+        creditRecovery: recovery,
+        stillBlocked: true,
+      });
+      expect(result.structuredContent?.error).not.toHaveProperty("resume");
+    });
+
+    it("keeps a credit-stopped run's step and resume call above the text cut", () => {
+      const resume = {
+        tool: "run_eval_suite",
+        arguments: {
+          project: "proj_1",
+          suite: "suite_1",
+          resumeFromRunId: "run-stopped",
+          idempotencyKey: "resume:run-stopped",
+        },
+      };
+
+      const result = toolSuccess({
+        status: "failed",
+        diagnostics: { items: [{ note: "x".repeat(MODEL_TEXT_CAP) }] },
+        creditRecovery: recovery,
+        resume,
+      });
+
+      const text = result.content[0]?.text ?? "";
+      expect(text).toContain("[truncated");
+      expect(text).toContain("https://app.mcpjam.com/billing");
+      expect(text).toContain(
+        `Once that is done, call run_eval_suite once with ${JSON.stringify(resume.arguments)}.`
+      );
     });
   });
 
