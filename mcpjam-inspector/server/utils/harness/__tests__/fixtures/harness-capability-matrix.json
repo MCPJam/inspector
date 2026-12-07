@@ -204,7 +204,13 @@
         "trailingNewline": false,
         "writeFolder": ""
       },
-      "supportedReasoningEfforts": [],
+      "supportedReasoningEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
       "supportsHostExecutedToolApproval": false,
       "supportsMcpToolApproval": true,
       "supportsNativeToolApproval": false,
@@ -217,8 +223,7 @@
     "descriptor": {
       "controls": {
         "modelId": {
-          "enforced": false,
-          "note": "Claude web uses the model the account picks on claude.ai."
+          "enforced": true
         },
         "progressiveToolDiscovery": {
           "enforced": false,
@@ -245,7 +250,13 @@
       "modelAccess": "external-account",
       "orgKeys": false,
       "protocol": null,
-      "reasoningEfforts": [],
+      "reasoningEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
       "runtimeName": "claude.ai",
       "runtimeVersion": "page-2026-11-30",
       "unavailableOn": {
