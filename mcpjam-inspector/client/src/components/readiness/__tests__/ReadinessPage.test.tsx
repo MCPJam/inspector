@@ -341,6 +341,26 @@ describe("ReadinessRoute", () => {
     );
   });
 
+  it("shows only known fields to fill after checks grade a ChatGPT package", async () => {
+    const checked = { ...pluginSubmission(), resultsRunId: "run_chatgpt" };
+    api.getDirectoryFlow.mockResolvedValue(CHATGPT_PLUGIN_FLOW);
+    api.getDirectorySubmission.mockResolvedValue(checked);
+    api.listServerSubmissions.mockResolvedValue([checked]);
+    renderRoute("");
+    await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await screen.findByRole("heading", { name: "ChatGPT check results" });
+    const rail = screen.getByRole("navigation", { name: "Directory portal steps" });
+    const metadata = within(rail).getByRole("button", { name: /Metadata/ });
+    expect(metadata).not.toHaveTextContent("to fix");
+    await userEvent.click(metadata);
+    expect(screen.queryByRole("heading", { name: "Fields to fill" })).not.toBeInTheDocument();
+    const submit = within(rail).getByRole("button", { name: /Review and submit|Submit/ });
+    expect(submit).toHaveTextContent("to fix");
+    await userEvent.click(submit);
+    expect(screen.getByRole("heading", { name: "Fields to fill" })).toBeVisible();
+  });
+
   it("shows the dated manual status for each directory on the same server", async () => {
     const claude = submission();
     const chatgpt = pluginSubmission();

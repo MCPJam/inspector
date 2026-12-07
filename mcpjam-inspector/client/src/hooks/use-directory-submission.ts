@@ -388,7 +388,7 @@ export function createDraftStore(render: () => void) {
  * holds it, and a run grades the package itself. So it is not known to be
  * missing, and the portal's error line would claim it is.
  */
-function knownIssues(
+export function knownDirectoryFieldIssues(
   flow: DirectoryFlow,
   issues: readonly DirectoryFieldIssue[],
   answered: ReadonlySet<string>,
@@ -479,7 +479,7 @@ export function useDirectorySubmission({
   const issues = useMemo(() => {
     if (!flow) return [];
     const answered = new Set(answers.map((answer) => answer.key));
-    return knownIssues(flow, validateDirectoryAnswers(flow, answers), answered);
+    return knownDirectoryFieldIssues(flow, validateDirectoryAnswers(flow, answers), answered);
   }, [flow, answers]);
   // The review page also asks for what no step does, such as Claude's author.
   const reviewIssues = useMemo(

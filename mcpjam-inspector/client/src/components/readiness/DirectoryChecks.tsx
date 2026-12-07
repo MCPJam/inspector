@@ -3,7 +3,10 @@ import { ArrowRight, LoaderCircle, Play } from "lucide-react";
 import type { DirectoryFlow } from "@mcpjam/sdk/browser";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
-import { useDirectorySubmission } from "@/hooks/use-directory-submission";
+import {
+  knownDirectoryFieldIssues,
+  useDirectorySubmission,
+} from "@/hooks/use-directory-submission";
 import {
   useProjectPlugin,
   useProjectPlugins,
@@ -122,7 +125,12 @@ export function DirectoryChecks({
     (windowRun?.status === "failed"
       ? (windowRun.errorMessage ?? "Readiness checks did not finish. Select Retry checks to run them again.")
       : undefined);
-  const totals = (view?.steps ?? []).reduce(
+  const answered = new Set(view?.answers.map(({ key }) => key));
+  const steps = view?.steps.map((step) => {
+    const fieldIssues = knownDirectoryFieldIssues(flow, step.fieldIssues, answered);
+    return { ...step, fieldIssues, counts: { ...step.counts, toFix: fieldIssues.length } };
+  });
+  const totals = (steps ?? []).reduce(
     (sum, { counts }) => ({
       blockers: sum.blockers + counts.blockers,
       fields: sum.fields + counts.toFix,
@@ -385,7 +393,7 @@ export function DirectoryChecks({
             flow={flow}
             scope={scope}
             runId={resultsRunId}
-            steps={view?.steps}
+            steps={steps}
             beforeResults={
               <ReadinessCheckStart
                 directoryName={directoryName}
