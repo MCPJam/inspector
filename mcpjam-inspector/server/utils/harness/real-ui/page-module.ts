@@ -287,9 +287,19 @@ export async function waitVisibleUnlessBlocked(
   ctx: StepContext,
   wait: SiteChecks & { what: string; step: RealUiStep },
 ): Promise<void> {
+  await waitUnlessBlocked(driver, async () => (await driver.readText(selector)) !== undefined, ctx, wait);
+}
+
+/** Waits for `done`, stopping as `needs_sign_in` the way `waitVisibleUnlessBlocked` does. */
+export async function waitUnlessBlocked(
+  driver: PageDriver,
+  done: () => Promise<boolean>,
+  ctx: StepContext,
+  wait: SiteChecks & { what: string; step: RealUiStep },
+): Promise<void> {
   await driver.waitFor(
     async () => {
-      if ((await driver.readText(selector)) !== undefined) return true;
+      if (await done()) return true;
       const blocked = await commonBlocker(driver, wait);
       if (blocked) throw new RealUiError(blocked);
       return false;

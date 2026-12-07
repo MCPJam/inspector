@@ -394,6 +394,18 @@ describe("claude.ai", () => {
     expect(driver.press.mock.calls.filter(([key]) => key === "Escape")).toHaveLength(3);
   });
 
+  it("stops at a human check that shows up instead of the chat menu, as the account's sign-in", async () => {
+    const driver = cannedDriver({
+      url: "https://claude.ai/new",
+      texts: { 'iframe[src*="challenges.cloudflare.com"]': "" },
+    });
+    await expect(
+      claudeWebPageModule.enableConnector(driver, "MCPJam fixture 0a1b2c3d", { timeoutMs: 1_000 }),
+    ).rejects.toMatchObject({
+      failure: { kind: "needs_sign_in", reason: "human_check", step: "enable_connector" },
+    });
+  });
+
   it("answers Always allow in the approval dialog that names the run's connector", async () => {
     const dialog = ':is(dialog, [role="dialog"], [role="alertdialog"]):has-text("MCPJam orders 1a2b3c4d")';
     const driver = cannedDriver({
