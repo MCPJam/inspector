@@ -48,6 +48,7 @@ export const MCP_CHECK_IDS = [
   "prompt-embedded-resource-text-or-blob",
   "prompt-image-data-base64",
   "prompt-audio-data-base64",
+  "prompt-image-mime-type-valid",
   "resources-list",
   "resource-uri-valid",
   "resource-custom-uri-scheme-rfc3986",

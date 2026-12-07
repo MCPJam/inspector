@@ -86,6 +86,7 @@ export const PROTOCOL_CHECK_SOURCES = {
   ),
   "prompt-image-data-base64": bothEras("/server/prompts#image-content"),
   "prompt-audio-data-base64": bothEras("/server/prompts#audio-content"),
+  "prompt-image-mime-type-valid": bothEras("/server/prompts#image-content"),
   "resources-list": bothEras("/server/resources#listing-resources"),
   "resource-uri-valid": bothEras("/server/resources#security-considerations"),
   "resource-custom-uri-scheme-rfc3986": bothEras(

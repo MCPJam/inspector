@@ -85,6 +85,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "prompt-embedded-resource-text-or-blob": "side-effecting",
   "prompt-image-data-base64": "side-effecting",
   "prompt-audio-data-base64": "side-effecting",
+  "prompt-image-mime-type-valid": "side-effecting",
   "resources-list": "read-only",
   "resource-uri-valid": "passive",
   "resource-custom-uri-scheme-rfc3986": "read-only",

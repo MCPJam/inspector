@@ -23,6 +23,7 @@ import {
 } from "./helpers.js";
 import { isRfc3986Uri } from "./uri-format.js";
 import { isStandardBase64 } from "../../base64.js";
+import { isMediaType } from "./mime-type-format.js";
 
 const PROMPT_RESOURCE_URI_CHECK_ID =
   "prompt-embedded-resource-uri-valid" as const;
@@ -32,6 +33,7 @@ const PROMPT_RESOURCE_CONTENT_CHECK_ID =
   "prompt-embedded-resource-text-or-blob" as const;
 const PROMPT_IMAGE_DATA_CHECK_ID = "prompt-image-data-base64" as const;
 const PROMPT_AUDIO_DATA_CHECK_ID = "prompt-audio-data-base64" as const;
+const PROMPT_IMAGE_MIME_CHECK_ID = "prompt-image-mime-type-valid" as const;
 
 type PromptRequestFailure = { promptName: string; message: string };
 type MissingPromptArguments = { promptName: string; argumentNames: string[] };
@@ -83,6 +85,13 @@ const gradeImageData: ResourceGrade = (image) => {
     return undefined;
   }
   return "data" in image ? "invalid" : "missing";
+};
+
+// "A valid MIME type": `type/subtype` by RFC 6838, so `png` or `image/` fails.
+// Any well-formed type passes; we don't check that it names an image format.
+const gradeImageMimeType: ResourceGrade = (image) => {
+  if (isMediaType(image.mimeType)) return undefined;
+  return "mimeType" in image ? "invalid" : "missing";
 };
 
 /**
@@ -201,6 +210,7 @@ interface EmbeddedResourceRule {
     | "invalidResources"
     | "invalidImages"
     | "invalidAudio";
+    | "invalidImageMimeTypes";
   failMessage: string;
   notApplicableMessage: string;
 }
@@ -471,6 +481,23 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           "Encode the data of each audio block listed below as standard Base64.",
         notApplicableMessage:
           "Select a prompt that returns audio to check its Base64 data.",
+      });
+    },
+  },
+  {
+    id: PROMPT_IMAGE_MIME_CHECK_ID,
+    category: "prompts",
+    capability: "prompts",
+    ...PROTOCOL_CHECK_CATALOG[PROMPT_IMAGE_MIME_CHECK_ID],
+    run(ctx) {
+      return runEmbeddedResourceCheck(this, ctx, {
+        gradeResource: gradeImageMimeType,
+        blockType: "image",
+        detailsKey: "invalidImageMimeTypes",
+        failMessage:
+          "Give each image listed below a valid MIME type, such as image/png.",
+        notApplicableMessage:
+          "Select a prompt that returns an image to check its MIME type.",
       });
     },
   },
