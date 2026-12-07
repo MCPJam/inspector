@@ -61,11 +61,17 @@ import type {
   UnauthorizedRefreshHandler,
   XaaEnterprisePolicy,
 } from "@mcpjam/sdk";
+import { withMrtrCollectorSupport } from "./managed-mrtr-support.js";
 import { HOSTED_MODE, WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import { observeConnectionFetch } from "../../services/connection-failure-context.js";
 import { reportToolProgress } from "../../services/chat-turn/tool-notifications.js";
 import { hostedFeatureObserver } from "../../services/server-canvas/observation-recorders.js";
-import { hostedMcpBackpressureFetch } from "../../utils/mcp-backpressure.js";
+import {
+  hostedMcpBackpressureFetch,
+  swarmMcpTrafficByManager,
+  swarmQueueBudgetMs,
+  type SwarmMcpTrafficScope,
+} from "../../utils/mcp-backpressure.js";
 import { hostedMcpBaseFetch } from "../../utils/hosted-mcp-base-fetch.js";
 import {
   deliveredConnection,
@@ -1638,6 +1644,7 @@ export async function createAuthorizedManager(
     pluginComputerRuntime?: boolean;
     multiConnection?: boolean;
     connectionIds?: Record<string, string>;
+    swarmMcpTraffic?: Omit<SwarmMcpTrafficScope, "connectionId">;
     /** Run each listed server with exactly these accounts, refusing otherwise. */
     connectionIdSets?: ConnectionIdSets;
     /** One message for every account-set refusal, for callers with their own copy. */
@@ -1796,7 +1803,14 @@ export async function createAuthorizedManager(
     mrtrInputCollectorForServer?: (
       serverId: string,
       organizationId?: string | null,
+      connectionId?: string,
     ) => MrtrInputCollector | undefined;
+    markMrtrUnsupportedWithoutCollector?: boolean;
+    modernClientCapabilitiesForServer?: (
+      serverId: string,
+      collector: MrtrInputCollector,
+      connectionId?: string,
+    ) => Record<string, unknown> | undefined;
     /** Claims and schema selection owned by the collector installed above. */
     mrtrInputOptionsForServer?: (
       serverId: string,
@@ -2553,7 +2567,7 @@ export async function createAuthorizedManager(
         // whose account is unknown gets no refresh at all.
         const refreshConnectionId =
           options?.connectionIds?.[serverId] ??
-          (HOSTED_MODE
+          (HOSTED_MODE && !options?.swarmMcpTraffic
             ? undefined
             : (auth.oauthCredentialId ?? recoveredCredentialIds[serverId]));
         const onUnauthorized =
@@ -2953,6 +2967,10 @@ export async function createAuthorizedManager(
       .flat()
       .map((connection) => [connection.key, connection]),
   );
+  const swarmTraffic = new Map<string, SwarmMcpTrafficScope>();
+  const swarmScope = options?.swarmMcpTraffic;
+  const swarmQueueBudget =
+    swarmScope && swarmQueueBudgetMs(swarmScope.requestsPerMinute);
   const observedConfigs = Object.fromEntries(
     connectionEntries.flatMap(([id, config]) => {
       const connection = connectionsByKey.get(id);
@@ -2960,19 +2978,47 @@ export async function createAuthorizedManager(
       const authorization = batch.results[serverId];
       let baseFetch = config.baseFetch ?? hostedMcpBaseFetch();
       try {
+        if (swarmScope && config.preferSSE) {
+          throw new WebRouteError(
+            400,
+            ErrorCode.VALIDATION_ERROR,
+            "MCP request limits require Streamable HTTP. Change the server or clear the request limits.",
+          );
+        }
         if (
           authorization?.ok &&
           authorization.accessLevel === "project_member" &&
           authorization.serverConfig.transportType === "http"
         ) {
+          const connectionId =
+            connection?.connectionId ??
+            options?.connectionIds?.[serverId] ??
+            (swarmScope
+              ? authorization.oauthCredentialId ?? recoveredCredentialIds[serverId]
+              : undefined);
+          if (swarmScope) {
+            swarmTraffic.set(id, { ...swarmScope, connectionId });
+          }
           baseFetch = hostedMcpBackpressureFetch({
             fetch: baseFetch,
             projectId,
             serverId,
             userId: authorizedUserId,
-            connectionId:
-              connection?.connectionId ?? options?.connectionIds?.[serverId],
+            ...(swarmScope
+              ? {
+                  swarmRunId: swarmScope.swarmRunId,
+                  swarmGeneration: swarmScope.swarmGeneration,
+                  queueBudgetMs: swarmQueueBudget,
+                }
+              : {}),
+            connectionId,
           });
+        } else if (swarmScope) {
+          throw new WebRouteError(
+            400,
+            ErrorCode.VALIDATION_ERROR,
+            "MCP request limits work only with this project's Streamable HTTP servers. Change the server or clear the request limits.",
+          );
         }
       } catch (error) {
         releasePluginLeases();
@@ -3016,6 +3062,16 @@ export async function createAuthorizedManager(
           credentialHeaderNames: binding.headerNames,
         };
       }
+      // A fallback to legacy SSE would connect with an unpaced GET. Time a
+      // request waits for its turn stays out of the host's own timeout.
+      if (swarmScope && connectionConfig.url !== undefined) {
+        connectionConfig = {
+          ...connectionConfig,
+          preferSSE: false,
+          disableSseFallback: true,
+          ...(swarmQueueBudget ? { admissionWaitMs: swarmQueueBudget } : {}),
+        };
+      }
       return [
         [
           id,
@@ -3040,6 +3096,27 @@ export async function createAuthorizedManager(
   }
   for (const serverId of Object.keys(refusedServers)) {
     delete connectionsByServerId[serverId];
+  }
+  const mrtrCollectorsByConnection = new Map<string, MrtrInputCollector>();
+  if (options?.markMrtrUnsupportedWithoutCollector) {
+    for (const [id] of connectionEntries) {
+      const config = observedConfigs[id];
+      if (!config) continue;
+      const serverId = connectionsByKey.get(id)?.serverId ?? id;
+      const collector = options.mrtrInputCollectorForServer
+        ? options.mrtrInputCollectorForServer(serverId, batch.organizationId, id)
+        : options.inputAnswers?.collectorFor(id);
+      if (collector) mrtrCollectorsByConnection.set(id, collector);
+      const modernClientCapabilities = collector
+        && config.supportsMrtr !== false
+        ? options.modernClientCapabilitiesForServer?.(serverId, collector, id)
+        : undefined;
+      observedConfigs[id] = withMrtrCollectorSupport(
+        config,
+        collector,
+        modernClientCapabilities,
+      );
+    }
   }
   const authorizedServerIdentities = Object.fromEntries(
     Object.entries(batch.results).flatMap(([serverId, auth]) => {
@@ -3124,10 +3201,10 @@ export async function createAuthorizedManager(
   if (options?.inputAnswers && !options.mrtrInputCollectorForServer) {
     const names: Record<string, string> = {};
     for (const [serverId] of connectionEntries) {
-      manager.setMrtrInputCollector(
-        serverId,
-        options.inputAnswers.collectorFor(serverId),
-      );
+      const collector = options.markMrtrUnsupportedWithoutCollector
+        ? mrtrCollectorsByConnection.get(serverId)
+        : options.inputAnswers.collectorFor(serverId);
+      if (collector) manager.setMrtrInputCollector(serverId, collector);
       const baseServerId =
         Object.entries(connectionsByServerId).find(([, group]) =>
           group.some((connection) => connection.key === serverId),
@@ -3145,10 +3222,13 @@ export async function createAuthorizedManager(
         Object.entries(connectionsByServerId).find(([, group]) =>
           group.some((connection) => connection.key === serverId),
         )?.[0] ?? serverId;
-      const collector = options.mrtrInputCollectorForServer(
-        baseServerId,
-        batch.organizationId,
-      );
+      const collector = options.markMrtrUnsupportedWithoutCollector
+        ? mrtrCollectorsByConnection.get(serverId)
+        : options.mrtrInputCollectorForServer(
+            baseServerId,
+            batch.organizationId,
+            serverId,
+          );
       if (collector) {
         manager.setMrtrInputCollector(
           serverId,
@@ -3189,6 +3269,9 @@ export async function createAuthorizedManager(
     resourceSnapshots.set(key, {serverUpdatedAt: auth.serverConfig.updatedAt, credentialAuthorizedAt: credentialAuthorizedAt ?? null, credentialId: connection?.connectionId ?? auth.oauthCredentialId ?? undefined, headersReconstructible: !!connection || reconstructibleHeaderServers.has(serverId)});
   }
   setManagerResourceSnapshots(manager, resourceSnapshots);
+  if (swarmScope) {
+    swarmMcpTrafficByManager.set(manager, swarmTraffic);
+  }
   setManagerOrganization(manager, batch.organizationId);
   registerInputAnswerConnection(manager, async (inputAnswers) => {
     const connection = await createAuthorizedManager(
@@ -3521,6 +3604,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     mrtrInputCollectorForServer?: (
       serverId: string,
       organizationId?: string | null,
+      connectionId?: string,
     ) => MrtrInputCollector | undefined;
     mrtrInputOptionsForServer?: (
       serverId: string,

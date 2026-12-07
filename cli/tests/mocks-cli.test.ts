@@ -152,7 +152,7 @@ test("policy reads and sets the workspace's setting", async () => {
 
 test("run open, reset and close send the run's route and print what REST answers", async () => {
   const requests = stubFetch();
-  assert.deepEqual(withoutProject(await run(["run", "open"], ["--mock", "markets (mock)", "--version", "2", "--platform-run-id", "eval-9"])), fixture.run);
+  assert.deepEqual(withoutProject(await run(["run", "open"], ["--mock", "markets (mock)", "--mock-version", "2", "--platform-run-id", "eval-9"])), fixture.run);
   assert.deepEqual(withoutProject(await run(["run", "reset"], ["--mock", "markets (mock)", "--run-id", "run-1", "--expected-epoch", "1"])), fixture.reset);
   assert.deepEqual(withoutProject(await run(["run", "close"], ["--mock", "markets (mock)", "--run-id", "run-1"])), fixture.closed);
   assert.deepEqual(requests.map((r) => [r.method, r.path.replace(ROOT, ""), r.body]), [

@@ -9,6 +9,7 @@ import {
   type ModelCallCostEvidence,
 } from "@mcpjam/sdk/browser";
 import { parseSpanCallId } from "./span-call-id";
+import type { ToolSkillSpanField } from "./tool-skill";
 
 /** Persisted eval trace span categories (Convex: use the same literals in traceSpanValidator). */
 export type EvalTraceSpanCategory =
@@ -106,7 +107,8 @@ export type EvalTraceSpan = {
    * happen".
    */
   evidenceStatus?: "complete" | "incomplete";
-} & McpCallSpanFields;
+} & McpCallSpanFields &
+  ToolSkillSpanField;
 
 /**
  * Error-code names, from the MCP SDK's `ErrorCode` enum: -32700 to -32603 are
