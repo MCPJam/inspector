@@ -40,7 +40,9 @@ export type PlatformMockSaved = {
    * What the save accepted but you may not expect: `auth_kept` (a whole
    * definition left out `auth`, so the stored sign-in was kept; send
    * `"auth": null` to remove it) and `unchecked` (a name that could not be
-   * checked against the real server's saved listing).
+   * checked against the real server's saved listing). A create that copies
+   * the real server's sign-in adds `auth_not_copied` (nothing was copied, and
+   * why) and `auth_rule_not_copied` (one tool rule left out).
    */
   warnings?: { code: string; path: string; message: string }[];
 };
@@ -201,6 +203,23 @@ export type PlatformMockRefresh = PlatformMockReadBase & {
   }[];
   brokenOverrides: PlatformMockBinding[];
   brokenTotal: number;
+  /**
+   * For a mock whose sign-in was copied from the real server: how that sign-in
+   * differs now. Applying updates each copied value nobody edited (`edited:
+   * false`), keeps each edited one, and saves the lists anonymous callers see.
+   */
+  signIn?: {
+    /** False when the real server's sign-in could not be read; applying changes no sign-in setting. */
+    read: boolean;
+    /** False when the real server no longer asks for sign-in; applying keeps `auth` as saved. */
+    realServerAsks: boolean;
+    /** Each copied setting (`ask`, `scopes`, `tools.<name>`, ...) the real server now answers differently. */
+    changes: { path: string; saved: unknown; real: unknown; edited: boolean }[];
+    /** `saved`: applying saves the lists read now; `cleared`: the real server asks on connect, so they are removed. */
+    anonymousLists: "saved" | "cleared" | "unchanged";
+    /** Set when applying changes how the mock asks for sign-in, which a climb on the mock refuses. */
+    warning?: string;
+  };
   /** Set when `apply` saved the new listing as a new version. */
   saved?: PlatformMockSaved;
 };

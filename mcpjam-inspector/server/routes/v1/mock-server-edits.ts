@@ -20,6 +20,8 @@ import type {
   PlatformMockPatched,
   PlatformMockRefresh,
 } from "@mcpjam/sdk/platform";
+import { signInRefresh } from "../../services/mock/sign-in-apply.js";
+import { anonymousListingJson } from "../../services/mock/sign-in-capture.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { bearerOf, createConvexClient, fn, readMock, readRealServer, saved, staleHead } from "./mock-server-io.js";
 import { assertLiveCallsAllowed } from "./mock-live-calls.js";
@@ -137,9 +139,11 @@ export async function refreshMock(
   if (!head.baseServerId) {
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "This mock has no real server to refresh from. Make a mock of a saved server to refresh it.", { code: "MOCK_NO_BASE" });
   }
-  // As the caller: what they may read of the base is what the preview shows.
-  const live = await readRealServer(c, projectId, head.baseServerId);
   const definition: MockDefinition = JSON.parse(head.definitionJson);
+  // As the caller: what they may read of the base is what the preview shows.
+  // A sign-in copied from the base is read again; a hand-written one is left alone.
+  const live = await readRealServer(c, projectId, head.baseServerId, { signIn: definition.auth?.copiedFrom !== undefined });
+  const signIn = signInRefresh(definition.auth, live.signIn);
   const before: MockListing | undefined = head.discovery ? JSON.parse(head.discovery.listingJson) : undefined;
   const broken = [
     ...findBindingIssues(definition, live.tools),
@@ -158,8 +162,17 @@ export async function refreshMock(
     differences: differences(before, { tools: live.tools, prompts: live.prompts, resources: live.resources, resourceTemplates: live.resourceTemplates }),
     brokenOverrides: broken.slice(0, MAX_NAMES),
     brokenTotal: broken.length,
+    ...(signIn && { signIn: signIn.entry }),
   };
   if (!body.apply) return preview;
+  // The updated section is checked like every save: an edit it keeps can conflict with a value it updates.
+  const next = signIn?.next && validatedDefinition({ ...definition, auth: signIn.next }, live.tools.map((tool) => tool.name)).definition;
+  // A lazy server whose lists could not be read keeps the saved ones; one that now asks on connect has none.
+  const capture = signIn && live.signIn?.asks ? live.signIn : undefined;
+  const listing =
+    capture && (capture.anonymousListing || !capture.facts.answersWithoutToken)
+      ? anonymousListingJson(capture.anonymousListing)
+      : undefined;
   const discoveryJson = discoveryOf(live);
   if (!discoveryJson) {
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "The real server's listing is too large to save with a version. Nothing was saved.", { code: "MOCK_DISCOVERY_TOO_LARGE" });
@@ -170,8 +183,9 @@ export async function refreshMock(
     result = await createConvexClient(await bearerOf(c)).mutation(fn.save, {
       mockId,
       expectedVersion: body.expectedVersion,
-      patchJson: "{}",
+      ...(next ? { definitionJson: JSON.stringify(next) } : { patchJson: "{}" }),
       discoveryJson,
+      ...(listing && { anonymousListingJson: listing }),
     });
   } catch (error) {
     throw translateMockWriteError(error);

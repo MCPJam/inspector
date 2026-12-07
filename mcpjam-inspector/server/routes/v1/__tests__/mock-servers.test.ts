@@ -52,6 +52,8 @@ vi.mock("../../web/auth.js", async () => {
         listResources: async () => ({ resources: [] }),
         listResourceTemplates: async () => ({ resourceTemplates: [] }),
         getInitializationInfo: () => real.info,
+        // No HTTP address, so no sign-in capture: `mock-sign-in.test.ts` covers it.
+        getServerConfig: () => undefined,
       };
       return fn(manager, body, {});
     },
