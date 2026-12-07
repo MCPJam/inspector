@@ -35,6 +35,7 @@ export const MCP_CHECK_IDS = [
   "prompts-list",
   "prompt-embedded-resource-uri-valid",
   "prompt-embedded-resource-mime-type",
+  "prompt-embedded-resource-text-or-blob",
   "resources-list",
   "resource-custom-uri-scheme-rfc3986",
   "protocol-invalid-method-error",
@@ -226,6 +227,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "prompts-list": ["legacy", "modern"],
   "prompt-embedded-resource-uri-valid": ["legacy", "modern"],
   "prompt-embedded-resource-mime-type": ["legacy", "modern"],
+  "prompt-embedded-resource-text-or-blob": ["legacy", "modern"],
   "resources-list": ["legacy", "modern"],
   "resource-custom-uri-scheme-rfc3986": ["legacy", "modern"],
   // logging/setLevel was removed in 2026-07-28; advertising logging does not
@@ -747,9 +749,8 @@ export interface MCPClientCheckContext {
   listingErrors?: ReadonlyMap<SurfaceListing, unknown>;
   availableTools: string[];
   availablePrompts: string[];
-  /** Argument names each listed prompt declares, keyed by prompt name. */
+  /** Argument names each listed prompt declares, and the ones it marks `required`, keyed by prompt name. */
   promptArguments?: Readonly<Record<string, string[]>>;
-  /** The argument names each listed prompt marks `required`, keyed by prompt name. */
   requiredPromptArguments?: Readonly<Record<string, string[]>>;
   availableResources: string[];
   availableResourceTemplates: string[];

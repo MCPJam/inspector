@@ -82,6 +82,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // prompts/get on the operator-selected prompt can answer input_required.
   "prompt-embedded-resource-uri-valid": "side-effecting",
   "prompt-embedded-resource-mime-type": "side-effecting",
+  "prompt-embedded-resource-text-or-blob": "side-effecting",
   "resources-list": "read-only",
   "resource-custom-uri-scheme-rfc3986": "read-only",
   // On the legacy era it sends its own initialize first, which opens a session
