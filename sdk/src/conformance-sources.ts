@@ -84,6 +84,7 @@ export const PROTOCOL_CHECK_SOURCES = {
   "prompt-embedded-resource-text-or-blob": bothEras(
     "/server/prompts#embedded-resources"
   ),
+  "prompt-image-data-base64": bothEras("/server/prompts#image-content"),
   "resources-list": bothEras("/server/resources#listing-resources"),
   "resource-uri-valid": bothEras("/server/resources#security-considerations"),
   "resource-custom-uri-scheme-rfc3986": bothEras(

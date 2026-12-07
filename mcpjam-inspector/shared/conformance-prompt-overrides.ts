@@ -24,6 +24,7 @@ const PROMPT_OVERRIDE_CHECK_IDS = [
   "prompt-embedded-resource-uri-valid",
   "prompt-embedded-resource-mime-type",
   "prompt-embedded-resource-text-or-blob",
+  "prompt-image-data-base64",
 ] as const satisfies readonly MCPCheckId[];
 
 export function isPromptOverrideCheck(
