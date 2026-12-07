@@ -37,6 +37,30 @@ function requestOf(fetchMock: FetchMock, call = 0): { url: URL; init: RequestIni
 }
 
 describe("PlatformApiClient", () => {
+  it("reads and answers a pending form with the initiating API client", async () => {
+    const pending = { turnId: "turn/1", status: "pending", round: 1 };
+    const completed = { turnId: "turn/1", status: "completed" };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(pending, { status: 202 }))
+      .mockResolvedValueOnce(jsonResponse(completed));
+    const client = makeClient(fetchMock);
+    const answer = {
+      round: 1,
+      responseKey: "profile-1",
+      responses: { profile: { name: "Ada" } },
+    };
+
+    expect(await client.getChatTurnInputs("turn/1")).toEqual(pending);
+    expect(await client.respondToChatTurnInput("turn/1", answer)).toEqual(completed);
+    const read = requestOf(fetchMock, 0);
+    const write = requestOf(fetchMock, 1);
+    expect(read.url.pathname).toBe("/api/v1/chat-sessions/turns/turn%2F1/inputs");
+    expect(read.init.method).toBe("GET");
+    expect(write.url.pathname).toBe(read.url.pathname);
+    expect(write.init.method).toBe("POST");
+    expect(JSON.parse(String(write.init.body))).toEqual(answer);
+  });
+
   it.each(["goal", "journey"] as const)(
     "preserves asynchronous %s cancellation acceptance",
     async (surface) => {

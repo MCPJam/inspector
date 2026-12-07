@@ -280,7 +280,9 @@ export async function runWebClientHarnessTurn(
         : await runWebClientTurn(turn);
     } catch (error) {
       await watch.close();
-      if (!options.abortSignal?.aborted) stream.finish({ messages, spans: [], calls: [], failed: true });
+      // Cards already streamed are closed and kept in the snapshot.
+      if (!options.abortSignal?.aborted)
+        stream.finish({ messages, spans: [], calls: withTurnCalls([], watch.calls()), failed: true });
       // The run's account is gone, so the run's pool stops handing it out.
       if (error instanceof WebAccountUnavailableError) runContext?.onAccountLost?.(error.message);
       // A Stop while the turn still waited its turn, before any page was

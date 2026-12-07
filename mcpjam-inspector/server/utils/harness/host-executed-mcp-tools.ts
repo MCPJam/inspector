@@ -89,6 +89,10 @@ import {
 import type { ToolSet } from "ai";
 import type { HarnessScopeStepUpEvent } from "./harness-scope-step-up.js";
 import type { RuntimePluginVersion } from "../../services/environments/effective-capabilities.js";
+import {
+  withApiTurnMrtrSuspension,
+  type NativeMcpToolExecution,
+} from "./api-turn-mrtr-suspension.js";
 
 /** The harness tool-name prefix. Claude Code's native scheme, reused so a
  *  Codex run attributes identically to a Claude Code run. The name a runtime
@@ -120,7 +124,15 @@ export interface HostExecutedMcpProjection {
    *  parsing a reported name: a registered name may be truncated or carry a
    *  `_2` suffix, so its prefix alone cannot identify the tool. */
   toolRegistry: ReadonlyMap<string, HarnessToolIdentity>;
+  projectResult?: (toolName: string, args: ModelOutputArgs) => Promise<unknown>;
 }
+
+type ModelOutputArgs = {
+  toolCallId: string;
+  input: unknown;
+  output: unknown;
+  abortSignal?: AbortSignal;
+};
 
 /**
  * Enumerate each selected server's tools and project them into namespaced,
@@ -167,6 +179,11 @@ export async function projectSelectedMcpServersAsHostTools(args: {
    * does. Omitted ⇒ the raw result is simply not retained.
    */
   onRawResult?: (args: { toolCallId: string; raw: unknown }) => void;
+  projectSavedResult?: boolean;
+  onMrtrSuspended?: (event: {
+    signal: import("../mrtr-hosted-collector.js").MrtrSuspendedSignal;
+    execution: NativeMcpToolExecution;
+  }) => void;
   /**
    * The per-call executor the emulated engine wraps every MCP tool with
    * (`wrapModelToolsets`): OpenAI plugin forms and owned model Apps. Applied
@@ -235,7 +252,11 @@ export async function projectSelectedMcpServersAsHostTools(args: {
     ? mcpToolOptionsFor(args.toolOptions)
     : undefined;
 
-  const projectedTools: Array<HarnessToolIdentity & { baseName: string; tool: unknown }> = [];
+  const projectedTools: Array<HarnessToolIdentity & {
+    baseName: string;
+    tool: unknown;
+    projectResult?: (args: ModelOutputArgs) => Promise<unknown>;
+  }> = [];
   for (const serverId of configured) {
     const key = serverIdToKey.get(serverId);
     // Unreachable: every configured id got a key above. Fail loud rather than
@@ -270,7 +291,10 @@ export async function projectSelectedMcpServersAsHostTools(args: {
             args.executor,
           ),
           { [serverId]: group },
-          { snapshot: new Map(group.map((c) => [c.connectionId, c.key])) },
+          {
+            snapshot: new Map(group.map((c) => [c.connectionId, c.key])),
+            projectSavedResult: args.projectSavedResult,
+          },
         )
       : toolOptions
       ? await args.manager.getToolsForAiSdk([serverId], toolOptions)
@@ -329,6 +353,7 @@ export async function projectSelectedMcpServersAsHostTools(args: {
         serverId,
         toolName,
         baseName: harnessMcpToolBaseName(key, toolName),
+        ...(args.projectSavedResult ? { projectResult: modelOutputProjector(inner) } : {}),
         tool: withServerSource(
           projected,
           args.serverDisplayNames && Object.hasOwn(args.serverDisplayNames, serverId)
@@ -340,10 +365,36 @@ export async function projectSelectedMcpServersAsHostTools(args: {
   // Named once every server is listed, so aliases are unique across the turn.
   const names = registerHostToolNames(projectedTools);
   const tools: Record<string, unknown> = {};
-  for (const { serverId, toolName, tool } of projectedTools) {
-    tools[names.wireName(serverId, toolName)] = tool;
+  const projectors = new Map<string, NonNullable<(typeof projectedTools)[number]["projectResult"]>>();
+  for (const { serverId, toolName, tool, projectResult } of projectedTools) {
+    const wireName = names.wireName(serverId, toolName);
+    if (projectResult) projectors.set(wireName, projectResult);
+    tools[wireName] = args.onMrtrSuspended
+      ? withApiTurnMrtrSuspension({
+          tool,
+          toolName: wireName,
+          onSuspend: args.onMrtrSuspended,
+        })
+      : tool;
   }
-  return { tools, keyToServerId, toolRegistry: names.registry };
+  return {
+    tools, keyToServerId, toolRegistry: names.registry,
+    ...(args.projectSavedResult ? {
+      projectResult: async (toolName, input) => {
+        const project = projectors.get(toolName);
+        if (!project) throw new Error("The saved result's tool is no longer available.");
+        return project(input);
+      },
+    } : {}),
+  };
+}
+
+function modelOutputProjector(tool: unknown) {
+  const project = (tool as { toModelOutput?: (args: ModelOutputArgs) => unknown })
+    .toModelOutput?.bind(tool);
+  return async (args: ModelOutputArgs) => project
+    ? unwrapToolResultOutput(await project(args), args.output)
+    : args.output;
 }
 
 /**
@@ -382,16 +433,11 @@ function withModelOutputProjection(args: {
 }): unknown {
   const tool = args.tool as {
     execute?: (input: unknown, options: unknown) => unknown;
-    toModelOutput?: (opts: {
-      toolCallId: string;
-      input: unknown;
-      output: unknown;
-      abortSignal?: AbortSignal;
-    }) => unknown;
+    toModelOutput?: (opts: ModelOutputArgs) => unknown;
   };
   const originalExecute = tool.execute?.bind(tool);
-  const toModelOutput = tool.toModelOutput?.bind(tool);
-  if (!originalExecute || !toModelOutput) return args.tool;
+  if (!originalExecute || !tool.toModelOutput) return args.tool;
+  const project = modelOutputProjector(tool);
   const { toModelOutput: _projected, ...rest } = tool;
   return {
     ...rest,
@@ -405,7 +451,7 @@ function withModelOutputProjection(args: {
           ? callOptions.toolCallId
           : undefined;
       if (toolCallId) args.onRawResult?.({ toolCallId, raw });
-      const modelOutput = await toModelOutput({
+      return project({
         toolCallId: toolCallId ?? "",
         input,
         output: raw,
@@ -415,7 +461,6 @@ function withModelOutputProjection(args: {
           ? { abortSignal: callOptions.abortSignal }
           : {}),
       });
-      return unwrapToolResultOutput(modelOutput, raw);
     },
   };
 }

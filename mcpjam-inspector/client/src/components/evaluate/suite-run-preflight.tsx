@@ -25,7 +25,11 @@ import {
   type PreflightSelection,
 } from "./suite-run-preflight-org-keys";
 import { useOrgHarnessKeys } from "./use-org-harness-keys";
-import { useSuiteAccountPreflight, type AccountPreflight } from "./suite-run-account-preflight";
+import {
+  runServerNames,
+  useSuiteAccountPreflight,
+  type AccountPreflight,
+} from "./suite-run-account-preflight";
 import { useOrgModelsHandoff } from "@/hooks/use-org-models-handoff";
 import { convexErrMessage } from "@/lib/convex-error";
 import { getMcpServerDisplayName } from "@/lib/mcp-server-display-name";
@@ -511,9 +515,17 @@ export function useSuiteRunPreflight({
       hosts: hostsWithSelections,
       environmentServerRefs: [],
     }).models;
+  // An environment run connects the servers its environments resolve, not the
+  // ones its CI reported.
+  const environmentServerNames =
+    (planned?.environmentIds ?? suite.environmentIds ?? []).length &&
+    !planned?.serverRefs
+      ? { serverNames: runServerNames(environment.serverRefs, projectServers) }
+      : {};
   return {
     ...preflight,
     ...accounts,
+    ...environmentServerNames,
     outOfCreditsReason: creditsReasonFor(targets.models),
     // Planned cells are already what launches; otherwise the sheet picks
     // environments, and only theirs count.

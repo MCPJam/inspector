@@ -10,14 +10,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The session viewer's judge section. Auto-runs when policy allows and no verdict exists;
- * completed → shared verdict card + Re-judge; failed → "Judge unavailable" +
+ * completed → shared verdict card + Re-judge; failed → "Ungraded" +
  * Retry; running/pending → judging placeholder. Invokes
  * the automatic request for automatic grading and the forced request only for
  * explicit Grade or Re-grade actions.
  */
-const { requestJudgeMock, requestAutomaticJudgeMock, toastMock } = vi.hoisted(() => ({
+const { requestJudgeMock, requestAutomaticJudgeMock, checkRunsMock, toastMock } = vi.hoisted(() => ({
   requestJudgeMock: vi.fn().mockResolvedValue(null),
   requestAutomaticJudgeMock: vi.fn().mockResolvedValue({ ok: true }),
+  checkRunsMock: vi.fn(),
   toastMock: { error: vi.fn(), success: vi.fn() },
 }));
 
@@ -31,7 +32,15 @@ vi.mock("convex/react", () => ({
       ? requestAutomaticJudgeMock
       : requestJudgeMock;
   },
-  useQuery: () => undefined,
+  useQuery: (query: unknown, args: unknown) => {
+    const path =
+      query && typeof query === "object"
+        ? Reflect.get(query, Symbol.for("functionName"))
+        : undefined;
+    return path === "chatSessionChecks:getCheckRunsForSession" && args !== "skip"
+      ? checkRunsMock(args)
+      : undefined;
+  },
 }));
 vi.mock("sonner", () => ({ toast: toastMock }));
 
@@ -65,10 +74,137 @@ import {
 } from "../ShareUsageThreadDetail";
 
 describe("SwarmJudgeSection", () => {
+  it("explains unmatched references for only the current attempt with no citations list", () => {
+    checkRunsMock.mockReturnValue([
+      {
+        checkRunId: "swarm_judge:session-1:sched:current",
+        runKind: "judge",
+        status: "failed",
+        swarmPartialFindings: {
+          outcome: "partial",
+          reasonCodes: ["missing_source_clause", "unmatched_criterion"],
+          findings: [],
+        },
+      },
+    ]);
+    const { rerender } = render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed", generationId: "sched:current" }}
+      />,
+    );
+    expect(screen.getByText("Ungraded")).toBeVisible();
+    expect(
+      screen.getByText(
+        /couldn’t match this attempt’s answer to the saved goal/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/Criteria with cited evidence/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    expect(requestJudgeMock).not.toHaveBeenCalled();
+    rerender(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed", generationId: "sched:retry" }}
+      />,
+    );
+    expect(
+      screen.queryByText(/couldn’t match this attempt’s answer/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/couldn’t produce a grade/)).toBeVisible();
+  });
+
+  it("explains an unresolved App relationship separately from receiving-tool lookup", () => {
+    checkRunsMock.mockReturnValue([
+      {
+        checkRunId: "swarm_judge:session-1:sched:current",
+        runKind: "judge",
+        status: "failed",
+        swarmPartialFindings: {
+          outcome: "partial",
+          reasonCodes: ["unresolved_relationship"],
+          findings: [],
+        },
+      },
+    ]);
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed", generationId: "sched:current" }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        /couldn’t verify that the required App follow-up led to the receiving call/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/Criteria with cited evidence/),
+    ).not.toBeInTheDocument();
+  });
+
   afterEach(() => {
     requestJudgeMock.mockReset().mockResolvedValue(null);
     requestAutomaticJudgeMock.mockReset().mockResolvedValue({ ok: true });
+    checkRunsMock.mockReset();
     toastMock.error.mockClear();
+  });
+
+  it("shows supported citations for the active ungraded check", async () => {
+    checkRunsMock.mockReturnValue([
+      {
+        checkRunId: "swarm_judge:session-1:sched:current",
+        runKind: "judge",
+        status: "failed",
+        swarmPartialFindings: {
+          outcome: "partial",
+          reasonCodes: ["unresolved_receiver"],
+          findings: [
+            {
+              criterion: "Open App A",
+              citations: [{ section: "spans", index: 0 }],
+            },
+            {
+              criterion: "Dispatch App B once",
+              citations: [
+                { section: "spans", index: 8 },
+                { section: "clientDecisions", index: 1 },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+    const { rerender } = render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed", generationId: "sched:current" }}
+      />,
+    );
+    expect(checkRunsMock).toHaveBeenCalledWith({ chatSessionId: "session-1" });
+    expect(screen.getByText("Ungraded")).toBeVisible();
+    expect(
+      screen.getByText(/the judge couldn’t verify which tool call received the handoff/i),
+    ).toBeVisible();
+    await userEvent.click(screen.getByText("Criteria with cited evidence (2)"));
+    expect(screen.getByText("Open App A")).toBeVisible();
+    expect(screen.getByText("spans[0]")).toBeVisible();
+    expect(screen.getByText("Dispatch App B once")).toBeVisible();
+    expect(screen.getByText("spans[8], clientDecisions[1]")).toBeVisible();
+    expect(requestAutomaticJudgeMock).not.toHaveBeenCalled();
+
+    rerender(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed", generationId: "sched:retry" }}
+      />,
+    );
+    expect(screen.getByText("Ungraded")).toBeVisible();
+    expect(screen.getByText(/the judge couldn’t produce a grade/i)).toBeVisible();
+    expect(screen.queryByText("Criteria with cited evidence (2)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Open App A")).not.toBeInTheDocument();
   });
 
   it("enabled automatic policy → invokes the judge action on mount", async () => {
@@ -350,7 +486,7 @@ describe("SwarmJudgeSection", () => {
     expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
   });
 
-  it("failed → 'Judge unavailable' + error + Retry invoking the action", async () => {
+  it("failed → 'Ungraded' + error + Retry invoking the action", async () => {
     const user = userEvent.setup();
     render(
       <SwarmJudgeSection
@@ -358,9 +494,9 @@ describe("SwarmJudgeSection", () => {
         goalScore={{ status: "failed", error: "spend_cap_exceeded" }}
       />
     );
-    expect(screen.getByText("Judge unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Ungraded")).toBeInTheDocument();
     expect(
-      screen.getByText("Couldn't grade this session. Retry."),
+      screen.getByText(/the judge couldn’t produce a grade/i),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /retry/i }));

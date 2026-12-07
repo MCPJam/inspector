@@ -1,4 +1,4 @@
-import { isClaudeWebModelId } from "@/shared/claude-web-models";
+import { claudeWebOrgKeysRefusal, isClaudeWebModelId } from "@/shared/claude-web-models";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 /**
  * Picker-side reading of the harness × model evidence table
@@ -165,9 +165,10 @@ export function harnessRowModelId(
       : { refusal: "Choose a model from your organization's Cursor account." };
   }
   if (target.harnessId === "claude-web") {
-    return isClaudeWebModelId(String(model.id))
-      ? { modelId: String(model.id), rail: "account" }
-      : { refusal: "Choose one of claude.ai's models for this client." };
+    if (!isClaudeWebModelId(String(model.id)))
+      return { refusal: "Choose one of claude.ai's models for this client." };
+    const refusal = claudeWebOrgKeysRefusal({ requireOrgKeys: policy.requireOrgKeys === true, harnessId: "claude-web" });
+    return refusal ? { refusal } : { modelId: String(model.id), rail: "account" };
   }
   if (!harnessTakesOrgKeys(target.harnessId)) {
     if (model.orgProvider) {
@@ -404,7 +405,11 @@ export function harnessPickerModels(
     );
   }
   if (target.harnessId === "claude-web") {
-    return models.filter((model) => isClaudeWebModelId(String(model.id)));
+    // Under the key policy every row stays listed, refused with the reason.
+    const refusal = claudeWebOrgKeysRefusal({ requireOrgKeys: policy.requireOrgKeys === true, harnessId: "claude-web" });
+    return models
+      .filter((model) => isClaudeWebModelId(String(model.id)))
+      .map((model) => (refusal ? { ...model, disabled: true, disabledReason: refusal } : model));
   }
   let runnable = 0;
   const rows = general.map((model): ModelDefinition => {

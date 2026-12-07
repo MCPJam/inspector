@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { SwarmOverviewTarget } from "@/lib/swarm-api";
+import type { SwarmMcpTraffic } from "@/shared/swarm-launch";
 import {
   formatWaveModelLabel,
   WaveClientLogoStrip,
@@ -59,20 +60,31 @@ export function SwarmRunMetadata({
   environments,
   hostStyleByName,
   sessions,
+  mcpTraffic,
+  goalJudge,
 }: {
   name?: string;
   targets: readonly SwarmOverviewTarget[];
   environments: readonly string[];
   hostStyleByName: ReadonlyMap<string, string | null | undefined>;
   sessions?: { succeeded: number; total: number };
+  mcpTraffic?: SwarmMcpTraffic;
+  goalJudge?: { passedCount: number; gradedCount: number };
 }) {
   return (
     <dl className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
       {name && <Metadata label="Name">{name}</Metadata>}
-      {sessions && (
-        <Metadata label="Sessions">
+      {sessions && sessions.total > 0 && (
+        <Metadata label="Session execution">
           <span className="tabular-nums">
-            {sessions.succeeded}/{sessions.total} complete
+            {sessions.succeeded}/{sessions.total} completed
+          </span>
+        </Metadata>
+      )}
+      {!!goalJudge?.gradedCount && (
+        <Metadata label="Goal judge">
+          <span className="tabular-nums">
+            {goalJudge.passedCount}/{goalJudge.gradedCount} passed
           </span>
         </Metadata>
       )}
@@ -86,6 +98,14 @@ export function SwarmRunMetadata({
       )}
       {environments.length > 0 && (
         <Metadata label="Environment">{environments.join(", ")}</Metadata>
+      )}
+      {mcpTraffic && (
+        <Metadata label="MCP request limits">
+          {mcpTraffic.requestsPerMinute === undefined
+            ? "No custom request limit"
+            : `${mcpTraffic.requestsPerMinute} requests/min per server`}
+          {mcpTraffic.backoff ? " · Backoff on" : " · Backoff off"}
+        </Metadata>
       )}
     </dl>
   );

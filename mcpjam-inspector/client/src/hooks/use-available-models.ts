@@ -1,5 +1,5 @@
 import { useCursorModels } from "./use-cursor-models";
-import { claudeWebModelRows } from "@/lib/claude-web-models";
+import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { useMemo } from "react";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import type { ModelDefinition } from "@/shared/types";
@@ -169,7 +169,7 @@ export function useAvailableModels(options?: {
     [claudeWeb, savedModelIds],
   );
   return {
-    availableModels: [...baseModels, ...cursor.models, ...claudeWebModels],
+    availableModels: withClaudeWebRows([...baseModels, ...cursor.models], claudeWebModels),
     modelSelectionsSupported,
     outOfCreditsReason,
     requireOrgKeys,

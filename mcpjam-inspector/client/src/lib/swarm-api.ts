@@ -33,7 +33,7 @@ import {
   type SwarmFundingChangedDetails,
   type SwarmFundingSummary,
 } from "@/shared/swarm-sponsorship";
-import type { LaunchRecordView, SwarmLaunchReply } from "@/shared/swarm-launch";
+import type { LaunchRecordView, SwarmLaunchReply, SwarmMcpTraffic } from "@/shared/swarm-launch";
 import type { SwarmOverviewSwarmRun } from "@/lib/swarm-run-view";
 
 // ── Convex query names (string-keyed reads) ─────────────────────────────────
@@ -1147,6 +1147,7 @@ export interface LaunchSwarmRunArgs {
    * is held to the count the server's preview gives it.
    */
   expectedSponsored?: number;
+  mcpTraffic?: SwarmMcpTraffic;
 }
 
 /** What New Swarm reads of `swarmRuns:getSwarmRun`: the swarm run's launch. */
