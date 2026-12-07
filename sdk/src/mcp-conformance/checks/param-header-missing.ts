@@ -10,6 +10,13 @@
  * the first that gives such an argument a value, with every `Mcp-Param-*`
  * header a conforming client builds except that one. A conforming server
  * refuses the call before running the tool.
+ *
+ * The header to leave out comes from the schema the run already has: a raw
+ * listing it read, else the client's snapshot. A server that drops the
+ * tool's `x-mcp-header` declaration between that listing and this call would
+ * accept the call, and that would read as a failure. We accept that edge, as
+ * S120 does: a schema that changes mid-run is rare, and reading a fresh raw
+ * listing first would add a full tools listing to every run.
  */
 
 import {
