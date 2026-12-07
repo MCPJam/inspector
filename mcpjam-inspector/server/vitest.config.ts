@@ -143,6 +143,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: "@mcpjam/sdk/internal/telemetry", replacement: path.resolve(rootDir, "../sdk/src/internal/telemetry.ts") },
+      { find: "@mcpjam/sdk/internal/context-compaction", replacement: path.resolve(rootDir, "../sdk/src/context-compaction/index.ts") },
       { find: "@mcpjam/sdk/internal/network-proxy", replacement: path.resolve(rootDir, "../sdk/src/internal/network-proxy.ts") },
       {
         find: "@mcpjam/sdk/skill-reference",

@@ -7,9 +7,10 @@ runs is the bundled one:
 
     python scripts/smoke_wheel.py --engine-version 11.0.0
 
-It checks that the bundled Node and driver are the ones used, that
-``mcpjam.__engine_version__`` matches, and runs one case: an official-SDK
-server served in process, reached through the driver.
+It checks that the bundled Node and driver are the ones used, that the
+wheel carries ``THIRD_PARTY_NOTICES``, that ``mcpjam.__engine_version__``
+matches, and runs one case: an official-SDK server served in process,
+reached through the driver.
 """
 
 from __future__ import annotations
@@ -18,6 +19,12 @@ import argparse
 import os
 import re
 import subprocess
+from pathlib import Path
+
+
+def notices_credit_node(bundle: Path, node_version: str) -> bool:
+    """Whether the bundle's ``THIRD_PARTY_NOTICES``, read as UTF-8, credits its Node."""
+    return f"Node.js {node_version}" in (bundle / "THIRD_PARTY_NOTICES").read_text(encoding="utf-8")
 
 
 def main() -> None:
@@ -40,6 +47,7 @@ def main() -> None:
     bundled = (driver.parent / "NODE_VERSION").read_text(encoding="utf-8").strip()
     reported = subprocess.run([str(node), "--version"], capture_output=True, text=True, check=True).stdout.strip()
     assert reported == f"v{bundled}", (reported, bundled)
+    assert notices_credit_node(driver.parent, bundled), "THIRD_PARTY_NOTICES doesn't credit the bundled Node"
     assert mcpjam.__engine_version__ == args.engine_version, mcpjam.__engine_version__
     assert re.fullmatch(r"\d+\.\d+\.\d+((a|b|rc)\d+)?", mcpjam.__version__), mcpjam.__version__
 

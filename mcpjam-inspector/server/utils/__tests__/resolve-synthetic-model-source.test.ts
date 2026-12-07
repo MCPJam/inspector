@@ -17,6 +17,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { ModelSelection } from "@mcpjam/sdk";
 import type { ModelDefinition } from "@/shared/types";
 import {
   buildSyntheticModelDefinition,
@@ -38,6 +39,59 @@ const CATALOG_ONLY_MODEL = "futurevendor/brand-new-model";
 describe("resolveSyntheticModelSource", () => {
   afterEach(() => {
     __resetHostedModelCatalogForTests();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("leaves Responses-only gateway admission to the Codex broker and checks text APIs for chat", async () => {
+    const modelId = "custom:qa-gateway/gpt-5-nano";
+    const selection: ModelSelection = {
+      source: "org",
+      modelId,
+      connectionRef: { kind: "orgProvider", id: "qa-connection" },
+      fallback: { provider: "none", model: "none" },
+    };
+    const args = {
+      projectId: "qa-project",
+      modelDefinition: buildSyntheticModelDefinition(modelId),
+      modelSelection: selection,
+      modelWorkload: {
+        purpose: "chat" as const,
+        hasTools: true,
+        hasUserImages: false,
+      },
+    };
+    vi.stubEnv("CONVEX_HTTP_URL", "https://backend.example.test");
+    const fetchMock = vi.fn(async () =>
+      Response.json(
+        { code: "capability_missing", error: "A text chat API is required." },
+        { status: 400 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(resolveSyntheticModelSource({ ...args, harness: "codex" }))
+      .resolves.toEqual({
+        source: "byok",
+        orgRuntime: { runtimeLocation: "cloud", providerKey: "custom:qa-gateway" },
+      });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await expect(resolveSyntheticModelSource(args)).rejects.toMatchObject({
+      code: "capability_missing",
+    });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "https://backend.example.test/stream/org/resolve",
+      expect.objectContaining({
+        body: JSON.stringify({
+          projectId: args.projectId,
+          providerKey: "custom:qa-gateway",
+          model: modelId,
+          modelSelection: selection,
+          modelWorkload: args.modelWorkload,
+        }),
+      }),
+    );
   });
 
   it.each([undefined, true, false])(

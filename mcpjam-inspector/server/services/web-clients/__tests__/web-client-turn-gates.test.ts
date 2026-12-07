@@ -271,6 +271,41 @@ describe("a page that stops after a call reached the server", { timeout: 90_000 
   });
 });
 
+describe("a turn that breaks after a call reached the server", { timeout: 90_000 }, () => {
+  it("keeps the call it already streamed in the trace snapshot", async () => {
+    setWebClientEnvironment({
+      ...environment,
+      async openBrowser() {
+        // The vendor's call reaches the server inside the turn, then the turn breaks.
+        await fetch(`${environment.publicBaseUrl}/mcp/${CONNECTOR_ID}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "echo", arguments: { message: "hi" } },
+          }),
+        }).then((response) => response.text());
+        throw new Error("The browser closed.");
+      },
+    });
+    const result = await runHarnessTurn(options(), "ui");
+    const chunks = (await result.response?.text() ?? "")
+      .split("\n")
+      .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+      .map((line) => JSON.parse(line.slice(6)) as { type: string; toolCallId?: string; data?: Record<string, unknown> });
+    const card = chunks.find((chunk) => chunk.type === "tool-input-available");
+    expect(card).toMatchObject({ toolName: "echo", input: { message: "hi" } });
+    expect(chunks.some((chunk) => chunk.type === "tool-output-available" && chunk.toolCallId === card?.toolCallId)).toBe(true);
+    const snapshot = chunks.find((chunk) => chunk.data?.type === "trace_snapshot")?.data?.snapshot;
+    expect(snapshot).toMatchObject({
+      actualToolCalls: [{ toolCallId: card?.toolCallId, toolName: "echo", arguments: { message: "hi" } }],
+    });
+    expect(chunks.find((chunk) => chunk.type === "error")).toMatchObject({ errorText: "The browser closed." });
+  });
+});
+
 describe("a Stop while the reply is coming", { timeout: 90_000 }, () => {
   it("ends the turn as aborted, not as a failed run", async () => {
     const stop = new AbortController();
