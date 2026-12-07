@@ -119,12 +119,16 @@ export function goalLineageArgs(body: object): LineageInput {
   };
 }
 
-/** The lineage fields a goal row (or a run snapshot) has set, and no others. */
-export function goalLineageFields(row: GoalLineage): GoalLineage {
+/**
+ * The lineage fields a goal row (or a run snapshot) has set, and no others.
+ * A cleared field is absent; `null` is read as cleared too, so a read never
+ * returns one.
+ */
+export function goalLineageFields(row: LineageInput): GoalLineage {
   return {
-    ...(row.judgeNote !== undefined ? { judgeNote: row.judgeNote } : {}),
-    ...(row.sources !== undefined ? { sources: row.sources } : {}),
-    ...(row.possibleGap !== undefined ? { possibleGap: row.possibleGap } : {}),
+    ...(row.judgeNote != null ? { judgeNote: row.judgeNote } : {}),
+    ...(row.sources != null ? { sources: row.sources } : {}),
+    ...(row.possibleGap != null ? { possibleGap: row.possibleGap } : {}),
   };
 }
 
@@ -132,10 +136,12 @@ export type FrozenGoal = GoalLineage & { goal: string };
 
 /**
  * The goal as the run launched it. Runs older than the lineage fields carry
- * the text alone and return `{ goal }`.
+ * the text alone and return `{ goal }`. A run with no goal text returns
+ * nothing rather than an empty goal.
  */
 export function frozenGoalDto(
-  snapshot: (GoalLineage & { goal?: string }) | undefined,
-): FrozenGoal {
-  return { goal: snapshot?.goal ?? "", ...goalLineageFields(snapshot ?? {}) };
+  snapshot: (LineageInput & { goal?: string }) | undefined,
+): FrozenGoal | undefined {
+  if (!snapshot?.goal) return undefined;
+  return { goal: snapshot.goal, ...goalLineageFields(snapshot) };
 }

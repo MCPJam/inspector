@@ -272,6 +272,26 @@ describe("goal lineage on reads", () => {
     expect(page.items[0]).toMatchObject({ sources: SOURCES });
   });
 
+  it("a cleared field is absent, even when the row holds null", async () => {
+    queryMock.mockResolvedValue(goalRow({ judgeNote: NOTE }));
+    mutationMock.mockResolvedValue(goalRow({ judgeNote: null }));
+    const cleared = await send("PATCH", `/projects/${PROJECT}/goals/${GOAL}`, {
+      judgeNote: null,
+    });
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).not.toHaveProperty("judgeNote");
+
+    queryMock.mockResolvedValue(
+      goalRow({ judgeNote: null, sources: null, possibleGap: null }),
+    );
+    const body = await (
+      await request(`/projects/${PROJECT}/goals/${GOAL}`)
+    ).json();
+    expect(body).not.toHaveProperty("judgeNote");
+    expect(body).not.toHaveProperty("sources");
+    expect(body).not.toHaveProperty("possibleGap");
+  });
+
   it("the /journeys alias returns no lineage fields", async () => {
     queryMock.mockResolvedValue(goalRow({ judgeNote: NOTE }));
     const body = await (
@@ -310,6 +330,26 @@ describe("frozenGoal on the goal-run read", () => {
       await request(`/projects/${PROJECT}/goal-runs/${RUN}`)
     ).json();
     expect(body.frozenGoal).toEqual({ goal: "Buy something" });
+  });
+
+  it("drops null lineage fields from the frozen goal", async () => {
+    queryMock.mockResolvedValueOnce(
+      runRow({ goal: "Buy something", judgeNote: null, sources: null }),
+    );
+    queryMock.mockResolvedValue(null);
+    const body = await (
+      await request(`/projects/${PROJECT}/goal-runs/${RUN}`)
+    ).json();
+    expect(body.frozenGoal).toEqual({ goal: "Buy something" });
+  });
+
+  it("is absent, not empty, when the run has no goal text", async () => {
+    queryMock.mockResolvedValueOnce(runRow({}));
+    queryMock.mockResolvedValue(null);
+    const body = await (
+      await request(`/projects/${PROJECT}/goal-runs/${RUN}`)
+    ).json();
+    expect(body).not.toHaveProperty("frozenGoal");
   });
 
   it("is absent from list rows and from the /journey-runs alias", async () => {

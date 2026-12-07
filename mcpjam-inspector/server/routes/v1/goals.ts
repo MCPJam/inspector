@@ -1086,9 +1086,10 @@ both(
       ),
     );
 
+    const frozenGoal = surface.legacy ? undefined : frozenGoalDto(run.snapshot);
     return v1Resource(c, {
       ...toGoalRunDto(run, surface),
-      ...(surface.legacy ? {} : { frozenGoal: frozenGoalDto(run.snapshot) }),
+      ...(frozenGoal ? { frozenGoal } : {}),
       ...(insights ? { insights } : {}),
     });
   },
