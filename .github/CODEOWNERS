@@ -20,9 +20,9 @@
 
 # Auth middleware, hosted routes and npm install settings: a security-aware
 # reviewer, because a hosted route made the `---js` eval reachable with no human
-# review (STI-272, STI-293). New packages are gated by dependency-intake.yml,
-# not here: owning package.json would hold every Dependabot PR (see the
-# exemption at the end).
+# review (STI-272, STI-293). New packages will be gated by dependency-intake.yml
+# once #8807 lands, not here: owning package.json would hold every Dependabot PR
+# (see the exemption at the end).
 /mcpjam-inspector/server/app.ts @chelojimenez @nachocossio @olartgabo
 /mcpjam-inspector/server/middleware/ @chelojimenez @nachocossio @olartgabo
 /mcpjam-inspector/server/routes/web/ @chelojimenez @nachocossio @olartgabo

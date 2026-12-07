@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flagFrom, issueBody, issueTitle } from "./security-flag.mjs";
+import {
+  flagFrom,
+  issueBody,
+  issueTitle,
+  triageIssueFor,
+} from "./security-flag.mjs";
 
 const comment = (body, { type = "User", association = "MEMBER" } = {}) => ({
   pull_request: { number: 7726 },
@@ -97,4 +102,15 @@ test("the issue names the owner and both SLA dates", () => {
     /Critical by 2026-12-13 \(7 days\), High by 2027-01-05 \(30 days\)/,
   );
   assert.equal(issueTitle(9), "Security flag on PR #9");
+});
+
+test("a PR's triage issue is the oldest open one with its exact title", () => {
+  const issues = [
+    { number: 31, title: "Security flag on PR #9" },
+    { number: 30, title: "Security flag on PR #90" },
+    { number: 12, title: "Security flag on PR #9" },
+  ];
+  assert.equal(triageIssueFor(issues, 9).number, 12);
+  assert.equal(triageIssueFor(issues, 90).number, 30);
+  assert.equal(triageIssueFor(issues, 7), undefined);
 });

@@ -54,6 +54,13 @@ export function issueTitle(pr) {
   return `Security flag on PR #${pr}`;
 }
 
+/** The PR's triage issue among `issues`: the oldest if a race opened two. */
+export function triageIssueFor(issues, pr) {
+  return issues
+    .filter((i) => i.title === issueTitle(pr))
+    .sort((a, b) => a.number - b.number)[0];
+}
+
 export function issueBody({ pr, url, by, how }, now) {
   const by7 = new Date(now.getTime() + 7 * DAY).toISOString().slice(0, 10);
   const by30 = new Date(now.getTime() + 30 * DAY).toISOString().slice(0, 10);
@@ -70,6 +77,32 @@ function gh(args) {
   return execFileSync("gh", args, { encoding: "utf8" }).trim();
 }
 
+// --paginate reads every open triage issue, not only the first page.
+function openTriageIssues(repo) {
+  return gh([
+    "api",
+    "--paginate",
+    `repos/${repo}/issues?labels=${TRIAGE_LABEL}&state=open&per_page=100`,
+    "--jq",
+    ".[] | {number, title} | @json",
+  ])
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+function addFlag(repo, issue, flag) {
+  gh([
+    "issue",
+    "comment",
+    String(issue),
+    "--repo",
+    repo,
+    "--body",
+    `@${flag.by} raised another flag with ${flag.how}: ${flag.url}`,
+  ]);
+}
+
 function main() {
   const repo = process.env.GITHUB_REPOSITORY;
   const flag = flagFrom(
@@ -78,32 +111,9 @@ function main() {
   );
   if (!flag) return;
 
-  const open = JSON.parse(
-    gh([
-      "issue",
-      "list",
-      "--repo",
-      repo,
-      "--label",
-      TRIAGE_LABEL,
-      "--state",
-      "open",
-      "--limit",
-      "200",
-      "--json",
-      "number,title",
-    ]),
-  ).find((i) => i.title === issueTitle(flag.pr));
+  const open = triageIssueFor(openTriageIssues(repo), flag.pr);
   if (open) {
-    gh([
-      "issue",
-      "comment",
-      String(open.number),
-      "--repo",
-      repo,
-      "--body",
-      `@${flag.by} raised another flag with ${flag.how}: ${flag.url}`,
-    ]);
+    addFlag(repo, open.number, flag);
     return;
   }
   const url = gh([
@@ -120,6 +130,23 @@ function main() {
     "--body",
     issueBody(flag, new Date()),
   ]);
+  // Two flags on one PR can both miss the lookup and both create an issue.
+  // The later issue closes and its flag moves to the earlier one.
+  const created = Number(url.split("/").pop());
+  const first = triageIssueFor(openTriageIssues(repo), flag.pr);
+  if (first && first.number < created) {
+    addFlag(repo, first.number, flag);
+    gh([
+      "issue",
+      "close",
+      String(created),
+      "--repo",
+      repo,
+      "--comment",
+      `Duplicate of #${first.number}.`,
+    ]);
+    return;
+  }
   console.log(`Opened ${url}`);
 }
 
