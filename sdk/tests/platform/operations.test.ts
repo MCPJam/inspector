@@ -2502,7 +2502,12 @@ describe("operation catalog consistency", () => {
     start_climb: { run: "r", server: "s" },
     get_climb: { climb: "c" },
     list_climbs: {},
-    submit_climb_round: { climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
+    submit_climb_round: {
+      climb: "c",
+      mock: "m",
+      aim: "pass_rate",
+      summary: "s",
+    },
     stop_climb: { climb: "c" },
     list_server_accounts: { server: "s" },
     get_server_account: { server: "s", account: "test-automation-1" },

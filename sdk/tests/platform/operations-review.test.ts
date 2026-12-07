@@ -32,10 +32,15 @@ function clientWith(routes: Routes) {
     const key = `${init?.method ?? "GET"} ${url.pathname}`;
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     requests.push({ key: key + url.search, body });
-    if (key === "GET /api/v1/projects") return Response.json({ items: [PROJECT] });
+    if (key === "GET /api/v1/projects")
+      return Response.json({ items: [PROJECT] });
     if (key in routes) {
       const answer = routes[key];
-      return Response.json(typeof answer === "function" ? (answer as (b: unknown) => unknown)(body) : answer);
+      return Response.json(
+        typeof answer === "function"
+          ? (answer as (b: unknown) => unknown)(body)
+          : answer
+      );
     }
     throw new Error(`unexpected ${key}`);
   });
@@ -48,16 +53,27 @@ function clientWith(routes: Routes) {
   return { client, requests, bodyOf };
 }
 const signal = new AbortController().signal;
-const run = <I, O>(op: { execute(i: I, c: never): Promise<O> }, input: I, client: PlatformApiClient) =>
-  op.execute(input, { client, signal } as never);
-const fail = async (promise: Promise<unknown>) => String(((await promise.catch((e: unknown) => e)) as Error).message);
+const run = <I, O>(
+  op: { execute(i: I, c: never): Promise<O> },
+  input: I,
+  client: PlatformApiClient
+) => op.execute(input, { client, signal } as never);
+const fail = async (promise: Promise<unknown>) =>
+  String(((await promise.catch((e: unknown) => e)) as Error).message);
 
 describe("review operations", () => {
   it("get_review_queue reads the run's queue and says first how many sessions came back", async () => {
-    const queue = { total: 120, items: [{ sessionId: "s1" }, { sessionId: "s2" }] };
-    const { client, requests } = clientWith({ [`GET ${BASE}/eval-runs/run-9/review-queue`]: queue });
+    const queue = {
+      total: 120,
+      items: [{ sessionId: "s1" }, { sessionId: "s2" }],
+    };
+    const { client, requests } = clientWith({
+      [`GET ${BASE}/eval-runs/run-9/review-queue`]: queue,
+    });
     const result = await run(getReviewQueueOperation, { run: "run-9" }, client);
-    expect(requests.at(-1)?.key).toBe(`GET ${BASE}/eval-runs/run-9/review-queue`);
+    expect(requests.at(-1)?.key).toBe(
+      `GET ${BASE}/eval-runs/run-9/review-queue`
+    );
     expect(Object.keys(result)[0]).toBe("summary");
     expect(result.summary).toBe(
       "2 sessions returned of 120 in the run. Each has a digest: the first prompt, its tool calls in order and any error."
@@ -66,21 +82,40 @@ describe("review operations", () => {
   });
 
   it("list_session_notes needs exactly one of session and run, and sends the one given", async () => {
-    const { client, requests } = clientWith({ [`GET ${BASE}/session-notes`]: { notes: [] } });
-    expect(await fail(run(listSessionNotesOperation, {}, client))).toContain("exactly one");
-    expect(await fail(run(listSessionNotesOperation, { session: "a", run: "b" }, client))).toContain("exactly one");
+    const { client, requests } = clientWith({
+      [`GET ${BASE}/session-notes`]: { notes: [] },
+    });
+    expect(await fail(run(listSessionNotesOperation, {}, client))).toContain(
+      "exactly one"
+    );
+    expect(
+      await fail(
+        run(listSessionNotesOperation, { session: "a", run: "b" }, client)
+      )
+    ).toContain("exactly one");
     await run(listSessionNotesOperation, { session: "s1" }, client);
     await run(listSessionNotesOperation, { run: "r1" }, client);
-    expect(requests.map((r) => r.key).filter((key) => !key.endsWith("/projects")).slice(-2)).toEqual([
+    expect(
+      requests
+        .map((r) => r.key)
+        .filter((key) => !key.endsWith("/projects"))
+        .slice(-2)
+    ).toEqual([
       `GET ${BASE}/session-notes?session=s1`,
       `GET ${BASE}/session-notes?run=r1`,
     ]);
   });
 
   it("add_session_note posts the anchor and body, and refuses an empty note", async () => {
-    const { client, bodyOf, requests } = clientWith({ [`POST ${BASE}/session-notes`]: { id: "n1" } });
+    const { client, bodyOf, requests } = clientWith({
+      [`POST ${BASE}/session-notes`]: { id: "n1" },
+    });
     const anchor = { kind: "tool" as const, toolName: "search" };
-    const result = await run(addSessionNoteOperation, { session: "s1", anchor, body: "Repeats the query." }, client);
+    const result = await run(
+      addSessionNoteOperation,
+      { session: "s1", anchor, body: "Repeats the query." },
+      client
+    );
     expect(bodyOf(`POST ${BASE}/session-notes`)).toEqual({
       sessionId: "s1",
       kind: "note",
@@ -88,9 +123,29 @@ describe("review operations", () => {
       body: "Repeats the query.",
     });
     expect(result.id).toBe("n1");
-    expect(await fail(run(addSessionNoteOperation, { session: "s1", anchor, body: " " }, client))).toContain("needs a body");
-    await run(addSessionNoteOperation, { session: "s1", anchor: { kind: "session" }, body: "", kind: "nothing_to_note" }, client);
-    expect(requests.at(-1)?.body).toMatchObject({ kind: "nothing_to_note", body: "" });
+    expect(
+      await fail(
+        run(
+          addSessionNoteOperation,
+          { session: "s1", anchor, body: " " },
+          client
+        )
+      )
+    ).toContain("needs a body");
+    await run(
+      addSessionNoteOperation,
+      {
+        session: "s1",
+        anchor: { kind: "session" },
+        body: "",
+        kind: "nothing_to_note",
+      },
+      client
+    );
+    expect(requests.at(-1)?.body).toMatchObject({
+      kind: "nothing_to_note",
+      body: "",
+    });
   });
 
   it("update_session_note and remove_session_note address the note by id", async () => {
@@ -98,29 +153,61 @@ describe("review operations", () => {
       [`PATCH ${BASE}/session-notes/n1`]: { id: "n1", updated: true },
       [`DELETE ${BASE}/session-notes/n1`]: { id: "n1", removed: true },
     });
-    const updated = await run(updateSessionNoteOperation, { note: "n1", body: "Repeats the same query." }, client);
-    expect(bodyOf(`PATCH ${BASE}/session-notes/n1`)).toEqual({ body: "Repeats the same query." });
+    const updated = await run(
+      updateSessionNoteOperation,
+      { note: "n1", body: "Repeats the same query." },
+      client
+    );
+    expect(bodyOf(`PATCH ${BASE}/session-notes/n1`)).toEqual({
+      body: "Repeats the same query.",
+    });
     expect(updated).toMatchObject({ id: "n1", updated: true });
-    const removed = await run(removeSessionNoteOperation, { note: "n1" }, client);
+    const removed = await run(
+      removeSessionNoteOperation,
+      { note: "n1" },
+      client
+    );
     expect(requests.at(-1)?.key).toBe(`DELETE ${BASE}/session-notes/n1`);
     expect(removed).toMatchObject({ id: "n1", removed: true });
   });
 
   it("propose_findings posts the findings to the run", async () => {
-    const { client, bodyOf } = clientWith({ [`POST ${BASE}/eval-runs/r1/review-findings`]: { findingIds: ["f1"] } });
+    const { client, bodyOf } = clientWith({
+      [`POST ${BASE}/eval-runs/r1/review-findings`]: { findingIds: ["f1"] },
+    });
     const findings = [{ title: "Search ignores filters", sessionIds: ["s1"] }];
-    const result = await run(proposeFindingsOperation, { run: "r1", findings }, client);
-    expect(bodyOf(`POST ${BASE}/eval-runs/r1/review-findings`)).toEqual({ findings });
+    const result = await run(
+      proposeFindingsOperation,
+      { run: "r1", findings },
+      client
+    );
+    expect(bodyOf(`POST ${BASE}/eval-runs/r1/review-findings`)).toEqual({
+      findings,
+    });
     expect(result.findingIds).toEqual(["f1"]);
-    expect(proposeFindingsOperation.inputSchema.safeParse({ run: "r1", findings: [] }).success).toBe(false);
+    expect(
+      proposeFindingsOperation.inputSchema.safeParse({
+        run: "r1",
+        findings: [],
+      }).success
+    ).toBe(false);
   });
 
   it("list_review_findings reads a run's findings, or the project's accepted ones", async () => {
-    const { client, requests } = clientWith({ [`GET ${BASE}/review-findings`]: { findings: [] } });
-    expect(await fail(run(listReviewFindingsOperation, {}, client))).toContain("exactly one");
+    const { client, requests } = clientWith({
+      [`GET ${BASE}/review-findings`]: { findings: [] },
+    });
+    expect(await fail(run(listReviewFindingsOperation, {}, client))).toContain(
+      "exactly one"
+    );
     await run(listReviewFindingsOperation, { run: "r1" }, client);
     await run(listReviewFindingsOperation, { status: "accepted" }, client);
-    expect(requests.map((r) => r.key).filter((key) => !key.endsWith("/projects")).slice(-2)).toEqual([
+    expect(
+      requests
+        .map((r) => r.key)
+        .filter((key) => !key.endsWith("/projects"))
+        .slice(-2)
+    ).toEqual([
       `GET ${BASE}/review-findings?run=r1`,
       `GET ${BASE}/review-findings?status=accepted`,
     ]);
@@ -134,8 +221,16 @@ describe("review operations", () => {
       updateSessionNoteOperation,
       removeSessionNoteOperation,
     ]) {
-      expect(operation.description).not.toMatch(/\b[a-z]+_[a-z_]+\b(?<!nothing_to_note)/);
+      expect(operation.description).not.toMatch(
+        /\b[a-z]+_[a-z_]+\b(?<!nothing_to_note)/
+      );
     }
-    expect(Object.keys(OPERATION_FEATURES).filter((name) => /accept|dismiss/.test(name) && OPERATION_FEATURES[name] === "session-review")).toEqual([]);
+    expect(
+      Object.keys(OPERATION_FEATURES).filter(
+        (name) =>
+          /accept|dismiss/.test(name) &&
+          OPERATION_FEATURES[name] === "session-review"
+      )
+    ).toEqual([]);
   });
 });

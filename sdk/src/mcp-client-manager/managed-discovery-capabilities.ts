@@ -1,8 +1,7 @@
 import type { Transport } from "@modelcontextprotocol/client";
 import type { ClientCapabilityOptions } from "./types.js";
 
-const clientCapabilitiesMetaKey =
-  "io.modelcontextprotocol/clientCapabilities";
+const clientCapabilitiesMetaKey = "io.modelcontextprotocol/clientCapabilities";
 
 export function applyManagedDiscoveryCapabilities(
   transport: Transport,

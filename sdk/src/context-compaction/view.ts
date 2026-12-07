@@ -1,15 +1,10 @@
-import {
-  assertSafeCompactionCut,
-  findLatestUserMessageIndex,
-} from "./cut.js";
+import { assertSafeCompactionCut, findLatestUserMessageIndex } from "./cut.js";
 import type {
   ContextCompactionMessage,
   ContextCompactionRecord,
 } from "./types.js";
 
-export function buildCompactedContextView<
-  T extends ContextCompactionMessage,
->(
+export function buildCompactedContextView<T extends ContextCompactionMessage>(
   messages: readonly T[],
   record: ContextCompactionRecord,
   createSummaryMessage: (record: ContextCompactionRecord) => T
@@ -40,7 +35,7 @@ export function buildContextCompactionSummaryInput<
   messages: readonly T[],
   validatedPreviousRecord: ContextCompactionRecord | undefined,
   covers: number,
-  createSummaryMessage: (record: ContextCompactionRecord) => T,
+  createSummaryMessage: (record: ContextCompactionRecord) => T
 ): T[] {
   if (!Number.isSafeInteger(covers) || covers < 1 || covers > messages.length) {
     throw new RangeError("Compaction covers must name a message prefix.");

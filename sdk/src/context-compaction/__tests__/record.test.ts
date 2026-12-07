@@ -27,9 +27,9 @@ describe("context compaction records", () => {
       role: "assistant",
       content: [{ type: "text", text: "A different response." }],
     };
-    expect(
-      await digestContextCompactionPrefix(changedAssistant, 4)
-    ).toBe(original);
+    expect(await digestContextCompactionPrefix(changedAssistant, 4)).toBe(
+      original
+    );
 
     const changedPluginContext = [...contextCompactionFixtureMessages];
     changedPluginContext[0] = {
@@ -49,15 +49,15 @@ describe("context compaction records", () => {
         },
       ],
     };
-    expect(
-      await digestContextCompactionPrefix(changedPluginContext, 4)
-    ).toBe(original);
+    expect(await digestContextCompactionPrefix(changedPluginContext, 4)).toBe(
+      original
+    );
 
     const changedUser = [...contextCompactionFixtureMessages];
     changedUser[0] = { role: "user", content: "Compare other options." };
-    expect(
-      await digestContextCompactionPrefix(changedUser, 4)
-    ).not.toBe(original);
+    expect(await digestContextCompactionPrefix(changedUser, 4)).not.toBe(
+      original
+    );
 
     const changedToolCall = [...contextCompactionFixtureMessages];
     changedToolCall[3] = {
@@ -66,9 +66,9 @@ describe("context compaction records", () => {
         { type: "tool-call", toolCallId: "call-2", toolName: "search" },
       ],
     };
-    expect(
-      await digestContextCompactionPrefix(changedToolCall, 4)
-    ).not.toBe(original);
+    expect(await digestContextCompactionPrefix(changedToolCall, 4)).not.toBe(
+      original
+    );
 
     const changedToolArguments = [...contextCompactionFixtureMessages];
     changedToolArguments[3] = {
@@ -82,9 +82,9 @@ describe("context compaction records", () => {
         },
       ],
     };
-    expect(
-      await digestContextCompactionPrefix(changedToolArguments, 4)
-    ).toBe(original);
+    expect(await digestContextCompactionPrefix(changedToolArguments, 4)).toBe(
+      original
+    );
 
     const changedToolOutput = [...contextCompactionFixtureMessages];
     const withToolOutput = await digestContextCompactionPrefix(
@@ -102,9 +102,9 @@ describe("context compaction records", () => {
         },
       ],
     };
-    expect(
-      await digestContextCompactionPrefix(changedToolOutput, 5)
-    ).toBe(withToolOutput);
+    expect(await digestContextCompactionPrefix(changedToolOutput, 5)).toBe(
+      withToolOutput
+    );
   });
 
   it("fingerprints byte-valued images and tagged file data", async () => {
@@ -116,7 +116,7 @@ describe("context compaction records", () => {
             content: [{ type: "image", image, mediaType: "image/png" }],
           },
         ],
-        1,
+        1
       );
     const fileDigest = (data: Uint8Array) =>
       digestContextCompactionPrefix(
@@ -132,14 +132,14 @@ describe("context compaction records", () => {
             ],
           },
         ],
-        1,
+        1
       );
 
     expect(await imageDigest(new Uint8Array([1, 2, 3]))).not.toBe(
-      await imageDigest(new Uint8Array([1, 2, 4])),
+      await imageDigest(new Uint8Array([1, 2, 4]))
     );
     expect(await fileDigest(new Uint8Array([1, 2, 3]))).not.toBe(
-      await fileDigest(new Uint8Array([1, 2, 4])),
+      await fileDigest(new Uint8Array([1, 2, 4]))
     );
   });
 
@@ -156,7 +156,7 @@ describe("context compaction records", () => {
           ],
         },
       ],
-      1,
+      1
     );
     const after = await digestContextCompactionPrefix(
       [
@@ -169,17 +169,14 @@ describe("context compaction records", () => {
           ],
         },
       ],
-      1,
+      1
     );
     expect(after).not.toBe(before);
   });
 
   it("includes typed UI tool names and call IDs in assistant digests", async () => {
     const digest = (part: unknown) =>
-      digestContextCompactionPrefix(
-        [{ role: "assistant", parts: [part] }],
-        1,
-      );
+      digestContextCompactionPrefix([{ role: "assistant", parts: [part] }], 1);
     const original = {
       type: "tool-search",
       toolCallId: "call-1",
@@ -188,10 +185,10 @@ describe("context compaction records", () => {
     };
 
     expect(await digest(original)).not.toBe(
-      await digest({ ...original, type: "tool-fetch" }),
+      await digest({ ...original, type: "tool-fetch" })
     );
     expect(await digest(original)).not.toBe(
-      await digest({ ...original, toolCallId: "call-2" }),
+      await digest({ ...original, toolCallId: "call-2" })
     );
     const dynamicTool = {
       type: "dynamic-tool",
@@ -199,7 +196,7 @@ describe("context compaction records", () => {
       toolCallId: "call-1",
     };
     expect(await digest(dynamicTool)).not.toBe(
-      await digest({ ...dynamicTool, toolName: "fetch" }),
+      await digest({ ...dynamicTool, toolName: "fetch" })
     );
   });
 
@@ -227,7 +224,11 @@ describe("context compaction records", () => {
       "The user asked to compare options.",
       4
     );
-    const signed = await signContextCompactionRecord(record, signingKey, binding);
+    const signed = await signContextCompactionRecord(
+      record,
+      signingKey,
+      binding
+    );
     const keys = [signingKey];
     expect(
       await verifyContextCompactionRecord(signed, {
@@ -294,8 +295,16 @@ describe("context compaction records", () => {
         content: [{ type: "file", mediaType: "image/png", data: image }],
       },
     ];
-    const record = await createContextCompactionRecord(messages, "Image summary", 1);
-    const signed = await signContextCompactionRecord(record, signingKey, binding);
+    const record = await createContextCompactionRecord(
+      messages,
+      "Image summary",
+      1
+    );
+    const signed = await signContextCompactionRecord(
+      record,
+      signingKey,
+      binding
+    );
     const options = { ...binding, keys: [signingKey], requireSignature: true };
     const uiHistory = [
       {
@@ -319,7 +328,11 @@ describe("context compaction records", () => {
       {
         ...uiHistory[0],
         parts: [
-          { type: "file", mediaType: "image/png", url: "data:image/png;base64,AQIE" },
+          {
+            type: "file",
+            mediaType: "image/png",
+            url: "data:image/png;base64,AQIE",
+          },
         ],
       },
       uiHistory[1],
@@ -329,13 +342,39 @@ describe("context compaction records", () => {
 
   it("does not reuse records when covered user media cannot be fingerprinted", async () => {
     const messages = [
-      { role: "user", parts: [{ type: "file", mediaType: "image/png", url: "https://example.test/image.png" }] },
+      {
+        role: "user",
+        parts: [
+          {
+            type: "file",
+            mediaType: "image/png",
+            url: "https://example.test/image.png",
+          },
+        ],
+      },
     ];
-    const record = await createContextCompactionRecord(messages, "Image summary", 1);
-    const signed = await signContextCompactionRecord(record, signingKey, binding);
+    const record = await createContextCompactionRecord(
+      messages,
+      "Image summary",
+      1
+    );
+    const signed = await signContextCompactionRecord(
+      record,
+      signingKey,
+      binding
+    );
     const history = [
       ...messages,
-      { role: "assistant", parts: [{ type: "text", text: "Done.", providerMetadata: { mcpjam: { compaction: signed } } }] },
+      {
+        role: "assistant",
+        parts: [
+          {
+            type: "text",
+            text: "Done.",
+            providerMetadata: { mcpjam: { compaction: signed } },
+          },
+        ],
+      },
     ];
 
     expect(
@@ -343,7 +382,7 @@ describe("context compaction records", () => {
         ...binding,
         keys: [signingKey],
         requireSignature: true,
-      }),
+      })
     ).toBeUndefined();
   });
 
@@ -373,7 +412,11 @@ describe("context compaction records", () => {
     };
     expect(await findLatestRecord(messages, options)).toBeUndefined();
 
-    const signed = await signContextCompactionRecord(record, signingKey, binding);
+    const signed = await signContextCompactionRecord(
+      record,
+      signingKey,
+      binding
+    );
     const signedMessages = [
       ...messages.slice(0, 4),
       {

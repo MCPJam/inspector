@@ -128,7 +128,7 @@ export function normalizeOAuthConformanceConfig(
     ...(config.insufficientScopeProbe
       ? {
           insufficientScopeProbe: normalizeInsufficientScopeProbe(
-            config.insufficientScopeProbe,
+            config.insufficientScopeProbe
           ),
         }
       : {}),
@@ -159,7 +159,7 @@ function withoutAuthorizationHeader(
 
 /** Trim both names; a blank one counts as not set. */
 function normalizeInsufficientScopeProbe(
-  probe: OAuthInsufficientScopeProbe,
+  probe: OAuthInsufficientScopeProbe
 ): OAuthInsufficientScopeProbe {
   const toolName = probe.toolName?.trim();
   const scope = probe.scope?.trim();

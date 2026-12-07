@@ -458,7 +458,7 @@ export function createMultiPageFixtureHandler(
   const listings = { walks: 0 };
   return createMcpHandler(
     () => buildMultiPageFixtureServer(options, listings),
-    options.modernToolStream ? { responseMode: "sse", keepAliveMs: 25 } : {},
+    options.modernToolStream ? { responseMode: "sse", keepAliveMs: 25 } : {}
   );
 }
 
@@ -599,7 +599,9 @@ export async function serveMultiPageFixtureOnPort(
       rejection ?? ((handler.fetch as any)(input, init) as Promise<Response>)
     );
   };
-  const cap = createCapturingFetch(serve, { skipStreamBodies: options.modernToolStream });
+  const cap = createCapturingFetch(serve, {
+    skipStreamBodies: options.modernToolStream,
+  });
   const httpServer = http.createServer(
     toNodeHandler({ fetch: cap.fetch } as any)
   );

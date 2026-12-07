@@ -78,9 +78,18 @@ describe("launch_swarm_run", () => {
   it("accepts request limits through the keyed MCP input and carries them to launch", async () => {
     const mcpTraffic = { requestsPerMinute: 120, backoff: false };
     const launch = { ...LAUNCH, mcpTraffic };
-    const { client, sent } = clientWith({ [SWARM_RUNS]: { ...LAUNCHED, launch } });
-    const input = launchSwarmRunKeyedInput.parse({ swarm: "s", idempotencyKey: "key", mcpTraffic });
-    const result = await launchSwarmRunOperation.execute(input, { client, ...CONTEXT });
+    const { client, sent } = clientWith({
+      [SWARM_RUNS]: { ...LAUNCHED, launch },
+    });
+    const input = launchSwarmRunKeyedInput.parse({
+      swarm: "s",
+      idempotencyKey: "key",
+      mcpTraffic,
+    });
+    const result = await launchSwarmRunOperation.execute(input, {
+      client,
+      ...CONTEXT,
+    });
     expect(sent[0]?.body).toEqual({ swarm: "s", mcpTraffic });
     expect(result.launch.mcpTraffic).toEqual(mcpTraffic);
   });
@@ -173,7 +182,11 @@ describe("plan_swarm_run", () => {
     };
     const { client, sent } = clientWith({ [`${SWARM_RUNS}/plan`]: plan });
     const result = await planSwarmRunOperation.execute(
-      { swarmRun: "sr_old", iterations: 3, mcpTraffic: { requestsPerMinute: 120 } },
+      {
+        swarmRun: "sr_old",
+        iterations: 3,
+        mcpTraffic: { requestsPerMinute: 120 },
+      },
       { client, ...CONTEXT }
     );
 

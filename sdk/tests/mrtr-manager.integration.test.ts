@@ -112,7 +112,8 @@ describe("MCPClientManager × modern MRTR fixture over HTTP", () => {
   it("releases a held collector on Stop with upstream cancellation disabled", async () => {
     const stop = new AbortController();
     const started = Promise.withResolvers<AbortSignal | undefined>();
-    const held = Promise.withResolvers<Awaited<ReturnType<MrtrInputCollector>>>();
+    const held =
+      Promise.withResolvers<Awaited<ReturnType<MrtrInputCollector>>>();
     const wire = createCapturingFetch(fetch);
     const released = vi.fn();
     const collect = vi.fn<MrtrInputCollector>(({ signal }) => {
@@ -127,10 +128,15 @@ describe("MCPClientManager × modern MRTR fixture over HTTP", () => {
       baseFetch: wire.fetch,
     });
     const result = manager
-      .executeTool("fixture", "confirm", { topic: "fruit" }, {
-        respectCancellationPolicy: true,
-        request: { signal: stop.signal },
-      })
+      .executeTool(
+        "fixture",
+        "confirm",
+        { topic: "fruit" },
+        {
+          respectCancellationPolicy: true,
+          request: { signal: stop.signal },
+        }
+      )
       .finally(released);
     const stopped = result.catch((error: unknown) => error);
     try {
@@ -145,9 +151,11 @@ describe("MCPClientManager × modern MRTR fixture over HTTP", () => {
       expect(collect).toHaveBeenCalledOnce();
       expect(wire.exchanges).toHaveLength(requestsBeforeStop);
       const methods = wire.exchanges.map(({ request }) =>
-        getWireField(request.json, "method"),
+        getWireField(request.json, "method")
       );
-      expect(methods.filter((method) => method === "tools/call")).toHaveLength(1);
+      expect(methods.filter((method) => method === "tools/call")).toHaveLength(
+        1
+      );
       expect(methods).not.toContain("notifications/cancelled");
     } finally {
       held.resolve({ q: { action: "decline" } });
@@ -172,10 +180,15 @@ describe("MCPClientManager × modern MRTR fixture over HTTP", () => {
       toolCallCancellation: { modern: false },
     });
     await expect(
-      manager.executeTool("fixture", "confirm", { topic: "fruit" }, {
-        respectCancellationPolicy: true,
-        request: { signal: stop.signal },
-      }),
+      manager.executeTool(
+        "fixture",
+        "confirm",
+        { topic: "fruit" },
+        {
+          respectCancellationPolicy: true,
+          request: { signal: stop.signal },
+        }
+      )
     ).rejects.toBe(reason);
     expect(collect).not.toHaveBeenCalled();
   });

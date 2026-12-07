@@ -29,8 +29,19 @@ const http = (id: string, name: string) => ({
   useOAuth: false,
   hasClientSecret: false,
 });
-const SERVERS = [http("real", "markets"), http("other", "search"), http("mock-1", "markets (mock)")];
-const SUITE = { id: "suite-1", name: "Smoke", description: null, projectId: PROJECT.id, createdAt: 1, updatedAt: 2 };
+const SERVERS = [
+  http("real", "markets"),
+  http("other", "search"),
+  http("mock-1", "markets (mock)"),
+];
+const SUITE = {
+  id: "suite-1",
+  name: "Smoke",
+  description: null,
+  projectId: PROJECT.id,
+  createdAt: 1,
+  updatedAt: 2,
+};
 const CLIMB = {
   id: "climb-1",
   projectId: PROJECT.id,
@@ -50,7 +61,9 @@ const BASE = "/api/v1/projects/project-1";
 const FACTS = { servers: [{ serverId: "other" }, { serverId: "real" }] };
 const SETTLED_BASELINE = { number: 0, kind: "baseline", status: "settled" };
 const ITERATIONS = {
-  items: ["case-a", "case-b"].flatMap((testCaseId) => [1, 2].map((iterationNumber) => ({ testCaseId, iterationNumber }))),
+  items: ["case-a", "case-b"].flatMap((testCaseId) =>
+    [1, 2].map((iterationNumber) => ({ testCaseId, iterationNumber }))
+  ),
 };
 const CASES = (...ids: string[]) => ({ items: ids.map((id) => ({ id })) });
 const ENVIRONMENT = {
@@ -58,7 +71,11 @@ const ENVIRONMENT = {
   projectId: PROJECT.id,
   name: "Claude",
   hostId: "host-claude",
-  modelSelection: { modelId: "anthropic/claude-sonnet-4-5", source: "mcpjam", settings: { reasoningEffort: "high" } },
+  modelSelection: {
+    modelId: "anthropic/claude-sonnet-4-5",
+    source: "mcpjam",
+    settings: { reasoningEffort: "high" },
+  },
   sandboxImageId: "img-1",
   skillSelection: { mode: "pinned", skills: [] },
   secretSelection: { names: ["TOKEN"] },
@@ -68,7 +85,14 @@ const ENVIRONMENT = {
   createdAt: 1,
   updatedAt: 1,
 };
-const MOCK_READ = { view: "summary", id: "mock-1", name: "markets (mock)", baseServerId: "real", headVersion: 4, version: 4 };
+const MOCK_READ = {
+  view: "summary",
+  id: "mock-1",
+  name: "markets (mock)",
+  baseServerId: "real",
+  headVersion: 4,
+  version: 4,
+};
 
 type Routes = Record<string, unknown | ((body: unknown) => unknown)>;
 
@@ -80,10 +104,14 @@ function clientWith(routes: Routes) {
     const key = `${init?.method ?? "GET"} ${url.pathname}`;
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     requests.push({ key: key + url.search, body });
-    if (key === "GET /api/v1/projects") return Response.json({ items: [PROJECT] });
+    if (key === "GET /api/v1/projects")
+      return Response.json({ items: [PROJECT] });
     if (key in routes) {
       const route = routes[key];
-      const answer = typeof route === "function" ? (route as (b: unknown) => unknown)(body) : route;
+      const answer =
+        typeof route === "function"
+          ? (route as (b: unknown) => unknown)(body)
+          : route;
       return answer instanceof Response ? answer : Response.json(answer);
     }
     throw new Error(`unexpected ${key}`);
@@ -97,9 +125,13 @@ function clientWith(routes: Routes) {
   return { client, requests, bodyOf };
 }
 const signal = new AbortController().signal;
-const run = <I, O>(op: { execute(i: I, c: never): Promise<O> }, input: I, client: PlatformApiClient) =>
-  op.execute(input, { client, signal } as never);
-const fail = async (promise: Promise<unknown>) => String(((await promise.catch((e: unknown) => e)) as Error).message);
+const run = <I, O>(
+  op: { execute(i: I, c: never): Promise<O> },
+  input: I,
+  client: PlatformApiClient
+) => op.execute(input, { client, signal } as never);
+const fail = async (promise: Promise<unknown>) =>
+  String(((await promise.catch((e: unknown) => e)) as Error).message);
 
 describe("climb operations", () => {
   it("start_climb resolves the server and posts the run, server and targets", async () => {
@@ -107,9 +139,20 @@ describe("climb operations", () => {
       [`GET ${BASE}/servers`]: { items: SERVERS },
       [`POST ${BASE}/climbs`]: { id: "climb-1" },
     });
-    const targets = [{ kind: "pass_rate" as const }, { kind: "finding" as const, findingId: "f1" }];
-    const result = await run(startClimbOperation, { run: "run-0", server: "markets", targets }, client);
-    expect(bodyOf(`POST ${BASE}/climbs`)).toEqual({ runId: "run-0", serverId: "real", targets });
+    const targets = [
+      { kind: "pass_rate" as const },
+      { kind: "finding" as const, findingId: "f1" },
+    ];
+    const result = await run(
+      startClimbOperation,
+      { run: "run-0", server: "markets", targets },
+      client
+    );
+    expect(bodyOf(`POST ${BASE}/climbs`)).toEqual({
+      runId: "run-0",
+      serverId: "real",
+      targets,
+    });
     expect(result.climbId).toBe("climb-1");
   });
 
@@ -120,10 +163,18 @@ describe("climb operations", () => {
       [`GET ${BASE}/climbs`]: { climbs: [CLIMB] },
       [`POST ${BASE}/climbs/climb-1/stop`]: { stopped: true },
     });
-    expect((await run(getClimbOperation, { climb: "climb-1" }, client)).climb).toEqual(CLIMB);
-    expect((await run(listClimbsOperation, {}, client)).climbs).toEqual([CLIMB]);
-    expect((await run(stopClimbOperation, { climb: "climb-1" }, client)).stopped).toBe(true);
-    expect(requests.map((r) => r.key).filter((key) => !key.endsWith("/projects"))).toEqual([
+    expect(
+      (await run(getClimbOperation, { climb: "climb-1" }, client)).climb
+    ).toEqual(CLIMB);
+    expect((await run(listClimbsOperation, {}, client)).climbs).toEqual([
+      CLIMB,
+    ]);
+    expect(
+      (await run(stopClimbOperation, { climb: "climb-1" }, client)).stopped
+    ).toBe(true);
+    expect(
+      requests.map((r) => r.key).filter((key) => !key.endsWith("/projects"))
+    ).toEqual([
       `GET ${BASE}/climbs/climb-1`,
       `GET ${BASE}/climbs`,
       `POST ${BASE}/climbs/climb-1/stop`,
@@ -132,23 +183,46 @@ describe("climb operations", () => {
 });
 
 describe("submit_climb_round", () => {
-  const baseRoutes = (over: Partial<typeof CLIMB> = {}, rounds: unknown[] = [SETTLED_BASELINE]): Routes => ({
+  const baseRoutes = (
+    over: Partial<typeof CLIMB> = {},
+    rounds: unknown[] = [SETTLED_BASELINE]
+  ): Routes => ({
     [`GET ${BASE}/servers`]: { items: SERVERS },
-    [`GET ${BASE}/climbs/climb-1`]: { climb: { ...CLIMB, ...over }, baseline: {}, rounds },
+    [`GET ${BASE}/climbs/climb-1`]: {
+      climb: { ...CLIMB, ...over },
+      baseline: {},
+      rounds,
+    },
     [`GET ${BASE}/eval-runs/run-0/iterations`]: ITERATIONS,
     [`GET ${BASE}/eval-suites/suite-1/cases`]: CASES("case-a", "case-b"),
     [`GET ${BASE}/eval-runs/run-0/server-facts`]: FACTS,
     [`GET ${BASE}/mock-servers/mock-1`]: MOCK_READ,
     [`POST ${BASE}/climbs/climb-1/rounds`]: { number: 3 },
   });
-  const input = { climb: "climb-1", mock: "markets (mock)", aim: "pass_rate", summary: "Clearer search description" };
+  const input = {
+    climb: "climb-1",
+    mock: "markets (mock)",
+    aim: "pass_rate",
+    summary: "Clearer search description",
+  };
 
   it("starts the suite with the server swapped for the mock when the baseline had no environment", async () => {
     const { client, requests, bodyOf } = clientWith({
       ...baseRoutes(),
-      [`GET ${BASE}/eval-runs/run-0`]: { id: "run-0", suiteId: "suite-1", status: "completed", environment: null },
+      [`GET ${BASE}/eval-runs/run-0`]: {
+        id: "run-0",
+        suiteId: "suite-1",
+        status: "completed",
+        environment: null,
+      },
       [`GET ${BASE}/eval-suites`]: { items: [SUITE] },
-      [`POST ${BASE}/eval-runs`]: { runId: "run-7", suiteId: "suite-1", status: "running", caseUpsert: {}, servers: [] },
+      [`POST ${BASE}/eval-runs`]: {
+        runId: "run-7",
+        suiteId: "suite-1",
+        status: "running",
+        caseUpsert: {},
+        servers: [],
+      },
     });
     const result = await run(submitClimbRoundOperation, input, client);
     // The exact run request: the baseline's servers, in order, with the climb's server replaced.
@@ -175,7 +249,9 @@ describe("submit_climb_round", () => {
     });
     // The round is registered after the run starts, and nothing waits for the run.
     const keys = requests.map((r) => r.key);
-    expect(keys.indexOf(`POST ${BASE}/eval-runs`)).toBeLessThan(keys.indexOf(`POST ${BASE}/climbs/climb-1/rounds`));
+    expect(keys.indexOf(`POST ${BASE}/eval-runs`)).toBeLessThan(
+      keys.indexOf(`POST ${BASE}/climbs/climb-1/rounds`)
+    );
   });
 
   const envBaseline = {
@@ -185,9 +261,16 @@ describe("submit_climb_round", () => {
     environment: { id: "env-1", name: "Claude", revision: 2 },
     client: { id: "host-claude", name: "Claude Code", source: "environment" },
   };
-  const envRoutes = (environment: object = ENVIRONMENT, caps: object = { ephemeralEnvironmentLaunch: true }): Routes => ({
+  const envRoutes = (
+    environment: object = ENVIRONMENT,
+    caps: object = { ephemeralEnvironmentLaunch: true }
+  ): Routes => ({
     ...baseRoutes(),
-    [`GET ${BASE}/eval-suites/suite-1/cases`]: CASES("case-a", "case-b", "case-c"),
+    [`GET ${BASE}/eval-suites/suite-1/cases`]: CASES(
+      "case-a",
+      "case-b",
+      "case-c"
+    ),
     [`GET ${BASE}/eval-runs/run-0`]: envBaseline,
     [`GET ${BASE}/environments/env-1`]: environment,
     [`GET ${BASE}/environments/capabilities`]: caps,
@@ -220,16 +303,26 @@ describe("submit_climb_round", () => {
         },
       },
     ]);
-    expect(bodyOf(`POST ${BASE}/climbs/climb-1/rounds`)).toMatchObject({ mockVersion: 4, runId: "run-8" });
+    expect(bodyOf(`POST ${BASE}/climbs/climb-1/rounds`)).toMatchObject({
+      mockVersion: 4,
+      runId: "run-8",
+    });
   });
 
   it("refuses a composed round the platform cannot repeat exactly", async () => {
     const launched = vi.fn();
     const operation = createSubmitClimbRoundOperation({ execute: launched });
-    const refused = async (routes: Routes) => fail(run(operation, input, clientWith(routes).client));
-    expect(await refused(envRoutes({ ...ENVIRONMENT, egressPolicy: "closed" }))).toContain('sets "egressPolicy"');
-    expect(await refused(envRoutes({ ...ENVIRONMENT, revision: 3 }))).toContain("environment changed since the run");
-    expect(await refused(envRoutes(ENVIRONMENT, {}))).toContain("without attaching it to the suite");
+    const refused = async (routes: Routes) =>
+      fail(run(operation, input, clientWith(routes).client));
+    expect(
+      await refused(envRoutes({ ...ENVIRONMENT, egressPolicy: "closed" }))
+    ).toContain('sets "egressPolicy"');
+    expect(await refused(envRoutes({ ...ENVIRONMENT, revision: 3 }))).toContain(
+      "environment changed since the run"
+    );
+    expect(await refused(envRoutes(ENVIRONMENT, {}))).toContain(
+      "without attaching it to the suite"
+    );
     expect(launched).not.toHaveBeenCalled();
   });
 
@@ -237,36 +330,80 @@ describe("submit_climb_round", () => {
     const launched = vi.fn();
     const operation = createSubmitClimbRoundOperation({ execute: launched });
     const { client } = clientWith(envRoutes());
-    expect(await fail(run(operation, { ...input, version: 2 }, client))).toContain(
-      "The mock is at version 4"
-    );
+    expect(
+      await fail(run(operation, { ...input, version: 2 }, client))
+    ).toContain("The mock is at version 4");
     expect(launched).not.toHaveBeenCalled();
   });
 
   it("refuses before starting any run: a change with no aim, an unknown aim, a stopped climb, a server the baseline did not use", async () => {
     const launched = vi.fn();
     const operation = createSubmitClimbRoundOperation({ execute: launched });
-    const noEnv = { [`GET ${BASE}/eval-runs/run-0`]: { id: "run-0", suiteId: "suite-1", status: "completed", environment: null } };
+    const noEnv = {
+      [`GET ${BASE}/eval-runs/run-0`]: {
+        id: "run-0",
+        suiteId: "suite-1",
+        status: "completed",
+        environment: null,
+      },
+    };
     const { client } = clientWith({ ...baseRoutes(), ...noEnv });
-    expect(await fail(run(operation, { ...input, aim: undefined }, client))).toContain("needs `aim`");
-    expect(await fail(run(operation, { ...input, aim: "goal" }, client))).toContain("Its targets are: pass_rate, tokens");
-    const stopped = clientWith({ ...baseRoutes({ state: "stopped" }), ...noEnv });
-    expect(await fail(run(operation, input, stopped.client))).toContain("stopped");
-    const other = clientWith({ ...baseRoutes({ serverId: "elsewhere" }), ...noEnv });
-    expect(await fail(run(operation, input, other.client))).toContain("cannot take the climb's server's place");
+    expect(
+      await fail(run(operation, { ...input, aim: undefined }, client))
+    ).toContain("needs `aim`");
+    expect(
+      await fail(run(operation, { ...input, aim: "goal" }, client))
+    ).toContain("Its targets are: pass_rate, tokens");
+    const stopped = clientWith({
+      ...baseRoutes({ state: "stopped" }),
+      ...noEnv,
+    });
+    expect(await fail(run(operation, input, stopped.client))).toContain(
+      "stopped"
+    );
+    const other = clientWith({
+      ...baseRoutes({ serverId: "elsewhere" }),
+      ...noEnv,
+    });
+    expect(await fail(run(operation, input, other.client))).toContain(
+      "cannot take the climb's server's place"
+    );
     const first = clientWith({ ...baseRoutes({}, []), ...noEnv });
-    expect(await fail(run(operation, input, first.client))).toContain("settled baseline round first");
-    const busy = clientWith({ ...baseRoutes({}, [SETTLED_BASELINE, { number: 1, kind: "change", status: "running" }]), ...noEnv });
-    expect(await fail(run(operation, input, busy.client))).toContain("still running");
+    expect(await fail(run(operation, input, first.client))).toContain(
+      "settled baseline round first"
+    );
+    const busy = clientWith({
+      ...baseRoutes({}, [
+        SETTLED_BASELINE,
+        { number: 1, kind: "change", status: "running" },
+      ]),
+      ...noEnv,
+    });
+    expect(await fail(run(operation, input, busy.client))).toContain(
+      "still running"
+    );
     const attached = clientWith({
       ...baseRoutes(),
-      [`GET ${BASE}/eval-runs/run-0`]: { id: "run-0", suiteId: "suite-1", status: "completed", environment: null, client: { id: "h", name: "Claude Code", source: "attached_host" } },
+      [`GET ${BASE}/eval-runs/run-0`]: {
+        id: "run-0",
+        suiteId: "suite-1",
+        status: "completed",
+        environment: null,
+        client: { id: "h", name: "Claude Code", source: "attached_host" },
+      },
     });
-    expect(await fail(run(operation, input, attached.client))).toContain("cannot name a client");
+    expect(await fail(run(operation, input, attached.client))).toContain(
+      "cannot name a client"
+    );
     expect(launched).not.toHaveBeenCalled();
   });
 
-  const noEnvBaseline = { id: "run-0", suiteId: "suite-1", status: "completed", environment: null };
+  const noEnvBaseline = {
+    id: "run-0",
+    suiteId: "suite-1",
+    status: "completed",
+    environment: null,
+  };
   const launcher = () => {
     const launched: Array<Record<string, unknown>> = [];
     const operation = createSubmitClimbRoundOperation({
@@ -281,13 +418,21 @@ describe("submit_climb_round", () => {
   it("refuses a mock of another server, or of none, before starting any run", async () => {
     const { launched, operation } = launcher();
     const withMock = (mock: object) =>
-      clientWith({ ...baseRoutes(), [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline, [`GET ${BASE}/mock-servers/mock-1`]: mock }).client;
-    expect(await fail(run(operation, input, withMock({ ...MOCK_READ, baseServerId: "other" })))).toContain(
-      '"markets (mock)" is not a mock of this climb\'s server'
-    );
-    expect(await fail(run(operation, input, withMock({ ...MOCK_READ, baseServerId: null })))).toContain(
-      "is not a mock of this climb's server"
-    );
+      clientWith({
+        ...baseRoutes(),
+        [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
+        [`GET ${BASE}/mock-servers/mock-1`]: mock,
+      }).client;
+    expect(
+      await fail(
+        run(operation, input, withMock({ ...MOCK_READ, baseServerId: "other" }))
+      )
+    ).toContain('"markets (mock)" is not a mock of this climb\'s server');
+    expect(
+      await fail(
+        run(operation, input, withMock({ ...MOCK_READ, baseServerId: null }))
+      )
+    ).toContain("is not a mock of this climb's server");
     expect(launched).toEqual([]);
   });
 
@@ -295,39 +440,105 @@ describe("submit_climb_round", () => {
     const { launched, operation } = launcher();
     const accounts = [
       // A one-off account on a server the round keeps: repeated.
-      { serverId: "other", accountId: "acct-staging", name: "staging", kind: "project", cases: [{ testCaseId: "case-a", source: "run" }, { testCaseId: "case-b", source: "run" }] },
+      {
+        serverId: "other",
+        accountId: "acct-staging",
+        name: "staging",
+        kind: "project",
+        cases: [
+          { testCaseId: "case-a", source: "run" },
+          { testCaseId: "case-b", source: "run" },
+        ],
+      },
       // The climb's own server is the mock in the round: not repeated.
-      { serverId: "real", accountId: "acct-real", name: "real", kind: "project", cases: [{ testCaseId: "case-a", source: "run" }] },
+      {
+        serverId: "real",
+        accountId: "acct-real",
+        name: "real",
+        kind: "project",
+        cases: [{ testCaseId: "case-a", source: "run" }],
+      },
       // Chosen by the case and by the suite: the round's run chooses them again.
-      { serverId: "other", accountId: "acct-case", name: "case pick", kind: "project", cases: [{ testCaseId: "case-c", source: "case" }] },
+      {
+        serverId: "other",
+        accountId: "acct-case",
+        name: "case pick",
+        kind: "project",
+        cases: [{ testCaseId: "case-c", source: "case" }],
+      },
     ];
-    const { client } = clientWith({ ...baseRoutes(), [`GET ${BASE}/eval-runs/run-0`]: { ...noEnvBaseline, accounts } });
+    const { client } = clientWith({
+      ...baseRoutes(),
+      [`GET ${BASE}/eval-runs/run-0`]: { ...noEnvBaseline, accounts },
+    });
     await run(operation, input, client);
-    expect(launched[0]).toMatchObject({ accounts: [{ serverId: "other", accountId: "acct-staging" }], servers: ["other", "mock-1"] });
+    expect(launched[0]).toMatchObject({
+      accounts: [{ serverId: "other", accountId: "acct-staging" }],
+      servers: ["other", "mock-1"],
+    });
 
     const { launched: plain, operation: second } = launcher();
-    const suiteOnly = [{ serverId: "other", accountId: "acct-suite", name: "suite", kind: "project", cases: [{ testCaseId: "case-a", source: "suite" }] }];
-    await run(second, input, clientWith({ ...baseRoutes(), [`GET ${BASE}/eval-runs/run-0`]: { ...noEnvBaseline, accounts: suiteOnly } }).client);
+    const suiteOnly = [
+      {
+        serverId: "other",
+        accountId: "acct-suite",
+        name: "suite",
+        kind: "project",
+        cases: [{ testCaseId: "case-a", source: "suite" }],
+      },
+    ];
+    await run(
+      second,
+      input,
+      clientWith({
+        ...baseRoutes(),
+        [`GET ${BASE}/eval-runs/run-0`]: {
+          ...noEnvBaseline,
+          accounts: suiteOnly,
+        },
+      }).client
+    );
     expect(plain[0]).not.toHaveProperty("accounts");
   });
 
   it("refuses a one-off account it cannot repeat, before starting any run", async () => {
     const { launched, operation } = launcher();
-    const accounts = [{ serverId: "other", name: "staging", kind: "project", cases: [{ testCaseId: "case-a", source: "run" }] }];
-    const { client } = clientWith({ ...baseRoutes(), [`GET ${BASE}/eval-runs/run-0`]: { ...noEnvBaseline, accounts } });
-    expect(await fail(run(operation, input, client))).toContain('one-off account "staging"');
+    const accounts = [
+      {
+        serverId: "other",
+        name: "staging",
+        kind: "project",
+        cases: [{ testCaseId: "case-a", source: "run" }],
+      },
+    ];
+    const { client } = clientWith({
+      ...baseRoutes(),
+      [`GET ${BASE}/eval-runs/run-0`]: { ...noEnvBaseline, accounts },
+    });
+    expect(await fail(run(operation, input, client))).toContain(
+      'one-off account "staging"'
+    );
     expect(launched).toEqual([]);
   });
 
   it("runs the baseline's cases by id: refuses a replaced case even when the count is the same, and names them when the suite has more", async () => {
     const { launched, operation } = launcher();
     const suiteWith = (...ids: string[]) =>
-      clientWith({ ...baseRoutes(), [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline, [`GET ${BASE}/eval-suites/suite-1/cases`]: CASES(...ids) }).client;
+      clientWith({
+        ...baseRoutes(),
+        [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
+        [`GET ${BASE}/eval-suites/suite-1/cases`]: CASES(...ids),
+      }).client;
     // The author replaced case-b with case-c: still two cases.
-    expect(await fail(run(operation, input, suiteWith("case-a", "case-c")))).toContain("case case-b is no longer in the suite");
+    expect(
+      await fail(run(operation, input, suiteWith("case-a", "case-c")))
+    ).toContain("case case-b is no longer in the suite");
     expect(launched).toEqual([]);
     await run(operation, input, suiteWith("case-c", "case-a", "case-b"));
-    expect(launched[0]).toMatchObject({ cases: ["case-a", "case-b"], iterations: 2 });
+    expect(launched[0]).toMatchObject({
+      cases: ["case-a", "case-b"],
+      iterations: 2,
+    });
     await run(operation, input, suiteWith("case-b", "case-a"));
     expect(launched[1]).not.toHaveProperty("cases");
   });
@@ -337,9 +548,14 @@ describe("submit_climb_round", () => {
     const { client } = clientWith({
       ...baseRoutes(),
       [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
-      [`GET ${BASE}/eval-runs/run-0/iterations`]: { ...ITERATIONS, nextCursor: "more" },
+      [`GET ${BASE}/eval-runs/run-0/iterations`]: {
+        ...ITERATIONS,
+        nextCursor: "more",
+      },
     });
-    expect(await fail(run(operation, input, client))).toContain("more iterations than a round can read");
+    expect(await fail(run(operation, input, client))).toContain(
+      "more iterations than a round can read"
+    );
     expect(launched).toEqual([]);
   });
 
@@ -349,17 +565,32 @@ describe("submit_climb_round", () => {
       ...baseRoutes({}, [{ number: 0, kind: "baseline", status: "running" }]),
       [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
     });
-    expect(await fail(run(operation, { ...input, kind: "baseline", aim: undefined }, busy.client))).toContain("still running");
+    expect(
+      await fail(
+        run(
+          operation,
+          { ...input, kind: "baseline", aim: undefined },
+          busy.client
+        )
+      )
+    ).toContain("still running");
     expect(launched).toEqual([]);
   });
 
   it("cancels the round's run when the platform refuses the round, says when it cannot, and keeps it when no answer came", async () => {
     const refusal = (status: number) => () =>
       Response.json(
-        { code: "VALIDATION_ERROR", message: "The runs this climb compares rounds with were deleted.", details: { code: "CLIMB_RUNS_DELETED" } },
+        {
+          code: "VALIDATION_ERROR",
+          message: "The runs this climb compares rounds with were deleted.",
+          details: { code: "CLIMB_RUNS_DELETED" },
+        },
         { status }
       );
-    const answeredWith = (status: number, cancel: unknown = { id: "run-8", status: "cancelled" }) => {
+    const answeredWith = (
+      status: number,
+      cancel: unknown = { id: "run-8", status: "cancelled" }
+    ) => {
       const { launched, operation } = launcher();
       const { client, requests } = clientWith({
         ...baseRoutes(),
@@ -367,7 +598,14 @@ describe("submit_climb_round", () => {
         [`POST ${BASE}/climbs/climb-1/rounds`]: refusal(status),
         [`POST ${BASE}/eval-runs/run-8/cancel`]: cancel,
       });
-      return { launched, cancels: () => requests.filter((r) => r.key === `POST ${BASE}/eval-runs/run-8/cancel`).length, go: () => run(operation, input, client) };
+      return {
+        launched,
+        cancels: () =>
+          requests.filter(
+            (r) => r.key === `POST ${BASE}/eval-runs/run-8/cancel`
+          ).length,
+        go: () => run(operation, input, client),
+      };
     };
 
     const refused = answeredWith(400);
@@ -375,8 +613,12 @@ describe("submit_climb_round", () => {
     expect(refused.launched).toHaveLength(1);
     expect(refused.cancels()).toBe(1);
 
-    const stuck = answeredWith(400, () => Response.json({ code: "INTERNAL", message: "down" }, { status: 500 }));
-    expect(await fail(stuck.go())).toMatch(/were deleted\. Its run run-8 could not be cancelled and is still running/);
+    const stuck = answeredWith(400, () =>
+      Response.json({ code: "INTERNAL", message: "down" }, { status: 500 })
+    );
+    expect(await fail(stuck.go())).toMatch(
+      /were deleted\. Its run run-8 could not be cancelled and is still running/
+    );
 
     const unanswered = answeredWith(503);
     await unanswered.go().catch(() => undefined);
@@ -385,13 +627,33 @@ describe("submit_climb_round", () => {
   });
 
   it("runs a baseline round without an aim", async () => {
-    const operation = createSubmitClimbRoundOperation({ execute: async () => ({ runId: "run-9" }) as never });
+    const operation = createSubmitClimbRoundOperation({
+      execute: async () => ({ runId: "run-9" }) as never,
+    });
     const { client, bodyOf } = clientWith({
       ...baseRoutes(),
-      [`GET ${BASE}/eval-runs/run-0`]: { id: "run-0", suiteId: "suite-1", status: "completed", environment: null },
-      [`GET ${BASE}/climbs/climb-1`]: { climb: CLIMB, baseline: {}, rounds: [] },
+      [`GET ${BASE}/eval-runs/run-0`]: {
+        id: "run-0",
+        suiteId: "suite-1",
+        status: "completed",
+        environment: null,
+      },
+      [`GET ${BASE}/climbs/climb-1`]: {
+        climb: CLIMB,
+        baseline: {},
+        rounds: [],
+      },
     });
-    await run(operation, { climb: "climb-1", mock: "markets (mock)", summary: "Unchanged mock", kind: "baseline" }, client);
+    await run(
+      operation,
+      {
+        climb: "climb-1",
+        mock: "markets (mock)",
+        summary: "Unchanged mock",
+        kind: "baseline",
+      },
+      client
+    );
     expect(bodyOf(`POST ${BASE}/climbs/climb-1/rounds`)).toEqual({
       mockServerId: "mock-1",
       mockVersion: 4,

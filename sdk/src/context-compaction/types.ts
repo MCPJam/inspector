@@ -35,9 +35,12 @@ export function isContextCompactionObject(
 }
 
 export function contextCompactionToolCall(
-  value: unknown,
+  value: unknown
 ): { toolCallId: string; toolName: string; completed: boolean } | undefined {
-  if (!isContextCompactionObject(value) || typeof value.toolCallId !== "string") {
+  if (
+    !isContextCompactionObject(value) ||
+    typeof value.toolCallId !== "string"
+  ) {
     return undefined;
   }
   const type = typeof value.type === "string" ? value.type : "";
@@ -62,7 +65,7 @@ export function contextCompactionToolCall(
     completed:
       (uiTool || dynamicUiTool) &&
       ["output-available", "output-error", "output-denied"].includes(
-        String(value.state),
+        String(value.state)
       ),
   };
 }

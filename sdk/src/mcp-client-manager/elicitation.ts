@@ -370,22 +370,25 @@ export class ElicitationManager {
 
         const pendingToken = this.beginPending(serverId);
         try {
-          return await this.globalCallback!({
-            requestId: reqId,
-            serverId,
-            mode,
-            message: params?.message,
-            // Form mode only. `schema` is the legacy alias some servers
-            // still send; url-mode params carry neither.
-            schema: params?.requestedSchema ?? params?.schema,
-            // URL mode only — absent for form requests.
-            url: typeof params?.url === "string" ? params.url : undefined,
-            elicitationId:
-              typeof params?.elicitationId === "string"
-                ? params.elicitationId
-                : undefined,
-            relatedTaskId,
-          }, extra?.mcpReq?.signal ?? extra?.signal);
+          return await this.globalCallback!(
+            {
+              requestId: reqId,
+              serverId,
+              mode,
+              message: params?.message,
+              // Form mode only. `schema` is the legacy alias some servers
+              // still send; url-mode params carry neither.
+              schema: params?.requestedSchema ?? params?.schema,
+              // URL mode only — absent for form requests.
+              url: typeof params?.url === "string" ? params.url : undefined,
+              elicitationId:
+                typeof params?.elicitationId === "string"
+                  ? params.elicitationId
+                  : undefined,
+              relatedTaskId,
+            },
+            extra?.mcpReq?.signal ?? extra?.signal
+          );
         } finally {
           this.endPending(pendingToken);
         }

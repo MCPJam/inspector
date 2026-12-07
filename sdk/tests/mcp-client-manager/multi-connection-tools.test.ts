@@ -82,19 +82,29 @@ describe("multi-connection tools", () => {
   });
   it("projects a durable result through the selected account without executing the tool", async () => {
     const { perKey, at, bt, onRoute } = fixture();
-    const merged = mergeConnectionToolsets(perKey, { server: [a, b] }, {
-      snapshot,
-      onRoute,
-      projectSavedResult: true,
-    });
-    const output = { content: [{ type: "resource_link", uri: "resource://same" }] };
-    expect(await merged.search.toModelOutput!({
-      toolCallId: "call",
-      input: { query: "hello", link_id: b.connectionId },
-      output,
-    })).toEqual({ type: "text", value: "resource://same belongs to B" });
+    const merged = mergeConnectionToolsets(
+      perKey,
+      { server: [a, b] },
+      {
+        snapshot,
+        onRoute,
+        projectSavedResult: true,
+      }
+    );
+    const output = {
+      content: [{ type: "resource_link", uri: "resource://same" }],
+    };
+    expect(
+      await merged.search.toModelOutput!({
+        toolCallId: "call",
+        input: { query: "hello", link_id: b.connectionId },
+        output,
+      })
+    ).toEqual({ type: "text", value: "resource://same belongs to B" });
     expect(bt.toModelOutput).toHaveBeenCalledWith({
-      toolCallId: "call", input: { query: "hello" }, output,
+      toolCallId: "call",
+      input: { query: "hello" },
+      output,
     });
     expect(at.toModelOutput).not.toHaveBeenCalled();
     expect(at.execute).not.toHaveBeenCalled();

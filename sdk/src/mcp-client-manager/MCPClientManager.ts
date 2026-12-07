@@ -3682,7 +3682,11 @@ export class MCPClientManager {
       this.eventStreamTapFor(serverId)
     );
 
-    this.applyManagedModernCapabilitiesForDiscovery(serverId, config, transport);
+    this.applyManagedModernCapabilitiesForDiscovery(
+      serverId,
+      config,
+      transport
+    );
 
     const stderrDrain = this.createStdioStderrDrain(underlying);
 
@@ -4074,7 +4078,11 @@ export class MCPClientManager {
       );
       signal?.throwIfAborted();
       state.transport = sseTransport;
-      this.applyManagedModernCapabilitiesForDiscovery(serverId, config, wrapped);
+      this.applyManagedModernCapabilitiesForDiscovery(
+        serverId,
+        config,
+        wrapped
+      );
       await this.awaitWithAbort(
         client.connect(wrapped, { timeout, signal }),
         signal
@@ -5270,7 +5278,9 @@ export class MCPClientManager {
         baseOptions,
         retryPolicy,
         async (signal) => {
-          const legSetupSignal = baseOptions?.signal ? signal : stopSignal ?? signal;
+          const legSetupSignal = baseOptions?.signal
+            ? signal
+            : (stopSignal ?? signal);
           await this.ensureConnected(serverId, legSetupSignal);
           const client = this.getClientOrThrow(serverId);
           const mergedOptions = this.withProgressHandler(serverId, baseOptions);
@@ -5782,11 +5792,16 @@ export class MCPClientManager {
     override?: { legacy?: boolean; modern?: boolean }
   ): boolean {
     const config = this.registeredServers.get(serverId)?.config;
-    const pin = config && "mcpProtocolVersion" in config
-      ? config.mcpProtocolVersion
-      : undefined;
+    const pin =
+      config && "mcpProtocolVersion" in config
+        ? config.mcpProtocolVersion
+        : undefined;
     const version = this.getNegotiatedProtocolVersion(serverId) ?? pin;
-    return (override ?? config?.toolCallCancellation)?.[cancellationLeafForVersion(version)] === false;
+    return (
+      (override ?? config?.toolCallCancellation)?.[
+        cancellationLeafForVersion(version)
+      ] === false
+    );
   }
 
   /**

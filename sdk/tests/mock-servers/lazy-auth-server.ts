@@ -975,7 +975,10 @@ export async function startLazyAuthServer(
     const anyGrant = everyRequest ? validGrant(token) : undefined;
     if (everyRequest && anyGrant && !anyGrant.scopes.includes(everyRequest)) {
       return {
-        http: insufficientScopeDenial({ scope: everyRequest, signInMessage: "" }),
+        http: insufficientScopeDenial({
+          scope: everyRequest,
+          signInMessage: "",
+        }),
       };
     }
     const protection = protectionFor(rpcMethod, params);

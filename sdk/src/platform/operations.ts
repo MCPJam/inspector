@@ -7342,8 +7342,9 @@ export type GetEvalRunResult = {
 };
 
 /** Registers a climb round after starting its eval run through `run_eval_suite`. */
-export const submitClimbRoundOperation =
-  createSubmitClimbRoundOperation(runEvalSuiteOperation);
+export const submitClimbRoundOperation = createSubmitClimbRoundOperation(
+  runEvalSuiteOperation
+);
 
 export const getEvalRunOperation: PlatformOperation<
   GetEvalRunInput,

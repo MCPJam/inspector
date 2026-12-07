@@ -30,14 +30,22 @@ const index = z.number().int().min(0);
 const anchor = z
   .discriminatedUnion("kind", [
     z.object({ kind: z.literal("session") }),
-    z.object({ kind: z.literal("turn"), turnId: text.optional(), promptIndex: index }),
+    z.object({
+      kind: z.literal("turn"),
+      turnId: text.optional(),
+      promptIndex: index,
+    }),
     z.object({
       kind: z.literal("tool"),
       toolCallId: text.optional(),
       toolName: text,
       promptIndex: index.optional(),
     }),
-    z.object({ kind: z.literal("missing"), promptIndex: index.optional(), expected: text }),
+    z.object({
+      kind: z.literal("missing"),
+      promptIndex: index.optional(),
+      expected: text,
+    }),
   ])
   .describe(
     "Where the note points: the whole session, one turn (promptIndex counts from 0), one tool call (by toolCallId or tool name), or a call that should have happened and did not (`expected` says which)."
@@ -46,18 +54,31 @@ const anchor = z
 const queueInput = z.object({ project, run });
 const listNotesInput = z.object({
   project,
-  session: text.optional().describe("A session's ID: its notes. Give this or `run`."),
-  run: text.optional().describe("An eval run's ID: the notes on all of its sessions. Give this or `session`."),
+  session: text
+    .optional()
+    .describe("A session's ID: its notes. Give this or `run`."),
+  run: text
+    .optional()
+    .describe(
+      "An eval run's ID: the notes on all of its sessions. Give this or `session`."
+    ),
 });
 const addNoteInput = z.object({
   project,
   session: text.describe("The session's ID, as the review queue lists it."),
   anchor,
-  body: z.string().max(2000).describe("What you saw, in 2,000 characters or fewer. Empty only for `nothing_to_note`."),
+  body: z
+    .string()
+    .max(2000)
+    .describe(
+      "What you saw, in 2,000 characters or fewer. Empty only for `nothing_to_note`."
+    ),
   kind: z
     .enum(["note", "nothing_to_note"])
     .optional()
-    .describe("`nothing_to_note` records that you read the session and found nothing wrong. Defaults to `note`."),
+    .describe(
+      "`nothing_to_note` records that you read the session and found nothing wrong. Defaults to `note`."
+    ),
 });
 const proposeInput = z.object({
   project,
@@ -65,10 +86,24 @@ const proposeInput = z.object({
   findings: z
     .array(
       z.object({
-        title: z.string().trim().min(1).max(200).describe("What is wrong, in one line."),
-        definition: z.string().max(1000).optional().describe("What the finding covers and how to tell a session has it."),
+        title: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .describe("What is wrong, in one line."),
+        definition: z
+          .string()
+          .max(1000)
+          .optional()
+          .describe(
+            "What the finding covers and how to tell a session has it."
+          ),
         noteIds: z.array(text).optional().describe("The notes that show it."),
-        sessionIds: z.array(text).optional().describe("The sessions that show it."),
+        sessionIds: z
+          .array(text)
+          .optional()
+          .describe("The sessions that show it."),
       })
     )
     .min(1)
@@ -76,19 +111,35 @@ const proposeInput = z.object({
 });
 const listFindingsInput = z.object({
   project,
-  run: text.optional().describe("An eval run's ID: its findings and the suggestions its analysis made."),
-  status: z.literal("accepted").optional().describe("`accepted`: the project's accepted findings. Give this or `run`."),
+  run: text
+    .optional()
+    .describe(
+      "An eval run's ID: its findings and the suggestions its analysis made."
+    ),
+  status: z
+    .literal("accepted")
+    .optional()
+    .describe(
+      "`accepted`: the project's accepted findings. Give this or `run`."
+    ),
 });
 
 export type GetReviewQueueInput = z.infer<typeof queueInput>;
 const updateNoteInput = z.object({
   project,
-  note: text.describe("The note's ID, from `add_session_note` or `list_session_notes`."),
-  body: z.string().max(2000).describe("The note's new text, in 2,000 characters or fewer."),
+  note: text.describe(
+    "The note's ID, from `add_session_note` or `list_session_notes`."
+  ),
+  body: z
+    .string()
+    .max(2000)
+    .describe("The note's new text, in 2,000 characters or fewer."),
 });
 const removeNoteInput = z.object({
   project,
-  note: text.describe("The note's ID, from `add_session_note` or `list_session_notes`."),
+  note: text.describe(
+    "The note's ID, from `add_session_note` or `list_session_notes`."
+  ),
 });
 
 export type ListSessionNotesInput = z.infer<typeof listNotesInput>;
@@ -98,7 +149,9 @@ export type RemoveSessionNoteInput = z.infer<typeof removeNoteInput>;
 export type ProposeFindingsInput = z.infer<typeof proposeInput>;
 export type ListReviewFindingsInput = z.infer<typeof listFindingsInput>;
 type Scoped<T> = T & { project: SelectedProjectInfo };
-export type GetReviewQueueResult = Scoped<PlatformReviewQueue & { summary: string }>;
+export type GetReviewQueueResult = Scoped<
+  PlatformReviewQueue & { summary: string }
+>;
 export type ListSessionNotesResult = Scoped<{ notes: PlatformSessionNote[] }>;
 export type AddSessionNoteResult = Scoped<{ id: string }>;
 export type UpdateSessionNoteResult = Scoped<{ id: string; updated: true }>;
@@ -109,9 +162,15 @@ export type ListReviewFindingsResult = Scoped<{
   suggestions?: PlatformReviewSuggestion[];
 }>;
 
-const noLink = noPermalink("no-addressable-resource", "Review lives in a tab of the run page, which a link needs the suite to name.");
+const noLink = noPermalink(
+  "no-addressable-resource",
+  "Review lives in a tab of the run page, which a link needs the suite to name."
+);
 
-export const getReviewQueueOperation: PlatformOperation<GetReviewQueueInput, GetReviewQueueResult> = {
+export const getReviewQueueOperation: PlatformOperation<
+  GetReviewQueueInput,
+  GetReviewQueueResult
+> = {
   name: "get_review_queue",
   title: "Get the review queue of an eval run",
   description:
@@ -130,7 +189,10 @@ export const getReviewQueueOperation: PlatformOperation<GetReviewQueueInput, Get
   },
 };
 
-export const listSessionNotesOperation: PlatformOperation<ListSessionNotesInput, ListSessionNotesResult> = {
+export const listSessionNotesOperation: PlatformOperation<
+  ListSessionNotesInput,
+  ListSessionNotesResult
+> = {
   name: "list_session_notes",
   title: "List the notes on sessions",
   description:
@@ -151,7 +213,10 @@ export const listSessionNotesOperation: PlatformOperation<ListSessionNotesInput,
   },
 };
 
-export const addSessionNoteOperation: PlatformOperation<AddSessionNoteInput, AddSessionNoteResult> = {
+export const addSessionNoteOperation: PlatformOperation<
+  AddSessionNoteInput,
+  AddSessionNoteResult
+> = {
   name: "add_session_note",
   title: "Add a note to a session",
   description:
@@ -163,18 +228,29 @@ export const addSessionNoteOperation: PlatformOperation<AddSessionNoteInput, Add
   async execute(input, context) {
     const kind = input.kind ?? "note";
     if (kind === "note" && input.body.trim() === "") {
-      throw operationInputError("A note needs a body. Use kind `nothing_to_note` to record that there was nothing to say.");
+      throw operationInputError(
+        "A note needs a body. Use kind `nothing_to_note` to record that there was nothing to say."
+      );
     }
     const { project } = await resolveProjectOrThrow(context, input.project);
     const note = await context.client.addSessionNote(
-      { projectId: project.id, sessionId: input.session, kind, anchor: input.anchor, body: input.body },
+      {
+        projectId: project.id,
+        sessionId: input.session,
+        kind,
+        anchor: input.anchor,
+        body: input.body,
+      },
       { signal: context.signal }
     );
     return { ...note, project: toSelectedProjectInfo(project) };
   },
 };
 
-export const updateSessionNoteOperation: PlatformOperation<UpdateSessionNoteInput, UpdateSessionNoteResult> = {
+export const updateSessionNoteOperation: PlatformOperation<
+  UpdateSessionNoteInput,
+  UpdateSessionNoteResult
+> = {
   name: "update_session_note",
   title: "Edit a note on a session",
   description:
@@ -193,7 +269,10 @@ export const updateSessionNoteOperation: PlatformOperation<UpdateSessionNoteInpu
   },
 };
 
-export const removeSessionNoteOperation: PlatformOperation<RemoveSessionNoteInput, RemoveSessionNoteResult> = {
+export const removeSessionNoteOperation: PlatformOperation<
+  RemoveSessionNoteInput,
+  RemoveSessionNoteResult
+> = {
   name: "remove_session_note",
   title: "Remove a note from a session",
   description:
@@ -212,7 +291,10 @@ export const removeSessionNoteOperation: PlatformOperation<RemoveSessionNoteInpu
   },
 };
 
-export const proposeFindingsOperation: PlatformOperation<ProposeFindingsInput, ProposeFindingsResult> = {
+export const proposeFindingsOperation: PlatformOperation<
+  ProposeFindingsInput,
+  ProposeFindingsResult
+> = {
   name: "propose_findings",
   title: "Propose findings for an eval run",
   description:
@@ -231,7 +313,10 @@ export const proposeFindingsOperation: PlatformOperation<ProposeFindingsInput, P
   },
 };
 
-export const listReviewFindingsOperation: PlatformOperation<ListReviewFindingsInput, ListReviewFindingsResult> = {
+export const listReviewFindingsOperation: PlatformOperation<
+  ListReviewFindingsInput,
+  ListReviewFindingsResult
+> = {
   name: "list_review_findings",
   title: "List review findings",
   description:
@@ -241,7 +326,9 @@ export const listReviewFindingsOperation: PlatformOperation<ListReviewFindingsIn
   inputSchema: listFindingsInput,
   async execute(input, context) {
     if ((input.run === undefined) === (input.status === undefined)) {
-      throw operationInputError("Give exactly one of `run` and `status` (`accepted`).");
+      throw operationInputError(
+        "Give exactly one of `run` and `status` (`accepted`)."
+      );
     }
     const { project } = await resolveProjectOrThrow(context, input.project);
     const listed = await context.client.listReviewFindings(
