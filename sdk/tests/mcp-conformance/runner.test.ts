@@ -19,6 +19,7 @@ describe("MCPConformanceTest", () => {
   const PROMPT_MIME_CHECK = "prompt-embedded-resource-mime-type";
   const PROMPT_CONTENT_CHECK = "prompt-embedded-resource-text-or-blob";
   const PROMPT_IMAGE_CHECK = "prompt-image-data-base64";
+  const PROMPT_AUDIO_CHECK = "prompt-audio-data-base64";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
 
@@ -45,7 +46,8 @@ describe("MCPConformanceTest", () => {
           check.id !== PROMPT_RESOURCE_URI_CHECK &&
           check.id !== PROMPT_MIME_CHECK &&
           check.id !== PROMPT_CONTENT_CHECK &&
-          check.id !== PROMPT_IMAGE_CHECK
+          check.id !== PROMPT_IMAGE_CHECK &&
+          check.id !== PROMPT_AUDIO_CHECK
             ? "passed"
             : "skipped";
         expect([check.id, check.status]).toEqual([
@@ -74,6 +76,7 @@ describe("MCPConformanceTest", () => {
         PROMPT_MIME_CHECK,
         PROMPT_CONTENT_CHECK,
         PROMPT_IMAGE_CHECK,
+        PROMPT_AUDIO_CHECK,
       ]) {
         expect(result.checks.find((check) => check.id === id)).toMatchObject({
           status: "skipped",
