@@ -44,6 +44,8 @@ async function run(options: {
   customHeaders?: Record<string, string>;
   /** Replace server/discover's capabilities with this value. */
   capabilities?: unknown;
+  /** Declare the region argument with this JSON Schema type in tools/list. */
+  regionType?: string;
   /** Headers the tool call carried, by lower-case name. */
   sent?: Array<Record<string, string>>;
 }): Promise<{ check: MCPCheckResult; log: RegionServerLog }> {
@@ -69,6 +71,13 @@ async function run(options: {
       if (options.capabilities !== undefined && method === "server/discover") {
         const answer = await (await server(input, init)).json();
         answer.result.capabilities = options.capabilities;
+        return Response.json(answer);
+      }
+      if (options.regionType && method === "tools/list") {
+        const answer = await (await server(input, init)).json();
+        for (const tool of answer.result.tools ?? []) {
+          tool.inputSchema.properties.region.type = options.regionType;
+        }
         return Response.json(answer);
       }
       if (options.callGateway && method === "tools/call") {
@@ -102,6 +111,26 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
       httpStatus: 400,
       jsonRpcCode: -32020,
     });
+  });
+
+  it("S1: skips a tool whose x-mcp-header argument is a number, and sends no call", async () => {
+    // 2026-07-28 does not permit x-mcp-header on a number argument, so a
+    // conforming client drops the tool and never calls it.
+    const { check, log } = await run({
+      regionType: "number",
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: 5 } }],
+    });
+    expect(verdict(check)).toBe("not-applicable");
+    expect(calls(log)).toEqual([]);
+  });
+
+  it("still probes an integer x-mcp-header argument", async () => {
+    const { check, log } = await run({
+      regionType: "integer",
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: 5 } }],
+    });
+    expect(check.status).toBe("passed");
+    expect(calls(log)).toEqual(["tools/call Mcp-Param-Region=(none)"]);
   });
 
   it("F1: fails when the server runs the tool without the header", async () => {

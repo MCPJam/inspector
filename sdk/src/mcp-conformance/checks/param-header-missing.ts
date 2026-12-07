@@ -15,6 +15,7 @@
 import {
   buildMcpParamHeaders,
   scanXMcpHeaderDeclarations,
+  type XMcpHeaderDeclaration,
 } from "../../mcp-client-manager/mcp-header-mirror.js";
 import type { MCPCheckResult, RawHttpCheckContext } from "../types.js";
 import {
@@ -76,6 +77,20 @@ export function withoutCustomHeader<T extends RawHttpCheckContext>(
 }
 
 /**
+ * Whether the tool marks a `number` argument with `x-mcp-header`. 2026-07-28
+ * (Streamable HTTP, Schema Extension) says "Parameters with type `number`
+ * are not permitted", so the tool definition is invalid and a conforming
+ * client drops it from the listing and never calls it. The shared scanner
+ * still admits `number` to match the bundled client, so the check skips such
+ * a tool here; `tools-x-mcp-header-declarations-valid` already grades it.
+ */
+function declaresNumberHeader(
+  declarations: readonly XMcpHeaderDeclaration[]
+): boolean {
+  return declarations.some((declaration) => declaration.type === "number");
+}
+
+/**
  * The first fixture that sets an argument a client mirrors into a header, and
  * the fixtures whose tool the run found no schema for.
  */
@@ -91,7 +106,7 @@ async function findMissingHeaderProbe(
       continue;
     }
     const scan = scanXMcpHeaderDeclarations(schema);
-    if (!scan.valid) continue;
+    if (!scan.valid || declaresNumberHeader(scan.declarations)) continue;
     const args = fixture.arguments ?? {};
     for (const declaration of scan.declarations) {
       const [entry] = Object.entries(buildMcpParamHeaders([declaration], args));
