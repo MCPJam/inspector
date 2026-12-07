@@ -4,8 +4,8 @@
  *
  * 2026-07-28 basic/transports/streamable-http.mdx, Server Behavior for Custom
  * Headers: "Client omits header but value is in body" → "Server MUST reject
- * the request". That row names no code, so any JSON-RPC error passes; the exact
- * HTTP 400 and `-32020` is Mcp-Param Header Mismatch's (S123). The check needs the operator's tool call that sets an `x-mcp-header` argument;
+ * the request", and the same section requires HTTP 400 and JSON-RPC `-32020`
+ * (`HeaderMismatch`) for any header validation failure. The check needs the operator's tool call that sets an `x-mcp-header` argument;
  * without one there is no header to leave out.
  */
 
@@ -181,28 +181,35 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
     expect(calls(log)).toEqual(["tools/call Mcp-Param-Region=(none)"]);
   });
 
-  it("passes when the server refuses with another code than -32020: the exact code is S123's to grade", async () => {
+  it("fails when the server refuses with another code than -32020", async () => {
     const { check } = await run({
       server: { missingHeader: "invalid-params" },
       toolCalls: EU,
     });
-    expect(check.status).toBe("passed");
-    expect(check.details).toMatchObject({ httpStatus: 400, jsonRpcCode: -32602 });
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain("refused it with HTTP 400 and -32602");
   });
 
   it.each([
     [200, -32020],
     [200, -32602],
     [422, -32600],
+    [422, -32020],
   ])(
-    "passes when the server refuses with HTTP %i and %i: any refusal counts",
+    "fails when the server refuses with HTTP %i and %i: only 400 with -32020 passes",
     async (status, code) => {
       const { check, log } = await run({ callError: { status, code }, toolCalls: EU });
-      expect(check.status).toBe("passed");
-      expect(check.details).toMatchObject({ httpStatus: status, jsonRpcCode: code });
+      expect(check.status).toBe("failed");
+      expect(check.error?.message).toContain(`refused it with HTTP ${status} and ${code}`);
+      expect(check.error?.message).toContain("with HTTP 400 and -32020");
       expect(calls(log)).toEqual(["tools/call (scripted error)"]);
     }
   );
+
+  it("passes a scripted HTTP 400 with -32020", async () => {
+    const { check } = await run({ callError: { status: 400, code: -32020 }, toolCalls: EU });
+    expect(check.status).toBe("passed");
+  });
 
   it("calls only the first tool call that sets an x-mcp-header argument", async () => {
     const { check, log } = await run({
@@ -282,10 +289,13 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
     }
   );
 
-  it("could not run on a 400 with no JSON-RPC body: the rule names no status, so nothing shows the server refused it", async () => {
+  it("fails a 400 with no JSON-RPC error without claiming the tool ran", async () => {
     const { check } = await run({ callGateway: 400, toolCalls: EU });
-    expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain("HTTP 400");
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain(
+      "answered it with HTTP 400 and no JSON-RPC error."
+    );
+    expect(check.error?.message).not.toContain("the tool ran");
   });
 
   it("fails a 400 that carries a tool result: the tool ran", async () => {

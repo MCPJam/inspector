@@ -2,10 +2,11 @@
  * S126 (`modern-param-header-missing-rejected`), 2026-07-28
  * basic/transports/streamable-http.mdx, Server Behavior for Custom Headers:
  * when the "client omits header but value is in body", the "Server MUST reject
- * the request". That row names no status or code, so any JSON-RPC error
- * passes, whatever its code or status. The HTTP 400 and `-32020`
- * (`HeaderMismatch`) a refusal must carry is a separate rule, graded by
- * Mcp-Param Header Mismatch (S123), so a server is not marked down twice.
+ * the request". The same section says how: "When rejecting a request due to
+ * header validation failure, servers **MUST** return HTTP status `400 Bad
+ * Request` and **MUST** include a JSON-RPC error response" with `-32020`
+ * (`HeaderMismatch`), whose description covers "required headers are
+ * missing/malformed". So only HTTP 400 with `-32020` passes.
  *
  * A tool argument marked `x-mcp-header: "Region"` rides in the body and in an
  * `Mcp-Param-Region` header. Nothing in a tool's metadata says which call is
@@ -43,6 +44,8 @@ import {
 } from "./helpers.js";
 
 type CheckMetadata = Parameters<typeof passedResult>[0];
+
+const HEADER_MISMATCH_CODE = -32020;
 
 export interface ParamHeaderToolCall {
   toolName: string;
@@ -187,9 +190,9 @@ export async function runParamHeaderMissingCheck(
     jsonRpcCode: error?.code,
     jsonRpcMessage: error?.message,
   };
-  // The rule names no status, so no bare status is the server's refusal: a
-  // non-2xx with no JSON-RPC body may come from anything in front of it.
-  if (answeredInFrontOfServer(result)) {
+  // A bare 400 is the status the rule names, so the server refused the call
+  // itself and only left out the error object, which is its to answer for.
+  if (answeredInFrontOfServer(result, 400)) {
     return couldNotRunResult(
       meta,
       inFrontOfServerMessage(`tools/call ${toolName}`, result),
@@ -198,21 +201,26 @@ export async function runParamHeaderMissingCheck(
   }
   // A JSON-RPC result means the tool ran, whatever the HTTP status.
   const executed = jsonRpcResult(result) !== undefined;
-  // Any JSON-RPC error is a refusal. The exact 400 and -32020 is Mcp-Param
-  // Header Mismatch's rule.
-  if (error && !executed) {
+  if (
+    result.status === 400 &&
+    error?.code === HEADER_MISMATCH_CODE &&
+    !executed
+  ) {
     return passedResult(meta, Date.now() - startedAt, details);
   }
   const without = `arguments.${probe.argument} in the body and no ${probe.header} header (a client sends ${probe.header}: ${probe.value})`;
-  // A result payload or a 2xx answer shows the tool ran.
-  const ran = executed || (result.status >= 200 && result.status < 300);
+  // A result payload or a 2xx answer with no error shows the tool ran.
+  const ran =
+    executed || (!error && result.status >= 200 && result.status < 300);
   const answer = ran
     ? `answered it with HTTP ${result.status} and no error, so the tool ran`
-    : `answered it with HTTP ${result.status} and no JSON-RPC error`;
+    : error
+      ? `refused it with HTTP ${result.status} and ${error.code}`
+      : `answered it with HTTP ${result.status} and no JSON-RPC error`;
   return failedResult(
     meta,
     Date.now() - startedAt,
-    `MCPJam sent tools/call ${toolName} with ${without}. The server ${answer}. A server must refuse a call whose Mcp-Param header is missing while the body has the value.`,
+    `MCPJam sent tools/call ${toolName} with ${without}. The server ${answer}. A server must refuse a call whose Mcp-Param header is missing while the body has the value, with HTTP 400 and -32020.`,
     details
   );
 }
