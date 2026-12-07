@@ -2644,6 +2644,7 @@ const SUITE_SELECTOR_DESCRIPTION = "Eval suite name or ID.";
 // because the eval inputs below are built at module-init time and would hit the
 // temporal dead zone of a later `const`.
 const ENVIRONMENT_SELECTOR_DESCRIPTION = "Project environment name or ID.";
+const SERVER_SELECTOR_DESCRIPTION = "Saved MCP server name or ID.";
 const SUITE_ENVIRONMENT_SELECTOR_DESCRIPTION =
   "Project environment name or ID. Must be one the suite has attached (set them with set_eval_suite_environments). Omit it when the suite has exactly one attached environment — that one is used; a suite with several requires naming one. Mutually exclusive with `servers`: an environment supplies its own closed server set.";
 
@@ -12997,19 +12998,32 @@ export const getProjectServerOperation: PlatformOperation<
 > = {
   name: "get_project_server",
   title: "Get a project MCP server",
-  description: "Read one saved MCP server by project and server id.",
+  description: "Read one saved MCP server by project and server name or ID.",
   readOnly: true,
   permalink: derivePermalinks((result) => [
     { type: "project_server", id: result.id, ...projectIdOf(result) },
   ]),
-  inputSchema: projectServerSelectorInput,
+  inputSchema: projectScopedInput.extend({
+    serverId: z.string().trim().min(1).describe(SERVER_SELECTOR_DESCRIPTION),
+  }),
   async execute(input, { client, signal, onScopeResolved }) {
     const { project } = await resolveProjectOrThrow(
       { client, signal, onScopeResolved },
       input.project
     );
+    // Every sibling server tool takes a name, so callers pass one here too.
+    const page = await client.listProjectServers(
+      { projectId: project.id },
+      { signal }
+    );
+    const server = resolveByIdOrName(
+      page.items,
+      input.serverId,
+      "Server",
+      `project "${project.name}"`
+    );
     return client.getProjectServer(
-      { projectId: project.id, serverId: input.serverId },
+      { projectId: project.id, serverId: server.id },
       { signal }
     );
   },
