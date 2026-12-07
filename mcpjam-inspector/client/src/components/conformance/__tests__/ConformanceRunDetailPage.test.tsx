@@ -11,10 +11,13 @@ import type { ConformanceRunListItem } from "../ConformanceHistory";
 import type { ServerWithName } from "@/hooks/use-app-state";
 
 const getHostedOAuthLoginStatus = vi.hoisted(() => vi.fn());
+const runtimeConfig = vi.hoisted(() => ({ hosted: true }));
 
 vi.mock("@/lib/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/config")>()),
-  HOSTED_MODE: true,
+  get HOSTED_MODE() {
+    return runtimeConfig.hosted;
+  },
 }));
 
 vi.mock("@/lib/apis/web/oauth-connections", async (importOriginal) => ({
@@ -135,6 +138,7 @@ function suiteHeader(suite: keyof typeof SUITE_COPY) {
 
 describe("ConformanceRunDetailPage", () => {
   beforeEach(() => {
+    runtimeConfig.hosted = true;
     useArtifactQueryMock.mockReset();
     getHostedOAuthLoginStatus.mockReset();
     fetchArtifactMock.mockReset();
@@ -335,7 +339,9 @@ describe("ConformanceRunDetailPage", () => {
     { hasLogin: false, shown: true },
     { hasLogin: true, shown: false },
     { hasLogin: new Error("status unavailable"), shown: false },
-  ])("gates a saved Auto server's CI button on login status: $hasLogin", async ({ hasLogin, shown }) => {
+    { hasLogin: false, shown: false, hosted: false },
+  ])("gates a saved Auto server's CI button (case %#)", async ({ hasLogin, shown, hosted = true }) => {
+    runtimeConfig.hosted = hosted;
     const status = Promise.withResolvers<boolean>();
     getHostedOAuthLoginStatus.mockReturnValue(status.promise);
     useArtifactQueryMock.mockReturnValue(run([report()]));
@@ -361,7 +367,11 @@ describe("ConformanceRunDetailPage", () => {
     );
     const ciButton = () => screen.queryByRole("button", { name: "Run in CI/CD" });
     expect(ciButton()).toBeNull();
-    expect(getHostedOAuthLoginStatus).toHaveBeenCalledWith("proj_1", "srv_1");
+    if (hosted) {
+      expect(getHostedOAuthLoginStatus).toHaveBeenCalledWith("proj_1", "srv_1");
+    } else {
+      expect(getHostedOAuthLoginStatus).not.toHaveBeenCalled();
+    }
     await act(async () => {
       if (hasLogin instanceof Error) status.reject(hasLogin);
       else status.resolve(hasLogin);

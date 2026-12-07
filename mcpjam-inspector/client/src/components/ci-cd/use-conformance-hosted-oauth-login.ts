@@ -49,6 +49,5 @@ export function useConformanceHostedOAuthLogin(
     () => createLoginStatusStore(enabled ? projectId : undefined, serverId),
     [enabled, projectId, serverId],
   );
-  const hasLogin = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  return HOSTED_MODE ? hasLogin : false;
+  return useSyncExternalStore(store.subscribe, store.getSnapshot);
 }
