@@ -891,6 +891,7 @@ export async function driveHostedEvalTurn(
   const vendorDrawsApps = isWebClientRuntimeId(params.harness);
   // The last prompt's page closes first: its windows would hold this turn's connector.
   const webTurnSteps = vendorDrawsApps ? params.webTurnSteps : undefined;
+  const webTurnVideos = vendorDrawsApps ? params.webTurnVideos : undefined;
   await webTurnSteps?.release();
   /**
    * What the run FROZE about evidence, as the mint reported it on this turn.
@@ -1131,7 +1132,8 @@ export async function driveHostedEvalTurn(
       onWebTurnEvidence: (event) =>
         browser.browserInteractionSteps.push(...webTurnEvidenceSteps(event).map((step) => browser.secrets.keep(step))),
       ...(webTurnSteps ? { onWebTurnHeld: (held) => webTurnSteps.hold(held, browser) } : {}),
-      ...(vendorDrawsApps && params.webTurnVideos ? { onWebTurnVideo: params.webTurnVideos.add } : {}),
+      // A turn whose window wasn't recorded adds a note that says why.
+      ...(webTurnVideos ? { onWebTurnVideo: (video) => browser.browserInteractionSteps.push(...webTurnVideos.add(video)) } : {}),
       onHarnessEvidenceDecision: (decision) => {
         harnessEvidence = decision;
         params.onHarnessEvidenceDecision?.(decision);

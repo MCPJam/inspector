@@ -7,6 +7,7 @@ import type { ConvexHttpClient } from "convex/browser";
 import type { ModelMessage } from "ai";
 import type { SerializedBrowserInteractionStep } from "@/shared/eval-trace";
 import { persistEvalTraceFanout } from "../persist-eval-trace.js";
+import { createWebTurnVideos } from "../web-turn-video.js";
 
 const capture = (
   promptIndex: number,
@@ -85,6 +86,18 @@ describe("persistEvalTraceFanout — web client captures", () => {
     const { client, turns } = backend();
     await fanout(client, [
       { ...capture(0, 0), toolCallId: "tc-0", action: "left_click" },
+    ]);
+    expect(turns.some((turn) => "recordedEvidence" in turn)).toBe(false);
+  });
+
+  test("keeps why a turn has no video, and leaves its recorded evidence alone", async () => {
+    const { client, turns } = backend();
+    const note = createWebTurnVideos().add({ ok: false, reason: "ffmpeg isn't installed on this machine.", turnId: "turn-1", promptIndex: 1 });
+
+    await fanout(client, [capture(0, 0, "blob-0"), ...note]);
+
+    expect(turns[1]?.browserInteractionSteps).toEqual([
+      expect.objectContaining({ locatorLabel: "Video of the vendor's page (not recorded): ffmpeg isn't installed on this machine." }),
     ]);
     expect(turns.some((turn) => "recordedEvidence" in turn)).toBe(false);
   });

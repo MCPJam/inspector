@@ -281,17 +281,25 @@ describe("a web client eval turn", () => {
     expect(webTurnSteps.hold).toHaveBeenCalledWith({ turnId: "turn-1", promptIndex: 0 }, browser);
   });
 
-  it("gives each web turn's video to the iteration's collector, and asks no other harness for one", async () => {
-    const webTurnVideos = { add: vi.fn(), take: vi.fn() };
-    const seen: unknown[] = [];
+  it("gives each web turn's video to the iteration's collector, with a note for one that's missing, and asks no other harness for one", async () => {
+    const missing = { toolCallId: "web-video:turn-1", locatorLabel: "Video of the vendor's page (not recorded): ffmpeg isn't installed" };
+    const webTurnVideos = { add: vi.fn((video: { ok: boolean }) => (video.ok ? [] : [missing])), take: vi.fn() };
+    const asked: boolean[] = [];
+    const browser = browserWithoutWidgets();
     for (const harness of ["claude-web", "claude-code"] as const) {
-      runAssistantTurnMock.mockImplementationOnce(async (options: { messages: unknown[]; onWebTurnVideo?: unknown }) => {
-        seen.push(options.onWebTurnVideo);
-        return { messages: options.messages, usage: {}, turnTrace: { spans: [] } };
-      });
-      await driveHostedEvalTurn(params({ harness, browser: browserWithoutWidgets(), webTurnVideos: webTurnVideos as never }));
+      runAssistantTurnMock.mockImplementationOnce(
+        async (options: { messages: unknown[]; onWebTurnVideo?: (video: { ok: boolean; reason?: string }) => void }) => {
+          asked.push(Boolean(options.onWebTurnVideo));
+          options.onWebTurnVideo?.({ ok: true });
+          options.onWebTurnVideo?.({ ok: false, reason: "ffmpeg isn't installed" });
+          return { messages: options.messages, usage: {}, turnTrace: { spans: [] } };
+        },
+      );
+      await driveHostedEvalTurn(params({ harness, browser, webTurnVideos: webTurnVideos as never }));
     }
-    expect(seen).toEqual([webTurnVideos.add, undefined]);
+    expect(asked).toEqual([true, false]);
+    expect(webTurnVideos.add).toHaveBeenCalledTimes(2);
+    expect(browser.browserInteractionSteps).toEqual([missing]);
   });
 
   it("still renders for a harness that has no page of its own", async () => {
