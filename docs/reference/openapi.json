@@ -26239,12 +26239,15 @@
           "url": {
             "type": "string",
             "format": "uri",
+            "pattern": "^https?://",
             "maxLength": 2048,
             "description": "An http or https link."
           },
           "title": {
             "type": "string",
-            "maxLength": 200
+            "pattern": "\\S",
+            "maxLength": 200,
+            "description": "Not blank after trimming."
           }
         }
       },
