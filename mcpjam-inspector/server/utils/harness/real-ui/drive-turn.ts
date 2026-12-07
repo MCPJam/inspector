@@ -17,6 +17,7 @@ import { PageDriverError, type PageDriver } from "./page-driver.js";
 import {
   RealUiError,
   needsSignIn,
+  pageChanged,
   type PendingStep,
   type RealUiPageModule,
   type RealUiStep,
@@ -24,10 +25,16 @@ import {
   type WebAccountIdentity,
 } from "./page-module.js";
 
+/**
+ * The chat's model and effort as the turn set or read them before the send,
+ * kept with it so a resumed turn, which reads neither, reports what ran.
+ */
+export type JournaledChat = { model?: string; modelPinned?: true; effort?: string };
+
 /** `at` is when the send began, just before the click, in both states. */
 export type SendJournalEntry =
-  | { state: "sending"; at: string }
-  | { state: "sent"; at: string; conversationUrl?: string };
+  | ({ state: "sending"; at: string } & JournaledChat)
+  | ({ state: "sent"; at: string; conversationUrl?: string } & JournaledChat);
 
 /** Where a turn records its send. Hosted runs need a durable one. */
 export interface SendJournal {
@@ -40,7 +47,7 @@ export interface SendJournal {
    */
   claim(
     turnKey: string,
-    entry: { state: "sending"; at: string },
+    entry: Extract<SendJournalEntry, { state: "sending" }>,
   ): Promise<boolean>;
 }
 
@@ -185,12 +192,15 @@ export async function driveRealUiTurn(
       }
       conversationUrl = found.conversationUrl;
       resumed = true;
+      ({ model, effort } = journaled);
+      modelPinned = journaled.modelPinned === true;
       // Recorded with its chat, so a later restart comes straight back here
       // rather than search again and take a newer chat with the same prompt.
       await input.journal.write(input.turnKey, {
         state: "sent",
         at: journaled.at,
         conversationUrl,
+        ...journaledChat(model, modelPinned, effort),
       });
       await driver.navigate(conversationUrl);
     } else {
@@ -212,6 +222,7 @@ export async function driveRealUiTurn(
       const claimed = await input.journal.claim(input.turnKey, {
         state: "sending",
         at: sendingAt,
+        ...journaledChat(model, modelPinned, effort),
       });
       if (!claimed) {
         throw new RealUiError({
@@ -233,6 +244,7 @@ export async function driveRealUiTurn(
         state: "sent",
         at: sendingAt,
         ...(conversationUrl ? { conversationUrl } : {}),
+        ...journaledChat(model, modelPinned, effort),
       });
       sendUnconfirmed = false;
       if (!conversationUrl) sentWithoutChatAt = sendingAt;
@@ -296,6 +308,7 @@ export async function driveRealUiTurn(
         state: "sent",
         at: sentWithoutChatAt,
         conversationUrl,
+        ...journaledChat(model, modelPinned, effort),
       });
     }
 
@@ -353,7 +366,8 @@ async function openChat(
 /**
  * Sets a new chat to the run's model when the site offers it by name, and
  * says which model the chat has. A model the site has no name for (another
- * vendor's) leaves the chat as it opened, and the turn records that one.
+ * vendor's) leaves the chat as it opened, and the turn records that one; an
+ * id of the site's own its catalog doesn't name stops the turn instead.
  */
 async function chatModel(
   module: RealUiPageModule,
@@ -361,6 +375,8 @@ async function chatModel(
   modelId: string | undefined,
   ctx: { signal?: AbortSignal; timeoutMs: number },
 ): Promise<{ model?: string; pinned: boolean }> {
+  const unknown = modelId ? module.unknownModelReason?.(modelId) : undefined;
+  if (unknown) throw pageChanged("new_chat", unknown);
   if (!module.currentModel) return { pinned: false };
   const wanted = modelId ? module.modelNameFor?.(modelId) : undefined;
   if (wanted && module.selectModel) {
@@ -369,6 +385,10 @@ async function chatModel(
   }
   const shown = await module.currentModel(driver);
   return { ...(shown ? { model: shown } : {}), pinned: false };
+}
+
+function journaledChat(model: string | undefined, pinned: boolean, effort: string | undefined): JournaledChat {
+  return { ...(model ? { model } : {}), ...(pinned ? { modelPinned: true as const } : {}), ...(effort ? { effort } : {}) };
 }
 
 /**

@@ -15,12 +15,14 @@
  *
  * The ledger holds hashes only. Each call's real arguments and result come
  * from the turn's own call channel (`turn-calls.ts`), joined by ledger entry
- * id, or by tool use id when the ledger is on another replica.
+ * id, or by tool use id when the ledger is on another replica, or else by
+ * tool and in order, as `time-only`.
  */
 import type { ModelMessage } from "ai";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import { harnessToolOutputError, toToolResultOutput } from "../../utils/harness/tool-result-output.js";
+import { isRecord } from "./forwarding-wire.js";
 import type { TurnCall, TurnCallOutcome } from "./turn-calls.js";
 import type { LedgerEntry } from "./tool-call-ledger.js";
 import type { HarnessPolicyBlockRecord } from "../../utils/harness/harness-proxy-policy-enforcement.js";
@@ -53,8 +55,8 @@ export type WebToolCall = {
   input?: unknown;
   /** The server's answer, raw, once it came back. */
   outcome?: TurnCallOutcome;
-  /** Read back cut short from the shared sink: shown, never argument-graded. */
-  truncated?: true;
+  /** Read back from the shared sink, redacted: shown and counted, never argument-graded. */
+  inexactArguments?: true;
 };
 
 /** Joins the wire's calls to the conversation's, as described above. */
@@ -141,7 +143,10 @@ export function matchWebToolCalls(args: {
 /**
  * Gives each call its raw arguments and answer from the turn's channel. A
  * call the ledger here never saw, forwarded on another replica, joins by its
- * tool use id or, failing that, is added as `wire-only`.
+ * tool use id. With none to join on (ChatGPT sends none), it pairs with the
+ * conversation's next unpaired call of the same tool, in order, as
+ * `matchWebToolCalls` pairs the ledger's; failing that, it is added as
+ * `wire-only`.
  */
 export function withTurnCalls(calls: readonly WebToolCall[], turnCalls: readonly TurnCall[]): WebToolCall[] {
   const unused = new Set(turnCalls);
@@ -154,6 +159,16 @@ export function withTurnCalls(calls: readonly WebToolCall[], turnCalls: readonly
         : take(turnCalls.find((each) => call.toolUseId !== undefined && each.toolUseId === call.toolUseId)));
     return raw ? fromTurnCall(raw, call) : call;
   });
+  for (const raw of [...unused]) {
+    const index = joined.findIndex(
+      (call) =>
+        call.match === "narration-only" && !call.toolUseId && !call.policyBlockId && call.toolName === raw.toolName,
+    );
+    const partner = joined[index];
+    if (!partner) continue;
+    unused.delete(raw);
+    joined[index] = fromTurnCall(raw, { ...partner, match: "time-only" });
+  }
   return [...joined, ...[...unused].map((raw) => fromTurnCall(raw, { toolName: raw.toolName, match: "wire-only" }))];
 }
 
@@ -166,7 +181,7 @@ function fromTurnCall(raw: TurnCall, call: WebToolCall): WebToolCall {
     ...(raw.serverId && !call.serverId ? { serverId: raw.serverId } : {}),
     input: raw.arguments,
     ...(raw.outcome ? { outcome: raw.outcome } : {}),
-    ...(raw.truncated ? { truncated: true as const } : {}),
+    ...(raw.inexactArguments ? { inexactArguments: true as const } : {}),
   };
 }
 
@@ -181,11 +196,25 @@ export const webToolCallId = (call: WebToolCall, index: number, turnId: string) 
   call.policyBlockId ??
   `web-call-${turnId}-${index}`;
 
+/** The text parts of an MCP tool result, as a tool that failed (`isError`) reports why. */
+function resultText(result: unknown): string | undefined {
+  if (!isRecord(result) || !Array.isArray(result.content)) return undefined;
+  const text = result.content
+    .flatMap((part) => (isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : []))
+    .join("\n")
+    .trim();
+  return text || undefined;
+}
+
 /** What a failed call's card says: the server's own words when it gave any. */
 export function webCallErrorText(outcome: TurnCallOutcome): string {
   const rpc = outcome.error;
   if (rpc && typeof rpc === "object" && "message" in rpc && typeof rpc.message === "string") return rpc.message;
-  return harnessToolOutputError(outcome.result) ?? "The server returned an error with no message. Check Logs for the response.";
+  return (
+    harnessToolOutputError(outcome.result) ??
+    resultText(outcome.result) ??
+    "The server returned an error with no message. Check Logs for the response."
+  );
 }
 
 /**
@@ -211,7 +240,7 @@ export function webTurnMessages(
         mcpjam: {
           webClientMatch: call.match,
           ...(call.ledgerEntryId ? { ledgerEntryId: call.ledgerEntryId } : {}),
-          ...(call.truncated ? { truncated: true } : {}),
+          ...(call.inexactArguments ? { inexactArguments: true } : {}),
         },
       },
       call.serverId,
@@ -293,7 +322,10 @@ export function webTurnSpans(args: {
     step,
     ...args.calls.map((call, index): EvalTraceSpan => {
       const onWire = call.match !== "narration-only" && call.match !== "client-tool";
-      const failed = call.state === "error" || call.state === "lost";
+      // A call from another replica has no ledger state here, only its answer.
+      const failed = call.state
+        ? call.state === "error" || call.state === "lost"
+        : call.outcome?.isError === true;
       // The client's own tool has no request to time, only the moment the
       // vendor saved for it: a point in the turn, not a bar across it.
       const clientTool = call.match === "client-tool";

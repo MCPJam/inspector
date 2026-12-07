@@ -138,6 +138,12 @@ describe("iterationConcurrencyFor", () => {
     expect(iterationConcurrencyFor(base)).toBe(3);
   });
 
+  it("runs no more than 8 at once, whatever is configured", () => {
+    expect(configuredIterationConcurrency({ MCPJAM_EVAL_ITERATION_CONCURRENCY: "8" })).toBe(8);
+    expect(configuredIterationConcurrency({ MCPJAM_EVAL_ITERATION_CONCURRENCY: "64" })).toBe(8);
+    expect(iterationConcurrencyFor({ ...base, env: { MCPJAM_EVAL_ITERATION_CONCURRENCY: "1000" } })).toBe(8);
+  });
+
   it("stays at one hosted, streamed, on a local harness, or with a box", () => {
     expect(iterationConcurrencyFor({ ...base, hosted: true })).toBe(1);
     expect(iterationConcurrencyFor({ ...base, streaming: true })).toBe(1);

@@ -202,8 +202,10 @@ export function isRuntimeAccountModel(modelId: string | null | undefined): boole
 
 /**
  * A model a client runtime runs on its own vendor account, Cursor's or
- * claude.ai's: no MCPJam key and no organization key serves it, so the
- * organization's key policy does not apply to it.
+ * claude.ai's: no MCPJam key and no organization provider serves it, so the
+ * key policy never reads it as an organization model. A Cursor account is
+ * the organization's own Cursor key; a claude.ai account is not, and the
+ * policy refuses it (`claudeWebOrgKeysRefusal`).
  */
 export function isVendorAccountModel(modelId: string | null | undefined): boolean {
   return isRuntimeAccountModel(modelId) || isClaudeWebModelId(modelId);

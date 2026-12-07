@@ -158,6 +158,12 @@ export interface RealUiPageModule {
    * by that name. Absent where the module can't pick a chat's model.
    */
   modelNameFor?(modelId: string): string | undefined;
+  /**
+   * Why the run's model can't be set here at all: an id in this site's own
+   * namespace that its catalog doesn't name. The turn stops before anything
+   * is sent rather than run on whatever model the new chat opened with.
+   */
+  unknownModelReason?(modelId: string): string | undefined;
   /** The model the open chat is set to, as the site names it. */
   currentModel?(driver: PageDriver): Promise<string | undefined>;
   /**
@@ -210,9 +216,9 @@ export interface RealUiPageModule {
   ): Promise<SavedConversation>;
   /**
    * Whether the page now may be captured as evidence: the site's new-chat or
-   * chat page, with nothing of the account's sign-in or setup on it, and the
-   * account's own chrome (its chat list, name and avatar) hidden. Hides that
-   * chrome first when it isn't yet.
+   * chat page (only the chat page for a video frame), with nothing of the
+   * account's sign-in or setup on it, and the account's own chrome (its chat
+   * list, name and avatar) hidden. Hides that chrome first when it isn't yet.
    */
   captureSafe(driver: PageDriver, picture?: CapturedPicture): Promise<boolean>;
   /**
@@ -226,7 +232,7 @@ export interface RealUiPageModule {
 /** One App on the vendor's page: its frame's tree, and the tool that drew it. */
 export type VendorApp = { toolName?: string; root: A11yNode };
 
-/** A picture already taken, such as a video frame, checked after the fact. */
+/** A video frame, checked after the browser drew it. */
 export type CapturedPicture = {
   /** When the browser drew it, ms since epoch. */
   takenAt: number;
@@ -259,8 +265,9 @@ const ACCOUNT_ELEMENTS = [
  * True only on the site's new-chat or chat page with no human check,
  * sign-in, code, consent or dialog (a connector's setup, an approval) on it,
  * never on `/plugins/*`, and with the account's chrome hidden: for a
- * `picture` already taken, hidden since before it was drawn. A page that
- * can't be read, or whose chrome can't be confirmed hidden, is not captured.
+ * `picture` already taken, hidden since before it was drawn, and on the chat
+ * page since before it was drawn. A page that can't be read, or whose chrome
+ * can't be confirmed hidden, is not captured.
  */
 export async function captureSafeOn(
   driver: PageDriver,
@@ -272,6 +279,7 @@ export async function captureSafeOn(
     if (url.origin !== new URL(pages.origin).origin) return false;
     if (/^\/plugins(\/|$)/.test(url.pathname)) return false;
     if (!pages.newChatPaths.includes(url.pathname) && !pages.chatPath.test(url.pathname)) return false;
+    if (picture && !frameOnChat(driver, url.pathname, pages.chatPath, picture)) return false;
     if (await pages.blocker(driver)) return false;
     for (const selector of ACCOUNT_ELEMENTS) {
       if ((await driver.readText(selector)) !== undefined) return false;
@@ -287,15 +295,37 @@ export async function captureSafeOn(
 }
 
 /**
- * The hosted browser runs on MCPJam's own test seats, whose chats are the
- * runs', and can't add a stylesheet; every other browser hides the chrome.
+ * Where each recording page was first seen on its chat, and when. The
+ * new-chat page greets the account by name outside the chrome a module
+ * hides, so a video keeps only frames drawn on the chat page. A frame drawn
+ * just before the chat opened can be checked after it has, so a frame must
+ * also be drawn a moment after the chat page was first seen.
+ */
+const chatSeen = new WeakMap<PageDriver, { path: string; since: number }>();
+
+function frameOnChat(driver: PageDriver, path: string, chatPath: RegExp, picture: CapturedPicture): boolean {
+  if (!chatPath.test(path)) {
+    chatSeen.delete(driver);
+    return false;
+  }
+  let seen = chatSeen.get(driver);
+  if (seen?.path !== path) {
+    seen = { path, since: Date.now() };
+    chatSeen.set(driver, seen);
+  }
+  return picture.takenAt >= seen.since + ACCOUNT_CHROME_SETTLE_MS;
+}
+
+/**
+ * Every browser hides the chrome before a capture. The hosted browser signs
+ * in the project's own web accounts too, so it gets no exception: it can't
+ * add the stylesheet yet, and its pages aren't captured until it can.
  */
 async function accountChromeHidden(
   driver: PageDriver,
   selectors: readonly string[],
   picture: CapturedPicture | undefined,
 ): Promise<boolean> {
-  if (driver.kind === "hosted") return true;
   const check = await hideAccountChrome(driver, selectors);
   if (!check.hidden) {
     logger.debug("[web-clients] the account's chrome isn't hidden, so the page isn't captured", { why: check.why });
@@ -314,10 +344,21 @@ const HUMAN_CHECK_TEXT =
  */
 const SITE_NOTICES = ['[role="alertdialog"]', '[role="dialog"]', '[role="alert"]'] as const;
 
-/** Whether one of the site's own notices says `pattern`. */
+/** How many notices of one role are read: a page shows a few, not dozens. */
+const NOTICES_READ_PER_ROLE = 8;
+
+/**
+ * Whether one of the site's own notices says `pattern`. Every notice of a
+ * role is read, not only the first: a live region the site keeps on the page,
+ * or an unrelated alert, can come before the wall.
+ */
 export async function siteNoticeSays(driver: PageDriver, pattern: RegExp): Promise<boolean> {
   for (const selector of SITE_NOTICES) {
-    if (pattern.test((await driver.readText(selector)) ?? "")) return true;
+    for (let index = 0; index < NOTICES_READ_PER_ROLE; index++) {
+      const notice = await driver.readText(`${selector} >> nth=${index}`);
+      if (notice === undefined) break;
+      if (pattern.test(notice)) return true;
+    }
   }
   return false;
 }
@@ -408,9 +449,19 @@ export async function waitVisibleUnlessBlocked(
   ctx: StepContext,
   wait: SiteChecks & { what: string; step: RealUiStep },
 ): Promise<void> {
+  await waitUnlessBlocked(driver, async () => (await driver.readText(selector)) !== undefined, ctx, wait);
+}
+
+/** Waits for `done`, stopping as `needs_sign_in` the way `waitVisibleUnlessBlocked` does. */
+export async function waitUnlessBlocked(
+  driver: PageDriver,
+  done: () => Promise<boolean>,
+  ctx: StepContext,
+  wait: SiteChecks & { what: string; step: RealUiStep },
+): Promise<void> {
   await driver.waitFor(
     async () => {
-      if ((await driver.readText(selector)) !== undefined) return true;
+      if (await done()) return true;
       const blocked = await commonBlocker(driver, wait);
       if (blocked) throw new RealUiError(blocked);
       return false;

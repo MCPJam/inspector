@@ -449,10 +449,20 @@ export async function runWebClientTurn(
     // after the reply, and its first calls (a checkpoint to restore) reach
     // the server only while this turn's windows are open.
     if (!input.evidence && input.expectsApp?.()) {
-      await waitForNewestApp(browser.driver, module, {
-        ...(input.signal ? { signal: input.signal } : {}),
-        ...(appsBefore !== undefined ? { appsBefore } : {}),
-      });
+      try {
+        await waitForNewestApp(browser.driver, module, {
+          ...(input.signal ? { signal: input.signal } : {}),
+          ...(appsBefore !== undefined ? { appsBefore } : {}),
+        });
+      } catch (error) {
+        // The reply and its calls are already out, so like the capture above
+        // a Stop or a page that can't be read here keeps the turn's result.
+        logger.warn("[web-clients] the vendor's App couldn't be waited for after the reply", {
+          runtimeId: input.runtimeId,
+          stopped: input.signal?.aborted === true,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
     // An App's calls during the steps still reach this turn while its windows stay open.
     if (input.holdForSteps) held = holdTurn(browser.driver);
@@ -589,7 +599,8 @@ export async function runWebClientTurn(
   }
 
   /**
-   * From the send, keeping only frames the module lets be captured: drawn
+   * From the send, keeping only frames the module lets be captured: drawn on
+   * the chat page, not the new chat that greets the account by name, and
    * after the account's chrome was hidden, which the first check does.
    */
   function startVideo(driver: PageDriver) {
@@ -600,12 +611,10 @@ export async function runWebClientTurn(
     recording = driver.recordScreen({ keepFrame: (takenAt) => module.captureSafe(driver, { takenAt }) });
   }
 
-  /** Ends the video before the browser closes, and hands it over. Never throws. */
-  async function stopVideo() {
-    const open = recording;
-    recording = undefined;
-    if (!open) return;
-    const result = await open.stop();
+  /** Encodes the video and hands it over. Never throws. */
+  async function handOverVideo(video: ScreenRecording | undefined) {
+    if (!video) return;
+    const result = await video.stop();
     try {
       input.onVideo?.(result);
     } catch (error) {
@@ -616,15 +625,23 @@ export async function runWebClientTurn(
     }
   }
 
-  /** Closes this turn's windows and browser, whichever way it ended; the browser closes either way. */
+  /**
+   * Closes this turn's windows and browser, whichever way it ended; the
+   * browser closes either way. The video's capture ends first, while the page
+   * is open, and its encode runs after, so it holds neither the connector nor
+   * the browser.
+   */
   async function closeAll() {
-    await stopVideo();
+    const video = recording;
+    recording = undefined;
+    await video?.end();
     const open = browser;
     browser = undefined;
     try {
       await closeWindows();
     } finally {
       await closeBrowser(open);
+      await handOverVideo(video);
     }
   }
 

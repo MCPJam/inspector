@@ -35,6 +35,7 @@ function fakeDriver(tree = CLAUDE_APP_TREE) {
     screenshot: vi.fn(async () => ({ mediaType: "image/jpeg" as const, data: new Uint8Array([0xff, 0xd8]) })),
     pointer: vi.fn(async () => undefined),
     fillRef: vi.fn(async () => undefined),
+    pressRef: vi.fn(async () => undefined),
     accessibilityTree: vi.fn(async () => tree),
   } satisfies PageDriver;
   return driver;
@@ -92,29 +93,45 @@ describe("vendor page steps", () => {
     ]);
   });
 
-  it("types by ref and presses keys where focus is", async () => {
+  it("types by ref, and presses keys in the App rather than wherever the vendor's page has focus", async () => {
     const driver = fakeDriver(`${CLAUDE_APP_TREE}\n`.replace('- button "Edit" [ref=f14e10]', '- textbox "Label" [ref=f14e11]: Client'));
     const { runner } = steps(driver);
     await runner.replayInteractStep("create_view", { kind: "type", target: { role: { role: "textbox" } }, text: "API" });
     await runner.replayInteractStep("create_view", { kind: "key", key: "Enter" });
     expect(driver.fillRef).toHaveBeenCalledWith("f14e11", "API");
-    expect(driver.press).toHaveBeenCalledWith("Enter");
+    expect(driver.pressRef).toHaveBeenCalledWith("f12e2", "Enter");
+    expect(driver.press).not.toHaveBeenCalled();
+  });
+
+  it("refuses a key on a browser that can't press one in the App", async () => {
+    const { pressRef: _cantPressInApp, ...driver } = fakeDriver();
+    const outcome = await steps(driver).runner.replayInteractStep("create_view", { kind: "key", key: "Enter" });
+    expect(outcome).toEqual({ ok: false, code: "unsupported_on_vendor_page", reason: expect.stringContaining("can't press keys") });
+    expect(driver.press).not.toHaveBeenCalled();
   });
 
   it("refuses CSS and test-id locators without acting", async () => {
     const driver = fakeDriver();
     const { runner, recorded } = steps(driver);
     const outcome = await runner.replayInteractStep("create_view", { kind: "click", target: { css: "button.edit" } });
-    expect(outcome).toEqual({ ok: false, reason: expect.stringContaining("Use a role or text locator") });
+    expect(outcome).toEqual({ ok: false, code: "unsupported_on_vendor_page", reason: expect.stringContaining("Use a role or text locator") });
     expect(driver.pointer).not.toHaveBeenCalled();
     expect(recorded[0]).toMatchObject({ ok: false });
+    const assertion = await runner.evaluateWidgetAssertion("create_view", { kind: "elementVisible", target: { testId: "edit" } });
+    expect(assertion).toEqual({ ok: false, code: "unsupported_on_vendor_page", reason: expect.stringContaining("Use a role or text locator") });
   });
 
-  it("fails closed when the newest App is another tool's, or there is none", async () => {
+  it("fails closed when the newest App is another tool's, names no tool, or there is none", async () => {
     expect(await steps(fakeDriver()).runner.replayInteractStep("show_map", { kind: "click", target: EDIT })).toEqual({
       ok: false,
       reason: 'no App for tool "show_map" on the vendor\'s page (the newest is "create_view")',
     });
+    const unnamed = fakeDriver(CLAUDE_APP_TREE.replace("      - generic [ref=f6e190]: · create_view\n", ""));
+    expect(await steps(unnamed).runner.replayInteractStep("create_view", { kind: "click", target: EDIT })).toEqual({
+      ok: false,
+      reason: 'no App for tool "create_view" on the vendor\'s page (the newest App\'s card names no tool)',
+    });
+    expect(unnamed.pointer).not.toHaveBeenCalled();
     const bare = fakeDriver('- main [ref=e1]:\n  - button "Edit" [ref=e2]');
     expect((await steps(bare).runner.replayInteractStep("create_view", { kind: "click", target: EDIT })).ok).toBe(false);
     expect(bare.pointer).not.toHaveBeenCalled();
@@ -156,6 +173,7 @@ describe("vendor page steps", () => {
     });
     expect(await runner.evaluateWidgetAssertion("create_view", { kind: "textVisible", text: "Client" })).toEqual({
       ok: false,
+      code: "unsupported_on_vendor_page",
       reason: "Steps can't run on this vendor's page yet.",
     });
     expect(recorded[0]?.assertion).toMatchObject({ type: "textVisible", passed: false });
@@ -195,9 +213,9 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("vendor page steps on a real page", { timeo
     const app = `<main><button onclick="document.title='app clicked'">Edit</button><p>Client</p></main>`;
     await tab.route("https://vendor.test/**", (route) =>
       route.fulfill({
-        contentType: "text/html",
+        contentType: "text/html; charset=utf-8",
         body: `<main><button onclick="document.title='vendor clicked'">Edit</button>
-          <div><span>MCPJam demo</span> <span>· create_view</span></div>
+          <div><span>MCPJam demo</span> <span style="display:inline-block">· create_view</span></div>
           <iframe src="https://apps.test/proxy" width="400" height="200"></iframe></main>`,
       }),
     );
@@ -216,6 +234,34 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("vendor page steps on a real page", { timeo
     expect(await tab.title()).toBe("");
     expect((await runner.evaluateWidgetAssertion("create_view", { kind: "textVisible", text: "Client" })).ok).toBe(true);
     expect(recorded.map((step) => Boolean(step.screenshotBase64))).toEqual([true, true]);
+    await context.close();
+  });
+
+  it("presses a key in the App, not in the vendor's focused message box", async () => {
+    const context = await browser.newContext();
+    const tab = await context.newPage();
+    const app = `<body onkeydown="document.title='app got '+event.key"><p>Client</p></body>`;
+    await tab.route("https://vendor.test/**", (route) =>
+      route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: `<main><div><span>MCPJam demo</span> <span style="display:inline-block">· create_view</span></div>
+          <iframe src="https://apps.test/proxy" width="400" height="200"></iframe>
+          <textarea autofocus onkeydown="document.title='vendor got '+event.key"></textarea></main>`,
+      }),
+    );
+    await tab.route("https://apps.test/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: `<iframe srcdoc="${app.replace(/"/g, "&quot;")}" width="380" height="180"></iframe>` }),
+    );
+    await tab.goto("https://vendor.test/chat/1");
+    const driver = await createPlaywrightDriver(tab, { sites: ["https://vendor.test"] });
+    await tab.frameLocator("iframe").frameLocator("iframe").getByText("Client").waitFor();
+    await tab.locator("textarea").focus();
+    const runner = createVendorPageSteps({ driver, module: claudeApps(), turnId: "t", promptIndex: 0, settleMs: 0, record: () => undefined });
+
+    expect(await runner.replayInteractStep("create_view", { kind: "key", key: "Enter" })).toEqual({ ok: true });
+    const inner = tab.frames().find((frame) => frame.url() === "about:srcdoc")!;
+    expect(await inner.title()).toBe("app got Enter");
+    expect(await tab.title()).toBe("");
     await context.close();
   });
 });

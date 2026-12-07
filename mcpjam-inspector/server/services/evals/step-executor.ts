@@ -432,8 +432,9 @@ async function runInteractStep(
   // Fail closed: a not-mounted / ambiguous (wrong-tool) widget fails the
   // iteration. A successful action that the harness reports failed (e.g. the
   // locator didn't resolve) is ALSO a fail-closed interaction failure — the
-  // recorded scenario could not be reproduced.
-  if (!outcome.ok) {
+  // recorded scenario could not be reproduced. A step that can't run on this
+  // page at all (`code`) is the run's failure instead (`notRun`).
+  if (!outcome.ok && !outcome.code) {
     state.interactionFailures.push({
       stepId: step.id,
       stepIndex,
@@ -514,14 +515,15 @@ async function runAssertStep(
   stepIndex: number,
   browser: Pick<BrowserSessionContext, "evaluateWidgetAssertion">,
   state: StepExecutionState,
-): Promise<void> {
+): Promise<string | undefined> {
   if (isWidgetAssertion(step.assertion)) {
     // DOM-level assertion: evaluate against the live widget. Fails closed when
-    // the targeted widget isn't mounted.
+    // the targeted widget isn't mounted. Returns why it can't run on this page at all.
     const outcome = await browser.evaluateWidgetAssertion(
       step.assertion.toolName,
       step.assertion,
     );
+    if (outcome.code) return outcome.reason ?? outcome.code;
     state.assertionResults.push({
       stepId: step.id,
       stepIndex,
@@ -589,12 +591,12 @@ export async function executeSteps(args: ExecuteStepsArgs): Promise<StepExecutor
   return withReplySecrets(secrets.values, () => runSteps(args, secrets.values));
 }
 
-/** A case that can't start: no step runs, and the iteration is a setup failure. */
-function notRun(args: ExecuteStepsArgs, reason: string): StepExecutorResult {
-  recordSkippedSteps(args.state, args.steps, 0, reason);
+/** A case that can't start, or a step that can't run on its page: from `from` on no step runs, and the iteration is a setup failure. */
+function notRun(args: ExecuteStepsArgs, reason: string, from = 0): StepExecutorResult {
+  recordSkippedSteps(args.state, args.steps, from, reason);
   const turns = stepTurnIndices(args.steps);
   args.steps.forEach((step, stepIndex) =>
-    args.onStepStatus?.({ stepId: step.id, stepIndex, kind: step.kind, turnOrdinal: turns[stepIndex]!, status: "skipped" }));
+    stepIndex >= from && args.onStepStatus?.({ stepId: step.id, stepIndex, kind: step.kind, turnOrdinal: turns[stepIndex]!, status: "skipped" }));
   return { state: args.state, iterationError: reason, errorSource: "setup", setupFailure: true };
 }
 
@@ -896,7 +898,7 @@ async function runSteps(
     if (isInteractStep(step)) {
       emitStatus(stepIndex, "running");
       const failuresBefore = state.interactionFailures.length;
-      const { traceNote } = await runInteractStep(step, stepIndex, turnOrdinal, browser, state, secretValues);
+      const { traceNote, code, reason } = await runInteractStep(step, stepIndex, turnOrdinal, browser, state, secretValues);
       if (traceNote) {
         const at = Date.now() - startedAt;
         const note: EvalTraceSpan = {
@@ -906,6 +908,7 @@ async function runSteps(
         state.spans.push(note);
         args.onClientDecision?.(note);
       }
+      if (code) return notRun(args, reason ?? code, stepIndex);
       if (state.interactionFailures.length > failuresBefore) {
         // Fail-fast: a failed interaction halts the run; later steps are Skipped.
         emitStatus(stepIndex, "fail");
@@ -974,7 +977,8 @@ async function runSteps(
 
     if (isAssertStep(step)) {
       emitStatus(stepIndex, "running");
-      await runAssertStep(step, stepIndex, browser, state);
+      const cantRun = await runAssertStep(step, stepIndex, browser, state);
+      if (cantRun !== undefined) return notRun(args, cantRun, stepIndex);
       const last = state.assertionResults[state.assertionResults.length - 1];
       if (last?.predicateResult?.status === "not_applicable") {
         emitStatus(stepIndex, "not_applicable");

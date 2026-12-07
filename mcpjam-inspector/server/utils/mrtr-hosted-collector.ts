@@ -43,6 +43,7 @@ import {
   MRTR_TEARDOWN_TIMEOUT_MS,
 } from "../config.js";
 import { logger } from "./logger.js";
+import type { BearerSource } from "./run-bearer.js";
 import {
   claimContinuation,
   createContinuation,
@@ -55,6 +56,7 @@ import {
   submitContinuationResponse,
   cancelContinuation,
   redactContinuationForLog,
+  withBearerSource,
   type ClaimedContinuationState,
   type ContinuationCallError,
 } from "./mrtr-continuation-state.js";
@@ -79,7 +81,12 @@ import {
  */
 export class MrtrSuspendedSignal extends Error {
   readonly code = "MRTR_SUSPENDED";
-  constructor(readonly continuationId: string, readonly round: number) {
+  constructor(
+    readonly continuationId: string,
+    readonly round: number,
+    readonly operationId?: string,
+    readonly inputRequests?: MrtrInputRequestDisplay[],
+  ) {
     super(`MRTR operation suspended at round ${round} (${continuationId}).`);
     this.name = "MrtrSuspendedSignal";
     Object.setPrototypeOf(this, new.target.prototype);
@@ -591,7 +598,8 @@ function makeInputRequiredEvent(args: {
 // ── Suspending collector ──────────────────────────────────────────────────
 
 export interface HostedMrtrCollectorDeps {
-  bearer: string;
+  /** Resolved when a round suspends, which can be long after construction. */
+  bearer: BearerSource;
   projectId: string;
   serverId: string;
   serverName?: string;
@@ -633,7 +641,10 @@ export interface HostedMrtrCollectorDeps {
 export function createHostedMrtrCollector(
   deps: HostedMrtrCollectorDeps,
 ): MrtrInputCollector {
-  const create = deps.create ?? createContinuation;
+  const create = withBearerSource(
+    deps.bearer,
+    deps.create ?? createContinuation,
+  );
   const encode = deps.encode ?? encodeResumeState;
   const mintId = deps.mintId ?? (() => randomUUID());
   const now = deps.now ?? (() => Date.now());
@@ -660,7 +671,7 @@ export function createHostedMrtrCollector(
         ? deps.negotiatedEra()
         : deps.negotiatedEra;
 
-    const created = await create(deps.bearer, {
+    const created = await create({
       continuationId,
       projectId: deps.projectId,
       ...(deps.chatSessionId ? { chatSessionId: deps.chatSessionId } : {}),
@@ -710,7 +721,12 @@ export function createHostedMrtrCollector(
       }),
     );
 
-    throw new MrtrSuspendedSignal(continuationId, state.round);
+    throw new MrtrSuspendedSignal(
+      continuationId,
+      state.round,
+      state.opId,
+      displays,
+    );
   };
 }
 
@@ -747,9 +763,11 @@ export type ResumeMrtrOutcome =
     };
 
 export interface ResumeMrtrDeps {
-  bearer: string;
+  /** Resolved at each store call: the leg can outlast the token it began with. */
+  bearer: BearerSource;
   submission: MrtrResumePayload;
   bindingFingerprint: string;
+  apiForm?: true;
   /**
    * Drives exactly one retry leg. Injected so the primitive is testable without
    * a live MCP server; the route wires this over `resumeInputRequiredOperation`
@@ -884,13 +902,22 @@ function replayCurrentRound(
 export async function resumeMrtrContinuationLeg(
   deps: ResumeMrtrDeps,
 ): Promise<ResumeMrtrOutcome> {
-  const claim = deps.claim ?? claimContinuation;
-  const submitResponse = deps.submitResponse ?? submitContinuationResponse;
-  const markWireStarted = deps.markWireStarted ?? markContinuationWireStarted;
-  const resuspend = deps.resuspend ?? resuspendContinuation;
-  const finalize = deps.finalize ?? finalizeContinuation;
-  const release = deps.release ?? releaseContinuation;
-  const cancel = deps.cancel ?? cancelContinuation;
+  // Each store call resolves the bearer when it runs, since the leg can
+  // outlast the token it began with; one it can't resolve fails like a write.
+  const store = <A extends unknown[], R>(
+    call: (bearer: string, ...args: A) => Promise<R>,
+  ) => withBearerSource(deps.bearer, call);
+  const claim = store(deps.claim ?? claimContinuation);
+  const submitResponse = store(
+    deps.submitResponse ?? submitContinuationResponse,
+  );
+  const markWireStarted = store(
+    deps.markWireStarted ?? markContinuationWireStarted,
+  );
+  const resuspend = store(deps.resuspend ?? resuspendContinuation);
+  const finalize = store(deps.finalize ?? finalizeContinuation);
+  const release = store(deps.release ?? releaseContinuation);
+  const cancel = store(deps.cancel ?? cancelContinuation);
   const decode = deps.decode ?? decodeResumeState;
   const encode = deps.encode ?? encodeResumeState;
   const leaseId = (deps.mintLeaseId ?? (() => randomUUID()))();
@@ -904,7 +931,7 @@ export async function resumeMrtrContinuationLeg(
     status: e.status,
   });
 
-  const claimed = await claim(deps.bearer, {
+  const claimed = await claim({
     continuationId,
     bindingFingerprint: deps.bindingFingerprint,
     leaseId,
@@ -934,7 +961,7 @@ export async function resumeMrtrContinuationLeg(
     result?: unknown,
   ): Promise<ResumeMrtrOutcome> => {
     if (!cs.sideEffecting) return mapError(e);
-    await cancel(deps.bearer, {
+    await cancel({
       continuationId,
       reason: "post_wire_store_error_indeterminate",
     });
@@ -962,7 +989,7 @@ export async function resumeMrtrContinuationLeg(
     terminalReason: string,
   ): Promise<ResumeMrtrOutcome> => {
     if (cs.sideEffecting) {
-      await cancel(deps.bearer, {
+      await cancel({
         continuationId,
         reason: "post_wire_local_error_indeterminate",
       });
@@ -972,7 +999,7 @@ export async function resumeMrtrContinuationLeg(
         reason: `MCP leg left the wire but the continuation could not be carried forward: ${reason}`,
       };
     }
-    await finalize(deps.bearer, {
+    await finalize({
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
@@ -994,10 +1021,10 @@ export async function resumeMrtrContinuationLeg(
     // what `resuspend` already durably recorded.
     if (round === cs.round - 1 && cs.resumeState) {
       const replay = replayCurrentRound(cs, decode, deps, continuationId);
-      await release(deps.bearer, { continuationId, leaseId });
+      await release({ continuationId, leaseId });
       if (replay) return replay;
     } else {
-      await release(deps.bearer, { continuationId, leaseId });
+      await release({ continuationId, leaseId });
     }
     return {
       outcome: "failed",
@@ -1007,7 +1034,7 @@ export async function resumeMrtrContinuationLeg(
   }
 
   if (!cs.resumeState) {
-    await release(deps.bearer, { continuationId, leaseId });
+    await release({ continuationId, leaseId });
     return {
       outcome: "failed",
       reason: "continuation carries no resumable state",
@@ -1017,8 +1044,15 @@ export async function resumeMrtrContinuationLeg(
   let state: MrtrOperationState;
   try {
     state = decode(cs.resumeState);
+    if (deps.apiForm &&
+        (state.opId !== cs.operationId || state.method !== cs.operationMethod ||
+          !Number.isSafeInteger(state.round) ||
+          state.round < cs.round || state.round > cs.maxRounds ||
+          state.maxRounds !== cs.maxRounds)) {
+      throw new Error("The saved form operation does not match its checkpoint.");
+    }
   } catch (err) {
-    await finalize(deps.bearer, {
+    await finalize({
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
@@ -1033,7 +1067,7 @@ export async function resumeMrtrContinuationLeg(
   }
 
   // Idempotent, round-keyed durable submit (a duplicate returns the same row).
-  const submit = await submitResponse(deps.bearer, {
+  const submit = await submitResponse({
     continuationId,
     round,
     leaseId,
@@ -1042,7 +1076,7 @@ export async function resumeMrtrContinuationLeg(
       : { responses: deps.submission.responses }),
   });
   if (!submit.ok) {
-    await release(deps.bearer, { continuationId, leaseId });
+    await release({ continuationId, leaseId });
     return mapError(submit);
   }
   if (submit.stateVersion !== undefined) stateVersion = submit.stateVersion;
@@ -1053,7 +1087,7 @@ export async function resumeMrtrContinuationLeg(
     // the store hydrates private bytes and rechecks authority after its waits.
     // A receipt is never forwarded as an MCP response or resolved as a URL.
     try {
-      const hydrated = await claim(deps.bearer, {
+      const hydrated = await claim({
         continuationId,
         bindingFingerprint: deps.bindingFingerprint,
         leaseId,
@@ -1061,7 +1095,7 @@ export async function resumeMrtrContinuationLeg(
         requireLivePreWireLease: true,
       });
       if (!hydrated.ok) {
-        await release(deps.bearer, { continuationId, leaseId });
+        await release({ continuationId, leaseId });
         return mapError(hydrated);
       }
       const current = hydrated.state;
@@ -1083,7 +1117,7 @@ export async function resumeMrtrContinuationLeg(
         current.resumeState !== cs.resumeState ||
         !isMrtrResumeSubmission(candidate)
       ) {
-        await release(deps.bearer, { continuationId, leaseId });
+        await release({ continuationId, leaseId });
         return {
           outcome: "failed",
           reason: "Private form answer is unavailable.",
@@ -1092,7 +1126,7 @@ export async function resumeMrtrContinuationLeg(
       responses = candidate.responses;
       stateVersion = hydrated.stateVersion;
     } catch {
-      await release(deps.bearer, { continuationId, leaseId });
+      await release({ continuationId, leaseId });
       return {
         outcome: "failed",
         reason: "Private form answer is unavailable.",
@@ -1108,7 +1142,7 @@ export async function resumeMrtrContinuationLeg(
       prepared = await deps.prepareLeg(state, responses as InputResponses);
       // Owned private-state claim refuses missing/expired/replaced/post-wire leases,
       // rechecks after storage reads, and requires the exact submitted state version.
-      const verified = await claim(deps.bearer, {
+      const verified = await claim({
         continuationId,
         bindingFingerprint: deps.bindingFingerprint,
         leaseId,
@@ -1116,7 +1150,7 @@ export async function resumeMrtrContinuationLeg(
         requireLivePreWireLease: true,
       });
       if (!verified.ok) {
-        await release(deps.bearer, { continuationId, leaseId });
+        await release({ continuationId, leaseId });
         return mapError(verified);
       }
       const now = verified.state;
@@ -1133,7 +1167,7 @@ export async function resumeMrtrContinuationLeg(
       )
         throw new Error("Continuation input changed during admission");
     } catch {
-      await release(deps.bearer, { continuationId, leaseId });
+      await release({ continuationId, leaseId });
       return {
         outcome: "failed",
         reason: "Continuation input admission refused",
@@ -1142,13 +1176,13 @@ export async function resumeMrtrContinuationLeg(
   }
 
   // Exactly-once fence: persist BEFORE a side-effecting wire leaves.
-  if (cs.sideEffecting) {
-    const marked = await markWireStarted(deps.bearer, {
+  if (cs.sideEffecting || deps.apiForm) {
+    const marked = await markWireStarted({
       continuationId,
       leaseId,
     });
     if (!marked.ok) {
-      await release(deps.bearer, { continuationId, leaseId });
+      await release({ continuationId, leaseId });
       return mapError(marked);
     }
   }
@@ -1158,7 +1192,7 @@ export async function resumeMrtrContinuationLeg(
   } catch (error) {
     // The durable fence precedes admission's final check, but no leg was sent.
     // Close this attempt as a known refusal instead of claiming a lost result.
-    const finalized = await finalize(deps.bearer, {
+    const finalized = await finalize({
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
@@ -1180,20 +1214,27 @@ export async function resumeMrtrContinuationLeg(
       state,
       prepared?.responses ?? (responses as InputResponses),
     );
+    // Only advance after a definite upstream response. The same durable wire
+    // fence covers every automatic leg. SDK state keeps the actual retry count.
+    while (deps.apiForm && leg.status === "input_required" &&
+           leg.state.requestState !== undefined &&
+           Object.keys(leg.state.pendingInputRequests).length === 0) {
+      leg = await deps.driveLeg(leg.state, {});
+    }
   } catch (err) {
     const reason = err instanceof Error ? err.message : "resume leg failed";
     if (cs.sideEffecting) {
       // A side-effecting wire went out; we cannot prove it did not execute.
       // Transition to indeterminate (backend maps cancel-in-flight) — never a
       // silent replay. The UI surfaces an explicit user retry decision.
-      await cancel(deps.bearer, {
+      await cancel({
         continuationId,
         reason: "resume_error_indeterminate",
       });
       emitResolved(deps, continuationId, "failed", true);
       return { outcome: "indeterminate", reason };
     }
-    await finalize(deps.bearer, {
+    await finalize({
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
@@ -1205,11 +1246,20 @@ export async function resumeMrtrContinuationLeg(
   }
 
   if (leg.status === "complete") {
-    const fin = await finalize(deps.bearer, {
+    let apiInputResultJson: string | undefined;
+    if (deps.apiForm) {
+      try {
+        apiInputResultJson = JSON.stringify(leg.result ?? null);
+      } catch {
+        return postWireLocalFailure("The tool result could not be saved.", "api_form_result_encoding_failed");
+      }
+    }
+    const fin = await finalize({
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
       status: "completed",
+      ...(apiInputResultJson === undefined ? {} : { apiInputResultJson }),
     });
     // The leg COMPLETED: for a side-effecting op the tool definitively ran, so a
     // finalize failure is a durability failure, not an execution failure.
@@ -1220,6 +1270,8 @@ export async function resumeMrtrContinuationLeg(
 
   // Another round: re-suspend the SAME logical operation at round + 1.
   const nextState = leg.state;
+  // State-only legs consume wire rounds, but callers answer only form rounds.
+  const nextRound = deps.apiForm ? round + 1 : nextState.round;
   let nextBlob: string;
   try {
     nextBlob = encode(nextState);
@@ -1245,12 +1297,22 @@ export async function resumeMrtrContinuationLeg(
     );
   }
 
-  const rs = await resuspend(deps.bearer, {
+  if (deps.apiForm &&
+      (displays.length === 0 || displays.some((item) => item.mode !== "form"))) {
+    return postWireLocalFailure("The tool requested an unsupported input.", "api_form_unsupported_round");
+  }
+  const rs = await resuspend({
     continuationId,
     leaseId,
     expectedStateVersion: stateVersion,
-    round: nextState.round,
+    round: nextRound,
     resumeState: nextBlob,
+    ...(deps.apiForm ? { pendingInputRequests: displays.map((item) => ({
+      key: item.key,
+      mode: "form" as const,
+      message: item.message,
+      requestedSchema: item.requestedSchema,
+    })) } : {}),
   });
   // Same post-wire rule as the finalize path: the leg already went out (the
   // server answered with another `input_required`), so a side-effecting op that
@@ -1265,7 +1327,7 @@ export async function resumeMrtrContinuationLeg(
       serverName: deps.serverName,
       method: cs.operationMethod,
       operationLabel: operationLabel(nextState),
-      round: nextState.round,
+      round: nextRound,
       displays,
       expiresAt: rs.expiresAt,
       chatSessionId: cs.chatSessionId,
@@ -1274,7 +1336,7 @@ export async function resumeMrtrContinuationLeg(
 
   return {
     outcome: "input_required",
-    round: nextState.round,
+    round: nextRound,
     displays,
     expiresAt: rs.expiresAt,
   };
