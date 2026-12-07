@@ -83,7 +83,7 @@ describe("a matched call the tool answered with an error result", () => {
   };
   const failed = (over: Partial<CanonicalMcpCall>): CanonicalMcpCall => ({
     ...call("req-1"),
-    arguments: { limit: 500 },
+    arguments: { limit: "500" },
     response: { isError: true, content: [{ type: "text", text: "failed" }] },
     outcomeKind: "call_tool_error",
     ...over,

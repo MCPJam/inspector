@@ -35,7 +35,7 @@ async function callOnce(execute: () => Promise<unknown>) {
     execute: (input: unknown, options: unknown) => Promise<unknown>;
   };
   const outcome = await tool
-    .execute({ limit: 500 }, { toolCallId: "call-1" })
+    .execute({ limit: "500" }, { toolCallId: "call-1" })
     .then(
       (result) => ({ result }),
       (error: unknown) => ({ error }),

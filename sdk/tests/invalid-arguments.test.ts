@@ -23,10 +23,10 @@ const schema = {
 const failed = { isError: true, content: [{ type: "text", text: "failed" }] };
 
 describe("invalidArgumentPaths", () => {
-  it("names the top-level argument of each violation, sorted", () => {
+  it("names each top-level argument that breaks the root schema, sorted", () => {
     expect(
       invalidArgumentPaths({
-        arguments: { limit: 500, filter: { tag: "x" }, extra: 1 },
+        arguments: { limit: "500", filter: "open", extra: 1 },
         inputSchema: schema,
       })
     ).toEqual(["extra", "filter", "limit", "query"]);
@@ -38,23 +38,86 @@ describe("invalidArgumentPaths", () => {
     ).toEqual([]);
   });
 
-  it("returns nothing when the schema cannot be checked", () => {
-    const exotic = {
-      ...schema,
-      $schema: "https://json-schema.org/draft/2019-09/schema",
-    };
-    expect(
-      invalidArgumentPaths({ arguments: { limit: 500 }, inputSchema: exotic })
-    ).toBeUndefined();
-    expect(
-      invalidArgumentPaths({
-        arguments: { limit: 500 },
-        inputSchema: undefined,
-      })
-    ).toBeUndefined();
+  it("returns nothing when the root is not an object schema with properties", () => {
+    for (const inputSchema of [
+      undefined,
+      { type: "object" },
+      { type: "object", allOf: [{ properties: { q: { type: "string" } } }] },
+      { type: "string", properties: { q: { type: "string" } } },
+    ]) {
+      expect(
+        invalidArgumentPaths({ arguments: { q: 1 }, inputSchema })
+      ).toBeUndefined();
+    }
     expect(
       invalidArgumentPaths({ arguments: "limit=500", inputSchema: schema })
     ).toBeUndefined();
+  });
+
+  it("checks required, type, primitive enum and const, and a closed root", () => {
+    const inputSchema = {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        count: { type: "integer" },
+        ratio: { type: "number" },
+        note: { type: ["string", "null"] },
+        state: { enum: ["open", "closed"] },
+        kind: { const: "issue" },
+        never: false,
+      },
+      required: ["name"],
+      additionalProperties: false,
+    };
+    const check = (args: Record<string, unknown>) =>
+      invalidArgumentPaths({ arguments: args, inputSchema });
+    expect(check({ name: "a", count: 2, ratio: 2, note: null })).toEqual([]);
+    expect(check({ count: 2 })).toEqual(["name"]);
+    expect(check({ name: 1, count: 1.5, ratio: "1", note: 0 })).toEqual([
+      "count",
+      "name",
+      "note",
+      "ratio",
+    ]);
+    expect(check({ name: "a", state: "lost", kind: "pr" })).toEqual([
+      "kind",
+      "state",
+    ]);
+    expect(check({ name: "a", extra: 1, never: 1 })).toEqual([
+      "extra",
+      "never",
+    ]);
+  });
+
+  it("does not check what it cannot read cheaply or exactly", () => {
+    const inputSchema = {
+      type: "object",
+      properties: {
+        many: { enum: Array.from({ length: 101 }, (_, i) => i) },
+        nested: { enum: [{ a: 1 }] },
+        shaped: { const: { a: 1 } },
+        odd: { type: ["string", "custom"] },
+        deep: { type: "object", properties: { x: { type: "string" } } },
+        either: { anyOf: [{ type: "string" }] },
+      },
+      patternProperties: { "^x-": {} },
+      additionalProperties: false,
+    };
+    expect(
+      invalidArgumentPaths({
+        arguments: {
+          many: 500,
+          nested: { a: 2 },
+          shaped: { a: 2 },
+          odd: 1,
+          deep: { x: 1 },
+          either: 1,
+          "x-extra": 1,
+          other: 1,
+        },
+        inputSchema,
+      })
+    ).toEqual([]);
   });
 
   it("keeps at most 8 paths", () => {
@@ -108,9 +171,11 @@ describe("invalidArgumentPaths", () => {
   it("keeps a link_id the tool's own schema declares inside allOf, anyOf or oneOf", () => {
     const own = { type: "integer" };
     for (const key of ["allOf", "anyOf", "oneOf"]) {
+      // The root is closed, so keeping link_id flags it; dropping it would not.
       const composed = {
         type: "object",
-        // Not required: dropping link_id would hide its wrong type.
+        properties: {},
+        additionalProperties: false,
         [key]: [{ properties: { link_id: own } }],
       };
       expect(
@@ -133,34 +198,27 @@ describe("invalidArgumentPaths", () => {
     ).toEqual(["link_id"]);
   });
 
-  it("skips a schema with a regex keyword, so a server's pattern cannot stall the check", () => {
-    const pathological = { type: "string", pattern: "^(a+)+$" };
-    const started = performance.now();
-    for (const inputSchema of [
-      { type: "object", properties: { q: pathological } },
-      { type: "object", patternProperties: { "^(a+)+$": {} } },
-      {
-        type: "object",
-        $defs: { q: pathological },
-        properties: { q: { $ref: "#/$defs/q" } },
-      },
-      { type: "object", properties: { q: { type: "string", format: "url" } } },
-    ]) {
-      expect(
-        invalidArgumentPaths({
-          arguments: { q: `${"a".repeat(40)}!`, ["a".repeat(40) + "!"]: 1 },
-          inputSchema,
-        })
-      ).toBeUndefined();
-    }
-    expect(performance.now() - started).toBeLessThan(500);
+  it("reads keys of properties as argument names, not keywords", () => {
+    expect(
+      invalidArgumentPaths({
+        arguments: { patternProperties: 1, pattern: 1, format: "a" },
+        inputSchema: {
+          type: "object",
+          properties: {
+            patternProperties: { type: "string" },
+            pattern: { type: "string" },
+            format: { type: "string" },
+          },
+        },
+      })
+    ).toEqual(["pattern", "patternProperties"]);
   });
 
   it("checks a schema whose instance data holds a format or pattern key", () => {
     for (const q of [
       { type: "object", const: { format: "x" } },
       { type: "object", default: { format: "x", pattern: "^(a+)+$" } },
-      { enum: [{ pattern: "x" }], examples: [{ format: "x" }] },
+      { type: "object", enum: [{ pattern: "x" }], examples: [{ format: "x" }] },
     ]) {
       expect(
         invalidArgumentPaths({
@@ -171,177 +229,152 @@ describe("invalidArgumentPaths", () => {
     }
   });
 
-  it("still skips a real pattern nested under $defs, items or a property named default", () => {
-    const pathological = { type: "string", pattern: "^(a+)+$" };
-    for (const inputSchema of [
-      { type: "object", $defs: { deep: { items: pathological } } },
-      {
-        type: "object",
-        properties: { q: { type: "array", items: pathological } },
-      },
-      { type: "object", properties: { default: pathological } },
-      { type: "object", properties: { q: { anyOf: [{ not: pathological }] } } },
-    ]) {
-      expect(
-        invalidArgumentPaths({ arguments: { q: ["a"] }, inputSchema })
-      ).toBeUndefined();
-    }
-  });
-
-  it("skips a schema with a reference, so shared references cannot blow up the check", () => {
-    const $defs: Record<string, unknown> = { s0: { type: "object" } };
-    for (let n = 1; n <= 26; n++) {
-      const previous = { $ref: `#/$defs/s${n - 1}` };
-      $defs[`s${n}`] = { allOf: [previous, previous] };
-    }
-    const started = performance.now();
-    expect(
-      invalidArgumentPaths({
-        arguments: {},
-        inputSchema: { $defs, $ref: "#/$defs/s26" },
-      })
-    ).toBeUndefined();
-    expect(performance.now() - started).toBeLessThan(500);
-    for (const key of ["$dynamicRef", "$recursiveRef"]) {
-      expect(
-        invalidArgumentPaths({
-          arguments: { q: 1 },
-          inputSchema: {
-            type: "object",
-            properties: { q: { [key]: "#" } },
-          },
-        })
-      ).toBeUndefined();
-    }
-  });
-
-  it("skips a schema and arguments whose product is over the work budget", () => {
-    const properties = Object.fromEntries(
-      Array.from({ length: 150 }, (_, i) => [`p${i}`, { type: "string" }])
-    );
-    const inputSchema = {
-      type: "object",
-      properties: { ...properties, list: { type: "array" } },
-    };
-    expect(invalidArgumentPaths({ arguments: { p0: 1 }, inputSchema })).toEqual(
-      ["p0"]
-    );
-    expect(
-      invalidArgumentPaths({
-        arguments: { p0: 1, list: Array.from({ length: 1_500 }, () => 0) },
-        inputSchema,
-      })
-    ).toBeUndefined();
-    expect(
-      invalidArgumentPaths({
-        arguments: { query: 1, tags: Array.from({ length: 2_001 }, () => 0) },
-        inputSchema: {
-          type: "object",
-          properties: { query: { type: "string" } },
-        },
-      })
-    ).toBeUndefined();
-  });
-
-  it("counts instance data toward the work budget", () => {
-    const list = Array.from({ length: 300 }, () => ({ a: 1 }));
-    const started = performance.now();
-    for (const items of [
-      { enum: Array.from({ length: 3_000 }, (_, i) => ({ a: { b: [i] } })) },
-      { const: Array.from({ length: 500 }, (_, i) => ({ a: i })) },
-      { default: { deep: Array.from({ length: 600 }, () => [1]) } },
-    ]) {
-      expect(
-        invalidArgumentPaths({
-          arguments: { list },
-          inputSchema: {
-            type: "object",
-            properties: { list: { type: "array", items } },
-          },
-        })
-      ).toBeUndefined();
-    }
-    expect(performance.now() - started).toBeLessThan(500);
-  });
-
-  it("skips a schema over 64 KiB of UTF-8", () => {
-    const inputSchema = {
-      ...schema,
-      description: "é".repeat(33_000),
-    };
-    expect(
-      invalidArgumentPaths({ arguments: { limit: 500 }, inputSchema })
-    ).toBeUndefined();
-    expect(
-      invalidArgumentPaths({
-        arguments: { limit: 500 },
-        inputSchema: { ...schema, description: "é".repeat(30_000) },
-      })
-    ).toEqual(["limit", "query"]);
-  });
-
-  it("measures the argument cap in UTF-8 bytes", () => {
+  it("skips arguments or a schema over their UTF-8 size caps", () => {
     const base = new TextEncoder().encode(
-      JSON.stringify({ query: "", limit: 500 })
+      JSON.stringify({ query: "", limit: "500" })
     ).length;
     const fits = Math.floor((32_768 - base) / 2);
     expect(
       invalidArgumentPaths({
-        arguments: { query: "é".repeat(fits), limit: 500 },
+        arguments: { query: "é".repeat(fits), limit: "500" },
         inputSchema: schema,
       })
     ).toEqual(["limit"]);
     expect(
       invalidArgumentPaths({
-        arguments: { query: "é".repeat(fits + 1), limit: 500 },
+        arguments: { query: "é".repeat(fits + 1), limit: "500" },
         inputSchema: schema,
       })
     ).toBeUndefined();
-  });
-
-  it("reads keys of properties as argument names, not keywords", () => {
     expect(
       invalidArgumentPaths({
-        arguments: { patternProperties: 1 },
-        inputSchema: {
-          type: "object",
-          properties: { patternProperties: { type: "string" } },
-        },
+        arguments: { limit: "500" },
+        inputSchema: { ...schema, description: "é".repeat(33_000) },
       })
-    ).toEqual(["patternProperties"]);
-  });
-
-  it("checks an argument named pattern or format", () => {
+    ).toBeUndefined();
     expect(
       invalidArgumentPaths({
-        arguments: { pattern: 1, format: "a" },
-        inputSchema: {
+        arguments: { limit: "500" },
+        inputSchema: { ...schema, description: "é".repeat(30_000) },
+      })
+    ).toEqual(["limit", "query"]);
+  });
+
+  describe("schemas that stalled a general validator return at once", () => {
+    const pathological = { type: "string", pattern: "^(a+)+$" };
+    const quickly = (inputSchema: unknown, args: Record<string, unknown>) => {
+      const started = performance.now();
+      const paths = invalidArgumentPaths({ arguments: args, inputSchema });
+      expect(performance.now() - started).toBeLessThan(500);
+      return paths;
+    };
+
+    it("a catastrophic pattern, at the root, nested or under $defs", () => {
+      const evil = `${"a".repeat(40)}!`;
+      for (const inputSchema of [
+        { type: "object", properties: { q: pathological } },
+        {
           type: "object",
-          properties: {
-            pattern: { type: "string" },
-            format: { type: "string" },
+          properties: { q: { items: pathological } },
+        },
+        {
+          type: "object",
+          properties: { q: { anyOf: [{ not: pathological }] } },
+        },
+        {
+          type: "object",
+          $defs: { q: pathological },
+          properties: { q: { $ref: "#/$defs/q" } },
+        },
+        {
+          type: "object",
+          properties: { q: { type: "string", format: "url" } },
+        },
+      ]) {
+        expect(quickly(inputSchema, { q: evil })).toEqual([]);
+      }
+      expect(
+        quickly(
+          {
+            type: "object",
+            properties: {},
+            patternProperties: { "^(a+)+$": {} },
           },
-        },
-      })
-    ).toEqual(["pattern"]);
-  });
+          { [evil]: 1 }
+        )
+      ).toEqual([]);
+    });
 
-  it("skips a schema or arguments too large to check in bounded time", () => {
-    const wide = Object.fromEntries(
-      Array.from({ length: 2_500 }, (_, i) => [`p${i}`, { type: "string" }])
-    );
-    expect(
-      invalidArgumentPaths({
-        arguments: { p0: 1 },
-        inputSchema: { type: "object", properties: wide },
-      })
-    ).toBeUndefined();
-    expect(
-      invalidArgumentPaths({
-        arguments: { query: "a".repeat(40_000), limit: 500 },
-        inputSchema: schema,
-      })
-    ).toBeUndefined();
+    it("a 26-level chain of shared references", () => {
+      const $defs: Record<string, unknown> = {
+        s0: { type: "object", properties: {} },
+      };
+      for (let n = 1; n <= 26; n++) {
+        const previous = { $ref: `#/$defs/s${n - 1}` };
+        $defs[`s${n}`] = { allOf: [previous, previous] };
+      }
+      expect(quickly({ $defs, $ref: "#/$defs/s26" }, {})).toBeUndefined();
+      expect(
+        quickly(
+          {
+            type: "object",
+            properties: { q: { $ref: "#/$defs/s26" } },
+            $defs,
+          },
+          { q: {} }
+        )
+      ).toEqual([]);
+      for (const key of ["$dynamicRef", "$recursiveRef"]) {
+        expect(
+          quickly(
+            { type: "object", properties: { q: { [key]: "#" } } },
+            { q: 1 }
+          )
+        ).toEqual([]);
+      }
+    });
+
+    it("a big enum or deep const against a few hundred values", () => {
+      const list = Array.from({ length: 300 }, () => ({ a: 1 }));
+      for (const items of [
+        { enum: Array.from({ length: 3_000 }, (_, i) => ({ a: { b: [i] } })) },
+        { const: Array.from({ length: 500 }, (_, i) => ({ a: i })) },
+        { default: { deep: Array.from({ length: 600 }, () => [1]) } },
+      ]) {
+        expect(
+          quickly(
+            {
+              type: "object",
+              properties: { list: { type: "array", items } },
+            },
+            { list }
+          )
+        ).toEqual([]);
+      }
+    });
+
+    it("an enum of one 60 KiB string against 2,000 items", () => {
+      expect(
+        quickly(
+          {
+            type: "object",
+            properties: {
+              list: { type: "array", items: { enum: ["x".repeat(61_440)] } },
+            },
+          },
+          { list: Array.from({ length: 2_000 }, () => "y") }
+        )
+      ).toEqual([]);
+      expect(
+        quickly(
+          {
+            type: "object",
+            properties: { q: { enum: ["x".repeat(61_440)] } },
+          },
+          { q: "y" }
+        )
+      ).toEqual(["q"]);
+    });
   });
 });
 
@@ -352,7 +385,7 @@ describe("describeMcpCall argument check", () => {
     expect(
       describeMcpCall({
         tool,
-        arguments: { query: "a", limit: 500 },
+        arguments: { query: "a", limit: "500" },
         result: failed,
       })
     ).toEqual({
@@ -368,7 +401,7 @@ describe("describeMcpCall argument check", () => {
     ).toMatchObject({ invalidArguments: [] });
   });
 
-  it("checks an over-limit call the server answered with rate-limit text", () => {
+  it("checks a call the server answered with rate-limit text", () => {
     const rateLimited = {
       isError: true,
       content: [{ type: "text", text: "Rate limit exceeded" }],
@@ -376,7 +409,7 @@ describe("describeMcpCall argument check", () => {
     expect(
       describeMcpCall({
         tool,
-        arguments: { query: "a", limit: 500 },
+        arguments: { query: "a", limit: "500" },
         result: rateLimited,
       }).invalidArguments
     ).toEqual(["limit"]);
@@ -386,7 +419,7 @@ describe("describeMcpCall argument check", () => {
     expect(
       describeMcpCall({
         tool,
-        arguments: { query: "a", limit: 500 },
+        arguments: { query: "a", limit: "500" },
         error: Object.assign(new Error("Invalid params"), { code: -32602 }),
       })
     ).toEqual({
@@ -399,7 +432,7 @@ describe("describeMcpCall argument check", () => {
   it("uses a passed schema over the tool's", () => {
     expect(
       describeMcpCall({
-        arguments: { query: "a", limit: 500 },
+        arguments: { query: "a", limit: "500" },
         inputSchema: schema,
         result: failed,
       }).invalidArguments
@@ -407,7 +440,7 @@ describe("describeMcpCall argument check", () => {
   });
 
   it("checks no other failure", () => {
-    const args = { query: "a", limit: 500 };
+    const args = { query: "a", limit: "500" };
     const http429 = Object.assign(new Error("Too Many Requests"), {
       code: 429,
     });
@@ -442,13 +475,13 @@ describe("describeMcpCall argument check", () => {
     expect(
       describeMcpCall({
         tool: shared,
-        arguments: { query: "a", limit: 500, link_id: "acct-2" },
+        arguments: { query: "a", limit: "500", link_id: "acct-2" },
         result: failed,
       }).invalidArguments
     ).toEqual(["limit"]);
   });
 
-  it("records no check for a failed call whose schema has a pathological pattern", () => {
+  it("checks a failed call whose schema has a pathological pattern at once", () => {
     const started = performance.now();
     const fields = describeMcpCall({
       tool: {
@@ -461,6 +494,10 @@ describe("describeMcpCall argument check", () => {
       result: failed,
     });
     expect(performance.now() - started).toBeLessThan(500);
-    expect(fields).toEqual({ errorType: "tool_error", errorSource: "tool" });
+    expect(fields).toEqual({
+      errorType: "tool_error",
+      errorSource: "tool",
+      invalidArguments: [],
+    });
   });
 });
