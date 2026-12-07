@@ -19,6 +19,7 @@ import {
   needsSignIn,
   pageChanged,
   type PendingStep,
+  type RealUiConnector,
   type RealUiPageModule,
   type RealUiStep,
   type SavedConversation,
@@ -85,7 +86,7 @@ export type RealUiTurnInput = {
   module: RealUiPageModule;
   driver: PageDriver;
   /** One per server the turn uses, each pointed at the forwarding endpoint. */
-  connectors: ReadonlyArray<{ name: string; url: string }>;
+  connectors: ReadonlyArray<RealUiConnector>;
   prompt: string;
   journal: SendJournal;
   /** Stable for the turn across restarts: the journal's key. */

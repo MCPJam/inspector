@@ -11,17 +11,14 @@
  * allows one custom connector; a fresh browser can meet Cloudflare's human
  * check, which MCPJam never answers.
  */
-import {
-  WEB_CLIENT_PAGE_MODULE_VERSIONS,
-  WEB_CLIENT_SITES,
-  WEB_CONNECTOR_PATH_PREFIX,
-} from "@/shared/web-clients";
+import { WEB_CLIENT_PAGE_MODULE_VERSIONS, WEB_CLIENT_SITES } from "@/shared/web-clients";
 import {
   CLAUDE_WEB_EFFORT_NAMES,
   claudeWebModel,
   claudeWebUnknownModelReason,
   isClaudeWebModelId,
 } from "@/shared/claude-web-models";
+import { MCPJAM_NAME, isForwardingEndpoint, isMcpjamName } from "./mcpjam-connector.js";
 import { nodeWords, type A11yNode } from "./a11y-tree.js";
 import { claudeTurnOfConversation, shownCount } from "./claude-web-chat.js";
 import { PageDriverError, type PageDriver } from "./page-driver.js";
@@ -72,15 +69,6 @@ const CONNECTORS = `${ORIGIN}/customize/connectors/yours`;
 const PLAN_LIMIT =
   /you(?:'|’)ve (?:reached|hit) your (?:usage )?limit|out of free messages|upgrade to (?:add|connect) more/i;
 const CHECKS: SiteChecks = { challengeSelectors: [CHALLENGE], appSelectors: [COMPOSER] };
-/**
- * MCPJam names its own connectors "MCPJam <label> <8 hex digits>", a name a
- * person calling theirs after MCPJam ("MCPJam", "MCPJam server") doesn't
- * reach, and adds none under any other. A name alone never makes a connector
- * MCPJam's to remove: its address must be this run's forwarding endpoint too.
- */
-export const MCPJAM_CONNECTOR_PREFIX = "MCPJam";
-const MCPJAM_NAME = `${MCPJAM_CONNECTOR_PREFIX} (?:.+ )?[0-9a-f]{8}`;
-const isMcpjamName = (name: string) => new RegExp(`^${MCPJAM_NAME}$`).test(name);
 const regexText = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
 /** The composer's model picker; its text is the model's name, then the effort. */
@@ -292,12 +280,6 @@ async function connectorConnected(driver: PageDriver): Promise<boolean> {
 
 async function connectorRowVisible(driver: PageDriver, name: string) {
   return (await driver.readText(`${PANE} >> ${role("button", `View ${name}`)}`)) !== undefined;
-}
-
-/** `url` is an MCPJam forwarding endpoint on `origin`: `/mcp/<connectorId>` there. */
-function isForwardingEndpoint(url: string, origin: string): boolean {
-  const prefix = `${origin}${WEB_CONNECTOR_PATH_PREFIX}/`;
-  return url.startsWith(prefix) && /^[^/?#]+$/.test(url.slice(prefix.length));
 }
 
 /**

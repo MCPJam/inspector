@@ -9,7 +9,7 @@
  */
 import type { AddressInfo } from "node:net";
 import { serve, type ServerType } from "@hono/node-server";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { chromium, type Browser } from "playwright";
 import { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
@@ -30,6 +30,13 @@ import { webClientToolCallLedger } from "../tool-call-ledger";
 import { webClientTurnWindows } from "../turn-windows";
 import { setWebClientEnvironment, type WebClientEnvironment } from "../web-client-environment";
 import { WebClientRunError, WebClientTurnRefusedError } from "../web-client-harness-turn";
+
+// Whether this server's turns run on the hosted browser, per test.
+const hostedTurns = vi.hoisted(() => ({ on: false }));
+vi.mock("../web-client-environment", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../web-client-environment")>()),
+  webClientTurnsRunHosted: () => hostedTurns.on,
+}));
 
 const CONNECTOR_ID = "conn-gates-orders";
 const DENY_ECHO: ToolPolicySnapshot = {
@@ -88,6 +95,7 @@ beforeEach(async () => {
   setWebClientEnvironment(environment);
 });
 afterEach(async () => {
+  hostedTurns.on = false;
   setWebClientEnvironment(undefined);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await vendor.close();
@@ -192,6 +200,19 @@ describe("the run's tool policy on a web turn", { timeout: 90_000 }, () => {
 });
 
 describe("settings the vendor's app can't honor", { timeout: 90_000 }, () => {
+  it("refuses ChatGPT web on the hosted browser before any browser opens, so recovery never retries it", async () => {
+    hostedTurns.on = true;
+    const openBrowser = vi.spyOn(environment, "openBrowser");
+    const failure = await runHarnessTurn(options({ harness: "chatgpt-web" }), "none").catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(WebClientTurnRefusedError);
+    expect(failure).toMatchObject({
+      kind: "surface-unsupported",
+      message: "MCPJam can't use chatgpt.com in the hosted browser yet. Run this client from the local app.",
+    });
+    expect(openBrowser).not.toHaveBeenCalled();
+    expect(vendor.sends).toEqual([]);
+  });
+
   it("refuses a turn that asks for approval before the page is driven, with the gate's reason", async () => {
     const failure = await runHarnessTurn(
       options({ requireToolApproval: true, sourceType: "direct", evalIterationId: undefined, chatSessionId: "chat-1" }),

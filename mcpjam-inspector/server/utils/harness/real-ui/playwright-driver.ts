@@ -244,6 +244,26 @@ export async function createPlaywrightDriver(
         locate(selector).fill(text, { timeout: ACTION_TIMEOUT_MS }),
       );
     },
+    async typeAtEnd(selector, text) {
+      await act(selector, async () => {
+        // The caret goes after everything the field holds, then the text is
+        // inserted there as typing would, which keeps what came before it.
+        await locate(selector).evaluate((field) => {
+          (field as HTMLElement).focus();
+          if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+            field.setSelectionRange(field.value.length, field.value.length);
+            return;
+          }
+          const range = document.createRange();
+          range.selectNodeContents(field);
+          range.collapse(false);
+          const selection = window.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+        }, undefined, { timeout: ACTION_TIMEOUT_MS });
+        await page.keyboard.insertText(text);
+      });
+    },
     async press(key, selector) {
       if (selector) {
         await act(selector, () =>
@@ -301,6 +321,19 @@ export async function createPlaywrightDriver(
     async fillRef(ref, text) {
       stayOnSites();
       await locateRef(ref).fill(text, { timeout: ACTION_TIMEOUT_MS });
+    },
+    async choose(selector, label) {
+      await act(selector, async () => {
+        const control = locate(selector);
+        // A native select takes the option; a custom listbox opens on a click.
+        if ((await control.evaluate((element) => element.tagName)) === "SELECT") {
+          await control.selectOption({ label }, { timeout: ACTION_TIMEOUT_MS });
+          return;
+        }
+        await control.click({ timeout: ACTION_TIMEOUT_MS });
+        // In the listbox it opened: a native select's options are options too.
+        await page.getByRole("listbox").getByRole("option", { name: label, exact: true }).first().click({ timeout: ACTION_TIMEOUT_MS });
+      });
     },
     recordScreen(options) {
       // Never a frame of a page off the vendor's sites, whatever the caller allows.

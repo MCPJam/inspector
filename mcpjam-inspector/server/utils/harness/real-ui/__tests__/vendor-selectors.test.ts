@@ -12,6 +12,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser } from "playwright";
 import { chatgptWebPageModule } from "../chatgpt-web";
+import { CHATGPT_COMPOSER } from "../chatgpt-controls";
 import { claudeWebPageModule } from "../claude-web";
 import type { PageDriver } from "../page-driver";
 import { siteNoticeSays } from "../page-module";
@@ -63,6 +64,9 @@ function recordingDriver(options: {
       clicked.push(selector);
     },
     async type(selector) {
+      selectors.add(selector);
+    },
+    async typeAtEnd(selector) {
       selectors.add(selector);
     },
     async press(_key, selector) {
@@ -171,15 +175,20 @@ describe("vendor page module selectors", { timeout: 60_000 }, () => {
       "/api/auth/session": { accessToken: "token", user: { email: "runner@example.com" } },
     };
     // A server ChatGPT doesn't list yet is added; one it lists is reused.
-    const fresh = recordingDriver({ url: "https://chatgpt.com/", json, shown: () => undefined });
-    const listed = recordingDriver({
-      url: "https://chatgpt.com/",
-      json,
-      shown: (selector) =>
-        selector.includes(CONNECTOR.name) || selector.includes(CONNECTOR.url)
-          ? CONNECTOR.name
-          : undefined,
-    });
+    // A plugin is listed once created (or from the start), connected, at the
+    // run's address; the composer holds the typed prompt after its mention.
+    const chatgptPage = (listed: boolean): Shown => (selector, _count, clicked) => {
+      if (selector === CHATGPT_COMPOSER) return PROMPT;
+      if (selector.includes("haven.t installed")) return listed ? undefined : "none";
+      const created = listed || clicked.some((each) => each.includes("Create as a plugin"));
+      if (selector.includes(`${CONNECTOR.name} ${CONNECTOR.name}`) || selector.startsWith("main a[href")) return created ? CONNECTOR.name : undefined;
+      if (selector === "main") return `URL ${CONNECTOR.url} Connected on Dec 4`;
+      if (selector.includes("app-mention-display-name")) return CONNECTOR.name;
+      if (/textbox\[name="Name"|button\[name="Add"s\]|menuitem/.test(selector)) return "";
+      return undefined;
+    };
+    const fresh = recordingDriver({ url: "https://chatgpt.com/", json, shown: chatgptPage(false) });
+    const listed = recordingDriver({ url: "https://chatgpt.com/", json, shown: chatgptPage(true) });
     const chatgpt = chatgptWebPageModule;
     await chatgpt.signedIn(fresh, CTX);
     await chatgpt.ensureConnector(fresh, CONNECTOR, CTX);

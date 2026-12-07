@@ -73,6 +73,16 @@ describe("captureSafe", () => {
     ).toBe(false);
   });
 
+  it("captures a chatgpt.com chat past the closed dialogs it keeps in the page, never past one shown", async () => {
+    // A live chat page holds a closed dialog with the chat's title in it.
+    const closed = { ...CHATGPT_COMPOSER, '[role="dialog"]': "Create Excalidraw Diagram" };
+    expect(await chatgptWebPageModule.captureSafe(page(`https://chatgpt.com/c/${CHAT}`, closed))).toBe(true);
+    const shown = { ...closed, '[role="dialog"] >> visible=true': "Connect MCPJam orders 1a2b3c4d" };
+    expect(await chatgptWebPageModule.captureSafe(page(`https://chatgpt.com/c/${CHAT}`, shown))).toBe(false);
+    // claude.ai still counts every dialog in the page.
+    expect(await claudeWebPageModule.captureSafe(page(`https://claude.ai/chat/${CHAT}`, { ...CLAUDE_COMPOSER, '[role="dialog"]': "" }))).toBe(false);
+  });
+
   it("hides the account's chrome on the page before it lets a capture through", async () => {
     const claude = page(`https://claude.ai/chat/${CHAT}`, CLAUDE_COMPOSER);
     expect(await claudeWebPageModule.captureSafe(claude)).toBe(true);
@@ -83,8 +93,9 @@ describe("captureSafe", () => {
     const chatgpt = page(`https://chatgpt.com/c/${CHAT}`, CHATGPT_COMPOSER);
     expect(await chatgptWebPageModule.captureSafe(chatgpt)).toBe(true);
     expect(chatgpt.evaluate).toHaveBeenCalledWith(expect.any(Function), {
-      sidebar: "nav",
-      all: expect.stringContaining('[data-testid="accounts-profile-button"]'),
+      sidebar: "#app-shell-sidebar",
+      // The profile button sits in the sidebar's aside, outside its nav.
+      all: expect.stringMatching(/(^|, )aside(,|$)/),
     });
   });
 
