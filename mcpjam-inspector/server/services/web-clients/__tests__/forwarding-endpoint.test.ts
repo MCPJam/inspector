@@ -227,6 +227,28 @@ describe("forwarding endpoint: the turn gate", () => {
     ]);
   });
 
+  it("tags each call's frames with its own ledger entry id when two calls share a JSON-RPC id", async () => {
+    const { app, ledger, frames, openTurn } = setup();
+    const window = openTurn();
+    const vendor = vendorClient(app, { path: PATH });
+    await (await vendor.initialize()).text();
+    await (await vendor.post(vendor.callToolRaw(3, "echo", "first"))).text();
+    await (await vendor.post(vendor.callToolRaw(3, "echo", "second"))).text();
+
+    const entries = ledger.forTurn(window.turnId);
+    expect(entries).toHaveLength(2);
+    const tagged = frames.filter((frame) => frame.ledgerEntryId);
+    expect(tagged.map((frame) => [frame.direction, frame.ledgerEntryId])).toEqual([
+      ["send", entries[0]!.id],
+      ["receive", entries[0]!.id],
+      ["send", entries[1]!.id],
+      ["receive", entries[1]!.id],
+    ]);
+    expect(entries[0]!.id).not.toBe(entries[1]!.id);
+    // initialize and its answer belong to no call.
+    expect(frames.filter((frame) => !frame.ledgerEntryId)).toHaveLength(2);
+  });
+
   it("refuses a denied call with the approval's reason, and the server receives nothing", async () => {
     const { app, ledger, openTurn } = setup();
     openTurn(false);

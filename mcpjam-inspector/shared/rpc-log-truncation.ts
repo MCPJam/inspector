@@ -414,6 +414,44 @@ export function truncateRpcPayload(
     : truncated;
 }
 
+/**
+ * The key a web client's logged frame carries its tool call's ledger entry id
+ * under, so a reader can tie a frame to its call when JSON-RPC ids repeat.
+ */
+export const RPC_FRAME_LEDGER_ENTRY_KEY = "_mcpjamLedgerEntryId";
+
+const ENVELOPE_KEYS = ["jsonrpc", "id", "method", RPC_FRAME_LEDGER_ENTRY_KEY] as const;
+const ENVELOPE_VALUE_CHARS = 256;
+
+/**
+ * A truncated frame still says which exchange it was: the original's
+ * `jsonrpc`, `id`, `method` and ledger entry id, when they are short scalars.
+ * Kept only while the result stays under `limitBytes`.
+ */
+export function keepRpcEnvelope(
+  original: unknown,
+  truncated: TruncatedRpcPayload,
+  limitBytes: number,
+): TruncatedRpcPayload {
+  if (typeof original !== "object" || original === null || Array.isArray(original)) {
+    return truncated;
+  }
+  const envelope: Record<string, unknown> = {};
+  for (const key of ENVELOPE_KEYS) {
+    if (!Object.hasOwn(original, key)) continue;
+    const value = (original as Record<string, unknown>)[key];
+    if (
+      value === null ||
+      typeof value === "number" ||
+      (typeof value === "string" && value.length <= ENVELOPE_VALUE_CHARS)
+    ) {
+      envelope[key] = value;
+    }
+  }
+  const kept = { ...envelope, ...truncated };
+  return probeSerializedSize(kept, limitBytes).exceeded ? truncated : kept;
+}
+
 export function isTruncatedRpcPayload(
   payload: unknown,
 ): payload is TruncatedRpcPayload {
