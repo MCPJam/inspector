@@ -74,3 +74,10 @@ it("uses shared S005 defaults over local run snapshots, including clearing", () 
   rerender({ shared: {} });
   expect(result.current("alpha")).toBe(saved);
 });
+
+it("uses the shared insufficient-scope tool over a local one", () => {
+  const shared = { insufficientScopeProbe: { toolName: "saved", scope: "a" } };
+  const local = { insufficientScopeProbe: { toolName: "local", scope: "b" } };
+  expect(mergeConformanceInputs(shared, local)).toEqual(shared);
+  expect(mergeConformanceInputs({}, local)).toEqual({});
+});

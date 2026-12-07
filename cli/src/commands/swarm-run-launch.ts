@@ -34,6 +34,8 @@ type SelectorOptions = PlatformOptions & {
   iterations?: string;
   environment?: string[];
   expectedSponsored?: string;
+  mcpRequestsPerMinute?: string;
+  mcpBackoff?: string;
 };
 
 const collect = (value: string, previous: string[] = []) => [
@@ -64,6 +66,14 @@ function addSelectorOptions(command: Command): Command {
         "--expected-sponsored <n>",
         "Refuse the launch, starting nothing, if fewer than this many conversations would be sponsored."
       )
+      .option(
+        "--mcp-requests-per-minute <n>",
+        "Cap request starts per minute to each MCP server (1-600)"
+      )
+      .option(
+        "--mcp-backoff <on|off>",
+        "Pause when an MCP server rate-limits requests (on by default when a rate is set)"
+      )
   );
 }
 
@@ -87,6 +97,15 @@ function selectorInput(options: SelectorOptions, swarm: string | undefined) {
     SPONSORED_BOUNDS
   );
   const narrowed = Boolean(swarm || options.swarmRun);
+  const requestsPerMinute = parseIntegerOption(
+    options.mcpRequestsPerMinute,
+    "--mcp-requests-per-minute",
+    { min: 1, max: 600 }
+  );
+  const backoff = options.mcpBackoff;
+  if (backoff !== undefined && backoff !== "on" && backoff !== "off") {
+    throw usageError("--mcp-backoff must be on or off.");
+  }
   return {
     project: options.project,
     ...(swarm ? { swarm } : {}),
@@ -101,6 +120,14 @@ function selectorInput(options: SelectorOptions, swarm: string | undefined) {
       ? { environmentIds: options.environment }
       : {}),
     ...(expectedSponsored !== undefined ? { expectedSponsored } : {}),
+    ...(requestsPerMinute !== undefined || backoff !== undefined
+      ? {
+          mcpTraffic: {
+            ...(requestsPerMinute !== undefined ? { requestsPerMinute } : {}),
+            ...(backoff !== undefined ? { backoff: backoff === "on" } : {}),
+          },
+        }
+      : {}),
   };
 }
 

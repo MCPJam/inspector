@@ -13,6 +13,7 @@ import {
   vi,
 } from "vitest";
 import { useChatSession } from "../use-chat-session";
+import { useStoppedTurnSendBlock } from "../use-harness-approval-stop";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import { useHarnessWorkdirStore } from "@/stores/harness-workdir-store";
 import { useUiToolsRegistry } from "@/lib/webmcp/ui-tools-registry";
@@ -1152,6 +1153,24 @@ describe("useChatSession hosted mode", () => {
     expect(result.current.stoppedTurnSendBlock).toBeNull();
     expect(result.current.submitBlocked).toBe(false);
     expect(body).not.toThrow();
+  });
+
+  it("keeps the known Stop check during an auth pause only for the same member and chat", () => {
+    const owner = { projectId: "project-1", chatSessionId: "chat-1", harnessId: "claude-code" } as const;
+    const { result, rerender } = renderHook(
+      ({ member, subject }: { member?: boolean; subject: string }) =>
+        useStoppedTurnSendBlock(owner, member, subject),
+      { initialProps: { member: true, subject: "actor" } },
+    );
+    expect(result.current.reason).toContain("Checking");
+    mockState.stoppedTurnBlocksSend = false;
+    rerender({ member: true, subject: "actor" });
+    expect(result.current.reason).toBeNull();
+    mockState.stoppedTurnBlocksSend = undefined;
+    rerender({ member: undefined, subject: "actor" });
+    expect(result.current.reason).toBeNull();
+    rerender({ member: undefined, subject: "different-actor" });
+    expect(result.current.reason).toContain("Checking");
   });
 
   it("keeps the draft when a stopped turn blocks a send during server preparation", async () => {

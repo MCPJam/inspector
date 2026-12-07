@@ -39,6 +39,10 @@ import type { TimeoutMetadata } from "../../utils/run-supervisor/deadline.js";
  *    accompanying `iterationError` already gates the iteration).
  */
 import type { ModelMessage } from "@ai-sdk/provider-utils";
+import {
+  cursorEvalReplayPrompt,
+  rememberCursorEvalTurn,
+} from "./cursor-eval-replay.js";
 import type { MCPClientManager, Harness } from "@mcpjam/sdk";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { ModelDefinition } from "@/shared/types";
@@ -432,6 +436,10 @@ export interface DriveHostedEvalTurnParams {
     accumulatedUsage: UsageTotals;
     toolsCalledByPrompt: ToolCall[][];
     committedNativeCheckpointAttemptId?: string;
+    cursorReplay?: {
+      attemptId?: string;
+      history: ReturnType<typeof rememberCursorEvalTurn>;
+    };
     pendingNativeStatusMessages?: string[];
     pendingNativeToolResults?: Array<{
       server: string;
@@ -623,6 +631,7 @@ export async function driveHostedEvalTurn(
     role: "user",
     content: params.prompt,
   };
+  const traceMessageOffset = acc.traceMessageHistory.length;
   acc.traceMessageHistory.push(tracePromptMessage);
   acc.traceMessagePromptIndices?.set(tracePromptMessage, params.promptIndex);
   let appContext: ReturnType<BrowserSessionContext["getModelContext"]>;
@@ -630,9 +639,12 @@ export async function driveHostedEvalTurn(
     params.harness !== undefined &&
     isHarnessId(params.harness) &&
     getHarnessAdapter(params.harness).mcpNativeDelivery !== "web-connector";
-  const cursorEvalContinuityDeferred = deferCursorEvalContinuity("eval", params.harness);
-  const latestPromptOnlyInput =
-    nativeSdkHarness && !cursorEvalContinuityDeferred;
+  const cursorReplay = deferCursorEvalContinuity(params.harness, params);
+  const nativeCheckpoint = nativeSdkHarness && !cursorReplay;
+  const replayHistory =
+    acc.cursorReplay?.attemptId === params.evalExecutionAttemptId
+      ? acc.cursorReplay?.history ?? []
+      : [];
   const pinned = acc.pendingNativeToolResults?.splice(0) ?? [];
   const pinnedStatuses = acc.pendingNativeStatusMessages?.splice(0) ?? [];
   const pinnedContext = [
@@ -647,10 +659,18 @@ export async function driveHostedEvalTurn(
   const nativePrompt = pinnedContext.length
     ? [...pinnedContext, { type: "text" as const, text: params.prompt }]
     : params.prompt;
-  const inputMessages: ModelMessage[] =
-    latestPromptOnlyInput
-      ? [{ role: "user", content: nativePrompt }]
-      : [...acc.messageHistory];
+  // HarnessAgent gives the CLI only the last user message. Put compatibility
+  // context inside that message so the native prompt receives it.
+  const inputMessages: ModelMessage[] = nativeSdkHarness
+    ? [
+        {
+          role: "user",
+          content: cursorReplay
+            ? cursorEvalReplayPrompt(replayHistory, nativePrompt, params.selectedServers)
+            : nativePrompt,
+        },
+      ]
+    : [...acc.messageHistory];
 
   const baselineUsage = {
     inputTokens: acc.accumulatedUsage.inputTokens ?? 0,
@@ -1008,8 +1028,6 @@ export async function driveHostedEvalTurn(
                       ? { evalHostConfigId: params.evalHostConfigId }
                       : {}),
                     evalRequireResume:
-                      nativeSdkHarness &&
-                      !cursorEvalContinuityDeferred &&
                       params.evalExecutionAttemptId !== undefined &&
                       params.acc.committedNativeCheckpointAttemptId ===
                         params.evalExecutionAttemptId,
@@ -1140,18 +1158,30 @@ export async function driveHostedEvalTurn(
   // produced (tool spans, partial transcript, usage), so the persisted
   // iteration shows what completed before the failure point.
   //
-  // Codex round-3 (P2 "Preserve backend tool step indices"): the wrap's tool
-  // spans land with `stepIndex: -1` (no `prepareStep` bridge to the engine);
-  // the engine's own LLM-step spans land on `turnTrace.spans` with correct
-  // per-step indices. Merge both.
+  // Codex round-3 (P2 "Preserve backend tool step indices"): the wrap has no
+  // `prepareStep` bridge to the engine, so its tool spans (and the questions
+  // recorded under them) take the step from the engine's tool wrapper around
+  // it (`engine-tool-step.ts`); the engine's own LLM-step spans land on
+  // `turnTrace.spans` with correct per-step indices. Merge both.
   //
   // EVIDENCE runs BEFORE the drain, not after: the spans it annotates are the
   // ones being pushed here, and annotating a copy the accumulator already
   // holds would leave the persisted trace unprovenanced while the in-memory
   // one looked right.
+  // Native SDK harnesses index a turn starting with one input message. The
+  // trace starts that same message after all earlier prompts and results.
   const engineSpans = (turnResult.turnTrace?.spans ?? []).map((span) =>
-    latestPromptOnlyInput
-      ? { ...span, promptIndex: params.promptIndex }
+    nativeSdkHarness
+      ? {
+          ...span,
+          promptIndex: params.promptIndex,
+          ...(span.messageStartIndex !== undefined
+            ? { messageStartIndex: span.messageStartIndex + traceMessageOffset }
+            : {}),
+          ...(span.messageEndIndex !== undefined
+            ? { messageEndIndex: span.messageEndIndex + traceMessageOffset }
+            : {}),
+        }
       : span,
   );
   const turnSpans = [...traceCtx.recordedSpans, ...engineSpans];
@@ -1318,7 +1348,7 @@ export async function driveHostedEvalTurn(
     );
   }
 
-  if (nativeSdkHarness && params.evalIterationId && params.harness && !cursorEvalContinuityDeferred) {
+  if (nativeCheckpoint && params.evalIterationId && params.harness) {
     try {
       const expectedOwner = createEvalHarnessOwnerRef({
         projectId: params.projectId,
@@ -1354,6 +1384,15 @@ export async function driveHostedEvalTurn(
         errorSource: "setup",
       };
     }
+  }
+
+  if (cursorReplay) {
+    acc.cursorReplay = {
+      attemptId: params.evalExecutionAttemptId,
+      history: rememberCursorEvalTurn(
+        replayHistory, params.prompt, newMessages, params.selectedServers, pinned,
+      ),
+    };
   }
 
   sinks.onTurnSuccess?.();
