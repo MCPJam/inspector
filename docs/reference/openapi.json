@@ -27336,7 +27336,7 @@
           "toolCallCount": {
             "type": "integer",
             "minimum": 0,
-            "description": "Tool results the session stored, from every server and from the client's own tools. Absent on sessions that predate the counter."
+            "description": "Tool results the session stored, from every server and from the client's own tools. Absent on sessions that predate the counter, and from servers that predate the field, even for a recent session."
           },
           "preview": {
             "type": "string",
@@ -31416,14 +31416,14 @@
               "string",
               "null"
             ],
-            "description": "The goal run that produced this session, for a swarm session. `null` for any other session."
+            "description": "The goal run that produced this session, for a goal-run session, in a swarm run or not. `null` for any other session."
           },
           "goalId": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The goal of that run, for a swarm session. `null` for any other session."
+            "description": "The goal of that run, for a goal-run session. `null` for any other session, and also when the run can't be read, for example for a member outside the run's project. Check `goalRunId` to tell whether the session came from a goal run."
           },
           "modelId": {
             "type": [
