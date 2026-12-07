@@ -12,6 +12,14 @@
  * value, with the headers a conforming client builds. A server that compares
  * the header text without decoding it refuses the call with `-32020`.
  *
+ * Accepting the encoded value only shows decoding if the server compares the
+ * header at all, so the check first sends a control: the same call with a
+ * plain header value that does not match the body. Only a server that refuses
+ * the control with `-32020` gets the encoded value. One that accepts it, or
+ * answers anything else, can't be judged here; `modern-param-header-mismatch`
+ * grades the comparison itself. The control runs the tool on a server that
+ * does not compare, as the encoded call would.
+ *
  * The headers come from the schema the run listed once. A server that adds a
  * parameter header to that tool between the listing and this call would
  * refuse the missing header with `-32020` too, and that would read as a
@@ -43,6 +51,12 @@ import {
 type CheckMetadata = Parameters<typeof passedResult>[0];
 
 const HEADER_MISMATCH_CODE = -32020;
+
+/**
+ * The control's header value: plain ASCII, so it never needs Base64, and so
+ * never equal to a value that does.
+ */
+export const MISMATCHED_VALUE = "mcpjam-mismatch";
 
 export interface ParamHeaderToolCall {
   toolName: string;
@@ -156,14 +170,43 @@ export async function runParamHeaderBase64Check(
     });
   }
 
-  const result = await deps.send(probe.fixture, probe.paramHeaders);
   const toolName = probe.fixture.toolName;
+  const control = await deps.send(probe.fixture, {
+    ...probe.paramHeaders,
+    [probe.header]: MISMATCHED_VALUE,
+  });
+  const controlError = jsonRpcError(control);
+  const controlDetails = {
+    sent: MISMATCHED_VALUE,
+    httpStatus: control.status,
+    jsonRpcCode: controlError?.code,
+  };
+  if (answeredInFrontOfServer(control)) {
+    return couldNotRunResult(
+      meta,
+      inFrontOfServerMessage(`tools/call ${toolName}`, control),
+      { probedTool: toolName, header: probe.header, control: controlDetails }
+    );
+  }
+  if (controlError?.code !== HEADER_MISMATCH_CODE) {
+    const answer = controlError
+      ? `answered it with JSON-RPC error ${controlError.code} (${controlError.message})`
+      : `answered it with HTTP ${control.status} and no -32020 error`;
+    return couldNotRunResult(
+      meta,
+      `MCPJam first sent tools/call ${toolName} with ${probe.header}: ${MISMATCHED_VALUE}, which does not match arguments.${probe.argument}, and the server ${answer}. Only a server that refuses a mismatched header shows whether it decodes Base64 before comparing, so the encoded value was not sent. Mcp-Param Header Mismatch grades the comparison.`,
+      { probedTool: toolName, header: probe.header, control: controlDetails }
+    );
+  }
+
+  const result = await deps.send(probe.fixture, probe.paramHeaders);
   const details = {
     probedTool: toolName,
     header: probe.header,
     sent: probe.sent,
     decoded: probe.decoded,
     httpStatus: result.status,
+    control: controlDetails,
   };
   if (answeredInFrontOfServer(result)) {
     return couldNotRunResult(
