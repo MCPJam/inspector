@@ -67,6 +67,8 @@ export {
   sha256Hex,
 } from "./canonical.js";
 
+export { jsonBytesWithin, MAX_CHECKED_SCHEMA_BYTES } from "./json-bytes.js";
+
 export {
   evaluationConfigSnapshotSchema,
   resolvedScoreDefinitionSchema,

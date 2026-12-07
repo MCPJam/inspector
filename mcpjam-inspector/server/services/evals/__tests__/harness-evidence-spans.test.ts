@@ -8,7 +8,15 @@
  * Those are different facts, and only one of them is evidence of a
  * hallucination.
  */
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { canonicalJson } from "@mcpjam/sdk/contract";
+
+// The real comparison, watched: a schema over the checker's cap must never
+// reach it.
+vi.mock("@mcpjam/sdk/contract", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mcpjam/sdk/contract")>();
+  return { ...actual, canonicalJson: vi.fn(actual.canonicalJson) };
+});
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { ConnectionsByServerId, MCPClientManager } from "@mcpjam/sdk";
 import { setManagerConnections } from "../../../utils/mcp-connections.js";
@@ -133,12 +141,15 @@ describe("the schema a call is checked against", () => {
     properties: { limit: { type: "integer", maximum } },
   });
   // Two accounts of one server, each listing `search` with the given schema.
+  const reads = vi.fn();
   const lookupFor = (work: unknown, personal: unknown) => {
     const listed: Record<string, unknown> = { work, personal };
+    reads.mockClear();
     const manager = {
-      getCapturedToolDeclarations: (key: string) => ({
-        tools: [{ name: "search", inputSchema: listed[key] }],
-      }),
+      getCapturedToolDeclarations: (key: string) => {
+        reads(key);
+        return { tools: [{ name: "search", inputSchema: listed[key] }] };
+      },
     } as unknown as MCPClientManager;
     setManagerConnections(manager, {
       "server-1": [
@@ -161,6 +172,29 @@ describe("the schema a call is checked against", () => {
     expect(
       lookupFor(limitTo(100), limitTo(1000))("server-1", "search"),
     ).toBeUndefined();
+  });
+
+  test("reads each account's catalog once, however many calls fail", () => {
+    const lookup = lookupFor(limitTo(100), limitTo(100));
+    for (let i = 0; i < 20; i++) {
+      expect(lookup("server-1", "search")).toEqual(limitTo(100));
+    }
+    expect(reads.mock.calls.map(([key]) => key)).toEqual(["work", "personal"]);
+  });
+
+  test("refuses a schema over the checker's cap without comparing it", () => {
+    // A server can list a huge schema and fail many calls: 420 KiB x 20
+    // errors once blocked the event loop for seconds.
+    const huge = { ...limitTo(100), description: "x".repeat(430_000) };
+    const lookup = lookupFor(huge, structuredClone(huge));
+    vi.mocked(canonicalJson).mockClear();
+    const started = performance.now();
+    for (let i = 0; i < 20; i++) {
+      expect(lookup("server-1", "search")).toBeUndefined();
+    }
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(canonicalJson).not.toHaveBeenCalled();
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 });
 

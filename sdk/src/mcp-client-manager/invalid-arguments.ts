@@ -14,6 +14,11 @@
  * and `format` are not checked.
  */
 
+import {
+  jsonBytesWithin,
+  MAX_CHECKED_SCHEMA_BYTES,
+} from "../contract/json-bytes.js";
+
 /** MCPJam's account selector on a tool several accounts share. */
 const LINK_ID = "link_id";
 /** The backend keeps a list of at most 8 paths of 1-128 characters. */
@@ -21,7 +26,6 @@ const MAX_PATHS = 8;
 const MAX_PATH_CHARS = 128;
 /** Cheap early exits before any reading. */
 const MAX_ARGUMENT_BYTES = 32_768;
-const MAX_SCHEMA_BYTES = 65_536;
 /** An `enum` or `type` list longer than this is not checked. */
 const MAX_CANDIDATES = 100;
 
@@ -42,65 +46,6 @@ function isPrimitive(value: unknown): value is Primitive {
 
 function has(record: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
-}
-
-/**
- * The UTF-8 bytes of `JSON.stringify(value)`, counted piece by piece so a huge
- * value costs no more than `cap` bytes of work; `undefined` once over `cap`, or
- * for a value JSON would not carry as plain data.
- */
-function jsonBytesWithin(value: unknown, cap: number): number | undefined {
-  const encoder = new TextEncoder();
-  const pending: unknown[] = [value];
-  let total = 0;
-  const add = (bytes: number) => (total += bytes) <= cap;
-  // A UTF-16 unit takes at least one UTF-8 byte, so a long string is over
-  // before it is encoded.
-  const stringBytes = (text: string) =>
-    text.length > cap - total
-      ? Infinity
-      : encoder.encode(JSON.stringify(text)).length;
-  const omitted = (item: unknown) =>
-    item === undefined ||
-    typeof item === "function" ||
-    typeof item === "symbol";
-
-  while (pending.length > 0) {
-    const item = pending.pop();
-    let fits: boolean;
-    if (item === null || typeof item === "boolean") {
-      fits = add(item === false ? 5 : 4);
-    } else if (typeof item === "number") {
-      fits = add(JSON.stringify(item).length);
-    } else if (typeof item === "string") {
-      fits = add(stringBytes(item));
-    } else if (Array.isArray(item)) {
-      fits = add(2);
-      for (let i = 0; fits && i < item.length; i++) {
-        fits = add(i > 0 ? 1 : 0);
-        pending.push(omitted(item[i]) ? null : item[i]);
-      }
-    } else if (
-      typeof item === "object" &&
-      typeof (item as { toJSON?: unknown }).toJSON !== "function"
-    ) {
-      fits = add(2);
-      let first = true;
-      for (const key in item) {
-        if (!fits) break;
-        if (!Object.prototype.hasOwnProperty.call(item, key)) continue;
-        const entry = (item as Record<string, unknown>)[key];
-        if (omitted(entry)) continue;
-        fits = add((first ? 0 : 1) + stringBytes(key) + 1);
-        first = false;
-        pending.push(entry);
-      }
-    } else {
-      return undefined;
-    }
-    if (!fits) return undefined;
-  }
-  return total;
 }
 
 /** Whether the schema declares `link_id`, through `allOf`/`anyOf`/`oneOf` too. */
@@ -209,7 +154,7 @@ export function invalidArgumentPaths(
     }
     if (
       jsonBytesWithin(args, MAX_ARGUMENT_BYTES) === undefined ||
-      jsonBytesWithin(schema, MAX_SCHEMA_BYTES) === undefined
+      jsonBytesWithin(schema, MAX_CHECKED_SCHEMA_BYTES) === undefined
     ) {
       return undefined;
     }

@@ -27,7 +27,11 @@ import { describeMcpCall, type MCPClientManager } from "@mcpjam/sdk";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { getManagerConnections } from "../../utils/mcp-connections.js";
 import { logger } from "../../utils/logger.js";
-import { canonicalJson } from "@mcpjam/sdk/contract";
+import {
+  canonicalJson,
+  jsonBytesWithin,
+  MAX_CHECKED_SCHEMA_BYTES,
+} from "@mcpjam/sdk/contract";
 import type { CanonicalMcpCall, MergeResult } from "./harness-evidence-merge";
 import { evidenceToolCallId } from "./harness-evidence-merge";
 
@@ -39,32 +43,61 @@ export type ListedInputSchema = (serverId: string, toolName: string) => unknown;
  * row does not say which of a server's accounts the proxy called, so when the
  * accounts list the tool with different schemas there is no schema to check
  * against, and the call is left unchecked.
+ *
+ * A server can list huge schemas and fail many calls, so each account's
+ * catalog is read once per lookup function (one turn), each tool's answer is
+ * cached, and a schema over the checker's size cap is refused by a bounded
+ * count before any comparison: no per-call work grows with schema size.
  */
 export function listedInputSchemaFrom(
   manager: MCPClientManager,
 ): ListedInputSchema {
+  const catalogs = new Map<string, Map<string, unknown>>();
+  const answers = new Map<string, unknown>();
+  const catalog = (key: string) => {
+    let tools = catalogs.get(key);
+    if (!tools) {
+      tools = new Map();
+      for (const tool of manager.getCapturedToolDeclarations(key)?.tools ??
+        []) {
+        if (!tools.has(tool.name)) tools.set(tool.name, tool.inputSchema);
+      }
+      catalogs.set(key, tools);
+    }
+    return tools;
+  };
+  const lookup = (serverId: string, toolName: string): unknown => {
+    const group = getManagerConnections(manager)?.[serverId];
+    const keys = group?.length ? group.map((c) => c.key) : [serverId];
+    const listed = keys
+      .map((key) => catalog(key).get(toolName))
+      .filter((schema) => schema !== undefined);
+    if (
+      listed.some(
+        (schema) =>
+          jsonBytesWithin(schema, MAX_CHECKED_SCHEMA_BYTES) === undefined,
+      )
+    ) {
+      return undefined;
+    }
+    const first = listed[0];
+    if (listed.length <= 1) return first;
+    const digest = canonicalJson(first);
+    return listed.every((s) => canonicalJson(s) === digest) ? first : undefined;
+  };
   return (serverId, toolName) => {
     if (typeof manager?.getCapturedToolDeclarations !== "function") return;
+    const id = JSON.stringify([serverId, toolName]);
+    if (answers.has(id)) return answers.get(id);
+    let answer: unknown;
     try {
-      const group = getManagerConnections(manager)?.[serverId];
-      const keys = group?.length ? group.map((c) => c.key) : [serverId];
-      const listed = keys
-        .map(
-          (key) =>
-            manager
-              .getCapturedToolDeclarations(key)
-              ?.tools.find((t) => t.name === toolName)?.inputSchema,
-        )
-        .filter((schema) => schema !== undefined);
-      const first = listed[0];
-      if (listed.every((s) => canonicalJson(s) === canonicalJson(first))) {
-        return first;
-      }
+      answer = lookup(serverId, toolName);
     } catch (error) {
       // No schema means no argument check; the span keeps its cause.
       logger.debug("Could not read a tool's listed input schema", { error });
     }
-    return undefined;
+    answers.set(id, answer);
+    return answer;
   };
 }
 
