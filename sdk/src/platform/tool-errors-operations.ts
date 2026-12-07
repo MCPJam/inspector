@@ -52,14 +52,27 @@ export type GetToolErrorsResult = {
   pageNote: string;
 };
 
-/** Says that the counts cover one page, and how to read the next. */
+/**
+ * Says that the counts cover one page, how to read the next, and when sums
+ * across pages are lower bounds. One page's own counts are always exact.
+ */
 function toolErrorsPageNote(page: PlatformToolErrors): string {
   const { sessionsRead, sessionsTotal, complete } = page.coverage;
   const of = sessionsTotal === null ? "" : ` of the run's ${sessionsTotal}`;
-  const covered = `These groups and counts cover the ${sessionsRead} sessions this page read${of}.`;
-  return complete
-    ? `${covered} No sessions remain after it.`
-    : `${covered} Pass nextCursor as cursor to read the next page, then add the counts of groups with the same client (id, model and harness), server, tool, stoppedAt and cause.`;
+  const notes = [
+    `These groups and counts cover the ${sessionsRead} sessions this page read${of}.`,
+  ];
+  if (page.groupsOmitted > 0) {
+    notes.push(
+      `${page.groupsOmitted} more groups past this page's 200 are counted only in groupsOmitted, so a group left out here can show up on another page without these calls, and counts added across pages that include this one are lower bounds.`
+    );
+  }
+  notes.push(
+    complete
+      ? "No sessions remain after it."
+      : "Pass nextCursor as cursor to read the next page, then add the counts of groups with the same client (id, model and harness), server, tool, stoppedAt and cause. The sums are exact unless a page you add has groupsOmitted above 0; then they are lower bounds."
+  );
+  return notes.join(" ");
 }
 
 export const getToolErrorsOperation: PlatformOperation<

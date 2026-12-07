@@ -104,7 +104,21 @@ describe("get_tool_errors", () => {
     ]);
     expect(result.toolErrors.nextCursor).toBe("c2");
     expect(result.pageNote).toBe(
-      "These groups and counts cover the 2 sessions this page read of the run's 4. Pass nextCursor as cursor to read the next page, then add the counts of groups with the same client (id, model and harness), server, tool, stoppedAt and cause."
+      "These groups and counts cover the 2 sessions this page read of the run's 4. Pass nextCursor as cursor to read the next page, then add the counts of groups with the same client (id, model and harness), server, tool, stoppedAt and cause. The sums are exact unless a page you add has groupsOmitted above 0; then they are lower bounds."
+    );
+  });
+
+  it("says when a page left groups out, so sums across pages are lower bounds", async () => {
+    const { client } = recordingClient({
+      ...page([], {}, "c2"),
+      groupsOmitted: 3,
+    });
+    const result = await getToolErrorsOperation.execute(
+      { swarmRun: "sr_1" },
+      { client }
+    );
+    expect(result.pageNote).toBe(
+      "These groups and counts cover the 2 sessions this page read of the run's 4. 3 more groups past this page's 200 are counted only in groupsOmitted, so a group left out here can show up on another page without these calls, and counts added across pages that include this one are lower bounds. Pass nextCursor as cursor to read the next page, then add the counts of groups with the same client (id, model and harness), server, tool, stoppedAt and cause. The sums are exact unless a page you add has groupsOmitted above 0; then they are lower bounds."
     );
   });
 
