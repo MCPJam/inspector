@@ -2550,7 +2550,7 @@ async function keyedLaunchLookup(
 const sourceRunSuiteQuery = makeFunctionReference<
   "query",
   { runId: string },
-  { suiteId?: unknown } | null
+  { suiteId?: unknown; configSnapshot?: { tests?: unknown } } | null
 >("testSuites:getTestSuiteRun");
 
 const sourceRunResumeSelectionQuery = makeFunctionReference<
@@ -2560,18 +2560,72 @@ const sourceRunResumeSelectionQuery = makeFunctionReference<
 >("testSuites:getTestSuiteRunResumeSelection");
 
 /**
- * The unfinished case ids of the run a resume names, read with the caller's
- * token, or undefined when the source carries no selection. A source the
- * caller cannot read, or one from another suite, answers
- * `RESUME_SOURCE_NOT_FOUND` here: the backend's own check for that case throws
- * an untyped error that every route would answer as a 500.
+ * Whether an idempotency key already names a run of this suite. The backend
+ * returns that run before it reads a resume's source, so a retry whose source
+ * has since been deleted still gets the run its first request started.
  */
-async function readResumeSourceCaseIds(
+export async function resumeKeyAlreadyStarted(
+  client: ConvexHttpClient,
+  idempotencyKey: string | undefined,
+  suiteId: string,
+): Promise<boolean> {
+  if (!idempotencyKey) return false;
+  const started = await keyedLaunchLookup(
+    client,
+    "testSuites:findSuiteRunByIdempotencyKey",
+    { idempotencyKey, suiteId },
+  );
+  return started !== null && started !== undefined;
+}
+
+/**
+ * The iteration count a resume inherits when it names none, read the way the
+ * backend's `resumeSettingsOf` reads it: the source stored its override as
+ * every snapshot case's `runs`, so one shared count is that override.
+ */
+function snapshotIterationOverride(snapshot: { tests?: unknown } | undefined) {
+  const tests = Array.isArray(snapshot?.tests) ? snapshot.tests : [];
+  const runs = new Set(tests.map((test: { runs?: unknown }) => test?.runs));
+  const [onlyRuns] = runs;
+  return runs.size === 1 && typeof onlyRuns === "number" ? onlyRuns : undefined;
+}
+
+/**
+ * What a resume runs, read off the run it names with the caller's token: its
+ * unfinished case ids (undefined when the source carries no selection) and
+ * the iteration override it inherits. A source the caller cannot read, or one
+ * from another suite, answers `RESUME_SOURCE_NOT_FOUND` here: the backend's
+ * own check for that case throws an untyped error that every route would
+ * answer as a 500. Undefined when the source is gone but the request's key
+ * already started a run, which the backend then returns.
+ */
+export async function readResumeSource(
+  client: ConvexHttpClient,
+  args: { runId: string; suiteId: string; idempotencyKey?: string },
+): Promise<{ caseIds?: string[]; iterationOverride?: number } | undefined> {
+  try {
+    return await readResumeSourceUnkeyed(client, args.runId, args.suiteId);
+  } catch (error) {
+    if (
+      error instanceof WebRouteError &&
+      error.details?.reason === "RESUME_SOURCE_NOT_FOUND" &&
+      (await resumeKeyAlreadyStarted(client, args.idempotencyKey, args.suiteId))
+    ) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+async function readResumeSourceUnkeyed(
   client: ConvexHttpClient,
   runId: string,
   suiteId: string,
-): Promise<string[] | undefined> {
-  let sourceRun: { suiteId?: unknown } | null;
+): Promise<{ caseIds?: string[]; iterationOverride?: number }> {
+  let sourceRun: {
+    suiteId?: unknown;
+    configSnapshot?: { tests?: unknown };
+  } | null;
   try {
     sourceRun = await client.query(sourceRunSuiteQuery, { runId });
   } catch (error) {
@@ -2603,7 +2657,10 @@ async function readResumeSourceCaseIds(
         )
       : translated;
   }
-  return parseResumeSelection(selection)?.caseIds;
+  return {
+    caseIds: parseResumeSelection(selection)?.caseIds,
+    iterationOverride: snapshotIterationOverride(sourceRun.configSnapshot),
+  };
 }
 
 /** The start refused a replay because its key no longer names the looked-up run. */
@@ -2699,28 +2756,31 @@ export async function prepareEvalRun(
   }
 
   // A resume runs the source run's own cases, and the backend refuses inline
-  // tests or a snapshot refresh beside it. Refused here, before the suite's
-  // cases are upserted or its snapshot refreshed.
-  if (resumeFromRunId && (tests.length > 0 || refreshSnapshot)) {
+  // tests, caseIds or a snapshot refresh beside it. Refused here, before the
+  // cap check counts a selection the backend would refuse, and before the
+  // suite's cases are upserted or its snapshot refreshed.
+  if (
+    resumeFromRunId &&
+    (tests.length > 0 || caseIds?.length || refreshSnapshot)
+  ) {
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
-      "Resuming a run cannot be combined with inline tests or refreshSnapshot; resume runs the source run's own unfinished cases.",
+      "Resuming a run cannot be combined with inline tests, caseIds or refreshSnapshot; resume runs the source run's own unfinished cases.",
       { reason: "RESUME_SCOPE_CONFLICT" },
     );
   }
 
-  // A resume runs only the source run's unfinished cases, and the backend
-  // refuses caseIds beside it, so the cap counts the source run's own
-  // selection.
-  const resumeCaseIds =
+  // A resume runs only the source run's unfinished cases at the source's
+  // iteration count unless it names its own, so the cap counts both.
+  const resumeSource =
     resumeFromRunId && suiteId
-      ? await readResumeSourceCaseIds(
+      ? await readResumeSource(
           createConvexClients(convexAuthToken).convexClient,
-          resumeFromRunId,
-          suiteId,
+          { runId: resumeFromRunId, suiteId, idempotencyKey },
         )
       : undefined;
+  const resumeCaseIds = resumeSource?.caseIds;
   // Bare suite reruns (scheduled worker, /api/v1 suiteId-only) carry no wire
   // tests — cap-math over the empty list would let unattended runs bypass
   // MAX_TOTAL_LLM_CALLS. Assert over the persisted cases instead; the wired
@@ -2772,6 +2832,8 @@ export async function prepareEvalRun(
     }
     assertSuiteRunWithinCap({
       ...request,
+      iterationOverride:
+        request.iterationOverride ?? resumeSource?.iterationOverride,
       tests: buildCapEntriesFromPersistedCases(persistedCases ?? [], {
         environmentBacked: Boolean(environmentId),
       }),
