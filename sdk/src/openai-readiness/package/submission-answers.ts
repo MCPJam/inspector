@@ -16,8 +16,7 @@ export function openAIPackageSubmissionAnswers(
   const manifest = packageManifest?.resolvedManifest ?? packageManifest?.raw;
   if (!manifest) return [];
   const extension = record(record(manifest.extensions)?.["com.openai"]);
-  const presentation = record(extension?.interface) ??
-    (packageManifest?.resolvedManifest ? undefined : record(manifest.interface));
+  const presentation = record(extension?.interface) ?? record(manifest.interface);
   const review = record(extension?.review);
   const publication = record(extension?.publication);
   const tests = record(review?.test_cases);

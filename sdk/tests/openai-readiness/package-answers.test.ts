@@ -9,12 +9,12 @@ import {
 
 const stamp = "2026-11-17T00:00:00Z";
 async function grade(
-  raw: Record<string, unknown>,
+  raw: Record<string, unknown> | string,
   hasPublishedVersion = false,
   root?: Record<string, unknown>,
 ) {
   const source = new InMemoryOpenAIPackageSource({
-    ".codex-plugin/plugin.json": manifestJson(raw),
+    ".codex-plugin/plugin.json": typeof raw === "string" ? raw : manifestJson(raw),
     ...(root ? { "plugin.json": JSON.stringify(root) } : {}),
     ".mcp.json": JSON.stringify({
       mcpServers: { sample: { url: "https://example.com/mcp" } },
@@ -42,6 +42,10 @@ const presentation = {
   privacyPolicyURL: "https://example.com/privacy",
   supportURL: "https://example.com/help",
   termsOfServiceURL: "https://example.com/terms",
+};
+const agentPluginsRoot = {
+  $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  name: "sample",
 };
 
 describe("package evidence in a saved ChatGPT rehearsal", () => {
@@ -136,13 +140,27 @@ describe("package evidence in a saved ChatGPT rehearsal", () => {
     });
   });
   it("reads the Codex overlay when the root has no OpenAI extension", async () => {
-    const result = await grade({ interface: presentation }, false, {
-      $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-      name: "sample",
-    });
+    const result = await grade({ interface: presentation }, false, agentPluginsRoot);
     expect(result.findings.find((f) => f.id === "openai.submission.urls")).toMatchObject({
       status: "satisfied",
     });
+  });
+  it("uses the root listing when the Codex overlay has no listing", async () => {
+    const result = await grade({ extensions: { "com.openai": { review: {} } } }, false, {
+      ...agentPluginsRoot,
+      interface: presentation,
+    });
+    expect(result.findings.find((f) => f.id === "openai.submission.urls")?.status).toBe("satisfied");
+  });
+  it("does not report a gap for malformed Codex JSON when the root declares OpenAI metadata", async () => {
+    const result = await grade("{invalid", false, {
+      ...agentPluginsRoot,
+      extensions: { "com.openai": { interface: presentation } },
+    });
+    expect(result.findings.find((f) => f.id === "openai.submission.urls")?.status).toBe("satisfied");
+    expect(result.findings.map(({ id }) => id)).not.toContain(
+      "openai.package.observation..codex-plugin/plugin.json"
+    );
   });
   it("rejects HTTPS links that the URL parser repairs", async () => {
     const result = await grade({

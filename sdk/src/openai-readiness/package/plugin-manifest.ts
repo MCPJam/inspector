@@ -174,15 +174,15 @@ export async function readPluginManifest(
 
     let resolvedManifest: Record<string, unknown> | undefined;
     if (parsed && located.layout === "agent-plugins" && files.has(CODEX_MANIFEST_PATH)) {
-      const overlayFile = await read(CODEX_MANIFEST_PATH);
+      const { bytes: overlayBytes } = await read(CODEX_MANIFEST_PATH);
       try {
-        if (overlayFile.bytes) {
-          const overlay: unknown = JSON.parse(decoder.decode(overlayFile.bytes));
+        if (overlayBytes) {
           const resolved = resolveManifestSource({
             profile: "openai-compatible",
             location: located,
             filePaths: new Set([manifestPath, CODEX_MANIFEST_PATH]),
-            readJson: (path) => path === CODEX_MANIFEST_PATH ? overlay : parsed,
+            readJson: (path) =>
+              path === CODEX_MANIFEST_PATH ? JSON.parse(decoder.decode(overlayBytes)) : parsed,
             issues: new PluginIssueCollector(),
           });
           if (resolved.interpretation.overlayPath && isRecord(resolved.record)) resolvedManifest = resolved.record;
