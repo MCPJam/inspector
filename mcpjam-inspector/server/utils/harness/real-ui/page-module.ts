@@ -30,6 +30,9 @@ export type RealUiStep =
   | "reply"
   | "read_conversation";
 
+/** Steps from which the prompt may already be in the vendor's chat. */
+export const SENT_STEPS: ReadonlySet<string> = new Set<RealUiStep>(["send", "reply", "read_conversation"]);
+
 /**
  * Why a person has to act before the run can continue: the reasons recovery
  * records. A `human_check` ("Verify you are human" or similar) is never

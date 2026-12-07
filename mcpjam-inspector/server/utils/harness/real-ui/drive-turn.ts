@@ -26,10 +26,21 @@ import {
 } from "./page-module.js";
 
 /**
- * The chat's model and effort as the turn set or read them before the send,
- * kept with it so a resumed turn, which reads neither, reports what ran.
+ * The chat as the turn set it up for the send: its model and effort, how it
+ * began, and the replies it already showed. Kept with the send, so a resumed
+ * turn, which reads none of them, reports what ran and waits for its own
+ * reply rather than an earlier turn's.
  */
-export type JournaledChat = { model?: string; modelPinned?: true; effort?: string };
+export type JournaledChat = {
+  model?: string;
+  modelPinned?: true;
+  effort?: string;
+  chatStart?: ChatStart;
+  repliesBefore?: number;
+};
+
+/** How a turn's chat began: a new chat, the conversation's own continued, or a new one because that one was gone. */
+type ChatStart = "new" | "continued" | "reopen_failed";
 
 /** `at` is when the send began, just before the click, in both states. */
 export type SendJournalEntry =
@@ -117,10 +128,11 @@ export type RealUiTurnResult = {
   /** The effort the chat used, as the site names it, where the module reads one. */
   effort?: string;
   /**
-   * How the turn's chat began, when the turn opened it: a new chat, the
-   * conversation's own continued, or a new one because that one was gone.
+   * How the turn's chat began: a new chat, the conversation's own continued,
+   * or a new one because that one was gone. A resumed turn reports its
+   * earlier attempt's.
    */
-  chatStart?: "new" | "continued" | "reopen_failed";
+  chatStart?: ChatStart;
 };
 
 const STEP_TIMEOUT_MS = 60_000;
@@ -192,7 +204,7 @@ export async function driveRealUiTurn(
       }
       conversationUrl = found.conversationUrl;
       resumed = true;
-      ({ model, effort } = journaled);
+      ({ model, effort, chatStart, repliesBefore } = journaled);
       modelPinned = journaled.modelPinned === true;
       // Recorded with its chat, so a later restart comes straight back here
       // rather than search again and take a newer chat with the same prompt.
@@ -200,7 +212,7 @@ export async function driveRealUiTurn(
         state: "sent",
         at: journaled.at,
         conversationUrl,
-        ...journaledChat(model, modelPinned, effort),
+        ...journaledChat({ model, modelPinned, effort, chatStart, repliesBefore }),
       });
       await driver.navigate(conversationUrl);
     } else {
@@ -222,7 +234,7 @@ export async function driveRealUiTurn(
       const claimed = await input.journal.claim(input.turnKey, {
         state: "sending",
         at: sendingAt,
-        ...journaledChat(model, modelPinned, effort),
+        ...journaledChat({ model, modelPinned, effort, chatStart }),
       });
       if (!claimed) {
         throw new RealUiError({
@@ -244,7 +256,7 @@ export async function driveRealUiTurn(
         state: "sent",
         at: sendingAt,
         ...(conversationUrl ? { conversationUrl } : {}),
-        ...journaledChat(model, modelPinned, effort),
+        ...journaledChat({ model, modelPinned, effort, chatStart, repliesBefore }),
       });
       sendUnconfirmed = false;
       if (!conversationUrl) sentWithoutChatAt = sendingAt;
@@ -308,7 +320,7 @@ export async function driveRealUiTurn(
         state: "sent",
         at: sentWithoutChatAt,
         conversationUrl,
-        ...journaledChat(model, modelPinned, effort),
+        ...journaledChat({ model, modelPinned, effort, chatStart, repliesBefore }),
       });
     }
 
@@ -346,21 +358,22 @@ export async function driveRealUiTurn(
 
 /**
  * Reopens the conversation's own chat when there is one and the site still
- * has it, and otherwise opens a new chat.
+ * has it, and otherwise opens a new chat. A module that can't reopen a chat
+ * always opens a new one, which is no sign the earlier chat was gone.
  */
 async function openChat(
   module: RealUiPageModule,
   driver: PageDriver,
   conversationUrl: string | undefined,
   ctx: { signal?: AbortSignal; timeoutMs: number },
-): Promise<NonNullable<RealUiTurnResult["chatStart"]>> {
+): Promise<ChatStart> {
   if (conversationUrl && module.openConversation) {
     if (await module.openConversation(driver, conversationUrl, ctx)) return "continued";
     await module.openNewChat(driver, ctx);
     return "reopen_failed";
   }
   await module.openNewChat(driver, ctx);
-  return conversationUrl ? "reopen_failed" : "new";
+  return "new";
 }
 
 /**
@@ -387,8 +400,14 @@ async function chatModel(
   return { ...(shown ? { model: shown } : {}), pinned: false };
 }
 
-function journaledChat(model: string | undefined, pinned: boolean, effort: string | undefined): JournaledChat {
-  return { ...(model ? { model } : {}), ...(pinned ? { modelPinned: true as const } : {}), ...(effort ? { effort } : {}) };
+function journaledChat(chat: Omit<JournaledChat, "modelPinned"> & { modelPinned: boolean }): JournaledChat {
+  return {
+    ...(chat.model ? { model: chat.model } : {}),
+    ...(chat.modelPinned ? { modelPinned: true as const } : {}),
+    ...(chat.effort ? { effort: chat.effort } : {}),
+    ...(chat.chatStart ? { chatStart: chat.chatStart } : {}),
+    ...(chat.repliesBefore !== undefined ? { repliesBefore: chat.repliesBefore } : {}),
+  };
 }
 
 /**

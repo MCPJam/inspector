@@ -47,6 +47,7 @@ import {
 } from "../../utils/harness/real-ui/drive-turn.js";
 import {
   RealUiError,
+  SENT_STEPS,
   type PendingStep,
   type RealUiFailure,
   type RealUiPageModule,
@@ -153,6 +154,8 @@ export type HeldWebTurn = {
   turnId: string;
   driver: PageDriver;
   module: RealUiPageModule;
+  /** In a continued chat, the Apps earlier turns drew: the steps act only on later ones. */
+  appsBefore?: number;
   /** Calls MCPJam forwarded for the turn since it was held. */
   calls(): TurnCall[];
   /** Closes the turn's browser and windows. Never throws; later calls do nothing. */
@@ -221,9 +224,6 @@ export type WebClientTurnResult =
       /** What reached the server before the run stopped. */
       toolCalls: WebToolCall[];
     };
-
-/** Steps from which the prompt may already be in the vendor's chat. */
-const SENT_STEPS: ReadonlySet<RealUiFailure["step"]> = new Set(["send", "reply", "read_conversation"]);
 
 const PAGE_MODULES: Record<WebClientRuntimeId, RealUiPageModule> = {
   "claude-web": claudeWebPageModule,
@@ -320,6 +320,11 @@ export async function runWebClientTurn(
   const env = input.environment;
   const module = input.pageModule ?? env.pageModule ?? PAGE_MODULES[input.runtimeId];
   const threads = input.threads ?? webChatThreads;
+  // Only a site whose chats can be reopened goes on in one; elsewhere every
+  // turn opens a new chat, as it always has, and says nothing about it.
+  const thread = module.openConversation ? input.thread : undefined;
+  // From when the page turn returns, its prompt is in the vendor's chat.
+  let sentToChat = false;
   const turnId = input.turnId ?? randomUUID();
   const startedAt = Date.now();
   const serverOfConnector = new Map<string, string>();
@@ -339,7 +344,7 @@ export async function runWebClientTurn(
   try {
     const account = await env.resolveAccount({ projectId: input.projectId, vendor });
     webAccountId = account.webAccountId;
-    const recalled = input.thread && threads.recall(input.thread, account.webAccountId);
+    const recalled = thread && threads.recall(thread, account.webAccountId);
     const continueUrl = recalled && "conversationUrl" in recalled ? recalled.conversationUrl : undefined;
     const connectors: Array<{ name: string; url: string }> = [];
     for (const serverId of input.serverIds) {
@@ -406,8 +411,10 @@ export async function runWebClientTurn(
           }
         : {}),
     });
-    if (input.thread) {
-      threads.remember(input.thread, { webAccountId: account.webAccountId, conversationUrl: page.conversation.url });
+    sentToChat = true;
+    if (thread) {
+      threads.remember(thread, { webAccountId: account.webAccountId, conversationUrl: page.conversation.url });
+      // A resumed turn reports how its earlier attempt's chat began.
       const start: WebChatStart =
         page.chatStart && page.chatStart !== "new"
           ? page.chatStart
@@ -465,7 +472,7 @@ export async function runWebClientTurn(
       }
     }
     // An App's calls during the steps still reach this turn while its windows stay open.
-    if (input.holdForSteps) held = holdTurn(browser.driver);
+    if (input.holdForSteps) held = holdTurn(browser.driver, appsBefore);
     else await closeAll();
     await report({ ok: true, webAccountId: account.webAccountId, account: page.account });
     return {
@@ -479,6 +486,11 @@ export async function runWebClientTurn(
       ...(held ? { held } : {}),
     };
   } catch (error) {
+    // Once the prompt may be in a chat, however the turn then failed, that
+    // chat is ahead of the conversation, so its next turn starts a new one.
+    if (thread && (sentToChat || (error instanceof RealUiError && SENT_STEPS.has(error.failure.step)))) {
+      threads.forget(thread);
+    }
     // A Stop goes up as the run's own cancellation: no page failed, and an
     // abort's message is read-only, so redacting it would throw instead.
     if (input.signal?.aborted && error === input.signal.reason) throw error;
@@ -489,9 +501,6 @@ export async function runWebClientTurn(
       kind: error.failure.kind,
       step: error.failure.step,
     });
-    // Once the prompt may be in a chat, that chat no longer matches the
-    // conversation, so its next turn starts a new one.
-    if (input.thread && SENT_STEPS.has(error.failure.step)) threads.forget(input.thread);
     try {
       await closeAll();
     } finally {
@@ -521,13 +530,14 @@ export async function runWebClientTurn(
     if (!held) await closeAll();
   }
 
-  function holdTurn(driver: PageDriver): HeldWebTurn {
+  function holdTurn(driver: PageDriver, appsBefore: number | undefined): HeldWebTurn {
     const watch = watchTurnCalls({ turnId, serverIds: input.serverIds });
     let released: Promise<void> | undefined;
     return {
       turnId,
       driver,
       module,
+      ...(appsBefore !== undefined ? { appsBefore } : {}),
       calls: () => watch.calls(),
       release: () =>
         (released ??= (async () => {

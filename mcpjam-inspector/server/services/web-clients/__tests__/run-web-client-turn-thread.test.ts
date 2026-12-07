@@ -88,6 +88,8 @@ function turn(args: {
   threads: WebChatThreads;
   promptIndex: number;
   starts: WebChatStart[];
+  turnWindows?: TurnWindowStore;
+  holdForSteps?: boolean;
 }) {
   return runWebClientTurn({
     runtimeId: "claude-web",
@@ -97,13 +99,14 @@ function turn(args: {
     runId: "chat-a",
     approval: { requireToolApproval: false, answer: "deny" },
     environment: environment(args.pageModule),
-    turnWindows: windows,
+    turnWindows: args.turnWindows ?? windows,
     ledger,
     stepTimeoutMs: 10_000,
     replyTimeoutMs: 20_000,
     thread: { key: "claude-web:project-1:chat:a", promptIndex: args.promptIndex },
     threads: args.threads,
     onChatStart: (start) => args.starts.push(start),
+    ...(args.holdForSteps ? { holdForSteps: true } : {}),
   });
 }
 
@@ -159,5 +162,64 @@ describe("runWebClientTurn with a conversation's thread", { timeout: 90_000 }, (
     await turn({ pageModule, threads, promptIndex: 2, starts });
     expect(reopened).toHaveLength(1);
     expect(starts).toEqual(["not_continued"]);
+  });
+
+  it("lets go of the chat when a turn fails after its reply was read", async () => {
+    const reopened: string[] = [];
+    const threads = createWebChatThreads();
+    const pageModule = goneChats(reopened);
+    await turn({ pageModule, threads, promptIndex: 0, starts: [] });
+    // The turn's windows fail to close once, after the reply was read.
+    let failClose = true;
+    const closeFailsOnce: TurnWindowStore = {
+      ...windows,
+      close(turnId) {
+        if (failClose) {
+          failClose = false;
+          throw new Error("the window store is down");
+        }
+        return windows.close(turnId);
+      },
+    };
+    await expect(
+      turn({ pageModule, threads, promptIndex: 1, starts: [], turnWindows: closeFailsOnce }),
+    ).rejects.toThrow("the window store is down");
+    expect(reopened).toHaveLength(1);
+    const starts: WebChatStart[] = [];
+    await turn({ pageModule, threads, promptIndex: 2, starts });
+    expect(reopened).toHaveLength(1);
+    expect(starts).toEqual(["not_continued"]);
+  });
+
+  it("hands the eval's steps the Apps a continued chat showed before the send", async () => {
+    const base = createFixtureWebPageModule(vendor.url);
+    const pageModule: RealUiPageModule = {
+      ...base,
+      // The fixture's chats take no follow-up, so "reopening" one opens the
+      // composer again; the page's first node stands in for an earlier App.
+      async openConversation(driver, _url, ctx) {
+        await base.openNewChat(driver, ctx);
+        return true;
+      },
+      appFrames: (tree) => tree.slice(0, 1).map((root) => ({ root })),
+    };
+    const threads = createWebChatThreads();
+    await turn({ pageModule, threads, promptIndex: 0, starts: [] });
+    const second = await turn({ pageModule, threads, promptIndex: 1, starts: [], holdForSteps: true });
+    if (!second.ok || !second.held) throw new Error("expected a held turn");
+    expect(second.held.appsBefore).toBe(1);
+    await second.held.release();
+  });
+
+  it("opens a new chat for each turn, without a notice, on a site whose chats can't be reopened", async () => {
+    const threads = createWebChatThreads();
+    const pageModule = createFixtureWebPageModule(vendor.url);
+    const starts: WebChatStart[] = [];
+    const first = await turn({ pageModule, threads, promptIndex: 0, starts });
+    const second = await turn({ pageModule, threads, promptIndex: 1, starts });
+    if (!first.ok || !second.ok) throw new Error("a turn failed");
+    expect(second.page.chatStart).toBe("new");
+    expect(second.page.conversation.url).not.toBe(first.page.conversation.url);
+    expect(starts).toEqual([]);
   });
 });

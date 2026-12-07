@@ -137,6 +137,25 @@ describe("vendor page steps", () => {
     expect(bare.pointer).not.toHaveBeenCalled();
   });
 
+  it("acts only on an App the latest prompt drew, never an earlier prompt's", async () => {
+    const driver = fakeDriver();
+    const runner = createVendorPageSteps({
+      driver,
+      module: claudeApps(),
+      turnId: "turn-2",
+      promptIndex: 1,
+      settleMs: 0,
+      appWaitMs: 0,
+      appsBefore: 1,
+      record: () => undefined,
+    });
+    expect(await runner.replayInteractStep("create_view", { kind: "click", target: EDIT })).toEqual({
+      ok: false,
+      reason: 'no App for tool "create_view" on the vendor\'s page from the prompt before this step',
+    });
+    expect(driver.pointer).not.toHaveBeenCalled();
+  });
+
   it("waits for an App claude.ai is still loading into its card", async () => {
     const driver = fakeDriver();
     const loading = CLAUDE_APP_TREE.replace(/\n {8}- main \[ref=f14e2\]:[\s\S]*?(?=\n  - paragraph)/, "");

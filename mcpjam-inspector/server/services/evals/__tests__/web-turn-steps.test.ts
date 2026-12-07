@@ -20,8 +20,12 @@ import type { TurnCall } from "../../web-clients/turn-calls";
 import { createStepExecutionState, executeSteps } from "../step-executor";
 import { createWebTurnSteps, webTurnStepsFor } from "../web-turn-steps";
 
-/** A held claude.ai turn; `tree` is what the page shows now, and `capturable` lets its pictures through. */
-function heldTurn(turnId: string, calls: TurnCall[] = [], page: { tree?: () => string; capturable?: boolean } = {}) {
+/** A held claude.ai turn; `tree` is what the page shows now, `capturable` lets its pictures through, and `appsBefore` counts Apps earlier prompts drew. */
+function heldTurn(
+  turnId: string,
+  calls: TurnCall[] = [],
+  page: { tree?: () => string; capturable?: boolean; appsBefore?: number } = {},
+) {
   const driver = {
     kind: "playwright",
     canEvaluate: false,
@@ -41,7 +45,14 @@ function heldTurn(turnId: string, calls: TurnCall[] = [], page: { tree?: () => s
   } satisfies PageDriver;
   const release = vi.fn(async () => undefined);
   const module = { ...claudeWebPageModule, captureSafe: async () => page.capturable === true };
-  const held: HeldWebTurn = { turnId, driver, module, calls: () => calls, release };
+  const held: HeldWebTurn = {
+    turnId,
+    driver,
+    module,
+    ...(page.appsBefore !== undefined ? { appsBefore: page.appsBefore } : {}),
+    calls: () => calls,
+    release,
+  };
   return { held, driver, release };
 }
 
@@ -109,6 +120,17 @@ describe("web turn steps", () => {
     ]);
     expect(first.release).toHaveBeenCalled();
     expect(second.release).toHaveBeenCalled();
+  });
+
+  it("fails a step rather than act on an App an earlier prompt in the chat drew", async () => {
+    const steps = createWebTurnSteps({ settleMs: 0, appWaitMs: 0 });
+    const browser = evalBrowser();
+    // The chat went on from prompt 1, whose App is the only one on the page.
+    const second = heldTurn("turn-2", [], { appsBefore: 1 });
+    steps.hold({ ...second.held, promptIndex: 1 }, browser);
+    const outcome = await steps.route(browser).replayInteractStep("create_view", EDIT);
+    expect(outcome).toMatchObject({ ok: false, reason: expect.stringContaining("from the prompt before this step") });
+    expect(second.driver.pointer).not.toHaveBeenCalled();
   });
 
   it("fails a step when no prompt's page is open", async () => {
