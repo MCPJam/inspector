@@ -106,7 +106,9 @@ export function failedOnEveryClient(
   const failed = new Set(
     finished.map((session) => {
       const attempt = run.attempts?.find((entry) => entry.chatSessionId === session.chatSessionId);
-      return key(attempt ?? { hostId: session.hostId });
+      if (attempt) return key(attempt);
+      // A session with no host names no target.
+      return session.hostId === undefined ? undefined : key({ hostId: session.hostId });
     })
   );
   return run.targets.length > 0 && run.targets.every((target) => failed.has(key(target)));

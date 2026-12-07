@@ -73,6 +73,14 @@ describe("failedOnEveryClient", () => {
     ).toBe(false);
   });
 
+  it("counts no target for a failed session with no host and no attempt", () => {
+    expect(
+      failedOnEveryClient({ targets: [claude], attempts: [] }, [
+        { chatSessionId: "a", verdict: { verdict: "failed" } },
+      ])
+    ).toBe(false);
+  });
+
   it("matches a target with no targetId to the attempts that name its host target", () => {
     const attempts = [
       { chatSessionId: "a", hostId: "host-claude", targetId: "host:host-claude" },
