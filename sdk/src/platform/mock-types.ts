@@ -36,6 +36,13 @@ export type PlatformMockSaved = {
   contentHash: string;
   created: boolean;
   loosened: PlatformMockLoosened[];
+  /**
+   * What the save accepted but you may not expect: `auth_kept` (a whole
+   * definition left out `auth`, so the stored sign-in was kept; send
+   * `"auth": null` to remove it) and `unchecked` (a name that could not be
+   * checked against the real server's saved listing).
+   */
+  warnings?: { code: string; path: string; message: string }[];
 };
 
 /**

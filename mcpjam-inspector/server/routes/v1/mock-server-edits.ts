@@ -22,7 +22,14 @@ import type {
 } from "@mcpjam/sdk/platform";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { bearerOf, createConvexClient, fn, readMock, readRealServer, saved, staleHead } from "./mock-server-io.js";
-import { assertCallable, discoveryOf, savedTools, translateMockWriteError, validatedDefinition } from "./mock-server-support.js";
+import {
+  assertCallable,
+  discoveryOf,
+  listedToolNames,
+  savedTools,
+  translateMockWriteError,
+  validatedDefinition,
+} from "./mock-server-support.js";
 
 export const patchBody = z
   .strictObject({
@@ -67,7 +74,9 @@ export async function patchMock(
     return { result: { ...result, path: applied.path }, status: 200 };
   }
   if (head.headVersion !== expectedVersion) throw staleHead(head.headVersion);
-  assertCallable(validatedDefinition(applied.definition), savedTools(head.discovery?.listingJson));
+  const listing = head.discovery?.listingJson;
+  const { definition, warnings } = validatedDefinition(applied.definition, listedToolNames(head.baseServerId, listing));
+  assertCallable(definition, savedTools(listing));
   let result: SaveResult;
   try {
     result = await createConvexClient(await bearerOf(c)).mutation(fn.save, {
@@ -79,7 +88,7 @@ export async function patchMock(
     throw translateMockWriteError(error);
   }
   const out = saved({ ...fields, version: result.version, contentHash: result.contentHash }, result);
-  return { result: { ...out, path: applied.path }, status: result.created ? 201 : 200 };
+  return { result: { ...out, path: applied.path, ...(warnings.length > 0 && { warnings }) }, status: result.created ? 201 : 200 };
 }
 
 const FAMILY_KEY: Record<MockFamily, string> = {
