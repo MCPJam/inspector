@@ -112,6 +112,19 @@ type ToolCallRecord = {
    */
   toolCallId?: string;
 };
+
+/**
+ * A call as `updateTestIteration.actualToolCalls` accepts it. A graded call
+ * can carry grading-only fields, such as a web client call's
+ * `inexactArguments`, that the validator rejects.
+ */
+function toToolCallRecord(call: ToolCallRecord): ToolCallRecord {
+  return {
+    toolName: call.toolName,
+    arguments: call.arguments,
+    ...(call.toolCallId ? { toolCallId: call.toolCallId } : {}),
+  };
+}
 type PolicyBlockRecord = { reason?: unknown };
 
 /**
@@ -1454,7 +1467,7 @@ export async function finalizeEvalIteration(
       ...(params.attemptId ? { attemptId: params.attemptId } : {}),
       status: iterationStatus === "completed" ? "completed" : iterationStatus,
       result,
-      actualToolCalls: sanitizeForConvexTransport(toolsCalled),
+      actualToolCalls: sanitizeForConvexTransport(toolsCalled.map(toToolCallRecord)),
       tokensUsed: usage.totalTokens ?? 0,
       // The structured token field, beside (not instead of) `tokensUsed` and
       // the metadata breakdown — old readers keep working unchanged. Without

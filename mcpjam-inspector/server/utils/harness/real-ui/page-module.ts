@@ -279,10 +279,21 @@ const HUMAN_CHECK_TEXT =
  */
 const SITE_NOTICES = ['[role="alertdialog"]', '[role="dialog"]', '[role="alert"]'] as const;
 
-/** Whether one of the site's own notices says `pattern`. */
+/** How many notices of one role are read: a page shows a few, not dozens. */
+const NOTICES_READ_PER_ROLE = 8;
+
+/**
+ * Whether one of the site's own notices says `pattern`. Every notice of a
+ * role is read, not only the first: a live region the site keeps on the page,
+ * or an unrelated alert, can come before the wall.
+ */
 export async function siteNoticeSays(driver: PageDriver, pattern: RegExp): Promise<boolean> {
   for (const selector of SITE_NOTICES) {
-    if (pattern.test((await driver.readText(selector)) ?? "")) return true;
+    for (let index = 0; index < NOTICES_READ_PER_ROLE; index++) {
+      const notice = await driver.readText(`${selector} >> nth=${index}`);
+      if (notice === undefined) break;
+      if (pattern.test(notice)) return true;
+    }
   }
   return false;
 }
@@ -373,9 +384,19 @@ export async function waitVisibleUnlessBlocked(
   ctx: StepContext,
   wait: SiteChecks & { what: string; step: RealUiStep },
 ): Promise<void> {
+  await waitUnlessBlocked(driver, async () => (await driver.readText(selector)) !== undefined, ctx, wait);
+}
+
+/** Waits for `done`, stopping as `needs_sign_in` the way `waitVisibleUnlessBlocked` does. */
+export async function waitUnlessBlocked(
+  driver: PageDriver,
+  done: () => Promise<boolean>,
+  ctx: StepContext,
+  wait: SiteChecks & { what: string; step: RealUiStep },
+): Promise<void> {
   await driver.waitFor(
     async () => {
-      if ((await driver.readText(selector)) !== undefined) return true;
+      if (await done()) return true;
       const blocked = await commonBlocker(driver, wait);
       if (blocked) throw new RealUiError(blocked);
       return false;

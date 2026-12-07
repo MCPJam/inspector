@@ -1,5 +1,6 @@
 import { act, render } from "@testing-library/react";
 import { ConvexError } from "convex/values";
+import { getFunctionName, makeFunctionReference, type FunctionReference } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_AGENT_TOOL_NAMES } from "@/shared/event-agent-tools";
 import {
@@ -14,6 +15,7 @@ const REFUSAL =
 
 const mocks = vi.hoisted(() => ({
   createHosted: vi.fn(),
+  refreshToken: vi.fn(),
   catalog: vi.fn(),
   servers: {
     flights: {
@@ -26,7 +28,11 @@ vi.mock("@/hooks/useEventsEnabled", () => ({
   useEventsEnabledState: () => true,
 }));
 vi.mock("convex/react", () => ({
-  useQuery: () => undefined,
+  useQueries: (queries: { result?: { query: FunctionReference<"query"> } }) =>
+    queries.result &&
+    getFunctionName(queries.result.query) === "eventSubscriptions:access"
+      ? { result: { scope: "own", logicalSubscriptionIds: [] } }
+      : {},
   useMutation: () => mocks.createHosted,
 }));
 vi.mock("@/components/ui-playground/hooks/use-playground-state", () => ({
@@ -44,12 +50,18 @@ vi.mock("@/components/events/use-events-host", () => ({
   }),
 }));
 vi.mock("@/components/events/use-events-feed", () => ({
-  useEventsFeed: () => ({ entries: [], status: "polling", error: null }),
+  useEventsFeed: () => ({
+    entries: [], status: "polling", error: null, refreshToken: mocks.refreshToken,
+  }),
 }));
 vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: () => true }));
 vi.mock("@/lib/events-traffic", () => ({ logEventsFeedEntries: vi.fn() }));
 vi.mock("@/lib/apis/mcp-events-api", () => ({
-  EVENT_SUBSCRIPTIONS_API: { list: "list", create: "create" },
+  EVENT_SUBSCRIPTIONS_API: {
+    access: makeFunctionReference<"query">("eventSubscriptions:access"),
+    list: "list",
+    create: "create",
+  },
   loadEventsCatalog: (...args: unknown[]) => mocks.catalog(...args),
   resolveHostedEventsServerId: () => "server_flights",
   buildHostedEventDescriptor: async () => undefined,
@@ -122,5 +134,29 @@ describe("a hosted subscription another client holds", () => {
     );
     expect(result?.isError).toBe(true);
     expect(JSON.parse(result!.content[0].text).error).toBe(REFUSAL);
+    expect(mocks.refreshToken).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the hosted token when the guest's create succeeds", async () => {
+    mocks.createHosted.mockResolvedValue({ id: "sub_1", logicalId: "esub_1" });
+    render(
+      <PlaygroundEventsProvider
+        projectId="project"
+        hostId="host_mcpjam"
+        host={null}
+      >
+        <Consumer />
+      </PlaygroundEventsProvider>,
+    );
+    await act(async () => {
+      await runtime?.add(
+        { serverName: "flights" },
+        flightEvent,
+        { mode: "poll", arguments: { tripId: "t1" } },
+        "Tell me when it changes.",
+      );
+    });
+    expect(runtime?.bindings).toHaveLength(1);
+    expect(mocks.refreshToken).toHaveBeenCalledTimes(1);
   });
 });

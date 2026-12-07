@@ -10,8 +10,10 @@
  *
  * On the hosted plane the vendor's request can land on another replica. The
  * turn then reads that replica's frames from the shared RPC-log sink, which
- * are redacted and capped at 16 KB per frame: a call cut short there is
- * marked `truncated`, and its arguments are never graded.
+ * are redacted and capped at 16 KB per frame. A call read there is marked
+ * `inexactArguments`: shown and counted as a call, its arguments never
+ * graded. An answer cut short there is marked `truncated`, which leaves the
+ * call's arguments as they were.
  */
 import { isTruncatedRpcPayload } from "../../../shared/rpc-log-truncation.js";
 import {
@@ -40,14 +42,20 @@ export type TurnCallEvent =
       result?: unknown;
       error?: unknown;
       at: number;
+      /** Read back cut short from the shared sink: the answer is only partly here. */
+      truncated?: true;
     };
 
 export type TurnCallOutcome = Omit<Extract<TurnCallEvent, { type: "outcome" }>, "type" | "ledgerEntryId">;
 
 export type TurnCall = Omit<Extract<TurnCallEvent, { type: "call" }>, "type"> & {
   outcome?: TurnCallOutcome;
-  /** Read from the shared sink, where it was cut short: shown, never graded. */
-  truncated?: true;
+  /**
+   * Read back from the shared sink, which redacts every frame and caps it, so
+   * these are not the arguments the server got: shown and counted as a call,
+   * never argument-graded.
+   */
+  inexactArguments?: true;
 };
 
 /** A `tools/call` request as the turn's call, or undefined for any other message. */
@@ -66,7 +74,8 @@ export function turnCallOf(
     ...(serverId ? { serverId } : {}),
     toolName: typeof params.name === "string" ? params.name : "unknown",
     ...(typeof toolUseId === "string" && toolUseId ? { toolUseId } : {}),
-    arguments: params.arguments ?? {},
+    // A call cut to its envelope says so rather than show no arguments.
+    arguments: params.arguments ?? (isTruncatedRpcPayload(params) ? { _truncated: true } : {}),
     at: Date.now(),
   };
 }
@@ -142,12 +151,12 @@ export function watchTurnCalls(args: {
 }): TurnCallWatch {
   const calls = new Map<string, TurnCall>();
   const early = new Map<string, TurnCallOutcome>();
-  const apply = (event: TurnCallEvent, truncated: boolean) => {
+  const apply = (event: TurnCallEvent, fromSink: boolean) => {
     const known = calls.get(event.ledgerEntryId);
     let next: TurnCall;
     if (event.type === "call") {
       // A raw copy is never replaced by one read back from the sink.
-      if (known && (!known.truncated || truncated)) return;
+      if (known && (!known.inexactArguments || fromSink)) return;
       const outcome = known?.outcome ?? early.get(event.ledgerEntryId);
       early.delete(event.ledgerEntryId);
       next = {
@@ -158,20 +167,22 @@ export function watchTurnCalls(args: {
         arguments: event.arguments,
         at: event.at,
         ...(outcome ? { outcome } : {}),
-        ...(truncated ? { truncated: true } : {}),
+        ...(fromSink ? { inexactArguments: true } : {}),
       };
     } else {
       const outcome: TurnCallOutcome = {
         isError: event.isError,
         ...("error" in event ? { error: event.error } : { result: event.result }),
         at: event.at,
+        ...(event.truncated ? { truncated: true } : {}),
       };
       if (!known) {
         early.set(event.ledgerEntryId, outcome);
         return;
       }
       if (known.outcome) return;
-      next = { ...known, outcome, ...(truncated ? { truncated: true } : {}) };
+      // An answer cut short says nothing about the call's own arguments.
+      next = { ...known, outcome };
     }
     calls.set(event.ledgerEntryId, next);
     args.onUpdate?.(next);
@@ -192,11 +203,13 @@ export function watchTurnCalls(args: {
       seen.add(entry.id);
       const ledgerEntryId = ledgerEntryIdOfFrame(entry.message);
       if (!ledgerEntryId) continue;
-      const event =
-        entry.direction === "send"
-          ? turnCallOf(entry.message, ledgerEntryId, entry.serverId)
-          : turnOutcomeOf(entry.message, ledgerEntryId);
-      if (event) apply(event, cutShort(entry.message));
+      if (entry.direction === "send") {
+        const call = turnCallOf(entry.message, ledgerEntryId, entry.serverId);
+        if (call) apply(call, true);
+        continue;
+      }
+      const outcome = turnOutcomeOf(entry.message, ledgerEntryId);
+      if (outcome) apply(cutShort(entry.message) ? { ...outcome, truncated: true } : outcome, true);
     }
     cursors = page.cursors;
     return page.entries.length;
