@@ -155,7 +155,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_refresh_token_rotation: {
     title: "OAuth Check: Refresh Token Rotation",
     summary:
-      "Refresh the token once and confirm the server sends a new refresh token, as it must for a public client.",
+      "Each time your server renews a sign-in, it gives a new refresh token, so an old one can't be used again.",
     teachableMoments: [
       "For public clients, authorization servers must rotate refresh tokens (OAuth 2.1 §4.3.1): every refresh returns a new refresh token, so a stolen one stops working once either side uses it.",
     ],
