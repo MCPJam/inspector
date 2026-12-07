@@ -753,6 +753,36 @@ describe("TraceViewer", () => {
     expect(screen.getByRole("tab", { name: "Tool result" })).toBeInTheDocument();
   });
 
+  it("marks a call failed by its resumed span, which the timeline hides (KES-1101)", async () => {
+    render(
+      <TraceViewer
+        trace={{
+          ...simpleTextTrace,
+          traceVersion: 1 as const,
+          spans: [
+            {
+              id: "tool-call-1",
+              name: "get_my_orders",
+              category: "tool" as const,
+              startMs: 0,
+              endMs: 1,
+              status: "error" as const,
+              toolCallId: "call-1",
+              pause: { reason: "sign_in" as const, resumed: true as const },
+            },
+          ],
+        }}
+        estimatedDurationMs={100}
+        evaluateIterationEvidence
+        actualToolCalls={[
+          { toolName: "get_my_orders", arguments: {}, toolCallId: "call-1" },
+        ]}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("trace-viewer-tools-tab"));
+    expect(screen.getAllByText("Execution failed").length).toBeGreaterThan(0);
+  });
+
   it("keeps missing call/output evidence explicit while loading", () => {
     render(
       <TraceViewer
