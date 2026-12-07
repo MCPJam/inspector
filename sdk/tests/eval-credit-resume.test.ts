@@ -108,7 +108,6 @@ describe("resume instructions", () => {
       suite: "Smoke",
       servers: ["srv_1"],
       cases: ["case_a"],
-      requireNoAttachments: true,
     });
   });
 
