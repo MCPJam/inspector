@@ -312,14 +312,6 @@ export async function runPlaywrightChromiumInstall(
   });
 }
 
-/** @deprecated Use `runPlaywrightChromiumInstall`; kept for callers that predate the one installer. */
-export const installPlaywrightChromium = (): Promise<void> =>
-  runPlaywrightChromiumInstall();
-/** @deprecated Use `runPlaywrightChromiumInstall`. */
-export const installPlaywrightChromiumWithProgress = (
-  onProgress: (percent: number) => void,
-): Promise<void> => runPlaywrightChromiumInstall(onProgress);
-
 function cancelScheduledRetry(): void {
   if (retryTimer) {
     clearTimeout(retryTimer);
