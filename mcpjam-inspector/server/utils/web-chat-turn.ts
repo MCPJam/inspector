@@ -26,6 +26,7 @@ import { modelWorkloadFor } from "./model-workload.js";
 import { toolConnectionAttribution } from "@/shared/mcp-tool-origin-metadata";
 import type { ResumeExecutionTarget } from "@/shared/execution-target";
 import type { EventAtTurn } from "@/shared/event-at-turn";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import { withoutLegacyWebmcpVerbs } from "./built-in-tools/browser.js";
 import { withoutServerVerifiedApprovalTools } from "./built-in-tools/mcpjam.js";
@@ -450,6 +451,8 @@ export interface WebChatTurnPersistContext {
    * the live `turn_start`; like `turnProvenance`, it never reaches the model.
    */
   eventAtTurn?: EventAtTurn;
+  /** The App whose `ui/message` started this turn: turn trace only, for export. */
+  appMessageAtTurn?: AppMessageAtTurn;
 }
 
 /**
@@ -584,6 +587,8 @@ export interface WebChatTurnPrepareInputs {
 
 /** Runtime knobs (auth, abort, rpc collector, Hono context for cleanup). */
 export interface WebChatTurnRuntime {
+  isGuest?: boolean;
+  hostedMode?: boolean;
   turnAuthorization?: TurnAuthorization;
   /** This turn's stage timing; the harness adds its stages and first text. */
   turnTiming?: TurnTiming;
@@ -1681,6 +1686,9 @@ export async function streamChatTurn(
             ...(persist.eventAtTurn
               ? { eventAtTurn: persist.eventAtTurn }
               : {}),
+            ...(persist.appMessageAtTurn
+              ? { appMessageAtTurn: persist.appMessageAtTurn }
+              : {}),
           };
         })(),
         ...(persist.expectedVersion !== undefined
@@ -1960,6 +1968,9 @@ export async function streamChatTurn(
       failureReporter,
       providerKey: orgRuntime.providerKey,
       modelId,
+      contextWindowTokens: prepare.modelDefinition.contextLength,
+      hostedMode: runtime.hostedMode,
+      isGuest: runtime.isGuest,
       ...(prepare.routingSelection?.source === "org"
         ? { modelSelection: { ...prepare.routingSelection, source: "org" as const }, modelSelectionOrigin: prepare.routingSelectionOrigin }
         : {}),
@@ -2083,6 +2094,9 @@ export async function streamChatTurn(
       ? { failureCapture: runtime.failureCapture }
       : {}),
     modelId: mcpjamModelId,
+    contextWindowTokens: prepare.modelDefinition.contextLength,
+    isGuest: runtime.isGuest,
+    hostedMode: runtime.hostedMode,
     provider: prepare.modelDefinition.provider,
     chatSessionId: hostedChatSessionId,
     ...(persist.hostId ? { hostId: persist.hostId } : {}),

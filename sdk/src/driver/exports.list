@@ -1232,6 +1232,7 @@
 .:toScoreRawOutcome	not-applicable undocumented
 .:toTaskLifecycleSnapshot	not-applicable undocumented
 .:toolCallMetadataOf	app-internal
+.:toolCallSpanFields	app-internal
 .:toolNamesFromPathKey	not-applicable undocumented
 .:toolTaskSeamOptionsFor	app-internal
 .:totalInputTokens	not-applicable undocumented
@@ -3318,6 +3319,7 @@ platform:RUN_LAUNCH_HEADERS	app-internal
 platform:SESSION_EXPORT_MAX_WAIT_SECONDS	app-internal
 platform:SHOW_SERVERS_DOCTOR_CONCURRENCY	not-applicable undocumented
 platform:SWARM_FUNDING_CHANGED_CODE	not-applicable undocumented
+platform:addSessionNoteOperation	app-internal
 platform:archiveEnvironmentOperation	not-applicable undocumented
 platform:archiveGoalOperation	app-internal
 platform:archiveJourneyOperation	not-applicable undocumented
@@ -3372,6 +3374,7 @@ platform:createProjectServerOperation	app-internal
 platform:createReviewerAttemptOperation	app-internal
 platform:createReviewerHandoffOperation	app-internal
 platform:createSecretOperation	app-internal
+platform:createSubmitClimbRoundOperation	app-internal
 platform:createSwarmOperation	app-internal
 platform:createTraceDestinationOperation	app-internal
 platform:createTunnelOperation	app-internal
@@ -3422,6 +3425,7 @@ platform:getCapabilitiesOperation	app-internal
 platform:getChatSessionOperation	app-internal
 platform:getChatSessionTraceOperation	app-internal
 platform:getClientOperation	app-internal
+platform:getClimbOperation	app-internal
 platform:getConformanceCheckOperation	app-internal
 platform:getConformanceReportOperation	app-internal
 platform:getConformanceRunOperation	app-internal
@@ -3468,6 +3472,7 @@ platform:getPublishingPackOperation	app-internal
 platform:getReadinessReportOperation	app-internal
 platform:getReadinessRunOperation	app-internal
 platform:getRegistryDirectoryServerOperation	app-internal
+platform:getReviewQueueOperation	app-internal
 platform:getReviewerAttemptOperation	app-internal
 platform:getScenarioOperation	not-applicable undocumented
 platform:getSecretOperation	app-internal
@@ -3510,6 +3515,7 @@ platform:launchSwarmRunKeyedInput	app-internal
 platform:launchSwarmRunOperation	app-internal
 platform:listChatSessionsOperation	app-internal
 platform:listClientsOperation	app-internal
+platform:listClimbsOperation	app-internal
 platform:listConformanceRunsOperation	app-internal
 platform:listDirectoryFlowsOperation	app-internal
 platform:listDirectorySubmissionEventsOperation	app-internal
@@ -3546,6 +3552,7 @@ platform:listReadinessRunsOperation	app-internal
 platform:listRegistryConnectionsOperation	app-internal
 platform:listRegistryDirectorySourcesOperation	app-internal
 platform:listRegistryServersOperation	app-internal
+platform:listReviewFindingsOperation	app-internal
 platform:listReviewerAttemptsOperation	app-internal
 platform:listScenariosOperation	not-applicable undocumented
 platform:listSecretsOperation	app-internal
@@ -3555,6 +3562,7 @@ platform:listServerResourcesOperation	app-internal
 platform:listServerRevisionsOperation	app-internal
 platform:listServerSkillsOperation	app-internal
 platform:listServerToolsOperation	app-internal
+platform:listSessionNotesOperation	app-internal
 platform:listStudiesOperation	app-internal
 platform:listStudyFindingsOperation	app-internal
 platform:listStudySessionsOperation	app-internal
@@ -3580,6 +3588,7 @@ platform:projectResolutionError	app-internal
 platform:promoteImageOperation	app-internal
 platform:proposeEvalCaseOperation	app-internal
 platform:proposeEvalDescriptionRewriteOperation	app-internal
+platform:proposeFindingsOperation	app-internal
 platform:publishScenarioOperation	not-applicable undocumented
 platform:publishStudyOperation	app-internal
 platform:publishingPackEditsSchema	app-internal
@@ -3591,6 +3600,7 @@ platform:rebindUserTestingScenarioOperation	not-applicable undocumented
 platform:recordDirectorySubmissionSnapshotOperation	app-internal
 platform:recordDirectorySubmissionStatusOperation	app-internal
 platform:refreshMockServerOperation	app-internal
+platform:removeSessionNoteOperation	app-internal
 platform:removeStudyMemberOperation	app-internal
 platform:removeUserTestingMemberOperation	not-applicable undocumented
 platform:renderServerWidgetOperation	app-internal
@@ -3636,12 +3646,15 @@ platform:setStudyGuestExecutionOperation	app-internal
 platform:setUserTestingGuestExecutionOperation	not-applicable undocumented
 platform:showServersOperation	app-internal
 platform:startClaudeReadinessRunOperation	app-internal
+platform:startClimbOperation	app-internal
 platform:startConformanceRunOperation	app-internal
 platform:startDirectorySubmissionRunOperation	app-internal
 platform:startEvalDescriptionExperimentOperation	app-internal
 platform:startMuseReadinessRunOperation	app-internal
 platform:startOpenAIReadinessRunOperation	app-internal
+platform:stopClimbOperation	app-internal
 platform:stopSwarmRunOperation	app-internal
+platform:submitClimbRoundOperation	app-internal
 platform:summarizeRecordedAppActionsOperation	app-internal
 platform:testExportDestinationOperation	app-internal
 platform:testTraceDestinationOperation	app-internal
@@ -3668,6 +3681,7 @@ platform:updateProjectServerOperation	app-internal
 platform:updatePublishingPackOperation	app-internal
 platform:updateSecretOperation	app-internal
 platform:updateServerAccountOperation	app-internal
+platform:updateSessionNoteOperation	app-internal
 platform:updateStudyOperation	app-internal
 platform:updateSwarmOperation	app-internal
 platform:updateTraceDestinationOperation	app-internal
@@ -3752,6 +3766,7 @@ predicates:predicateArraySchema	not-applicable legacy predicates; Python exposes
 predicates:predicateSchema	not-applicable legacy predicates; Python exposes evaluators
 predicates:predicateScopeSchema	not-applicable legacy predicates; Python exposes evaluators
 predicates:predicateUnion	not-applicable legacy predicates; Python exposes evaluators
+predicates:sanitizePredicate	not-applicable legacy predicates; Python exposes evaluators
 predicates:stripCheckPolicy	not-applicable legacy predicates; Python exposes evaluators
 predicates:validateAgainstSchema	not-applicable legacy predicates; Python exposes evaluators
 public-api:INTERNAL_TO_V1_CODE	app-internal

@@ -17,6 +17,18 @@ import type {
 
 export type { LaunchError, LaunchState };
 
+export interface SwarmMcpTraffic {
+  requestsPerMinute?: number;
+  backoff: boolean;
+}
+
+export interface SwarmMcpTrafficServer {
+  serverId: string;
+  serverName: string;
+  resumeAt: number;
+  paymentRequired: boolean;
+}
+
 /** One goal's progress through a launch. */
 export type LaunchGoalStatus = LaunchItemStatus;
 
@@ -45,6 +57,8 @@ export interface LaunchRecordView {
   finishedAt?: number;
   stopReason?: LaunchError;
   retryAfterAt?: number;
+  mcpTraffic?: SwarmMcpTraffic;
+  mcpTrafficServers?: SwarmMcpTrafficServer[];
   goals: LaunchRecordGoal[];
 }
 
@@ -57,6 +71,7 @@ export interface LaunchProblem {
     | "not_found"
     | "environment"
     | "model_policy"
+    | "mcp_traffic"
     | "bounds"
     | "empty";
   message: string;
@@ -87,6 +102,7 @@ export interface PlanSwarmLaunchResult {
   goals: PlannedGoal[];
   problems: LaunchProblem[];
   sessionTotal: number;
+  mcpTraffic?: SwarmMcpTraffic;
 }
 
 /** How the launch's conversations are funded, when the preview could say. */

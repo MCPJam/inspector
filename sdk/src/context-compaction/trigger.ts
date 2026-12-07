@@ -33,6 +33,7 @@ export function readContextCompactionSettings(
     enabled = true;
   } else if (
     enabledValue !== undefined &&
+    enabledValue !== "" &&
     enabledValue !== "0" &&
     enabledValue !== "false" &&
     enabledValue !== "off"
@@ -42,9 +43,9 @@ export function readContextCompactionSettings(
     );
   }
 
-  const thresholdValue = environment.MCPJAM_CONTEXT_COMPACTION_THRESHOLD;
+  const thresholdValue = environment.MCPJAM_CONTEXT_COMPACTION_THRESHOLD?.trim();
   const threshold =
-    thresholdValue === undefined
+    thresholdValue === undefined || thresholdValue === ""
       ? DEFAULT_CONTEXT_COMPACTION_THRESHOLD
       : Number(thresholdValue);
   if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 1) {

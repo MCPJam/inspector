@@ -202,6 +202,7 @@ import { admitEachLocalOrgAttempt } from "../utils/local-org-attempt-admission.j
 import {
   getCanonicalModelId,
   getModelById,
+  hostedProviderFromCanonicalId,
   type ModelDefinition,
   type ModelProvider,
 } from "@/shared/types";
@@ -2531,20 +2532,30 @@ function parseCustomProviderName(modelId: string): string | undefined {
   return providerName || undefined;
 }
 
-const buildModelDefinition = (test: EvalTestCase): ModelDefinition => {
+export const buildModelDefinition = (
+  test: Pick<EvalTestCase, "title" | "model" | "provider">,
+): ModelDefinition => {
   const supportedModel = getModelById(test.model);
-  if (
-    supportedModel &&
-    supportedModel.provider.toLowerCase() === test.provider.toLowerCase()
-  ) {
+  if (supportedModel?.provider.toLowerCase() === test.provider.toLowerCase()) {
     return supportedModel;
   }
 
   const provider = test.provider as ModelProvider;
+  const providerQualified =
+    test.model.includes("/") &&
+    hostedProviderFromCanonicalId(test.model) === provider.toLowerCase();
+  const contextModel = getModelById(
+    test.model.slice(test.model.indexOf("/") + 1),
+  );
   return {
     id: test.model,
     name: test.title || String(test.model),
     provider,
+    ...(providerQualified &&
+    contextModel?.contextLength !== undefined &&
+    getCanonicalModelId(String(contextModel.id), provider) === test.model
+      ? { contextLength: contextModel.contextLength }
+      : {}),
     ...(provider === "custom"
       ? { customProviderName: parseCustomProviderName(test.model) }
       : {}),
