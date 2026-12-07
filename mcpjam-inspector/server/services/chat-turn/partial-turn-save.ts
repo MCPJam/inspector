@@ -9,6 +9,7 @@ import type { Context } from "hono";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { logger } from "../../utils/logger.js";
 import { getRequestLogger } from "../../utils/request-logger.js";
+import { abortable } from "../sessionSimulation/target-discovery.js";
 import {
   PARTIAL_TURN_BUDGET_MS,
   persistPartialTurnToConvex,
@@ -166,22 +167,6 @@ function logFields(result: PartialTurnSaveOutcome) {
   }
 }
 
-/** `promise`'s value, or undefined once `deadline` (epoch ms) passes. */
-async function beforeDeadline<T>(
-  promise: Promise<T>,
-  deadline: number,
-): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const expired = new Promise<undefined>((resolve) => {
-    timer = setTimeout(resolve, Math.max(0, deadline - Date.now()));
-  });
-  try {
-    return await Promise.race([promise, expired]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Undefined when the turn has no conversation id to save under. The hook
  * ends within `PARTIAL_TURN_BUDGET_MS`, authorization included, because the
@@ -197,9 +182,9 @@ export function buildOnPartialTurn(
       const deadline = Date.now() + PARTIAL_TURN_BUDGET_MS;
       let authHeader = ctx.authHeader;
       if (ctx.getAuthorization) {
-        authHeader = await beforeDeadline(
+        authHeader = await abortable(
           ctx.getAuthorization(),
-          deadline,
+          AbortSignal.timeout(PARTIAL_TURN_BUDGET_MS),
         ).catch((error: unknown) => {
           logger.warn("Partial turn save authorization unavailable", {
             errorName: error instanceof Error ? error.name : typeof error,

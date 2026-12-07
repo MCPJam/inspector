@@ -30,7 +30,6 @@ describe("buildOnPartialTurn", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    vi.useFakeTimers();
     process.env.CONVEX_HTTP_URL = "https://convex.test";
     fetchMock = vi
       .fn()
@@ -39,27 +38,24 @@ describe("buildOnPartialTurn", () => {
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
     if (originalUrl === undefined) delete process.env.CONVEX_HTTP_URL;
     else process.env.CONVEX_HTTP_URL = originalUrl;
   });
 
-  it("gives up within its 3 seconds when authorization is still pending", async () => {
+  it("gives up within its 3 seconds when authorization is still pending", { timeout: 10_000 }, async () => {
     const hook = buildOnPartialTurn({
       chatSessionId: "cs-1",
       // Verification can wait up to 10 seconds; the save's bound includes it.
       getAuthorization: () => new Promise<string>(() => {}),
     })!;
-    let settled = false;
-    void hook(TRACE).then(() => {
-      settled = true;
-    });
+    const startedAt = Date.now();
 
-    await vi.advanceTimersByTimeAsync(3_000);
+    await hook(TRACE);
 
-    expect(settled).toBe(true);
+    // Real time: `AbortSignal.timeout` does not follow fake timers.
+    expect(Date.now() - startedAt).toBeLessThan(3_500);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledWith(
       "[partial-turn] trace save finished",
