@@ -5,7 +5,6 @@ import type {
   MCPClientCheckContext,
   MCPClientCheckDefinition,
 } from "./types.js";
-import { CHECK_ERAS } from "./types.js";
 import {
   blockedByDetails,
   stoppedAnsweringMessage,
@@ -13,9 +12,9 @@ import {
 import {
   blockedResult,
   couldNotRunResult,
-  eraSkipMessage,
   errorMessage,
   failedResult,
+  notApplicableMessage,
   notApplicableResult,
   timedOutResult,
   undeclaredCapabilityResult,
@@ -29,8 +28,9 @@ import {
 /**
  * Era gate for a client-backed check. Returns a `skipped` result (never
  * filtered out — the check still appears in the report) when the check does
- * not apply to the run's era per {@link CHECK_ERAS}, else `undefined` so the
- * check runs normally. Skipped checks never fail a run (the verdict is
+ * not apply to the run's era per `CHECK_ERAS`, or its rule starts at a later
+ * revision than the run's (see {@link notApplicableMessage}), else `undefined`
+ * so the check runs normally. Skipped checks never fail a run (the verdict is
  * `checks.every(c => c.status !== "failed")`).
  */
 export function eraGate(
@@ -38,10 +38,8 @@ export function eraGate(
   era: MCPCheckEra,
   protocolVersion: string | undefined
 ): MCPCheckResult | undefined {
-  if (CHECK_ERAS[check.id].includes(era)) {
-    return undefined;
-  }
-  return notApplicableResult(check, eraSkipMessage(era, protocolVersion));
+  const message = notApplicableMessage(check.id, era, protocolVersion);
+  return message === undefined ? undefined : notApplicableResult(check, message);
 }
 
 /** Timeouts in a row after which the remaining client checks are skipped. */
@@ -125,8 +123,15 @@ export async function runSelectedClientChecks(
     config.signal?.throwIfAborted();
     // Era gate first: an era-inapplicable check is a deterministic skip
     // that never runs `check.run`, so it neither observes nor affects
-    // the `connectionLost` sequencing below.
-    const eraSkip = eraGate(check, config.era, config.protocolVersion);
+    // the `connectionLost` sequencing below. An Auto run whose server
+    // negotiated a version MCPJam does not list (2024-11-05) has no
+    // `config.protocolVersion`, so gate on the negotiated one: a rule younger
+    // than it is not graded.
+    const eraSkip = eraGate(
+      check,
+      config.era,
+      config.protocolVersion ?? ctx.initializationInfo?.protocolVersion
+    );
     if (eraSkip) {
       results.push(eraSkip);
       continue;
