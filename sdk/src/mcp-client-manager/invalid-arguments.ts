@@ -19,7 +19,9 @@ const MAX_PATH_CHARS = 128;
  * argument value, so its work grows with schema nodes times argument values
  * (`uniqueItems` compares values in pairs, hence the cap on values alone).
  */
-const MAX_SCHEMA_NODES = 2_000;
+const MAX_SCHEMA_NODES = 5_000;
+/** One upper bound on anything the counts miss. */
+const MAX_SCHEMA_BYTES = 65_536;
 const MAX_ARGUMENT_VALUES = 2_000;
 const MAX_WORK = 200_000;
 const MAX_ARGUMENT_BYTES = 32_768;
@@ -87,30 +89,36 @@ const SCHEMA_MAP_KEYS = new Set([
 ]);
 
 /**
- * How many objects and arrays the schema holds, or `undefined` when it cannot
- * be checked in bounded time: a regex keyword (`pattern`, `patternProperties`,
- * `format`) in any subschema, since the engine runs regexes on the event loop
- * and a server-written one such as `^(a+)+$` can take seconds; a reference;
- * or more than `MAX_SCHEMA_NODES`. Instance data such as `const` or `default`
- * is not a subschema, and the keys of `properties` are names, so a `format`
- * key in either is not a keyword.
+ * How many values the schema holds, its instance data (`enum`, `const`,
+ * `default`, `examples`) included since the engine compares that data with
+ * each argument value, or `undefined` when it cannot be checked in bounded
+ * time: a regex keyword (`pattern`, `patternProperties`, `format`) in any
+ * subschema, since the engine runs regexes on the event loop and a
+ * server-written one such as `^(a+)+$` can take seconds; a reference; or more
+ * than `MAX_SCHEMA_NODES` values. Instance data is not a subschema, and the
+ * keys of `properties` are names, so a `format` key in either is not a
+ * keyword.
  */
 function schemaNodes(schema: Record<string, unknown>): number | undefined {
-  const pending: Array<{ node: unknown; names?: true }> = [{ node: schema }];
+  type Kind = "schema" | "names" | "data";
+  const pending: Array<{ node: unknown; kind: Kind }> = [
+    { node: schema, kind: "schema" },
+  ];
   let nodes = 0;
   while (pending.length > 0) {
-    const { node, names } = pending.pop()!;
-    if (!node || typeof node !== "object") continue;
+    const { node, kind } = pending.pop()!;
     if (++nodes > MAX_SCHEMA_NODES) return undefined;
-    if (Array.isArray(node)) {
-      pending.push(...node.map((part) => ({ node: part })));
+    if (!node || typeof node !== "object") continue;
+    // Array items and the values of a name map are subschemas; anything
+    // under instance data is more data.
+    if (kind !== "schema" || Array.isArray(node)) {
+      const inner: Kind = kind === "data" ? "data" : "schema";
+      for (const part of Object.values(node)) {
+        pending.push({ node: part, kind: inner });
+      }
       continue;
     }
     const record = node as Record<string, unknown>;
-    if (names) {
-      pending.push(...Object.values(record).map((part) => ({ node: part })));
-      continue;
-    }
     if (
       typeof record.pattern === "string" ||
       typeof record.format === "string" ||
@@ -120,12 +128,12 @@ function schemaNodes(schema: Record<string, unknown>): number | undefined {
       return undefined;
     }
     for (const [key, value] of Object.entries(record)) {
-      if (INSTANCE_DATA_KEYS.has(key)) continue;
-      pending.push(
-        SCHEMA_MAP_KEYS.has(key) && isRecord(value)
-          ? { node: value, names: true }
-          : { node: value }
-      );
+      const inner: Kind = INSTANCE_DATA_KEYS.has(key)
+        ? "data"
+        : SCHEMA_MAP_KEYS.has(key) && isRecord(value)
+          ? "names"
+          : "schema";
+      pending.push({ node: value, kind: inner });
     }
   }
   return nodes;
@@ -143,6 +151,10 @@ function argumentValues(args: Record<string, unknown>): number | undefined {
     }
   }
   return values;
+}
+
+function utf8Bytes(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
 }
 
 function withoutLinkId(
@@ -190,8 +202,8 @@ export function invalidArgumentPaths(
       nodes === undefined ||
       values === undefined ||
       nodes * values > MAX_WORK ||
-      new TextEncoder().encode(JSON.stringify(input.arguments)).length >
-        MAX_ARGUMENT_BYTES
+      utf8Bytes(input.arguments) > MAX_ARGUMENT_BYTES ||
+      utf8Bytes(input.inputSchema) > MAX_SCHEMA_BYTES
     ) {
       return undefined;
     }

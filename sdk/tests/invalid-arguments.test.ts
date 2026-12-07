@@ -243,6 +243,43 @@ describe("invalidArgumentPaths", () => {
     ).toBeUndefined();
   });
 
+  it("counts instance data toward the work budget", () => {
+    const list = Array.from({ length: 300 }, () => ({ a: 1 }));
+    const started = performance.now();
+    for (const items of [
+      { enum: Array.from({ length: 3_000 }, (_, i) => ({ a: { b: [i] } })) },
+      { const: Array.from({ length: 500 }, (_, i) => ({ a: i })) },
+      { default: { deep: Array.from({ length: 600 }, () => [1]) } },
+    ]) {
+      expect(
+        invalidArgumentPaths({
+          arguments: { list },
+          inputSchema: {
+            type: "object",
+            properties: { list: { type: "array", items } },
+          },
+        })
+      ).toBeUndefined();
+    }
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("skips a schema over 64 KiB of UTF-8", () => {
+    const inputSchema = {
+      ...schema,
+      description: "é".repeat(33_000),
+    };
+    expect(
+      invalidArgumentPaths({ arguments: { limit: 500 }, inputSchema })
+    ).toBeUndefined();
+    expect(
+      invalidArgumentPaths({
+        arguments: { limit: 500 },
+        inputSchema: { ...schema, description: "é".repeat(30_000) },
+      })
+    ).toEqual(["limit", "query"]);
+  });
+
   it("measures the argument cap in UTF-8 bytes", () => {
     const base = new TextEncoder().encode(
       JSON.stringify({ query: "", limit: 500 })
@@ -291,7 +328,7 @@ describe("invalidArgumentPaths", () => {
 
   it("skips a schema or arguments too large to check in bounded time", () => {
     const wide = Object.fromEntries(
-      Array.from({ length: 2_001 }, (_, i) => [`p${i}`, { type: "string" }])
+      Array.from({ length: 2_500 }, (_, i) => [`p${i}`, { type: "string" }])
     );
     expect(
       invalidArgumentPaths({
