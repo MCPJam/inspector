@@ -20,6 +20,7 @@ import {
   pollUntil,
   type PageDriver,
   type PageDriverErrorCode,
+  type PageScreenshot,
 } from "./page-driver.js";
 
 /** Sends one command; the caller supplies the session and its credentials. */
@@ -42,7 +43,14 @@ function failureCode(code: string | undefined): PageDriverErrorCode {
 
 export function createHostedPageDriver(
   send: BrowserCommandTransport,
-  options: { sites: readonly string[] },
+  options: {
+    sites: readonly string[];
+    /**
+     * The page's picture from the browser itself: the command API hands back
+     * an artifact's id, not its bytes.
+     */
+    screenshot?: () => Promise<PageScreenshot>;
+  },
 ): PageDriver {
   const run = async (command: BrowserAgentCommand): Promise<Executed> => {
     const result = await send(command);
@@ -126,6 +134,23 @@ export function createHostedPageDriver(
     async pageText() {
       const result = await run({ op: "observe", mode: "text" });
       return result.ok ? (result.page?.pageContent.text ?? "") : "";
+    },
+    ...(options.screenshot ? { screenshot: options.screenshot } : {}),
+    async pointer(action) {
+      const target =
+        "ref" in action.target
+          ? { ref: action.target.ref }
+          : { coordinates: [action.target.x, action.target.y] as [number, number] };
+      const result = await run({
+        op: "act",
+        verb: action.verb,
+        target,
+        ...(action.verb === "scroll" ? { value: String(action.deltaY) } : {}),
+        observeAfter: "none",
+      });
+      if (!result.ok) {
+        throw new PageDriverError("not_found", result.error?.message ?? `The ${action.verb} found nothing to act on.`);
+      }
     },
   };
 }

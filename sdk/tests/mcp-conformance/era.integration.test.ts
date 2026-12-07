@@ -204,10 +204,13 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
+      "prompt-audio-data-base64",
+      "prompt-audio-mime-type-valid",
       "prompt-embedded-resource-mime-type",
       "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-uri-valid",
       "prompt-image-data-base64",
+      "prompt-image-mime-type-valid",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
 
@@ -340,10 +343,13 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
+      "prompt-audio-data-base64",
+      "prompt-audio-mime-type-valid",
       "prompt-embedded-resource-mime-type",
       "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-uri-valid",
       "prompt-image-data-base64",
+      "prompt-image-mime-type-valid",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
     for (const id of LEGACY_ONLY) {
