@@ -115,25 +115,9 @@ function stepSpans(
     ...(step.provider ? { provider: step.provider } : {}),
   };
   const llmStartMs = step.llmStartMs ?? step.startMs;
+  // Its answer arrived: the fields are those of the call that finished.
   const llm = step.llm
-    ? {
-        status: "ok" as const,
-        startMs: llmStartMs,
-        endMs: step.llm.endMs,
-        ...(step.llm.finishReason
-          ? { finishReason: step.llm.finishReason }
-          : {}),
-        ...(step.llm.inputTokens !== undefined
-          ? { inputTokens: step.llm.inputTokens }
-          : {}),
-        ...(step.llm.outputTokens !== undefined
-          ? { outputTokens: step.llm.outputTokens }
-          : {}),
-        ...(step.llm.totalTokens !== undefined
-          ? { totalTokens: step.llm.totalTokens }
-          : {}),
-        ...(step.llm.cost ? { cost: step.llm.cost } : {}),
-      }
+    ? { status: "ok" as const, startMs: llmStartMs, ...step.llm }
     : {
         ...cutSpan(llmStartMs, atMs, failed),
         ...(failed ? {} : { finishReason: "interrupted" }),
