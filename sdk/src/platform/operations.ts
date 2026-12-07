@@ -5326,6 +5326,12 @@ const evalCaseInput = z.object({
     .passthrough()
     .optional()
     .describe("Per-case system prompt / temperature / tool-choice overrides."),
+  failOnToolError: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether a tool call that returns an error fails the case. On unless set to false; set false when the agent may recover from a tool error."
+    ),
   matchOptions: z
     .record(z.string(), z.any())
     .optional()
@@ -5642,6 +5648,12 @@ const caseFieldsShape = {
     .optional()
     .describe(
       "What the run decides when the model calls a tool that needs approval: a list of rules, the first whose fields fit decides. Each is {tool, action: approve|deny, server?, arguments? (partial match), times? (calls per iteration)}. A call no rule fits, or past a rule's times, is denied and marked as leaving the recording. On an update, replaces the list; pass null to clear it."
+    ),
+  failOnToolError: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether a tool call that returns an error fails the case. On unless set to false; set false when the agent may recover from a tool error."
     ),
 } as const;
 
