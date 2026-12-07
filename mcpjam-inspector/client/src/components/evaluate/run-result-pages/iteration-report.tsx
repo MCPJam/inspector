@@ -3,7 +3,7 @@ import type {
   EvalRunDecisionDiagnostic,
 } from "@mcpjam/sdk/contract";
 import { Button } from "@mcpjam/design-system/button";
-import { hostSnapshotFromStyle } from "@/lib/host-snapshot";
+import { runHostSnapshot } from "@/lib/host-snapshot";
 import type { IterationTab } from "@/lib/eval-route-types";
 import { runClientIdentity } from "../../evals/helpers";
 import type { EvalIteration, EvalSuiteRun } from "../../evals/types";
@@ -85,9 +85,13 @@ export function IterationReport({
     >
       <div className="flex min-h-0 flex-1 flex-col">
         <IterationDetails
-          hostSnapshot={hostSnapshotFromStyle(
-            runClientIdentity(target.run).hostStyle,
-          )}
+          hostSnapshot={runHostSnapshot({
+            hostStyle: runClientIdentity(target.run).hostStyle,
+            modelIds: [
+              target.run.client?.modelId,
+              iteration.testCaseSnapshot?.model,
+            ],
+          })}
           iteration={iteration}
           testCase={null}
           layoutMode="full"
