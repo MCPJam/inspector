@@ -62,7 +62,7 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
   },
   inputRequiredProbe: {
     label: "Tool that asks for input",
-    hint: "Called once. Pick one that asks the user for input before it finishes.",
+    hint: "Called once by each check that uses it, and again each time the server asks for a retry. Pick one that asks the user for input before it does anything.",
   },
   toolCallProbe: {
     label: "Tool to check output",
