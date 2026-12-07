@@ -218,6 +218,26 @@ describe("a web client eval turn", () => {
     expect(browser.handleEngineToolResult).not.toHaveBeenCalled();
   });
 
+  it("records the vendor's page after the reply as scripted screenshot steps, and a missing one as failed with why", async () => {
+    const browser = browserWithoutWidgets();
+    runAssistantTurnMock.mockImplementationOnce(
+      async (options: { messages: unknown[]; onWebTurnEvidence: (event: unknown) => void }) => {
+        options.onWebTurnEvidence({
+          turnId: "turn-1",
+          promptIndex: 0,
+          captures: [{ label: "The vendor's page after the reply", at: 7, screenshot: { mediaType: "image/jpeg", data: new Uint8Array([0xff, 0xd8]) } }],
+          unavailable: ["The vendor's page couldn't be captured after the reply."],
+        });
+        return { messages: options.messages, usage: {}, turnTrace: { spans: [] } };
+      },
+    );
+    await driveHostedEvalTurn(params({ harness: "claude-web", browser }));
+    expect(browser.browserInteractionSteps).toEqual([
+      expect.objectContaining({ source: "scripted", action: "screenshot", ok: true, toolCallId: "web-evidence:turn-1", stepIndex: 0, screenshotBase64: "/9g=" }),
+      expect.objectContaining({ source: "scripted", action: "screenshot", ok: false, stepIndex: 1, locatorLabel: "The vendor's page couldn't be captured after the reply." }),
+    ]);
+  });
+
   it("still renders for a harness that has no page of its own", async () => {
     const { browser } = await runTurn("claude-code");
     expect(browser.noteToolCallInput).toHaveBeenCalledTimes(1);

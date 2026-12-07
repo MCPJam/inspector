@@ -101,6 +101,7 @@ import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js
 import { harnessFailureEvidenceOf } from "../../utils/harness/harness-provider-error.js";
 import { WebClientRunError, webClientFailureEvidenceOf } from "../web-clients/web-client-harness-turn.js";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
+import { webTurnEvidenceSteps } from "./web-turn-evidence.js";
 
 type ToolCall = {
   toolName: string;
@@ -1117,6 +1118,8 @@ export async function driveHostedEvalTurn(
       // here as well as forwarded to the caller: this turn needs it to decide
       // whether to read evidence at all, and the caller needs it to decide how
       // the iteration is graded.
+      // A web client turn's pictures of the vendor's page join the steps.
+      onWebTurnEvidence: (event) => browser.browserInteractionSteps.push(...webTurnEvidenceSteps(event)),
       onHarnessEvidenceDecision: (decision) => {
         harnessEvidence = decision;
         params.onHarnessEvidenceDecision?.(decision);

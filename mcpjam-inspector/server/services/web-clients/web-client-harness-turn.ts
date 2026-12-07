@@ -248,6 +248,8 @@ export async function runWebClientHarnessTurn(
         : {}),
       environment,
       ...(options.abortSignal ? { signal: options.abortSignal } : {}),
+      // Only an eval asks for pictures of the vendor's page; the Playground never pays for them.
+      evidence: Boolean(options.evalIterationId && options.onWebTurnEvidence),
       onReply: (reply: WebTurnReply) => {
         stream.calls(withTurnCalls(reply.toolCalls, watch.calls()));
         stream.reply(reply.replyText);
@@ -308,6 +310,7 @@ export async function runWebClientHarnessTurn(
       stream.finish({ messages, spans: failedTrace.spans, calls, failed: true });
       throw new WebClientRunError(result.failure, message, result.stop, failedTrace);
     }
+    if (result.evidence) options.onWebTurnEvidence?.({ ...result.evidence, turnId: result.turnId, promptIndex });
     const adapter = getHarnessAdapter(runtimeId);
     const plan = resolveHarnessMcpPlan({
       dispatch: { mcpClient: "harness" },

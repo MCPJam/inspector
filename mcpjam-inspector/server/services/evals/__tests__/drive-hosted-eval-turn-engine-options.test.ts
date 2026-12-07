@@ -294,6 +294,7 @@ const COMMON = {
   onToolResult: expect.any(Function),
   onEngineError: expect.any(Function),
   onHarnessEvidenceDecision: expect.any(Function),
+  onWebTurnEvidence: expect.any(Function),
 };
 
 describe("hosted eval turn engine options", () => {
