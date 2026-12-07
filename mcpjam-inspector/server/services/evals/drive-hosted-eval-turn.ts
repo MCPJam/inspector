@@ -1,5 +1,6 @@
 import { guardEvalViewTools } from "./view-tool-policy.js";
 import { bindEvalModelToolApprovals, withEvalNativeModelApprovals } from "./model-tool-approvals";
+import { mergeHostedEvalSpans } from "./hosted-eval-spans";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
 import { createConvexEvidenceReadTransport } from "../../utils/harness/harness-evidence-reader.js";
 import { expandPersistedRequestPayloads } from "@/shared/live-chat-trace";
@@ -1176,7 +1177,8 @@ export async function driveHostedEvalTurn(
         }
       : span,
   );
-  const turnSpans = [...traceCtx.recordedSpans, ...engineSpans];
+  // Each call once: the engine's span stays, the driver's copy goes.
+  const turnSpans = mergeHostedEvalSpans(traceCtx.recordedSpans, engineSpans);
   // The turn's OWN messages: the engine returns the full transcript, and
   // reconciling against all of it would try to match this turn's evidence
   // to earlier turns' calls. ONE slice, consumed by the reconciler, the
