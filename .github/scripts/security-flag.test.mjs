@@ -4,6 +4,7 @@ import {
   flagFrom,
   issueBody,
   issueTitle,
+  routeFlag,
   triageIssueFor,
 } from "./security-flag.mjs";
 
@@ -113,4 +114,46 @@ test("a PR's triage issue is the oldest open one with its exact title", () => {
   assert.equal(triageIssueFor(issues, 9).number, 12);
   assert.equal(triageIssueFor(issues, 90).number, 30);
   assert.equal(triageIssueFor(issues, 7), undefined);
+});
+
+// Stands in for `gh`: lookups return `lookups` in order and the create opens #31.
+function scriptedGh(lookups, { failComment = false } = {}) {
+  const calls = [];
+  const run = (args) => {
+    calls.push(args[0] === "api" ? "lookup" : `${args[1]} ${args[2]}`);
+    if (args[0] === "api") return lookups.shift();
+    if (args[1] === "create") return "https://github.com/o/r/issues/31";
+    if (args[1] === "comment" && failComment) throw new Error("gh: HTTP 502");
+    return "";
+  };
+  return { run, calls };
+}
+
+// Both flags missed the lookup; #12 and #31 now exist for PR #9.
+const raced = () => [
+  "",
+  [12, 31]
+    .map((number) =>
+      JSON.stringify({ number, title: "Security flag on PR #9" }),
+    )
+    .join("\n"),
+];
+const flag = { pr: 9, url: "u", by: "b", how: "h" };
+
+test("a duplicate issue closes only after its flag moves to the earlier issue", () => {
+  const gh = scriptedGh(raced());
+  routeFlag("o/r", flag, gh.run);
+  assert.deepEqual(gh.calls, [
+    "lookup",
+    "create --repo",
+    "lookup",
+    "comment 12",
+    "close 31",
+  ]);
+});
+
+test("a failed move leaves the duplicate issue open", () => {
+  const gh = scriptedGh(raced(), { failComment: true });
+  assert.throws(() => routeFlag("o/r", flag, gh.run), /HTTP 502/);
+  assert.ok(!gh.calls.includes("close 31"));
 });

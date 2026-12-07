@@ -78,21 +78,22 @@ function gh(args) {
 }
 
 // --paginate reads every open triage issue, not only the first page.
-function openTriageIssues(repo) {
-  return gh([
+// The issues endpoint also lists pull requests; only issues are triage issues.
+function openTriageIssues(repo, run) {
+  return run([
     "api",
     "--paginate",
     `repos/${repo}/issues?labels=${TRIAGE_LABEL}&state=open&per_page=100`,
     "--jq",
-    ".[] | {number, title} | @json",
+    ".[] | select(.pull_request == null) | {number, title} | @json",
   ])
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
 }
 
-function addFlag(repo, issue, flag) {
-  gh([
+function addFlag(repo, issue, flag, run) {
+  run([
     "issue",
     "comment",
     String(issue),
@@ -111,12 +112,17 @@ function main() {
   );
   if (!flag) return;
 
-  const open = triageIssueFor(openTriageIssues(repo), flag.pr);
+  routeFlag(repo, flag);
+}
+
+/** Adds `flag` to its PR's triage issue, opening the issue if there is none. */
+export function routeFlag(repo, flag, run = gh) {
+  const open = triageIssueFor(openTriageIssues(repo, run), flag.pr);
   if (open) {
-    addFlag(repo, open.number, flag);
+    addFlag(repo, open.number, flag, run);
     return;
   }
-  const url = gh([
+  const url = run([
     "issue",
     "create",
     "--repo",
@@ -133,10 +139,10 @@ function main() {
   // Two flags on one PR can both miss the lookup and both create an issue.
   // The later issue closes and its flag moves to the earlier one.
   const created = Number(url.split("/").pop());
-  const first = triageIssueFor(openTriageIssues(repo), flag.pr);
+  const first = triageIssueFor(openTriageIssues(repo, run), flag.pr);
   if (first && first.number < created) {
-    addFlag(repo, first.number, flag);
-    gh([
+    addFlag(repo, first.number, flag, run);
+    run([
       "issue",
       "close",
       String(created),
