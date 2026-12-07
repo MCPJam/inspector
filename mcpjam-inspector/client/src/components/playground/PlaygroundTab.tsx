@@ -542,6 +542,8 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
         }}
         // Keep the render gate aligned with the host used for initialize.
         activeHost={effectiveHostConfig}
+        // The Playground draws a web client's Apps from the call's result.
+        webClientApps
         themeMode={themeMode}
         className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
       >

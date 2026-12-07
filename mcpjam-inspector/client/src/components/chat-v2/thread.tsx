@@ -3,6 +3,7 @@ import {
   useAppSessionReopenKey,
 } from "./thread/app-session-scope";
 import type { HarnessStartupPhase } from "@/shared/harness-startup";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 // Inspector transcript renderer for Playground, Evals, and session review
 // (Sessions, User Testing, Swarms, and share dialogs). Provider-free external
 // embedders use @mcpjam/chat-ui; shared adaptation and primitives live there.
@@ -65,7 +66,8 @@ interface ThreadProps {
   chatSessionId?: string;
   appSessionScopeId?: string;
   messages: UIMessage[];
-  sendFollowUpMessage: (text: string) => void;
+  /** `app` names the App when its `ui/message` sent the text. */
+  sendFollowUpMessage: (text: string, app?: AppMessageAtTurn) => void;
   model: ModelDefinition;
   isLoading: boolean;
   toolsMetadata: Record<string, Record<string, any>>;

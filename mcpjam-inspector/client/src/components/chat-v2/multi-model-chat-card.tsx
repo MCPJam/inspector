@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { StickToBottom } from "use-stick-to-bottom";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
 import type { UIMessage } from "ai";
@@ -144,8 +152,6 @@ export function MultiModelChatCard({
   // it reports itself running rather than rank them under the new broadcast.
   const [awaitingBroadcastStream, setAwaitingBroadcastStream] =
     useState(false);
-  const onSummaryChangeRef = useRef(onSummaryChange);
-  const onHasMessagesChangeRef = useRef(onHasMessagesChange);
   const lastAddColumnVersionRef = useRef(0);
   const lastCompareEnterVersionRef = useRef(0);
   const effectiveMcpToolResultImageRendering = useMemo(
@@ -278,20 +284,17 @@ export function MultiModelChatCard({
     ],
   );
 
-  useEffect(() => {
-    onSummaryChangeRef.current = onSummaryChange;
-  }, [onSummaryChange]);
+  const notifySummary = useEffectEvent(onSummaryChange);
+  const notifyHasMessages = useEffectEvent((id: string, hasMessages: boolean) =>
+    onHasMessagesChange?.(id, hasMessages),
+  );
 
   useEffect(() => {
-    onHasMessagesChangeRef.current = onHasMessagesChange;
-  }, [onHasMessagesChange]);
-
-  useEffect(() => {
-    onSummaryChangeRef.current(summary);
+    notifySummary(summary);
   }, [summary]);
 
   useEffect(() => {
-    onHasMessagesChangeRef.current?.(compareId, !isThreadEmpty);
+    notifyHasMessages(compareId, !isThreadEmpty);
   }, [compareId, isThreadEmpty]);
 
   useEffect(() => {
@@ -403,12 +406,13 @@ export function MultiModelChatCard({
   useCompareStopRequest(stopRequestId, stop);
 
   const handleSendFollowUp = useCallback(
-    (text: string) => {
+    (text: string, app?: AppMessageAtTurn) => {
       setBroadcastId(undefined);
       setAwaitingBroadcastStream(false);
       sendMessage({
         text,
         metadata: outgoingSenderMetadata,
+        ...(app ? { appMessageAtTurn: app } : {}),
         widgetModelContext: modelContextQueue,
       });
       setModelContextQueue([]);
@@ -463,6 +467,7 @@ export function MultiModelChatCard({
     >
       <ModelCompareCardHeader
         model={model}
+        metricsAreLatestTurn
         compareLabel={compareLabel}
         summary={summary}
         allSummaries={comparisonSummaries}

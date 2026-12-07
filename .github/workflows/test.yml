@@ -137,6 +137,15 @@ jobs:
           path: .ai-refusal-backend
           persist-credentials: false
           sparse-checkout: convex/lib
+      - name: Checkout pinned backend public form contract
+        uses: actions/checkout@v7
+        with:
+          repository: MCPJam/mcpjam-backend
+          ref: ea762fe3c4841d2f57df5f044faec640abccbb90
+          token: ${{ secrets.BACKEND_PREVIEW_DISPATCH_TOKEN }}
+          path: .public-form-backend
+          persist-credentials: false
+          sparse-checkout: convex/lib
       - name: Install contract checker dependencies
         run: npm ci --ignore-scripts --legacy-peer-deps
       - name: Compare authoring implementation and step fixtures
@@ -145,6 +154,14 @@ jobs:
           node scripts/check-authoring-mirror.mjs --backend .authoring-backend
       - name: Compare AI refusal vocabulary with backend
         run: node scripts/check-ai-refusal-parity.mjs --backend .ai-refusal-backend
+      - name: Compare native form checkpoints with backend
+        env:
+          MCPJAM_FORM_CONTRACT_BACKEND: ${{ github.workspace }}/.public-form-backend
+        run: |
+          npm run build -w @mcpjam/evaluators
+          npm run telemetry:catalogs -w @mcpjam/inspector
+          npm run bundle:codex-appserver-bridge -w @mcpjam/inspector
+          npm exec -w @mcpjam/inspector -- vitest run --project server utils/harness/codex-appserver/__tests__/host-tool-result-continuation.test.ts
 
   test:
     needs: scope
@@ -477,8 +494,8 @@ jobs:
         run: |
           python -m uv sync --frozen --python ${{ matrix.python }}
           python -m uv run --frozen python scripts/generate_sync.py --check
-          python -m uv run --frozen ruff check src tests scripts
-          python -m uv run --frozen ruff format --check src tests scripts
+          python -m uv run --frozen ruff check src tests scripts examples
+          python -m uv run --frozen ruff format --check src tests scripts examples
           python -m uv run --frozen pyright
           python -m uv run --frozen pytest
 

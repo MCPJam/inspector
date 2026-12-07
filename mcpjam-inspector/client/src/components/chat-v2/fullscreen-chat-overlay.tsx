@@ -297,8 +297,9 @@ function MessageBubble({
         )}
       >
         <div
+          data-ph-no-capture
           className={cn(
-            "rounded-2xl px-3 py-2 text-sm leading-6 whitespace-pre-wrap",
+            "ph-no-capture rounded-2xl px-3 py-2 text-sm leading-6 whitespace-pre-wrap",
             isUser
               ? "bg-primary text-primary-foreground"
               : "bg-muted text-foreground"

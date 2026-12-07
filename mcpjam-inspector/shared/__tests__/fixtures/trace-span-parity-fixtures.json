@@ -285,6 +285,114 @@
         "errorType": "-32602",
         "errorSource": "server"
       }
+    },
+    {
+      "label": "MCP tool span carrying the trace context MCPJam sent the server",
+      "value": {
+        "id": "tool-call_w",
+        "name": "echo_meta",
+        "category": "tool",
+        "startMs": 800,
+        "endMs": 900,
+        "status": "ok",
+        "toolCallId": "call_w",
+        "toolName": "echo_meta",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "traceparent": "00-0314779cfdca14a9f7277cd4e3c053b5-f6a66155ff235b33-01"
+      }
+    },
+    {
+      "label": "MCP tool span whose server asked a question during the call",
+      "value": {
+        "id": "tool-call_q",
+        "name": "confirm",
+        "category": "tool",
+        "startMs": 1000,
+        "endMs": 21000,
+        "status": "ok",
+        "toolCallId": "call_q",
+        "toolName": "confirm",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "userWaitMs": 18250,
+        "mcpRequestCount": 2
+      }
+    },
+    {
+      "label": "MCP tool span the server answered with a task",
+      "value": {
+        "id": "tool-call_t",
+        "name": "export_report",
+        "category": "tool",
+        "startMs": 1000,
+        "endMs": 1400,
+        "status": "ok",
+        "toolCallId": "call_t",
+        "toolName": "export_report",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "mcpRequestCount": 1,
+        "taskIdHash": "9f86d081884c7d65",
+        "taskStatus": "working"
+      }
+    },
+    {
+      "label": "MCP tool span whose call waited on a token refresh and succeeded",
+      "value": {
+        "id": "tool-call_r",
+        "name": "get_my_orders",
+        "category": "tool",
+        "startMs": 1000,
+        "endMs": 2400,
+        "status": "ok",
+        "toolCallId": "call_r",
+        "toolName": "get_my_orders",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "mcpRequestCount": 2,
+        "authRefresh": { "count": 1, "ms": 840 }
+      }
+    },
+    {
+      "label": "MCP tool span whose token refresh produced no token",
+      "value": {
+        "id": "tool-call_rf",
+        "name": "get_my_orders",
+        "category": "tool",
+        "startMs": 1000,
+        "endMs": 1300,
+        "status": "error",
+        "toolCallId": "call_rf",
+        "toolName": "get_my_orders",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "mcpRequestCount": 1,
+        "errorType": "401",
+        "errorSource": "transport",
+        "authChallenge": { "kind": "http_401", "status": 401 },
+        "authRefresh": { "count": 1, "ms": 120, "failed": true }
+      }
+    },
+    {
+      "label": "skill-tool span naming the skill and the MCP server that served it",
+      "value": {
+        "id": "span-skill-1",
+        "name": "readSkillFile",
+        "category": "tool",
+        "startMs": 900,
+        "endMs": 950,
+        "status": "ok",
+        "toolCallId": "toolu_01SKL",
+        "toolName": "readSkillFile",
+        "toolOrigin": "builtin",
+        "skill": {
+          "name": "good",
+          "uri": "skill://demo/good/SKILL.md",
+          "serverId": "server-1",
+          "resource": "skill://demo/good/references/notes.md"
+        }
+      }
     }
   ],
   "reject": [

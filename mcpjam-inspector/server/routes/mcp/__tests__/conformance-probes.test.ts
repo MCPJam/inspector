@@ -51,6 +51,41 @@ beforeEach(() => {
 });
 
 describe("POST /api/mcp/conformance/protocol probe tools", () => {
+  it("preserves special prompt argument keys through the SDK protocol run", async () => {
+    const promptArguments = JSON.parse(
+      '{"__proto__":"proto-value","$locale":"en-US","año":"hola"}',
+    );
+    const promptOverrides = {
+      "prompt-embedded-resource-uri-valid": {
+        promptName: " hello-prompt ",
+        arguments: promptArguments,
+      },
+    };
+    const res = await postProtocol({ promptOverrides });
+
+    expect(res.status).toBe(200);
+    expect(runProtocolConformanceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ promptOverrides }),
+    );
+    const forwardedArguments =
+      runProtocolConformanceMock.mock.calls[0]?.[0]?.promptOverrides?.[
+        "prompt-embedded-resource-uri-valid"
+      ]?.arguments;
+    expect(forwardedArguments).toEqual(promptArguments);
+    if (!forwardedArguments || typeof forwardedArguments !== "object") {
+      throw new Error("Expected prompt arguments to be an object");
+    }
+    expect(Object.keys(forwardedArguments)).toEqual([
+      "__proto__",
+      "$locale",
+      "año",
+    ]);
+    expect(
+      Object.getOwnPropertyDescriptor(forwardedArguments, "__proto__")?.value,
+    ).toBe("proto-value");
+    expect(Object.getPrototypeOf(forwardedArguments)).toBe(Object.prototype);
+  });
+
   it("forwards the named probe tools to the protocol run", async () => {
     const res = await postProtocol({
       logProbe: {
@@ -58,6 +93,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
         arguments: { count: 2 },
         level: "info",
       },
+      loggingCapabilityProbe: { toolName: "capability-logs" },
       inputRequiredProbe: { toolName: "ask-user" },
       toolCallProbe: { toolName: "weather" },
     });
@@ -71,6 +107,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
           arguments: { count: 2 },
           level: "info",
         },
+        loggingCapabilityProbe: { toolName: "capability-logs" },
         inputRequiredProbe: { toolName: "ask-user" },
         toolCallProbe: { toolName: "weather" },
       }),
@@ -104,6 +141,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
     await postProtocol({});
     const input = runProtocolConformanceMock.mock.calls[0]![0];
     expect(input.logProbe).toBeUndefined();
+    expect(input.loggingCapabilityProbe).toBeUndefined();
     expect(input.logLevelFilteringProbe).toBeUndefined();
     expect(input.inputRequiredProbe).toBeUndefined();
     expect(input.toolCallProbe).toBeUndefined();
@@ -188,6 +226,30 @@ describe("POST /api/mcp/conformance tasks and oauth advice picks", () => {
     expect(startOAuthConformanceMock.mock.calls[0]![0].readinessIds).toEqual(
       [],
     );
+  });
+
+  it("forwards the insufficient-scope tool and scope to the OAuth run", async () => {
+    const insufficientScopeProbe = {
+      toolName: "cancel_order",
+      scope: "orders:write",
+      arguments: { order_id: "ord_1" },
+    };
+    await post("oauth/start", {
+      callbackOrigin: "http://localhost:5173",
+      insufficientScopeProbe,
+    });
+    expect(
+      startOAuthConformanceMock.mock.calls[0]![0].insufficientScopeProbe,
+    ).toEqual(insufficientScopeProbe);
+  });
+
+  it("rejects an unknown field on the insufficient-scope probe", async () => {
+    const res = await post("oauth/start", {
+      callbackOrigin: "http://localhost:5173",
+      insufficientScopeProbe: { toolName: "cancel_order", extra: true },
+    });
+    expect(res.status).toBe(400);
+    expect(startOAuthConformanceMock).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -893,6 +893,7 @@ describe("MultiModelPlaygroundCard", () => {
     const streamingCard = (
       onSummaryChange: (summary: MultiModelCardSummary) => void,
       broadcast: ReturnType<typeof createCompareBroadcast> | null = null,
+      onHasMessagesChange?: (id: string, hasMessages: boolean) => void,
     ) => (
       <MultiModelPlaygroundCard
         compareId={String(model.id)}
@@ -918,8 +919,32 @@ describe("MultiModelPlaygroundCard", () => {
         effectiveThreadTheme="light"
         deviceType="desktop"
         onSummaryChange={onSummaryChange}
+        onHasMessagesChange={onHasMessagesChange}
       />
     );
+
+    it("uses the latest handlers only when the reported values change", () => {
+      mockUseChatSession.messages = [];
+      const firstSummary = vi.fn();
+      const firstFlag = vi.fn();
+      const nextSummary = vi.fn();
+      const nextFlag = vi.fn();
+      const { rerender } = render(streamingCard(firstSummary, null, firstFlag));
+
+      rerender(streamingCard(nextSummary, null, nextFlag));
+      expect(nextSummary).not.toHaveBeenCalled();
+      expect(nextFlag).not.toHaveBeenCalled();
+
+      mockUseChatSession.messages = [
+        { id: "u-1", role: "user", parts: [{ type: "text", text: "hi" }] },
+      ];
+      rerender(streamingCard(nextSummary, null, nextFlag));
+      expect(firstSummary).toHaveBeenCalledTimes(1);
+      expect(firstFlag).toHaveBeenCalledTimes(1);
+      expect(nextSummary).toHaveBeenCalledTimes(1);
+      expect(nextFlag).toHaveBeenCalledTimes(1);
+      expect(nextFlag).toHaveBeenCalledWith(String(model.id), true);
+    });
 
     // INSPECTOR-CLIENT-2HP: in compare mode the parent stores each lifted
     // summary with `setCompareSummaries`. Lifting once per token, per card,

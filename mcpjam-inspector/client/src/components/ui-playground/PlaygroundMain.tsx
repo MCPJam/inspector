@@ -1,5 +1,6 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
 import type { EventAtTurn } from "@/shared/event-at-turn";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
 import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
@@ -107,7 +108,7 @@ import {
 import { openChatDeepLink } from "@/components/host-workspace/chat-deep-links";
 import { ChatDeepLinkProvider } from "@/components/chat-v2/thread/chat-links";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
-import { ensureLocalHarnessReady } from "@/lib/local-harness-consent";
+import { ensureLocalHarnessReady, type LocalHarnessConsentExpectations } from "@/lib/local-harness-consent";
 import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
 import { resolveRestoredModel } from "@/lib/model-selection";
 import {
@@ -167,6 +168,7 @@ import {
   ElicitationRequestDialog,
   UrlElicitationRequiredDialog,
 } from "@/components/elicitation/ElicitationRequestDialog";
+import { PlaygroundLocalElicitation } from "./PlaygroundLocalElicitation";
 import { HostedMrtrHost } from "@/components/elicitation/HostedMrtrHost";
 import { MrtrElicitationHost } from "@/components/elicitation/MrtrElicitationHost";
 import {
@@ -180,6 +182,7 @@ import {
   AlertDialogTitle,
 } from "@mcpjam/design-system/alert-dialog";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
 import { ModelDefinition } from "@/shared/types";
@@ -222,6 +225,7 @@ import {
   useResumedThreadPersistence,
 } from "@/hooks/use-resumed-thread-persistence";
 import { Button } from "@mcpjam/design-system/button";
+import { UNKNOWN_TURN_NOTICE } from "@/hooks/use-harness-approval-stop";
 import {
   Tooltip,
   TooltipContent,
@@ -294,6 +298,7 @@ import {
 } from "@/lib/local-harness-scope";
 import { HOSTED_MODE } from "@/lib/config";
 import { usePlaygroundEnvironment } from "@/hooks/use-playground-environment";
+import { usePlaygroundLocalElicitationQueue } from "@/hooks/use-playground-local-elicitation";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { useProjectEnvironmentsVisible } from "@/hooks/useProjectEnvironmentsEnabled";
 import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
@@ -420,6 +425,7 @@ import {
 import { resolveRestorableServerNames } from "@/components/chat-v2/history/session-restore";
 import {
   getCachedChatHistoryDetail,
+  getLinkedChatHistoryDetail,
   prefetchChatHistorySession,
 } from "@/components/chat-v2/history/chat-history-prefetch";
 import {
@@ -992,6 +998,7 @@ export function PlaygroundMain({
   );
   const [comparisonServersRestored, setComparisonServersRestored] =
     useState(false);
+  const playgroundLocalElicitation = usePlaygroundLocalElicitationQueue();
   const {
     isAuthenticated: isConvexAuthenticated,
     isLoading: isConvexAuthLoading,
@@ -1336,6 +1343,9 @@ export function PlaygroundMain({
   });
   const localHarnessRequested =
     localHarnessInScope && localHarness.requestedTarget === "local-native";
+  const initialLocalHarnessSetup =
+    localHarness.availability?.setupAvailable === true &&
+    localHarness.availability.preferredVenue !== "local";
   const localHarnessResolveSendTarget = localHarness.resolveSendTarget;
   const localHarnessExecutionOption = useMemo(
     () => ({
@@ -1364,7 +1374,7 @@ export function PlaygroundMain({
   // would be six dialogs racing one approval, and a compare view would open
   // several at once.
   const [localHarnessDialog, setLocalHarnessDialog] = useState<{
-    trigger: "first_send" | "chip";
+    trigger: "first_send" | "chip" | "setup";
   } | null>(null);
   // Set after a COLD install finishes, so the composer can say what to do next
   // rather than leaving the user to guess whether anything happened.
@@ -1576,11 +1586,13 @@ export function PlaygroundMain({
     traceViewsSupported,
     isStreaming,
     disableForAuthentication,
+    stoppedTurnSendBlock,
     submitBlocked: baseSubmitBlocked,
     requireToolApproval,
     setRequireToolApproval,
     addToolApprovalResponse,
     isSessionBootstrapComplete,
+    recoverStoppedChat,
     loadChatSession,
     rewindToMessage,
     branchFromThread,
@@ -1599,6 +1611,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
     onMrtrRoundAnswered: (round, responses, origin) =>
       playgroundSession.recordQuestionRound(round, responses, origin),
@@ -3215,7 +3228,8 @@ export function PlaygroundMain({
    */
   const localHarnessBlocksSend =
     localHarnessRequested &&
-    (localHarness.phase === "installing" ||
+    (localHarness.availability?.status === "ownership-unprovable" ||
+      localHarness.phase === "installing" ||
       localHarness.phase === "authorizing" ||
       localHarness.phase === "unavailable");
   // Out of credits, a send on a locked MCPJam model could only be refused, so
@@ -4417,10 +4431,10 @@ export function PlaygroundMain({
       let restored = false;
 
       try {
-        const detail = await getCachedChatHistoryDetail({
-          chatSessionId: conversationId,
-          projectId: convexProjectId ?? undefined,
-        });
+        const detail = await getLinkedChatHistoryDetail(
+          { chatSessionId: conversationId, projectId: convexProjectId ?? undefined },
+          recoverStoppedChat,
+        );
 
         if (historySelectionRequestIdRef.current !== selectionRequestId) {
           return "failed";
@@ -4508,6 +4522,7 @@ export function PlaygroundMain({
       leaveThreadSend,
       loadHistorySession,
       openMultiModelSessionFromHistory,
+      recoverStoppedChat,
       restoreHistoryServerSelection,
     ],
   );
@@ -5145,15 +5160,10 @@ export function PlaygroundMain({
   }, [error, localHarnessRequested, localAutoApprove.request]);
 
   // Handle follow-up messages from widgets
-  // Refresh launch credentials without changing durable user authorization.
   const ensureLocalHarnessReadyForSend =
-    useCallback(async (setup = false): Promise<boolean> => {
-      // A send only needs readiness when this machine is the requested target.
-      // An explicit Set up does regardless: "requested" means a durable
-      // authorization already exists (`preferredVenue === "local"`), and setup
-      // is what creates it — so on a machine that never set this harness up,
-      // returning here made the button do nothing at all.
-      if (!setup && !localHarnessRequested) {
+    useCallback(async (action: "send" | "repair" | "setup" = "send", setupApproval?: { workspaceGrantId: string; expect: LocalHarnessConsentExpectations }): Promise<boolean> => {
+      if (action === "send" && localHarnessBlocksSend) return false;
+      if (action === "send" && !localHarnessRequested) {
         return !localHarnessSetupBlocksSend({
           inScope: localHarnessInScope,
           phase: localHarness.phase,
@@ -5161,7 +5171,7 @@ export function PlaygroundMain({
       }
       // A ready target sends without a readiness round trip (the turn's own
       // route re-checks it); only Off still confirms consent first.
-      if (!setup && localHarness.phase === "ready") {
+      if (action === "send" && localHarness.phase === "ready") {
         try {
           return await localAutoApprove.ensure();
         } catch (error) {
@@ -5174,6 +5184,8 @@ export function PlaygroundMain({
         }
       }
       if (!convexProjectId || localHarnessPreparingRef.current) return false;
+      const signal = action === "setup" ? localHarness.beginSetup() : undefined;
+      if (signal?.aborted) return false;
       localHarnessPreparingRef.current = true;
       setLocalHarnessPreparing(true);
       try {
@@ -5181,13 +5193,17 @@ export function PlaygroundMain({
         // has its own runtime, authorization and stored consent.
         await ensureLocalHarnessReady(
           convexProjectId,
-          setup,
-          undefined,
+          action === "setup",
+          signal,
           undefined,
           localHarness.harnessId ?? "claude-code",
+          setupApproval?.workspaceGrantId,
+          setupApproval?.expect,
         );
-        return await localAutoApprove.ensure();
+        if (signal?.aborted) return false;
+        return action !== "send" || await localAutoApprove.ensure();
       } catch (error) {
+        if (signal?.aborted) return false;
         toast.error(
           error instanceof Error
             ? error.message
@@ -5201,11 +5217,13 @@ export function PlaygroundMain({
     },
     [
       localHarnessRequested,
+      localHarnessBlocksSend,
       localHarnessInScope,
       convexProjectId,
       localHarness.phase,
       localHarness.harnessId,
       localHarness.harnessName,
+      localHarness.beginSetup,
       localAutoApprove.ensure,
     ],
   );
@@ -5286,7 +5304,13 @@ export function PlaygroundMain({
 
   const handleSendFollowUp = useCallback(
     // `eventAtTurn`: an MCP event turn's record of the event that started it.
-    (text: string, isCallerCurrent: () => boolean = () => true, eventAtTurn?: EventAtTurn) => {
+    // `appMessageAtTurn`: the App whose `ui/message` this text is.
+    (
+      text: string,
+      isCallerCurrent: () => boolean = () => true,
+      eventAtTurn?: EventAtTurn,
+      appMessageAtTurn?: AppMessageAtTurn,
+    ) => {
       return (async () => {
         // Same gate as the composer, and for the same reason: a widget-driven
         // follow-up on a reopened conversation would otherwise be the FIRST
@@ -5335,6 +5359,7 @@ export function PlaygroundMain({
           metadata: outgoingSenderMetadata,
           widgetModelContext: sentContext,
           ...(eventAtTurn ? { eventAtTurn } : {}),
+          ...(appMessageAtTurn ? { appMessageAtTurn } : {}),
           left: () => left() || !isCallerCurrent(),
           // The gates above can finish and this call can still await server
           // preparation. The thread and study block are read again at dispatch.
@@ -5371,6 +5396,13 @@ export function PlaygroundMain({
       sendOrBranch,
       outgoingSenderMetadata,
     ],
+  );
+  // What the transcript sends: typed text, or an App's `ui/message`, which
+  // names its App so the turn's trace can.
+  const handleThreadFollowUp = useCallback(
+    (text: string, app?: AppMessageAtTurn) =>
+      handleSendFollowUp(text, undefined, undefined, app),
+    [handleSendFollowUp],
   );
 
   usePublishEventAgent({
@@ -6645,6 +6677,13 @@ export function PlaygroundMain({
    * it rather than replacing it. Overwriting it would disable the visible Send
    * and hide the control that re-enables it.
    */
+  const openLocalHarnessSetup = () => {
+    if (initialLocalHarnessSetup) {
+      setLocalHarnessDialog({ trigger: "setup" });
+      return;
+    }
+    void ensureLocalHarnessReadyForSend("repair").then(() => localHarness.refresh());
+  };
   const localHarnessNotice =
     localHarnessInScope &&
     (localHarness.phase !== "unavailable" || localHarnessRequested) ? (
@@ -6654,16 +6693,8 @@ export function PlaygroundMain({
             ? { ...localHarness, phase: "authorizing" }
             : localHarness
         }
-        onRetry={() => {
-          void ensureLocalHarnessReadyForSend().then(() =>
-            localHarness.refresh(),
-          );
-        }}
-        onSetup={() => {
-          void ensureLocalHarnessReadyForSend(true).then(() =>
-            localHarness.refresh(),
-          );
-        }}
+        onRetry={openLocalHarnessSetup}
+        onSetup={openLocalHarnessSetup}
       />
     ) : null;
   const localHarnessReadyNotice =
@@ -6672,6 +6703,14 @@ export function PlaygroundMain({
         onDismiss={() => setLocalHarnessJustReady(false)}
       />
     ) : null;
+  const stoppedTurnNotice = stoppedTurnSendBlock ? (
+    <div role="status" className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm text-foreground">
+      <span>{stoppedTurnSendBlock}</span>
+      {stoppedTurnSendBlock === UNKNOWN_TURN_NOTICE && (
+        <Button variant="outline" size="sm" onClick={() => void handleNewChat()}>Start a new chat</Button>
+      )}
+    </div>
+  ) : null;
   const apiSessionNotice = apiSessionViewOnly ? (
     <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
       This conversation is driven by an agent. Continue it through the session
@@ -6695,6 +6734,7 @@ export function PlaygroundMain({
       : { model: selectedModel },
   );
   const composerNotice =
+    stoppedTurnNotice ||
     multiModelSessions.notice ||
     apiSessionNotice ||
     conversationTargetNotice ||
@@ -6703,6 +6743,7 @@ export function PlaygroundMain({
     clientInitNotice ||
     signInNotice ? (
       <div className="flex flex-col gap-2">
+        {stoppedTurnNotice}
         {multiModelSessions.notice}
         {apiSessionNotice}
         {conversationTargetNotice}
@@ -6722,7 +6763,7 @@ export function PlaygroundMain({
     localHarnessInScope && localHarness.phase !== "unavailable"
       ? {
           target: localHarness.requestedTarget,
-          phase: localHarness.phase,
+          phase: localHarnessPreparing ? "authorizing" : localHarness.phase,
           ...(localHarness.harnessName
             ? { harnessName: localHarness.harnessName }
             : {}),
@@ -6737,7 +6778,9 @@ export function PlaygroundMain({
             localHarness.select(target);
             track("local_harness_target_selected", { target });
           },
-          onOpenDetails: () => setLocalHarnessDialog({ trigger: "chip" }),
+          onOpenDetails: () => setLocalHarnessDialog({
+            trigger: initialLocalHarnessSetup ? "setup" : "chip",
+          }),
         }
       : undefined;
 
@@ -7060,7 +7103,7 @@ export function PlaygroundMain({
   // docked footer as a conversation.
   const threadLayoutEmpty = isThreadEmpty && !showsInlineApp && !tester;
   const showPinnedConversationTargetNotice =
-    !!(apiSessionNotice || conversationTargetNotice) &&
+    !!(stoppedTurnNotice || apiSessionNotice || conversationTargetNotice) &&
     isWidgetFullTakeover &&
     !showLiveTraceDiagnostics &&
     !(threadLayoutEmpty && showSingleModelEmptyStateComposer);
@@ -7101,6 +7144,7 @@ export function PlaygroundMain({
               className="pointer-events-auto absolute inset-x-0 top-0 z-30 px-2 pt-2"
             >
               <div className="rounded-md bg-background/95 shadow-lg backdrop-blur-md">
+                {stoppedTurnNotice}
                 {apiSessionNotice || conversationTargetNotice}
               </div>
             </div>
@@ -7288,7 +7332,7 @@ export function PlaygroundMain({
                     harnessStartupPhase={harnessStartupPhase}
                     chatSessionId={chatSessionId}
                     messages={messages}
-                    sendFollowUpMessage={handleSendFollowUp}
+                    sendFollowUpMessage={handleThreadFollowUp}
                     model={selectedModel}
                     isLoading={isStreaming}
                     toolsMetadata={toolsMetadata}
@@ -7545,11 +7589,28 @@ export function PlaygroundMain({
           }}
           controller={localHarness}
           scopeKey={localHarnessScopeKey}
-          trigger={localHarnessDialog.trigger}
+          trigger={localHarnessDialog.trigger === "setup" ? "chip" : localHarnessDialog.trigger}
+          onSetup={localHarnessDialog.trigger === "setup" ? (workspaceGrantId, expect) => {
+            void ensureLocalHarnessReadyForSend("setup", { workspaceGrantId, expect }).then((ready) => {
+              if (ready) {
+                track("local_harness_consent_granted", {
+                  trigger: "chip",
+                  cold: localHarness.runtimeStatus?.state !== "ready",
+                });
+              }
+              localHarness.refresh();
+            });
+          } : undefined}
           {...(window.electronAPI?.localHarness?.pickWorkspace
             ? {
-                onPickWorkspace: () =>
-                  window.electronAPI!.localHarness!.pickWorkspace(),
+                onPickWorkspace: async () => {
+                  const authorization = await getApiAuthorizationHeader();
+                  if (!authorization) throw new Error("Sign in to choose a folder for this client");
+                  return window.electronAPI!.localHarness!.pickWorkspace(
+                    authorization,
+                    localHarness.harnessId ?? "claude-code",
+                  );
+                },
               }
             : {})}
           onAuthorized={() => {
@@ -7993,6 +8054,7 @@ export function PlaygroundMain({
                           compareEnterVersion={1}
                           compareEnterMessages={compareTranscriptsRef.current[clientTranscriptKey(column.compareId)] ?? []}
                           onTranscriptSync={handleClientTranscriptSync}
+                          onLocalElicitationEvent={playgroundLocalElicitation.handleEvent}
                           onTurnSettled={handleCompareTurnSettled}
                           showSenderAvatars={showSenderAvatars}
                           resolveSenderAvatar={resolveSenderAvatar}
@@ -8137,6 +8199,7 @@ export function PlaygroundMain({
                               compareAddColumnSeeds[compareId] ?? null
                             }
                             onTranscriptSync={handleMultiModelTranscriptSync}
+                            onLocalElicitationEvent={playgroundLocalElicitation.handleEvent}
                             onTurnSettled={handleCompareTurnSettled}
                             // Model-mode does NOT pass `hostSnapshot`. The
                             // card falls back to tab-root provider values
@@ -8197,7 +8260,7 @@ export function PlaygroundMain({
                           onRevealNavigateToChat={() =>
                             setTraceViewMode("chat")
                           }
-                          sendFollowUpMessage={handleSendFollowUp}
+                          sendFollowUpMessage={handleThreadFollowUp}
                           displayMode={displayMode}
                           onDisplayModeChange={handleDisplayModeChange}
                           onFullscreenChange={setIsWidgetFullscreen}
@@ -8339,6 +8402,11 @@ export function PlaygroundMain({
           kind: "answer", request, action: answer.action, content: answer.content,
         }))}
         loading={elicitationResponding}
+      />
+      <PlaygroundLocalElicitation
+        key={playgroundLocalElicitation.requests[0]?.requestId ?? "no-local-elicitation"}
+        requests={playgroundLocalElicitation.requests}
+        respond={playgroundLocalElicitation.respond}
       />
       <UrlElicitationRequiredDialog
         key={urlElicitationRequired[0]?.toolCallId ?? "no-url-required"}

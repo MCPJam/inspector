@@ -38,8 +38,19 @@ const FIELD_KEYS = [
   "authChallenge",
 ];
 
+const SUMMARY_KEYS = [
+  "userWaitMs",
+  "mcpRequestCount",
+  "taskIdHash",
+  "taskStatus",
+];
+
 /** An MCP tool as the manager hands it out, answering with `run`. */
-function mcpTool(run: () => unknown, codes: number[] = []) {
+function mcpTool(
+  run: () => unknown,
+  codes: number[] = [],
+  summary?: McpCallFacts["summary"],
+) {
   return {
     inputSchema: {},
     _serverId: "orders",
@@ -51,9 +62,27 @@ function mcpTool(run: () => unknown, codes: number[] = []) {
         toolRequestSent: true,
         toolResultArrived: false,
       },
+      ...(summary ? { summary } : {}),
     }),
     execute: vi.fn(async () => run()),
   };
+}
+
+/** A call the manager metered: two requests, a 40 ms wait and a task. */
+function meteredTool(run: () => unknown) {
+  return mcpTool(
+    async () => {
+      // Longer than the wait, so the span can hold it.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return run();
+    },
+    [],
+    {
+      requestCount: 2,
+      userWaitMs: 40,
+      task: { id: "task-7", status: "working" },
+    },
+  );
 }
 
 type Engine = "eval" | "hosted";
@@ -161,7 +190,54 @@ describe.each(ENGINES)("tool span fields on the %s engine", (engine) => {
   it("gives a tool that is not an MCP call no fields", async () => {
     const native = { inputSchema: {}, execute: async () => ({ isError: true }) };
     const { tool } = await traced(engine, native, { name: "web_search" });
-    for (const key of FIELD_KEYS) expect(tool).not.toHaveProperty(key);
+    for (const key of [...FIELD_KEYS, ...SUMMARY_KEYS]) {
+      expect(tool).not.toHaveProperty(key);
+    }
+  });
+
+  it("puts the call's summary on the tool span, not on its error span", async () => {
+    const { tool, error } = await traced(
+      engine,
+      meteredTool(() => ({ isError: true, content: [] })),
+    );
+    expect(tool).toMatchObject({
+      status: "error",
+      mcpRequestCount: 2,
+      userWaitMs: 40,
+      taskStatus: "working",
+    });
+    expect(tool?.taskIdHash).toMatch(/^[0-9a-f]{16}$/);
+    expect(JSON.stringify(tool)).not.toContain("task-7");
+    for (const key of SUMMARY_KEYS) expect(error).not.toHaveProperty(key);
+  });
+
+  it("keeps the count and task but no wait after a hosted pause (K10)", async () => {
+    const { tool } = await traced(
+      engine,
+      meteredTool(() => {
+        throw new MrtrSuspendedSignal("cont-1", 1);
+      }),
+    );
+    expect(tool).toMatchObject({ mcpRequestCount: 2, taskStatus: "working" });
+    expect(tool).not.toHaveProperty("userWaitMs");
+  });
+
+  it("keeps the wait so far on a call stopped with its question open", async () => {
+    const stop = new AbortController();
+    stop.abort();
+    const { tool } = await traced(
+      engine,
+      meteredTool(() => {
+        throw new DOMException("Stopped", "AbortError");
+      }),
+      { abortSignal: stop.signal },
+    );
+    expect(tool).toMatchObject({
+      status: "error",
+      errorType: "cancelled",
+      mcpRequestCount: 2,
+      userWaitMs: 40,
+    });
   });
 
   it("still writes the span when a field source throws", async () => {
@@ -316,6 +392,21 @@ describe("stored and hydrated spans", () => {
     };
     const hydrated = evalTraceSpanZ.parse(span);
     for (const key of FIELD_KEYS) expect(hydrated).not.toHaveProperty(key);
+  });
+
+  it("hydration keeps none of the call summary's four keys", () => {
+    const hydrated = evalTraceSpanZ.parse({
+      id: "tool-c1",
+      name: "confirm",
+      category: "tool",
+      startMs: 0,
+      endMs: 20_000,
+      userWaitMs: 18_250,
+      mcpRequestCount: 2,
+      taskIdHash: "9f86d081884c7d65",
+      taskStatus: "working",
+    });
+    for (const key of SUMMARY_KEYS) expect(hydrated).not.toHaveProperty(key);
   });
 });
 

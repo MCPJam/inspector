@@ -14,6 +14,7 @@ import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
  * adapter is a COMPILE error.
  */
 import type { ForwardingRuntimeContract } from "./forwarding/runtime-contract.js";
+import type { HarnessMcpPlan } from "./harness-mcp-plan.js";
 import {
   CLAUDE_CODE_NATIVE_CLIENT,
   CODEX_NATIVE_CLIENT,
@@ -362,6 +363,8 @@ type HarnessRuntimeAdapterBase = {
   liveApprovalRuntime?: boolean;
   /** Pin qualified for a customer API decision after replacing the Inspector worker. */
   durableApiApprovalVersion?: string;
+  /** Pin qualified to deliver a saved host-tool result to the retained native call after replacing the Inspector worker. */
+  durableManagedToolResultVersion?: string;
   /**
    * The adapter applies `HarnessCreateArgs.sandboxPolicy` to its runtime. An
    * adapter without this flag cannot contain an unattended local turn, so the
@@ -520,6 +523,9 @@ type HarnessRuntimeAdapterBase = {
  *  are delivered outside the VM, see `buildBrokerDummyAuth`; an
  *  external-account harness gets its customer credential in `auth` instead.) */
 export type HarnessCreateArgs = {
+  /** The bridge remains attached across Eval prompts. Its first launch selects
+   * strict session matching; a cold follow-up also pins the saved native id. */
+  openCodeEval?: { resumeSessionId?: string };
   /** HOME returned by the current successful warm sandbox probe. */
   sandboxHomeDir?: string;
   startupTimeoutMs?: number;
@@ -1073,6 +1079,7 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
 const codexAdapter: HarnessRuntimeAdapter = {
   id: "codex",
   durableApiApprovalVersion: "0.163.0",
+  durableManagedToolResultVersion: "0.163.0",
   hostedWarmAgent: "refresh",
   promptImageInput: true,
   // Folded into the runtime fingerprint, so a lane saved under the retired
@@ -1214,6 +1221,9 @@ const cursorAdapter: HarnessRuntimeAdapter = {
   // then resumes on the host's decision — the same pause/resume contract Claude
   // Code offers. Verified on a live cursor-agent during the harness spike.
   supportsNativeToolApproval: true,
+  // Keep the original ACP permission request and loopback MCP routing alive
+  // while a local approval is pending. A new listener has a different config.
+  liveApprovalRuntime: true,
   // "allow-reads" for the same reason as Claude Code, though by a different
   // mechanism. The bridge's `shouldAutoApprove(permissionMode, kind)` lets a
   // call through when the mode is "allow-all", when the ACP tool KIND is one of
@@ -1261,10 +1271,12 @@ const cursorAdapter: HarnessRuntimeAdapter = {
   // The ACP wrapper carries a static builtin catalog (31 tools), so the generic
   // `/v1/harness/:id/builtin-tools` route works with no per-harness edits.
   listBuiltinTools: memoizedBuiltinTools(() => createCursor()),
-  // Auto delegates to the account default; explicit catalog IDs stay explicit.
-  toNativeModel: (modelId) => isRuntimeAccountModel(modelId)
-    ? modelId === "cursor/auto" ? "default" : modelId.slice("cursor/".length)
-    : undefined,
+  // With no model override the ACP bridge uses Cursor's negotiated default.
+  // Explicit catalog IDs still go through session/set_config_option.
+  toNativeModel: (modelId) =>
+    isRuntimeAccountModel(modelId) && modelId !== "cursor/auto"
+      ? modelId.slice("cursor/".length)
+      : undefined,
   // Namespace compatibility is checked here; current account membership is
   // rechecked by the backend before installing the runtime login.
   pinnedRuntimeVersion: harnessPinnedVersion("cursor"),
@@ -1360,6 +1372,7 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
 const opencodeAdapter: HarnessRuntimeAdapter = {
   id: "opencode",
   durableApiApprovalVersion: "1.18.34",
+  durableManagedToolResultVersion: "1.18.34",
   // No `hostedWarmAgent`: its bridge keeps the OpenCode server it started
   // until `openCodeConfig` changes, so an agent kept between messages would
   // answer with the previous message's tools and MCP servers.
@@ -1388,8 +1401,9 @@ const opencodeAdapter: HarnessRuntimeAdapter = {
   parseToolName: parseHarnessToolName,
   runtimeVersionCommand: () =>
     '"$HOME/.ai-sdk-harness/.harness-bootstrap/opencode/node_modules/.bin/opencode" --version',
-  createHarness({ modelId, auth, upstream, startupTimeoutMs }) {
+  createHarness({ modelId, auth, upstream, startupTimeoutMs, openCodeEval }) {
     return createOpenCodeHarness({
+      openCodeEval,
       modelId,
       auth,
       upstream,
@@ -1431,6 +1445,15 @@ export function getHarnessAdapter(id: string): HarnessRuntimeAdapter {
 export function supportsDurableApiApprovals(adapter: HarnessRuntimeAdapter): boolean {
   return adapter.durableApiApprovalVersion !== undefined &&
     adapter.durableApiApprovalVersion === adapter.pinnedRuntimeVersion;
+}
+
+export function supportsDurableManagedToolResults(
+  adapter: HarnessRuntimeAdapter,
+  delivery: HarnessMcpPlan["delivery"],
+): boolean {
+  return delivery === "host-tools" &&
+    adapter.durableManagedToolResultVersion !== undefined &&
+    adapter.durableManagedToolResultVersion === adapter.pinnedRuntimeVersion;
 }
 
 /** The registered harness ids (for parity assertions against the SDK list). */

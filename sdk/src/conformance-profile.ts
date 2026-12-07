@@ -118,21 +118,38 @@ export interface ConformanceProfile {
  * v2026-11-28.1 retires the session ID check into SHOULD advice.
  * v2026-11-29.1 moves subscription graceful close to SHOULD advice.
  * v2026-11-30.1 removes the localhost Origin acceptance check.
+ * v2026-12-03.1 adds the logging capability declaration check.
+ * v2026-12-03.2 adds the S007 declared list answered check.
+ * v2026-12-04.1 adds the S041 known result types check.
+ * v2026-12-04.2 adds the embedded prompt resource URI check.
+ * v2026-12-04.3 adds the embedded prompt resource MIME type check.
+ * v2026-12-04.4 adds the embedded prompt resource text-or-blob check.
+ * v2026-12-06.1 adds the RFC 3986 resource URI scheme check.
+ * v2026-12-06.2 adds the listed resource URI check.
+ * v2026-12-06.3 adds the S132 input request kinds check.
+ * v2026-12-06.4 adds the Audit-29 prompt image Base64 check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-11-30.1",
+  version: "2026-12-06.4",
   scored: [
     "server-initialize",
     "ping",
     "logging-set-level",
+    "logging-capability-declared",
     "completion-complete",
     "capabilities-consistent",
     "tools-list",
     "tools-input-schemas-valid",
     "tools-x-mcp-header-declarations-valid",
     "prompts-list",
+    "prompt-embedded-resource-uri-valid",
+    "prompt-embedded-resource-mime-type",
+    "prompt-embedded-resource-text-or-blob",
+    "prompt-image-data-base64",
     "resources-list",
+    "resource-uri-valid",
+    "resource-custom-uri-scheme-rfc3986",
     "protocol-invalid-method-error",
     "localhost-host-rebinding-rejected",
     "server-sse-polling-session",
@@ -143,13 +160,16 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "post-response-content-type",
     "modern-client-handshake",
     "modern-server-discover",
+    "modern-declared-list-answered",
     "modern-result-type-present",
+    "modern-result-type-known",
     "modern-cacheable-result-hints",
     "modern-protocol-version-header-mismatch",
     "modern-method-header-mismatch",
     "modern-name-header-mismatch",
     "modern-unsupported-version-error",
     "modern-undeclared-capability-error",
+    "modern-input-requests-known-kinds",
     "modern-removed-methods-not-found",
     "modern-resource-not-found-invalid-params",
     "modern-logs-require-log-level",

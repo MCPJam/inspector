@@ -441,7 +441,7 @@ function prepareAuthorizationCodeRequest(
   });
 }
 
-async function executeTokenRequest(
+export async function executeTokenRequest(
   authorizationServerUrl: string | URL,
   {
     metadata,
