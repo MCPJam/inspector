@@ -47,6 +47,7 @@ export {
   TASK_ANSWERS_CHECK,
   logLevelOverrideApplies,
   probeInputStatus,
+  promptSelectionInputStatus,
   probeKeyFor,
   probesAfterRun,
   probesApply,

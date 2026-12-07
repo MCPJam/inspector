@@ -5,6 +5,7 @@ import {
   type EvalMatchOptions,
 } from "@mcpjam/sdk/matchers";
 import { isSkillToolName } from "@/shared/eval-matching";
+import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 
 export type ToolCallComparisonOptions = EvalMatchOptions & {
@@ -243,7 +244,26 @@ export function resolveToolCallPayloads({
       typeof result.toolCallId !== "string" ||
       !excludedIds.has(result.toolCallId),
   );
-  const rows = compareCalls(expected, actual, comparisonOptions, traceSpans);
+  // The saved call list omits grading-only metadata. Recover it from the trace.
+  const inexactCallIds = new Set(
+    comparisonOptions
+      ? extractToolCallsFromConversation({ messages: traceMessages }).flatMap(
+          ({ toolCallId, inexactArguments }) =>
+            toolCallId && inexactArguments ? [toolCallId] : [],
+        )
+      : [],
+  );
+  const gradedActual = actual.map((call) =>
+    call.toolCallId && inexactCallIds.has(call.toolCallId)
+      ? { ...call, inexactArguments: true }
+      : call,
+  );
+  const rows = compareCalls(
+    expected,
+    gradedActual,
+    comparisonOptions,
+    traceSpans,
+  );
   const resultsHaveIds = traceResults.some(
     (result) => typeof result.toolCallId === "string",
   );

@@ -23,6 +23,41 @@ vi.mock("@/components/ui/json-editor", () => ({
 }));
 
 describe("ToolCallsPayloadInspector", () => {
+  it("does not report incomplete web-client arguments as a mismatch", () => {
+    const argumentsCopy = { _truncated: true };
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "read", arguments: { path: "notes" } }]}
+        actual={[
+          { toolName: "read", toolCallId: "call-1", arguments: argumentsCopy },
+        ]}
+        traceMessages={[
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolName: "read",
+                toolCallId: "call-1",
+                input: argumentsCopy,
+                providerOptions: { mcpjam: { inexactArguments: true } },
+              },
+            ],
+          },
+        ]}
+        comparisonOptions={{ argumentMatching: "exact" }}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "1 read" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /2 read Expected call was not recorded/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Observed arguments" }),
+    ).toHaveTextContent(JSON.stringify(argumentsCopy));
+  });
+
   it("joins duplicate-name outputs by stored call identity", () => {
     render(
       <ToolCallsPayloadInspector
