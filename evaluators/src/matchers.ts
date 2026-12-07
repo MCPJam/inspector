@@ -532,6 +532,11 @@ export type ToolCallPairing = {
    * `expectedToActual`.
    */
   argumentMismatchExpected: number[];
+  /**
+   * Unverified expected index → actual index, for evidence display.
+   * These calls had incomplete arguments and remain unpaired for grading.
+   */
+  unverifiedArgumentPairs: Map<number, number>;
 };
 
 /**
@@ -563,6 +568,7 @@ export function pairToolCalls(
   const matchedExpectedIndices = new Set<number>(expectedToActual.keys());
   const matchedActualIndices = new Set<number>(expectedToActual.values());
   const argumentMismatchExpected: number[] = [];
+  const unverifiedArgumentPairs = new Map<number, number>();
 
   // Pass 2: for any still-unpaired expected, scan unconsumed actuals for
   // a same-name pairing and report it as an argument mismatch. This keeps
@@ -592,12 +598,15 @@ export function pairToolCalls(
       );
     }
 
+    let unverifiedActualIndex: number | undefined;
     for (let ai = scanStart; ai < scanEnd; ai++) {
       if (matchedActualIndices.has(ai)) continue;
       const act = actual[ai];
       if (act.toolName !== exp.toolName) continue;
-      // Arguments nobody read whole are no evidence of wrong ones.
-      if (act.inexactArguments === true) continue;
+      if (act.inexactArguments === true) {
+        unverifiedActualIndex ??= ai;
+        continue;
+      }
 
       matchedExpectedIndices.add(ei);
       matchedActualIndices.add(ai);
@@ -613,9 +622,15 @@ export function pairToolCalls(
       }
       break;
     }
+    // Prefer complete arguments for diagnostics. Reserve an incomplete call
+    // only for display so it cannot appear against two expectations.
+    if (unverifiedActualIndex !== undefined && !expectedToActual.has(ei)) {
+      unverifiedArgumentPairs.set(ei, unverifiedActualIndex);
+      matchedActualIndices.add(unverifiedActualIndex);
+    }
   }
 
-  return { expectedToActual, argumentMismatchExpected };
+  return { expectedToActual, argumentMismatchExpected, unverifiedArgumentPairs };
 }
 
 /**

@@ -208,6 +208,8 @@ function callIssue(call: ToolCallPayloadItem) {
   switch (call.comparison) {
     case "argument-mismatch":
       return "Arguments didn’t match the expectation.";
+    case "arguments-unverified":
+      return "Couldn’t verify the expected arguments because the recording is incomplete.";
     case "missing":
       return "Expected call was not recorded.";
     case "unexpected":

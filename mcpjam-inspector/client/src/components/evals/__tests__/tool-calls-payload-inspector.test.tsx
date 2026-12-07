@@ -23,7 +23,7 @@ vi.mock("@/components/ui/json-editor", () => ({
 }));
 
 describe("ToolCallsPayloadInspector", () => {
-  it("does not report incomplete web-client arguments as a mismatch", () => {
+  it("shows an unverified expectation on the recorded call with incomplete arguments", () => {
     const argumentsCopy = { _truncated: true };
     render(
       <ToolCallsPayloadInspector
@@ -44,6 +44,17 @@ describe("ToolCallsPayloadInspector", () => {
               },
             ],
           },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolName: "read",
+                toolCallId: "call-1",
+                output: { type: "json", value: "contents" },
+              },
+            ],
+          },
         ]}
         comparisonOptions={{ argumentMatching: "exact" }}
       />,
@@ -51,13 +62,23 @@ describe("ToolCallsPayloadInspector", () => {
 
     expect(
       screen.getByRole("button", {
-        name: /2 read Expected call was not recorded/,
+        name: /1 read Couldn’t verify the expected arguments/,
       }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "1 read" }));
+    expect(
+      within(screen.getByRole("list", { name: "Tool call list" })).getAllByRole(
+        "button",
+      ),
+    ).toHaveLength(1);
+    expect(
+      screen.getByRole("region", { name: "Expected arguments" }),
+    ).toHaveTextContent('{"path":"notes"}');
     expect(
       screen.getByRole("region", { name: "Observed arguments" }),
     ).toHaveTextContent(JSON.stringify(argumentsCopy));
+    expect(screen.getByRole("region", { name: "Tool result" })).toHaveTextContent(
+      "contents",
+    );
   });
 
   it("joins duplicate-name outputs by stored call identity", () => {

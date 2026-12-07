@@ -39,6 +39,7 @@ export type ToolCallPayloadItem = {
   comparison?:
     | "matched"
     | "argument-mismatch"
+    | "arguments-unverified"
     | "missing"
     | "unexpected"
     | "extra-limit";
@@ -178,7 +179,11 @@ function compareCalls(
   const gradedIndices = matchableCalls.flatMap((_, index) =>
     retriedIndices.has(index) ? [] : [index],
   );
-  const { expectedToActual, argumentMismatchExpected } = pairToolCalls(
+  const {
+    expectedToActual,
+    argumentMismatchExpected,
+    unverifiedArgumentPairs,
+  } = pairToolCalls(
     expected,
     gradedIndices.map((index) => matchableCalls[index]),
     options.toolCallOrder ?? MATCH_OPTIONS_DEFAULTS.toolCallOrder,
@@ -207,13 +212,19 @@ function compareCalls(
         : "matched",
     };
   }
+  for (const [expectedIndex, gradedIndex] of unverifiedArgumentPairs) {
+    rows[matchableIndices[gradedIndices[gradedIndex]]] = {
+      expectedCall: expected[expectedIndex],
+      comparison: "arguments-unverified",
+    };
+  }
   for (const { actualIndex, retriedByIndex } of [...retries].reverse()) {
     rows[matchableIndices[actualIndex]] = {
       expectedCall: rows[matchableIndices[retriedByIndex]].expectedCall,
     };
   }
   expected.forEach((expectedCall, index) => {
-    if (!expectedToActual.has(index))
+    if (!expectedToActual.has(index) && !unverifiedArgumentPairs.has(index))
       rows.push({ expectedCall, comparison: "missing" });
   });
   return rows;
