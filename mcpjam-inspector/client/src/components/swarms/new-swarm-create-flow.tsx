@@ -52,6 +52,8 @@ import {
   type ProposedPersona,
   type ReusedPersona,
 } from "@/components/swarms/new-swarm-confirm-step";
+import type { SwarmMcpTrafficDraft } from "./swarm-mcp-traffic-settings";
+import { useSwarmClock } from "./use-swarm-clock";
 import {
   NewSwarmRunningStep,
   type SwarmLaunchedRun,
@@ -215,19 +217,6 @@ export function generationProgressLine(args: {
       ? " Still generating. Nothing is saved until you launch."
       : "";
   return `${what}${elapsed}.${patience}`;
-}
-
-/** Whole seconds since `since`, ticking while it is set. */
-function useElapsedSeconds(since: number | null): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (since === null) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [since]);
-  if (since === null) return 0;
-  return Math.max(0, Math.floor((now - since) / 1000));
 }
 
 export type CreateSwarmDraft = {
@@ -526,6 +515,9 @@ function NewSwarmCreateFlowSession({
   const [iterationsByPersona, setIterationsByPersona] = useState<
     Record<string, number>
   >(restoredDraft?.iterationsByPersona ?? {});
+  const [mcpTraffic, setMcpTraffic] = useState<SwarmMcpTrafficDraft | null>(
+    restoredDraft?.mcpTraffic ?? null,
+  );
   // The judge picked on Confirm. Not part of the resumable draft: a reload
   // falls back to the managed default, which is what an untouched row means.
   const [judgeConfig, setJudgeConfig] = useState<GoalJudgeConfig | undefined>(
@@ -566,7 +558,11 @@ function NewSwarmCreateFlowSession({
   const [generating, setGenerating] = useState(false);
   /** When the in-flight generation started — drives the progress line. */
   const [generatingSince, setGeneratingSince] = useState<number | null>(null);
-  const generationElapsedSeconds = useElapsedSeconds(generatingSince);
+  const generationNow = useSwarmClock(generatingSince === null ? 0 : Infinity);
+  const generationElapsedSeconds =
+    generatingSince === null
+      ? 0
+      : Math.max(0, Math.floor((generationNow - generatingSince) / 1000));
   const [launching, setLaunching] = useState(false);
   // One row per planned goal from Start swarm on. Once the server replies,
   // each row reads its goal from the launch (`withLaunchProgress` below).
@@ -1714,6 +1710,12 @@ function NewSwarmCreateFlowSession({
             targets,
             environmentIds: envPayload?.environmentIds ?? null,
             shownSponsored: payload.funding.shownSponsored,
+            ...(mcpTraffic ? {
+              mcpTraffic: {
+                ...(mcpTraffic.rate ? { requestsPerMinute: Number(mcpTraffic.rate) } : {}),
+                backoff: mcpTraffic.backoff,
+              },
+            } : {}),
           });
           try {
             reply = await launchSwarmRun({
@@ -1813,6 +1815,7 @@ function NewSwarmCreateFlowSession({
       onCreatePersona,
       onUpdateJourney,
       iterationsByPersona,
+      mcpTraffic,
       personaList.length,
       preset,
       projectId,
@@ -1888,6 +1891,7 @@ function NewSwarmCreateFlowSession({
       createdEnvOverlay,
       pushIntensity,
       iterationsByPersona,
+      ...(mcpTraffic ? { mcpTraffic } : {}),
       reusedIds,
       proposed,
       launchedRuns,
@@ -1914,6 +1918,7 @@ function NewSwarmCreateFlowSession({
     generatingSince,
     hasResumableWork,
     iterationsByPersona,
+    mcpTraffic,
     nameEdited,
     launchedRuns,
     launching,
@@ -2176,6 +2181,7 @@ function NewSwarmCreateFlowSession({
             onOpenSession={openRunningSession}
             onRunsComplete={() => setRunsComplete(true)}
             swarmRunId={serverLaunch?.swarmRunId ?? null}
+            mcpTrafficServers={launchRecord?.mcpTrafficServers}
           />
         ) : step === "confirm" ? (
           <NewSwarmConfirmStep
@@ -2186,6 +2192,8 @@ function NewSwarmCreateFlowSession({
               setReusedIds((ids) => ids.filter((id) => id !== personaId))
             }
             iterationsByPersona={iterationsByPersona}
+            mcpTraffic={mcpTraffic}
+            onMcpTrafficChange={setMcpTraffic}
             onIterationsChange={handleIterationsChange}
             environmentCount={environmentIds.length}
             environmentIds={environmentIds}
