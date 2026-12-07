@@ -778,6 +778,35 @@ describe("MCPJamLimitDialog", () => {
     ).not.toBeInTheDocument();
   });
 
+  // The dialog's billing org falls back to any selectable membership, so a
+  // refusal for an org missing from that list must not buy for another one.
+  it("binds Buy credits to the organization the recovery names", () => {
+    authState.user = { id: "user-1" };
+    sortedOrganizationsState.push({ _id: "org_other", myRole: "owner" });
+    upgradeState.effectivePlan = "team";
+    const url = "https://app.mcpjam.com/organizations/org_refused/billing";
+    useMCPJamLimitDialogStore.setState({
+      isOpen: true,
+      intent: "topup",
+      organizationId: "org_refused",
+      recovery: {
+        version: 1,
+        reason: "balance_exhausted",
+        action: "buy_credits",
+        actor: "caller",
+        url,
+      },
+    });
+    render(<MCPJamLimitDialog />);
+
+    const link = screen.getByRole("link", { name: "Buy credits" });
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(
+      screen.queryByRole("button", { name: "Buy credits" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("opens the raise-budget link in a new tab for the caller's budget step", () => {
     authState.user = { id: "user-1" };
     sortedOrganizationsState.push({ _id: "org_paid", myRole: "owner" });
