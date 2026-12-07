@@ -32,6 +32,10 @@ it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
           title: "Prompt Audio Data Base64",
         }),
         expect.objectContaining({
+          id: "prompt-image-mime-type-valid",
+          title: "Prompt Image MIME Type Valid",
+        }),
+        expect.objectContaining({
           id: "prompt-embedded-resource-mime-type",
           title: "Prompt Embedded Resource MIME Type Present",
         }),

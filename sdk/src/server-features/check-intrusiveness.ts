@@ -85,6 +85,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "prompt-embedded-resource-text-or-blob": "side-effecting",
   "prompt-image-data-base64": "side-effecting",
   "prompt-audio-data-base64": "side-effecting",
+  "prompt-image-mime-type-valid": "side-effecting",
   "resources-list": "read-only",
   "resource-uri-valid": "passive",
   "resource-custom-uri-scheme-rfc3986": "read-only",
@@ -222,6 +223,8 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_stale_session_rejection: "side-effecting",
   // Refreshes the token and calls a tool the user picked.
   oauth_insufficient_scope_403: "side-effecting",
+  // Spends the run's refresh token on a refresh.
+  oauth_refresh_token_rotation: "side-effecting",
 } as const satisfies Record<OAuthConformanceCheckId, DirectoryIntrusiveness>;
 
 export const CHECK_INTRUSIVENESS: Readonly<
