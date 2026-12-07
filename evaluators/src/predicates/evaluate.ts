@@ -285,8 +285,11 @@ function resolveTotalTokens(
  * predicate shapes are either pure scalars (`tokens`, `caseSensitive`),
  * author-chosen literals where redaction would destroy the predicate's meaning
  * (`needle`, `pattern`), or carry no payload at all.
+ *
+ * Exported for a check that never ran: its row must carry the same predicate
+ * as an evaluated one, or the two hash to different scorers.
  */
-function sanitizePredicate(predicate: Predicate): Predicate {
+export function sanitizePredicate(predicate: Predicate): Predicate {
   if (predicate.type === "toolCalledWith") {
     return {
       ...predicate,

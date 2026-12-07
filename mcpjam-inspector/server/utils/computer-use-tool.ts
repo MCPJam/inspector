@@ -31,6 +31,7 @@ import type {
   WidgetToolCall,
 } from "./mcp-app-browser-harness";
 import { logger } from "./logger";
+import { NATIVE_APP_HANDOFF } from "./harness/shared/app-handoff.js";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 
 export type ComputerUseToolVersion = "20250124" | "20251124";
@@ -155,6 +156,7 @@ export interface ComputerImplOutput {
   elapsedMs: number;
   /** Harness note (e.g. "step_budget_exceeded", "no_rendered_widget"). */
   note?: string;
+  nativeAppHandoffQueued?: true;
 }
 
 type ComputerModelOutput = {
@@ -265,6 +267,7 @@ export interface BuildComputerUseToolsOptions {
   getActiveToolCallId: () => string | null;
   /** Viewport == screenshot pixel space == the model's coordinate space. */
   viewport: { width: number; height: number };
+  trackAppFollowUps?: boolean;
   /**
    * PR 6b: fires after every `harness.executeAction()` returns. Receives the
    * raw `BrowserActionResult` plus the toolCallId of the active widget the
@@ -369,7 +372,8 @@ export function buildComputerUseTools(
   const { harness, getActiveToolCallId, viewport } = opts;
 
   const execute = async (
-    input: ComputerActionInput
+    input: ComputerActionInput,
+    options?: { abortSignal?: AbortSignal },
   ): Promise<ComputerImplOutput> => {
     const toolCallId = getActiveToolCallId();
     if (!toolCallId) {
@@ -380,10 +384,13 @@ export function buildComputerUseTools(
         note: "no_rendered_widget",
       };
     }
-    const result = await harness.executeAction({
+    const browserAction = {
       toolCallId,
       action: mapToBrowserAction(input),
-    });
+    };
+    const result = opts.trackAppFollowUps
+      ? await harness.executeAction(browserAction, options?.abortSignal ?? new AbortController().signal)
+      : await harness.executeAction(browserAction);
     try {
       opts.onAction?.(result, { toolCallId });
     } catch (err) {
@@ -399,6 +406,9 @@ export function buildComputerUseTools(
       action: input,
       elapsedMs: result.elapsedMs,
       note: result.note,
+      ...(result.appFollowUpQueued
+        ? { nativeAppHandoffQueued: true }
+        : {}),
     };
   };
 
@@ -436,8 +446,13 @@ export function buildComputerUseTools(
       // The wire schema types `coordinate` as number[] (tuple constraints
       // ride as minItems/maxItems so the JSON round-trips through the
       // backend's schema reconstruction); the impl type narrows it.
-      execute: (input: ComputerActionInput) => execute(input),
-      toModelOutput,
+      execute,
+      toModelOutput: ({ output }: { output: ComputerImplOutput }) => {
+        const result = toComputerModelOutput(output);
+        return output.nativeAppHandoffQueued
+          ? { type: "json", value: { [NATIVE_APP_HANDOFF]: { result, queued: true } } }
+          : result;
+      },
     } as unknown as ToolSet[string];
   } else {
     if (!opts.version) {
