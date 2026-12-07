@@ -75,6 +75,16 @@ const CONTEXT = { signal: new AbortController().signal };
 const APP = { appOrigin: "https://app.mcpjam.com" };
 
 describe("launch_swarm_run", () => {
+  it("accepts request limits through the keyed MCP input and carries them to launch", async () => {
+    const mcpTraffic = { requestsPerMinute: 120, backoff: false };
+    const launch = { ...LAUNCH, mcpTraffic };
+    const { client, sent } = clientWith({ [SWARM_RUNS]: { ...LAUNCHED, launch } });
+    const input = launchSwarmRunKeyedInput.parse({ swarm: "s", idempotencyKey: "key", mcpTraffic });
+    const result = await launchSwarmRunOperation.execute(input, { client, ...CONTEXT });
+    expect(sent[0]?.body).toEqual({ swarm: "s", mcpTraffic });
+    expect(result.launch.mcpTraffic).toEqual(mcpTraffic);
+  });
+
   it("posts the request, with its key in the Idempotency-Key header", async () => {
     const { client, sent } = clientWith({ [SWARM_RUNS]: LAUNCHED });
     const input = {
@@ -158,11 +168,12 @@ describe("plan_swarm_run", () => {
       ],
       problems: [],
       sessionTotal: 6,
+      mcpTraffic: { requestsPerMinute: 120, backoff: true },
       funding: { supported: true, sponsored: 2, credits: 4 },
     };
     const { client, sent } = clientWith({ [`${SWARM_RUNS}/plan`]: plan });
     const result = await planSwarmRunOperation.execute(
-      { swarmRun: "sr_old", iterations: 3 },
+      { swarmRun: "sr_old", iterations: 3, mcpTraffic: { requestsPerMinute: 120 } },
       { client, ...CONTEXT }
     );
 
@@ -171,7 +182,11 @@ describe("plan_swarm_run", () => {
       ...plan,
     });
     expect(sent[0]!.method).toBe("POST");
-    expect(sent[0]!.body).toEqual({ swarmRun: "sr_old", iterations: 3 });
+    expect(sent[0]!.body).toEqual({
+      swarmRun: "sr_old",
+      iterations: 3,
+      mcpTraffic: { requestsPerMinute: 120 },
+    });
     expect(planSwarmRunOperation.readOnly).toBe(true);
     // A plan has no key: it writes nothing to replay.
     expect(planSwarmRunOperation.inputSchema.safeParse({}).success).toBe(true);

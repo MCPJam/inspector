@@ -440,7 +440,8 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
     const { request, connector, body } = args;
     const connectorId = connector.connectorId;
     const window = turns.active(connectorId);
-    const requestScope = webClientScope(connectorId, window?.turnId);
+    const turnId = window?.turnId;
+    const requestScope = webClientScope(connectorId, turnId);
     // A GET stream or a 2026-07-28 subscription outlives the turn it opened
     // in, so each of its frames goes under the turn running when it arrives.
     const longLived =
@@ -459,6 +460,13 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
         const ledgerEntryId = entryIds.get(
           direction === "send" ? message : answerId(message),
         );
+        // Every answer to a call reaches its turn, the server's or the error
+        // MCPJam sent in its place, so a failed call's card shows why.
+        const outcome =
+          turnId && direction === "receive" && ledgerEntryId
+            ? turnOutcomeOf(message, ledgerEntryId)
+            : undefined;
+        if (turnId && outcome) publishCall(turnId, outcome);
         recorder.frame({
           connector,
           scopeId: longLived
@@ -626,7 +634,6 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
       return refuseCalls(COPY.notRecorded);
     }
     // The turn's cards take each forwarded call raw; Logs keep the redacted frames.
-    const turnId = window?.turnId;
     if (turnId)
       for (const message of body.messages) {
         const id = entryIds.get(message);
@@ -707,8 +714,6 @@ export function createWebConnectorEndpoint(deps: WebConnectorEndpointDeps): Hono
         const call = id === undefined ? undefined : pending.get(id);
         if (id === undefined || call === undefined || !isRecord(message))
           return;
-        const outcome = turnId && turnOutcomeOf(message, call.entryId);
-        if (outcome) observe(() => publishCall(turnId, outcome));
         const failed = "error" in message;
         call.seen ??= outcomeOf(
           failed ? "error" : "result",

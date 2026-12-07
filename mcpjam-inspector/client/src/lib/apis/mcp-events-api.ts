@@ -26,6 +26,7 @@ import {
   tryResolveProjectServer,
 } from "@/lib/apis/web/context";
 import type {
+  EventsAccess,
   EventDescriptorView,
   EventsCatalogFrame,
   EventsCreateSubscriptionRequest,
@@ -569,6 +570,11 @@ export type HostedCreateSubscriptionArgs = {
 };
 
 export const EVENT_SUBSCRIPTIONS_API = {
+  access: makeFunctionReference<
+    "query",
+    { projectId: string },
+    EventsAccess | null
+  >("eventSubscriptions:access"),
   list: makeFunctionReference<
     "query",
     { projectId: string },

@@ -1,8 +1,8 @@
 /**
  * A Claude web or ChatGPT web eval turn: graded from the turn's transcript,
  * whose calls carry the arguments MCPJam forwarded (D13, ED12), with the
- * client's own tools and calls cut short in the log sink left out; and no
- * MCPJam render of an App the vendor draws itself (D12).
+ * client's own tools left out and a call read back from the log sink graded
+ * by name only; and no MCPJam render of an App the vendor draws itself (D12).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,7 +17,12 @@ import type { BrowserSessionContext } from "../../browser-session-context.js";
 import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration.js";
 import { createDiscoveryState, DEFAULT_TOOL_DISCOVERY_POLICY } from "@mcpjam/sdk";
 import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
-import { matchToolCalls } from "@/shared/eval-matching";
+import {
+  buildTurnTranscript,
+  evaluatePredicate,
+  matchToolCalls,
+  type TranscriptToolCall,
+} from "@/shared/eval-matching";
 import { webTurnMessages, type WebToolCall } from "../../web-clients/web-client-trace";
 
 const manager = { id: "manager" };
@@ -132,7 +137,7 @@ const CALLS: WebToolCall[] = [
     ledgerEntryId: "entry-2",
     serverId: "srv",
     input: { _truncated: true },
-    truncated: true,
+    inexactArguments: true,
   },
 ];
 
@@ -169,20 +174,42 @@ async function runTurn(harness: DriveHostedEvalTurnParams["harness"]) {
       extractToolCalls: (messages) => extractToolCallsFromConversation({ messages }) as never,
     }),
   );
-  return { browser, graded: (acc.toolsCalledByPrompt[0] ?? []) as Array<{ toolName: string; arguments: unknown }> };
+  return { browser, graded: (acc.toolsCalledByPrompt[0] ?? []) as TranscriptToolCall[] };
 }
 
 describe("a web client eval turn", () => {
   beforeEach(() => runAssistantTurnMock.mockReset());
 
-  it("grades the arguments MCPJam forwarded, both ways, and leaves out client tools and truncated calls", async () => {
+  it("grades the arguments MCPJam forwarded, both ways, and leaves out client tools", async () => {
     const { graded } = await runTurn("claude-web");
     expect(graded.map((call) => [call.toolName, call.arguments])).toEqual([
       ["create_view", { elements: "[box MCPJam]" }],
+      ["read_me", { _truncated: true }],
     ]);
     const expected = (elements: string) => [{ toolName: "create_view", arguments: { elements } }];
-    expect(matchToolCalls(expected("[box MCPJam]"), graded as never).passed).toBe(true);
-    expect(matchToolCalls(expected("[a circle]"), graded as never).passed).toBe(false);
+    expect(matchToolCalls(expected("[box MCPJam]"), graded).passed).toBe(true);
+    expect(matchToolCalls(expected("[a circle]"), graded).passed).toBe(false);
+  });
+
+  it("counts a call read back from the log sink as made, and never grades its arguments", async () => {
+    const { graded } = await runTurn("claude-web");
+    expect(graded[1]).toMatchObject({ toolName: "read_me", inexactArguments: true });
+    const transcript = buildTurnTranscript({ toolCalls: graded });
+    const check = (predicate: Parameters<typeof evaluatePredicate>[1]) =>
+      evaluatePredicate(transcript, predicate);
+
+    expect(matchToolCalls([{ toolName: "read_me", arguments: {} }], graded).passed).toBe(true);
+    expect(check({ type: "toolCalledAtLeastOnce", toolName: "read_me" }).passed).toBe(true);
+    expect(matchToolCalls([], graded, true).passed).toBe(false);
+    expect(check({ type: "toolNeverCalled", toolName: "read_me" }).passed).toBe(false);
+
+    // An argument check neither passes on it nor calls its arguments wrong.
+    const byArgs = matchToolCalls([{ toolName: "read_me", arguments: { topic: "boxes" } }], graded);
+    expect(byArgs.passed).toBe(false);
+    expect(byArgs.argumentMismatches).toEqual([]);
+    expect(
+      check({ type: "toolCalledWith", toolName: "read_me", args: { args: { topic: "boxes" } } }),
+    ).toMatchObject({ passed: false, status: "error" });
   });
 
   it("never renders the App MCPJam's eval browser would, since the vendor drew it", async () => {
@@ -191,7 +218,7 @@ describe("a web client eval turn", () => {
     expect(browser.handleEngineToolResult).not.toHaveBeenCalled();
   });
 
-  it("records the vendor's page after the reply as scripted screenshot steps, and a missing one as failed", async () => {
+  it("records the vendor's page after the reply as scripted screenshot steps, and a missing one as failed with why", async () => {
     const browser = browserWithoutWidgets();
     runAssistantTurnMock.mockImplementationOnce(
       async (options: { messages: unknown[]; onWebTurnEvidence: (event: unknown) => void }) => {
@@ -207,7 +234,7 @@ describe("a web client eval turn", () => {
     await driveHostedEvalTurn(params({ harness: "claude-web", browser }));
     expect(browser.browserInteractionSteps).toEqual([
       expect.objectContaining({ source: "scripted", action: "screenshot", ok: true, toolCallId: "web-evidence:turn-1", stepIndex: 0, screenshotBase64: "/9g=" }),
-      expect.objectContaining({ source: "scripted", action: "screenshot", ok: false, stepIndex: 1, locatorLabel: expect.stringMatching(/not captured/) }),
+      expect.objectContaining({ source: "scripted", action: "screenshot", ok: false, stepIndex: 1, locatorLabel: "The vendor's page couldn't be captured after the reply." }),
     ]);
   });
 
