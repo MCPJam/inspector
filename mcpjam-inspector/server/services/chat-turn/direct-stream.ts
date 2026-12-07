@@ -222,6 +222,9 @@ export function streamDirectChatWithLiveTrace(options: {
   // caller that will never emit a receipt.
   let persistReceipt:
     { outcome: PersistChatOutcome; turnId: string } | undefined;
+  // Set by the drain loop, which reads `finish` before `streamText` runs
+  // `onPersist` (pinned by direct-stream.partial-turn.test.ts).
+  let emptyStepFailed = false;
   // Declared before `createUIMessageStream` so the top-level `onError`
   // (which can fire before `execute` runs) can read it; assigned inside
   // `execute` once the helper is configured.
@@ -289,7 +292,9 @@ export function streamDirectChatWithLiveTrace(options: {
         onPersist: onPersist
           ? async (event) => {
               // After a later step failed, the AI SDK still finishes the
-              // turn, and a personal key saves it with its conversation.
+              // turn, and a personal key saves it with its conversation; so
+              // does an empty last step, which the screen shows as an error.
+              // Both are `failed`, as on the hosted engine.
               const outcome = await onPersist(
                 onPartialTurn && handle
                   ? {
@@ -298,7 +303,8 @@ export function streamDirectChatWithLiveTrace(options: {
                         ...event.turnTrace,
                         ...savedTurnLabels(
                           event.turnTrace.spans,
-                          handle.lastStreamError() !== undefined,
+                          handle.lastStreamError() !== undefined ||
+                            emptyStepFailed,
                           handle.failure(),
                         ),
                       },
@@ -373,6 +379,7 @@ export function streamDirectChatWithLiveTrace(options: {
             // The error REPLACES the finish chunk, as on the hosted engine,
             // and is written before the report so a reporter throw cannot
             // swallow it.
+            emptyStepFailed = true;
             emitError(writer, emptyTurnMessage);
             report(new Error(emptyTurnMessage), "empty-step");
             continue;

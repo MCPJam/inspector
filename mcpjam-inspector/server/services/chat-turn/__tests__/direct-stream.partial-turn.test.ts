@@ -261,6 +261,62 @@ describe("direct engine: partial turns", () => {
     ).toMatchObject({ status: "ok" });
   });
 
+  it("an abort-shaped error with no stop saves the step in flight, failed and cancelled", async () => {
+    const { onPartialTurn, partial } = await run({
+      calls: [new DOMException("aborted", "AbortError")],
+      persist: SAVED,
+    });
+
+    expect(onPartialTurn).toHaveBeenCalledTimes(1);
+    expect(partial!.outcome).toBe("failed");
+    expect(partial!.spans).toContainEqual(
+      expect.objectContaining({
+        category: "llm",
+        stepIndex: 0,
+        status: "error",
+        errorType: "cancelled",
+      }),
+    );
+  });
+
+  it("an abort-shaped error after a tool call keeps the later step, cancelled", async () => {
+    const tools = waitTool(async () => ({ content: [] }));
+    const { onPartialTurn, partial } = await run({
+      calls: [callWait, new DOMException("aborted", "AbortError")],
+      tools,
+      persist: undefined,
+    });
+
+    expect(onPartialTurn).toHaveBeenCalledTimes(1);
+    expect(partial!.outcome).toBe("failed");
+    expect(partial!.spans).toContainEqual(
+      expect.objectContaining({ id: "tool-call-1", status: "ok" }),
+    );
+    expect(partial!.spans).toContainEqual(
+      expect.objectContaining({
+        category: "llm",
+        stepIndex: 1,
+        status: "error",
+        errorType: "cancelled",
+      }),
+    );
+  });
+
+  it("an empty last step, which the screen shows as an error, is saved labelled failed", async () => {
+    const empty: Chunk[] = [
+      { type: "stream-start", warnings: [] },
+      finish("stop"),
+    ];
+    const { onPersist, onPartialTurn, saved } = await run({
+      calls: [empty],
+      persist: SAVED,
+    });
+
+    expect(onPersist).toHaveBeenCalledTimes(1);
+    expect(onPartialTurn).not.toHaveBeenCalled();
+    expect(saved!.outcome).toBe("failed");
+  });
+
   it("a completed turn is labelled only when the hook is passed", async () => {
     const withHook = await run({ calls: [answer], persist: SAVED });
     expect(withHook.saved!.outcome).toBe("completed");
