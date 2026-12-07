@@ -21,7 +21,7 @@ export interface OpenStep {
   promptIndex: number;
   stepIndex: number;
   startMs: number;
-  /** When its model call started; the step's start when absent. */
+  /** When its model request went out; until then it has no model span. */
   llmStartMs?: number;
   modelId?: string;
   provider?: string;
@@ -114,6 +114,15 @@ function stepSpans(
     ...(step.modelId ? { modelId: step.modelId } : {}),
     ...(step.provider ? { provider: step.provider } : {}),
   };
+  const stepSpan: EvalTraceSpan = {
+    id: step.spanId,
+    name: `Step ${step.stepIndex + 1}`,
+    category: "step",
+    ...shared,
+    ...cutSpan(step.startMs, atMs, failed),
+  };
+  // A step can end while it prepares, as in a context compaction that fails.
+  if (!step.llm && step.llmStartMs === undefined) return [stepSpan];
   const llmStartMs = step.llmStartMs ?? step.startMs;
   // Its answer arrived: the fields are those of the call that finished.
   const llm = step.llm
@@ -123,13 +132,7 @@ function stepSpans(
         ...(failed ? {} : { finishReason: "interrupted" }),
       };
   return [
-    {
-      id: step.spanId,
-      name: `Step ${step.stepIndex + 1}`,
-      category: "step",
-      ...shared,
-      ...cutSpan(step.startMs, atMs, failed),
-    },
+    stepSpan,
     {
       id: `${step.spanId}-llm`,
       parentId: step.spanId,

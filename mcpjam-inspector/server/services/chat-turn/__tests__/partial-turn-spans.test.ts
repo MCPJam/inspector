@@ -263,6 +263,70 @@ describe("partialTurnTrace", () => {
     expect(byCategory.llm).not.toHaveProperty("errorType");
   });
 
+  it("ends an open step at the turn's end, not at a failure it was retried past", () => {
+    const refused: EvalTraceSpan = {
+      id: "eval-backend-prompt-0-step-0-llm",
+      name: "LLM",
+      category: "llm",
+      promptIndex: 0,
+      stepIndex: 0,
+      startMs: 100,
+      endMs: 500,
+      status: "error",
+    };
+    const partial = partialTurnTrace({
+      trace: { ...trace, spans: [refused] },
+      signalFired: false,
+      abortShaped: true,
+      failure: { atMs: 500, errorType: "context_length_exceeded" },
+      openSteps: [
+        {
+          spanId: "eval-backend-prompt-0-step-1",
+          promptIndex: 0,
+          stepIndex: 1,
+          startMs: 2_000,
+          llmStartMs: 2_000,
+        },
+      ],
+    });
+    const endMs = partial!.endedAt - trace.startedAt;
+    expect(partial!.spans).toContainEqual(
+      expect.objectContaining({
+        id: refused.id,
+        endMs: 500,
+        errorType: "context_length_exceeded",
+      }),
+    );
+    expect(partial!.spans).toContainEqual(
+      expect.objectContaining({
+        id: "eval-backend-prompt-0-step-1-llm",
+        endMs,
+        errorType: "cancelled",
+      }),
+    );
+  });
+
+  it("gives an open step no model span before its request went out", () => {
+    const partial = partialTurnTrace({
+      trace: { ...trace, spans: [] },
+      signalFired: false,
+      abortShaped: false,
+      openSteps: [
+        {
+          spanId: "eval-backend-prompt-0-step-0",
+          promptIndex: 0,
+          stepIndex: 0,
+          startMs: 0,
+        },
+      ],
+    });
+    expect(partial!.spans.map((span) => span.category)).toEqual(["step"]);
+    expect(partial!.spans[0]).toMatchObject({
+      status: "error",
+      errorType: "_OTHER",
+    });
+  });
+
   it("posts nothing when no span is left", () => {
     expect(
       partialTurnTrace({
