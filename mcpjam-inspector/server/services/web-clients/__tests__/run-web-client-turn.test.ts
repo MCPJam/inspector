@@ -132,6 +132,193 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     expect(call?.params).toMatchObject({ name: "echo", arguments: { message: "say hello" } });
   });
 
+  it("keeps its window open until the vendor's App has drawn, so the App's own calls still reach the server", async () => {
+    const env = environment();
+    const fixture = env.pageModule!;
+    const windowOpen: boolean[] = [];
+    let reads = 0;
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        pageModule: {
+          ...fixture,
+          // The App shows after the reply, empty on the first read, drawn on the next.
+          appFrames: () => {
+            windowOpen.push(windows.active("conn-orders") !== undefined);
+            reads += 1;
+            return [{ toolName: "echo", root: { role: "Iframe", children: reads > 1 ? [{ role: "button", name: "Zoom", children: [] }] : [] } }];
+          },
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      expectsApp: () => true,
+    });
+    expect(result.ok).toBe(true);
+    expect(windowOpen).toEqual([true, true]);
+    expect(windows.active("conn-orders")).toBeUndefined();
+  });
+
+  it.each(["the page can't be read", "the run is stopped"])(
+    "keeps the reply and closes its windows when %s while it waits for the App",
+    async (how) => {
+      const env = environment();
+      const fixture = env.pageModule ?? createFixtureWebPageModule(vendor.url);
+      const stop = new AbortController();
+      const warn = vi.spyOn(logger, "warn");
+      const result = await runWebClientTurn({
+        runtimeId: "claude-web",
+        projectId: "project-1",
+        serverIds: ["orders"],
+        prompt: "say hello",
+        runId: "run-1",
+        approval: ALLOW,
+        environment: {
+          ...env,
+          pageModule: {
+            ...fixture,
+            appFrames: () => {
+              if (how === "the page can't be read") throw new Error("the page went away");
+              stop.abort();
+              return [{ toolName: "echo", root: { role: "Iframe", children: [] } }];
+            },
+          },
+        },
+        turnWindows: windows,
+        ledger,
+        stepTimeoutMs: 10_000,
+        replyTimeoutMs: 20_000,
+        signal: stop.signal,
+        expectsApp: () => true,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.page.conversation.replyText).toBe("echo said: echo: say hello");
+      expect(windows.active("conn-orders")).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        "[web-clients] the vendor's App couldn't be waited for after the reply",
+        expect.objectContaining({ stopped: how === "the run is stopped" }),
+      );
+      warn.mockRestore();
+    },
+  );
+
+  it("holds its browser and window open for an eval's steps until released, once", async () => {
+    const close = vi.fn();
+    const env = environment();
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        async openBrowser(args) {
+          const opened = await env.openBrowser(args);
+          return { driver: opened.driver, close: () => (close(), opened.close()) };
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      holdForSteps: true,
+    });
+    if (!result.ok || !result.held) throw new Error("expected a held turn");
+    expect(result.held.turnId).toBe(result.turnId);
+    expect(windows.active("conn-orders")?.turnId).toBe(result.turnId);
+    expect(close).not.toHaveBeenCalled();
+    expect(await result.held.driver.url()).toContain(vendor.url);
+    await Promise.all([result.held.release(), result.held.release()]);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(windows.active("conn-orders")).toBeUndefined();
+  });
+
+  it("records its window only from the send, and encodes it once the window and browser are released", async () => {
+    const env = environment();
+    const startedAt: string[] = [];
+    const videos: unknown[] = [];
+    const order: string[] = [];
+    const window = () => (windows.active("conn-orders") ? "window open" : "window closed");
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      turnId: "turn-video",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        async openBrowser(args) {
+          const opened = await env.openBrowser(args);
+          const record = opened.driver.recordScreen!.bind(opened.driver);
+          opened.driver.recordScreen = (options) => {
+            void env.journal.read("turn-video").then((entry) => startedAt.push(entry?.state ?? "none"));
+            const real = record(options);
+            return {
+              end: async () => (await real.end(), order.push(`capture ended, ${window()}`), undefined),
+              stop: async () => {
+                order.push(`encoding, ${window()}`);
+                await real.stop();
+                return { ok: false, reason: "stopped in a test" };
+              },
+            };
+          };
+          return { driver: opened.driver, close: () => (order.push("browser closed"), opened.close()) };
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      video: true,
+      onVideo: (video) => videos.push(video),
+    });
+    expect(result.ok).toBe(true);
+    expect(startedAt).toEqual(["sending"]);
+    expect(order).toEqual(["capture ended, window open", "browser closed", "encoding, window closed"]);
+    expect(videos).toEqual([{ ok: false, reason: "stopped in a test" }]);
+  });
+
+  it("runs the turn when its browser can't record, and says why there is no video", async () => {
+    const env = environment();
+    const videos: unknown[] = [];
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        async openBrowser(args) {
+          const opened = await env.openBrowser(args);
+          return { driver: { ...opened.driver, recordScreen: undefined }, close: opened.close };
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      video: true,
+      onVideo: (video) => videos.push(video),
+    });
+    expect(result.ok).toBe(true);
+    expect(videos).toEqual([{ ok: false, reason: "This browser can't record the vendor's page." }]);
+  });
+
   it("waits for another run's turn on the same connector, then runs", async () => {
     // Two compared runs, or two Playground panes, on one account and server.
     windows.open({ connectorId: "conn-orders", runId: "run-0", turnId: "other-turn", approve: async () => ({ allow: true }) });
@@ -475,18 +662,21 @@ describe("the harness lifecycle", { timeout: 90_000 }, () => {
       options({ onConversationComplete: (history, trace) => void persisted.push({ history, trace }) }),
       "none",
     );
-    const assistant = result.messageHistory.at(-1);
-    expect(assistant).toMatchObject({
-      role: "assistant",
-      content: [
-        expect.objectContaining({
-          type: "tool-call",
-          toolName: "echo",
-          providerOptions: { mcpjam: expect.objectContaining({ webClientMatch: "tool-use-id" }) },
-        }),
-        { type: "text", text: "echo said: echo: say hello" },
-      ],
-    });
+    // The calls, then the reply. This stand-in endpoint hands the turn no
+    // raw calls, so the call has no answer here.
+    expect(result.messageHistory.slice(-2)).toMatchObject([
+      {
+        role: "assistant",
+        content: [
+          expect.objectContaining({
+            type: "tool-call",
+            toolName: "echo",
+            providerOptions: { mcpjam: expect.objectContaining({ webClientMatch: "tool-use-id" }) },
+          }),
+        ],
+      },
+      { role: "assistant", content: [{ type: "text", text: "echo said: echo: say hello" }] },
+    ]);
     expect(result.turnTrace?.harnessMcpAtTurn).toMatchObject({
       upstream: "harness",
       delivery: "mcp-endpoint",
