@@ -35,6 +35,7 @@ import {
   type MCPJamHandlerOptions,
 } from "./mcpjam-stream-handler.js";
 import { webTurnOptions, type WebTurnOptions } from "./web-turn-options.js";
+import { assistantTurnModelOptions, type HostedTurnOptions } from "./context-compaction/hosted-runtime.js";
 import type { ChatOrigin, PersistedTurnTrace } from "./chat-ingestion.js";
 import { runHarnessTurn } from "./harness/run-harness-turn.js";
 import { getHarnessAdapter } from "./harness/registry.js";
@@ -80,7 +81,8 @@ export type RunAssistantTurnPersistMode = "handler" | "caller";
 export interface RunAssistantTurnOptions
   extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext">,
     EvalHarnessTurnOptions,
-    WebTurnOptions {
+    WebTurnOptions,
+    HostedTurnOptions {
   messages: ModelMessage[];
   projectId?: string;
   scenarioId?: string;
@@ -281,6 +283,8 @@ export interface RunAssistantTurnOptions
    *  out. */
   skillPlan?: MCPJamHandlerOptions["skillPlan"];
   harnessApiApproval?: MCPJamHandlerOptions["harnessApiApproval"];
+  harnessApiInput?: MCPJamHandlerOptions["harnessApiInput"];
+  harnessApiInputResume?: MCPJamHandlerOptions["harnessApiInputResume"];
   /**
    * The disposable box this session already owns (B-isolation phase 6).
    * Pass-through to `runHarnessTurn`: present ⇒ the harness runs on THAT box
@@ -465,8 +469,8 @@ function buildHandlerOptions(
   ) => void,
 ): MCPJamHandlerOptions {
   const wrappedOnConversationComplete: MCPJamHandlerOptions["onConversationComplete"] =
-    async (fullHistory, turnTrace, harnessSessionCommit, turnResult) => {
-      captureTranscript(fullHistory, turnTrace, harnessSessionCommit);
+    async (...completion) => {
+      captureTranscript(completion[0], completion[1], completion[2]);
       if (
         opts.persistMode === "handler" &&
         typeof opts.onConversationComplete === "function"
@@ -477,20 +481,13 @@ function buildHandlerOptions(
         // Swallowing it here would make `undefined` mean both "this caller
         // reports nothing" and "the outcome was dropped in transit", and the
         // engine reads the first meaning: a failed ingest would look saved.
-        return await opts.onConversationComplete(
-          fullHistory,
-          turnTrace,
-          harnessSessionCommit,
-          turnResult,
-        );
+        return await opts.onConversationComplete(...completion);
       }
       return undefined;
     };
 
   const handlerOptions: MCPJamHandlerOptions = {
-    messages: opts.messages,
-    modelId: String(opts.modelDefinition.id),
-    provider: opts.modelDefinition.provider,
+    ...assistantTurnModelOptions(opts),
     systemPrompt: opts.systemPrompt,
     ...(opts.serverInstructions
       ? { serverInstructions: opts.serverInstructions }
@@ -548,8 +545,9 @@ function buildHandlerOptions(
     ...(opts.hostId ? { hostId: opts.hostId } : {}),
     ...harnessSkillOptions(opts),
     ...(opts.webClientRun ? { webClientRun: opts.webClientRun } : {}),
-    // A bound box belongs to this attempt.
-    ...(opts.harnessApiApproval ? { harnessApiApproval: opts.harnessApiApproval } : {}),
+    harnessApiApproval: opts.harnessApiApproval,
+    harnessApiInput: opts.harnessApiInput,
+    harnessApiInputResume: opts.harnessApiInputResume,
     ...(opts.harnessSandboxBinding
       ? { harnessSandboxBinding: opts.harnessSandboxBinding }
       : {}),

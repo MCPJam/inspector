@@ -90,8 +90,8 @@ import {
   needsEphemeralEvalSandbox,
   singleCaseHarnessBoxRefusal,
 } from "./evals/needs-ephemeral-sandbox";
-import { createStepExecutionState, executeSteps, hasWidgetDrivingStep } from "./evals/step-executor";
-import { createWebTurnSteps } from "./evals/web-turn-steps";
+import { createStepExecutionState, executeSteps } from "./evals/step-executor";
+import { webTurnStepsFor } from "./evals/web-turn-steps";
 import { createWebTurnVideos } from "./evals/web-turn-video";
 import { vendorVideoMeta } from "./evals/vendor-video-meta";
 import type { ScreenVideo } from "../utils/harness/real-ui/screen-recording";
@@ -206,6 +206,7 @@ import { admitEachLocalOrgAttempt } from "../utils/local-org-attempt-admission.j
 import {
   getCanonicalModelId,
   getModelById,
+  hostedProviderFromCanonicalId,
   type ModelDefinition,
   type ModelProvider,
 } from "@/shared/types";
@@ -2546,20 +2547,30 @@ function parseCustomProviderName(modelId: string): string | undefined {
   return providerName || undefined;
 }
 
-const buildModelDefinition = (test: EvalTestCase): ModelDefinition => {
+export const buildModelDefinition = (
+  test: Pick<EvalTestCase, "title" | "model" | "provider">,
+): ModelDefinition => {
   const supportedModel = getModelById(test.model);
-  if (
-    supportedModel &&
-    supportedModel.provider.toLowerCase() === test.provider.toLowerCase()
-  ) {
+  if (supportedModel?.provider.toLowerCase() === test.provider.toLowerCase()) {
     return supportedModel;
   }
 
   const provider = test.provider as ModelProvider;
+  const providerQualified =
+    test.model.includes("/") &&
+    hostedProviderFromCanonicalId(test.model) === provider.toLowerCase();
+  const contextModel = getModelById(
+    test.model.slice(test.model.indexOf("/") + 1),
+  );
   return {
     id: test.model,
     name: test.title || String(test.model),
     provider,
+    ...(providerQualified &&
+    contextModel?.contextLength !== undefined &&
+    getCanonicalModelId(String(contextModel.id), provider) === test.model
+      ? { contextLength: contextModel.contextLength }
+      : {}),
     ...(provider === "custom"
       ? { customProviderName: parseCustomProviderName(test.model) }
       : {}),
@@ -5383,6 +5394,9 @@ const runLocalIteration = async ({
   }
   if (runId === null && compareRunId) {
     iterationMetadataBase.compareRunId = compareRunId;
+    if (hostPolicy?.namedHostId) {
+      iterationMetadataBase.quickRunNamedHostId = hostPolicy.namedHostId;
+    }
   }
   if (test.frozenRun) iterationMetadataBase.frozenRun = test.frozenRun;
   const resolvedSteps = resolveSteps(test);
@@ -6965,6 +6979,9 @@ const runHostedIterationWithBrowser = async (
   }
   if (runId === null && compareRunId) {
     iterationMetadataBase.compareRunId = compareRunId;
+    if (hostPolicy?.namedHostId) {
+      iterationMetadataBase.quickRunNamedHostId = hostPolicy.namedHostId;
+    }
   }
   const resolvedSteps = resolveSteps(test);
 
@@ -7828,8 +7845,7 @@ const runHostedIterationWithBrowser = async (
         }
       : extraBodyFields;
   // Claude web and ChatGPT web: steps run on the vendor's App, on each prompt's still-open page.
-  const webTurnSteps =
-    isWebClientRuntimeId(resolvedExecution.harness) && hasWidgetDrivingStep(steps) ? createWebTurnSteps() : undefined;
+  const webTurnSteps = webTurnStepsFor(resolvedExecution.harness, steps, abortSignal);
   // and each turn records the vendor's window, joined into the iteration's video.
   const webTurnVideos = isWebClientRuntimeId(resolvedExecution.harness) ? createWebTurnVideos() : undefined;
   const hostedHandlers = buildHostedStepHandlers({
@@ -8414,7 +8430,7 @@ const runHostedIterationWithBrowser = async (
     // file only ever existed there, so it had to come off ahead of the
     // release, several hundred lines above this line.
     hostedRecording,
-    vendorVideo: await webTurnVideos?.take(),
+    vendorVideo: await webTurnVideos?.take(browser.secrets),
   });
 
   return {

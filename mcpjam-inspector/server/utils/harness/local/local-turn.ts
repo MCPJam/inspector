@@ -762,7 +762,12 @@ async function prepareWithReservedRuntime(outer: {
       sandbox,
       // Named the way this runtime's CLI reads it. Neither a lease nor a
       // runtime login reaches the adapter.
-      auth: listening.auth,
+      auth: {
+        ...listening.auth,
+        ...(args.scope !== "unattended"
+          ? localRuntime(harnessId).attendedBridgeEnv
+          : {}),
+      },
       sandboxWorkDir: "project",
       homeDir: toAdapterPath(join(sessionStateDir, "home")),
       attachmentsDir: {

@@ -46,12 +46,18 @@ export type VendorPageStepsInput = {
   record: (step: RunnerBrowserInteractionStep) => void;
   settleMs?: number;
   appWaitMs?: number;
+  /** The run's stop: it ends a wait on the page, the App's draw above all, at once. */
+  signal?: AbortSignal;
 };
 
-type Found = { ok: true; app: VendorApp } | { ok: false; reason: string };
+type Unsupported = { ok: false; code: "unsupported_on_vendor_page"; reason: string };
+type Found = { ok: true; app: VendorApp } | { ok: false; reason: string } | Unsupported;
 
 export function createVendorPageSteps(input: VendorPageStepsInput) {
-  const { driver, module } = input;
+  const { module, signal } = input;
+  const driver: PageDriver = signal
+    ? { ...input.driver, waitFor: (until, wait) => input.driver.waitFor(until, { ...wait, signal }) }
+    : input.driver;
   const toolCallId = `web-steps:${input.turnId}`;
   let stepIndex = 0;
   const calledDuringSteps: EvalTraceWidgetToolCall[] = [];
@@ -59,12 +65,14 @@ export function createVendorPageSteps(input: VendorPageStepsInput) {
   const findApp = async (toolName: string): Promise<Found> => {
     // Not drawn in time: the step fails below on what the page shows.
     const shown = await waitForNewestApp(driver, module, { timeoutMs: input.appWaitMs ?? APP_WAIT_MS });
-    if (!shown) return { ok: false, reason: "Steps can't run on this vendor's page yet." };
+    if (!shown) return unsupported("Steps can't run on this vendor's page yet.");
     const app = shown.apps[shown.apps.length - 1];
     if (!app) return { ok: false, reason: `no App for tool "${toolName}" on the vendor's page` };
     // The newest App, as a step on MCPJam's own render targets the mounted one.
-    if (app.toolName && app.toolName !== toolName) {
-      return { ok: false, reason: `no App for tool "${toolName}" on the vendor's page (the newest is "${app.toolName}")` };
+    // One whose card names no tool could be any tool's, so it fails closed too.
+    if (app.toolName !== toolName) {
+      const newest = app.toolName ? `the newest is "${app.toolName}"` : "the newest App's card names no tool";
+      return { ok: false, reason: `no App for tool "${toolName}" on the vendor's page (${newest})` };
     }
     return { ok: true, app };
   };
@@ -108,7 +116,8 @@ export function createVendorPageSteps(input: VendorPageStepsInput) {
   };
 
   return {
-    async replayInteractStep(toolName: string, action: InteractAction): Promise<WidgetStepOutcome> {
+    /** `shownText`: a type action's text as its record shows it, when the action types a secret's value. */
+    async replayInteractStep(toolName: string, action: InteractAction, shownText?: string): Promise<WidgetStepOutcome> {
       const startedAt = Date.now();
       const scripted = interactActionToScriptedStep(action);
       const label = describeScriptedStep(scripted);
@@ -122,7 +131,7 @@ export function createVendorPageSteps(input: VendorPageStepsInput) {
           action: scriptedKindToAction(scripted),
           ok: outcome.ok,
           ...(label ? { locatorLabel: label } : {}),
-          ...(action.kind === "type" ? { text: action.text } : {}),
+          ...(action.kind === "type" ? { text: shownText ?? action.text } : {}),
         },
         toolName,
         startedAt,
@@ -164,20 +173,23 @@ async function runAction(
     return { ok: true };
   }
   if (action.kind === "click" && action.clickType && action.clickType !== "left") {
-    return { ok: false, reason: `A ${action.clickType} click isn't supported on the vendor's page.` };
+    return unsupported(`A ${action.clickType} click isn't supported on the vendor's page.`);
   }
-  const unsupported = "target" in action ? unsupportedLocator(action.target) : undefined;
-  if (unsupported) return { ok: false, reason: unsupported };
+  const locatorRefused = "target" in action ? unsupportedLocator(action.target) : undefined;
+  if (locatorRefused) return unsupported(locatorRefused);
   const found = await findApp(toolName);
   if (!found.ok) return found;
   try {
     if (action.kind === "key") {
-      await driver.press(action.key);
+      // Into the App, never wherever the vendor's page has focus: after a reply, its message box.
+      const ref = found.app.root.ref;
+      if (!ref || !driver.pressRef) return unsupported("This browser can't press keys in the vendor's App.");
+      await driver.pressRef(ref, action.key);
       return { ok: true };
     }
     if (action.kind === "scroll") {
       const ref = found.app.root.ref;
-      if (!ref || !driver.pointer) return { ok: false, reason: "This browser can't scroll the App." };
+      if (!ref || !driver.pointer) return unsupported("This browser can't scroll the App.");
       const deltaY = (action.amount ?? 3) * SCROLL_PX * (action.direction === "up" ? -1 : 1);
       await driver.pointer({ verb: "scroll", target: { ref }, deltaY });
       return { ok: true };
@@ -185,11 +197,11 @@ async function runAction(
     const node = resolveLocator(found.app.root, action.target);
     if (!node?.ref) return { ok: false, reason: `Nothing in the "${toolName}" App matches ${describeLocator(action.target)}.` };
     if (action.kind === "click") {
-      if (!driver.pointer) return { ok: false, reason: "This browser can't click on the vendor's page." };
+      if (!driver.pointer) return unsupported("This browser can't click on the vendor's page.");
       await driver.pointer({ verb: "click", target: { ref: node.ref } });
       return { ok: true };
     }
-    if (!driver.fillRef) return { ok: false, reason: "This browser can't type on the vendor's page." };
+    if (!driver.fillRef) return unsupported("This browser can't type on the vendor's page.");
     await driver.fillRef(node.ref, action.text);
     return { ok: true };
   } catch (error) {
@@ -210,8 +222,8 @@ function judge(
     const shown = [...walkA11y([root])].some((node) => nodeWords(node).includes(assertion.text));
     return shown ? { ok: true } : { ok: false, reason: `"${assertion.text}" is not shown in the App` };
   }
-  const unsupported = unsupportedLocator(assertion.target);
-  if (unsupported) return { ok: false, reason: unsupported };
+  const locatorRefused = unsupportedLocator(assertion.target);
+  if (locatorRefused) return unsupported(locatorRefused);
   const node = resolveLocator(root, assertion.target);
   const label = describeLocator(assertion.target);
   if (assertion.kind === "elementVisible") return node ? { ok: true } : { ok: false, reason: `${label} is not shown in the App` };
@@ -219,6 +231,15 @@ function judge(
   if (!node) return { ok: false, reason: `${label} is not shown in the App` };
   const value = node.text ?? "";
   return value === assertion.equals ? { ok: true } : { ok: false, reason: `${label} holds "${value}", not "${assertion.equals}"` };
+}
+
+/**
+ * A step that can't run on the vendor's page at all: the case or this
+ * browser is the cause, not the App, so the executor doesn't count it as the
+ * App failing.
+ */
+function unsupported(reason: string): Unsupported {
+  return { ok: false, code: "unsupported_on_vendor_page", reason };
 }
 
 /** Why a locator can't be used on the vendor's page, if it can't. */

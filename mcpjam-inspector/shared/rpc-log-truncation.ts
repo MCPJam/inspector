@@ -421,12 +421,22 @@ export function truncateRpcPayload(
 export const RPC_FRAME_LEDGER_ENTRY_KEY = "_mcpjamLedgerEntryId";
 
 const ENVELOPE_KEYS = ["jsonrpc", "id", "method", RPC_FRAME_LEDGER_ENTRY_KEY] as const;
+const BODY_KEYS = ["params", "result", "error"] as const;
 const ENVELOPE_VALUE_CHARS = 256;
+
+/** A tool call's name, when it is a short string. */
+function shortToolName(params: unknown): string | undefined {
+  if (typeof params !== "object" || params === null) return undefined;
+  const name = (params as Record<string, unknown>).name;
+  return typeof name === "string" && name.length <= ENVELOPE_VALUE_CHARS ? name : undefined;
+}
 
 /**
  * A truncated frame still says which exchange it was: the original's
  * `jsonrpc`, `id`, `method` and ledger entry id, when they are short scalars.
- * Kept only while the result stays under `limitBytes`.
+ * A body dropped whole keeps its key, as `truncateRpcPayload` keeps keys, so
+ * an answer still reads as a result or an error; a call's `params` keep its
+ * tool's name. Kept only while the result stays under `limitBytes`.
  */
 export function keepRpcEnvelope(
   original: unknown,
@@ -448,7 +458,18 @@ export function keepRpcEnvelope(
       envelope[key] = value;
     }
   }
-  const kept = { ...envelope, ...truncated };
+  const kept: TruncatedRpcPayload = { ...envelope, ...truncated };
+  for (const key of BODY_KEYS) {
+    if (!Object.hasOwn(original, key)) continue;
+    const body = kept[key];
+    if (body !== undefined && !isTruncatedRpcPayload(body)) continue;
+    const name =
+      key === "params" ? shortToolName((original as Record<string, unknown>).params) : undefined;
+    kept[key] = {
+      ...(isTruncatedRpcPayload(body) ? body : { _truncated: true }),
+      ...(name !== undefined ? { name } : {}),
+    };
+  }
   return probeSerializedSize(kept, limitBytes).exceeded ? truncated : kept;
 }
 

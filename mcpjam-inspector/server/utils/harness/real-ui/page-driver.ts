@@ -102,6 +102,8 @@ export interface PageDriver {
    * browser can't read one that reaches into frames.
    */
   accessibilityTree?(): Promise<string>;
+  /** Presses `key` on the element a ref from `accessibilityTree` names, focusing it first. */
+  pressRef?(ref: string, key: string): Promise<void>;
   /** Replaces the text of the field a ref from `accessibilityTree` names. */
   fillRef?(ref: string, text: string): Promise<void>;
   /**

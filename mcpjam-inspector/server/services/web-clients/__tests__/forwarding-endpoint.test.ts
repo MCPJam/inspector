@@ -852,6 +852,52 @@ describe("forwarding endpoint: sending", () => {
     ]);
     expect(release).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    [
+      "its turn ends during the credential refresh",
+      /^No MCPJam run is using this connector/,
+      (endTurn: () => void) => ({
+        upstream: {
+          fetch: async () => refused(),
+          onUnauthorized: async () => {
+            endTurn();
+            return "fresh";
+          },
+        },
+      }),
+    ],
+    [
+      "the server can't be reached",
+      /^MCPJam could not tell whether/,
+      () => ({ upstreamUrl: "http://127.0.0.1:9/mcp" }),
+    ],
+    [
+      "the server refuses MCPJam's credential",
+      /refused MCPJam's saved credential/,
+      () => ({ upstream: { fetch: async () => refused() } }),
+    ],
+  ])("hands the turn the error its call got when %s", async (_when, words, options) => {
+    const published: TurnCallEvent[] = [];
+    let endTurn = () => {};
+    const { app, openTurn, turns } = setup({
+      ...options(() => endTurn()),
+      deps: { publishCall: (_turnId, event) => published.push(event) },
+    });
+    const window = openTurn();
+    endTurn = () => turns.close(window.turnId);
+    const vendor = vendorClient(app, { path: PATH });
+    await (await vendor.post(vendor.callToolRaw(27, "echo", "x"))).text();
+    expect(published).toEqual([
+      expect.objectContaining({ type: "call", toolName: "echo" }),
+      expect.objectContaining({
+        type: "outcome",
+        ledgerEntryId: published[0]?.ledgerEntryId,
+        isError: true,
+        error: expect.objectContaining({ message: expect.stringMatching(words) }),
+      }),
+    ]);
+  });
 });
 
 describe("forwarding endpoint: OAuth", () => {

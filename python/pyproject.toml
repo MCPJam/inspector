@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "mcpjam"
 dynamic = ["version"]
 description = "Test and evaluate MCP servers from Python, with the @mcpjam/sdk engine."
+readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = ["pydantic>=2.7", "uvicorn>=0.30"]
@@ -20,7 +21,7 @@ dev = [
   "pytest-asyncio>=0.24",
   "pytest-xdist>=3.6",
   "httpx>=0.27",
-  "mcp>=1.20",
+  "mcp>=2",
   "fastmcp>=2.12",
   "ruff>=0.8",
   "pyright>=1.1.390",
@@ -52,7 +53,8 @@ extend-exclude = ["src/mcpjam/_generated"]
 select = ["E", "F", "I", "B", "UP", "PGH003", "S110", "BLE001"]
 
 [tool.pyright]
-include = ["src"]
+# The examples too, so an API rename breaks CI before it breaks a reader.
+include = ["src", "examples"]
 pythonVersion = "3.11"
 typeCheckingMode = "strict"
 reportUnnecessaryTypeIgnoreComment = "error"

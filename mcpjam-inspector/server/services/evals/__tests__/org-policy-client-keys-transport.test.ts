@@ -65,6 +65,37 @@ function runOnRequestKey(orgModelConfig: ResolvedOrgModelConfig | undefined) {
   });
 }
 
+describe("Eval catalog model context window", () => {
+  it("keeps the canonical hosted id while resolving its known window", () => {
+    const resolved = resolveEvalSelectionRoute({
+      test: {
+        title: "t",
+        query: "q",
+        runs: 1,
+        model: "openai/gpt-5-mini",
+        provider: "openai",
+        expectedToolCalls: [],
+      } as never,
+      selection: {
+        modelId: "openai/gpt-5-mini",
+        source: "hosted",
+        fallback: { provider: "none", model: "none" },
+      } as never,
+    });
+
+    expect(resolved).toMatchObject({
+      rail: "hosted",
+      wireModelId: "openai/gpt-5-mini",
+      modelDefinition: {
+        id: "openai/gpt-5-mini",
+        provider: "openai",
+        hosted: true,
+        contextLength: 200000,
+      },
+    });
+  });
+});
+
 describe("eval runs on the request's own keys when the policy turns on mid-process", () => {
   beforeEach(() => {
     vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example/");
