@@ -82,7 +82,7 @@ async function read(): Promise<AuthorizationState> {
     throw new Error("Local authorization could not be read. Restore the authorization store or authorize this client again.", { cause: error });
   }
 }
-async function write(state: AuthorizationState) {
+async function write(state: AuthorizationState, signal?: AbortSignal) {
   await persistCapabilityState(file(), {
     version: 1,
     authorizations: state.authorizations
@@ -90,7 +90,7 @@ async function write(state: AuthorizationState) {
       .map(({ harnessId: _harnessId, ...legacy }) => legacy),
     harnessAuthorizations: state.authorizations.filter((a) => a.harnessId !== DEFAULT_LOCAL_HARNESS_ID && readByShippedBuilds(a.harnessId)),
     runtimeAuthorizations: [...state.kept, ...state.authorizations.filter((a) => !readByShippedBuilds(a.harnessId))],
-  });
+  }, signal);
 }
 export async function readLocalHarnessAuthorization(userId: string, machineId: string, projectId: string, harnessId: SupportedLocalHarnessId = DEFAULT_LOCAL_HARNESS_ID) {
   return (await read()).authorizations.find(a => a.userId === userId && a.machineId === machineId && a.projectId === projectId && a.harnessId === harnessId && a.policyVersion === LOCAL_HARNESS_POLICY_VERSION) ?? null;
@@ -103,7 +103,7 @@ export async function readLocalHarnessAuthorization(userId: string, machineId: s
 export async function hasLocalHarnessAuthorizationOnMachine(machineId: string, harnessId: SupportedLocalHarnessId = DEFAULT_LOCAL_HARNESS_ID): Promise<boolean> {
   return (await read()).authorizations.some(a => a.machineId === machineId && a.harnessId === harnessId && a.policyVersion === LOCAL_HARNESS_POLICY_VERSION);
 }
-export async function authorizeLocalHarness(args: Pick<LocalHarnessAuthorization, "userId" | "machineId" | "projectId" | "workspaceGrantId"> & { harnessId?: SupportedLocalHarnessId }) {
+export async function authorizeLocalHarness(args: Pick<LocalHarnessAuthorization, "userId" | "machineId" | "projectId" | "workspaceGrantId"> & { harnessId?: SupportedLocalHarnessId }, signal?: AbortSignal) {
   return lock(async () => {
     const state = await read();
     const harnessId = args.harnessId ?? DEFAULT_LOCAL_HARNESS_ID;
@@ -111,7 +111,8 @@ export async function authorizeLocalHarness(args: Pick<LocalHarnessAuthorization
     const record: LocalHarnessAuthorization = { ...(existing?.autoApproveAcknowledgedAt ? { autoApproveAcknowledgedAt: existing.autoApproveAcknowledgedAt } : {}), ...args, harnessId, policyVersion: LOCAL_HARNESS_POLICY_VERSION, authorizedAt: new Date().toISOString(), unattended: true };
     state.authorizations = state.authorizations.filter(a => !(a.userId === args.userId && a.machineId === args.machineId && a.projectId === args.projectId && a.harnessId === harnessId));
     state.authorizations.push(record);
-    await write(state);
+    signal?.throwIfAborted();
+    await write(state, signal);
     return record;
   });
 }

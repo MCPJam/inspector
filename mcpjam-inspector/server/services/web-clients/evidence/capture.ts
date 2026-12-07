@@ -49,6 +49,8 @@ export async function captureReplyEvidence(args: {
   try {
     const screenshot = await driver.screenshot();
     if (signal?.aborted) return missing(COPY.stopped);
+    // A dialog or a sign-in redirect can appear between the check and the picture.
+    if (!(await module.captureSafe(driver))) return missing(COPY.unsafe);
     return { captures: [{ label: "The vendor's page after the reply", at: Date.now(), screenshot }], unavailable: [] };
   } catch (error) {
     logger.warn("[web-clients] the vendor's page could not be captured", {

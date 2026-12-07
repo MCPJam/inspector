@@ -121,8 +121,15 @@ describe("CHECK_ERAS map", () => {
       "tools-list",
       "tools-input-schemas-valid",
       "prompts-list",
+      "prompt-embedded-resource-uri-valid",
+      "prompt-embedded-resource-text-or-blob",
+      "prompt-embedded-resource-mime-type",
+      "prompt-image-data-base64",
       "resources-list",
+      "resource-uri-valid",
+      "resource-custom-uri-scheme-rfc3986",
       "completion-complete",
+      "completions-capability-declared",
       "protocol-invalid-method-error",
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.

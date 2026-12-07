@@ -36,6 +36,7 @@ import { buildHostedStepHandlers } from "../step-handlers";
 import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../../hosted-step-limits.js";
 import type { BrowserSessionContext } from "../../browser-session-context.js";
+import { createSessionSecrets } from "../../browser-session-secrets.js";
 import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration.js";
 import { releaseHarnessSessionState } from "../../../utils/harness/harness-session-state.js";
 import {
@@ -160,6 +161,7 @@ function browserWithoutWidgets(): BrowserSessionContext {
     dismissCarriedWidget: vi.fn(async () => {}),
     collectVideo: async () => null,
     dispose: async () => {},
+    secrets: createSessionSecrets(),
   };
 }
 

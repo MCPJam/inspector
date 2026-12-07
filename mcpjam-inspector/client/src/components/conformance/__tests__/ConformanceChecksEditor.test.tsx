@@ -1,0 +1,168 @@
+import type { ComponentProps } from "react";
+import { useState } from "react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, it, vi } from "vitest";
+import {
+  createConnectedServer,
+  createHttpServerConfig,
+  createServerConfig,
+} from "@/test/factories";
+import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
+import type {
+  ConformanceSelection,
+  ProtocolVersionPin,
+} from "@/hooks/use-conformance-run";
+import { ConformanceChecksEditor } from "../ConformanceChecksEditor";
+import type { ConformanceCheckPicker } from "../ConformanceCheckPicker";
+
+type PickerProps = ComponentProps<typeof ConformanceCheckPicker>;
+const URI_CHECK = "prompt-embedded-resource-uri-valid";
+const PROMPT_CHECKS = [URI_CHECK] as const;
+
+vi.mock("../ConformanceCheckPicker", () => ({
+  ConformanceCheckPicker: (props: PickerProps) =>
+    PROMPT_CHECKS.map((id) => {
+      const selected = props.selection.protocol ?? PROMPT_CHECKS;
+      const isPicked = selected.includes(id);
+      return (
+        <section key={id} aria-label={id}>
+          <button
+            onClick={() =>
+              props.onChange({
+                ...props.selection,
+                protocol: isPicked
+                  ? selected.filter((check) => check !== id)
+                  : [...selected, id],
+              })
+            }
+          >
+            Toggle prompt check
+          </button>
+          {props.renderCheckExtra?.(
+            "protocol",
+            id,
+            () => isPicked,
+            () => id,
+            true,
+          )}
+        </section>
+      );
+    }),
+}));
+
+vi.mock("../ConformanceProbeField", () => ({
+  useProbeTools: () => ({ status: "ready", tools: [], truncated: false }),
+  ProbeCheckExtra: () => null,
+}));
+
+vi.mock("@/lib/apis/mcp-prompts-api", () => ({
+  listPrompts: vi
+    .fn()
+    .mockResolvedValue([{ name: "hello-prompt" }]),
+}));
+
+function Editor({ stdio = false }: { stdio?: boolean }) {
+  const [server, setServer] = useState(() =>
+    createConnectedServer({
+      name: "server",
+      config: stdio
+        ? createServerConfig()
+        : createHttpServerConfig("http://localhost:8787/mcp"),
+    }),
+  );
+  const [selection, setSelection] = useState<ConformanceSelection>({});
+  const [probes, setProbes] = useState<ConformanceProbes>({
+    promptOverrides: { [URI_CHECK]: { promptName: "hello-prompt" } },
+  });
+  const [valid, setValid] = useState(true);
+
+  return (
+    <>
+      <ConformanceChecksEditor
+        server={server}
+        versionPin={"2025-11-25" as ProtocolVersionPin}
+        selection={selection}
+        onChange={setSelection}
+        probes={probes}
+        onProbesChange={setProbes}
+        onValidChange={setValid}
+      />
+      <button disabled={!valid}>Run</button>
+      <button
+        onClick={() =>
+          setServer((current) => ({
+            ...current,
+            connectionStatus:
+              current.connectionStatus === "connected"
+                ? "disconnected"
+                : "connected",
+          }))
+        }
+      >
+        Toggle connection
+      </button>
+    </>
+  );
+}
+
+it("clears invalid prompt drafts when reconnecting remounts the row", async () => {
+  const user = userEvent.setup();
+  render(<Editor />);
+
+  const row = within(screen.getByRole("region", { name: URI_CHECK }));
+  const argumentsField = row.getByRole("textbox", { name: "Arguments (JSON)" });
+  fireEvent.change(argumentsField, { target: { value: "not-json" } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Run" })).toBeDisabled());
+
+  await user.click(screen.getByRole("button", { name: "Toggle connection" }));
+  await user.click(screen.getByRole("button", { name: "Toggle connection" }));
+
+  await waitFor(() => expect(screen.getByRole("button", { name: "Run" })).toBeEnabled());
+});
+
+it("blocks Run on invalid prompt arguments until they are fixed or the check is off", async () => {
+  const user = userEvent.setup();
+  render(<Editor />);
+
+  const row = within(screen.getByRole("region", { name: URI_CHECK }));
+  const args = { name: "Arguments (JSON)" };
+  expect(row.getByRole("combobox")).toHaveTextContent("hello-prompt");
+
+  fireEvent.change(row.getByRole("textbox", args), {
+    target: { value: "not-json" },
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled(),
+  );
+  fireEvent.change(row.getByRole("textbox", args), {
+    target: { value: '{"name":"Ada"}' },
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled(),
+  );
+
+  fireEvent.change(row.getByRole("textbox", args), {
+    target: { value: "not-json" },
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled(),
+  );
+  await user.click(row.getByRole("button", { name: "Toggle prompt check" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled(),
+  );
+});
+
+it("shows no prompt picker for a stdio server, where the Protocol suite never runs", () => {
+  render(<Editor stdio />);
+
+  const row = within(screen.getByRole("region", { name: URI_CHECK }));
+  expect(row.queryByRole("combobox", { name: "Prompt" })).toBeNull();
+});

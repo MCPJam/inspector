@@ -5,6 +5,7 @@
  * read outcomes gets the same check results without a second connection.
  */
 
+import { isStandardBase64 } from "../base64.js";
 import { isAuthorizationRefusal } from "../conformance-authorization.js";
 import { APPS_READINESS_CATALOG } from "../conformance-catalog.js";
 import type { ConformanceCredentialSource } from "../conformance-login.js";
@@ -584,6 +585,19 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           if (hasText === hasBlob) {
             violations.push(
               `${outcome.uri} contents[${index}] must provide exactly one of text or blob`,
+            );
+            return;
+          }
+
+          // apps.mdx:269: a blob is base64-encoded. The MCP client checks it
+          // with atob(), which lets missing padding and spaces through.
+          if (
+            "blob" in content &&
+            typeof content.blob === "string" &&
+            !isStandardBase64(content.blob)
+          ) {
+            violations.push(
+              `${outcome.uri} contents[${index}] blob is not valid Base64`,
             );
             return;
           }

@@ -27,14 +27,18 @@ const POLICY_ORG_CONFIG = vi.hoisted(() => ({
   ],
 }));
 const orgConfig = vi.hoisted(() => ({ current: POLICY_ORG_CONFIG }));
+const resolutions = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 afterEach(() => {
   cursorKey.readiness = "missing";
   orgConfig.current = POLICY_ORG_CONFIG;
+  resolutions.current = {};
 });
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
   useQueries: (queries: Record<string, unknown>) =>
-    "cursor" in queries ? { cursor: { readiness: cursorKey.readiness } } : {},
+    "cursor" in queries
+      ? { cursor: { readiness: cursorKey.readiness } }
+      : resolutions.current,
 }));
 vi.mock("@/state/app-state-context", () => ({
   useOptionalSharedAppState: () => undefined,
@@ -193,4 +197,19 @@ it("blocks an Azure model with no deployment only when its environment is select
       scopePreflightToEnvironments(result.current, ["supported"]),
     ),
   ).toBe(false);
+});
+
+it("names the servers its environments resolve, not the ones its CI reported", () => {
+  resolutions.current = {
+    supported: { servers: [{ serverId: "server-asana", name: "Asana" }] },
+  };
+  const { result } = renderHook(() =>
+    useSuiteRunPreflight({
+      projectId: "project",
+      suite: { ...suite, source: "sdk", environment: { servers: ["everything"] } },
+      cases: [],
+      environments,
+    }),
+  );
+  expect(result.current.serverNames).toEqual(["Asana"]);
 });

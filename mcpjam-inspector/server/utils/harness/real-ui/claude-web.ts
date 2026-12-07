@@ -28,6 +28,7 @@ import {
   pageChanged,
   requirePlaywrightSelectors,
   siteNoticeSays,
+  waitUnlessBlocked,
   waitVisibleUnlessBlocked,
   type ConversationToolCall,
   type RealUiPageModule,
@@ -411,10 +412,10 @@ export const claudeWebPageModule: RealUiPageModule = {
     // The submenu is "Plugins" since the /plugins redesign.
     await driver.press("ArrowRight", ':is([data-testid="add-menu-connectors"], [data-testid="add-menu-plugins"])');
     const shown = async (selector: string) => (await driver.readText(selector)) !== undefined;
-    await driver.waitFor(async () => (await shown(toggle)) || (await shown(connectors)), {
-      timeoutMs: ctx.timeoutMs,
-      signal: ctx.signal,
+    await waitUnlessBlocked(driver, async () => (await shown(toggle)) || (await shown(connectors)), ctx, {
+      ...CHECKS,
       what: "the connector in the chat menu",
+      step: "enable_connector",
     });
     const nested = !(await shown(toggle)) && (await shown(connectors));
     if (nested) await driver.press("ArrowRight", connectors);
