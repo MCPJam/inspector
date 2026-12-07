@@ -100,6 +100,10 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Resources List",
     description: "Server lists resources with uri and name.",
   },
+  "resource-uri-valid": {
+    title: "Resource URI Valid",
+    description: "Listed resources include a valid URI.",
+  },
   "resource-custom-uri-scheme-rfc3986": {
     title: "Resource URI Scheme",
     description:
