@@ -196,6 +196,23 @@ describe("GET /v1/chat-sessions/:id", () => {
     expect(playground).toMatchObject({ goalRunId: null, goalId: null });
   });
 
+  it("reads the goal from the run for a swarm session stored without it", async () => {
+    queryMock.mockImplementation(async (name: string, args: { runId?: string }) => {
+      if (name === "chatSessions:getSession") {
+        return sessionRow({ journeyRunId: "run_1" });
+      }
+      if (name === "journeyRuns:getJourneyRun" && args.runId === "run_1") {
+        return { _id: "run_1", journeyRefId: "goal_1" };
+      }
+      return null;
+    });
+    serveBlobs({ "https://blob.test/messages": [] });
+    const body = await (
+      await call("GET", `/api/v1/chat-sessions/${SESSION}`)
+    ).json();
+    expect(body).toMatchObject({ goalRunId: "run_1", goalId: "goal_1" });
+  });
+
   it("reports an unreadable transcript rather than an empty conversation", async () => {
     queryMock.mockResolvedValue(sessionRow());
     serveBlobs({ "https://blob.test/messages": "ERROR" });

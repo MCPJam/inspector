@@ -1888,6 +1888,58 @@ describe("v1 eval-edit routes", () => {
       expect(authoredCaseArgs(1)).not.toHaveProperty("source");
     });
 
+    it("POST /eval-suites refuses tests merged into one case with different sources", async () => {
+      createAuthorizedManagerMock.mockResolvedValue({
+        manager: {
+          listServers: () => ["srv_1"],
+          disconnectAllServers: vi.fn().mockResolvedValue(undefined),
+        },
+        oauthServerUrls: {},
+        authenticatedUserId: null,
+      });
+      // Same title and steps merge into one case; the omitted source comes
+      // first, so keeping the first would drop the session's save check.
+      const res = await request("POST", SUITES, {
+        name: "From a run",
+        serverIds: ["srv_1"],
+        model: "anthropic/claude-haiku-4.5",
+        tests: [
+          { title: "a", steps: PROMPT },
+          { title: "a", steps: PROMPT, model: "openai/gpt-5-mini", source: SOURCE },
+        ],
+      });
+      expect(res.status).toBe(400);
+      expect(
+        convexMutationMock.mock.calls.some(
+          (c) => c[0] === "testSuites:createTestCases",
+        ),
+      ).toBe(false);
+    });
+
+    it("POST /eval-suites keeps the model fan-out when merged tests name the same source", async () => {
+      createAuthorizedManagerMock.mockResolvedValue({
+        manager: {
+          listServers: () => ["srv_1"],
+          disconnectAllServers: vi.fn().mockResolvedValue(undefined),
+        },
+        oauthServerUrls: {},
+        authenticatedUserId: null,
+      });
+      const res = await request("POST", SUITES, {
+        name: "From a run",
+        serverIds: ["srv_1"],
+        model: "anthropic/claude-haiku-4.5",
+        tests: [
+          { title: "a", steps: PROMPT, source: SOURCE },
+          { title: "a", steps: PROMPT, model: "openai/gpt-5-mini", source: { ...SOURCE } },
+        ],
+      });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs(0).source).toEqual(SOURCE);
+      expect(authoredCaseArgs(0).models).toHaveLength(2);
+      expect(authoredCaseArgs(1)).toBeUndefined();
+    });
+
     it("POST /cases refuses a source that is neither a session nor Markdown", async () => {
       const res = await request("POST", CASES, {
         title: "x",
