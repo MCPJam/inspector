@@ -226,6 +226,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
   },
+  "modern-input-requests-known-kinds": {
+    title: "Input Requests Known Kinds",
+    description:
+      "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
+  },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",
     description:

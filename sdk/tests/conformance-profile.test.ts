@@ -32,16 +32,18 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 48 checks of v2026-12-06.2", () => {
+  it("scores exactly the 49 checks of v2026-12-06.3", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
     // resource URI check; v2026-12-04.3 the embedded prompt resource MIME
     // type check; v2026-12-04.4 the embedded prompt resource text-or-blob
     // check; v2026-12-06.1 the RFC 3986 resource URI scheme check;
-    // v2026-12-06.2 the listed resource URI check.
-    expect(PROFILE.version).toBe("2026-12-06.2");
-    expect(PROFILE.scored).toHaveLength(48);
+    // v2026-12-06.2 the listed resource URI check; v2026-12-06.3 the S132
+    // input request kinds check.
+    expect(PROFILE.version).toBe("2026-12-06.3");
+    expect(PROFILE.scored).toHaveLength(49);
+    expect(PROFILE.scored).toContain("modern-input-requests-known-kinds");
     expect(PROFILE.scored).toContain("logging-capability-declared");
     expect(PROFILE.scored).toContain("modern-declared-list-answered");
     expect(PROFILE.scored).toContain("modern-result-type-known");
