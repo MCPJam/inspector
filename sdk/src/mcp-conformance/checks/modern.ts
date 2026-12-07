@@ -111,6 +111,7 @@ import {
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
 } from "./input-request-kinds.js";
+import { runParamHeaderMismatchCheck } from "./param-header-mismatch.js";
 import {
   compareAcknowledgedFilter,
   checkSubscriptionFilter,
@@ -275,6 +276,13 @@ const MODERN_CHECK_METADATA = {
     title: "Mcp-Name Header Mismatch",
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-mismatch": {
+    id: "modern-param-header-mismatch",
+    category: "protocol",
+    title: "Mcp-Param Header Mismatch",
+    description:
+      "An Mcp-Param header disagreeing with the body argument is rejected with HTTP 400 and JSON-RPC -32020.",
   },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
@@ -2929,6 +2937,7 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-resource-not-found-invalid-params",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  "modern-param-header-mismatch",
 ]);
 
 async function runModernCheck(
@@ -3028,6 +3037,37 @@ async function runModernCheck(
       return await runMethodHeaderMismatchCheck(ctx);
     case "modern-name-header-mismatch":
       return await runNameHeaderMismatchCheck(ctx, state);
+    case "modern-param-header-mismatch": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(meta, "Server does not advertise the tools capability");
+      }
+      return await runParamHeaderMismatchCheck(meta, startedAt, {
+        fixtures: ctx.config.fixtures.toolCalls,
+        inputSchema: (name) => toolInputSchema(ctx, state, name),
+        listingComplete: async () => {
+          try {
+            const walk = await walkToolsOnce(ctx, state);
+            return walk.termination === "complete" && !walk.malformedPage;
+          } catch {
+            // A listing that could not be read is not a complete one.
+            return false;
+          }
+        },
+        // The probe's Mcp-Param headers win over an operator's custom header
+        // of the same name, so the changed value is the one sent.
+        send: (fixture, paramHeaders) =>
+          modernProbe(ctx, {
+            id: 8123,
+            method: "tools/call",
+            params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+            name: fixture.toolName,
+            paramHeaders,
+          }),
+      });
+    }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);
     case "modern-header-names-case-insensitive":

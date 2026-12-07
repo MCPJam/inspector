@@ -128,10 +128,11 @@ export interface ConformanceProfile {
  * v2026-12-06.2 adds the listed resource URI check.
  * v2026-12-06.3 adds the S132 input request kinds check.
  * v2026-12-06.4 adds the Audit-29 prompt image Base64 check.
+ * v2026-12-06.5 adds the S123 Mcp-Param header mismatch check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-06.4",
+  version: "2026-12-06.5",
   scored: [
     "server-initialize",
     "ping",
@@ -167,6 +168,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-protocol-version-header-mismatch",
     "modern-method-header-mismatch",
     "modern-name-header-mismatch",
+    "modern-param-header-mismatch",
     "modern-unsupported-version-error",
     "modern-undeclared-capability-error",
     "modern-input-requests-known-kinds",

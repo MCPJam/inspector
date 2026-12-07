@@ -210,6 +210,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-param-header-mismatch": {
+    title: "Mcp-Param Header Mismatch",
+    description:
+      "An Mcp-Param header disagreeing with the body argument is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
