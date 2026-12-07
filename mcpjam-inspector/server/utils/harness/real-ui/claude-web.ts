@@ -57,6 +57,11 @@ const ASSISTANT = "[data-is-streaming]";
 const STREAMING = '[data-is-streaming="true"]';
 const STOP = 'button[aria-label="Stop response"], button[aria-label="Stop"]';
 const CHAT_PATH = /^\/chat\/([0-9a-f-]{36})$/;
+/**
+ * The account's own chrome, hidden from evidence: the sidebar (its chat
+ * list, projects, and the account menu with its name at the bottom).
+ */
+const ACCOUNT_CHROME = ["nav", '[data-testid="user-menu-button"]'] as const;
 const CONNECTORS = `${ORIGIN}/customize/connectors/yours`;
 const PLAN_LIMIT =
   /you(?:'|’)ve (?:reached|hit) your (?:usage )?limit|out of free messages|upgrade to (?:add|connect) more/i;
@@ -554,13 +559,14 @@ export const claudeWebPageModule: RealUiPageModule = {
     return { finished: signals.length === 4, signals };
   },
 
-  async captureSafe(driver) {
+  async captureSafe(driver, picture) {
     return captureSafeOn(driver, {
       origin: ORIGIN,
       newChatPaths: ["/new"],
       chatPath: CHAT_PATH,
       blocker: (page) => this.blocker(page),
-    });
+      accountChrome: ACCOUNT_CHROME,
+    }, picture);
   },
 
   appFrames: claudeAppFrames,

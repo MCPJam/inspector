@@ -50,6 +50,7 @@ import type {
 import { logger } from "../../utils/logger.js";
 import type { ScreenRecordingResult } from "../../utils/harness/real-ui/screen-recording.js";
 import type { ChunkWriter } from "../../utils/stream-turn-driver.js";
+import { calledAppTool } from "./evidence/app-tools.js";
 import { webClientScope } from "./forwarding-recorder.js";
 import { runWebClientTurn, type HeldWebTurn, type WebTurnReply } from "./run-web-client-turn.js";
 import { watchTurnCalls } from "./turn-calls.js";
@@ -252,6 +253,8 @@ export async function runWebClientHarnessTurn(
       ...(options.abortSignal ? { signal: options.abortSignal } : {}),
       // Only an eval asks for pictures of the vendor's page; the Playground never pays for them.
       evidence: Boolean(options.evalIterationId && options.onWebTurnEvidence),
+      // claude.ai can show the reply before the App's frame: a tool that declares an App means one is coming.
+      expectsApp: () => calledAppTool(watch.calls(), options.mcpClientManager, serverIds),
       // Only an eval with steps on the vendor's App keeps the window open after the reply.
       holdForSteps: Boolean(options.evalIterationId && options.onWebTurnHeld),
       // Only an eval records the vendor's window, from the send until it closes.
