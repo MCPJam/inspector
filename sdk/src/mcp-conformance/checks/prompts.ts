@@ -27,6 +27,8 @@ const PROMPT_RESOURCE_URI_CHECK_ID =
   "prompt-embedded-resource-uri-valid" as const;
 const PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID =
   "prompt-embedded-resource-mime-type" as const;
+const PROMPT_RESOURCE_CONTENT_CHECK_ID =
+  "prompt-embedded-resource-text-or-blob" as const;
 
 // The spec defines a resource URI by RFC 3986, and every schema revision marks
 // `uri` as `format: uri`. ajv-formats checks exactly that; `new URL()` follows
@@ -35,6 +37,31 @@ const PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID =
 const uriFormat = new Ajv({ strict: false });
 addFormats(uriFormat);
 const isRfc3986Uri = uriFormat.compile({ type: "string", format: "uri" });
+
+// Standard Base64 (RFC 4648) with its padding. The same helper as Audit-29's
+// image check; keep one copy when both land. Unlike `atob()` it rejects
+// missing padding and spaces, and unlike ajv-formats' `byte` regex a newline
+// can't sneak bad data past it and large blobs can't overflow the stack.
+function isStandardBase64(data: string): boolean {
+  if (data.length % 4 !== 0) return false;
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  const contentLength = data.length - padding;
+  for (let index = 0; index < contentLength; index += 1) {
+    const code = data.charCodeAt(index);
+    if (
+      !(
+        (code >= 0x41 && code <= 0x5a) ||
+        (code >= 0x61 && code <= 0x7a) ||
+        (code >= 0x30 && code <= 0x39) ||
+        code === 0x2b ||
+        code === 0x2f
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 type PromptRequestFailure = { promptName: string; message: string };
 type MissingPromptArguments = { promptName: string; argumentNames: string[] };
@@ -66,6 +93,15 @@ const gradeResourceMimeType: ResourceGrade = (resource) => {
   return "mimeType" in resource ? "invalid" : "missing";
 };
 
+// Either schema shape passes: a string `text`, or a Base64 `blob`.
+const gradeResourceContent: ResourceGrade = (resource) => {
+  if (typeof resource.text === "string") return undefined;
+  if (typeof resource.blob === "string" && isStandardBase64(resource.blob)) {
+    return undefined;
+  }
+  return "text" in resource || "blob" in resource ? "invalid" : "missing";
+};
+
 /**
  * The required arguments a prompt pick leaves out. Every spec revision has the
  * server refuse that call (`-32602`), so it is setup to fix, not a server
@@ -92,7 +128,8 @@ function missingArgumentsMessage(missing: MissingPromptArguments[]): string {
 
 /**
  * Reads the raw `prompts/get` result, so a resource the SDK rejected (for
- * example one with no `uri`, or a `null` `mimeType`) is still graded.
+ * example one with no `uri`, a `null` `mimeType`, or no text and no blob) is
+ * still graded.
  * Anything malformed that the rule doesn't cover is a request failure: it
  * can't be graded, and it is not a Fail.
  */
@@ -152,7 +189,7 @@ function inspectPromptResources(
 interface EmbeddedResourceRule {
   gradeResource: ResourceGrade;
   /** The details key that lists the resources that broke the rule. */
-  detailsKey: "invalidUris" | "missingMimeType";
+  detailsKey: "invalidUris" | "missingMimeType" | "invalidResources";
   failMessage: string;
   notApplicableMessage: string;
 }
@@ -372,6 +409,22 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           "Add a nonblank MIME type to each embedded resource listed below.",
         notApplicableMessage:
           "Select a prompt that returns an embedded resource to check its MIME type.",
+      });
+    },
+  },
+  {
+    id: PROMPT_RESOURCE_CONTENT_CHECK_ID,
+    category: "prompts",
+    capability: "prompts",
+    ...PROTOCOL_CHECK_CATALOG[PROMPT_RESOURCE_CONTENT_CHECK_ID],
+    run(ctx) {
+      return runEmbeddedResourceCheck(this, ctx, {
+        gradeResource: gradeResourceContent,
+        detailsKey: "invalidResources",
+        failMessage:
+          "Add text or valid Base64 blob data to each embedded resource listed below.",
+        notApplicableMessage:
+          "Select a prompt that returns an embedded resource to check its text or blob.",
       });
     },
   },

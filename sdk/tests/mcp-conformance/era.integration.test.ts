@@ -204,6 +204,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
       "prompt-embedded-resource-mime-type",
+      "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-uri-valid",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
@@ -338,6 +339,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
       "prompt-embedded-resource-mime-type",
+      "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-uri-valid",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);

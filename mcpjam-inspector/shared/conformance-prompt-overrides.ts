@@ -23,6 +23,7 @@ export type StoredPromptOverrides = Partial<
 const PROMPT_OVERRIDE_CHECK_IDS = [
   "prompt-embedded-resource-uri-valid",
   "prompt-embedded-resource-mime-type",
+  "prompt-embedded-resource-text-or-blob",
 ] as const satisfies readonly MCPCheckId[];
 
 export function isPromptOverrideCheck(
