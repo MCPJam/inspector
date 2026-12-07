@@ -111,8 +111,6 @@ import {
   runStatusChipClass,
   runSummaryLine,
 } from "@/components/swarms/journey-run-format";
-// Re-exported for the goal-score unit test, which imports from `../SwarmsTab`.
-export { goalScoreAvgLabel } from "@/components/swarms/journey-run-format";
 import {
   SwarmsTabHeader,
   type SwarmViewMode,
