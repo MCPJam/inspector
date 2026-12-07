@@ -17,7 +17,7 @@ import {
   WEB_CONNECTOR_PATH_PREFIX,
 } from "@/shared/web-clients";
 import { nodeWords, type A11yNode } from "./a11y-tree.js";
-import type { PageDriver } from "./page-driver.js";
+import { PageDriverError, type PageDriver } from "./page-driver.js";
 import {
   RealUiError,
   answerRunApproval,
@@ -212,6 +212,7 @@ async function addConnector(
   // The form, or a plan wall in its place. Another mention of upgrading is
   // no wall: a plan wall here lets ensureConnector remove a connector.
   await waitVisible(driver, dialog, ctx, "the add connector form", "connector");
+  await waitForAddForm(driver, dialog, ctx);
   if (PLAN_LIMIT.test((await driver.readText(dialog)) ?? "")) {
     throw new RealUiError({
       kind: "plan_limit",
@@ -219,34 +220,98 @@ async function addConnector(
       message: "This Claude plan allows no more custom connectors. Remove one in claude.ai or use a paid plan.",
     });
   }
-  await driver.type(`${dialog} >> [placeholder="Name"]`, connector.name);
-  await driver.type(`${dialog} >> [placeholder="MCP server URL"]`, connector.url);
-  await driver.click(`${dialog} >> ${role("button", "Continue")}`);
-  // A connector that needs no sign-in is added on Continue: the dialog
+  // Name and URL on one step, or the URL first and the name (prefilled from
+  // the server) on the next: the name is set wherever the form asks for it,
+  // since the turn finds its connector by name.
+  let named = await fillPresent(driver, dialog, NAME_FIELDS, connector.name);
+  if (!(await fillPresent(driver, dialog, URL_FIELDS, connector.url))) {
+    throw pageChanged("connector", "claude.ai's add connector form has no server URL field.");
+  }
+  // Added under any other name, the connector is one MCPJam can neither find
+  // nor remove, so a Free seat would stay at its plan's limit.
+  const unnamed = () =>
+    pageChanged("connector", "claude.ai's add connector form has no Name field, so MCPJam didn't add the connector.");
+  const next = await firstPresent(driver, dialog, [exact("button", "Continue"), exact("button", "Add")]);
+  if (!next) throw pageChanged("connector", "claude.ai's add connector form has no Continue or Add button.");
+  const addsNow = next.endsWith(exact("button", "Add"));
+  if (addsNow && !named) throw unnamed();
+  await driver.click(next);
+  if (addsNow) {
+    await waitDialogClosed(driver, dialog, ctx);
+    return;
+  }
+  // A connector that needs no sign-in can be added on Continue: the dialog
   // closes with no second step (/plugins/yours).
   let secondStep = false;
   await waitConnectorUnlessBlocked(
     driver,
     async () => {
-      secondStep = (await driver.readText(`${dialog} >> text=Step 2 of 2`)) !== undefined;
+      secondStep = (await firstPresent(driver, dialog, [exact("button", "Add"), "text=/Step 2 of/"])) !== undefined;
       return secondStep || (await driver.readText(dialog)) === undefined;
     },
     ctx,
     "the connector's second step",
   );
   if (!secondStep) return;
-  if ((await driver.readText(`${dialog} >> ${role("button", "Add")}`)) === undefined) {
+  named = (await fillPresent(driver, dialog, NAME_FIELDS, connector.name)) || named;
+  if ((await driver.readText(`${dialog} >> ${exact("button", "Add")}`)) === undefined) {
     // No Add without authorization: someone has to approve MCPJam's sign-in.
     throw needsSignIn("consent", "connector", "Adding the connector needs someone to approve access.");
   }
-  await driver.click(`${dialog} >> ${role("button", "Add")}`);
-  // Leaving before the dialog closes can drop the add (/plugins/yours).
-  await waitConnectorUnlessBlocked(
-    driver,
-    async () => (await driver.readText(dialog)) === undefined,
-    ctx,
-    "claude.ai to add the connector",
-  );
+  if (!named) throw unnamed();
+  await driver.click(`${dialog} >> ${exact("button", "Add")}`);
+  await waitDialogClosed(driver, dialog, ctx);
+}
+
+/**
+ * claude.ai opens the add dialog showing "Loading" and draws its form a
+ * moment later, so the form is read once a field or a plan wall shows, or
+ * when the step's time runs out. A form that still has no URL field then
+ * stops as a changed page.
+ */
+async function waitForAddForm(driver: PageDriver, dialog: string, ctx: StepContext): Promise<void> {
+  try {
+    await waitConnectorUnlessBlocked(
+      driver,
+      async () =>
+        (await firstPresent(driver, dialog, [...URL_FIELDS, ...NAME_FIELDS])) !== undefined ||
+        PLAN_LIMIT.test((await driver.readText(dialog)) ?? ""),
+      ctx,
+      "the add connector form's fields",
+    );
+  } catch (error) {
+    if (!(error instanceof PageDriverError && error.code === "timeout")) throw error;
+  }
+}
+
+/** The add form's fields, by label first, then the placeholders claude.ai has used. */
+const NAME_FIELDS = [exact("textbox", "Name"), '[placeholder="Name"]'];
+const URL_FIELDS = [exact("textbox", "Server URL"), '[placeholder="MCP server URL"]', '[placeholder^="https://"]'];
+
+/** An exact-name role match: "Add" must not match "Add extra header". */
+function exact(kind: string, name: string): string {
+  return `role=${kind}[name="${cssString(name)}"s]`;
+}
+
+/** The first of `candidates` inside `scope` that's on the page now. */
+async function firstPresent(driver: PageDriver, scope: string, candidates: readonly string[]): Promise<string | undefined> {
+  for (const candidate of candidates) {
+    const selector = `${scope} >> ${candidate}`;
+    if ((await driver.readText(selector)) !== undefined) return selector;
+  }
+  return undefined;
+}
+
+/** Fills the first of `fields` that's there; false when none is. */
+async function fillPresent(driver: PageDriver, scope: string, fields: readonly string[], value: string): Promise<boolean> {
+  const field = await firstPresent(driver, scope, fields);
+  if (field) await driver.type(field, value);
+  return field !== undefined;
+}
+
+/** Leaving before the dialog closes can drop the add (/plugins/yours). */
+async function waitDialogClosed(driver: PageDriver, dialog: string, ctx: StepContext): Promise<void> {
+  await waitConnectorUnlessBlocked(driver, async () => (await driver.readText(dialog)) === undefined, ctx, "claude.ai to add the connector");
 }
 
 /** The connector page shows `url`, directly or in its details. */
