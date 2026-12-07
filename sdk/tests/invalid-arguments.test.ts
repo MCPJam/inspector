@@ -188,6 +188,92 @@ describe("invalidArgumentPaths", () => {
     }
   });
 
+  it("skips a schema with a reference, so shared references cannot blow up the check", () => {
+    const $defs: Record<string, unknown> = { s0: { type: "object" } };
+    for (let n = 1; n <= 26; n++) {
+      const previous = { $ref: `#/$defs/s${n - 1}` };
+      $defs[`s${n}`] = { allOf: [previous, previous] };
+    }
+    const started = performance.now();
+    expect(
+      invalidArgumentPaths({
+        arguments: {},
+        inputSchema: { $defs, $ref: "#/$defs/s26" },
+      })
+    ).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(500);
+    for (const key of ["$dynamicRef", "$recursiveRef"]) {
+      expect(
+        invalidArgumentPaths({
+          arguments: { q: 1 },
+          inputSchema: {
+            type: "object",
+            properties: { q: { [key]: "#" } },
+          },
+        })
+      ).toBeUndefined();
+    }
+  });
+
+  it("skips a schema and arguments whose product is over the work budget", () => {
+    const properties = Object.fromEntries(
+      Array.from({ length: 150 }, (_, i) => [`p${i}`, { type: "string" }])
+    );
+    const inputSchema = {
+      type: "object",
+      properties: { ...properties, list: { type: "array" } },
+    };
+    expect(invalidArgumentPaths({ arguments: { p0: 1 }, inputSchema })).toEqual(
+      ["p0"]
+    );
+    expect(
+      invalidArgumentPaths({
+        arguments: { p0: 1, list: Array.from({ length: 1_500 }, () => 0) },
+        inputSchema,
+      })
+    ).toBeUndefined();
+    expect(
+      invalidArgumentPaths({
+        arguments: { query: 1, tags: Array.from({ length: 2_001 }, () => 0) },
+        inputSchema: {
+          type: "object",
+          properties: { query: { type: "string" } },
+        },
+      })
+    ).toBeUndefined();
+  });
+
+  it("measures the argument cap in UTF-8 bytes", () => {
+    const base = new TextEncoder().encode(
+      JSON.stringify({ query: "", limit: 500 })
+    ).length;
+    const fits = Math.floor((32_768 - base) / 2);
+    expect(
+      invalidArgumentPaths({
+        arguments: { query: "é".repeat(fits), limit: 500 },
+        inputSchema: schema,
+      })
+    ).toEqual(["limit"]);
+    expect(
+      invalidArgumentPaths({
+        arguments: { query: "é".repeat(fits + 1), limit: 500 },
+        inputSchema: schema,
+      })
+    ).toBeUndefined();
+  });
+
+  it("reads keys of properties as argument names, not keywords", () => {
+    expect(
+      invalidArgumentPaths({
+        arguments: { patternProperties: 1 },
+        inputSchema: {
+          type: "object",
+          properties: { patternProperties: { type: "string" } },
+        },
+      })
+    ).toEqual(["patternProperties"]);
+  });
+
   it("checks an argument named pattern or format", () => {
     expect(
       invalidArgumentPaths({

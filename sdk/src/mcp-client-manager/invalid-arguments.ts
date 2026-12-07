@@ -14,10 +14,15 @@ const MAX_PATHS = 8;
 const MAX_PATH_CHARS = 128;
 /**
  * The check runs on the server's event loop with a schema the MCP server
- * wrote, so it skips any call whose work it cannot bound.
+ * wrote, so it skips any call whose work it cannot bound. With no regex and
+ * no reference, the engine applies each subschema at most once to each
+ * argument value, so its work grows with schema nodes times argument values
+ * (`uniqueItems` compares values in pairs, hence the cap on values alone).
  */
 const MAX_SCHEMA_NODES = 2_000;
-const MAX_ARGUMENT_CHARS = 32_768;
+const MAX_ARGUMENT_VALUES = 2_000;
+const MAX_WORK = 200_000;
+const MAX_ARGUMENT_BYTES = 32_768;
 
 // The engine names the property in its message when the failure sits on the
 // arguments object itself rather than under one argument.
@@ -66,6 +71,11 @@ const INSTANCE_DATA_KEYS = new Set([
   "examples",
   "example",
 ]);
+/**
+ * The engine resolves references with no cache, so a reference used twice per
+ * level costs 2^levels calls from a small schema.
+ */
+const REFERENCE_KEYS = ["$ref", "$dynamicRef", "$recursiveRef"];
 /** Keywords whose value maps names to subschemas. */
 const SCHEMA_MAP_KEYS = new Set([
   "properties",
@@ -73,23 +83,25 @@ const SCHEMA_MAP_KEYS = new Set([
   "$defs",
   "definitions",
   "dependentSchemas",
+  "dependencies",
 ]);
 
 /**
- * Whether the schema can be checked in bounded time: no regex keyword
- * (`pattern`, `patternProperties`, `format`) in any subschema, since the
- * engine runs regexes on the event loop and a server-written one such as
- * `^(a+)+$` can take seconds, and at most `MAX_SCHEMA_NODES` objects and
- * arrays. Instance data such as `const` or `default` is not a subschema, so a
- * `format` key inside it is not a keyword.
+ * How many objects and arrays the schema holds, or `undefined` when it cannot
+ * be checked in bounded time: a regex keyword (`pattern`, `patternProperties`,
+ * `format`) in any subschema, since the engine runs regexes on the event loop
+ * and a server-written one such as `^(a+)+$` can take seconds; a reference;
+ * or more than `MAX_SCHEMA_NODES`. Instance data such as `const` or `default`
+ * is not a subschema, and the keys of `properties` are names, so a `format`
+ * key in either is not a keyword.
  */
-function boundedSchema(schema: Record<string, unknown>): boolean {
+function schemaNodes(schema: Record<string, unknown>): number | undefined {
   const pending: Array<{ node: unknown; names?: true }> = [{ node: schema }];
   let nodes = 0;
   while (pending.length > 0) {
     const { node, names } = pending.pop()!;
     if (!node || typeof node !== "object") continue;
-    if (++nodes > MAX_SCHEMA_NODES) return false;
+    if (++nodes > MAX_SCHEMA_NODES) return undefined;
     if (Array.isArray(node)) {
       pending.push(...node.map((part) => ({ node: part })));
       continue;
@@ -102,9 +114,10 @@ function boundedSchema(schema: Record<string, unknown>): boolean {
     if (
       typeof record.pattern === "string" ||
       typeof record.format === "string" ||
-      isRecord(record.patternProperties)
+      isRecord(record.patternProperties) ||
+      REFERENCE_KEYS.some((key) => key in record)
     ) {
-      return false;
+      return undefined;
     }
     for (const [key, value] of Object.entries(record)) {
       if (INSTANCE_DATA_KEYS.has(key)) continue;
@@ -115,7 +128,21 @@ function boundedSchema(schema: Record<string, unknown>): boolean {
       );
     }
   }
-  return true;
+  return nodes;
+}
+
+/** How many values the arguments hold, or `undefined` past `MAX_ARGUMENT_VALUES`. */
+function argumentValues(args: Record<string, unknown>): number | undefined {
+  const pending: unknown[] = [args];
+  let values = 0;
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (++values > MAX_ARGUMENT_VALUES) return undefined;
+    if (value && typeof value === "object") {
+      pending.push(...Object.values(value));
+    }
+  }
+  return values;
 }
 
 function withoutLinkId(
@@ -145,9 +172,10 @@ export type InvalidArgumentsInput = {
 
 /**
  * Sorted paths, `[]` when the arguments pass, or `undefined` when they could
- * not be checked: no usable schema, a schema or arguments too large or with a
- * regex keyword to check in bounded time, a dialect the engine cannot read, or
- * a failure that names no argument. Never throws.
+ * not be checked: no usable schema, a schema with a regex keyword or a
+ * reference, a schema and arguments too large to check in bounded time, a
+ * dialect the engine cannot read, or a failure that names no argument. Never
+ * throws.
  */
 export function invalidArgumentPaths(
   input: InvalidArgumentsInput
@@ -156,9 +184,14 @@ export function invalidArgumentPaths(
     if (!isRecord(input.inputSchema) || !isRecord(input.arguments)) {
       return undefined;
     }
+    const nodes = schemaNodes(input.inputSchema);
+    const values = argumentValues(input.arguments);
     if (
-      !boundedSchema(input.inputSchema) ||
-      JSON.stringify(input.arguments).length > MAX_ARGUMENT_CHARS
+      nodes === undefined ||
+      values === undefined ||
+      nodes * values > MAX_WORK ||
+      new TextEncoder().encode(JSON.stringify(input.arguments)).length >
+        MAX_ARGUMENT_BYTES
     ) {
       return undefined;
     }
