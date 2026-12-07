@@ -51,13 +51,18 @@ export type VendorPageStepsInput = {
   record: (step: RunnerBrowserInteractionStep) => void;
   settleMs?: number;
   appWaitMs?: number;
+  /** The run's stop: it ends a wait on the page, the App's draw above all, at once. */
+  signal?: AbortSignal;
 };
 
 type Unsupported = { ok: false; code: "unsupported_on_vendor_page"; reason: string };
 type Found = { ok: true; app: VendorApp } | { ok: false; reason: string } | Unsupported;
 
 export function createVendorPageSteps(input: VendorPageStepsInput) {
-  const { driver, module } = input;
+  const { module, signal } = input;
+  const driver: PageDriver = signal
+    ? { ...input.driver, waitFor: (until, wait) => input.driver.waitFor(until, { ...wait, signal }) }
+    : input.driver;
   const toolCallId = `web-steps:${input.turnId}`;
   let stepIndex = 0;
   const calledDuringSteps: EvalTraceWidgetToolCall[] = [];
@@ -129,7 +134,8 @@ export function createVendorPageSteps(input: VendorPageStepsInput) {
   };
 
   return {
-    async replayInteractStep(toolName: string, action: InteractAction): Promise<WidgetStepOutcome> {
+    /** `shownText`: a type action's text as its record shows it, when the action types a secret's value. */
+    async replayInteractStep(toolName: string, action: InteractAction, shownText?: string): Promise<WidgetStepOutcome> {
       const startedAt = Date.now();
       const scripted = interactActionToScriptedStep(action);
       const label = describeScriptedStep(scripted);
@@ -143,7 +149,7 @@ export function createVendorPageSteps(input: VendorPageStepsInput) {
           action: scriptedKindToAction(scripted),
           ok: outcome.ok,
           ...(label ? { locatorLabel: label } : {}),
-          ...(action.kind === "type" ? { text: action.text } : {}),
+          ...(action.kind === "type" ? { text: shownText ?? action.text } : {}),
         },
         toolName,
         startedAt,

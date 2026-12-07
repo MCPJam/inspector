@@ -47,9 +47,10 @@ import type {
   ChatEngineLoopResult,
   MCPJamHandlerOptions,
 } from "../../utils/mcpjam-stream-handler.js";
+import { logger } from "../../utils/logger.js";
 import type { ChunkWriter } from "../../utils/stream-turn-driver.js";
 import { webClientScope } from "./forwarding-recorder.js";
-import { runWebClientTurn, type WebTurnReply } from "./run-web-client-turn.js";
+import { runWebClientTurn, type HeldWebTurn, type WebTurnReply } from "./run-web-client-turn.js";
 import { watchTurnCalls } from "./turn-calls.js";
 import { createWebTurnStream } from "./web-client-turn-stream.js";
 import { webClientEnvironmentFor } from "./web-client-environment.js";
@@ -250,6 +251,8 @@ export async function runWebClientHarnessTurn(
       ...(options.abortSignal ? { signal: options.abortSignal } : {}),
       // Only an eval asks for pictures of the vendor's page; the Playground never pays for them.
       evidence: Boolean(options.evalIterationId && options.onWebTurnEvidence),
+      // Only an eval with steps on the vendor's App keeps the window open after the reply.
+      holdForSteps: Boolean(options.evalIterationId && options.onWebTurnHeld),
       onReply: (reply: WebTurnReply) => {
         stream.calls(withTurnCalls(reply.toolCalls, watch.calls()));
         stream.reply(reply.replyText);
@@ -311,6 +314,7 @@ export async function runWebClientHarnessTurn(
       throw new WebClientRunError(result.failure, message, result.stop, failedTrace);
     }
     if (result.evidence) options.onWebTurnEvidence?.({ ...result.evidence, turnId: result.turnId, promptIndex });
+    if (result.held) handOver(result.held, promptIndex, options.onWebTurnHeld);
     const adapter = getHarnessAdapter(runtimeId);
     const plan = resolveHarnessMcpPlan({
       dispatch: { mcpClient: "harness" },
@@ -399,4 +403,19 @@ export async function runWebClientHarnessTurn(
         : stream,
     }),
   };
+}
+
+/** Gives a held turn to its holder; with none, or one that fails, the turn closes. */
+function handOver(held: HeldWebTurn, promptIndex: number, onHeld: MCPJamHandlerOptions["onWebTurnHeld"]): void {
+  try {
+    if (onHeld) {
+      onHeld({ ...held, promptIndex });
+      return;
+    }
+  } catch (error) {
+    logger.warn("[web-clients] a held turn could not be handed over; closing it", {
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+  void held.release();
 }

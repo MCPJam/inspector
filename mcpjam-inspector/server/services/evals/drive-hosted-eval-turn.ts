@@ -102,6 +102,7 @@ import { harnessFailureEvidenceOf } from "../../utils/harness/harness-provider-e
 import { WebClientRunError, webClientFailureEvidenceOf } from "../web-clients/web-client-harness-turn.js";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { webTurnEvidenceSteps } from "./web-turn-evidence.js";
+import type { WebTurnSteps } from "./web-turn-steps.js";
 
 type ToolCall = {
   toolName: string;
@@ -192,6 +193,8 @@ export interface HostedEvalTurnSinkContext {
 }
 
 export interface DriveHostedEvalTurnParams {
+  /** A web client case's steps on the vendor's App: holds each turn's page for them. */
+  webTurnSteps?: WebTurnSteps;
   harnessExecutionTarget?: RunAssistantTurnOptions["harnessExecutionTarget"];
   promptIndex: number;
   prompt: string;
@@ -883,6 +886,9 @@ export async function driveHostedEvalTurn(
   let lastEngineError: MCPJamEngineErrorEvent | undefined;
   // Claude web and ChatGPT web draw their own Apps on the vendor's page.
   const vendorDrawsApps = isWebClientRuntimeId(params.harness);
+  // The last prompt's page closes first: its windows would hold this turn's connector.
+  const webTurnSteps = vendorDrawsApps ? params.webTurnSteps : undefined;
+  await webTurnSteps?.release();
   /**
    * What the run FROZE about evidence, as the mint reported it on this turn.
    *
@@ -1118,8 +1124,10 @@ export async function driveHostedEvalTurn(
       // here as well as forwarded to the caller: this turn needs it to decide
       // whether to read evidence at all, and the caller needs it to decide how
       // the iteration is graded.
-      // A web client turn's pictures of the vendor's page join the steps.
-      onWebTurnEvidence: (event) => browser.browserInteractionSteps.push(...webTurnEvidenceSteps(event)),
+      // A web client turn's pictures of the vendor's page join the steps, through the session's secrets guard.
+      onWebTurnEvidence: (event) =>
+        browser.browserInteractionSteps.push(...webTurnEvidenceSteps(event).map((step) => browser.secrets.keep(step))),
+      ...(webTurnSteps ? { onWebTurnHeld: (held) => webTurnSteps.hold(held, browser) } : {}),
       onHarnessEvidenceDecision: (decision) => {
         harnessEvidence = decision;
         params.onHarnessEvidenceDecision?.(decision);

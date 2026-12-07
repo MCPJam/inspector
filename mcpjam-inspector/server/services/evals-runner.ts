@@ -91,6 +91,7 @@ import {
   singleCaseHarnessBoxRefusal,
 } from "./evals/needs-ephemeral-sandbox";
 import { createStepExecutionState, executeSteps } from "./evals/step-executor";
+import { webTurnStepsFor } from "./evals/web-turn-steps";
 import { caseConcurrencyForRun } from "./evals/run-sandbox-slots";
 import { classifyEvalInfraError } from "./evals/infra-error-classification";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
@@ -7829,8 +7830,11 @@ const runHostedIterationWithBrowser = async (
           ...(runId ? { evalRunId: String(runId) } : {}),
         }
       : extraBodyFields;
+  // Claude web and ChatGPT web: steps run on the vendor's App, on each prompt's still-open page.
+  const webTurnSteps = webTurnStepsFor(resolvedExecution.harness, steps, abortSignal);
   const hostedHandlers = buildHostedStepHandlers({
     ...evalToolTraceContextOption(suiteHostConfig, iterationId),
+    ...(webTurnSteps ? { webTurnSteps } : {}),
     // See the local path: one turn's slice of the run's frozen budget.
     turnTimeoutMs: budgets.turnTimeoutMs,
     iterationDeadlineAt,
@@ -8026,7 +8030,7 @@ const runHostedIterationWithBrowser = async (
     result = await executeStepsWithClientControls({
       steps,
       state: stepState,
-      browser,
+      browser: webTurnSteps ? webTurnSteps.route(browser) : browser,
       handlers: hostedHandlers,
       // Read the way the readiness sign-in reads them: by name, before the steps.
       projectSecrets: projectSecretsFor({
@@ -8068,6 +8072,7 @@ const runHostedIterationWithBrowser = async (
   } finally {
     // EFTW-90: the declared files come off the agent's box before it goes.
     gradingFiles = await collectDeclaredGradingFiles(phases, evalBox?.binding.sandboxId);
+    await webTurnSteps?.release();
     // The eval sandbox is only used during the agent run; release as soon as it
     // finishes or throws — the verdict/finalize below don't need it, and the
     // backend GC reaps anything this misses.

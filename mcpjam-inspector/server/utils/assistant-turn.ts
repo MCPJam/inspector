@@ -34,6 +34,7 @@ import {
   runChatEngineLoop,
   type MCPJamHandlerOptions,
 } from "./mcpjam-stream-handler.js";
+import { webTurnOptions, type WebTurnOptions } from "./web-turn-options.js";
 import { assistantTurnModelOptions, type HostedTurnOptions } from "./context-compaction/hosted-runtime.js";
 import type { ChatOrigin, PersistedTurnTrace } from "./chat-ingestion.js";
 import { runHarnessTurn } from "./harness/run-harness-turn.js";
@@ -80,6 +81,7 @@ export type RunAssistantTurnPersistMode = "handler" | "caller";
 export interface RunAssistantTurnOptions
   extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext">,
     EvalHarnessTurnOptions,
+    WebTurnOptions,
     HostedTurnOptions {
   messages: ModelMessage[];
   projectId?: string;
@@ -266,7 +268,6 @@ export interface RunAssistantTurnOptions
   harnessToolPolicy?: MCPJamHandlerOptions["harnessToolPolicy"];
   /** Reports back what the run FROZE about evidence, as the mint saw it. */
   onHarnessEvidenceDecision?: MCPJamHandlerOptions["onHarnessEvidenceDecision"];
-  onWebTurnEvidence?: MCPJamHandlerOptions["onWebTurnEvidence"];
   onHarnessPolicyBlocks?: MCPJamHandlerOptions["onHarnessPolicyBlocks"];
   onBoxSkillsWritten?: MCPJamHandlerOptions["onBoxSkillsWritten"];
 
@@ -531,7 +532,7 @@ function buildHandlerOptions(
     ...(opts.harnessMcpProxy ? { harnessMcpProxy: opts.harnessMcpProxy } : {}),
     ...evalHarnessTurnOptionsFrom(opts),
     toolTraceContext: opts.toolTraceContext,
-    ...(opts.onWebTurnEvidence ? { onWebTurnEvidence: opts.onWebTurnEvidence } : {}),
+    ...webTurnOptions(opts),
     ...(opts.onHarnessEvidenceDecision
       ? { onHarnessEvidenceDecision: opts.onHarnessEvidenceDecision }
       : {}),
