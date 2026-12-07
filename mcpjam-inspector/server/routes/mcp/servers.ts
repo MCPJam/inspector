@@ -37,6 +37,8 @@ import {
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { STDIO_COMMAND_APPROVAL_REQUIRED_REASON } from "../../../shared/stdio-command-approval.js";
 import { releasePluginLease } from "../../services/plugins/local-stdio.js";
+import { HOSTED_MODE } from "../../config.js";
+import { isWebClientScope } from "../../services/web-clients/forwarding-recorder.js";
 
 function hasBearerAuthorizationHeader(headers: unknown): boolean {
   if (!headers || typeof headers !== "object") {
@@ -492,6 +494,9 @@ servers.post("/approve-command", async (c) => {
 // Stream JSON-RPC messages over SSE for all servers.
 servers.get("/rpc/stream", async (c) => {
   const serverIds = listBaseServers(c.mcpClientManager);
+  // A local Inspector's own web client turns: claude.ai's or chatgpt.com's
+  // calls to these servers, filed under their turn. Never on a shared server.
+  const includeScope = HOSTED_MODE ? undefined : isWebClientScope;
   const url = new URL(c.req.url);
   const replay = parseInt(url.searchParams.get("replay") || "0", 10);
 
@@ -519,7 +524,8 @@ servers.get("/rpc/stream", async (c) => {
       try {
         const recent = rpcLogBus.getBuffer(
           serverIds,
-          isNaN(replay) ? 0 : replay
+          isNaN(replay) ? 0 : replay,
+          includeScope
         );
         for (const evt of recent) {
           send({ type: evt.kind === "http" ? "http" : "rpc", ...evt });
@@ -533,7 +539,9 @@ servers.get("/rpc/stream", async (c) => {
         serverIds,
         (evt: DeliveredRpcLogEvent) => {
           send({ type: evt.kind === "http" ? "http" : "rpc", ...evt });
-        }
+        },
+        undefined,
+        includeScope
       );
 
       // Keepalive comments
