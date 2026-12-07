@@ -53,6 +53,24 @@ describe("durable finding input fingerprints", () => {
     ).toEqual(["pluginVersionId"]);
   });
 
+  it("tracks edits to the website and terms of service in the listing link check", () => {
+    const links = { ...finding, id: "openai.submission.urls" };
+    const context = { flow: CHATGPT_PLUGIN_FLOW, answers: [] };
+    const stored = { ...links, inputs: submissionFindingInputs(links, context) };
+    expect(
+      stored.inputs.filter(({ kind }) => kind === "answer").map(({ key }) => key),
+    ).toEqual(["listing.website", "listing.privacyPolicy", "listing.support", "listing.terms"]);
+    expect(
+      changedFindingInputs(stored, {
+        ...context,
+        answers: [
+          { key: "listing.website", value: "https://example.com", origin: "set" },
+          { key: "listing.terms", value: "https://example.com/terms", origin: "set" },
+        ],
+      })
+    ).toEqual(["listing.website", "listing.terms"]);
+  });
+
   it("leaves unrelated findings current after a package change", () => {
     const endpoint = { ...finding, id: "openai.endpoint.https" };
     const context = {
