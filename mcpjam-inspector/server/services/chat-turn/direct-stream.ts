@@ -45,6 +45,8 @@ import {
   type SettleSuspendedToolCall,
 } from "../../utils/direct-chat-scope-step-up.js";
 import type { MrtrEngineResume } from "../../utils/mrtr-hosted-chat.js";
+import { savedTurnLabels, type OnPartialTurn } from "./partial-turn-save.js";
+import { directPartialTurn } from "./direct-partial-turn.js";
 import {
   directResumedCallSink,
   linkRepeatToResult,
@@ -187,6 +189,11 @@ export function streamDirectChatWithLiveTrace(options: {
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
   /** Session this stream persists to; required to attribute a persist receipt. */
   chatSessionId?: string;
+  /**
+   * Chat screen only: saves a stopped or failed turn's trace alone, and
+   * labels a turn saved with its conversation.
+   */
+  onPartialTurn?: OnPartialTurn;
   scopeStepUpResume?: MrtrEngineResume;
   /** History settlement for calls a sign-in suspended. */
   settleSuspendedHistoryToolCall?: SettleSuspendedToolCall;
@@ -212,6 +219,7 @@ export function streamDirectChatWithLiveTrace(options: {
     shouldPauseAfterStep,
     suspendedToolCallIds,
     eventAtTurn,
+    onPartialTurn,
     ...turnOptions
   } = options;
   // `runDirectChatTurn` awaits `onPersist` but discards its return value, so
@@ -220,6 +228,9 @@ export function streamDirectChatWithLiveTrace(options: {
   // caller that will never emit a receipt.
   let persistReceipt:
     { outcome: PersistChatOutcome; turnId: string } | undefined;
+  // Set by the drain loop, which reads `finish` before `streamText` runs
+  // `onPersist` (pinned by direct-stream.partial-turn.test.ts).
+  let emptyStepFailed = false;
   // Declared before `createUIMessageStream` so the top-level `onError`
   // (which can fire before `execute` runs) can read it; assigned inside
   // `execute` once the helper is configured.
@@ -310,7 +321,26 @@ export function streamDirectChatWithLiveTrace(options: {
         abortSignal,
         onPersist: onPersist
           ? async (event) => {
-              const outcome = await onPersist(event);
+              // After a later step failed, the AI SDK still finishes the
+              // turn, and a personal key saves it with its conversation; so
+              // does an empty last step, which the screen shows as an error.
+              // Both are `failed`, as on the hosted engine.
+              const outcome = await onPersist(
+                onPartialTurn && handle
+                  ? {
+                      ...event,
+                      turnTrace: {
+                        ...event.turnTrace,
+                        ...savedTurnLabels(
+                          event.turnTrace.spans,
+                          handle.lastStreamError() !== undefined ||
+                            emptyStepFailed,
+                          handle.failure(),
+                        ),
+                      },
+                    }
+                  : event,
+              );
               if (outcome) {
                 persistReceipt = { outcome, turnId: event.turnTrace.turnId };
               }
@@ -336,6 +366,7 @@ export function streamDirectChatWithLiveTrace(options: {
 
       // `streamText` finishes an empty last step as if it were a reply, which
       // left a blank bubble and no record. Same verdict as the hosted engine.
+      let threw = false;
       const emptyTurn = createEmptyTurnWatcher({
         settledToolBeforeStream: hasSettledToolCallThisPrompt(
           turnOptions.messageHistory,
@@ -378,6 +409,7 @@ export function streamDirectChatWithLiveTrace(options: {
             // The error REPLACES the finish chunk, as on the hosted engine,
             // and is written before the report so a reporter throw cannot
             // swallow it.
+            emptyStepFailed = true;
             emitError(writer, emptyTurnMessage);
             report(new Error(emptyTurnMessage), "empty-step");
             continue;
@@ -394,9 +426,27 @@ export function streamDirectChatWithLiveTrace(options: {
         if (handle.isAborted() || isAbortError(error)) {
           return;
         }
+        threw = true;
         throw error;
       } finally {
         handle.cleanup();
+        // Here, not in the stream's `onFinish`, which fires when the browser
+        // disconnects, before tool calls settle. A turn whose conversation
+        // was saved has a receipt and is not saved again.
+        const failed = threw || handle.lastStreamError() !== undefined;
+        if (
+          onPartialTurn &&
+          !persistReceipt &&
+          (handle.isAborted() || failed)
+        ) {
+          await savePartialTurn(onPartialTurn, () =>
+            directPartialTurn(handle!, {
+              tools: turnOptions.tools,
+              provider,
+              signalFired: abortSignal?.aborted === true,
+            }),
+          );
+        }
       }
 
       // The persist has settled by here: it runs inside `streamText`'s
@@ -412,4 +462,19 @@ export function streamDirectChatWithLiveTrace(options: {
   });
 
   return createUIMessageStreamResponse({ stream });
+}
+
+/** Never throws: it runs in the turn's `finally`, beside the error it ends with. */
+async function savePartialTurn(
+  onPartialTurn: OnPartialTurn,
+  build: () => ReturnType<typeof directPartialTurn>,
+): Promise<void> {
+  try {
+    const trace = build();
+    if (trace) await onPartialTurn(trace);
+  } catch (error) {
+    logger.warn("[mcp/chat-v2] partial turn not saved", {
+      errorName: error instanceof Error ? error.name : typeof error,
+    });
+  }
 }

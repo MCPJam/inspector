@@ -378,6 +378,8 @@ export interface OrgLocalModelHandlerOptions {
     fullHistory: ModelMessage[],
     turnTrace: PersistedTurnTrace
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
+  /** Forwarded; see `MCPJamHandlerOptions.onPartialTurn`. */
+  onPartialTurn?: OnPartialTurn;
   onStreamComplete?: () => Promise<void> | void;
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
@@ -731,6 +733,7 @@ export function handleLocalOrgChatModel(
     onStreamWriterReady,
     onStreamComplete,
     chatSessionId: options.chatSessionId,
+    onPartialTurn: options.onPartialTurn,
     scopeStepUpResume: options.scopeStepUpResume,
     settleSuspendedHistoryToolCall: options.settleSuspendedHistoryToolCall,
     shouldPauseAfterStep: options.shouldPauseAfterStep,
