@@ -311,15 +311,18 @@ function getTraceMessages(
 }
 
 function getRecordedSpans(
-  trace: TraceEnvelope | TraceMessage | TraceMessage[] | null
+  trace: TraceEnvelope | TraceMessage | TraceMessage[] | null,
+  forTimeline = false
 ): EvalTraceSpan[] | undefined {
   if (!trace || Array.isArray(trace)) return undefined;
   if (typeof trace !== "object") return undefined;
   if (!("spans" in trace)) return undefined;
   const raw = (trace as TraceEnvelope).spans;
   if (!Array.isArray(raw)) return undefined;
-  // Raw reads the envelope, so it keeps the rows the timeline leaves out.
-  const spans = raw.filter((span) => !isHiddenResumedSpan(span));
+  // Only the timeline leaves rows out; Raw and the failure marks read all.
+  const spans = forTimeline
+    ? raw.filter((span) => !isHiddenResumedSpan(span))
+    : raw;
   return spans.length > 0 ? spans : undefined;
 }
 
@@ -509,7 +512,7 @@ export function TraceViewer({
     [evaluateIterationEvidence, steps, trace],
   );
   const effectiveViewMode = forcedViewMode ?? viewMode;
-  const recordedSpans = useMemo(() => getRecordedSpans(trace), [trace]);
+  const recordedSpans = useMemo(() => getRecordedSpans(trace, true), [trace]);
   // Marked from the trace's own failure records, so the diff reads an
   // identical call after a failed one as its retry, as the verdict did.
   const gradedActualToolCalls = useMemo(
