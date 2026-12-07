@@ -12,10 +12,8 @@ import {
 } from "../../src/oauth-conformance/checks/oauth-refresh-rotation.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import { normalizeOAuthConformanceConfig } from "../../src/oauth-conformance/validation.js";
-import type {
-  OAuthFlowState,
-  TrackedRequestFn,
-} from "../../src/oauth/state-machines/types.js";
+import type { OAuthFlowState } from "../../src/oauth/state-machines/types.js";
+import type { TrackedRequestFn } from "../../src/oauth-conformance/types.js";
 import {
   startLazyAuthServer,
   type LazyAuthServer,

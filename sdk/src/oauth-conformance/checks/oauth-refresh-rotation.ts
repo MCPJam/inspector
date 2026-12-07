@@ -1,10 +1,11 @@
 import { resolveResourceIndicatorValue } from "../../oauth/resource-policy.js";
 import { mergeHeadersForAuthServer } from "../../oauth/state-machines/shared/headers.js";
+import type { OAuthFlowState } from "../../oauth/state-machines/types.js";
 import type {
-  OAuthFlowState,
+  NormalizedOAuthConformanceConfig,
+  StepResult,
   TrackedRequestFn,
-} from "../../oauth/state-machines/types.js";
-import type { NormalizedOAuthConformanceConfig, StepResult } from "../types.js";
+} from "../types.js";
 
 // ── Refresh token rotation for public clients ─────────────────────────
 //
