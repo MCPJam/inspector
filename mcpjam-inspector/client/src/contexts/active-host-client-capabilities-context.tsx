@@ -68,6 +68,9 @@ export function useActiveHostCapsResolver(): ActiveHostCapsResolver {
   return useContext(ActiveHostCapsResolverContext);
 }
 
+/** Whether the enclosing scope draws web client Apps, for a nested scope to inherit. */
+const WebClientAppsContext = createContext(false);
+
 /**
  * Convenience wrapper that builds the resolver and provides it.
  *
@@ -92,7 +95,7 @@ export function useActiveHostCapsResolver(): ActiveHostCapsResolver {
 export function ActiveHostCapsResolverScope({
   activeHost,
   hostStyle,
-  webClientApps = false,
+  webClientApps: webClientAppsProp,
   children,
 }: {
   activeHost?: HostConfigDtoV2 | null;
@@ -100,7 +103,8 @@ export function ActiveHostCapsResolverScope({
   /**
    * Render a web client's MCP Apps here (the Playground only). Eval and
    * Sessions views leave it off, so a recorded run never mounts a second,
-   * live copy of an App the vendor drew.
+   * live copy of an App the vendor drew. Unset, a nested scope (a Compare
+   * pane's client) inherits the enclosing scope's choice.
    */
   webClientApps?: boolean;
   children: ReactNode;
@@ -109,6 +113,8 @@ export function ActiveHostCapsResolverScope({
   // without an AppStateProvider. When absent, per-server overrides are
   // unavailable (resolver evaluates host-level caps only); the gate
   // still works for the host axis.
+  const inheritedWebClientApps = useContext(WebClientAppsContext);
+  const webClientApps = webClientAppsProp ?? inheritedWebClientApps;
   const appState = useOptionalSharedAppState();
   const servers = appState?.servers ?? null;
   const catalogState = useHostCatalog();
@@ -162,8 +168,10 @@ export function ActiveHostCapsResolverScope({
   }, [effectiveHost, servers, drawsWebClientApps]);
 
   return (
-    <ActiveHostCapsResolverProvider value={resolver}>
-      {children}
-    </ActiveHostCapsResolverProvider>
+    <WebClientAppsContext.Provider value={webClientApps}>
+      <ActiveHostCapsResolverProvider value={resolver}>
+        {children}
+      </ActiveHostCapsResolverProvider>
+    </WebClientAppsContext.Provider>
   );
 }
