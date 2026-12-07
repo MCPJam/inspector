@@ -195,6 +195,20 @@ describe("goal lineage on create", () => {
     expect(res.status).toBe(201);
   });
 
+  it("accepts a source the published schema allows: any scheme case, padding around the url and a 200-character title", async () => {
+    queryMock.mockResolvedValue([{ _id: "persona_1", projectId: PROJECT }]);
+    mutationMock.mockResolvedValue(goalRow());
+    const title = "t".repeat(200);
+    const res = await send("POST", `/projects/${PROJECT}/goals`, {
+      ...CREATE,
+      sources: [{ url: "  HTTPS://docs.example.com/a ", title: `  ${title} ` }],
+    });
+    expect(res.status).toBe(201);
+    expect(mutationMock.mock.calls[0][1].sources).toEqual([
+      { url: "HTTPS://docs.example.com/a", title },
+    ]);
+  });
+
   it("refuses lineage fields on the deprecated /journeys alias", async () => {
     queryMock.mockResolvedValue([{ _id: "persona_1", projectId: PROJECT }]);
     const res = await send("POST", `/projects/${PROJECT}/journeys`, {
