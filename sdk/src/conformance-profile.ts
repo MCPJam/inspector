@@ -128,10 +128,13 @@ export interface ConformanceProfile {
  * v2026-12-06.2 adds the listed resource URI check.
  * v2026-12-06.3 adds the S132 input request kinds check.
  * v2026-12-06.4 adds the Audit-29 prompt image Base64 check.
+ * v2026-12-06.5 adds the Audit-30 prompt image MIME type check.
+ * v2026-12-06.6 adds the Audit-31 prompt audio Base64 check.
+ * v2026-12-06.7 adds the Audit-32 prompt audio MIME type check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-06.4",
+  version: "2026-12-06.7",
   scored: [
     "server-initialize",
     "ping",
@@ -147,6 +150,9 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "prompt-embedded-resource-mime-type",
     "prompt-embedded-resource-text-or-blob",
     "prompt-image-data-base64",
+    "prompt-audio-data-base64",
+    "prompt-image-mime-type-valid",
+    "prompt-audio-mime-type-valid",
     "resources-list",
     "resource-uri-valid",
     "resource-custom-uri-scheme-rfc3986",
