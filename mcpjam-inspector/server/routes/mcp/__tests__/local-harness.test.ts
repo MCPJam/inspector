@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const accountRollout = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
+const setupMock = vi.hoisted(() => vi.fn());
 const offConsent = vi.hoisted(() => ({ acknowledge: vi.fn(async () => ({})), read: vi.fn(async () => null as any), member: vi.fn(async () => ({})) }));
 vi.mock("../../../utils/harness/local/authorization.js", async importOriginal => ({ ...await importOriginal<typeof import("../../../utils/harness/local/authorization.js")>(), readLocalHarnessAuthorization: offConsent.read, acknowledgeLocalHarnessAutoApprove: offConsent.acknowledge, updateAuthorizedWorkspace: vi.fn(async () => {}) }));
 vi.mock("../../../utils/harness/local/readiness.js", async importOriginal => ({
-  ...await importOriginal<typeof import("../../../utils/harness/local/readiness.js")>(), localHarnessAccountEnabled: accountRollout, verifyLocalHarnessMember: offConsent.member,
+  ...await importOriginal<typeof import("../../../utils/harness/local/readiness.js")>(), setupLocalHarness: setupMock, localHarnessAccountEnabled: accountRollout, verifyLocalHarnessMember: offConsent.member,
 }));
 const evalVenue = vi.hoisted(() => vi.fn());
 vi.mock("../../../utils/harness/local/eval-venue.js", () => ({ localEvalVenue: evalVenue }));
 import { Hono } from "hono";
+import { LocalHarnessConsentContextChangedError } from "../../../utils/harness/local/consent-terms.js";
 
 /**
  * The local-harness control routes' CONTRACTS.
@@ -481,6 +483,40 @@ describe("POST /workspace-grant", () => {
       "/home/dev/code/project",
     );
   });
+});
+
+describe("POST /setup", () => {
+  const setup = (body: Record<string, unknown>) => createApp().request("/api/mcp/local-harness/setup", {
+    method: "POST", headers: AUTH, body: JSON.stringify({ accepted: true, projectId: "project-1", ...body }),
+  });
+
+  it("returns the same typed conflict as consent grant", async () => {
+    const approved = {
+      machineId: "mach_1", packVersion: "1", treeDigest: "sha256:approved",
+      permissionProfile: "workspace-edits", policyVersion: "old",
+    };
+    const current = { ...approved, policyVersion: "current" };
+    setupMock.mockRejectedValueOnce(new LocalHarnessConsentContextChangedError(["policyVersion"], current));
+    const response = await setup({ workspaceGrantId: "ws_1", expect: approved });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      reason: "consent-context-changed", changed: ["policyVersion"], current,
+    });
+    expect(setupMock).toHaveBeenCalledWith(expect.objectContaining({ expect: approved, workspaceGrantId: "ws_1" }));
+  });
+
+  it.each([
+    { workspacePath: "/arbitrary" },
+    { workspaceGrantId: "ws_1" },
+    { workspaceGrantId: "ws_1", expect: { machineId: "mach_1" } },
+  ])(
+    "rejects invalid setup input %o before calling setup",
+    async (body) => {
+      const response = await setup(body);
+      expect(response.status).toBe(400);
+      expect(setupMock).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("POST /consent/grant", () => {
