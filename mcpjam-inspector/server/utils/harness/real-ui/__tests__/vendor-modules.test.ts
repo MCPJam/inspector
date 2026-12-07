@@ -317,7 +317,7 @@ describe("claude.ai", () => {
     });
     const walled = cannedDriver({
       url: "https://claude.ai/chat/x",
-      texts: { body: "", '[role="alert"]': "You've reached your usage limit until 3 PM" },
+      texts: { body: "", '[role="alert"] >> nth=0': "You've reached your usage limit until 3 PM" },
     });
     expect(await claudeWebPageModule.blocker(walled)).toMatchObject({ kind: "plan_limit" });
     const interstitial = cannedDriver({
@@ -328,6 +328,23 @@ describe("claude.ai", () => {
       kind: "needs_sign_in",
       reason: "human_check",
     });
+  });
+
+  it("finds a plan wall behind an unrelated alert the site shows first", async () => {
+    const walled = cannedDriver({
+      url: "https://claude.ai/chat/x",
+      texts: {
+        body: "",
+        '[role="alert"] >> nth=0': "Copied to clipboard",
+        '[role="alert"] >> nth=1': "You've reached your usage limit until 3 PM",
+      },
+    });
+    expect(await claudeWebPageModule.blocker(walled)).toMatchObject({ kind: "plan_limit" });
+    const unrelated = cannedDriver({
+      url: "https://claude.ai/chat/x",
+      texts: { body: "", '[role="alert"] >> nth=0': "Copied to clipboard" },
+    });
+    expect(await claudeWebPageModule.blocker(unrelated)).toBeUndefined();
   });
 
   it("never reads a tool result or reply in the chat as a human check or a plan wall", async () => {
@@ -763,7 +780,11 @@ describe("chatgpt.com", () => {
     expect(await chatgptWebPageModule.blocker(chat)).toBeUndefined();
     const walled = cannedDriver({
       url: "https://chatgpt.com/c/x",
-      texts: { body: "", '[role="dialog"]': "You've reached the Free plan limit for GPT-5" },
+      texts: {
+        body: "",
+        '[role="dialog"] >> nth=0': "Search chats",
+        '[role="dialog"] >> nth=1': "You've reached the Free plan limit for GPT-5",
+      },
     });
     expect(await chatgptWebPageModule.blocker(walled)).toMatchObject({ kind: "plan_limit" });
     const interstitial = cannedDriver({ url: "https://chatgpt.com/", texts: { body: "Just a moment..." } });

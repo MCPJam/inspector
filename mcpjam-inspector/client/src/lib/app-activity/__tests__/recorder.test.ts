@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConvexError } from "convex/values";
 import type {
   RecordAppActivityArgs,
   RecordAppActivityResult,
@@ -100,6 +101,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("createAppActivityRecorder", () => {
@@ -231,6 +233,24 @@ describe("createAppActivityRecorder", () => {
       chatSessionId: "chat-2",
       apps: [{ toolCallId: "call-2" }],
     });
+  });
+
+  it("a frame that arrives after its chat left adds nothing to what it writes", async () => {
+    const { recorder, writes, chat, toolCall } = setup();
+    let showing: AppActivityChat = chat();
+    recorder.register(() => showing);
+    toolCall("call-1");
+    showing = chat({
+      chatSessionId: "chat-2",
+      write: vi.fn(async () => answer()),
+      toolNames: new Map([["call-2", "create_view"]]),
+    });
+    // A late frame from the first chat's App, before anything is flushed.
+    toolCall("call-1");
+    await recorder.flush();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ chatSessionId: "chat-1" });
+    expect(writes[0]?.apps[0]?.events).toHaveLength(1);
   });
 
   it("checks the chat before each write, and holds the rest while a new turn streams", async () => {
@@ -371,10 +391,53 @@ describe("createAppActivityRecorder", () => {
     expect(write.mock.lastCall?.[0].apps[0]?.events).toHaveLength(1);
   });
 
+  it("retries a write that fails without a refusal, and keeps the chat", async () => {
+    const { recorder, write, writes, chat, toolCall } = setup();
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    write.mockRejectedValueOnce(new Error("Server Error"));
+    recorder.register(() => chat());
+    toolCall();
+    await recorder.flush();
+    expect(debug).toHaveBeenCalledWith(
+      "[app-activity] write failed",
+      expect.any(Error),
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(writes[0]?.apps[0]?.events).toHaveLength(1);
+    toolCall();
+    await recorder.flush();
+    expect(write).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops a chat whose writes still fail after the last retry", async () => {
+    const { recorder, write, chat, toolCall } = setup();
+    vi.spyOn(console, "debug").mockImplementation(() => {});
+    write.mockRejectedValue(new Error("Could not find public function"));
+    recorder.register(() => chat());
+    toolCall();
+    await recorder.flush();
+    for (
+      let attempt = 0;
+      attempt < MAX_APP_ACTIVITY_RETRIES + 2;
+      attempt += 1
+    ) {
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(write).toHaveBeenCalledTimes(MAX_APP_ACTIVITY_RETRIES + 1);
+    toolCall();
+    await recorder.flush();
+    await vi.advanceTimersByTimeAsync(APP_ACTIVITY_FLUSH_INTERVAL_MS);
+    expect(write).toHaveBeenCalledTimes(MAX_APP_ACTIVITY_RETRIES + 1);
+  });
+
   it("a refused write stops that chat only", async () => {
     const { recorder, chat, toolCall } = setup();
     const refused = vi.fn(async () => {
-      throw new Error("Only the owner of this chat can save its App activity.");
+      throw new ConvexError({
+        code: "FORBIDDEN",
+        message: "Only the owner of this chat can save its App activity.",
+      });
     });
     const other = vi.fn(async () => answer());
     recorder.register(() => chat({ write: refused }));

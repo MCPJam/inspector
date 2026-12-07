@@ -473,6 +473,7 @@ export const APP_ROUTE_WORDS: ReadonlySet<string> = new Set([
   "security",
   "servers",
   "sessions",
+  "climbs",
   "settings",
   "shared",
   "sharing",

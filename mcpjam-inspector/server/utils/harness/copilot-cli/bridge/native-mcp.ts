@@ -144,6 +144,18 @@ export function createNativeMcpCalls(input: {
   };
 
   return {
+    finishInterrupted() {
+      for (const [toolCallId, toolName] of open) {
+        emit({
+          type: "tool-result",
+          toolCallId,
+          toolName,
+          result: { status: "inProgress", note: "still running when the turn ended" },
+          isError: true,
+        });
+      }
+      open.clear();
+    },
     /** Tool parts for configured servers' calls; true when the event was one. */
     translate(event: SessionEvent): boolean {
       if (event.type === "tool.execution_start") {
@@ -184,8 +196,12 @@ export function createNativeMcpCalls(input: {
 
     /** The CLI's own permission prompt. Anything but a configured server's
      *  correlated MCP call is denied: no other tool reaches the CLI. */
-    async permission(request: PermissionRequest): Promise<PermissionRequestResult> {
+    async permission(
+      request: PermissionRequest,
+      appHandoffPending?: () => boolean,
+    ): Promise<PermissionRequestResult> {
       if (
+        appHandoffPending?.() ||
         request.kind !== "mcp" ||
         !Object.hasOwn(servers, request.serverName) ||
         typeof request.toolCallId !== "string" ||
@@ -210,6 +226,7 @@ export function createNativeMcpCalls(input: {
         usage: { inputTokens: { total: undefined }, outputTokens: { total: undefined } },
       });
       const decision = await ask(approvalId);
+      if (appHandoffPending?.()) return DENIED;
       return decision.approved
         ? { kind: "approve-once", approvedInteractively: true }
         : denied(decision.reason);
