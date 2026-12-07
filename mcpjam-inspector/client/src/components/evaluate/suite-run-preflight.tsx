@@ -35,7 +35,7 @@ import { convexErrMessage } from "@/lib/convex-error";
 import { getMcpServerDisplayName } from "@/lib/mcp-server-display-name";
 import {
   classifyModelIdProvider,
-  isRuntimeAccountModel,
+  isVendorAccountModel,
 } from "@/shared/model-provider";
 import { isMCPJamProvidedModel } from "@/shared/types";
 import {
@@ -150,7 +150,7 @@ export function runPreflight(input: {
     if (
       !provider ||
       provider === "none" ||
-      isRuntimeAccountModel(model) ||
+      isVendorAccountModel(model) ||
       isMCPJamProvidedModel(model, provider) ||
       input.availableModelIds?.includes(model)
     )

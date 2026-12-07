@@ -41,6 +41,12 @@ import {
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import {
+  REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
+  REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
+  runRefreshTokenRotationCheck,
+  type RefreshedTokens,
+} from "./checks/oauth-refresh-rotation.js";
 import { runInsufficientScopeCheck } from "./checks/oauth-insufficient-scope.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { oauthReadiness } from "./readiness.js";
@@ -1261,6 +1267,32 @@ export class OAuthConformanceTest {
           ),
         );
 
+        // Refreshes the token. A server that rotates spends the run's old
+        // refresh token, so the run keeps the new tokens for what follows.
+        // With no new refresh token the old one stays, as OAuth 2.1 §4.3.2
+        // has a client do.
+        let refreshedTokens: RefreshedTokens | undefined;
+        await recordOAuthCheck("oauth_refresh_token_rotation", async () => {
+          const outcome = await runRefreshTokenRotationCheck({
+            config: gradingConfig,
+            state,
+            trackedRequest,
+          });
+          refreshedTokens = outcome.refreshedTokens;
+          return outcome;
+        });
+        if (refreshedTokens?.accessToken) {
+          // The new access token's own type and lifetime replace sign-in's.
+          updateState({
+            accessToken: refreshedTokens.accessToken,
+            tokenType: refreshedTokens.tokenType,
+            expiresIn: refreshedTokens.expiresIn,
+          });
+        }
+        if (refreshedTokens?.refreshToken) {
+          updateState({ refreshToken: refreshedTokens.refreshToken });
+        }
+
         // Last of the checks: it refreshes the token, and a server that
         // rotates refresh tokens spends the run's old one on that refresh.
         let rotatedRefreshToken: string | undefined;
@@ -1279,6 +1311,36 @@ export class OAuthConformanceTest {
       }
     } finally {
       await interactiveSession?.stop().catch(() => undefined);
+    }
+
+    // The checks above run only when every step of the flow passed. The
+    // rotation check needs no input, so it always gets a row: it could not
+    // run, or does not apply (2025-03-26, where rotation is only a SHOULD, or
+    // a client_credentials client, which has a secret).
+    if (
+      this.config.oauthConformanceChecks &&
+      !notApplicableReason &&
+      !steps.some((step) => step.step === "oauth_refresh_token_rotation")
+    ) {
+      steps.push(
+        wireVersion === "2025-03-26"
+          ? buildSkippedStepResult(
+              "oauth_refresh_token_rotation",
+              "not-applicable",
+              REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
+            )
+          : this.config.auth.mode === "client_credentials"
+            ? buildSkippedStepResult(
+                "oauth_refresh_token_rotation",
+                "not-applicable",
+                REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
+              )
+            : buildSkippedStepResult(
+                "oauth_refresh_token_rotation",
+                "could-not-run",
+                "An earlier step failed, so this check did not run. Fix that step and run again.",
+              ),
+      );
     }
 
     // The checks above run only when every step of the flow passed. When the
