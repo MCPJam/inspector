@@ -163,20 +163,37 @@ describe("stage evidence is independent of score rollout", () => {
     async (mode) => {
       vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "enforce");
       const { value, applied } = ports({
-        fetchRun: vi.fn(async () => runRow({
-          configSnapshot: mode ? { gradingEngine: { mode } } : {},
-        })),
+        fetchRun: vi.fn(async () =>
+          runRow({
+            configSnapshot: mode ? { gradingEngine: { mode } } : {},
+          }),
+        ),
       });
       const result = await runJudgeSecondPass("run1", value);
-      expect(result).toMatchObject({ mode: mode ?? "off", noop: false, graded: 1 });
-      expect(applied[0]?.body.stageResults).toContainEqual(expect.objectContaining({
-        stage: "userValue", state: "failed", reason: "judgeFailed",
-      }));
-      for (const field of ["scores", "evaluationConfig", "result", "status", "passed"]) {
+      expect(result).toMatchObject({
+        mode: mode ?? "off",
+        noop: false,
+        graded: 1,
+      });
+      expect(applied[0]?.body.stageResults).toContainEqual(
+        expect.objectContaining({
+          stage: "userValue",
+          state: "failed",
+          reason: "judgeFailed",
+        }),
+      );
+      for (const field of [
+        "scores",
+        "evaluationConfig",
+        "result",
+        "status",
+        "passed",
+      ]) {
         expect(applied[0]?.body).not.toHaveProperty(field);
       }
       expect(value.markFanout).toHaveBeenCalledWith({
-        runId: "run1", goalCompletionJobId: "job1",
+        runId: "run1",
+        goalCompletionJobId: "job1",
         outcomes: [{ iterationId: "iter1", outcome: "applied" }],
       });
     },
@@ -197,17 +214,24 @@ describe("judge outcomes with score grading off", () => {
     ["fail", "scored", "failed", "judgeFailed"],
     ["partial", "scored", "failed", "judgePartial"],
     [undefined, "error", "notMeasured", "evaluatorError"],
-  ])("%s/%s keeps the evidence verdict", async (verdict, status, state, reason) => {
-    vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "off");
-    const run = runRow({ configSnapshot: {} });
-    run.iterations[0]!.metadata = { judgeVerdict: { status, verdict } };
-    const { value, applied } = ports({ fetchRun: vi.fn(async () => run) });
-    await runJudgeSecondPass("run1", value);
-    expect(applied[0]?.body.stageResults).toContainEqual(expect.objectContaining({
-      stage: "userValue", state, reason,
-    }));
-    expect(applied[0]?.body).not.toHaveProperty("scores");
-  });
+  ])(
+    "%s/%s keeps the evidence verdict",
+    async (verdict, status, state, reason) => {
+      vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "off");
+      const run = runRow({ configSnapshot: {} });
+      run.iterations[0]!.metadata = { judgeVerdict: { status, verdict } };
+      const { value, applied } = ports({ fetchRun: vi.fn(async () => run) });
+      await runJudgeSecondPass("run1", value);
+      expect(applied[0]?.body.stageResults).toContainEqual(
+        expect.objectContaining({
+          stage: "userValue",
+          state,
+          reason,
+        }),
+      );
+      expect(applied[0]?.body).not.toHaveProperty("scores");
+    },
+  );
 });
 
 describe("no-op fanout completion", () => {
@@ -1201,7 +1225,9 @@ describe("the second pass keeps its contract with the run and the first pass", (
 
     expect(result.mode).toBe("off");
     expect(result.metadataAttributionOutcomes).toEqual([]);
-    expect(result.outcomes).toEqual([{ iterationId: "iter1", outcome: "applied" }]);
+    expect(result.outcomes).toEqual([
+      { iterationId: "iter1", outcome: "applied" },
+    ]);
   });
 
   test("a stampless legacy row still derives, through stageCase", async () => {

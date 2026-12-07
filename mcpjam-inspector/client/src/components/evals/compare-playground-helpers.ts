@@ -1,3 +1,4 @@
+import { iterationFinishedAt } from "@/lib/evals/iteration-times";
 import {
   getModelById,
   type ModelDefinition,
@@ -816,10 +817,9 @@ export function buildCompareRunRecord(params: {
 
   const expectedToolCalls = iteration.testCaseSnapshot?.expectedToolCalls ?? [];
   const actualToolCalls = iteration.actualToolCalls ?? [];
-  const durationMs =
-    iteration.startedAt && iteration.updatedAt
-      ? Math.max(iteration.updatedAt - iteration.startedAt, 0)
-      : null;
+  const durationMs = iteration.startedAt
+    ? Math.max(iterationFinishedAt(iteration) - iteration.startedAt, 0)
+    : null;
   const result = computeIterationResult(iteration);
 
   const persisted = parsePersistedMismatchCounts(iteration.metadata);
@@ -861,7 +861,7 @@ export function buildCompareRunRecord(params: {
     iteration,
     error,
     startedAt: startedAt ?? iteration.startedAt ?? iteration.createdAt,
-    completedAt: completedAt ?? iteration.updatedAt ?? null,
+    completedAt: completedAt ?? iterationFinishedAt(iteration),
     result,
     metrics: {
       durationMs,

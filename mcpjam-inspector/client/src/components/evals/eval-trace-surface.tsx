@@ -1,3 +1,4 @@
+import { iterationFinishedAt } from "@/lib/evals/iteration-times";
 import { useMemo } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { JsonEditor } from "@/components/ui/json-editor";
@@ -184,10 +185,9 @@ export function EvalTraceSurface({
     );
   }
 
-  const estimatedDurationMs =
-    iteration.startedAt && iteration.updatedAt
-      ? Math.max(iteration.updatedAt - iteration.startedAt, 0)
-      : null;
+  const estimatedDurationMs = iteration.startedAt
+    ? Math.max(iterationFinishedAt(iteration) - iteration.startedAt, 0)
+    : null;
 
   const expectedToolCalls = resolveDisplayExpectedToolCalls(
     iteration.testCaseSnapshot,
@@ -208,7 +208,7 @@ export function EvalTraceSurface({
         toolServerMap={toolServerMap}
         connectedServerIds={connectedServerIds}
         traceStartedAtMs={iteration.startedAt ?? iteration.createdAt}
-        traceEndedAtMs={iteration.updatedAt}
+        traceEndedAtMs={iterationFinishedAt(iteration)}
         estimatedDurationMs={estimatedDurationMs}
         expectedToolCalls={expectedToolCalls}
         actualToolCalls={actualToolCalls}

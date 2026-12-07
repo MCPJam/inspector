@@ -1,4 +1,8 @@
 import {
+  iterationDurationMs,
+  iterationFinishedAt,
+} from "@/lib/evals/iteration-times";
+import {
   CommitGroup,
   EvalCase,
   EvalIteration,
@@ -552,7 +556,7 @@ export function computeIterationSummary(items: EvalIteration[]) {
     summary.tokens += iteration.tokensUsed || 0;
 
     const startedAt = iteration.startedAt ?? iteration.createdAt;
-    const completedAt = iteration.updatedAt ?? iteration.createdAt;
+    const completedAt = iterationFinishedAt(iteration);
     if (startedAt && completedAt) {
       const duration = Math.max(completedAt - startedAt, 0);
       totalDuration += duration;
@@ -1336,14 +1340,6 @@ export function percentile(values: number[], p: number): number | null {
   if (lo === hi) return sorted[lo];
   const w = rank - lo;
   return sorted[lo] * (1 - w) + sorted[hi] * w;
-}
-
-function iterationDurationMs(it: EvalIteration): number | null {
-  const start = it.startedAt;
-  const end = it.updatedAt;
-  if (typeof start !== "number" || typeof end !== "number") return null;
-  if (end < start) return null;
-  return end - start;
 }
 
 /** p50 of per-iteration durations (ms) across `completed` iterations. */

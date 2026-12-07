@@ -79,7 +79,11 @@ export function buildStageRailCells({
       };
     }
     if (stage === "userValue" && waitingForUserValue) {
-      return { ...base, stateLabel: "Judging…", toneClass: STAGE_CHIP_TONE_CLASS.unmeasured };
+      return {
+        ...base,
+        stateLabel: "Judging…",
+        toneClass: STAGE_CHIP_TONE_CLASS.unmeasured,
+      };
     }
     const row = rows.get(stage);
     if (!row) {

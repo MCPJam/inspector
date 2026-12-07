@@ -216,3 +216,31 @@ it("keeps an opted-out case out of pending grading", () => {
   expect(screen.getByText("Skipped for this case")).toBeVisible();
   expect(screen.queryByText("Judging…")).toBeNull();
 });
+
+it.each([
+  ["failed", true],
+  ["cancelled", false],
+] as const)(
+  "waits for the judge on a %s iteration only when the judge grades it",
+  (status, waits) => {
+    const ended = { ...iteration, status };
+    selected.run = {
+      ...run,
+      goalCompletionStatus: "pending",
+      goalCompletion: undefined,
+    };
+    const target = buildRunResultsMatrix({
+      run,
+      runs: [],
+      iterations: [ended],
+      hostNamesById: new Map(),
+    }).targets[0]!;
+    render(<IterationReport iteration={ended} target={target} />);
+    const outcome = within(
+      screen
+        .getAllByTestId("trial-scorecard-row")
+        .find((row) => row.textContent?.includes("Outcome achieved"))!,
+    );
+    expect(outcome.queryByText("Waiting for the judge.") !== null).toBe(waits);
+  },
+);

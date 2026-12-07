@@ -14,6 +14,7 @@
  * three runs that called the wrong tool also agree with each other.
  */
 
+import { iterationDurationMs } from "@/lib/evals/iteration-times";
 import type { EvalIteration } from "@/components/evals/types";
 import type { JudgeCase } from "@/components/evals/goal-completion-presentation";
 import type { TraceEnvelope } from "@/components/evals/trace-viewer-adapter";
@@ -187,12 +188,7 @@ export function trialFacts(
       ? rawTurnCount
       : undefined;
 
-  const durationMs =
-    typeof iteration.startedAt === "number" &&
-    Number.isFinite(iteration.updatedAt) &&
-    iteration.updatedAt >= iteration.startedAt
-      ? iteration.updatedAt - iteration.startedAt
-      : undefined;
+  const durationMs = iterationDurationMs(iteration) ?? undefined;
 
   const judge = options?.judgeCase;
   const successSignal: SuccessSignal =

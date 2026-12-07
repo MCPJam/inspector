@@ -7,7 +7,11 @@ import { runHostSnapshot } from "@/lib/host-snapshot";
 import type { IterationTab } from "@/lib/eval-route-types";
 import { runClientIdentity } from "../../evals/helpers";
 import type { EvalIteration, EvalSuiteRun } from "../../evals/types";
-import { CaseJudgeAnswer } from "../case-scorecard/case-judge-answer";
+import {
+  awaitingJudgeEvidence,
+  CaseJudgeAnswer,
+  caseJudgeAnswerState,
+} from "../case-scorecard/case-judge-answer";
 import { resolveIterationJudge } from "../../evals/goal-completion-presentation";
 import { IterationDetails } from "../../evals/iteration-details";
 import { setupScriptFailures } from "../../evals/code-grading/script-failures";
@@ -85,12 +89,16 @@ export function IterationReport({
   const decisionChain = diagnostic?.chain ?? chain;
   const skippedForCase =
     authored.judgeConfigOverride?.goalCompletion?.enabled === false;
-  const awaitingJudge =
-    !skippedForCase &&
-    iteration.status === "completed" &&
-    fullRun?.configSnapshot?.judgeConfig?.goalCompletion?.enabled !== false &&
-    (fullRun?.goalCompletionStatus === "pending" ||
-      (Boolean(judgeCase) && fullRun?.goalCompletionStageFanout === "pending"));
+  const awaitingJudge = awaitingJudgeEvidence({
+    answer: caseJudgeAnswerState({
+      run: fullRun ?? null,
+      iteration,
+      isQuickRun: false,
+      skippedForCase,
+    }),
+    iterationStatus: iteration.status,
+    run: fullRun,
+  });
 
   return (
     // The trace below names the account each tool call ran on.

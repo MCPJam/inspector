@@ -527,17 +527,17 @@ describe("EvalDecisionSummaryStore", () => {
   });
 });
 
-it.each(["goalCompletionStageFanout", "metadataAttributionStageFanout"] as const)(
-  "refreshes cached chains when %s finishes",
-  (field) => {
-    const run = {
-      status: "completed",
-      goalCompletionStatus: "completed",
-      goalCompletionStageFanout: "completed",
-      metadataAttributionStageFanout: "completed",
-    };
-    expect(evalRunDecisionRevision({ ...run, [field]: "pending" })).not.toBe(
-      evalRunDecisionRevision(run),
-    );
-  },
-);
+it.each([
+  "goalCompletionStageFanout",
+  "metadataAttributionStageFanout",
+] as const)("refreshes cached chains when %s finishes", (field) => {
+  const run = {
+    status: "completed",
+    goalCompletionStatus: "completed",
+    goalCompletionStageFanout: "completed",
+    metadataAttributionStageFanout: "completed",
+  };
+  expect(evalRunDecisionRevision({ ...run, [field]: "pending" })).not.toBe(
+    evalRunDecisionRevision(run),
+  );
+});

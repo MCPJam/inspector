@@ -369,15 +369,19 @@ export function TrialScorecard({
    * run page draws its cards from: one source, so the two cannot disagree.
    */
   const userValue = chainRows.get("userValue");
-  const waitingForUserValue = awaitingJudge && userValue?.state === "notMeasured" &&
-    (userValue.reason === "noEvidenceCaptured" || userValue.reason === "judgePending");
+  const waitingForUserValue =
+    awaitingJudge &&
+    userValue?.state === "notMeasured" &&
+    (userValue.reason === "noEvidenceCaptured" ||
+      userValue.reason === "judgePending");
   const stageState = (stage: UserValueStage) => {
     const row = chainRows.get(stage);
     if (!row || stage === maskedStage) return undefined;
     return {
-      label: waitingForUserValue && stage === "userValue"
-        ? "Judging…"
-        : STAGE_STATE_LABELS[row.state],
+      label:
+        waitingForUserValue && stage === "userValue"
+          ? "Judging…"
+          : STAGE_STATE_LABELS[row.state],
       tone:
         row.state === "failed"
           ? ("failed" as const)

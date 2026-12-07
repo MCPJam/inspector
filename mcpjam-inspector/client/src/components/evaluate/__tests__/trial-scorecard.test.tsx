@@ -917,14 +917,17 @@ it.each([
   ["failed", "predicateFailed", false],
   ["notReached", "earlierStageFailed", false],
   ["notMeasured", "traceAbsent", false],
-] as const)("waits only for judge-dependent User value (%s, %s)", (state, reason, pending) => {
-  renderCard({
-    awaitingJudge: true,
-    chain: {
-      status: "verified",
-      analyzerVersion: 1,
-      stages: [{ stage: "userValue", state, reason }],
-    },
-  });
-  expect(screen.queryAllByText("Judging…").length > 0).toBe(pending);
-});
+] as const)(
+  "waits only for judge-dependent User value (%s, %s)",
+  (state, reason, pending) => {
+    renderCard({
+      awaitingJudge: true,
+      chain: {
+        status: "verified",
+        analyzerVersion: 1,
+        stages: [{ stage: "userValue", state, reason }],
+      },
+    });
+    expect(screen.queryAllByText("Judging…").length > 0).toBe(pending);
+  },
+);
