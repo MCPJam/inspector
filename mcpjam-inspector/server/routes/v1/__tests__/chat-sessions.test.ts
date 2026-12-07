@@ -213,6 +213,26 @@ describe("GET /v1/chat-sessions/:id", () => {
     expect(body).toMatchObject({ goalRunId: "run_1", goalId: "goal_1" });
   });
 
+  it("returns the session with goalId null when its run can't be read", async () => {
+    // A workspace member outside the project can read the session, but the
+    // run read checks project membership and production redacts the refusal.
+    queryMock.mockImplementation(async (name: string) => {
+      if (name === "chatSessions:getSession") {
+        return sessionRow({ journeyRunId: "run_1" });
+      }
+      if (name === "journeyRuns:getJourneyRun") throw new Error("Server Error");
+      return null;
+    });
+    serveBlobs({ "https://blob.test/messages": [] });
+    const response = await call("GET", `/api/v1/chat-sessions/${SESSION}`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      goalRunId: "run_1",
+      goalId: null,
+      messages: [],
+    });
+  });
+
   it("reports an unreadable transcript rather than an empty conversation", async () => {
     queryMock.mockResolvedValue(sessionRow());
     serveBlobs({ "https://blob.test/messages": "ERROR" });
