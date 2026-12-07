@@ -1,9 +1,14 @@
 import {
   describeMcpCall,
+  toolCallSpanFields,
   type MCPClientManager,
   type McpCallSpanFields,
 } from "@mcpjam/sdk";
 import { toolOrigin } from "@/shared/tool-origin";
+import {
+  toolSkillSpanField,
+  type ToolSkillSpanField,
+} from "@/shared/tool-skill";
 import { logger } from "../../utils/logger.js";
 import { isMrtrSuspendedSignal } from "../../utils/mrtr-hosted-collector.js";
 import { isScopeStepUpSuspendSignal } from "../../utils/scope-step-up-continuation.js";
@@ -26,9 +31,14 @@ export type ToolSpanCall = {
   startedAt: number;
   outcome: { result?: unknown; error?: unknown };
   abortSignal?: AbortSignal;
+  /**
+   * The `traceparent` the wrapper attached before the call. Decided before
+   * the call, by the wrapper alone, so it rides on the call record.
+   */
+  traceparent?: string;
 };
 
-export type ToolSpanFields = McpCallSpanFields;
+export type ToolSpanFields = McpCallSpanFields & ToolSkillSpanField;
 
 type ToolSpanFieldSource = (call: ToolSpanCall) => ToolSpanFields;
 
@@ -52,8 +62,29 @@ function mcpCallFields(call: ToolSpanCall): ToolSpanFields {
   });
 }
 
+/** The trace context sent to the server, so a reader can check its ids. */
+function traceparentField(call: ToolSpanCall): ToolSpanFields {
+  return call.traceparent ? { traceparent: call.traceparent } : {};
+}
+
+/**
+ * What the call cost: requests sent, the user's wait and the task. A hosted
+ * pause keeps no wait: the answer comes in a request this span does not
+ * cover, so its time belongs to the resumed call (K10).
+ */
+function toolCallSummaryFields(call: ToolSpanCall): ToolSpanFields {
+  const fields = toolCallSpanFields(call.tool, call.toolCallId, call.startedAt);
+  if (!isMrtrSuspendedSignal(call.outcome.error)) return fields;
+  const { userWaitMs: _paused, ...rest } = fields;
+  return rest;
+}
+
 export const TOOL_SPAN_FIELD_SOURCES: readonly ToolSpanFieldSource[] = [
   mcpCallFields,
+  traceparentField,
+  // The skill a skill tool addressed, and the server that served it.
+  ({ tool, input }) => toolSkillSpanField(tool, input),
+  toolCallSummaryFields,
 ];
 
 /** Never throws: a source that fails adds nothing, and the span is written. */

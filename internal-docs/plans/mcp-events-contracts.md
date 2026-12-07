@@ -162,6 +162,7 @@ Dispatch: the alarm POSTs batches (≤ 25) to `POST {INSPECTOR_INTERNAL_ORIGIN}/
 - Any non-200 leaves the batch pending. Retries use exponential backoff from 5 s to 10 min.
 - A pending row older than `pendingWorkTtlMs` (72 h, MCPJam policy) gets a terminal `dispatch_expired` and an inbox gap entry.
 - Viewer feed: `GET /i/{inboxId}/deliveries?after=<seq>&limit=` returns `{entries, nextAfter, gap?}`. `GET /i/{inboxId}/stream?after=<seq>` is SSE: the DO writes the backlog and registers the live listener in one synchronous step, so no entry falls between them. Both require `Authorization: Bearer <viewer token>` (C7).
+- The project viewer scope reads the whole inbox. The own viewer scope filters deliveries, SSE entries and dispatch updates to the token's logical subscription IDs, with no project-wide gap notices.
 - Poll ingestion: `POST /admin/i/{inboxId}/append` with `{slotId?, logicalSubscriptionId, batchId, origin, entries: EventOccurrence[] | control[]}`. It is idempotent on `batchId` and dedupes per entry on `deliveryKey`. The coordinator advances its upstream cursor only after this returns 200.
 - Capacity (MCPJam policy, open question 1): 1 000 undispatched entries per inbox, beyond which webhooks get `503` with `Retry-After` and appends get `503`. UI history is the last 5 000 entries or 7 days. The dedupe window is 7 days. A pruned range that a viewer asks for is answered with an explicit `gap`.
 - `GET /.well-known/mcp-webhook-receiver.json` returns `{"receivers":["/i/"]}` (draft consent method d).
@@ -199,19 +200,19 @@ Convex `eventTriggers` rows (`projectId, environmentId, subscriptionId, name, in
 
 | Point | Check |
 |---|---|
-| Register receiver (allocate slot) | inspector: project `member` for the subscription's project; admin token to the inbox |
-| Issue viewer token | inspector: `eventSubscriptions:authorizeFeed` (read with the caller's bearer, so the backend's `requireEventsProjectMember` decides: org `member` or higher, never a guest or a benchmark or scoped GitHub bearer); token `{inboxId, projectId, userId, epoch, exp ≤ 10 min, scope: "feed:read"}` HMAC-signed with `EVENTS_INBOX_VIEWER_KEY` |
-| Read slot state | inspector: `eventSubscriptions:authorizeFeed`, and the subscription is in the project |
-| Refresh | keeper: Convex re-checks the owner is still a project member and the binding's server is still in the project before leasing; the keeper connects with the subscription's pinned OAuth connection (`connectionIds`), and a refusal parks it `paused_auth` |
-| Author a trigger (create, edit, enable) | Convex: the caller is the subscription's **owner**. A run acts with the owner's credentials, so no one else (a project admin included) decides what it does |
+| Register receiver (allocate slot) | Convex: owner has Events access to the subscription's project; admin token to the inbox |
+| Issue viewer token | Inspector calls `eventSubscriptions:access` with the caller's bearer; no access returns 404. It HMAC-signs `{inboxId, projectId, userId, epoch, exp ≤ 10 min}` with `EVENTS_INBOX_VIEWER_KEY` and either `scope: "feed:read"` (project) or `scope: "feed:read:own"` plus the backend's `logicalSubscriptionIds` (guest) |
+| Read slot state | Inspector checks Events access and reads `eventSubscriptions:get` with the caller's bearer. A hidden or missing row, or one outside the requested project, returns 404 |
+| Refresh | keeper: Convex re-checks the owner still has Events access and the binding's server is still in the project before leasing; the keeper uses the subscription's pinned OAuth connection (`connectionIds`), and a refusal parks it `paused_auth` |
+| Author a trigger (create, edit, enable) | Convex: the caller is a project member and the subscription's **owner**. A run acts with the owner's credentials, so no one else decides what it does |
 | Stop a trigger (disable, remove) | Convex: the owner or a project admin; stopping runs nothing, and a run already in flight stops at its next checkpoint or tool call |
-| Simulate an event | inspector: `eventSubscriptions:authorizeFeed`, the subscription is in the project, and `eventSubscriptions:authorizeSimulation` (read with the caller's bearer) confirms the caller owns it; a simulated event runs the triggers with the owner's credentials |
-| Dispatch a run | enqueue mutation: subscription not removed, trigger enabled, owner still a member |
-| Start a run | claim mutation: trigger enabled, subscription neither removed, paused nor terminated, owner still authorized (a refusal parks the subscription `paused_auth`), then the rate limit and spend cap |
+| Simulate an event | Inspector checks Events access and project match. `eventSubscriptions:authorizeSimulation` with the caller's bearer confirms ownership; another owner's row is a 404 for guests. Eligible triggers run with the owner's credentials |
+| Dispatch a run | enqueue mutation: subscription not removed, owner still has Events access, trigger enabled, owner still a member. An owner with guest access keeps receiving events without scheduling a run |
+| Start a run | claim mutation: trigger enabled, subscription neither removed, paused nor terminated, owner still has Events access, owner still a member, then the rate limit and spend cap. Loss of member status alone does not park the subscription |
 | Keep a run acting | `runs/checkpoint` and `runs/begin-call`: the claim's authority checks and the spend cap run again, before the step or tool call. A refusal ends the run `failed` with the reason and takes back its lease, so the executor gets `409 lease_lost` and stops |
 | Execute tools | executor: delegated bearer for the owner, `createAuthorizedManager` re-authorizes each server, the subscription's own with its pinned OAuth connection from the frozen input; a refusal ends the run `authorization_lost`, which parks the subscription |
 
-The feed connection closes at token expiry; the client reconnects with a fresh token, which re-runs the membership check.
+The feed connection closes at token expiry; the client reconnects with a fresh access check and token. Hosted subscription creation also refreshes the token so a guest can read events for the new subscription.
 
 ## C8. Redaction
 
