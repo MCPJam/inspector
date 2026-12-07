@@ -2,7 +2,7 @@ import { EventEmitter } from "events";
 import type { HttpExchangeLogEvent } from "@mcpjam/sdk";
 import { redactRpcMessageForLog } from "@mcpjam/sdk/events";
 import { logger } from "../utils/logger";
-import { nextRpcLogEventId } from "./rpc-log-event-id";
+import { compareRpcLogEventIds, nextRpcLogEventId } from "./rpc-log-event-id";
 import { scrubDeliveredSecretsDeep } from "../../shared/delivered-secret-registry";
 import {
   probeSerializedSize,
@@ -303,6 +303,9 @@ class RpcLogBus {
     }
     // If limit is 0, return empty array (no replay)
     if (limit === 0) return [];
+    // Buckets are walked in the order their servers first published, so the
+    // tail is taken only once every bucket's events are back in publish order.
+    all.sort((a, b) => compareRpcLogEventIds(a.eventId, b.eventId));
     // If limit is not finite or negative, return all
     if (!Number.isFinite(limit) || limit < 0) return all;
     return all.slice(Math.max(0, all.length - limit));
