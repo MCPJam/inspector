@@ -198,6 +198,20 @@ describe("invalidArgumentPaths", () => {
     ).toEqual(["link_id"]);
   });
 
+  it("keeps a link_id the root requires without declaring it", () => {
+    const own = { type: "object", properties: {}, required: ["link_id"] };
+    expect(invalidArgumentPaths({ arguments: {}, inputSchema: own })).toEqual([
+      "link_id",
+    ]);
+    expect(
+      invalidArgumentPaths({
+        arguments: {},
+        inputSchema: own,
+        linkIdAdded: true,
+      })
+    ).toEqual([]);
+  });
+
   it("reads keys of properties as argument names, not keywords", () => {
     expect(
       invalidArgumentPaths({
@@ -260,6 +274,24 @@ describe("invalidArgumentPaths", () => {
     ).toEqual(["limit", "query"]);
   });
 
+  it("counts the schema's UTF-8 bytes exactly up to the cap", () => {
+    const base = {
+      type: "object",
+      properties: { q: { type: "string" }, ü: { type: "integer" } },
+      examples: [1.5, -0, null, true, false, 'é"\n', { a: [false] }],
+      description: "",
+    };
+    const pad = 65_536 - new TextEncoder().encode(JSON.stringify(base)).length;
+    const at = { ...base, description: "x".repeat(pad) };
+    const over = { ...base, description: "x".repeat(pad + 1) };
+    expect(
+      invalidArgumentPaths({ arguments: { q: 1 }, inputSchema: at })
+    ).toEqual(["q"]);
+    expect(
+      invalidArgumentPaths({ arguments: { q: 1 }, inputSchema: over })
+    ).toBeUndefined();
+  });
+
   describe("schemas that stalled a general validator return at once", () => {
     const pathological = { type: "string", pattern: "^(a+)+$" };
     const quickly = (inputSchema: unknown, args: Record<string, unknown>) => {
@@ -271,27 +303,36 @@ describe("invalidArgumentPaths", () => {
 
     it("a catastrophic pattern, at the root, nested or under $defs", () => {
       const evil = `${"a".repeat(40)}!`;
-      for (const inputSchema of [
-        { type: "object", properties: { q: pathological } },
-        {
-          type: "object",
-          properties: { q: { items: pathological } },
-        },
-        {
-          type: "object",
-          properties: { q: { anyOf: [{ not: pathological }] } },
-        },
-        {
-          type: "object",
-          $defs: { q: pathological },
-          properties: { q: { $ref: "#/$defs/q" } },
-        },
-        {
-          type: "object",
-          properties: { q: { type: "string", format: "url" } },
-        },
-      ]) {
-        expect(quickly(inputSchema, { q: evil })).toEqual([]);
+      for (const [inputSchema, q] of [
+        [{ type: "object", properties: { q: pathological } }, evil],
+        [
+          { type: "object", properties: { q: { items: pathological } } },
+          [evil],
+        ],
+        [
+          {
+            type: "object",
+            properties: { q: { anyOf: [{ not: pathological }] } },
+          },
+          evil,
+        ],
+        [
+          {
+            type: "object",
+            $defs: { q: pathological },
+            properties: { q: { $ref: "#/$defs/q" } },
+          },
+          evil,
+        ],
+        [
+          {
+            type: "object",
+            properties: { q: { type: "string", format: "url" } },
+          },
+          evil,
+        ],
+      ] as const) {
+        expect(quickly(inputSchema, { q })).toEqual([]);
       }
       expect(
         quickly(
@@ -303,6 +344,16 @@ describe("invalidArgumentPaths", () => {
           { [evil]: 1 }
         )
       ).toEqual([]);
+    });
+
+    it("an oversized examples array, counted only up to the cap", () => {
+      const examples = Array.from({ length: 1_000_000 }, (_, i) => ({ i }));
+      expect(
+        quickly(
+          { type: "object", properties: { q: { type: "string" } }, examples },
+          { q: 1 }
+        )
+      ).toBeUndefined();
     });
 
     it("a 26-level chain of shared references", () => {
