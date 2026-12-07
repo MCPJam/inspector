@@ -1,4 +1,7 @@
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
+import type { WebTurnEvidenceEvent } from "../services/evals/web-turn-evidence.js";
+import type { HeldWebTurn } from "../services/web-clients/run-web-client-turn.js";
+import type { WebTurnVideo } from "../services/evals/web-turn-video.js";
 import type { WebClientRunContext } from "../services/web-clients/web-client-run.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import { finishPendingPersist } from "./completed-turn-finalization.js";
@@ -110,6 +113,11 @@ import {
 } from "@/shared/http-tool-calls";
 import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
 import { AuthChallengeSuspendSignal, ScopeStepUpSuspendSignal, isScopeStepUpSuspendSignal } from "./scope-step-up-continuation.js";
+import {
+  annotateApprovedCalls,
+  hostedResumedCallSink,
+  traceResumedCall,
+} from "./resumed-call-span.js";
 import {
   approvalStartedResumedCall,
   approvalWaitsForItsOwnResume,
@@ -1278,6 +1286,18 @@ export interface MCPJamHandlerOptions
     gradingSource: "narration" | "evidence";
     turnId: string;
   }) => void;
+  /**
+   * An eval's web client turn hands back its pictures of the vendor's page.
+   * Set only by the eval driver; a turn without it captures nothing.
+   */
+  onWebTurnEvidence?: (event: WebTurnEvidenceEvent) => void;
+  /**
+   * A web client eval turn's still-open page, for the case's steps on the
+   * vendor's App. Whoever receives it releases it.
+   */
+  onWebTurnHeld?: (held: HeldWebTurn & { promptIndex: number }) => void;
+  /** A web client eval turn's video of the vendor's window, or why there is none. */
+  onWebTurnVideo?: (video: WebTurnVideo) => void;
   /**
    * Sink for the calls the proxy refused, reported on THIS replica off the
    * results the harness streams back. The eval driver hands them to
@@ -5865,6 +5885,7 @@ export async function runChatEngineLoop(
       // Approved calls that paused here (one asked the user something, or
       // needs a sign-in). The turn pauses with them; their resume finishes
       // them, so nothing below answers them.
+      const approvalSpansFrom = traceTurn.turnSpans.length;
       const pausedApprovedCalls = await handlePendingApprovals(
         safeWriter,
         messageHistory,
@@ -5897,6 +5918,12 @@ export async function runChatEngineLoop(
           if (resumedStep.hidden.includes(name)) return earlyToolInputError(tools[name], input);
         },
         operationResume?.toolCallId,
+      );
+      annotateApprovedCalls(
+        traceTurn.turnSpans,
+        approvalSpansFrom,
+        messageHistory,
+        traceTurn.turnStartedAt,
       );
       const settleSuspended = options.settleSuspendedHistoryToolCall;
 
@@ -5971,9 +5998,18 @@ export async function runChatEngineLoop(
         scopeStepUpResumable = false;
         scopeStepUpDispatch = "unknown";
       } else if (operationResume && !aborted) {
-        const resolution = await operationResume.resolve((chunk) =>
-          safeWriter.write(chunk),
-        );
+        // Traced: the run gets a span in this request's trace, and a repeat
+        // after sign-in sends its own `traceparent`.
+        const resolution = await traceResumedCall(
+          operationResume,
+          hostedResumedCallSink({
+            turn: traceTurn,
+            stepIndex: effectiveSteps(),
+            tools,
+            history: messageHistory,
+            toolCallId: operationResume.toolCallId,
+          }),
+        ).resolve((chunk) => safeWriter.write(chunk));
         if (resolution.kind === "complete" || resolution.kind === "recover") {
           const spliced = spliceMrtrToolResult(
             messageHistory,

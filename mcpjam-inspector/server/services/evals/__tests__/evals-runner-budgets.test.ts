@@ -1705,6 +1705,10 @@ describe("max concurrent cases across one launch", () => {
     jobKey?: (target: number) => string;
     /** Cancel one target's run this long after launch. */
     cancel?: { target: number; afterMs: number };
+    /** Iterations per case; one by default. */
+    runs?: number;
+    /** A suite that boots no box: a plain model run. */
+    noBox?: boolean;
   }) {
     vi.useFakeTimers();
     vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
@@ -1761,7 +1765,7 @@ describe("max concurrent cases across one launch", () => {
         query: "Open the page",
         model: "gpt-5-mini",
         provider: "openai",
-        runs: 1,
+        runs: args.runs ?? 1,
         testCaseId: `case-${index + 1}`,
         expectedToolCalls: [],
         promptTurns: [
@@ -1787,10 +1791,12 @@ describe("max concurrent cases across one launch", () => {
           }),
         },
         config: { tests, environment: { servers: ["srv-1"] } },
-        suiteHostConfig: {
-          builtInToolIds: ["browser"],
-          browserToolPolicy: { mode: "allow_all" },
-        },
+        suiteHostConfig: args.noBox
+          ? {}
+          : {
+              builtInToolIds: ["browser"],
+              browserToolPolicy: { mode: "allow_all" },
+            },
         orgModelConfigTarget: { projectId: "project-1" },
         modelApiKeys: { openai: "sk-test" },
         convexClient: {
@@ -1859,6 +1865,26 @@ describe("max concurrent cases across one launch", () => {
       "completed",
       "completed",
     ]);
+  });
+
+  it("runs a case's iterations one at a time by default", async () => {
+    const { active, started } = await runLaunch({ targets: 1, cases: 1, runs: 4, holdMs: 60_000, noBox: true });
+    expect(active.peak).toBe(1);
+    expect(started).toHaveLength(4);
+  });
+
+  it("runs a local case's iterations side by side up to the set limit", async () => {
+    vi.stubEnv("MCPJAM_EVAL_ITERATION_CONCURRENCY", "2");
+    const { active, started, finalized } = await runLaunch({ targets: 1, cases: 1, runs: 4, holdMs: 60_000, noBox: true });
+    expect(active.peak).toBe(2);
+    expect(started).toHaveLength(4);
+    expect(finalized.map((update) => update.status)).toEqual(["completed"]);
+  });
+
+  it("keeps a case that boots a box to one iteration at a time", async () => {
+    vi.stubEnv("MCPJAM_EVAL_ITERATION_CONCURRENCY", "2");
+    const { active } = await runLaunch({ targets: 1, cases: 1, runs: 3, holdMs: 60_000 });
+    expect(active.peak).toBe(1);
   });
 
   it("keeps separate launches on separate limits", async () => {
