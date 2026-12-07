@@ -75,6 +75,7 @@ describe("protocol conformance against a server that requires authorization", ()
       "prompt-embedded-resource-mime-type",
       "prompt-embedded-resource-text-or-blob",
       "prompt-image-data-base64",
+      "prompt-image-mime-type-valid",
       "resource-uri-valid",
     ]) {
       expect(result.checks.find((check) => check.id === id)).toMatchObject({
