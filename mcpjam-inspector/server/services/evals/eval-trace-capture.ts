@@ -6,8 +6,10 @@ import {
 } from "../mock/answer-marks.js";
 import type { MockCallMark } from "../../../shared/mock-answer-span.js";
 import { withToolCallScope } from "./input-answers.js";
+import { engineToolStep, withEngineToolStep } from "./engine-tool-step.js";
 import { exchangeSpan } from "../../../shared/eval-input-exchange.js";
 import { toolOrigin } from "@/shared/tool-origin";
+import { toolSkillSpanField } from "@/shared/tool-skill";
 import { toolConnectionAttribution } from "@/shared/mcp-tool-origin-metadata";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import { isCallToolResultError } from "@mcpjam/sdk";
@@ -86,6 +88,7 @@ export type AiSdkEvalTraceContext = {
       serverId?: string;
       toolOrigin?: EvalTraceSpan["toolOrigin"];
       promptIndex: number;
+      skill?: EvalTraceSpan["skill"];
       /** Sent to the server; a failed turn's span still carries it. */
       traceparent?: string;
     }
@@ -276,7 +279,11 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
         },
       ) => {
         const toolCallId = options.toolCallId;
-        const stepNumber = ctx.lastPrepareStepNumber;
+        // A hosted turn runs no `prepareStep`; the engine's wrapper around
+        // this one names the step, so the call and its questions carry it.
+        const stepNumber = ctx.prepareStepEverCalled
+          ? ctx.lastPrepareStepNumber
+          : (engineToolStep() ?? ctx.lastPrepareStepNumber);
         const toolStartedAt = Date.now();
         const stepMeta = ctx.openSteps.get(stepNumber);
         const resolvedPromptIndex = stepMeta?.promptIndex ?? promptIndex;
@@ -286,6 +293,18 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
         if (stepMeta && stepMeta.firstToolStartAt == null) {
           stepMeta.firstToolStartAt = toolStartedAt;
         }
+        // Open before the value is computed: a turn that fails meanwhile
+        // still records this call, whose span the value names.
+        ctx.openTools.set(toolCallId, {
+          toolName: name,
+          stepNumber,
+          startAt: toolStartedAt,
+          serverId,
+          toolOrigin: origin,
+          promptIndex: resolvedPromptIndex,
+          // A turn that fails mid-call still names the skill it was loading.
+          ...toolSkillSpanField(raw, input),
+        });
         const sent = await attachToolTraceContext(
           ctx.traceparentFor,
           {
@@ -295,15 +314,8 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           },
           options,
         );
-        ctx.openTools.set(toolCallId, {
-          toolName: name,
-          stepNumber,
-          startAt: toolStartedAt,
-          serverId,
-          toolOrigin: origin,
-          promptIndex: resolvedPromptIndex,
-          ...(sent.traceparent ? { traceparent: sent.traceparent } : {}),
-        });
+        const open = ctx.openTools.get(toolCallId);
+        if (open && sent.traceparent) open.traceparent = sent.traceparent;
         let success = true;
         // A call a policy gate blocked, or the case's saved decision denied,
         // never reached its server, so it is no tool span. A call the person
@@ -648,6 +660,7 @@ export function finalizeAiSdkTraceOnFailure(
       toolName: t.toolName,
       serverId: t.serverId,
       toolOrigin: t.toolOrigin,
+      skill: t.skill,
       status: "error",
       ...(t.traceparent ? { traceparent: t.traceparent } : {}),
       ...createOffsetInterval(runStartedAt, t.startAt, failAt),
@@ -982,7 +995,10 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
         try {
           const result = await withMockAnswerSink(
             (marks) => mockMarks.push(...marks),
-            () => origExecute(input, sent.traceparent ? sent.options : options),
+            () =>
+              withEngineToolStep(params.stepIndex, () =>
+                origExecute(input, sent.traceparent ? sent.options : options),
+              ),
           );
           outcome = { result };
           if (isCallToolResultError(result)) {

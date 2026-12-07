@@ -5,11 +5,16 @@
  */
 import { describe, expect, it } from "vitest";
 import type { ModelDefinition } from "@/shared/types";
+import { CLAUDE_WEB_ORG_KEYS_REASON } from "@/shared/claude-web-models";
+import {
+  isOrgKeysDisallowedRow,
+  withSavedSelectionLocks,
+} from "@/components/chat-v2/shared/available-models";
 import {
   modelRowKey,
   modelSelectionFromDefinition,
 } from "@/components/chat-v2/shared/model-selection";
-import { claudeWebModelRows } from "../claude-web-models";
+import { claudeWebModelRows, withClaudeWebRows } from "../claude-web-models";
 import {
   harnessChoiceRefusalReason,
   harnessPickerModels,
@@ -88,5 +93,34 @@ describe("Claude web model rows", () => {
       "xhigh",
       "max",
     ]);
+  });
+
+  it("stay listed but refused, with the reason, while the organization requires its own keys", () => {
+    const policy = { requireOrgKeys: true };
+    const rows = harnessPickerModels(claudeWebModelRows(), { harnessId: "claude-web" }, policy);
+    expect(rows).toHaveLength(4);
+    for (const row of rows) {
+      expect(row).toMatchObject({ disabled: true, disabledReason: CLAUDE_WEB_ORG_KEYS_REASON });
+    }
+    const opus = claudeWebModelRows()[1] ?? API_ROW;
+    expect(harnessRowRefusalReason(opus, { harnessId: "claude-web" }, "chat", policy)).toBe(
+      CLAUDE_WEB_ORG_KEYS_REASON,
+    );
+    expect(
+      harnessPickerModels(claudeWebModelRows(), { harnessId: "claude-web" }, { requireOrgKeys: false })
+        .some((row) => row.disabled),
+    ).toBe(false);
+  });
+
+  it("resolve a saved choice to claude.ai's row, not the key policy's placeholder for it", () => {
+    const saved = ["claude-web/opus-5.5", "openai/gpt-5"];
+    const base = withSavedSelectionLocks([API_ROW], saved, () => []);
+    const models = withClaudeWebRows(base, claudeWebModelRows(saved));
+    const opus = models.find((row) => row.id === "claude-web/opus-5.5");
+    expect(opus).toMatchObject({ name: "Opus 5.5" });
+    expect(isOrgKeysDisallowedRow(opus)).toBe(false);
+    expect(models.filter((row) => row.id === "claude-web/opus-5.5")).toHaveLength(1);
+    // A saved id no account row supplies keeps its placeholder.
+    expect(isOrgKeysDisallowedRow(models.find((row) => row.id === "openai/gpt-5"))).toBe(true);
   });
 });

@@ -289,9 +289,10 @@ export async function runUnifiedAssistantTurn(
   const unresolvedToolCall = toolCalls.some(
     (call) => !toolResults.some((result) => result.toolCallId === call.toolCallId),
   );
+  const failed = headless.streamError !== undefined;
   const turnResult = buildTurnResult({
-    completed: !headless.aborted && !unresolvedToolCall,
-    failed: false,
+    completed: !failed && !headless.aborted && !unresolvedToolCall,
+    failed,
     cancelled: headless.aborted,
     backgroundDrainEnded: false,
     dispatch: unresolvedToolCall

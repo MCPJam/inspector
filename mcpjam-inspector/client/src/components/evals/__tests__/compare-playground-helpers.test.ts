@@ -1463,6 +1463,77 @@ describe("compare-playground-helpers", () => {
     ).toBe("cmp-selected-claude");
   });
 
+  it("restores the saved one-row retry instead of the original batch verdict", () => {
+    const modelValue = "openai/gpt-5-nano";
+    const siblingModel = "google/gemini-2.5-pro";
+    const compareRunId = "cmp_selected";
+    const originals = Array.from({ length: 5 }, (_, index) =>
+      makeIteration({
+        id: `original-${index}`,
+        modelValue,
+        compareRunId,
+        createdAt: 100 + index,
+        result: "failed",
+      }),
+    );
+    const sibling = makeIteration({
+      id: "sibling",
+      modelValue: siblingModel,
+      compareRunId,
+      createdAt: 500,
+    });
+    const retry = makeIteration({
+      id: "retry",
+      modelValue,
+      compareRunId,
+      createdAt: 400,
+      result: "passed",
+    });
+    const anchor = originals[0]!;
+    const summaryFor = (rows: typeof originals, result: "passed" | "failed"): QuickRunExecutionSummary => ({
+      total: rows.length,
+      completed: rows.length,
+      failed: 0,
+      inProgress: 0,
+      iterations: rows.map(({ _id }) => ({
+        iterationId: _id,
+        status: "completed",
+        result,
+      })),
+    });
+    const params: Parameters<typeof buildHistoricalCompareRunRecords>[0] = {
+      selectedModelValues: [modelValue, siblingModel],
+      modelLabelByValue: {},
+      preferredIteration: anchor,
+      iterations: [...originals, sibling],
+      quickRunExecutionSummaries: [
+        { iterationId: anchor._id, modelValue, summary: summaryFor(originals, "failed") },
+        { iterationId: sibling._id, modelValue: siblingModel, summary: summaryFor([sibling], "passed") },
+      ],
+    };
+    const originalRecords = buildHistoricalCompareRunRecords(params);
+    expect(originalRecords[modelValue]).toMatchObject({
+      iteration: { _id: anchor._id },
+      result: "failed",
+      quickRunExecutionSummary: { total: 5 },
+    });
+    const reloadParams = { ...params, iterations: [...params.iterations, retry] };
+    for (const existingRecords of [undefined, originalRecords]) {
+      const records = buildHistoricalCompareRunRecords({ ...reloadParams, existingRecords });
+      expect(records[modelValue]).toMatchObject({
+        iteration: { _id: retry._id },
+        result: "passed",
+        quickRunCompareAnchorIterationId: anchor._id,
+      });
+      expect(records[modelValue]?.quickRunExecutionSummary).toBeUndefined();
+      expect(records[siblingModel]).toMatchObject({
+        iteration: { _id: sibling._id },
+        quickRunExecutionSummary: { total: 1 },
+      });
+      expect(resolveQuickRunNavigationCue([records[modelValue]])).toBe("passed");
+    }
+  });
+
   it("reuses existing compare records when the preferred historical selection is unchanged", () => {
     const preferredIteration = makeIteration({
       id: "cmp-selected-openai",

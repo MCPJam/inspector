@@ -41,6 +41,12 @@ export type ProjectedToolCall = {
   toolName: string;
   arguments: unknown;
   toolCallId?: string;
+  /**
+   * A web client call read back from the shared log sink, redacted or cut
+   * short: graded by name and count, never by its arguments. For grading
+   * only; a persisted call list leaves it out.
+   */
+  inexactArguments?: true;
 };
 
 type ConversationSource = {
@@ -61,14 +67,16 @@ function readToolName(call: Record<string, unknown>): string | null {
   return typeof name === "string" && name.length > 0 ? name : null;
 }
 
+function webClientMark(item: Record<string, unknown>): Record<string, unknown> | null {
+  return asRecord(asRecord(item.providerOptions)?.mcpjam);
+}
+
 /**
  * A web client turn's call no grade counts: the vendor's own tool (claude.ai's
- * `ToolSearch`), which never came through MCPJam, or one read back cut short
- * from the shared log sink, whose arguments are not the ones the server got.
+ * `ToolSearch`), which never came through MCPJam.
  */
 function isUngradedWebClientCall(item: Record<string, unknown>): boolean {
-  const mcpjam = asRecord(asRecord(item.providerOptions)?.mcpjam);
-  return mcpjam?.webClientMatch === "client-tool" || mcpjam?.truncated === true;
+  return webClientMark(item)?.webClientMatch === "client-tool";
 }
 
 function readToolCallId(call: Record<string, unknown>): string | undefined {
@@ -149,6 +157,11 @@ export function extractToolCallsFromConversation(
           toolName,
           arguments: item.input ?? item.parameters ?? item.args ?? {},
           ...(toolCallId ? { toolCallId } : {}),
+          // A copy from the shared log sink still shows the call was made;
+          // only its arguments are not the ones the server got.
+          ...(webClientMark(item)?.inexactArguments === true
+            ? { inexactArguments: true as const }
+            : {}),
         });
       }
     }

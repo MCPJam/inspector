@@ -7,7 +7,8 @@ import {
 } from "@mcpjam/sdk/host-compat";
 import { resolveEffectiveClientCapabilities } from "@/lib/effective-client";
 import { withMcpAppsRendering } from "@/lib/host-capabilities";
-import { WEB_CLIENT_TEMPLATE_IDS, isWebClientRuntimeId } from "@/shared/web-clients";
+import { WEB_CLIENT_TEMPLATE_IDS } from "@/shared/web-clients";
+import { webClientVendorOfHost } from "@/lib/web-accounts/clients";
 import { useHostCatalog } from "@/lib/host-compat/use-host-catalog";
 import { useOptionalSharedAppState } from "@/state/app-state-context";
 
@@ -118,7 +119,7 @@ export function ActiveHostCapsResolverScope({
   // the current `hostStyle`. This keeps Codex etc. gating correctly even
   // without a Convex host record.
   const effectiveHost = useMemo<
-    Pick<HostConfigDtoV2, "clientCapabilities"> & Partial<Pick<HostConfigDtoV2, "hostStyle" | "harness" | "mcpProfile">>
+    Pick<HostConfigDtoV2, "clientCapabilities"> & Partial<Pick<HostConfigDtoV2, "hostStyle" | "harness" | "agentLoop" | "mcpProfile">>
   >(() => {
     if (activeHost?.clientCapabilities) {
       return activeHost;
@@ -133,7 +134,7 @@ export function ActiveHostCapsResolverScope({
 
   const drawsWebClientApps =
     webClientApps &&
-    (isWebClientRuntimeId(effectiveHost.harness) ||
+    (webClientVendorOfHost(effectiveHost) !== undefined ||
       Object.values<string>(WEB_CLIENT_TEMPLATE_IDS).includes(effectiveHost.hostStyle ?? hostStyle));
 
   const resolver = useMemo<ActiveHostCapsResolver>(() => {
